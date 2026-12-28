@@ -113,7 +113,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
     expect(listHelperKinds(folder)).toMatchObject([{ name: "critic", tools: ["fs.read"], maxSteps: 9, permissionMode: null, body: "Name each weak point." }]);
     await press(page, "From Claude Code");
     await box(page).getByRole("button", { name: "Look at it fixer" }).click();
-    await box(page).getByText("In a chat this helper only reads.").waitFor();
+    await box(page).getByText("In a chat this helper only reads, unless you let the helpers of that chat do more. You find that under “Helpers may” in Pro.").waitFor();
     await box(page).getByRole("button", { name: "Save the helper" }).click();
     await line(page, "fixer").getByText("Mends a text.").waitFor();
     expect(listHelperKinds(folder).find(({ name }) => name === "fixer")).toMatchObject({ tools: ["fs.read", "fs.edit", "bash"] });

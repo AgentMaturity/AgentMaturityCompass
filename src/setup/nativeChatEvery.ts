@@ -36,6 +36,7 @@ export function createChatEvery(terminal: Interface, say: (line: string) => void
       if (run === null) return;
       if (!whole) { end("The last answer was not complete, so AMC does not ask again."); return; }
       if (run.out && run.left < 1) { end("That was the last time, so AMC does not ask again."); return; }
+      if (run.at > run.until || Date.now() > run.until) { end("There is no time for another question."); return; }
       run = { ...run, out: false };
     },
     otherChat: () => { if (run !== null) end("This is another chat, so AMC does not ask again."); },

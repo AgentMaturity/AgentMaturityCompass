@@ -53,7 +53,7 @@ export function fixture(): {
   };
   const answer: NonNullable<Answers["instead"]> = (path, method) => {
     const key = path.replace(/^\/api\/v1/, "");
-    if (method === "POST") {
+    if (method === "POST" && path !== "/auth/here") {
       posts.push(key);
       if (key === "/agents/notes/full-score") return { status: 200, body: { ok: true, structured: { signed: false } } };
       if (key.startsWith("/fleet/freeze")) {

@@ -5,7 +5,7 @@
  *
  * The list only chooses among servers that have a yes in the folder. It gives no right, and each start checks the yes again.
  * It also names the person's own servers that are off in all folders. While AMC cannot read it, no server starts by itself,
- * and each of the person's own counts as kept off ({@link mcpKeptOff}).
+ * and each server counts as kept off ({@link mcpKeptOff}).
  *
  * These ask whether a server is kept off, and start nothing when it is:
  * - a command that names a server to start, by its name or by the place of its settings, when it begins (mcpScopes.ts);
@@ -67,16 +67,14 @@ export function mcpInUse(workspace: string, amcHome?: string): Readonly<Record<s
 /** With the full name, because this folder can have one of its own with the same name. */
 const offEverywhereWords = (id: string): string => `${id} is off in all folders. Switch it on again first: amc mcp on user:${id} --everywhere`;
 
-/**
- * Is this server kept off, and why? One of the person's own that is off in all folders is, and so is each of the person's own
- * while AMC cannot read the list. One of a project is never on the list. `words` is the sentence for a terminal, and
- * mcpWordsInChat (mcpNeeds.ts) turns it into the one for a chat.
- */
+const currentUse = (amcHome?: string): McpUse | "damaged" => file.read(THIS_COMPUTER, amcHome === undefined ? {} : { amcHome });
+const unreadable = { code: "mcp-use-unreadable", words: MCP_USE_UNREADABLE } as const;
+
+/** Every start needs a readable list. Only personal servers can be switched off in all folders. */
 export function mcpKeptOff(name: string, amcHome?: string): { readonly code: "mcp-off-everywhere" | "mcp-use-unreadable"; readonly words: string } | null {
-  if (!name.startsWith("user:")) return null;
-  const use = file.read(THIS_COMPUTER, amcHome === undefined ? {} : { amcHome }), id = name.slice("user:".length);
-  if (use === "damaged") return { code: "mcp-use-unreadable", words: `AMC cannot read which tool programs are off in all folders, so ${id} does not start. What to do: amc mcp list` };
-  return use.nowhere?.includes(name) ? { code: "mcp-off-everywhere", words: offEverywhereWords(id) } : null;
+  const use = currentUse(amcHome);
+  if (use === "damaged") return unreadable;
+  return use.nowhere?.includes(name) ? { code: "mcp-off-everywhere", words: offEverywhereWords(name.slice("user:".length)) } : null;
 }
 
 const SAVED_UNREADABLE = "AMC cannot read the folder mcp in the AMC home folder, so it cannot tell whether a tool program that is named by its file is off in all folders. Your computer account must be able to read that folder.";
@@ -107,10 +105,11 @@ function savedAt(path: string, saved: string): readonly string[] | null {
 export function mcpKeptOffAt(path: string, amcHome?: string): ReturnType<typeof mcpKeptOff> {
   const home = resolveAmcHome(amcHome === undefined ? {} : { homeDir: amcHome }), saved = join(home, "mcp"), same = savedAt(path, saved);
   if (same === null) return { code: "mcp-use-unreadable", words: SAVED_UNREADABLE };
+  const use = currentUse(home);
+  if (use === "damaged") return unreadable;
   for (const settings of new Set([...(dirname(resolve(path)) === saved ? [basename(path)] : []), ...same])) {
     const name = `user:${basename(settings, ".json")}`;
-    const kept = settings.endsWith(".json") && mcpUseName.safeParse(name).success ? mcpKeptOff(name, home) : null;
-    if (kept !== null) return kept;
+    if (settings.endsWith(".json") && use.nowhere?.includes(name)) return { code: "mcp-off-everywhere", words: offEverywhereWords(basename(settings, ".json")) };
   }
   return null;
 }

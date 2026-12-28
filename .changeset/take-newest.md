@@ -12,3 +12,7 @@ Six new things a person can do:
 - Switch a tool program off in all folders: "In my folders" on its page, or `amc mcp off notes --everywhere`.
 
 AMC does not hand `BW_SESSION`, `OP_SERVICE_ACCOUNT_TOKEN` and the other names that open a password store from its own environment to an agent that it starts, or to a command or a tool program that it starts for an AI. `docs/KEY_PROGRAM.md` names them all.
+
+freeze-exception: SH-UI - `amc credentials ask` asks the person's own password program for a key each time and keeps none.
+freeze-exception: SH-UI - `amc skills update` shows what is different in a newer version of a skill and takes it after a yes.
+freeze-exception: SH-UI - `amc plugin update` does the same for an add-on that came from an address.
