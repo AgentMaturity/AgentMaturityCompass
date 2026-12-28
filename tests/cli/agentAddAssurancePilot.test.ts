@@ -194,3 +194,160 @@ test.each(["short", "details", "script"])("agent add takes the job, name and AI 
     rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+async function agentFolder(run: (workspace: string) => Promise<void>) {
+  const root = mkdtempSync(join(tmpdir(), "amc-provider-")), workspace = join(root, "folder");
+  vi.stubEnv("HOME", root);
+  vi.stubEnv("AMC_HOME", join(root, "home"));
+  vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(root, "checkpoints"));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
+  vi.stubEnv("AMC_NO_SIGN", "0");
+  try {
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    await run(workspace);
+  } finally {
+    vi.restoreAllMocks();
+    lockVault(workspace);
+    rmSync(root, { force: true, recursive: true });
+  }
+}
+
+test("agent add lists the missing flags when the terminal cannot ask", () => agentFolder(async () => {
+  process.stdin.isTTY = false;
+  const base = ["add", "--name", "Reports", "--job", "Write reports"];
+  await expect(command("add")).rejects.toThrow("--name, --job and --ai");
+  await expect(command(...base, "--ai", "openai", "--address", "https://other.invalid")).rejects.toThrow("Add --key");
+  await expect(command(...base, "--ai", "openai", "--details")).rejects.toThrow("Leave out --details");
+  const { needsKeyName } = await import("../../src/fleet/registry.js");
+  for (const [address, needed] of [["https://api.openai.com/v1", false], ["https://other.invalid", true]] as const) {
+    expect(needsKeyName({ ai: "openai", address })).toBe(needed);
+    expect(needsKeyName({ ai: "openai", address, key: "none" })).toBe(false);
+  }
+}));
+
+const here = "https://api.openai.com", elsewhere = "https://elsewhere.invalid";
+const gatewayAgent = async (workspace: string, baseUrl: string, shared: boolean, limits = true, routePrefix = "/openai") => {
+  const { getAgentPaths } = await import("../../src/fleet/paths.js");
+  saveAgentConfig(workspace, buildAgentConfig({ agentId: "reports", agentName: "Reports", role: "Write reports",
+    domain: "Desk", primaryTasks: ["Write reports"], stakeholders: ["Owner"], riskTier: "low", templateId: "openai",
+    baseUrl, routePrefix, auth: { type: "none" } }));
+  const config = gatewayConfig(baseUrl);
+  config.routes = [{ ...config.routes[0]!, prefix: routePrefix, agentId: shared ? "default" : "reports",
+    ...(limits && { refuseRequestFields: ["trace"] }) }];
+  config.upstreams.openai!.allowNonPublicAddresses = ["10.1.1.2"];
+  const { configPath, sigPath } = initGatewayConfig(workspace, config);
+  const { agentConfig, agentConfigSig } = getAgentPaths(workspace, "reports");
+  process.stdin.isTTY = true;
+  const paper: string[] = [];
+  vi.spyOn(console, "log").mockImplementation((...words: unknown[]) => { paper.push(words.join(" ")); });
+  const { changeAi } = await import("../../src/cli/agentAi.js");
+  return { config, paper, change: () => changeAi(workspace, "reports", true),
+    read: () => [agentConfig, agentConfigSig, configPath, sigPath].map(path => readFileSync(path, "utf8")) };
+};
+
+describeProviderChanges();
+
+function describeProviderChanges() {
+  for (const shared of [true, false]) {
+    const kind = shared ? "shared" : "own";
+    test.each([here, here + ":8443", here + "/api"])("provider add keeps the " + kind + " host limits at %s", baseUrl => agentFolder(async workspace => {
+      const { change, paper } = await gatewayAgent(workspace, here, shared, true, shared ? "/openai" : "/reports");
+      vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", baseUrl, authType: "bearer_env", authEnv: "REPORTS_KEY" }).mockResolvedValueOnce({ go: true });
+      const lines = await change();
+      const { loadGatewayConfig, verifyGatewayConfigSignature } = await import("../../src/gateway/config.js");
+      const { signedAgentConfig } = await import("../../src/fleet/registry.js");
+      const gateway = loadGatewayConfig(workspace), agent = signedAgentConfig(workspace, "reports").config.provider;
+      expect(verifyGatewayConfigSignature(workspace).valid).toBe(true);
+      expect(agent.routePrefix).toBe(shared ? "/openai-reports" : "/reports");
+      expect(gateway.routes.find(route => route.prefix === agent.routePrefix)).toMatchObject({ agentId: "reports", refuseRequestFields: ["trace"], upstream: agent.upstreamId });
+      expect(gateway.upstreams[agent.upstreamId]).toMatchObject({ baseUrl, allowNonPublicAddresses: ["10.1.1.2"], auth: { env: "REPORTS_KEY" } });
+      if (shared) expect(gateway.upstreams.openai!.auth).toEqual({ type: "none" });
+      expect(paper.join(" ")).toContain("trace");
+      expect(lines.join(" ")).toContain("amc credentials set REPORTS_KEY");
+      expect(lines.join(" ")).toContain("Agent config:");
+    }));
+    test.each([[here, elsewhere], [here, here + "."], ["http://localhost", "http://127.0.0.1"],
+      ["${REPORTS_ADDRESS}", here]])("provider add preserves both signed pairs for a " + kind + " path from %s to %s", (from, to) => agentFolder(async workspace => {
+      vi.stubEnv("REPORTS_ADDRESS", undefined);
+      const { change, read } = await gatewayAgent(workspace, from, shared, true, shared ? "/openai" : "/reports");
+      const before = read();
+      vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", baseUrl: to, authType: "none" });
+      await expect(change()).rejects.toThrow("gateway has limits (trace)");
+      expect(read()).toEqual(before);
+    }));
+  }
+}
+
+test("provider add explains an unresolved address on a key change", () => agentFolder(async workspace => {
+  const baseUrl = "${REPORTS_ADDRESS}";
+  vi.stubEnv("REPORTS_ADDRESS", undefined);
+  const { change, read } = await gatewayAgent(workspace, baseUrl, false);
+  const before = read();
+  vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", authEnv: "NEW_KEY" });
+  await expect(change()).rejects.toThrow("takes a name of the environment");
+  expect(read()).toEqual(before);
+}));
+
+test("provider add shows the default address and rechecks the signed gateway after confirmation", () => agentFolder(async workspace => {
+  const { config, change, paper, read } = await gatewayAgent(workspace, "${REPORTS_ADDRESS:-https://example.org}", false, false);
+  const before = read();
+  vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", baseUrl: elsewhere, authType: "none" })
+    .mockImplementationOnce((async () => {
+      initGatewayConfig(workspace, { ...config, streamPassthrough: true });
+      return { go: true };
+    }) as unknown as typeof inquirer.prompt);
+  await expect(change()).rejects.toThrow("gateway changed while you answered");
+  expect(read().slice(0, 2)).toEqual(before.slice(0, 2));
+  expect(paper.join(" ")).not.toContain("10.1.1.2");
+}));
+
+test.each([["/", "/reports"], ["/api/v1", "/api-v1-reports"]])("provider add proposes a separate path for %s", (prefix, proposed) => agentFolder(async workspace => {
+  const { change, paper } = await gatewayAgent(workspace, "${REPORTS_ADDRESS:-https://example.org}", true, false, prefix);
+  vi.spyOn(inquirer, "prompt").mockImplementationOnce((async (questions: unknown) => {
+    const path = (questions as { name: string; default: (a: object) => string; validate: (p: string, a: object) => unknown }[]).find(q => q.name === "routePrefix")!;
+    const answer = { templateId: "now" };
+    expect(path.default(answer)).toBe(proposed);
+    expect(path.validate(proposed, answer)).toBe(true);
+    expect(path.validate("/other/path_2", answer)).toBe(true);
+    expect(path.validate("bad path", answer)).toMatch(/Begin with/);
+    if (prefix !== "/") expect(path.validate(prefix + "/child", answer)).toMatch(/belongs to others/);
+    return answer;
+  }) as unknown as typeof inquirer.prompt).mockResolvedValueOnce({ go: false });
+  expect(await change()).toEqual(["The AI of this agent was not changed."]);
+  expect(paper.join(" ")).toContain("https://example.org (or the address in REPORTS_ADDRESS, where that is set)");
+}));
+
+test.each(["REPORTS_KEY", "none"])("agent add saves the supplied address with key choice %s without a terminal", key => agentFolder(async workspace => {
+  process.stdin.isTTY = false;
+  const { signedAgentConfig } = await import("../../src/fleet/registry.js");
+  const output = await command("add", "--name", "Reports", "--job", "Write reports", "--ai", "openai", "--address", elsewhere, "--key", key);
+  expect(output).toContain("Agent added: reports");
+  expect(output).toContain(elsewhere);
+  expect(output.includes("amc credentials set REPORTS_KEY")).toBe(key !== "none");
+  expect(signedAgentConfig(workspace, "reports").config.provider).toMatchObject({ baseUrl: elsewhere,
+    auth: key === "none" ? { type: "none" } : { env: key } });
+}));
+
+test("provider add keeps private addresses with the old host and chooses an unused route and upstream", () => agentFolder(async workspace => {
+  const { config, change } = await gatewayAgent(workspace, here, true, false);
+  const taken = "openai-reports";
+  initGatewayConfig(workspace, { ...config, routes: [...config.routes, { ...config.routes[0]!, prefix: "/" + taken, upstream: taken }],
+    upstreams: { ...config.upstreams, [taken]: config.upstreams.openai! } });
+  vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", baseUrl: elsewhere, authType: "none" }).mockResolvedValueOnce({ go: true });
+  await change();
+  const { loadGatewayConfig } = await import("../../src/gateway/config.js");
+  const gateway = loadGatewayConfig(workspace);
+  expect(gateway.routes.find(route => route.agentId === "reports")).toMatchObject({ prefix: "/openai-reports-2", upstream: "openai-reports-2" });
+  expect(gateway.upstreams["openai-reports-2"]?.allowNonPublicAddresses ?? []).toEqual([]);
+  expect(gateway.upstreams[taken]?.allowNonPublicAddresses).toEqual(["10.1.1.2"]);
+}));
+
+test("provider add keeps the signed files when the limited route has no upstream", () => agentFolder(async workspace => {
+  const { config, change, read } = await gatewayAgent(workspace, here, true);
+  initGatewayConfig(workspace, { ...config, routes: [{ ...config.routes[0]!, upstream: "missing" }] });
+  const before = read();
+  vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", baseUrl: elsewhere, authType: "none" });
+  await expect(change()).rejects.toThrow("gateway has limits (trace)");
+  expect(read()).toEqual(before);
+}));
