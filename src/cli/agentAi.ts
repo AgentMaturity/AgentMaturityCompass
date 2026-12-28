@@ -95,11 +95,14 @@ function wayFor(config: GatewayConfig, agentId: string, ai: AgentAi): NewWay {
     ...(own && !(left && same(left)) ? ["Every program that uses this path asks there from then on"] : [])] };
 }
 
+/** An address as a person reads it: `${NAME:-https://…}` takes what NAME says where AMC runs, and the address behind it else. */
+const addressWords = (baseUrl: string): string => baseUrl.replace(/^\$\{(\w+):-([^}]+)\}/, (_all, name: string, usual: string) => `${usual} (or the address in ${name}, where that is set)`);
+
 /** What gets signed, for a person to read before the yes: the address and its key in one line, and what stays as it is now. */
 function aiPaper({ ai, stays }: NewWay, now: AgentAi): readonly string[] {
   const rows = (one: AgentAi): readonly string[] => {
     const { auth } = one, way = auth.type === "header_env" ? `the header ${auth.header}` : auth.type === "query_env" ? "the web address" : "the usual place";
-    return [`Its AI: ${aiCalled(one)}`, `Where AMC asks it: ${one.baseUrl}, ${auth.type === "none" ? "without a key" : `with the key ${auth.env} in ${way}`}`, `Its path on the AMC gateway: ${one.routePrefix}`];
+    return [`Its AI: ${aiCalled(one)}`, `Where AMC asks it: ${addressWords(one.baseUrl)}, ${auth.type === "none" ? "without a key" : `with the key ${auth.env} in ${way}`}`, `Its path on the AMC gateway: ${one.routePrefix}`];
   };
   const before = rows(now);
   return [...rows(ai).map((row, at) => `${row}${row === before[at] ? ", as before" : ""}`), ...stays].map((row) => `  ${row}`);
@@ -121,7 +124,8 @@ export async function changeAi(workspace: string, agentId: string, details = fal
   const { agentName, provider: now } = signedAgentConfig(workspace, agentId).config, { config } = signedGateway(workspace, agentId);
   await unlockBeforeQuestions(workspace, "provider add", unchanged);
   const ai = await askForAi({ ...await knownAis(workspace, true), now, details, pathFor: pathFor(workspace, agentId, config) }), limits = limitsLeftBehind(config, now, ai);
-  if (limits.length > 0) throw new Error(`${unchanged} Its path on the AMC gateway has limits (${limits.join(", ")}), and AMC does not move limits to another address. `
+  if (limits.length > 0) throw new Error(`${unchanged} Its path on the AMC gateway has limits (${limits.join(", ")}), and ${ai.baseUrl === now.baseUrl
+    ? "its address there takes a name of the environment, so AMC cannot tell where they count" : "AMC does not move limits to another address"}. `
     + `Change .amc/gateway.yaml and ${relative(workspace, getAgentPaths(workspace, agentId).agentConfig)} yourself, then sign them: amc fix-signatures --agent ${agentId}`);
   const next = wayFor(config, agentId, ai);
   for (const line of [`What AMC saves for ${agentName}:`, ...aiPaper(next, now)]) console.log(line);
