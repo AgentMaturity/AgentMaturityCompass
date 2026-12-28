@@ -5,7 +5,6 @@ import inquirer from "inquirer";
 import YAML from "yaml";
 import type { AdapterAgentProfile } from "../adapters/adapterConfigSchema.js";
 import { loadAdaptersConfig } from "../adapters/adapterConfigStore.js";
-import { canonicalAddress } from "../enforce/egressAllowlist.js";
 import { getAgentPaths } from "../fleet/paths.js";
 import { askForAi, listAgents, loadAgentConfig, signedAgentConfig, signFirst, updateAgentProvider } from "../fleet/registry.js";
 import { prepareGatewayConfigPair, resolveGatewayConfigEnv, verifyGatewayConfigSignature, type GatewayConfig } from "../gateway/config.js";
@@ -52,13 +51,13 @@ function pathFor(workspace: string, agentId: string, { routes }: GatewayConfig):
 function hostOf(config: GatewayConfig, { baseUrl, auth }: Pick<Upstream, "baseUrl" | "auth">): string {
   const url = resolveGatewayConfigEnv({ ...config, upstreams: { one: { baseUrl, auth } } }).upstreams.one!.baseUrl;
   const open = [...baseUrl.matchAll(/\$\{(\w+)(?::-)?\}/g)].some(([, name = ""]) => !process.env[name]);
-  return !open && URL.canParse(url) ? canonicalAddress(new URL(url).hostname) : "";
+  return !open && URL.canParse(url) ? new URL(url).hostname : "";
 }
 
 /**
  * The limits on the path of this agent that its new AI would leave behind. The gateway finds the host of a limit at each question, by its addresses,
- * and nobody who writes the file can do that. So AMC moves none, and a path with limits stays at its host. For the entry that this command writes
- * anew a name of the environment in the address is no answer either: it can have another value where AMC runs.
+ * and nobody who writes the file can do that. So AMC moves none, and a path with limits stays at its host: another spelling counts as another host.
+ * For the entry that this command writes anew a name of the environment in the address is no answer either: it can have another value where AMC runs.
  */
 function limitsLeftBehind(config: GatewayConfig, now: AgentAi, ai: AgentAi): readonly string[] {
   const { routes, upstreams } = config, host = hostOf(config, ai), own = routes.find(({ prefix }) => prefix === ai.routePrefix);
