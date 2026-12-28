@@ -1,6 +1,6 @@
 name: Post-publish verify
 
-# P1-41: read-only checks after every Release run, from public endpoints, with no secret and no write permission.
+# P1-41: read-only checks after every Release run, from public endpoints, with no configured secrets or write permission.
 #   verify:       npm version, integrity, provenance and latest; the GitHub release assets; anonymous pull of the Studio
 #                 image tag (scripts/check-published-release.mjs), plus an exact-version npm install smoke.
 #   distribution: the weekly distribution figure for P0-41's Monday status (scripts/distribution-metrics.mjs).
@@ -84,6 +84,8 @@ jobs:
 
       # --write appends to this checkout's docs/program/distribution-metrics.json, which is uploaded, never committed.
       - name: Record the distribution figure
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p tmp/distribution

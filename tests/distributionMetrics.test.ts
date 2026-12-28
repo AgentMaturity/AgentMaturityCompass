@@ -67,6 +67,41 @@ describe("distribution metrics (P1-41)", () => {
     expect(result.entry.githubReleaseAssets).toMatchObject({ status: "measured", total: 102 });
   });
 
+  test("authenticates every GitHub page, but not npm", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => release(`v1.0.${i}`, [1]));
+    const { fetch } = fakeFetch({
+      [NPM_LAST_WEEK]: { status: 200, body: NPM_BODY },
+      [page(1)]: { status: 200, body: full },
+      [page(2)]: { status: 200, body: [] }
+    });
+    const requests: [string, unknown][] = [];
+    const result = await runDistributionMetrics({
+      fetch: async (url, init) => {
+        requests.push([url, init.headers.authorization]);
+        return fetch(url);
+      },
+      now: NOW,
+      githubToken: "fixture-token"
+    });
+    expect(requests).toEqual([[NPM_LAST_WEEK, undefined], [page(1), "Bearer fixture-token"], [page(2), "Bearer fixture-token"]]);
+    expect(result.entry.githubReleaseAssets).toMatchObject({ status: "measured", total: 100 });
+    expect(result.exitCode).toBe(0);
+  });
+
+  test.each(["", "fixture-token"])("a GitHub 403 still fails with token %j", async (githubToken) => {
+    const { fetch } = fakeFetch({ [NPM_LAST_WEEK]: { status: 200, body: NPM_BODY }, [page(1)]: { status: 403 } });
+    const result = await runDistributionMetrics({
+      fetch: async (url, init) => {
+        if (url === page(1)) expect(init.headers.authorization).toBe(githubToken ? `Bearer ${githubToken}` : undefined);
+        return fetch(url);
+      },
+      now: NOW,
+      githubToken
+    });
+    expect(result.entry.githubReleaseAssets).toEqual({ status: "not measured", reason: "HTTP 403", source: GITHUB_RELEASES });
+    expect(result.exitCode).toBe(1);
+  });
+
   test("--write appends the entry to docs/program/distribution-metrics.json, also when a figure is not measured", async () => {
     const root = mkdtempSync(join(tmpdir(), "amc-distribution-"));
     dirs.push(root);

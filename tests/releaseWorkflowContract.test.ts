@@ -8,7 +8,7 @@ import YAML from "yaml";
  * installs and builds nothing and is the only job with an npm credential; npm-publish.yml only opens version PRs.
  * P1-41: the weekly train. npm-publish.yml refreshes the version PR on a weekly schedule, release.yml checks the tag's
  * notes for banned claim words before anything is packed, and post-publish-verify.yml runs read-only checks after
- * every Release run with no write permission and no secret.
+ * every Release run with no write permission and no configured secrets.
  */
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> };
 type Job = { environment?: string | { name: string }; "timeout-minutes"?: number; needs?: string | string[]; env?: Record<string, string>;
@@ -272,7 +272,7 @@ function versionPrContract(text: string): string[] {
   return failures;
 }
 
-/** Read-only after every Release run, by dispatch and weekly: no write permission, no secret, no expression in a script. */
+/** Read-only after every Release run, by dispatch and weekly: no write permission, no configured secrets, no expression in a script. */
 function postPublishContract(text: string, releaseName: string | undefined): string[] {
   const failures: string[] = [];
   const workflow = parse(text);
@@ -302,8 +302,12 @@ function postPublishContract(text: string, releaseName: string | undefined): str
     if (!verify?.if?.includes(guard)) failures.push(`verify does not require ${guard}`);
   }
   const distribution = workflow.jobs.distribution;
-  if (!distribution || !runsOf(distribution).some(run => run.includes("node scripts/distribution-metrics.mjs --write"))) {
+  const recordMetrics = distribution?.steps.find(step => step.run?.includes("node scripts/distribution-metrics.mjs --write"));
+  if (!recordMetrics) {
     failures.push("no job records the distribution figure");
+  } else if (recordMetrics.env?.GH_TOKEN !== "${{ github.token }}" ||
+    sortedPermissions(distribution.permissions) !== sortedPermissions({ contents: "read" })) {
+    failures.push("distribution does not record using the read-only job token");
   }
   failures.push(...unpinnedActions(text));
   return failures;
@@ -363,6 +367,8 @@ describe("release workflow contract (P0-34)", () => {
     expect(postPublish(/(\n  verify:\n[\s\S]*?permissions:\n)/, "$1      actions: write\n")).toContain("verify has a write permission");
     expect(postPublish(/(\n  distribution:\n[\s\S]*?    steps:\n)/, "$1      - run: echo hi\n        env:\n          T: ${{ secrets.NPM_TOKEN }}\n"))
       .toContain("post-publish reads a secret");
+    expect(postPublish(/        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n/, ""))
+      .toContain("distribution does not record using the read-only job token");
     expect(postPublish(/ && github\.event\.workflow_run\.event == 'push'/, "")).toContain("verify does not require github.event.workflow_run.event == 'push'");
     expect(postPublish("on:\n", "on:\n  pull_request_target:\n")).toContain("post-publish triggers are pull_request_target, schedule, workflow_dispatch, workflow_run");
     expect(postPublish(/node scripts\/check-published-release\.mjs "\$VERSION"/, 'node scripts/check-published-release.mjs "${{ inputs.version }}"'))
