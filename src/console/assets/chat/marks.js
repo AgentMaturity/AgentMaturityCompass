@@ -2,10 +2,11 @@
 // Without an account on this computer the browser keeps it.
 //
 // A chat that was put away comes back by itself with its next message: `away` holds the number of messages it had then.
-import { keepChoices } from "../api.js";
+import { getCurrentUser, keepChoices } from "../api.js";
 import { chosen } from "../choices.js";
 import { line } from "../look/kit.js";
 import { html } from "../look/html.js";
+import { account } from "../self/facts.js";
 import { store } from "../shell.js";
 import { openChat } from "./flow.js";
 import { listBox, orderNow } from "./list.js";
@@ -26,12 +27,15 @@ export function inBrowser() {
 }
 
 const NOT_READ = "AMC could not read how you sorted your chats. Some that you put away can stand here, and pins are missing. Load the page again.";
+const ofBrowser = () => ({ marks: inBrowser(), closed: 0, problem: null, here: true });
 /** `here`: the browser keeps the marks, for a person without an account here. `closed`: how many chats were closed for good. `unread`: AMC gave no answer. */
 export async function loadMarks() {
+  const me = getCurrentUser();
+  if (me && !account(me)) return ofBrowser(); // AMC keeps marks for accounts only
   try {
     return await chatMarks();
   } catch (error) {
-    if ([403, 404].includes(error?.status)) return { marks: inBrowser(), closed: 0, problem: null, here: true };
+    if ([403, 404].includes(error?.status)) return ofBrowser();
     return { marks: {}, closed: 0, problem: NOT_READ, unread: true };
   }
 }
