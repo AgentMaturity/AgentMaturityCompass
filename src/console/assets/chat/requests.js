@@ -77,10 +77,11 @@ export function waitingLine(task, decisions, stale) {
 const deciders = q => Array.isArray(q?.canDecide) ? q.canDecide.length : q?.canDecide;
 /** The part of the rules in which the own yes of an owner stands, for each tool that it can count for. */
 const OWN_YES = { bash: "commands", web_fetch: "sites", web_search: "sites" };
-/** Nobody can say yes, and the own yes of this owner could be enough. Only a signature on its page changes that. */
-async function ownYesWay({ me, q, record: { request } }) {
+/** Nobody can say yes, and the own yes of this owner could be enough. Only a signature on its page changes that. Where work is
+ *  regulated AMC offers no chat that asks before everything (chatWay.ts), and it never advises one person in place of two there. */
+async function ownYesWay({ me, q, record: { request } }, can) {
   const part = OWN_YES[request.toolName];
-  if (!part || !owner(me) || !q?.askedBy?.you || deciders(q) !== 0) return false;
+  if (!part || !can?.scope?.ways?.includes("ask-all") || !owner(me) || !q?.askedBy?.you || deciders(q) !== 0) return false;
   const { on = true, refusal } = (await readApi(PATH))[part]?.ownYes ?? {};
   return !on && refusal === null;
 }
@@ -224,7 +225,7 @@ export function readRequests(api) {
     void loadScreen(api.me, { screen: "call", id }).then(screen => {
       const { facts } = permission(screen, p, task.agentId);
       update(api, slot, facts ? { screen } : { error: changed });
-      if (facts) void Promise.all([readEarlier(screen.record), ownYesWay(screen).catch(() => false)]).then(([earlier, alone]) => {
+      if (facts) void Promise.all([readEarlier(screen.record), ownYesWay(screen, api.state.can).catch(() => false)]).then(([earlier, alone]) => {
         const now = api.state.decisions?.[id];
         if ((earlier || alone) && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier, alone } });
       });
