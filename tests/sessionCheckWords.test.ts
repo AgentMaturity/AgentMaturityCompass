@@ -30,7 +30,8 @@ vi.mock(import("../src/agent/runReport.js"), async original => ({
 }));
 vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: vi.fn() }));
 vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "agent" }));
-vi.mock("../src/session/chatRows.js", () => ({
+vi.mock("../src/session/chatRows.js", async original => ({
+  ...await original<object>(),
   LOCKED: "locked",
   assertChatPerson: vi.fn(),
   chatBy: (rows: unknown[]) => rows[0],
@@ -86,7 +87,7 @@ beforeEach(() => {
   io.report.mockReturnValue(good);
   io.pin.mockReturnValue({ admission: "not-pinned" });
   io.vault.mockReturnValue({ unlocked: true });
-  io.list.mockReturnValue({ rows: [{ sessionId: "c", name: "Notes" }], history: { events: [] } });
+  io.list.mockReturnValue({ rows: [{ sessionId: "c", number: "c", name: "Notes" }], history: { events: [] } });
   io.latest.mockReturnValue([{ agentId: "agent", source: "native", sessionId: "c" }]);
 });
 afterEach(() => {
@@ -116,7 +117,7 @@ test("check qualifies a confirmed record and reports other unfinished sessions",
 
 test.each([
   [{ integrityOk: false, unsignedRowIds: ["a"] }, "entry has no signature", 1],
-  [{ integrityOk: false, requests: [{ status: "mismatch", detail: "changed request" }] }, "changed request", 1],
+  [{ integrityOk: false, requests: [{ status: "mismatch", detail: "changed request" }] }, "A question to the AI cannot be read back from the record.", 1],
   [{ trustRoot: { anchored: false }, unanchoredErasureRecords: ["a"] }, "who deleted", 1],
   [{ ok: false, status: "restored-after-erasure", restoredAfterErasure: ["a"] }, "there again", 3],
   [{ integrityOk: false, requests: [{ status: "payload-pruned" }] }, "were deleted", 1],
@@ -133,7 +134,7 @@ test.each([
 
 test("a unique review prefix selects the review record and a pending chat has nothing to check", async () => {
   io.list.mockReturnValue({
-    rows: [{ name: "Pending", sessionId: null }],
+    rows: [{ name: "Pending", number: "pending", sessionId: null }],
     history: { events: [{ event_type: "session/open", session_id: "abcdef1234", meta_json: '{"casebookId":"eval-judge:change-review"}' }] }
   });
   expect(await run("check", "abcdef12")).toContain("the review");
@@ -211,4 +212,55 @@ test("checks and commit use the chosen chat and display escaped tool messages", 
   });
   expect(await run("commit", "named", "-m", "docs")).toContain("cancelled");
   expect(io.commit).toHaveBeenCalledWith("docs", expect.objectContaining({ sessionId: "named" }));
+});
+
+test.each([
+  ["Event mine event_hash mismatch", "An entry of this record is not the same as when AMC signed it."],
+  ["Event mine session chain mismatch", "An entry of this record is missing, or somebody put one in."],
+  ["Event other writer signature invalid", "An entry of another chat is not the same as when AMC signed it: “Garden” (gard)."],
+  ["Missing blob file for event unknown", "An entry that belongs to no chat of yours is not the same as when AMC signed it."],
+  ["Event mine previous hash mismatch", "AMC cannot tell in which chat."]
+])("check explains %s without printing the raw finding", async (finding, words) => {
+  io.list.mockReturnValue({ rows: [{ sessionId: "c", name: "Notes", number: "c" }, { sessionId: "g", name: "Garden", number: "garden" }],
+    history: { events: [{ id: "mine", session_id: "c" }, { id: "other", session_id: "g" }, { id: "unknown", session_id: "program" }] } });
+  io.report.mockReturnValue({ ...good, integrityOk: false, ledgerErrors: [finding] });
+  const result = await run("check");
+  expect(result).toContain(words);
+  expect(result).toContain("amc verify --repair");
+  expect(result).not.toContain(finding);
+  expect(process.exitCode).toBe(1);
+});
+
+test.each([
+  ["store-shorter", "short", "The newest entries are gone."],
+  ["store-different", "changed", "These are not the entries that this computer saw here before."],
+  ["unaccepted-move", "This machine recorded 8; the store now ends at 4: here", "The newest entries are gone."],
+  ["unaccepted-move", "This machine recorded 8, but the store holds different evidence at that position: here", "These are not the entries that this computer saw here before."],
+  ["unaccepted-move", "missing acceptance", "AMC found something in it that does not fit together."]
+])("check distinguishes %s with %s", async (status, finding, words) => {
+  io.report.mockReturnValue({ ...good, integrityOk: false, ledgerErrors: [finding], headAnchor: { checked: true, status } });
+  const result = await run("check");
+  expect(result).toContain(words);
+  expect(result.includes("amc session accept-head")).toBe(finding !== "missing acceptance");
+  expect(process.exitCode).toBe(1);
+});
+
+test.each(["terminal", "browser", "program"])("check explains how to finish a waiting %s chat", async begun => {
+  const rows = [{ sessionId: "c", name: "Notes", number: "c" }];
+  io.list.mockReturnValue({ rows: begun === "program" ? rows : [...rows, { sessionId: "second", name: "Garden", number: "garden", begun }], history: { events: [] } });
+  io.report.mockReturnValue({ ...good, integrityOk: false, trustRoot: { anchored: false }, sessionChainErrors: [otherSessionOpen("second")], unfinalizedSessions: ["second"] });
+  const result = await run("check");
+  expect(result).toContain(begun === "program" ? "waits for chat second." : "waits for the chat “Garden” (gard).");
+  expect(result.includes("amc chat --session second")).toBe(begun === "terminal");
+  expect(result.includes("amc down")).toBe(begun !== "terminal");
+  expect(process.exitCode).toBe(1);
+});
+
+test("closed keys leave the check incomplete without accusing a chat of a change", async () => {
+  io.vault.mockReturnValue({ unlocked: false });
+  io.report.mockReturnValue({ ...good, integrityOk: false, ledgerErrors: ["Event mine payload authentication failed"] });
+  const result = await run("check");
+  expect(result).toContain("Not checked to the end: the words of the chats here are locked.");
+  expect(result).not.toContain("Do not rely");
+  expect(process.exitCode).toBe(1);
 });
