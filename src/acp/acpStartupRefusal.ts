@@ -1,4 +1,5 @@
 import { ACP_ERROR } from "./acpErrors.js";
+import { McpKeptOff } from "../mcp/mcpScopes.js";
 import { NativeMcpConfigError } from "../setup/nativeMcpConfig.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 
@@ -15,11 +16,11 @@ export interface AcpStartupRefusal {
 }
 
 /**
- * A reviewed-MCP refusal and a locked key keep their stable code and fixed message (both secret-free by
- * construction). Any other startup failure stays generic: its text may name paths.
+ * A reviewed-MCP refusal, a tool program that the person keeps off and a locked key keep their stable code and fixed
+ * message (all secret-free by construction). Any other startup failure stays generic: its text may name paths.
  */
 export function acpStartupRefusal(error: unknown): AcpStartupRefusal {
-  return error instanceof NativeMcpConfigError || error instanceof AcpKeyLocked
+  return error instanceof NativeMcpConfigError || error instanceof McpKeptOff || error instanceof AcpKeyLocked
     ? { code: ACP_ERROR.startupRefused, message: error.message, data: { reason: error.code } }
     : { code: ACP_ERROR.startupRefused, message: "amc acp refused to start; its stderr names the reason.", data: { reason: "startup-refused" } };
 }
