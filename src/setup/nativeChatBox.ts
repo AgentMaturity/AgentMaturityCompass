@@ -88,7 +88,7 @@ export interface ChatBoxOptions {
   readonly search: (questions: readonly string[], signal: AbortSignal) => Promise<string | null>;
   /** Lets the person change these words in an editor of their own. */
   readonly edit: (words: string) => Promise<EditedWords>;
-  /** The picture whose path this pasted text is, or null. */
+  /** The picture or PDF whose path this pasted text is, or null. */
   readonly picture: (text: string) => { readonly path: string; readonly name: string } | null;
   /** The picture in the clipboard, or a sentence that says why there is none. */
   readonly clipboard: () => { readonly path: string; readonly name: string } | string;
@@ -175,7 +175,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   /** A pasted text and the names in it count by themselves as well, for the person may change the text before sending it. */
   const asPasted = (text: string): Part[] => [text, ...text.match(/@("[^"\n]+"|\S+)/g) ?? []].map(part => ({ shown: part, text: part, folded: false }));
   const addPicture = (image: { readonly path: string; readonly name: string }) => {
-    const known = pasted.find(one => one.as === "picture" && one.text === image.path), label = known?.shown ?? `[picture ${seen += 1}: ${image.name.replace(CONTROLS, "")}]`;
+    const known = pasted.find(one => one.as === "picture" && one.text === image.path), label = known?.shown ?? `[${/\.pdf$/i.test(image.name) ? "PDF" : "picture"} ${seen += 1}: ${image.name.replace(CONTROLS, "")}]`;
     if (known === undefined) pasted.push({ shown: label, text: image.path, folded: true, as: "picture" });
     put(`${label} `);
   };

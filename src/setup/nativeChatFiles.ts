@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { loadNativeImageFiles } from "../attachments/nativeImageFiles.js";
-import { imageTypeForFilename, MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGE_INPUT_BYTES, MAX_NATIVE_IMAGES } from "../attachments/nativeImageInput.js";
+import { fileTypeForFilename, MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGE_INPUT_BYTES, MAX_NATIVE_IMAGES, MAX_NATIVE_PDF_BYTES, NO_PDF, PDF_MEDIA_TYPE, readsPdf } from "../attachments/nativeImageInput.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import { isClosedPath } from "../toolhub/closedPaths.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -44,20 +44,26 @@ export function completeFileName(workspace: string, line: string): [string[], st
   }), word];
 }
 
-/** Why these pictures cannot go along, or null. AMC reads them here once, so that a question is not begun with a picture that it refuses. */
-export function picturesRefusal(paths: readonly string[], sees: boolean): string | null {
+/** Why these pictures and PDFs cannot go along, or null. AMC reads them here once, so that a question is not begun with a file that it refuses. */
+export function picturesRefusal(paths: readonly string[], sees: boolean, provider: string): string | null {
   if (paths.length === 0) return null;
+  const pdf = paths.some(path => fileTypeForFilename(path) === PDF_MEDIA_TYPE);
+  if (pdf && !readsPdf(provider)) return `${NO_PDF} Nothing was sent. /model takes another AI.`;
   if (!sees) return "This AI cannot look at pictures. Nothing was sent. /model takes another AI.";
-  if (paths.length > MAX_NATIVE_IMAGES) return `Up to ${MAX_NATIVE_IMAGES} pictures go along with one question. Nothing was sent.`;
-  try { loadNativeImageFiles(paths); return null; }
-  catch { return `AMC cannot use ${paths.length === 1 ? "this picture" : "one of these pictures"}. It takes PNG, JPEG, GIF and WebP up to ${MAX_NATIVE_IMAGE_BYTES / 1024 / 1024} MB each and ${MAX_NATIVE_IMAGE_INPUT_BYTES / 1024 / 1024} MB together. Nothing was sent.`; }
+  if (paths.length > MAX_NATIVE_IMAGES) return `Up to ${MAX_NATIVE_IMAGES} pictures${pdf ? " and PDFs" : ""} go along with one question. Nothing was sent.`;
+  try { loadNativeImageFiles(paths, provider); return null; }
+  catch (error) {
+    const why = (error as Error).message;
+    if (pdf && /^This (file|PDF) /.test(why)) return `${why} Nothing was sent.`;
+    return `AMC cannot use ${paths.length === 1 ? `this ${pdf ? "PDF" : "picture"}` : `one of these ${pdf ? "files" : "pictures"}`}. It takes PNG, JPEG, GIF and WebP up to ${MAX_NATIVE_IMAGE_BYTES / 1024 / 1024} MB each${pdf ? `, a PDF up to ${MAX_NATIVE_PDF_BYTES / 1024 / 1024} MB,` : ""} and ${MAX_NATIVE_IMAGE_INPUT_BYTES / 1024 / 1024} MB together. Nothing was sent.`;
+  }
 }
 
-/** The picture behind a pasted text that is nothing but its path, as a terminal writes it when a file is dropped into the window. */
+/** The picture or PDF behind a pasted text that is nothing but its path, as a terminal writes it when a file is dropped into the window. */
 export function droppedPicture(text: string): { readonly path: string; readonly name: string } | null {
   const line = text.trim(), quoted = /^(['"])(.+)\1$/.exec(line);
   const path = quoted !== null ? quoted[2]! : process.platform === "win32" ? line : line.replace(/\\(.)/g, "$1");
   // A path of another computer is not looked at: asking for it can already sign in there.
-  if (/^[\\/]{2}/.test(path) || path.includes("\n") || !isAbsolute(path) || imageTypeForFilename(path) === null || isClosedPath(path.replaceAll("\\", "/").replace(/^\/+/, ""))) return null;
+  if (/^[\\/]{2}/.test(path) || path.includes("\n") || !isAbsolute(path) || fileTypeForFilename(path) === null || isClosedPath(path.replaceAll("\\", "/").replace(/^\/+/, ""))) return null;
   try { return lstatSync(path).isFile() ? { path, name: basename(path) } : null; } catch { return null; }
 }

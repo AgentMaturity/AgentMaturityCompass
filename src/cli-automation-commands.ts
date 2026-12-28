@@ -33,7 +33,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .addOption(more("--base-url <address>", "the address of your own AI server"))
     .addOption(more("--credential <name>", "the name of the key to use, never the key"))
     .addOption(more("--tools <what>", "none, read (the files of this folder) or ask (a change waits for a yes)").choices(["none", "read", "ask"]))
-    .addOption(more("--image <file>", "take a picture along; repeat it for more").argParser(collect))
+    .addOption(more("--image <file>", "take a picture or a PDF along; repeat it for more").argParser(collect))
     .addOption(more("--stop <limit>", "stop at a limit, for example max-cost-usd:0.50 or timeout-ms:60000; repeat it for more").argParser(collect))
     .addOption(more("--set <name=value>", "a chat setting for this question only, for example chat.effort=high; repeat it for more").argParser(collect))
     .addOption(more("--tell [channel]", "send a message when the question has ended, to one channel or to those that are switched on for it"))

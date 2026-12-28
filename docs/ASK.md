@@ -90,6 +90,8 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
 - A Word, Excel, PowerPoint or OpenDocument file goes along as its words, so `--file offer.docx` and `@prices.xlsx` work too.
   Its pictures, remarks and hidden parts stay out. The size of the words counts, up to a file of 20 MB.
 - `--image picture.png` takes a picture along, and so do `@picture.png` and `--file picture.png`.
+- `--file report.pdf` and `@report.pdf` take a PDF along, up to 7 MB, when the AI is Claude, Gemini or OpenAI Responses.
+  The whole file goes out, also its author and title. A page can cost 1,500 to 3,000 tokens.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.
 

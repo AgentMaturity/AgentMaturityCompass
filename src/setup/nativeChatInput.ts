@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { joinStops } from "../agent/runLimits.js";
-import { imageTypeForFilename } from "../attachments/nativeImageInput.js";
+import { fileTypeForFilename, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
 import { isOffice, OFFICE_MOST_BYTES, officeWords } from "../attachments/officeFile.js";
 import { askedLines, takeLines } from "../cli/ask/fileLines.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
@@ -24,7 +24,7 @@ export interface AttachedPrompt {
   readonly notes: readonly string[];
   /** The lines of those `named` files that did not go along. */
   readonly refused: readonly string[];
-  /** The pictures among them, by their whole path. They go along as pictures, not as text. */
+  /** The pictures and PDFs among them, by their whole path. They go along as they are, not as text. */
   readonly pictures: readonly string[];
 }
 
@@ -74,7 +74,13 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     } catch { if (asked || /[./]/.test(written)) leaveOut(`Not attached: ${shown} (no such file in this folder).`); continue; }
     const refusal = canonicalImportRefusal(workspace, path);
     if (refusal !== null) { leaveOut(`Not attached: ${shown}: ${refusal.replace(/^the import/, "the file")}.`); continue; }
-    if (lines === null && imageTypeForFilename(path) !== null) { pictures.push(path); notes.push(`Attached the picture ${shown}.`); continue; }
+    const type = lines === null ? fileTypeForFilename(path) : null;
+    if (type !== null) {
+      pictures.push(path);
+      // AMC reads no PDF, so it can take nothing out of one.
+      notes.push(type === PDF_MEDIA_TYPE ? `Attached the PDF ${shown}. The whole file goes out, also its author and title. A page can cost 1,500 to 3,000 tokens.` : `Attached the picture ${shown}.`);
+      continue;
+    }
     let part: { readonly bytes: Buffer; readonly name: string } | null = null;
     // Of a Word, Excel or PowerPoint file its words go along.
     const office = isOffice(path);

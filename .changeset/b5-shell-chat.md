@@ -7,3 +7,5 @@ You can go back in the terminal chat as you like. `/rewind 3` offers `files`, `b
 `amc chat` shows a summary of what Claude and Gemini thought, as the page does. Ctrl+T shows it while the AI works, and `/show thinking` shows it afterwards. Your setting "Ask for a summary of the thinking" counts in the terminal too, and `--thinking-summary usual|always|never` says it for one start. `amc ask` takes `--set chat.summary=always`.
 
 With "May use helpers" on, the AI of a new `amc chat` can send out helpers that read in your folder. The first lines say how many at once and for how long. `amc chat --set chat.helpers=on` does it for one chat, `/show 1` opens what a helper said, and `/plan` works beside it.
+
+You can give a PDF to Claude, Gemini and OpenAI Responses in the terminal: write `@report.pdf`, drop the file into the window, or type `amc ask --file report.pdf`. AMC sends the file as it is, and another AI gets nothing: AMC says first which ones read a PDF. A picture of your screen goes along under the name that your computer gave it.

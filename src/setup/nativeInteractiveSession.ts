@@ -530,7 +530,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
-      const blind = picturesRefusal(pictures, route.sees);
+      const blind = picturesRefusal(pictures, route.sees, route.provider);
       if (blind !== null) { wrapLine(blind, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, sent.back()]; return; }
       notes.forEach(say);
       try {
