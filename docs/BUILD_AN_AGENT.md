@@ -22,7 +22,9 @@ Did a chat already do what you need? Open **More** under the answer and choose *
 
 With a low or medium risk you need nobody else to set up an agent and use it on this computer. At the end of **Setup** the page says **Your agent is set up**. Press **Talk to it** to give it something to do in a chat. AMC records what it answers and does.
 
-From its first chat on the AI is told its job, what it may read, what it must never do and when an answer is good. Ask it "What must you never do?" to hear it. An open chat keeps the lines that it began with.
+From its first chat on the AI is told its job, what it may read, what it must never do and when an answer is good. Ask it "What must you never do?" to hear it. An open chat on the page keeps the lines that it began with. In the terminal, `amc chat --agent <id>` gives the AI the newest lines with each message.
+
+When AMC cannot read these lines, the chat says that it works without them, and the plan of the agent says what helps.
 
 To change its job or what it must never do, open **Job** in its plan and press **Change my answers**. Once the job is signed off, the parts after it are done again.
 

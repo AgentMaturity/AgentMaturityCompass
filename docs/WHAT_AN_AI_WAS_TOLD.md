@@ -18,6 +18,7 @@ AMC reads the signed record of the chat, not the files and settings of today. Fo
 
 - Words that a set-up adds to the instruction of the agent are a part of their own, "Words added to the instruction".
 - The text that an organisation gives every AI on this computer is a part of its own. Everybody can read it.
+- The job and the rules of an agent are a part of their own in a terminal chat. On the page they stand in the first instructions.
 - The files of a folder stand one by one. AMC's own sentences about them are a part of their own.
 - A part that went out with an earlier question, and only counts as unchanged since then, is shown in full. It says since which question the AI has it.
 - What came while the AI worked, for example a rule for a file that it opened, says with which request it came.
