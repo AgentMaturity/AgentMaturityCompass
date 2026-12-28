@@ -12,7 +12,7 @@ import { rewindActor, type SignedInOwner } from "../session/sessionRewindApply.j
 import { chatHistory, filesOfAnswer, filesTouched } from "../session/sessionRewindChanges.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
-import { nameInFolder } from "./copyPlaces.js";
+import { nameInChat } from "./copyPlaces.js";
 import { GitRefused } from "./fencedGit.js";
 import { assertCanCommit, claimsACheck, COMMIT_PROBLEMS, commitList, commitWords, inPlainWords, makeCommit, NAME_COMMANDS, NO_CLAIM, NO_COMMIT, UNSURE, type CommitFile, type PersonName } from "./personCommit.js";
 
@@ -68,7 +68,7 @@ const linesOf = ({ workspace, sessionId, person }: CommitPlace) => {
 };
 const listOf = ({ workspace, folderCopy: copy, backend }: CommitPlace, first: ReadonlySet<string>) => commitList(workspace, { first, copy, ...(backend && { backend }) });
 /** The files that this chat changed, as Git calls them where the chat works. */
-const mineOf = (workspace: string, rows: ReturnType<typeof chatHistory>): ReadonlySet<string> => new Set(filesOfAnswer(workspace, rows, null).map(({ path }) => nameInFolder(path) ?? path));
+const mineOf = ({ workspace, folderCopy }: CommitPlace, rows: ReturnType<typeof chatHistory>): ReadonlySet<string> => new Set(filesOfAnswer(workspace, rows, null).map(({ path }) => nameInChat(folderCopy, path)));
 const AGENT_MODE = `This folder is in agent mode, so nobody makes a commit here. ${NO_COMMIT}`;
 const inWords = (error: unknown): unknown => error instanceof GitRefused ? new GitRefused(inPlainWords(error)) : error;
 
@@ -82,7 +82,7 @@ export const suggestedWords = (first: string, files: readonly Pick<CommitFile, "
 export async function commitPlan(place: CommitPlace): Promise<CommitPlan> {
   const { workspace, sessionId } = place;
   if (getMode(workspace) === "agent") throw new GitRefused(AGENT_MODE);
-  const rows = chatHistory(workspace, sessionId), mine = mineOf(workspace, rows);
+  const rows = chatHistory(workspace, sessionId), mine = mineOf(place, rows);
   const { files, more, who, hooks, problem } = await listOf(place, mine).catch((error: unknown) => { throw inWords(error); });
   const { line, record } = linesOf(place), claims = claimsACheck(line);
   return { files: files.map((file) => ({ ...file, mine: mine.has(file.path) })), more, who, hooks,
@@ -99,7 +99,7 @@ export interface CommitDone { /** Null when the commit is there and Git did not 
 export async function commitChange(place: CommitPlace, { files, message }: CommitWish, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<CommitDone | null> {
   const { workspace, sessionId, folderCopy, backend } = place;
   if (getMode(workspace) === "agent") throw new GitRefused(AGENT_MODE);
-  const mine = mineOf(workspace, chatHistory(workspace, sessionId));
+  const mine = mineOf(place, chatHistory(workspace, sessionId));
   const by = rewindActor(owner), { line, record } = linesOf(place), choice = { files, words: commitWords(message, { line, record }) };
   try {
     assertCanCommit(await listOf(place, mine), choice);

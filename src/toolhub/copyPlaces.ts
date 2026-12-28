@@ -27,6 +27,12 @@ const IN_A_COPY = /^(?:\.\/)?\.agents\/copies\/[^/]+\/(.+)$/i;
 /** The name that a file in a copy has in the folder, or null for every other file. Both names count from the top. */
 export const nameInFolder = (path: string): string | null => IN_A_COPY.exec(path)?.[1] ?? null;
 
+/** A file of the record, as the person of the chat reads it: from the top of the copy that the chat works in, if in any. */
+export const nameInChat = (folderCopy: string | undefined, path: string): string => {
+  const top = folderCopy === undefined ? null : `${copyPlace(folderCopy)}/`;
+  return top !== null && path.startsWith(top) ? path.slice(top.length) : path;
+};
+
 /** A place of the folder together with the same place in every copy that stands there now. All of them count from the top. */
 export function inEachCopy(workspace: string, place: string): string[] {
   let names: string[] = [];

@@ -15,7 +15,7 @@ import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import { busy, putBackList, putFilesBack } from "../studio/putFilesBack.js";
 import type { NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { commitChange, commitPlan, type CommitPlace } from "../toolhub/commitChange.js";
-import { copyPlace, copyTop, nameInFolder } from "../toolhub/copyPlaces.js";
+import { copyPlace, copyTop, nameInChat } from "../toolhub/copyPlaces.js";
 import { GitRefused, SHOWN_ANYWAY } from "../toolhub/fencedGit.js";
 import { baseOf, copyStands } from "../toolhub/folderCopy.js";
 import { openGitChanges } from "../toolhub/gitChanges.js";
@@ -77,8 +77,8 @@ function folderChatOf(...[req, context, which]: Parameters<typeof chatOf>): Nati
 /** Where the files of this chat stand: in the folder itself, or in the copy of it that the chat works in. */
 const topOf = (workspace: string, { folderCopy }: NativeTaskDescriptor): string => folderCopy === undefined ? workspace : copyTop(realpathSync.native(workspace), folderCopy);
 /** The record names files from the top of the folder. A person in a copy reads the names that they have there, and gives them back. */
-const here = <T extends { readonly path: string }>(file: T): T => ({ ...file, path: nameInFolder(file.path) ?? file.path });
-const fromTop = ({ folderCopy }: NativeTaskDescriptor, path: string): string => folderCopy === undefined || nameInFolder(path) !== null ? path : join(copyPlace(folderCopy), path);
+const here = ({ folderCopy }: NativeTaskDescriptor) => <T extends { readonly path: string }>(file: T): T => ({ ...file, path: nameInChat(folderCopy, file.path) });
+const fromTop = ({ folderCopy }: NativeTaskDescriptor, path: string): string => folderCopy === undefined ? path : join(copyPlace(folderCopy), nameInChat(folderCopy, path));
 /** Checks and a pull request belong to the folder itself. */
 function notInCopy(chat: NativeTaskDescriptor): NativeTaskDescriptor {
   if (chat.folderCopy !== undefined) throw new StepRefusal(409, "CHANGES_IN_COPY", "This chat works in a copy of the folder. Take its changes over first, then do this in a chat of the folder itself.");
@@ -99,7 +99,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/changes" && method === "GET") {
       const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which, true);
       const changes = chatChanges(context.workspace, chat, answer);
-      apiSuccess(res, { ...changes, files: changes.files.map(here), git: existsSync(join(context.workspace, ".git")), copyOf: chat.forkedFrom?.taskId ?? null, folderCopy: chat.folderCopy ?? null, copyGone: chat.folderCopy !== undefined && !copyStands(context.workspace, chat.folderCopy) });
+      apiSuccess(res, { ...changes, files: changes.files.map(here(chat)), git: existsSync(join(context.workspace, ".git")), copyOf: chat.forkedFrom?.taskId ?? null, folderCopy: chat.folderCopy ?? null, copyGone: chat.folderCopy !== undefined && !copyStands(context.workspace, chat.folderCopy) });
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {
@@ -114,7 +114,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/changes/files" && method === "GET") {
       const { in: folder = "", find = "", hidden, ...which } = question(req, files), chat = folderChatOf(req, context, which);
       let changed = new Set<string>();
-      try { changed = new Set(filesToPutBack(context.workspace, chat).files.map((file) => here(file).path)); } catch (error) { if (!(error instanceof ChangesRefused)) throw error; } // without the marks the list still helps
+      try { changed = new Set(filesToPutBack(context.workspace, chat).files.map((file) => nameInChat(chat.folderCopy, file.path))); } catch (error) { if (!(error instanceof ChangesRefused)) throw error; } // without the marks the list still helps
       const top = topOf(context.workspace, chat), list = find.trim() === "" ? folderList(top, folder, hidden === "1", changed) : await findFiles(top, find, hidden === "1", changed);
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, { ...list, folderCopy: chat.folderCopy ?? null });
       return true;
@@ -122,7 +122,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/changes/files/text" && method === "GET") {
       const { path, ...which } = question(req, fileText);
       const chat = folderChatOf(req, context, which);
-      apiSuccess(res, folderFile(topOf(context.workspace, chat), path, pathsDeniedByPolicy(context.workspace, chat.folderCopy)));
+      apiSuccess(res, folderFile(topOf(context.workspace, chat), nameInChat(chat.folderCopy, path), pathsDeniedByPolicy(context.workspace, chat.folderCopy)));
       return true;
     }
     if (pathname === "/api/v1/changes/open" && method === "POST") {
@@ -136,8 +136,8 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/changes/put-back" && method === "GET") {
       ownerOf(context);
       const { answer, onward, ...which } = question(req, backTo);
-      const list = putBackList(context.workspace, chatOf(req, context, which), answer, onward === "1");
-      apiSuccess(res, { ...list, files: list.files.map(here), stays: list.stays.map(here) });
+      const chat = chatOf(req, context, which), list = putBackList(context.workspace, chat, answer, onward === "1");
+      apiSuccess(res, { ...list, files: list.files.map(here(chat)), stays: list.stays.map(here(chat)) });
       return true;
     }
     if (pathname === "/api/v1/changes/put-back" && method === "POST") {
@@ -145,7 +145,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       try {
         const chat = chatOf(req, context, input), choice = { ...input, files: input.files.map((path) => fromTop(chat, path)) };
         const done = await putFilesBack(context.workspace, () => chatOf(req, context, input), choice, owner, () => context.revalidateAuthority?.() !== false);
-        if (done !== null) apiSuccess(res, { ...done, files: done.files.map(here) });
+        if (done !== null) apiSuccess(res, { ...done, files: done.files.map(here(chat)) });
       } finally { input.password = ""; }
       return true;
     }
