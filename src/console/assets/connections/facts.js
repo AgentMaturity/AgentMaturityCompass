@@ -16,6 +16,7 @@ export function amount(row) {
   if (!row) return "Cost unknown";
   if (!row.requests) return "No questions";
   if (!Number.isFinite(row.usd)) return "Cost unknown";
+  if (row.usd === 0 && !row.unknownRequests) return "No cost";
   return `${row.estimate ? "About " : ""}$${row.usd.toFixed(2)}${row.unknownRequests ? " (partial)" : ""}`;
 }
 
