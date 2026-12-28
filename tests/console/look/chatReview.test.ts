@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ask, halt, question } from "../../../src/console/assets/chat/ask.js";
+import { acts } from "../../../src/console/assets/chat/help.js";
+import { admissionActs, ask, halt, question } from "../../../src/console/assets/chat/ask.js";
 import { draft, keepDraft, sendOnEnter } from "../../../src/console/assets/chat/bar.js";
 import { catchUp, stateFor } from "../../../src/console/assets/chat/flow.js";
 import { follow } from "../../../src/console/assets/chat/live.js";
@@ -235,4 +236,67 @@ test("without a personal account a different AI can start fresh but cannot copy 
   expect(canAskBoth({ task: { ...task, title: "Hello" }, turns: [{ n: 1, pictures: [], steps: [] }, { n: 2 }], canCopyChat: false })).toBe(false);
   await take(api, { provider: "openai", model: "gpt" });
   expect(api.ask.mock.calls[0]?.[0]).toContain("starts with a new chat");
+});
+
+function recordTurns() {
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (!path.includes("/turn?")) throw new Error("Unexpected request " + path);
+    bodies.push(JSON.parse(String(init.body)));
+    if (bodies.length === 1) throw new TypeError("Lost reply");
+    return Response.json({ ok: false, code: "NATIVE_CHAT_PAUSED", error: "You paused this chat." }, { status: 409 });
+  });
+  return bodies;
+}
+
+test("a question refused after a pause keeps the person's next draft", async () => {
+  const api = page();
+  api.set({ work: true });
+  input.value = "My next question";
+  const bodies = recordTurns();
+  await ask(api, "Keep checking", [], undefined, false, true);
+  expect(bodies).toEqual([expect.objectContaining({ prompt: "Keep checking", byItself: true })]);
+  api.set({ retryReady: true });
+  await admissionActs["retry-original"](null, null, api);
+  expect(bodies[1]).toEqual(bodies[0]);
+  expect(bodies[2]).toMatchObject({ prompt: "Keep checking", clientRequestId: bodies[0]?.clientRequestId });
+  expect(bodies[2]).not.toHaveProperty("byItself");
+  expect(api.state).toMatchObject({ sent: null, pending: null, chat: { task: { pausedByPerson: true } } });
+  expect(input.value).toBe("My next question");
+  expect(draft(task.taskId)).toBe("My next question");
+});
+
+test("Try again sends an automatic question as a message from the person who pressed", async () => {
+  const api = page(), bodies = recordTurns();
+  api.set({ work: true, chat: { ...chat, task: { ...task, pausedByPerson: true } },
+    fail: { kind: "fault", ai }, sent: { open: task.taskId, ai, text: "More", files: [], id: crypto.randomUUID(),
+      byItself: true, body: { prompt: "More" }, before: 1 } });
+  await acts.again(null, null, api);
+  expect(bodies).toEqual([expect.objectContaining({ prompt: "More" })]);
+  expect(bodies[0]).not.toHaveProperty("byItself");
+});
+
+test.each([false, true])("a named agent waits for the company and respects a pause in the meantime (paused %s)", async paused => {
+  vi.useFakeTimers();
+  const api = page(), agentId = "reminder-writer-a4";
+  const resting = { ...task, agentId, state: "released", canResume: true };
+  const fail = { kind: "fault", ai, returnsAt: Date.now() + 60_000 };
+  const waiting = { task: resting, events: [{ kind: "user", text: "Write a reminder", message: 1 }] };
+  vi.stubGlobal("location", { pathname: "/console/chat", search: "?agent=" + agentId });
+  api.set({ work: true, chat: waiting, fail });
+  const send = vi.fn(async () => Response.json({ ok: false, error: "Lost reply" }, { status: 503 }));
+  vi.stubGlobal("fetch", send);
+  acts.wait(null, null, api);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(send).not.toHaveBeenCalled();
+  if (paused) api.set({ chat: { ...waiting, task: { ...resting, pausedByPerson: true } } });
+  await vi.advanceTimersByTimeAsync(2_000);
+  if (paused) {
+    expect(send).not.toHaveBeenCalled();
+    expect(api.state).toMatchObject({ fail });
+    expect(api.say).toHaveBeenCalledWith("You paused this chat, so AMC sent nothing.");
+  } else {
+    expect(send).toHaveBeenCalledExactlyOnceWith("/api/v1/native-tasks/" + task.taskId + "/turn?agentId=" + agentId,
+      expect.objectContaining({ method: "POST", body: expect.stringContaining('"byItself":true') }));
+  }
 });
