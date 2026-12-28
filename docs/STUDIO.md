@@ -104,12 +104,12 @@ This is off until an owner allows it once for the workspace. The chat offers tha
 
 ## A search service for every AI
 
-Claude and OpenAI search the web themselves in a chat of words. For every other AI that uses tools, and for work in a folder, an owner chooses once who searches. Open **Connections**, then your AIs, and look for **Web search**.
+Claude and OpenAI search the web themselves in a chat of words. For every other AI that uses tools, and for work in a folder, an owner chooses once who searches. Open **Connections**, then your AIs, and look for **Web search**. Or press **Find** and type `web search`.
 
 **Claude or OpenAI.** Save a key of the company first. Then press **Use Claude** or **Use OpenAI**. AMC shows what changes, and you sign it with your password. When you work alone, tick that your own yes is enough. That is all.
 
 - Your key pays. One search costs about one cent: on 28 December 2026 both companies asked 10 dollars for 1,000 searches, and a little for the text that their AI reads. An agent with its own key pays with that key.
-- The price of each search stands in the signed record. It counts in the month limit of a person and in the limit in dollars of a chat. Where `amc budgets` counts dollars, AMC does not search with a company yet, and it says so.
+- The price of each search stands in the signed record. It counts in the month limit of a person and in the limit in dollars of a chat. **AI cost, day by day** and `amc usage` leave it out and say so. Where `amc budgets` counts dollars, AMC does not search with a company yet, and it says so.
 - The company gets the words of the search and nothing else from the chat.
 - This works only at the usual address of the company, and not in a regulated project.
 - **Stop using it** ends the searches from the next one on, also in work that runs already.

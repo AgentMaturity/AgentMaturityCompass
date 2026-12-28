@@ -97,7 +97,7 @@ first record there is no overdue time. A false `quietKnown` means AMC could not 
 `lastSeenKnown` means AMC could not check the records. In either case AMC cannot tell whether the agent is
 overdue. This check runs when you read the inventory. It sends no messages.
 
-For the same totals as `amc usage`, use `GET /api/v1/usage`. It leaves out test runs and questions from your
+For the same totals as `amc usage`, use `GET /api/v1/usage`. It leaves out web searches, pictures, test runs and questions from your
 own programs. It starts at local midnight on the first day of the month by default. You can give `since` and
 `until` as ISO times with a time zone. Check the returned window and the number of requests with unknown prices.
 For each group, including each agent and AI company pair, `usd` adds only priced calls. It stays `null`
