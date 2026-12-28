@@ -216,7 +216,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
   }));
 
   test("a no shows its reason as words, never as a page, and leads back to the answers", () => open("denied", async ({ page }) => {
-    await page.getByRole("heading", { level: 1, name: "Somebody said no. Change an answer to make a new plan." }).waitFor();
+    await page.getByRole("heading", { level: 1, name: "The answer was no. Change an answer to make a new plan." }).waitFor();
     expect(await box(page).locator("blockquote p").innerText()).toBe("It must not read the lists of other houses. <img src=x onerror=alert(1)>");
     expect(await page.locator("img[src=x]").count()).toBe(0);
     expect(await box(page).getByRole("link", { name: "Change my answers" }).getAttribute("href")).toBe(`./a4?new=1&project=${worlds.denied!.id}`);

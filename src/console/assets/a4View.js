@@ -7,7 +7,7 @@ import { answerSummary, choiceField } from "./a4Choices.js";
 import { QUESTION_LABELS, questionDisplay } from "./a4Questions.js";
 import { activeDraft, exclusionLine, PRACTICE_CHOICE, reservedApproval } from "./a4Who.js";
 import { cardLabel, codes, esc, isObject, list, shown, stageTitle, time } from "./a4Html.js";
-import { STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, record, say, sayCode, when } from "./a4Plain.js";
+import { FIRST_YES, STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, record, say, sayCode, when } from "./a4Plain.js";
 import { planDecision } from "./a4PlanStep.js";
 import { renderOutline } from "./a4Outline.js";
 import { laterFold, projectState } from "./a4Journey.js";
@@ -146,20 +146,20 @@ export function practiceBanner(project) {
  */
 export function approverChoiceHtml(start, { fold = false } = {}) {
   if (!isObject(start)) return "";
-  const practice = start.practiceAvailable === true;
+  const practice = start.practiceAvailable === true, first = practice ? FIRST_YES.risk : FIRST_YES.other, why = practice ? `<p class="muted">${FIRST_YES.why}</p>` : "";
   const second = `<p class="muted">Every Industry Pack is high risk or above, so a project started from a pack is governed as regulated: someone other than
       you approves each step, and nobody approves their own work. Add that person with Add a person, or on the project's Members card.</p>`;
   const alone = `<p class="muted">${practice ? PRACTICE_CHOICE : esc(start.practiceRefusal ?? "A practice project is not offered here.")}</p>`;
   const radio = (value, words, disabled) => `<label><input type="radio" name="practice" value="${value}"${value ? "" : " checked"}${disabled ? " disabled" : ""} /> ${words}</label>`;
-  // Home's form keeps the two explanations one click away (the console's text budget). The Build page asks it as two
+  // Home's form keeps the explanations one click away (the console's text budget). The Build page asks it as two
   // picture cards around the same radios, a practice card that is not offered saying why on its face.
-  if (fold) return `<fieldset class="a4-approvers"><legend>Who approves each step?</legend>${radio("", "A second person (needed for real work)")}
-    ${radio("yes", "Just me, as practice (for learning AMC alone)", !practice)}${moreInfo("Which should I pick?", second + alone)}</fieldset>`;
+  if (fold) return `<fieldset class="a4-approvers"><legend>${FIRST_YES.ask}</legend>${radio("", first)}
+    ${radio("yes", FIRST_YES.alone, !practice)}${moreInfo("Which should I pick?", why + second + alone)}</fieldset>`;
   const card = (value, words, line, iconName, disabled) => pictureCard({ title: words, line, iconName, className: `a4-approver-card${disabled ? " is-disabled" : ""}`,
     input: `<input type="radio" name="practice" value="${value}"${value ? "" : " checked"}${disabled ? " disabled" : ""} />` });
-  return `<fieldset class="a4-approvers a4-q" data-a4-q="approvers"><legend>Who approves each step?</legend>
-    <div class="picture-grid">${card("", "A second person", "Needed for real work", "people")}
-    ${card("yes", "Just me, as practice", practice ? "For learning AMC alone" : start.practiceRefusal ?? "Not offered here", "person", !practice)}</div>
+  return `<fieldset class="a4-approvers a4-q" data-a4-q="approvers"><legend>${FIRST_YES.ask}</legend>
+    <div class="picture-grid">${card("", first, practice ? "For real work" : "Needed for real work", "people")}
+    ${card("yes", FIRST_YES.alone, practice ? "For learning AMC" : start.practiceRefusal ?? "Not offered here", "person", !practice)}</div>${why}
     ${moreInfo("Which should I pick?", second + alone)}</fieldset>`;
 }
 
@@ -556,12 +556,12 @@ function itemRow(item, allowed, stage, nameFor) {
       ? ` ${actionButton("Acknowledge", "acknowledge", allowed.acknowledge, `data-item="${esc(item.id)}"`)}` : ""}</li>`;
 }
 
-/** What this step still needs, in words; `nameFor(key)` names a principal key as HTML (nameOf). The items as recorded stay under "Show the record". */
-export function renderMissing(readiness, stage, nameFor = esc) {
+/** What this step still needs, in words; `nameFor(key)` names a principal key as HTML (nameOf). `alone`: the person may approve alone, so nobody has to be invited. The items as recorded stay under "Show the record". */
+export function renderMissing(readiness, stage, nameFor = esc, alone = false) {
   const open = readiness.items.filter((item) => !["READY", "COMPLETE"].includes(item.status));
-  const group = (mandatory, row) => list(open.filter((item) => item.mandatory === mandatory).map(row), "Nothing.");
+  const group = (mandatory, row, items = open) => list(items.filter((item) => item.mandatory === mandatory).map(row), "Nothing.");
   return `<p>This step is ${sayCode("readinessStatus", readiness.status)}.${nextActionHtml(readiness.nextAction)}</p>
-    <h5>Needed before you go on</h5>${group(true, (item) => itemRow(item, readiness.allowed, stage, nameFor))}
+    <h5>Needed before you go on</h5>${group(true, (item) => itemRow(item, readiness.allowed, stage, nameFor), open.filter((item) => !alone || !item.reasonCodes?.includes("NO_SECOND_APPROVER")))}
     <h5>Good to have</h5>${group(false, (item) => itemRow(item, readiness.allowed, stage, nameFor))}
     ${record(`<p>Readiness <code>${esc(readiness.status)}</code></p><h4>Mandatory</h4>${group(true, (item) => itemRecord(item, nameFor))}
       <h4>Advisory</h4>${group(false, (item) => itemRecord(item, nameFor))}`, "missing")}`;

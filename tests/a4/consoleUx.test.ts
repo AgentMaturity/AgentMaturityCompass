@@ -111,7 +111,7 @@ describe("A4 start page", () => {
     for (const [plain, name] of [["1. Say what it is for", "Aspire"], ["2. Build it", "Assemble"], ["3. Fit it to your rules", "Adapt"], ["4. Release it", "Activate"]]) {
       expect(html).toContain(`<strong>${plain}</strong><small class="muted">${name}</small>`);
     }
-    expect(html).toContain("A second person has to approve each step.</strong> Add them now or later.");
+    expect(html).toContain("Other people approve the later steps, and in real work with a high risk every step.</strong> Add them now or later.");
     expect(html).toContain('<summary>Use the terminal instead</summary>');
     expect(html.indexOf("amc user add")).toBeGreaterThan(html.indexOf("Use the terminal instead"));
     expect(html).toContain("not an independent review");
