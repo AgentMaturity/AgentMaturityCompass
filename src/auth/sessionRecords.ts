@@ -187,11 +187,11 @@ function ownSessions(params: Credential, end?: { everywhere: true } | { id: stri
     let ended = 0, logoutHere = false;
     forEachSessionRecord(params.workspace, (path, record) => {
       if (record.userId !== me.userId || record.authSource !== me.authSource || record.username !== me.username ||
-          !Number.isSafeInteger(record.issuedTs) || !Number.isSafeInteger(record.expiresTs) || endsTs(record, hours) <= now ||
+          !Number.isSafeInteger(record.issuedTs) || !Number.isSafeInteger(record.expiresTs) || record.expiresTs <= now ||
           typeof record.sessionId !== "string" || (record.revoked && !pendingLogin(record))) return;
       const id = sha256Hex("amc/window/v1:" + record.sessionId), here = path === current.path;
-      const visible = !record.terminalProof && !record.pendingLogin && !record.revoked;
-      if (visible) sessions.push({ id, since: record.issuedTs, until: endsTs(record, hours), here, ...whereSeen(record, me.here === true) });
+      const until = endsTs(record, hours), visible = !record.terminalProof && !record.pendingLogin && !record.revoked && until > now;
+      if (visible) sessions.push({ id, since: record.issuedTs, until, here, ...whereSeen(record, me.here === true) });
       if (!end || ("id" in end && (!visible || end.id !== id))) return;
       if (here) { logoutHere = "id" in end; return; }
       markRevoked(path, record);
