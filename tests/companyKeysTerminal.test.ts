@@ -128,3 +128,33 @@ test("the key a chat asks for in the terminal follows the same rules", async () 
   await expect(deps.storeCredential(input(madeUp()))).rejects.toThrow("xAI did not accept this key.");
   expect(await stored("XAI_API_KEY")).toBe(key);
 });
+
+test("an agent key is checked before storage and changing it needs confirmation", async () => {
+  const { keepAgentKey, testCompanyKey } = await import("../src/llm/companyKeys.js");
+  const store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
+  const name = "AGENT_SHOP_OPENAI_API_KEY";
+  const keep = (value: string | null, confirmed = false) => keepAgentKey(store, folder, "openai", name, value, confirmed);
+  try {
+    await expect(keep(null)).rejects.toMatchObject({ code: "A4_KEY_MISSING" });
+    await expect(keep("bad")).rejects.toMatchObject({ code: "A4_KEY_FORM" });
+    await expect(keep("sk-ant-" + madeUp())).rejects.toMatchObject({ code: "A4_KEY_OTHER_COMPANY" });
+    expect(companies.asked).toHaveLength(0);
+    const first = madeUp();
+    expect(await keep(first)).toMatchObject({ test: "accepted", line: name + " https://api.openai.com" });
+    await expect(keep(madeUp())).rejects.toMatchObject({ code: "A4_KEY_REPLACE" });
+    companies.answer = () => ({ status: 403 });
+    await expect(keep(madeUp(), true)).rejects.toMatchObject({ code: "A4_KEY_REFUSED" });
+    expect(store.resolve(credentialRef(name))).toBe(first);
+    const place = { baseUrl: "https://firm.example.org", keyName: "FIRM_AI_API_KEY", own: true };
+    for (const [status, result] of [[401, "refused"], [200, "accepted"], [404, "not-tested"], [503, "not-tested"]] as const) {
+      companies.answer = () => ({ status });
+      expect(await testCompanyKey(folder, "openai", { place, value: madeUp() })).toMatchObject({ test: result });
+    }
+    companies.answer = () => ({ status: 401 });
+    expect((await testCompanyKey(folder, "gemini", madeUp())).reason).toContain("minute");
+    companies.answer = () => ({ status: 400, text: "anthropic-workspace-id" });
+    expect((await testCompanyKey(folder, "anthropic", madeUp())).reason).toContain("organization");
+    companies.answer = () => "offline";
+    expect((await testCompanyKey(folder, "openai", madeUp())).test).toBe("not-tested");
+  } finally { await store.close(); }
+});
