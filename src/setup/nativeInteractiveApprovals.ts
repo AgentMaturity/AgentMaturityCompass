@@ -224,7 +224,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const above = asked !== null && gitBeginsAbove(workspace, asked.command);
     if (above) say(GIT_ABOVE);
     const person = terminalPerson(workspace), own = asked !== null && !above && person !== null && commitWithoutName(workspace, person, asked.command) ? await nameFromGit(workspace) : null;
-    if (own !== null) say(`Git does not know your name in this folder yet, so this commit would fail. Type c to commit as ${own.name} <${own.address}>, the name from your own Git settings.`);
+    if (own !== null) say(`This step makes a commit, and Git does not know your name here yet. Type c to commit as ${own.name} <${own.address}>, the name from your own Git settings.`);
     // A check of the folder and a question from outside the chats of AMC have nobody who hands the words on.
     const tells = !check && item.request.intentId.startsWith("apr_");
     let named = false; // c has done its work
