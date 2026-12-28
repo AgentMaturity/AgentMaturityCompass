@@ -20,7 +20,7 @@ An owner can sign once that commands which only look, such as `ls src`, run with
 
 Type `/goal` and one sentence, and the AI works until your checks pass or its rounds are used. A check can use a file that the AI changed, so read the changes before you rely on the work.
 
-Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport and A4 stand in the chat: behind the button **AMC** in every message box and behind `/score` to `/a4`. Each opens a card beside the chat with one answer, a few facts and the next step. You can make an agent from a chat. What you wrote becomes its job, and the plan opens beside the chat.
+Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport and A4 stand in the chat: behind the button **AMC** in every message box and behind `/score` to `/a4`. Each opens a card beside the chat with one answer, a few facts and the next step. You can make an agent from a chat. What you wrote becomes its job, and the plan opens beside the chat. A new chat with the agent on the page begins with the AI that you chose in its Setup, and AMC sends its job and its rules along.
 
 Open **About you** to tell AMC how to answer and choose which AIs may see your notes. In **Connections**, use **Bring your things** to review notes and skills from Claude Code or Codex. Keys and sign-ins stay behind. AMC can also ask your password program for the key of an AI company each time, and then it keeps no key itself. See [A key from your password program](KEY_PROGRAM.md). An owner can choose **Keep this as a skill** under a finished answer, read the draft and save it.
 
@@ -37,7 +37,7 @@ Share a case file and send its check code separately. The recipient can check th
 - `amc status` and `amc usage` speak in sentences. A script reads `/readyz` and `amc usage --json`. `amc alerts test` exits 1 when the signed alert rules of a folder are gone.
 - Without a rule of an owner a sign-in lasts 8 hours at most. An owner can allow up to 30 days on **People and roles**.
 - At a terminal AMC makes a rule less strict only where one person owns the folder alone. Everywhere else an owner signs that on the page.
-- **Stop** ends an answer and keeps a yes for small changes. **Ask me again** or `/mode usual` ends that yes.
+- **Stop** ends an answer and keeps a yes for small changes. **Ask me again** or `/mode usual` ends that yes. In a folder for regulated work AMC asks before every change, and nobody can switch that off there.
 - AMC refuses a PDF when the file says in plain sight that it holds a script or starts a program.
 - Press Enter to continue in `amc account`. Other owners see a notice when someone creates an owner in the terminal.
 - The names that open a password store, such as `OP_SERVICE_ACCOUNT_TOKEN` and `BW_SESSION`, stay with AMC. An agent, a command or a tool program that AMC starts for an AI does not inherit them. [A key from your password program](KEY_PROGRAM.md) names them all and says how one tool program can still get one.
