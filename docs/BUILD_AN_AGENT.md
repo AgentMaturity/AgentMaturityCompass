@@ -20,7 +20,7 @@ Did a chat already do what you need? Open **More** under the answer and choose *
 
 ## Who has to agree
 
-You can write a plan alone. To put an agent to real work you need other people, and nobody approves their own plan. Under the usual rules for regulated work, two other people finish **Setup**. Invite them under **People and roles**.
+You can write a plan alone. While nobody else can sign in and the risk is low or medium, you also say yes yourself to **Job** and to the beginning of **Setup**, and the record shows it. With a high risk, and from the end of **Setup** on, you need other people: nobody approves their own plan there. Under the usual rules for regulated work, two other people finish **Setup**. Invite them under **People and roles**.
 
 The plan is written in AMC. The place where the agent works for real is a server of yours. [What a real start needs](A4_FORGE.md#deployment-boundary) says which parts AMC does and which parts you do.
 

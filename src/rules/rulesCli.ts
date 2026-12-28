@@ -61,14 +61,15 @@ export function personRefusal(workspace: string): string | null {
   return person.ok ? null : `Signing a rule needs you at your own terminal, and ${operatorRefusalText(person)}. ${NOT_SIGNED}`;
 }
 
-/** Shows what changes, asks for each point that is less strict, then asks for the signature. Null: the person said no. */
+/** Shows what changes and asks for each point that is less strict. The last question is the signature. Null: the person said no. */
 export async function signChange(workspace: string, change: Pick<ListChangeInput, "edit" | "tried" | "from">, say: (line: string) => void, ask: AskPerson): Promise<ListSigned | null> {
   const input: ListChangeInput = { ...change, workspace, ownerId: THIS_COMPUTER, checkOwner: () => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); } };
   const seen = await changeList(input);
   for (const text of seen.words) say(text);
   for (const text of seen.also) say(text);
-  for (const point of seen.weaker) if (!await ask(`Less strict: ${point} Allow this?`)) return null;
-  if (!await ask("Sign this change?")) return null;
+  const points = seen.weaker.map((point) => `Less strict: ${point} `);
+  for (const point of points.slice(0, -1)) if (!await ask(`${point}Allow this?`)) return null;
+  if (!await ask(`${points.at(-1) ?? ""}Sign this change?`)) return null;
   return await changeList({ ...input, approve: seen.digest, confirmed: seen.weaker }) as ListSigned;
 }
 

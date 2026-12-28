@@ -216,7 +216,7 @@ export function recordControlResults(input: { workspace: string; projectId: stri
   const path = `a4-projects/${input.projectId}/control-results/${resultsSha256}.json`;
   try {
     // Owner mode first, so agent mode creates no directory either (writeSignedControlResults asserts it again).
-    assertOwnerMode(input.workspace, "control results sign");
+    assertOwnerMode(input.workspace, "catalog compile");
     writeSignedControlResults(input.workspace, join(resultsDirectory(input.workspace, input.projectId), `${resultsSha256}.json`), results);
   } catch (error) {
     if (error instanceof A4StoreError) throw error;

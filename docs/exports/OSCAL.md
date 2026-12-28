@@ -54,7 +54,7 @@ Code: `src/exports/oscal/` (`oscalIds.ts`, `oscalCatalog.ts`, `oscalProfile.ts`,
 AMC writes a control-result file for export only through `writeSignedControlResults(workspace, path, results)`
 (`src/catalog/evidence/signedResults.ts`). It writes the results as JSON and signs the sha256 of exactly the bytes
 written as `CONTROL_RESULT` through the workspace signing policy (`signDigestWithPolicy`), in `<file>.sig`
-(`digestSha256`, `signature`, `signedTs`, `signer`, `envelope`). It is blocked in agent mode (`control results sign`)
+(`digestSha256`, `signature`, `signedTs`, `signer`, `envelope`). It is blocked in agent mode (the refusal names `catalog compile`)
 and refuses a path under `.amc/`. No CLI command writes a results file yet: a new command path waits for the P0-01
 freeze to lift.
 

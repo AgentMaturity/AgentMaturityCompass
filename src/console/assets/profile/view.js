@@ -36,14 +36,15 @@ function ways(isOwner, second) {
 const plates = (ais) => ais === undefined ? "Looking for your AIs…" : ais === null ? "AMC cannot read your AIs now."
   : ais.length ? ais.map(name => html`<span class="y-plate">${name}</span>`) : "AMC found no saved AI key or signed-in ChatGPT plan.";
 
+const SOON = "One moment."; // for a part that AMC still reads
 const password = name => `amc user password ${commandName(name)}`;
 
 const aboutLink = PAGE_NAMES["about-you"] || CANONICAL_NAV.some(link => link.href === "./about-you");
 
 function aboutYou({ about, used }) {
-  return html`<section class="block"><h2>What AMC knows about you</h2><p>${note(about)}</p>
+  return html`<section class="block"><h2>What AMC knows about you</h2><p>${about === undefined ? SOON : note(about)}</p>
     ${aboutLink && btn("About you", { to: "./about-you" })}
-    ${!Array.isArray(used) ? html`<p>AMC cannot check which chats used these lines.</p>` :
+    ${!Array.isArray(used) ? html`<p>${used === undefined ? SOON : "AMC cannot check which chats used these lines."}</p>` :
       used.length ? html`<h3>Last chats that used your lines</h3><ul class="card">${used.map(chat => html`<li class="y-session">
         <a class="link" href="./chat?chat=${encodeURIComponent(chat.chat)}">Chat on ${time(chat.at)}</a>
         <span>${chatUse(chat.kinds)}</span></li>`)}</ul>` :
@@ -60,7 +61,7 @@ function signIns({ sessions }, person) {
       <p>${row.browser && row.system !== "a computer" && `${row.here ? `${row.browser} on` : "On"} ${row.system}. `}Since ${time(row.since)}. Ends by itself on ${time(row.until)}.</p></div>
       ${btn("End it", { act: "endSession", val: row.id })}</li>`)}</ul>` :
       html`<div class="card y-session"><div><strong>This window</strong><p>${person.window}</p>
-      <p>AMC cannot read your sign-ins now.</p></div>${btn("End it", { act: "amc-out" })}</div>`}
+      <p>${sessions === undefined ? SOON : "AMC cannot read your sign-ins now."}</p></div>${btn("End it", { act: "amc-out" })}</div>`}
   </section>`;
 }
 

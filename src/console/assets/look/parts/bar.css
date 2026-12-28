@@ -65,7 +65,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 14px;
   border: 0;
@@ -376,6 +376,8 @@ main[data-drop]::after {
   }
 
   .c-pill {
+    min-width: 44px;
+    justify-content: center;
     padding: 0 10px;
   }
 
@@ -391,13 +393,17 @@ main[data-drop]::after {
     margin-left: -12px;
   }
 
+  /* The level and the name of the settings button still belong to its accessible name. */
   .c-pill:not(.who) span {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 }
 
 /* 400 percent on a small window: the name of the AI stays whole and takes a line of its own. */
-@media (max-width: 380px) {
+@media (max-width: 400px) {
   .c-tools {
     flex-wrap: wrap;
     justify-content: flex-end;

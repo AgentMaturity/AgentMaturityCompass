@@ -38,6 +38,11 @@ async function look(journey: Journey, name: "alice" | "bob" | "audrey"): Promise
   for (const { releaseId } of (replies[`${base}/releases`]?.body.data?.releases ?? []) as { releaseId: string }[]) await read(`${base}/releases/${releaseId}`);
   return { id: journey.p.projectId, me: { userId: who.userId, username: name, roles: ROLES[name]! }, replies };
 }
+/** The project and the session each report presence independently of changes to the plan. */
+export function planPost(path: string, method: string): boolean {
+  return method === "POST" && path !== "/auth/here" && !path.endsWith("/presence");
+}
+
 /** Answers of one world, for a stand-in. `more` answers first. Nothing is written. */
 export const inWorld = ({ replies }: World, more: NonNullable<Answers["instead"]> = () => false): NonNullable<Answers["instead"]> => (path, method) =>
   more(path, method) || (path.startsWith("/approvals/requests/") ? { status: 200, body: { ok: true, data: null } } : method === "POST" && path.endsWith("/presence") ? { status: 200, body: { ok: true, data: { presence: [] } } } : method === "GET" && replies[path] ? { status: replies[path]!.status, body: replies[path]!.body } : false);

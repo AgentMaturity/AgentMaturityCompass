@@ -181,6 +181,7 @@ function decide(api, decision) {
     if (!asked || !preview || api.state.blocked || preview.expiresTs <= Date.now() || (decision === "APPROVE_EXECUTE" && !confirmed(api.state))) return;
     const reason = document.getElementById("f-reason").value.trim();
     const answer = await apiPost(requestPath(asked.id) + "/decide", { decision, ...(reason && { reason }), expectedRequestDigestSha256: preview.requestDigestSha256 });
+    window.dispatchEvent?.(new Event("amc-requests-changed")); // the number beside Approvals counts again (look/frame.js)
     if (answer?.approval?.approvalRequestId !== asked.id || !answer.approval.status) return api.draw({ ...clear, preview: null, error: "Check the question before answering again." });
     api.draw({ ...clear, preview: null, answered: decision === "DENY" ? "You said no." : "You said yes." });
     api.draw(await question(asked.id, api.me));

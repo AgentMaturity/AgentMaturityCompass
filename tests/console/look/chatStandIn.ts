@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MOST_STEPS, USUAL_STEPS } from "../../../src/agent/answerSteps.js";
+import type { FleetInventoryRow } from "../../../src/fleet/inventory.js";
 import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
 import { deleteQuestion } from "../../../src/studio/nativeTaskDelete.js";
 import type { NativeTaskEvent, NativeTaskView } from "../../../src/studio/nativeTaskTypes.js";
 import type { ChatAi, Choices } from "../../../src/settings/chatSettings.js";
+import { SURFACES, type SurfaceCard } from "../../../src/surfaces/card.js";
 import { SettingsError } from "../../../src/settings/settingsStore.js";
 import { answerKeys, answerPlan, keyStore } from "./keyStandIn.js";
 import { ProgramStandIn } from "./programStandIn.js";
@@ -64,6 +67,7 @@ const LOCAL = ["stub", "ollama", "lmstudio", "vllm", "llamacpp"];
 const PERSONAL = ["ondevice", "chatgpt"];
 const COMPANIES = ["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "groq", "mistral", "xai", "openrouter", "together", "fireworks"];
 const PICTURES = ["openai", "openai-responses", "anthropic", "gemini", "ollama"];
+const keyCompany = (provider: string) => provider.replace(/-(?:responses|audio)$/, "");
 const BUSY = ["starting", "running", "cancel-requested"];
 const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "toolNames", "mcp", "prompt", "input", "maxSteps", "maxTokens", "settings"],
@@ -75,6 +79,36 @@ const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** The first words of a text, at most 60 characters, cut at a word: the name that a chat gets by itself. */
 const firstWords = (text: string) => (text.length <= 60 ? text : text.slice(0, 61).replace(/\s+\S*$/, "")).replace(/\s+/g, " ").trim();
+
+function cardsFor(agentId: string): SurfaceCard[] {
+  const agent = encodeURIComponent(agentId);
+  const pages = { score: `./agent?agent=${agent}`, shield: `./tune?agent=${agent}`, enforce: `./agent-rules?agent=${agent}`,
+    vault: "./trust", watch: `./agent-runs?agent=${agent}`, comply: "./compliance", fleet: "./fleet", passport: "./passport", a4: "./a4" };
+  return SURFACES.map(surface => ({ surface, agentId, page: pages[surface], state: "empty", brief: "Not set up yet",
+    says: "AMC is not set up in this folder yet. Open a chat here, and AMC sets it up.", facts: [], steps: [{ label: "Open a chat", command: "chat" }], at: null }));
+}
+
+function chatPanel(path: string, url: URL, agentId: string): object | undefined {
+  switch (path) {
+    case "/api/v1/surfaces": return { cards: cardsFor(url.searchParams.get("agentId") ?? "default") };
+    case "/api/v1/setups": return { seen: "", damaged: null, setups: [], terminal: [] };
+    case "/api/v1/fleet/agents": return { agents: [{ id: agentId, hasConfig: true, configSigned: true }], total: 1 };
+    case "/api/v1/fleet/inventory": {
+      if (url.search !== "?light=1") return undefined;
+      const agent: Omit<FleetInventoryRow, "cost"> = {
+        agentId, registered: true, making: false, agentName: null, owner: null, role: null, domain: null, primaryTask: null,
+        environment: null, riskTier: null, runtimes: [], hooks: [], lastModel: null, watchedRuns: 0, limit: null, quiet: null,
+        quietKnown: true, lastSeenTs: null, budget: null, freeze: { active: false, incidentIds: [] }, missing: ["an owner", "a budget", "verified control"] };
+      return { generatedTs: Date.now(), summary: { registered: 1, withoutOwner: 1, unregistered: 0, frozen: 0, belowMinimum: 1 },
+        agents: [agent], unregistered: [], lastSeenKnown: true,
+        freezeScope: "A freeze stops only calls that are routed through AMC. An agent that calls a model or a tool directly, without AMC in the path, is not stopped. Read-only actions stay allowed." };
+    }
+    case "/api/v1/fence/reached": return {
+      checked: true, sentence: `Commands and web tools reached no web site ${url.searchParams.has("session") ? "in this chat" : "in the last 7 days"}.`,
+      gaps: [], sites: [], more: 0, allowed: [], wanted: [] };
+    default: return undefined;
+  }
+}
 
 export class ChatStandIn {
   readonly programs = new ProgramStandIn();
@@ -155,7 +189,7 @@ export class ChatStandIn {
     const provider = patch.provider ?? "stub";
     return {
       taskId: id(), sessionId: id(), agentId: this.agent, title: "New chat", provider, model: FIRST_MODEL[provider] ?? null, tools: "none", toolsDigest: null,
-      maxSteps: (patch.settings?.["chat.steps"] as number | undefined) ?? 64, maxTokens: 8192, revision: 1, clientRequestId: "", lastClientRequestId: "", state: "idle", createdAt: Date.now(), updatedAt: Date.now(),
+      maxSteps: (patch.settings?.["chat.steps"] as number | undefined) ?? USUAL_STEPS, maxTokens: 8192, revision: 1, clientRequestId: "", lastClientRequestId: "", state: "idle", createdAt: Date.now(), updatedAt: Date.now(),
       archived: false, turnEndReason: null, error: null, completion: { status: "not-checkable", reason: "no-checks", turn: 1 } as ChatView["completion"],
       validationSelection: null, validation: { status: "not-requested", turn: null, configSha256: null, checks: [] } as unknown as ChatView["validation"],
       validationOutputs: [], plans: [], verification: "not-verified", verificationScope: null, approvals: [], approvalError: null,
@@ -266,6 +300,11 @@ export class ChatStandIn {
   /* ---- the requests ---- */
 
   async answers(request: IncomingMessage, response: ServerResponse, path: string, url: URL): Promise<boolean> {
+    const panel = request.method === "GET" ? chatPanel(path, url, this.agent) : undefined;
+    if (panel !== undefined) {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, data: panel }));
+      return true;
+    }
     if (path.startsWith("/api/v1/program-chats")) {
       await this.programs.answer(request, response, path, url);
       return true;
@@ -367,13 +406,13 @@ export class ChatStandIn {
       maxTextBytes: 262_144, maxFileBytes: 655_360, maxSerializedPartsBytes: 10_485_248, maxPromptFrameBytes: 12_582_912, modelSupport: "not-probed" };
     const provider = (name: string) => ({
       id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
-      credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(name.replace("-responses", "").replace("-audio", "")), source: null }
+      credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(keyCompany(name)), source: null }
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
     return {
       schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in", ...(this.order && { start: { ais: this.order, ...(this.work && { work: this.work }) } }),
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
-      limits: { maxActive: 4, maxSteps: 256, steps: 64, maxTokens: 16_384, turnTimeoutMs: 3_600_000, idleTimeoutMs: 900_000, lifetimeMs: 10_800_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 262_144 },
+      limits: { maxActive: 4, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: 16_384, turnTimeoutMs: 3_600_000, idleTimeoutMs: 900_000, lifetimeMs: 10_800_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 262_144 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
         checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }
     };
@@ -430,7 +469,7 @@ export class ChatStandIn {
     const chat: Chat = { view, events: [], ends: [], words: "", held: false, readers: new Set() };
     this.chats.set(view.taskId, chat);
     await wait(this.startTakes);
-    const company = ![...LOCAL, ...PERSONAL].includes(view.provider) && !this.keys.saved.includes(view.provider);
+    const company = ![...LOCAL, ...PERSONAL].includes(view.provider) && !this.keys.saved.includes(keyCompany(view.provider));
     if (company) {
       this.#set(chat, { state: "failed", sessionId: null, history: { status: "not-started" } as unknown as ChatView["history"], error: "The selected provider's operator credential reference is not configured." });
     } else {

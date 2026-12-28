@@ -104,8 +104,10 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "lease revoke",
     // The destination registry admits or holds every session once a plan is active; profile writes under .amc/.
     "residency init",
-    "residency sign",
     "residency profile",
+    // Each writes a signed record. `amc residency-policy --list` reads, so agent mode runs it.
+    "residency-policy --region",
+    "tenant-register",
     // P1-23: clearing the hook audit latch (src/bridge/hookAuditLatch.ts).
     "connect hooks health --recover-latch",
     // HP-06: restoring files from a session's checkpoints is the person's act, never an agent's.
@@ -141,7 +143,6 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "domain apply --activate-profile",
     "catalog compile",
     "passport card",
-    "control results sign",
     "alerts init",
     "alerts test",
     "freeze lift",
@@ -161,8 +162,6 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "approvals approve",
     "approvals deny",
     "action resolve",
-    // The reconcile() API (P1-04); it has no CLI path yet.
-    "action reconcile",
     "whatif targets",
     "whatif equalizer",
     "benchmark ingest",

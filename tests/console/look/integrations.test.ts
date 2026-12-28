@@ -84,7 +84,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         expect(await clean()).toBe(true);
         expect(actions).toEqual(["preview"]);
         await page.getByRole("button",{name:"Save this channel"}).click();
-        await page.getByText(/Teams accepted the test/).waitFor();
+        await page.locator("[data-result]").getByText("AMC saved team. The test went out. Look for it there.", { exact: true }).waitFor();
         expect(actions).toEqual(["preview","apply"]);
         expect(await clean()).toBe(true);
       }, {}, {instead:answer});

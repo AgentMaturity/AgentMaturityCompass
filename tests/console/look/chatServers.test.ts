@@ -114,7 +114,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the tool programs of 
         await page.getByText("calendar did not start, so this chat works without it.").waitFor();
         await open.click();
         await box.getByText("This chat keeps the tool programs that it began with.").waitFor();
-        expect(await box.getByRole("switch").count()).toBe(0);
+        const kept = box.getByRole("region", { name: "Tool programs" });
+        expect(await kept.locator("li strong").allTextContents()).toEqual(["notes:", "calendar:"]);
+        expect(await kept.getByRole("switch").count()).toBe(0);
         await picture(page, `servers-kept-${width}-${mode}`);
         expect(trouble).toEqual([]);
         for (const measure of [faint, cutOff, outOfReach, tooSmall]) expect(await measure(page), measure.name).toEqual([]);

@@ -6,7 +6,7 @@ import { facts, names, tools, type Tool } from "./toolData.js";
 
 const ready: Partial<Record<Tool, string>> = {
   ...Object.fromEntries(names.map(name => [name, "#app .card"])),
-  ops: "#ready .table-wrap", trust: "#app .table-wrap", signatures: "#app .empty-state",
+  ops: "#ready .table-wrap", trust: 'main .table-wrap [data-act="key-save"]', plugins: 'main a[href="./plugins?add=1"]', signatures: "#app .empty-state",
   budgets: "#budgetFields input", leases: "#leaseFields", industrypacks: ".station-tile",
   benchmarks: "#benchPubReqBtn", assurance: "#assuranceRunNow", audit: "#auditRefreshCache", standard: "#standardGenerateBtn"
 };
@@ -24,11 +24,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
       await page.locator(ready[name]!).first().waitFor();
       expect(await page.locator("h1").count()).toBe(1);
       expect(await page.locator(".nav [data-place]").count()).toBe(6);
-      expect(await page.locator(".back").getAttribute("href")).toBe("./toolbox");
+      const ownPage = name === "plugins" || name === "trust";
+      if (ownPage) {
+        expect(await page.locator("h1").innerText()).toContain(name === "trust" ? "AMC signs the records." : "No plugins yet.");
+        await page.locator(".me").click();
+        const all = page.getByRole("dialog").getByRole("link", { name: "All tools" });
+        expect(await all.getAttribute("href")).toBe("./toolbox");
+        await page.keyboard.press("Escape");
+      } else {
+        expect(await page.locator(".back").getAttribute("href")).toBe("./toolbox");
+      }
       expect(await page.locator(".page form[aria-label=Agent]").count()).toBeLessThanOrEqual(1);
       expect(await page.locator(".page .row").evaluateAll(rows => rows.every(row =>
         row.querySelectorAll(":scope > .go").length <= 1))).toBe(true);
-      expect(await page.locator("#status").innerText()).not.toContain("Signed in as");
+      expect(await page.locator(ownPage ? "main" : "#status").innerText()).not.toContain("Signed in as");
       expect(await page.locator(".empty-state thead:visible").count()).toBe(0);
       expect(await page.locator(".page [placeholder]").evaluateAll(fields => fields.filter(field =>
         !(field as HTMLInputElement).labels?.[0]?.textContent?.trim()).map(field => field.id))).toEqual([]);
@@ -57,15 +66,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
           expect(issues, name + " " + colorScheme + " " + width).toEqual([]);
         }
       }
-      await page.locator(".back").focus();
+      await page.locator(ownPage ? ".find" : ".back").focus();
       await page.keyboard.press("Tab");
       expect(await page.evaluate(() => document.activeElement?.matches(":focus-visible"))).toBe(true);
       await page.evaluate(() => window.dispatchEvent(new Event("amc-session-ended")));
-      expect(await page.locator("#app").count()).toBe(0);
+      expect(await page.locator(ownPage ? "main .lede" : "#app").count()).toBe(0);
       expect(await page.locator("#shellNotice").innerText()).toContain("signed out");
       expect(trouble.filter(line => !line.includes("blocked by Playwright"))).toEqual([]);
     }, {}, { instead: path => {
       const key = path.split("?")[0]!;
+      if (name === "trust" && key === "/api/v1/signing-keys") return { status: 200, body: { ok: true, data: {
+        complete: true, wall: "up", keys: [{ signs: ["Records"], place: "This computer", since: null, before: 0, fingerprint: "a".repeat(64) }]
+      } } };
+      if (name === "plugins" && key === "/api/v1/addons") return { status: 200, body: { ok: true, data: {
+        plugins: [], native: { broken: false, addons: [], requests: [], places: [] }
+      } } };
+      if (name === "plugins" && key === "/api/v1/a4/options") return { status: 200, body: { ok: true, data: { workspace: { readOnly: false } } } };
       if (key in facts) return { status: 200, body: facts[key] };
       return tools[name].some(url => url.split("?")[0] === key) ? { status: 200, body: {} } : false;
     } });

@@ -30,7 +30,7 @@ async function owner({ page, console: base, answers }: Look) {
   const calls: string[] = [];
   let pending = false;
   answers.instead = (path, method) => {
-    if (!path.startsWith("/auth/")) return false;
+    if (!path.startsWith("/auth/") || path === "/auth/here") return false;
     calls.push(method + " " + path);
     if (path === "/auth/first-owner") return method === "POST" ? reply(201, { created: true }) : reply(200, { setup: "command" });
     if (path === "/auth/login") { pending = true; return reply(202, { check: true }); }
@@ -134,10 +134,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the first minute", ()
       let logouts = 0;
       answers.instead = path => {
         if (path === "/auth/logout") logouts++;
-        return path === "/auth/start" ? reply(403, { ok: false, code: "START_LINK_DONE", error: "This link has done its work. Type amc again." }) : false;
+        return path === "/auth/start" ? reply(403, { ok: false, code: "START_LINK_DONE", error: "This link has done its work. Type amc up." }) : false;
       };
       await openLink(page, base + "/chat", "start", code());
-      await page.getByText(mac ? "Open the app again." : "Type amc again.").waitFor();
+      await page.getByText(mac ? "Open the app again." : "Type amc up.").waitFor();
       expect(logouts).toBe(0);
       await fits(page);
     }, { userAgent: mac ? "AMCStudio/1" : "test" }), BUSY_MAC);
@@ -183,7 +183,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the first minute", ()
       await page.keyboard.press("Escape");
       ended = true;
       await page.getByRole("button", { name: "Invite people" }).click();
-      await page.getByText("Type amc again.", { exact: false }).waitFor();
+      await page.getByText("Type amc up.", { exact: false }).waitFor();
     }), BUSY_MAC);
 
   test("a full account can read and acknowledge the exact chat-link notice", () =>

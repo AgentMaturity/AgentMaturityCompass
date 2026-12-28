@@ -23,7 +23,7 @@ const title = (stage) => (typeof stage === "string" && stage ? stage[0].toUpperC
 const STEPS = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
 
 const WHAT_IS_A_PROJECT = "An agent project takes one agent from a brief to a recorded deployment in four stages. "
-  + "Each stage asks you questions, AMC drafts from your answers, and a second person approves before the project moves on.";
+  + "Each stage asks you questions, AMC drafts from your answers, and the project moves on when it has its approvals.";
 /** How far one person gets (docs/A4_FORGE.md, "How many people a walk needs"): the default policy's first three gates take one approval. */
 export const PRACTICE_IS = "A practice project lets you try A4 Forge alone. Each stage asks you questions, AMC drafts from your answers, and you "
   + "approve your own steps; each such approval is recorded as self-approved. Alone you can get as far as building the agent in step 2, Build it "
@@ -344,7 +344,7 @@ function gateMove(ctx, kind) {
     if (excluded && selfApproves(readiness, gate.required) && ctx.allowed?.decide?.allowed === true) {
       return { now: `${SELF_APPROVE} Write a reason in the Approvals card, then press Approve.`, act: { label: "Write your reason", focus: '.a4-approvals [name="reason"]' } };
     }
-    if (excluded) return { now: `Waiting for ${gate.required > 1 ? "the other approvers" : "a second person"} to approve: ${gate.approvals ?? 0} of ${gate.required ?? "?"} approvals so far. ${SOD}, so someone else decides.`,
+    if (excluded && !selfApproves(readiness, gate.required)) return { now: `Waiting for ${gate.required > 1 ? "the other approvers" : "a second person"} to approve: ${gate.approvals ?? 0} of ${gate.required ?? "?"} approvals so far. ${SOD}, so someone else decides.`,
       why: WAITING_HOW, act: COPY_LINK };
     const refusals = list(ctx.allowed?.decide?.reasonCodes);
     if (refusals.includes("A4_DUPLICATE_DECISION")) return { now: `You have decided this one. Waiting for the other approvers: ${gate.approvals ?? 0} of ${gate.required ?? "?"} approvals so far.`,
@@ -355,7 +355,7 @@ function gateMove(ctx, kind) {
     }
     // Someone who cannot approve reads why here, not only in a disabled button's tooltip (A4-07).
     if (ctx.allowed?.decide && ctx.allowed.decide.allowed !== true && refusals.length) {
-      return { now: `You cannot approve this one yet. ${reasonsText(refusals)}`, act: { label: "Go to the Members card", focus: ".a4-members" } };
+      return { now: `You cannot approve this one yet. ${reasonsText(refusals)}`, act: selfApproves(readiness, gate.required) ? { label: "Show what is missing", focus: "#a4Missing" } : { label: "Go to the Members card", focus: ".a4-members" } };
     }
     const reserved = reservedApproval(gate, readiness, me);
     if (reserved) return { now: reserved, waits: true };
@@ -580,12 +580,12 @@ export function renderIntro({ creating = true, canAdd = false } = {}) {
       <p class="muted" role="status" data-a4-add-status></p>
       <button type="submit" class="secondary">Add this person</button></form>` : ""}
     ${moreInfo("Who approves?", `<ol class="a4-intro-steps">${steps}</ol>
-      <div class="a4-approver-note"><p><strong>A second person has to approve each step.</strong> Add them now or later.</p>
+      <div class="a4-approver-note"><p><strong>Other people approve the later steps, and in real work with a high risk every step.</strong> Add them now or later.</p>
       <p><a class="button secondary" href="./users">Open Users</a></p>
       <details class="a4-terminal"><summary>Use the terminal instead</summary>
         <p class="muted">In the workspace folder run ${code(addUserCommand())}. Later steps need two approvers, and Fit it to your rules (Adapt)
         needs two besides the one who asks who hold AUDITOR or OWNER (${code("--role APPROVER,AUDITOR")}).</p></details>
-      <p class="muted">${esc(SOD)}. ${esc(NOT_INDEPENDENT)}.</p></div>`)}</section>`;
+      <p class="muted">For these steps one more rule counts. ${esc(SOD)}. ${esc(NOT_INDEPENDENT)}.</p></div>`)}</section>`;
 }
 
 /** What the Add a person form shows after Studio answers: the first password (once) and the notes, in words. */

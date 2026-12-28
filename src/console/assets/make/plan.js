@@ -14,10 +14,11 @@ import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.j
 import { originOf } from "./chatBrief.js";
 import { backTo, briefAddress, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
-import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan } from "./planWords.js";
+import { KNOWN, QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
 import { pic } from "./pics.js";
 import { partAddress, partOf, ruleRow } from "./partQuestions.js";
 import { dressRelease } from "./release.js";
+export { knownBefore, mayAlone } from "./planWords.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const root = () => document.getElementById("app");
@@ -47,7 +48,8 @@ function marked(ctx, at, words, { live, ok, now }) {
 }
 const works = (ctx, look) => {
   const [risk, strict, land] = marks(ctx), high = isStrict(answerOf(ctx, "riskTier"));
-  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${high ? "so nobody approves their own plan" : "so a person who is alone here may approve it"}. It works in ${marked(ctx, 2, land, look)}.`;
+  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${!high ? "so a person who is alone here may approve it"
+    : mayAlone(ctx) || ctx.agentKnown ? "but you practise alone here, so you may approve it" : "so nobody approves their own plan"}${ctx.agentKnown && ", unless the agent had a higher risk before"}. It works in ${marked(ctx, 2, land, look)}.`;
 };
 /** Setup, Rules and Go live: every answer of the quarter, in the words of its question. */
 const rows = (ctx) => html`<dl class="m-rows">${list(ctx.answers).map(answer => {
@@ -115,12 +117,13 @@ const bare = (name) => name.replace(/^the /, "").replace(/^./, (first) => first.
 const pills = (act, all, chosen) => html`<div class="pills">${all.map(([value, label]) => html`<button type="button" class="pill" data-act="${act}" data-val="${value}" aria-pressed="${String(chosen.includes(value))}">${label}</button>`)}</div>`;
 
 function check(ctx, state) {
-  const at = openCheck(state), risk = answerOf(ctx, "riskTier"), places = list(answerOf(ctx, "markets"));
+  const at = openCheck(state), risk = answerOf(ctx, "riskTier"), places = list(answerOf(ctx, "markets")), alone = mayAlone(ctx);
   if (at === 0) return state.change ? question("How much could go wrong?", "Think of the worst mistake it could make.", pills("m-risk", RISKS, [risk]), btn("Go back", { act: "m-look", val: 0, quiet: true }))
-    : question(`Is the risk ${riskName(risk)}?`, isStrict(risk) ? "With this risk, nobody approves their own plan." : "With this risk, approvals are simple.", "", right(0));
-  if (at === 1) return isStrict(risk) ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
-    : question("Who approves?", mayAlone(ctx) ? "You are the only person here, so you may approve this plan yourself. The record shows that. The later parts need other people."
-      : "Somebody else in this workspace reads each part and decides.", "", right(1));
+    : question(`Is the risk ${riskName(risk)}?`, !isStrict(risk) ? "With this risk, approvals are simple."
+      : alone ? "In real work with this risk, nobody approves their own plan. You practise alone here, so you may." : ctx.agentKnown ? `In real work with this risk, nobody approves their own plan. ${KNOWN}` : "With this risk, nobody approves their own plan.", "", right(0));
+  if (at === 1) return isStrict(risk) && !alone && !ctx.agentKnown ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
+    : question("Who approves?", alone ? "You are the only person here, so you may approve this plan yourself. The record shows that. The later parts need other people."
+      : ctx.agentKnown ? KNOWN : "Somebody else in this workspace reads each part and decides.", "", right(1));
   if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
   const known = list(ctx.options?.catalogTerms?.jurisdictions);
   return question("Where does it work?", "AMC does not know this. The place decides which laws count.", html`${pills("m-land", known.map((id) => [id, bare(placeName(id))]), state.lands ?? places)}
@@ -143,7 +146,7 @@ const chainButton = ({ label, chain }) => html`<button type="button" class="btn 
 const message = ({ project, stage }) => `This is the plan for ${project.name ?? "an agent"}. Read it, then say yes or no: ${location.origin}${location.pathname}?project=${encodeURIComponent(project.projectId)}&stage=${stage}`;
 
 const TITLES = { PENDING: "Other people decide", QUORUM_MET: "Everybody has said yes" };
-const titleOf = (ctx, gate) => (gate?.status === "QUORUM_MET" && mayAlone(ctx) ? "You said yes" : TITLES[gate?.status]);
+const titleOf = (ctx, gate) => (heldBack(ctx, gate) ? "Why it has to wait" : gate?.status === "QUORUM_MET" && mayAlone(ctx) ? "You said yes" : TITLES[gate?.status]);
 const SECOND = { ask: "Ask them once more", vote: "Say yes once more", done: "You have answered", wait: "They decide once more" };
 /** An owner has to stand for something that AMC cannot see, before the request goes out. */
 const oneMore = (ctx, { also }) => (also !== "#a4Missing" ? null : codesOf(ctx.readiness, "sod.self_provisioned").includes("SOD_DEGRADED_SELF_PROVISIONED") && !codesOf(ctx.readiness, "sod.self_provisioned").includes("OWNER_ACKNOWLEDGED")
@@ -184,7 +187,7 @@ function step(ctx, { move, plain }) {
       <div class="actions">${slot("buttons")}</div>`;
   const second = here && secondAsk(ctx, move), run = here && runWords(move), own = oneMore(ctx, move);
   const votes = here && (second === "vote" || Boolean(move.act?.focus?.startsWith(".a4-approvals")));
-  const reason = closed && list(closed.decisions).at(-1), asks = second === "wait" || gate?.status === "PENDING" && !votes && askedByMe(ctx, gate);
+  const reason = closed && list(closed.decisions).at(-1), asks = second === "wait" || gate?.status === "PENDING" && !votes && !heldBack(ctx, gate) && askedByMe(ctx, gate);
   const paused = ctx.project.hold && ctx.project.stage !== "retired";
   const title = paused ? "Paused" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : titleOf(ctx, gate)) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
     : ctx.project.step !== "asked" ? "" : move.act?.press === "understand" && !ctx.stageRevision ? "Start this part" : move.act ? "" : "Somebody else is next")));
@@ -233,7 +236,7 @@ const quarters = ({ project, stage }) => {
 };
 function planTop(ctx, pieces) {
   const state = checksOf(ctx), asking = checksOpen(ctx), now = asking ? openCheck(state) : null;
-  const top = asking && now === null ? ["AMC understood you.", mayAlone(ctx) ? "You may approve it yourself." : "Now somebody else reads it."] : headline(ctx, pieces.move);
+  const top = asking && now === null ? ["AMC understood you.", whoReads(ctx)] : headline(ctx, pieces.move);
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./fleet", "Your agents")}${lead(top[0], top[1])}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
       <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${talkNow(ctx)}</section></div>

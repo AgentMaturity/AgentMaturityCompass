@@ -2,6 +2,7 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
+import { FIRST_YES } from "../a4Plain.js";
 import { FIELDS, LAST, NOTHING, QUESTIONS, RISKS, countAnswered, fieldName, isAnswered, isSettled, isStrict, riskName, shown } from "./answers.js";
 import { pic } from "./pics.js";
 import { needs } from "./needs.js";
@@ -28,7 +29,7 @@ const fields = (state) => html`<div class="m-choice"><p id="m-field-name">Which 
 function ideas(state) {
   if (state.project) return ""; // a change of the job sends neither the field nor the risk
   if (state.idea) return html`<p class="m-idea">${pic(state.idea.stationId, 20)}<span>From the idea <strong>${state.idea.name}</strong>. Its risk is ${riskName(state.idea.riskTier)}${
-    isStrict(state.idea.riskTier) && ", so somebody else has to say yes"}. An AI wrote these ideas, and they are no legal advice.</span>${btn("Leave the idea", { act: "noidea", quiet: true })}</p>`;
+    isStrict(state.idea.riskTier) && !state.practice && ", so somebody else has to say yes"}. An AI wrote these ideas, and they are no legal advice.</span>${btn("Leave the idea", { act: "noidea", quiet: true })}</p>`;
   const few = FIELDS.map(([field]) => state.ideas.find((idea) => idea.stationId === field)).filter(Boolean).slice(0, 3);
   return html`${few.length > 0 && html`<div class="pills">${few.map((idea) => pill("idea", idea.id, idea.name, false, idea.stationId))}${
     btn(`All ${state.ideas.length} ideas`, { act: "ideas", quiet: true })}</div>`}
@@ -70,14 +71,13 @@ const risk = (state) => html`<div class="m-choice"><p id="m-risk-name">How much 
 
 /** Things most people never need: how much AMC explains, trying it alone, and an agent that exists already. */
 function options({ workspace, expertise, practice, agentId, more }) {
-  const facts = workspace.start ?? {};
+  const facts = workspace.start ?? {}, alone = facts.practiceAvailable === true;
   return html`<details class="m-fold"${more && html` open`}><summary>More choices</summary><div>
     <div class="m-choice"><p id="m-level">How much should AMC explain?</p><div class="pills" role="group" aria-labelledby="m-level">${
       [["novice", "Everything"], ["practitioner", "The main points"], ["expert", "Only what is special"]].map(([value, name]) => pill("level", value, name, expertise === value))}</div></div>
-    <div class="m-choice"><p id="m-who">Who says yes to each step?</p><div class="pills" role="group" aria-labelledby="m-who">${
-      pill("alone", "no", "A second person", !practice)}${facts.practiceAvailable === true && pill("alone", "yes", "Only me, to practise", practice)}</div>
-      <p class="tiny">${facts.practiceAvailable === true ? "To practise alone is for learning AMC. Each yes that you give yourself is recorded as your own. Real work needs a second person."
-    : facts.practiceRefusal ?? "Real work needs a second person."}</p></div>
+    <div class="m-choice"><p id="m-who">${FIRST_YES.ask}</p><div class="pills" role="group" aria-labelledby="m-who">${
+      pill("alone", "no", alone ? FIRST_YES.risk : FIRST_YES.other, !practice)}${alone && pill("alone", "yes", FIRST_YES.alone, practice)}</div>
+      <p class="tiny">${alone ? FIRST_YES.why : facts.practiceRefusal ?? "Real work needs a second person."}</p></div>
     <label class="m-field"><span>An agent that AMC knows already (its id)</span><input type="text" id="m-agent" value="${agentId}" maxlength="128" placeholder="Empty: AMC makes a new agent" spellcheck="false" autocomplete="off"></label>
   </div></details>`;
 }
@@ -127,12 +127,12 @@ export function folder(state, questions = QUESTIONS) {
 
 function headline(state) {
   const { at, answers, project, chat, by, mayChange } = state;
-  if (project && !mayChange) return lead("These are the answers.", "You can read them here.", `Somebody else has to change them.${by ? ` ${by}` : ""}`);
+  if (project && !mayChange) return lead("These are the answers.", "You can read them here.", `You cannot change them now. The plan says what comes next.${by ? ` ${by}` : ""}`);
   if (isSettled(state) && at === LAST) return lead("These are your answers.", "Do you want to change one?",
     `Press a paper to change it. A change makes a new plan, and a new plan needs a new yes.${by ? ` ${by}` : ""}`);
   if (at === LAST) return lead(countAnswered(answers) === LAST ? "That is all AMC needs." : "AMC can start with this.",
     !project ? "Give it a name." : state.wants.field || state.wants.risk ? "Only this is left." : "Write the plan?",
-    "Then AMC writes the plan. You read it before anyone else does. Nothing runs yet.");
+    "Then AMC writes the plan, and you read it first. Nothing runs yet.");
   return lead(`Question ${at + 1} of ${LAST}.`, QUESTIONS[at].ask, chat && at === 0 ? `Taken from your chat “${chat}”. Change what does not fit.` : QUESTIONS[at].help);
 }
 const pane = (state) => (state.busy ? writing(state) : state.stuck ? stuck(state)

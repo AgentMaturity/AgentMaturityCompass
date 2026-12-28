@@ -30,7 +30,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("stop-all", async ({ pag
   const kill = { v: 1, killId: "k", scope: { kind: "workspace", id: "workspace" }, mode: "stop_all",
     issuedTs: 1000, reason: "This is a test", issuedBy: "owner", signature: "signed", incidentId: null };
   answers.instead = (url, method) => {
-    if (method !== "GET") writes.push(url);
+    if (method !== "GET" && !(method === "POST" && url === "/auth/here")) writes.push(url);
     if (url.endsWith("/kill-switch/release")) { active = false; return ok({ release: true, killId: "k" },201); }
     if (url.endsWith("/kill-switch")) {
       if (method === "POST") { active = true; return ok(kill, 201); }
