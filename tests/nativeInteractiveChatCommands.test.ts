@@ -68,7 +68,7 @@ test("a command that fails says why, and the chat goes on", async () => {
 test("/help shows a short list in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind",
+  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind", "worktree",
     "help", "status", "copy", "browser", "export", "recap", "verify",
     "amc", "score", "shield", "enforce", "vault", "watch", "comply", "fleet", "passport", "a4", "mcp", "skills", "rules"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
@@ -80,6 +80,9 @@ test("/help shows a short list in groups, /help all every one, and each line fit
       expect(line).not.toMatch(/[—–]/);
     }
   }
+  const hooks = own.find(one => one.name === "hooks")!;
+  const hookLine = full.findIndex(line => line.startsWith("  /hooks "));
+  expect(full.slice(hookLine, hookLine + 2).join(" ").replace(/\s+/g, " ").trim()).toBe("/hooks " + hooks.description);
   const aliases = full.slice(full.findIndex(line => line.startsWith("Other names:"))).join(" ");
   expect(aliases).toMatch(/^Other names: .*\/loop is \/every.*\/new is \/clear.*\/quit is \/exit/);
   const { said, problems } = await chat("?", "/help all");
