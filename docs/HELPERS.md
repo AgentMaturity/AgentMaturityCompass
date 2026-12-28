@@ -293,7 +293,7 @@ Open a chat on the page **Chat** and choose **A folder** under **What it may use
 AMC sends your goal to the AI. After each answer that changed files, AMC itself runs the checks. When one fails, AMC sends the next message for you, and the message says so. The goal is reached only when the checks passed. What the AI says about it does not count. A check can use files that the AI changed, so read **What changed** before you rely on the work.
 
 - After an answer whose checks failed, **Let the AI repair it until the checks pass** starts the same work without a goal of your own.
-- The line above the message box shows the round. **Stop going on** ends it.
+- The line above the message box shows the round. **Stop going on** or `/goal off` ends it.
 - It ends by itself when the rounds are used, when an answer changes no file, when a check cannot run, and when the AI needs you. The line then says why.
 - It ends at once when the AI changed a file that AMC watches for the checks, such as a test. An owner [names these files](AGENT_LOOP_CONTINUITY.md#checks-after-a-turn-that-changed-files) in the signed list. Such a goal never counts as reached.
 - No round starts while a command runs in the background, because AMC does not count checks beside it. Stop the command first.
