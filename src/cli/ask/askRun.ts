@@ -217,7 +217,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     host.chosen?.(ai);
     for (const note of agentRulesNote(folder, agentId)) host.error(note);
     await learnLocalModel(folder, ai.provider, ai.model);
-    const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }) };
+    const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }), noHelpers: "amc ask works without helpers. The AI of amc chat can send them out." };
     assertForOneStart(opts.set, { thinking: false }, which);
     const chosen = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }), ...(opts.stop === undefined ? {} : { stop: opts.stop }) };
     const { flags } = usualThinking(folder, chosen, which), limits = usualLimits(folder, chosen, which), maxTokens = chatRoom(folder, agentId, ai, { ...flags, ...chosen });

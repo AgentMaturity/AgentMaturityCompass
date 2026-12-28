@@ -11,6 +11,7 @@ import { snapshotCapabilities } from "./llm/adapter/providerCapabilities.js";
 import { keyOfAnotherCompany } from "./llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "./llm/nativeRouteDefaults.js";
 import { listModelMetadata, type ModelMetadataSnapshot } from "./llm/modelCatalog.js";
+import { withTypedSummary } from "./llm/thinkingSummary.js";
 import { anthropicAdapter } from "./llm/providers/anthropicAdapter.js";
 import { openaiAdapter } from "./llm/providers/openaiAdapter.js";
 import { openaiResponsesAdapter } from "./llm/providers/openaiResponsesAdapter.js";
@@ -136,6 +137,7 @@ export interface RunOptions extends CommandLimitOptions, FineFlags {
   retryMaxDelay?: string;
   /** Ceiling on a provider-requested wait (Retry-After, reset headers); a surface with a turn deadline sets it to fit. */
   retryMaxProviderDelay?: string;
+  /** usual, always or never (src/llm/thinkingSummary.ts). */ thinkingSummary?: string;
   /** Minutes AMC waits for a silent AI (src/llm/patience.ts), or "auto". */
   patience?: string;
   /** The faster way of the AI, at a higher price (src/llm/fastRules.ts). */
@@ -393,7 +395,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model" | "fast" | keyof FineFlags> & {
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "thinkingSummary" | "tools" | "model" | "fast" | keyof FineFlags> & {
   /** Where the run is, for the highest level of thinking there. */
   readonly workspace?: string | undefined;
   /** Whose signed limits count there. */
@@ -407,7 +409,9 @@ export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" |
 const GROQ_THINKS_ALOUD = /^(?:qwen\/qwen3|minimaxai\/minimax-m|meta-models\/muse-spark)/;
 
 /** The default wire params for each supported adapter, and why each one is there. */
-export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
+export const paramsFor = (providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> =>
+  withTypedSummary(providerId, options.model, plainParams(providerId, maxTokens, options), options.thinkingSummary);
+function plainParams(providerId: string, maxTokens: number, options: ParamsOptions): Record<string, unknown> {
   // SH-PROVIDERS-02: one provider-honest mapping; unused reasoning options are refused, never ignored.
   let reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
   // In words, before a session exists. The runtime checks every request again.
@@ -494,6 +498,7 @@ export function withReasoningAndRouteOptions(command: Command, thinkingHelp: str
     .option("--max-retries <n>", "model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
     .option("--retry-max-provider-delay <ms>", "ceiling on a provider-requested wait (Retry-After, reset headers), default 60000; never below --retry-max-delay")
+    .option("--thinking-summary <when>", "ask for a few lines about what the AI thought: usual (Claude and Gemini), always (GPT too) or never; other AIs answer as before")
     .option("--patience <minutes>", "how long to wait for a silent AI: 1 to 60 minutes (default 5, and 15 for a local AI or from --effort high on)")
     .option("--fast", "the faster way of this AI, for two times its usual price or more (Claude Opus 5.5, Fable 5.2 and Mythos 5.2, and most GPT models)");
 }

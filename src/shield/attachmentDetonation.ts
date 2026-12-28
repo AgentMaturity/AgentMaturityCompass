@@ -51,9 +51,10 @@ export function detonateAttachment(filename: string, content: string, picture?: 
   if (SCRIPT_EXTENSIONS.has(ext)) threats.push(`Script file: ${ext}`);
   if (MACRO_EXTENSIONS.has(ext)) threats.push(`Macro-enabled document: ${ext}`);
 
-  // Double extension check
-  const parts = filename.split('.');
-  if (parts.length > 2) threats.push('Double extension detected');
+  // Double extension check. What a picture holds is known, so in its name only the ending of a program counts:
+  // a computer calls a picture of its screen "Screenshot 2026-12-28 at 21.41.12.png".
+  const inner = filename.toLowerCase().split('.').slice(1, -1).map(part => `.${part}`);
+  if (picture ? inner.some(part => DANGEROUS_EXTENSIONS.has(part) || SCRIPT_EXTENSIONS.has(part) || MACRO_EXTENSIONS.has(part)) : inner.length > 0) threats.push('Double extension detected');
 
   // Content checks
   if ((picture ? /#!\/[a-z]{2,}\/[\w.-]{2,}/.test(content) : content.includes('#!/')) || content.includes('powershell')) threats.push('Script content detected');

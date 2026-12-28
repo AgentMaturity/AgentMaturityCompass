@@ -14,7 +14,7 @@ type Word = keyof typeof CHANGES;
 const HOW = Object.entries(CHANGES).map(([word, [example, does]]) => `  ${`/rules ${word} ${example}`.padEnd(26)} ${does}`);
 
 const ALONE = "No. This chat began without helpers. Only /goal uses them here.";
-const WITH_HELPERS = "To start a chat that may ask helpers, type /exit and then: amc chat --tools workspace --delegate";
+const WITH_HELPERS = "To start a chat whose AI may send out helpers that read, type /exit and then: amc chat --set chat.helpers=on";
 
 /** The row about helpers as the folder says it, when this chat has none all the same. */
 function helpersOnlyElsewhere({ rows }: ReturnType<typeof rulesView>, switches: readonly string[]): string | null {

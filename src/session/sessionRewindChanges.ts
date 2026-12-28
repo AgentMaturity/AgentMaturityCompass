@@ -228,7 +228,10 @@ export function filesOfAnswer(workspace: string, rows: readonly EvidenceEvent[],
 /** The number of the answer that somebody asked about, null for the whole chat, and how many answers there are. */
 export function answerOf(rows: readonly EvidenceEvent[], wanted: ChangesWanted["answer"]): { readonly answer: number | null; readonly answers: number } {
   const turns = [...new Set(rows.filter((row) => row.event_type === "turn/start").map(turnOf))], last = turns.at(-1) ?? 0, answer = wanted === "last" ? last : wanted ?? null;
-  if (answer !== null && answer !== last && !turns.includes(answer)) throw new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${answer}. Its last answer is number ${last}.`);
+  if (answer !== null && answer !== last && !turns.includes(answer)) {
+    const copied = rows.some((row) => row.event_type === "session/open" && metaOf(row).parentSession !== undefined);
+    throw new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${answer}. Its last answer is number ${last}.${copied ? " It is a copy, and its own answers count from 1 again." : ""}`);
+  }
   return { answer, answers: turns.length };
 }
 

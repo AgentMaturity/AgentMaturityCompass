@@ -9,7 +9,7 @@ const keyLines = (now: ChatKeys): readonly string[] => [`Enter sends. ${inWords(
   "While the AI works: Enter tells the AI now, Tab waits,",
   "Up takes a waiting message back, Esc stops the work.",
   "@name adds a file or a picture of this folder.",
-  "!npm test runs your command. It changes only this folder.", "Shift+Tab: ask as usual, plan first, ask less or more.", `${inWords(keysFor("thinking", now))} shows or hides what the AI thinks.`, "Ctrl+C empties the box or stops the work. Twice leaves."];
+  "!npm test runs your command. It changes only this folder.", "Shift+Tab: ask as usual, plan first, ask less or more.", `${inWords(keysFor("thinking", now))} shows or hides what the AI thinks.`, `${inWords(keysFor("steps", now))} shows the steps of the last answer.`, "Ctrl+C empties the box or stops the work. Twice leaves."];
 
 /** The lines of /help. Each fits a window of 60 letters. */
 export function helpLines(commands: readonly ChatCommand[], all: boolean, now: ChatKeys = FIRST_KEYS): string[] {

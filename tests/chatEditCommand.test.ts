@@ -85,11 +85,11 @@ test("a dropped picture is known by its path, also with blanks, and any other pa
 test("AMC says before anything is sent when a picture cannot go along", () => {
   const good = join(root, "good.png"), bad = join(root, "bad.png");
   writeFileSync(good, Buffer.from(IMAGE_PNG_BASE64, "base64")); writeFileSync(bad, "no picture");
-  expect(picturesRefusal([], false)).toBeNull();
-  expect(picturesRefusal([good], true)).toBeNull();
-  expect(picturesRefusal([good], false)).toContain("This AI cannot look at pictures. Nothing was sent.");
-  expect(picturesRefusal([good, bad], true)).toContain("AMC cannot use one of these pictures. It takes PNG, JPEG, GIF and WebP up to");
-  expect(picturesRefusal(Array.from({ length: 20 }, () => good), true)).toBeNull();
-  expect(picturesRefusal(Array.from({ length: 21 }, () => good), true)).toContain("Up to 20 pictures");
+  expect(picturesRefusal([], false, "anthropic")).toBeNull();
+  expect(picturesRefusal([good], true, "anthropic")).toBeNull();
+  expect(picturesRefusal([good], false, "anthropic")).toContain("This AI cannot look at pictures. Nothing was sent.");
+  expect(picturesRefusal([good, bad], true, "anthropic")).toContain("AMC cannot use one of these pictures. It takes PNG, JPEG, GIF and WebP up to");
+  expect(picturesRefusal(Array.from({ length: 20 }, () => good), true, "anthropic")).toBeNull();
+  expect(picturesRefusal(Array.from({ length: 21 }, () => good), true, "anthropic")).toContain("Up to 20 pictures");
   expect(statSync(good).isFile()).toBe(true);
 });

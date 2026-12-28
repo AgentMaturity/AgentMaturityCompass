@@ -1,24 +1,28 @@
-import { existsSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { handoffDraftRun, writeHandoffDraft } from "../../session/handoffDraft.js";
 import { handoffFlags } from "../../session/handoffNote.js";
 import { notesOfAmc } from "../../session/memoryParts.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
 import { loadSessionEventHistory } from "../../session/sessionEventHistory.js";
+import { isClosedPath } from "../../toolhub/closedPaths.js";
+import { readContained } from "../../utils/containedFs.js";
 import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
 import { chatCopyFor } from "../nativeChatCopies.js";
 import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
-import { attachMentionedFiles } from "../nativeChatInput.js";
+import { droppedPath } from "../nativeChatFiles.js";
+import { attachMentionedFiles, readBounded } from "../nativeChatInput.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { size } from "./context.js";
 
 /** Below this a short form in six parts saves nothing. */
 const LITTLE = 4000;
 const DRAFTS = join(".amc", "handoff");
+const DRAFT = /^\.amc[\\/]handoff[\\/][^\\/]+\.md$/;
 const NOTHING = "Nothing was changed.";
 const byHand = "Write it yourself and use /compact @file.md.";
 
@@ -29,42 +33,113 @@ function notesIn(workspace: string, sessionId: string): ReadonlySet<unknown> | n
 }
 
 /**
- * One part of the chat as a line: what it is, how large it is, and its id, which the next question takes. A part that a
- * person shortened keeps its id and holds the words of that person. Its source is another row, so it is no note of AMC.
+ * One part of the chat as a line: its number, which the next question takes, what it is, and how large it is. A part that a
+ * person shortened holds the words of that person. Its source is another row, so it is no note of AMC.
  */
-function partLine(part: unknown, notes: ReadonlySet<unknown> | null): string {
-  const { originEventId: id, sourceEventId: source, role, kind, bytes } = (part ?? {}) as Record<string, unknown>;
+function partLine(part: unknown, number: number, notes: ReadonlySet<unknown> | null): string {
+  const { sourceEventId: source, role, kind, bytes } = (part ?? {}) as Record<string, unknown>;
   const written = notes === null ? "Message to the AI" : notes.has(source) ? "Note from AMC" : "Your message";
   const what = kind === "image" ? "Picture" : kind === "audio" ? "Sound" : kind === "tool_use" ? "Step" : kind === "tool_result" ? "Result of a step"
     : kind === "thinking" ? "Thinking" : role === "system" ? "Instructions" : role === "user" ? written : role === "assistant" ? "Answer" : "Part";
   const large = typeof bytes === "number" ? size(bytes) : bytes === null ? "not kept any more" : "";
-  return `  ${what.padEnd(18)}${large.padEnd(19)}${typeof id === "string" ? escapeTerminalControls(id) : ""}`.trimEnd();
+  return `  ${String(number).padStart(3)}  ${what.padEnd(18)}${large}`.trimEnd();
 }
 
-/** Shortens single parts of the chat in place, chosen by their ids. */
-async function parts({ workspace, amc, question, say, log, error }: ChatCommandView, sessionId: string): Promise<void> {
+/** The numbers in "3-6", "3, 4" or "5". Null when they are no numbers of the list that stand next to each other. */
+function numbersIn(typed: string, most: number): readonly number[] | null {
+  const found = typed.trim().replace(/\s*[-–]\s*/g, "-").split(/[\s,]+/).filter(one => one !== "").flatMap(one => {
+    const [from = 0, to = from] = /^\d{1,6}(-\d{1,6})?$/.test(one) ? one.split("-").map(Number) : [];
+    return from >= 1 && to >= from && to <= most ? Array.from({ length: to - from + 1 }, (_, at) => from + at) : [0];
+  });
+  return found.length > 0 && found.every((one, at) => one > 0 && (at === 0 || one === found[at - 1]! + 1)) ? found : null;
+}
+
+/** So much text can a short form hold, in bytes. The command takes no more. */
+const MOST = 1_000_000;
+/** The place in this folder that a name leads to, seen from the folder. Null when it leads out of it, or to nothing. */
+function placeOf(workspace: string, path: string): string | null {
+  try {
+    const place = relative(realpathSync(workspace), realpathSync(path));
+    return isAbsolute(place) || /^\.\.([\\/]|$)/.test(place) ? null : place;
+  } catch { return null; }
+}
+
+/** The person's own short form, or why the AI does not get this file. The name counts and the place that it leads to. What is read here is what goes out. */
+function shortFormAt(workspace: string, name: string): { readonly words: string } | { readonly why: string } {
+  const path = resolve(workspace, name), none = { why: `There is no file at ${escapeTerminalControls(path)}.` }, closed = (one: string): boolean => isClosedPath(one.replaceAll("\\", "/"));
+  // Looking at a path of another computer can already sign in there.
+  try { if (/^[\\/]{2}/.test(name) || !statSync(path).isFile()) return none; } catch { return none; }
+  const place = placeOf(workspace, path);
+  if (place === null) return { why: "This file lies outside this folder. Copy it into the folder first." };
+  const draft = DRAFT.test(place);
+  if (!draft && (closed(relative(workspace, path)) || closed(place))) return { why: "This file can hold keys, so AMC does not give it to the AI." };
+  try {
+    const bytes = draft ? readContained(realpathSync(workspace), place, MOST) : readBounded(workspace, path, MOST + 1);
+    // A second name of the same file can hide which file it is.
+    if (bytes.length > MOST || statSync(path).nlink > 1) throw new Error("Not a short form.");
+    const words = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return words.trim() === "" ? { why: "This file is empty." } : { words };
+  } catch { return { why: "AMC cannot read this file. A short form is plain text of up to 1 MB." }; }
+}
+
+/** The words of the person's own short form, asked again while there are none. Null when the person stops. */
+async function ownShortForm({ workspace, question, say }: ChatCommandView): Promise<string | null> {
+  for (;;) {
+    const typed = (await question("File with your short form (Enter cancels): "))?.trim();
+    if (!typed) return null;
+    const found = shortFormAt(workspace, droppedPath(typed.replace(/^@/, "")));
+    if ("words" in found) return found.words;
+    say(found.why);
+  }
+}
+
+/** Why `amc session compact` changed nothing. It answers in words for programs, and a person gets these. */
+const REFUSED: readonly (readonly [RegExp, string])[] = [
+  [/orphan a tool|tool call\/result pair/, "A step and its result go together. Take both or neither."],
+  [/system prompts/, "The instructions of AMC stay as they are. Take other parts."],
+  [/must be smaller/, "Your short form is not shorter than these parts."],
+  [/bounded reason/, "This reason is too long."],
+  [/unique ordered origins/, "Up to 256 parts go at once."],
+  [/changed/, "The chat went on meanwhile. Type /compact parts again."]
+];
+
+/** Shortens single parts of the chat in place, chosen by their numbers in the list. Programs use the ids. */
+async function parts(chat: ChatCommandView, sessionId: string): Promise<void> {
+  const { workspace, amc, question, say, log, error } = chat;
   const listed = await amc(["session", "compact", sessionId, "--list", "--json"]);
-  let head: string;
+  let head: string, ids: readonly unknown[];
   try {
     const plan = JSON.parse(listed.stdout) as { ok?: boolean; headEventHash?: string; entries?: unknown[]; error?: unknown };
     if (listed.code !== 0 && !listed.truncated && plan.ok === false && typeof plan.error === "string") { error(escapeTerminalControls(plan.error)); return; }
     if (listed.code !== 0 || listed.truncated || plan.ok !== true || typeof plan.headEventHash !== "string" || !Array.isArray(plan.entries)) throw new Error("Invalid compaction listing");
     head = plan.headEventHash;
-    say("The parts of this chat in their order. Each line says what a part is, how large it is, and its id.");
+    ids = plan.entries.map(part => (part as { originEventId?: unknown } | null)?.originEventId);
+    if (!ids.every(id => typeof id === "string")) throw new Error("Invalid compaction listing");
+    say("The parts of this chat in their order, with their size. Your own short form can take the place of some of them.");
     const notes = notesIn(workspace, sessionId);
-    plan.entries.map(part => partLine(part, notes)).forEach(log);
-  } catch { error("Could not read a valid compaction plan. The session was not changed."); return; }
-  const origins = await question("Ids of the parts to shorten, next to each other and in this order (with commas; Enter cancels): ");
-  if (!origins?.trim()) return;
-  const summary = await question("UTF-8 summary file path (blank cancels): ");
-  if (!summary?.trim()) return;
-  const reason = await question("Reason for this compaction (blank cancels): ");
+    plan.entries.map((part, at) => partLine(part, at + 1, notes)).forEach(log);
+  } catch { error("AMC cannot read the parts of this chat. Nothing was changed."); return; }
+  let numbers: readonly number[] | null = null;
+  while (numbers === null) {
+    const typed = await question("Which parts? For example 3-6 (Enter cancels): ");
+    if (!typed?.trim()) return;
+    numbers = numbersIn(typed, ids.length);
+    if (numbers === null) say(`Type numbers from 1 to ${ids.length} that stand next to each other, such as 3-6.`);
+  }
+  const words = await ownShortForm(chat);
+  if (words === null) return;
+  const reason = await question("Why? It stands in the record (Enter cancels): ");
   if (!reason?.trim()) return;
-  const compacted = await amc(["session", "compact", sessionId, "--origins", origins.trim(),
-    "--summary-file", resolve(workspace, summary.trim()), "--reason", reason.trim(), "--expect-head", head]);
-  if (compacted.stdout.trim()) log(compacted.stdout.trimEnd());
-  if (compacted.code !== 0 || compacted.truncated) error("Compaction refused or did not return a complete receipt. Inspect the session before continuing.");
-  else log("Compaction recorded. /verify checks the record.");
+  const ran = await amc(["session", "compact", sessionId, "--origins", numbers.map(number => ids[number - 1]).join(","),
+    "--summary-file", "-", "--reason", reason.trim(), "--expect-head", head, "--json"], words);
+  let said: { ok?: unknown; error?: unknown; replacedBytes?: unknown; replacementBytes?: unknown } = {};
+  try { said = JSON.parse(ran.stdout) as typeof said; } catch { /* the last sentence below */ }
+  if (ran.code === 0 && said.ok === true && typeof said.replacedBytes === "number" && typeof said.replacementBytes === "number") {
+    say(`These parts had ${size(said.replacedBytes)}, and your short form has ${size(said.replacementBytes)}. The AI reads it from your next question on. /verify checks the record.`);
+  } else if (said.ok === false && typeof said.error === "string") {
+    const why = said.error;
+    error(`${REFUSED.find(([words]) => words.test(why))?.[1] ?? "AMC could not shorten these parts."} Nothing was shortened, and the chat is as it was.`);
+  } else error("AMC cannot tell whether these parts were shortened. /compact parts shows them as they are now.");
 }
 
 /** The next question goes on from this short form. */
@@ -76,7 +151,7 @@ function goOn({ own, say }: ChatCommandView, path: string): void {
 /** A short form that the person wrote. The rules for a file behind @ hold here too; AMC's own drafts are the exception. */
 function fromFile(chat: ChatCommandView, sessionId: string, name: string): void {
   const { workspace, say, error } = chat, path = resolve(workspace, name);
-  if (!/^\.amc[\\/]handoff[\\/][^\\/]+\.md$/.test(relative(workspace, path))) {
+  if (!DRAFT.test(placeOf(workspace, path) ?? "")) {
     const { notes, pictures } = attachMentionedFiles(workspace, `@"${name}"`);
     if (pictures.length > 0 || name.endsWith("/")) { error(`A short form is a text file. ${NOTHING}`); return; }
     if (!notes[0]?.startsWith("Attached ")) { error(`${notes[0] ?? `There is no file ${escapeTerminalControls(name)} in this folder.`} ${NOTHING}`); return; }

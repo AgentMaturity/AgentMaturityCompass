@@ -13,7 +13,7 @@ import { answerWriters } from "../session/answerWriters.js";
 import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import { messageCounter } from "../session/forkWords.js";
 import { changesOf, chatHistory, ChangesRefused, filesOfAnswer, type ChangedFile } from "../session/sessionRewindChanges.js";
-import { changesIn, currentDigest, FILE_TOOLS, metaOf, REWIND_FINISHED_AUDIT, turnOf, wordsOf } from "../session/sessionRewind.js";
+import { changesIn, currentDigest, FILE_TOOLS, metaOf, payloadOf, REWIND_FINISHED_AUDIT, turnOf, wordsOf } from "../session/sessionRewind.js";
 import type { EvidenceEvent } from "../types.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 
@@ -104,7 +104,7 @@ export function filesToPutBack(workspace: string, chat: NativeTaskDescriptor, me
 function putBackSince(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], toTurn: number): (path: string) => number | null {
   let done: EvidenceEvent[] = [];
   // ponytail: the newest 200 of the folder; an older one only loses its sentence.
-  try { done = newestSignedRows(workspace, [REWIND_FINISHED_AUDIT], 200).filter((row) => metaOf(row).subjectId === sessionId); } catch { /* without a row that verifies the page says nothing */ }
+  try { done = newestSignedRows(workspace, [REWIND_FINISHED_AUDIT], 200).filter((row) => metaOf(row).subjectId === sessionId && payloadOf(workspace, row).filesStay !== true); } catch { /* without a row that verifies the page says nothing */ }
   if (done.length === 0) return () => null;
   const changes = changesIn(workspace, rows.filter((row) => turnOf(row) > toTurn)).filter((change) => FILE_TOOLS.has(change.tool));
   return (path) => {
