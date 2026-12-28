@@ -18,9 +18,17 @@ To try one job with made-up facts, open **More** on Home and choose **Try a guid
 
 Did a chat already do what you need? Open **More** under the answer and choose **Let an agent do this**. AMC takes what you wrote over into the job, and the plan opens beside the chat.
 
+## Use it on your own
+
+With a low or medium risk you need nobody else to set up an agent and use it on this computer. At the end of **Setup** the page says **Your agent is set up**. Press **Talk to it** to give it something to do in a chat. AMC records what it answers and does.
+
+From its first chat on the AI is told its job, what it may read, what it must never do and when an answer is good. Ask it "What must you never do?" to hear it. An open chat keeps the lines that it began with.
+
+To change its job or what it must never do, open **Job** in its plan and press **Change my answers**. Once the job is signed off, the parts after it are done again.
+
 ## Who has to agree
 
-You can write a plan alone. While nobody else can sign in and the risk is low or medium, you also say yes yourself to **Job** and to the beginning of **Setup**, and the record shows it. With a high risk, and from the end of **Setup** on, you need other people: nobody approves their own plan there. Under the usual rules for regulated work, two other people finish **Setup**. Invite them under **People and roles**.
+You can write a plan alone. While nobody else can sign in and the risk is low or medium, you also say yes yourself to **Job** and to the beginning of **Setup**, and the record shows it. Then the agent works for you in **Chat**. With a high risk you need other people from the start. The sign-off of **Setup**, the **Rules** and **Go live** need them too: nobody approves their own plan there. Under the usual rules two other people say yes. Press **Invite someone** at the end of **Setup**, or open **People and roles**.
 
 The plan is written in AMC. The place where the agent works for real is a server of yours. [What a real start needs](A4_FORGE.md#deployment-boundary) says which parts AMC does and which parts you do.
 
@@ -43,6 +51,7 @@ In a terminal, `amc run` scores the folder from its records.
 - The same instructions again and again: [write a skill](NATIVE_SKILLS.md)
 - An agent that you already have: [connect it](CONNECT.md)
 - An agent in your own code: [the SDK](NATIVE_SDK.md)
+- An agent for your list, without a plan: type `amc agent add` in a terminal. It asks what the agent does, its name and its AI. [Agents side by side](FLEET.md#setup) shows more.
 
 ## Read on
 

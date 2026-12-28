@@ -25,6 +25,16 @@ amc agent use salesbot
 amc fleet tag salesbot --owner "Priya Shah"
 ```
 
+`amc agent add` asks what the agent does, its name and its AI. The vault passphrase comes first, and the AI that your new
+chats begin with stands at the top of the list. AMC makes the id from the name and fills in the rest. `--details` asks for the
+role, the field, the risk, the address and the key as well. In a script, give the answers in the command:
+
+```bash
+amc agent add --name "Sales Bot" --id salesbot --job "Answer questions about our prices" --ai openai
+```
+
+`amc provider list` shows the ids of the AIs. `--address` names the web address of an AI that AMC does not know.
+
 AMC writes a first `.amc/fleet.yaml` when it makes the workspace, and `amc fleet init` puts your own name into it. Once the
 file holds settings of your own, the command leaves it as it is and says so. Change the file, then sign it with
 `amc fix-signatures`.

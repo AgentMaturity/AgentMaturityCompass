@@ -361,7 +361,8 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 
    Go live shows ready, test and live as the records confirm each step. AMC never starts the agent itself. If you
    need a server, the page gives setup steps. Without one, an agent that runs on AMC itself still works in **Chat**
-   once its rules are signed off. **Agents** then says **Works here, in Chat**, and the first button opens a chat with it. Each release shows the agent’s qualifying unsafe tools test since
+   once its rules are signed off. For one person alone it works there as soon as **Setup** is built: the page says **Your
+   agent is set up**, and **Talk to it** opens a chat. **Agents** then says **Works here, in Chat**, and the first button opens a chat with it. Each release shows the agent’s qualifying unsafe tools test since
    that release was made. This one test does not identify the package that ran.
 
    The button only moves to, or presses, the page's own control for that step; Studio checks every action again. When a
@@ -407,7 +408,7 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 5. **Assemble and Adapt.** Assemble asks for capabilities, autonomy, the build provider (`stub` runs offline) and the
    path (`native`). Its Build starts one native build session; Review is refused (`409 A4_NOT_READY`,
    `BUILD_SESSION_OPEN`) until its owner closes that session. Studio's readiness says so before you press Review
-   (`allowed.review` carries `BUILD_SESSION_OPEN`). When the AI has finished, press **Read what it wrote** beside the
+   (`allowed.review` carries `BUILD_SESSION_OPEN`). The page looks by itself and says when the AI has finished. Then press **Read what it wrote** beside the
    plan. It opens the work in Chat, and **Back to the agent project** returns. Then press **Close the run**: AMC closes
    the session and checks its record. In Chat, **More for this chat** and **Close and verify** do the same. The
    completion of this part needs two approvals and then an effect gate, `a4.assemble.apply`. The owner presses **Ask
@@ -594,7 +595,7 @@ project was created (an unreadable source counts as not practice) and the chain 
 person can sign in, the risk level governs again and nobody approves their own work, before any A4 write records them.
 The project view reports `practice` (opened as practice), `practiceActive` and `regulated`. Do not use a practice
 project for real work. Self-approval counts once, so with the default policy one person alone gets as far as building in
-Assemble (Aspire's two approvals and Assemble's direction approval): Assemble's completion and every later gate need two
+Assemble (Aspire's two approvals and Assemble's direction approval), and can use the agent in Chat from there. Assemble's completion and every later gate need two
 approvers, and the panel beside the plan then says how many people the approval needs and lets an owner add them right there.
 
 **Adding the second person.** A signed-in workspace OWNER can use `POST /api/v1/a4/people` with a `clientRequestId`,
@@ -902,7 +903,9 @@ the agent's prompt pack.
   BLOCKED (`CONTROL_RESULTS_INTEGRITY_FAILED`) and holds the gates. Readiness and the conformance view check the file
   again on every read, so a results file edited or deleted after Review reads the same way. Nothing in Adapt is an
   observed ref.
-- **Context plugin.** Build writes the job from the signed-off brief (name, goals, who gets its answers, limits, what it must
+- **Context plugin.** Aspire's Build already writes the job part of this file, signed. So the AI run of Setup and every chat
+  with the agent in Studio are told it from the start. A later Aspire Build replaces that part and keeps the others. A file
+  that fails verification stays as it is. Adapt's Build writes the job from the signed-off brief (name, goals, who gets its answers, limits, what it must
   never do and what makes an answer good) and the members' audience, market, sector, language, accessibility, data-handling and
   regulatory-note answers as one attributed context plugin (`# A4 context: <section>`, source
   `a4:<projectId>@r<revision>`, order 160, the catalog's notice quoted) to `<agent>/a4/context-plugin.json`. The
