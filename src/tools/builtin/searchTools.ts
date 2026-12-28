@@ -11,6 +11,8 @@ import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators
 import type { PathRules } from "./grepScan.js";
 import type { HeldSearchJob } from "./heldSearch.js";
 import { confinedRoot } from "./workspacePath.js";
+import { lookIn } from "../chatCopy.js";
+import { copyPlace } from "../../toolhub/copyPlaces.js";
 
 /**
  * Search tools (P4.3).
@@ -116,7 +118,8 @@ export function searchInWorker(input: SearchWorkerInput, signal?: AbortSignal): 
   });
 }
 
-export function searchTools(): readonly ToolDefinition[] {
+/** `copy`: the copy of the folder that the chat works in. The search then takes the top of the copy for its folder (../chatCopy.ts). */
+export function searchTools(copy?: string): readonly ToolDefinition[] {
   return [
     defineTool({
       name: "glob",
@@ -138,10 +141,11 @@ export function searchTools(): readonly ToolDefinition[] {
       body: (execution) => {
         const args = globArgs.parse(execution.arguments);
         if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
-        if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
+        const place = copy === undefined ? undefined : lookIn(execution.workspace, args.path ?? ".", copy);
+        if (args.path !== undefined) args.path = place?.rel ?? insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
         // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.
         if (execution.fileBoundary !== undefined) return Promise.resolve(confinedSearch(execution.workspace, execution.fileBoundary, "glob", args));
-        return searchInWorker({ kind: "glob", workspace: execution.workspace, args }, execution.signal);
+        return searchInWorker({ kind: "glob", workspace: place?.folder ?? execution.workspace, args }, execution.signal);
       }
     }),
 
@@ -175,12 +179,13 @@ export function searchTools(): readonly ToolDefinition[] {
       body: (execution) => {
         const parsed = grepArgs.parse(execution.arguments), rules = searchRules(execution.workspace);
         if (rules === null) return Promise.resolve({ ok: false, output: "[amc: The rules of this folder could not be checked. Nothing was searched.]" });
-        const args = { ...parsed, rules };
+        const args = { ...parsed, rules, ...(copy === undefined ? {} : { under: copyPlace(copy) }) };
         if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
-        if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
+        const place = copy === undefined ? undefined : lookIn(execution.workspace, args.path ?? ".", copy);
+        if (args.path !== undefined) args.path = place?.rel ?? insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
         // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.
         if (execution.fileBoundary !== undefined) return Promise.resolve(confinedSearch(execution.workspace, execution.fileBoundary, "grep", args));
-        return searchInWorker({ kind: "grep", workspace: execution.workspace, args }, execution.signal);
+        return searchInWorker({ kind: "grep", workspace: place?.folder ?? execution.workspace, args }, execution.signal);
       }
     })
   ];

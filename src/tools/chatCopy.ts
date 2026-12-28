@@ -4,13 +4,69 @@
  * place of the copy before each path, before anything judges the call: so the question, the guards, the tool and the record
  * see one and the same path. This file holds that step and the guard. The guard can only refuse.
  */
-import { isAbsolute, join, posix } from "node:path";
+import { existsSync } from "node:fs";
+import { isAbsolute, join, posix, relative } from "node:path";
+import { WITHOUT_FILES } from "../governor/agentReach.js";
+import { copyPlace, isCopyName } from "../toolhub/copyPlaces.js";
+import { argumentStrings, checkedArgumentStrings, PATH_ARGUMENTS } from "../toolhub/toolArgumentRoles.js";
+import { insideWorkspace, insideWorkspaceNoLinks } from "./builtin/workspacePath.js";
+import type { ArgumentCoercion, ToolGuard } from "./toolTypes.js";
 
-/** Where the copies stand, from the top of the folder. */
-export const COPIES = ".agents/copies";
-const NAME = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
-export const isCopyName = (name: string): boolean => NAME.test(name);
-/** From the top of the folder. */
-export const copyPlace = (name: string): string => `${COPIES}/${name}`;
-/** The real folder of the copy, for the checks of a path. */
-export const copyTop = (workspace: string, name: string): string => join(workspace, COPIES, name);
+/** These look through a folder. Without a path they mean all of it. */
+const SEARCHES: ReadonlySet<string> = new Set(["ls", "glob", "grep"]);
+/** Each names every file it opens in `path`. A patch is not here: it names its files inside its own text. */
+const FILE_TOOLS: ReadonlySet<string> = new Set(["fs.read", "fs.write", "fs.edit", ...SEARCHES]);
+/**
+ * Whether a chat in a copy may use this tool: one of these six, or one that opens no file (src/governor/agentReach.ts).
+ * Commands, jobs, helpers, Git, other agents, tool programs, skills and other folders stay out, because each of them leads
+ * to files that are not in the copy. So does the search for tools: nothing is left that it could find. A new tool stays out
+ * until somebody looked at it and put it on one of the two lists.
+ */
+export const worksInCopy = (toolName: string): boolean => FILE_TOOLS.has(toolName) || (toolName !== "tool_search" && WITHOUT_FILES.has(toolName));
+/** All of them, for the list of tools that the AI gets. */
+export const copyTools = (): ReadonlySet<string> => new Set([...FILE_TOOLS, ...WITHOUT_FILES].filter(worksInCopy));
+
+/** How a record names this step. No path stands there: a record of it also goes where the call itself does not. */
+const placed = (name: string): ArgumentCoercion => ({ field: "path", from: "folder", to: `copy ${name}` });
+/** The name of the copy in a record of what AMC did with the arguments of a call. */
+export function copyNamed(coercions: readonly unknown[]): string | undefined {
+  const named = coercions.map((one) => {
+    const { field, from, to } = Object(one) as Record<string, unknown>;
+    return field === "path" && from === "folder" && typeof to === "string" && to.startsWith("copy ") ? to.slice(5) : "";
+  });
+  return named.find(isCopyName);
+}
+
+/** The arguments as they count in this copy, or null when they already do. A path that names the copy itself stays: answers of tools name files like that. */
+export function inCopy(name: string, toolName: string, args: Readonly<Record<string, unknown>>): { readonly arguments: Record<string, unknown>; readonly coercions: readonly ArgumentCoercion[] } | null {
+  const path = args.path ?? (SEARCHES.has(toolName) ? "." : undefined), top = copyPlace(name);
+  // Something else than words is refused by the form of the tool, and a whole path by the guard where it leads out.
+  if (!FILE_TOOLS.has(toolName) || typeof path !== "string" || isAbsolute(path) || path === top || path.startsWith(`${top}/`)) return null;
+  return { arguments: { ...args, path: posix.join(top, path) }, coercions: [placed(name)] };
+}
+
+/** Why a chat in this copy does not make this call, or null. A path is followed to where it really leads. */
+export function copyRefusal(workspace: string, name: string, toolName: string, args: Readonly<Record<string, unknown>>): string | null {
+  if (!worksInCopy(toolName)) return `This chat works in a copy of the folder, and ${toolName} is not one of its tools.`;
+  if (!FILE_TOOLS.has(toolName)) return null;
+  const named = checkedArgumentStrings(args, PATH_ARGUMENTS);
+  if (!Array.isArray(named) || argumentStrings(args, ["path"]).length === 0) return "This chat works in a copy of the folder. Name a path in it.";
+  try {
+    const top = insideWorkspaceNoLinks(workspace, copyPlace(name)).full;
+    if (!existsSync(join(top, ".git"))) return "The copy that this chat worked in is gone. Start a new chat.";
+    for (const path of named) insideWorkspace(workspace, path, top);
+    return null;
+  } catch { return "This chat works in a copy of the folder and opens no file outside of it. Name files from the top of the project, for example README.md."; }
+}
+
+/**
+ * Where a listing or a search looks: `folder` is the top it starts to count from. In a chat that works in a copy this is the
+ * top of the copy. So names, patterns, what Git leaves out and what the signed list allows all begin there.
+ */
+export function lookIn(workspace: string, path: string, copy: string | undefined): { readonly folder: string; readonly full: string; readonly rel: string } {
+  if (copy === undefined) return { folder: workspace, ...insideWorkspace(workspace, path) };
+  const folder = insideWorkspaceNoLinks(workspace, copyPlace(copy)).full, { full } = insideWorkspace(workspace, path, folder);
+  return { folder, full, rel: relative(folder, full) };
+}
+
+export const copyGuard = (workspace: string, name: string): ToolGuard => (execution) => copyRefusal(workspace, name, execution.name, execution.arguments) ?? undefined;

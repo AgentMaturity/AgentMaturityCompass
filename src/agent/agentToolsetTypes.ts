@@ -32,6 +32,8 @@ export interface AgentToolsetOptions {
   readonly agentId: string;
   /** Immutable reviewed tool scope, enforced on the execution guard's exact signed snapshot. */
   readonly expectedToolsDigest?: string;
+  /** The copy of the folder that the chat works in: its files are the only ones, and `copyTools` its only tools (src/tools/chatCopy.ts). */
+  readonly copy?: string | undefined;
   /** Optional exact names within the reviewed signed scope, independent of the model's instructions. */
   readonly toolNames?: readonly string[];
   readonly journalAllCalls?: true;

@@ -12,10 +12,10 @@ import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import { loadCompleteSessionEventHistory } from "../session/sessionEventHistory.js";
 import { metaOf, payloadOf } from "../session/sessionRewind.js";
 import type { rewindActor } from "../session/sessionRewindApply.js";
-import { COPIES, copyPlace, copyTop, isCopyName } from "../tools/chatCopy.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
+import { COPIES, copyPlace, copyTop, isCopyName } from "./copyPlaces.js";
 import { gitIn, GitRefused, type Git } from "./fencedGit.js";
-import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns } from "./toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot, pathAllowedInCopy } from "./toolhubValidators.js";
 
 export const COPY_MADE = "FOLDER_COPY_MADE";
 export const NO_COPY = "No copy was made.";
@@ -43,11 +43,11 @@ const writeGit = async (workspace: string, { backend }: CopyOptions): Promise<Gi
   return (...args) => git(...WRITES, ...args);
 };
 
-/** Whether the signed list lets an AI change a file at the top of the folder. A strict list opens one place below it. */
+/** Whether the signed list lets an AI change a file at the top of a copy. A strict list opens one place below it. */
 function filesOpen(workspace: string): boolean {
-  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
+  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), top = copyTop(workspace, "copy");
   return signatureValid && config !== null && config.tools.allowedTools.some(({ name, allow, deny }) => (name === "fs.write" || name === "fs.edit")
-    && pathAllowedByPatterns(workspace, join(workspace, "a-new-file.txt"), allow?.paths ?? [], deny?.paths ?? []).ok);
+    && pathAllowedInCopy(workspace, top, join(top, "a-new-file.txt"), allow?.paths ?? [], deny?.paths ?? []).ok);
 }
 
 /** Why AMC cannot copy this folder, as far as it shows without Git, or null. */

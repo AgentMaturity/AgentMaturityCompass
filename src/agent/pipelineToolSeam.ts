@@ -1,6 +1,6 @@
 import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 import type { ToolSchema } from "../llm/request/requestSpec.js";
-import { aliasConflict, coerceToolArguments } from "../tools/toolArguments.js";
+import { aliasConflict, settledArguments } from "../tools/toolArguments.js";
 import { EXCLUSIVE_CLASSES, type ToolPipeline } from "../tools/toolPipeline.js";
 import type { ToolRegistry } from "../tools/toolRegistry.js";
 import type { ToolOutcome as PipelineOutcome } from "../tools/toolTypes.js";
@@ -30,6 +30,8 @@ export interface PipelineToolSeamInit {
   readonly registry: ToolRegistry;
   readonly pipeline: ToolPipeline;
   readonly agentId: string;
+  /** The copy of the folder that the chat works in (src/tools/chatCopy.ts). */
+  readonly copy?: string | undefined;
   /** Waits until a person has answered the question about a command that was started in the background. */
   readonly answered?: (startCallId: string, signal: AbortSignal) => Promise<void>;
 }
@@ -132,7 +134,7 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       const definition = init.registry.visible(init.agentId).get(request.toolName);
       const conflict = aliasConflict(definition, args);
       if (conflict !== null) return { refusal: conflict };
-      const coerced = coerceToolArguments(definition, args);
+      const coerced = settledArguments(definition, request.toolName, args, init.copy);
       return coerced === null ? null : { rawArguments: JSON.stringify(coerced.arguments), coercions: coerced.coercions };
     },
 
