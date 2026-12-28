@@ -371,6 +371,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
     await runWithStore(io, opts, async (store) => {
       const ref = await keyNamed(io, raw, opts);
       if (ref === null) return;
+      if (process.stdin.isTTY) store.assertPassphrase(); // a person reads it before the key is asked for
       // Read before the write so a shadowed reference still consumes stdin
       // rather than leaving a pipe half-drained for the next command.
       const value = await io.readSecret(ref);
