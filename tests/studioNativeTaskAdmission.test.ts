@@ -290,9 +290,23 @@ describe("native Studio authenticated API admission", () => {
       expect((await f.post(`/api/v1/native-tasks/${taskId}/${action}?agentId=reviewer`, {})).status).toBe(400);
       expect(f.service[action]).not.toHaveBeenCalled();
       expect((await f.post(`/api/v1/native-tasks/${taskId}/${action}?agentId=reviewer`, { expectedRevision: 3 })).status).toBe(action === "cancel" ? 202 : 200);
-      expect(f.service[action]).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", agentId: "reviewer", demo: false }, taskId, 3);
+      const actor = { principalId: "session:LOCAL_USER:stable-user-id", agentId: "reviewer", demo: false };
+      if (action === "release") expect(f.service.release).toHaveBeenCalledWith(actor, taskId, 3, "pause");
+      else expect(f.service[action]).toHaveBeenCalledWith(actor, taskId, 3);
     }
     expect(f.service.start).not.toHaveBeenCalled(); expect(f.service.turn).not.toHaveBeenCalled(); expect(f.service.resume).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes resting a chat from ending its permission in a read-only workspace", async () => {
+    const f = await fixture();
+    f.setReadOnly();
+    const url = `/api/v1/native-tasks/${taskId}/release?agentId=reviewer`;
+    expect((await f.post(url, { expectedRevision: 3, intent: "unknown" })).status).toBe(400);
+    expect(f.service.release).not.toHaveBeenCalled();
+    for (const intent of ["rest", "end-permission"]) {
+      expect((await f.post(url, { expectedRevision: 3, intent })).status).toBe(200);
+      expect(f.service.release).toHaveBeenLastCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", agentId: "reviewer", demo: false }, taskId, 3, intent);
+    }
   });
 
   it("lists archives only by an explicit canonical query and rejects ambiguous selections", async () => {
