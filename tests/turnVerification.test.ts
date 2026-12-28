@@ -1104,3 +1104,15 @@ describe("HL-08/HL-09 fix round", () => {
     expect(read.status === "ok" ? read.bytes.toString("utf8") : "").toBe('{"paths":["tests/[redacted].test.ts"],"more":0}');
   });
 });
+
+import { lookedOnly } from "../src/session/sessionRewind.js";
+
+test.each(["ls", "ls -la", "pwd", "git status", "git status --short", "git log --oneline -20", "git branch", "pwd, ls", "commands that only look", "pwd, npm run build"])(
+  "the check and rewind agree about the signed bash rule %s", signedRule => {
+    const event = (event_type: string, meta: object) => ({ event_type, meta_json: JSON.stringify({ turn: 1, ...meta }) } as EvidenceEvent);
+    const evidence = [event("tool/call", { toolCallId: "b", toolName: "bash" }), event("audit", { toolName: "bash", signedRule, callId: "b" }),
+      event("tool/result", { toolCallId: "b", outcome: "OK" })];
+    const reads = signedRule !== "pwd, npm run build";
+    expect(computeTurnVerification(evidence, 1).status).toBe(reads ? "no-changes" : "changed-unchecked");
+    expect(lookedOnly(evidence).has("b")).toBe(reads);
+  });
