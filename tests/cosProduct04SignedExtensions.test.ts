@@ -3,6 +3,12 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpat
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as ops from "../src/ops/audit.js";
+import { Command } from "commander";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { readNativeAddons } from "../src/plugins/nativeAddons.js";
+import { nativeAddonMeant, planNativeSwitch } from "../src/plugins/nativeSwitch.js";
+import { recordSwitch, registerPluginSwitchCommands } from "../src/plugins/pluginSwitchCommands.js";
 import { initWorkspace } from "../src/workspace.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { parseNativeExtensionManifest } from "../src/extensions/nativeExtensionManifest.js";
@@ -272,5 +278,71 @@ if (process.env.AMC_TEST_NATIVE_EXECUTABLE === "1" && process.platform === "linu
     expect(result?.prompt).toContain('"leaked":false');
     expect(result?.prompt).toMatch(/"socketError":"(?:EPERM|EACCES)"/);
     manager.unloadAll();
+  });
+});
+
+describe("switching an installed add-on", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("checks the reviewed version and asks people before a stopped module runs again", async () => {
+    clearAgentMarkersForTest();
+    const { workspace, manifest: { executable } } = fixture();
+    const { pluginId: id, version } = executable;
+    expect(readNativeAddons(workspace)).toMatchObject({ broken: false, addons: [{
+      id, name: "P04 fixture", maker: "AMC fixture", works: true, offNeedsTwo: false,
+      changes: ["It runs code, only on Linux and inside the fence."]
+    }] });
+    expect(() => loadInstalledPluginExecutable(workspace, { ...executable, entrypoint: "content/extensions/other.mjs" })).toThrow(/entrypoint/);
+    expect(() => nativeAddonMeant(workspace, id, "off", "2.0.0")).toThrow(/another version/);
+    expect(() => nativeAddonMeant(workspace, "missing", "off")).toThrow(/no add-on/);
+    const saved = process.exitCode;
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const confirm = vi.fn().mockResolvedValueOnce("Decision cancelled").mockResolvedValue(null);
+    const switchIt = (action: string) => {
+      const program = new Command();
+      registerPluginSwitchCommands(program, confirm);
+      return program.parseAsync([action, id], { from: "user" });
+    };
+    vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    try {
+      await switchIt("off");
+      expect(error).toHaveBeenCalledWith("Decision cancelled");
+      expect(process.exitCode).toBe(1);
+      expect(readNativeAddons(workspace).addons[0]?.off).toBe(false);
+      await switchIt("off");
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(id + " is off"));
+      expect(() => loadInstalledPluginExecutable(workspace, executable)).toThrow(/switched off/);
+      expect(() => planNativeSwitch(workspace, id, "off", "ada")).toThrow(/off already/);
+      await switchIt("on");
+      const { requests, addons } = readNativeAddons(workspace);
+      expect(addons[0]).toMatchObject({ off: true, works: false });
+      expect(requests).toMatchObject([{ state: "waiting", action: "on", addon: id, version, name: "P04 fixture" }]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("amc approvals show " + requests[0]!.id));
+      expect(() => planNativeSwitch(workspace, id, "on", "ada")).toThrow(/asked for this already/);
+      expect(confirm).toHaveBeenCalledTimes(3);
+    } finally { process.exitCode = saved; }
+  });
+
+  it("records the approval number only for completed switches", () => {
+    const audit = vi.spyOn(ops, "appendOpsAuditEvent").mockReturnValue({ eventId: "row", eventHash: "digest" });
+    const plugin = { pluginId: "letters", version: "1.0.0" };
+    recordSwitch({ action: "install", ...plugin }, "install-1");
+    expect(audit).not.toHaveBeenCalled();
+    recordSwitch({ action: "on", ...plugin }, "on-1");
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ auditType: "ADDON_DECIDED",
+      payload: expect.objectContaining({ decision: "on", ...plugin, approvalRequestId: "on-1" }) }));
+  });
+
+  it("requires a decision by others when the installed bytes cannot be read", () => {
+    clearAgentMarkersForTest();
+    const { workspace, packageFile, manifest: { executable } } = fixture();
+    writeFileSync(packageFile, "changed");
+    const id = executable.pluginId;
+    expect(readNativeAddons(workspace).addons).toMatchObject([{ id, name: id, works: false, offNeedsTwo: true, changes: [] }]);
+    const step = planNativeSwitch(workspace, id, "off", "ada");
+    expect(step.row).toMatchObject({ auditType: "PLUGIN_INSTALL_REQUESTED", payload: { action: "off", pluginId: id } });
+    step.run();
+    expect(readNativeAddons(workspace).requests).toMatchObject([{ action: "off", state: "waiting", name: id }]);
   });
 });
