@@ -23,33 +23,52 @@ export function pickOne(field, label, rows, none) {
   // A hidden field that must be filled would stop the form without a word, so the list asks for it.
   select.required = field.dataset.must === "1" || field.required;
   if (field.required) { field.required = false; field.dataset.must = "1"; }
+  box.hidden = false;
   box.replaceChildren(label + " ", select);
   if (!before) {
     const own = field.closest("label");
     own.before(box);
-    own.classList.add("pro");
     field.previousPick = box;
     field.addEventListener("input", () => field.showPick());
   }
+  field.closest("label").classList.add("pro");
   field.showPick = () => { typed.value = field.value.trim(); select.disabled = false; select.value = field.value.trim(); };
   if (field.value) field.showPick();
   select.addEventListener("change", () => { field.value = select.value; field.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 
+/** Only the latest request for a field may replace its choices. Keep the text field usable if the request fails. */
+export function beginPick(field) {
+  const request = Symbol();
+  field.pickRequest = request;
+  if (field.previousPick) {
+    field.previousPick.hidden = true;
+    field.previousPick.replaceChildren();
+    field.closest("label").classList.remove("pro");
+    field.required = field.dataset.must === "1";
+    field.value = "";
+  }
+  return () => field.pickRequest === request;
+}
+
 /** The requests of an agent that people approved and nobody used yet. */
 export async function pickApproval(field, agentId, label = "Approval") {
+  if (!field) return;
+  const current = beginPick(field);
   const none = "No approved request waits to be used";
   try {
     const { integrity, requests } = await apiGet(`/approvals/requests?${new URLSearchParams({ agentId, status: "QUORUM_MET" })}`);
-    if (!integrity?.valid) return;
+    if (!current() || !integrity?.valid) return;
     pickOne(field, label, requests.map(row => ({ value: row.approvalRequestId, at: row.createdTs, name: `${row.planReview ? "Look at a plan" : plainCode(row.actionClass)}, ${row.decisionCount} ${row.decisionCount === 1 ? "answer" : "answers"}` })), none);
   } catch { /* The field with the number stays as it is. */ }
 }
 
 /** The teams and groups of this workspace. */
 export async function pickTeam(field) {
+  if (!field) return;
+  const current = beginPick(field);
   try {
     const { tree } = await apiGet("/org");
-    if (Array.isArray(tree)) pickOne(field, "Team or group", tree.map(({ nodeId, name }) => ({ value: nodeId, name })), "No team is set up yet");
+    if (current() && Array.isArray(tree)) pickOne(field, "Team or group", tree.map(({ nodeId, name }) => ({ value: nodeId, name })), "No team is set up yet");
   } catch { /* The field with the number stays as it is. */ }
 }
