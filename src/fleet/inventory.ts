@@ -276,9 +276,11 @@ async function fromPlans(workspace: string): Promise<Pick<InventoryFacts, "makin
           AND (t.kind IN ('GATE_CONSUMED', 'CHANGES_REQUESTED') OR t.kind = 'GATE_DECIDED' AND json_extract(t.body_json, '$.decision') = 'DENY')) ORDER BY t.seq`);
       return { making: new Set(rows.filter((row) => row.deployed_release_id === null).map((row) => row.agent_id)),
         setupAis: new Map(rows.flatMap((row) => {
-          const { answers = [] } = JSON.parse(finishedSetup(events.all(row.project_id) as SetupEvent[]) ?? "{}") as { answers?: Array<{ questionId: string; value: unknown }> };
-          const ai = parseProvider(answers.find(({ questionId }) => questionId === "providers")?.value);
-          return ai?.model ? [[row.agent_id, { provider: ai.provider, model: ai.model }] as const] : [];
+          try {
+            const { answers = [] } = JSON.parse(finishedSetup(events.all(row.project_id) as SetupEvent[]) ?? "{}") as { answers?: Array<{ questionId: string; value: unknown }> };
+            const ai = parseProvider(answers.find(({ questionId }) => questionId === "providers")?.value);
+            return ai?.model ? [[row.agent_id, { provider: ai.provider, model: ai.model }] as const] : [];
+          } catch { return []; } // one plan that AMC cannot read names no AI, and the others still do
         })) };
     } finally { ledger.close(); }
   } catch { return { making: null }; }
