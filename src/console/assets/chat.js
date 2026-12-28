@@ -7,6 +7,7 @@ import { pictureActs } from "./chat/newPicture.js";
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
+import { madeUp, same } from "./chat/ais.js";
 import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
@@ -183,7 +184,11 @@ const firstNote = view => {
   return text && html`<p class="small" role="status">${text}${!setup && view.can.start?.damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 };
 
-const sameInTerminal = ({ agent }) => cmd(agent === "default" ? "amc chat" : `amc chat --agent ${agent}`, "The same in the terminal");
+/** `amc chat` begins with the usual AI of this person, so another one is named. */
+const sameInTerminal = ({ agent, ai, can, chats }) => {
+  const usual = aiFor(can, chats[0]), name = ai?.model && !madeUp(ai) && !(usual && same(ai, usual)) && `${ai.provider}/${ai.model}`;
+  return cmd(["amc chat", agent !== "default" && `--agent ${agent}`, name && `--ai ${/^[\w./:@+-]+$/.test(name) ? name : `'${name.replaceAll("'", "'\\''")}'`}`].filter(Boolean).join(" "), "The same in the terminal");
+};
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
   ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
