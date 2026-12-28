@@ -42,6 +42,18 @@ describe("approval records written before P1-78", () => {
   });
 });
 
+it("counts each decision ID once even when one person may cast two votes", () => {
+  const request = approvalRequestSchema.parse({ ...fixture.engineRequest.record, requiredApprovals: 2, requireDistinctUsers: false });
+  const vote = approvalDecisionSchema.parse({ ...fixture.engineDecision.record, authentication: "authenticated",
+    requestDigestSha256: approvalRequestBindingDigest(request) });
+  const count = (...decisions: (typeof vote)[]) => evaluateApprovalQuorum({ request, decisions, now: request.createdTs + 1 });
+  const one = count(vote);
+  expect(one).toMatchObject({ status: "PENDING", received: 1 });
+  expect(count(vote, { ...vote })).toEqual(one);
+  expect(count(vote, { ...vote, decision: "DENY" })).toEqual(one);
+  expect(count(vote, { ...vote, approvalDecisionId: "apprdec_second" })).toMatchObject({ status: "QUORUM_MET", received: 2 });
+});
+
 describe("a request that records its initiator (P1-78)", () => {
   const withInitiator = { ...fixture.engineRequest.record, initiator: "LOCAL_USER:requester-1" };
   const decision = (userId: string, kind: "APPROVE_EXECUTE" | "DENY") =>
