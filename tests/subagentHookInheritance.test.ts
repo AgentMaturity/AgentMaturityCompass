@@ -184,7 +184,7 @@ describe("spawned children inherit the parent's hook control", () => {
         routes: [{ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
           adapter: { ...scripted, capabilities: ANTHROPIC_CAPABILITIES } }], transport: silentTransport,
         config: { maxStepsPerTurn: 2, maxParallelToolCalls: 1 },
-        credentials: { homeDir: join(workspace, "fixture-credentials"), env: {}, watch: false, projectDir: null },
+        credentials: { homeDir: join(workspace, "fixture-credentials"), env: {}, watch: false, projectDir: null, workspace: null },
         approvalGate: { actionClass: "READ_ONLY", riskTier: "low", answerers: [{ name: "fixture-reviewer", answer: async () => "allow" }] },
         delegation: { maxDepth: 2, scope: ["READ_ONLY"], stopConditions: ["max-turns:1", "timeout-ms:30000"],
           grant: capability => { tools.registry.define(delegateTool(capability)); } }

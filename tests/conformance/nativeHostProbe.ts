@@ -250,7 +250,7 @@ function driveNativeProbe(input: {
   let cancelledModel = false;
   return runComposedTurn({
     workspace, agentId: AGENT, sessionId, prompt,
-    promptProfile: { amcHome: home }, credentials: { homeDir: home, env: {}, watch: false, projectDir: null },
+    promptProfile: { amcHome: home }, credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null },
     route: { providerId: STUB_PROVIDER_ID, model, params: { max_tokens: 128, stream: true } },
     routes: [{ ...source, adapter, models: [STUB_PROVIDER_MODEL, OVERRIDE_MODEL] }],
     ...(tools === undefined ? {} : { tools: tools.toolset.seam, bindToolSession: tools.bind }),

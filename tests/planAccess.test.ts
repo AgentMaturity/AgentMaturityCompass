@@ -43,7 +43,7 @@ test.each(["locked", "regulated"])("%s grants stay in memory, the options read n
 test("a named grant cannot be sent to an operator-selected address and removing the owner clears it", async () => {
   const { workspace, owner } = a4Workspace({ solo: true });
   const principal = "session:LOCAL_USER:" + owner.userId;
-  const open = () => new LocalCredentialsService({ path: join(process.env.AMC_HOME!, "private"), projectDir: null, watch: false, includeDotenv: false });
+  const open = () => new LocalCredentialsService({ path: join(process.env.AMC_HOME!, "private"), projectDir: null, workspace: null, watch: false, includeDotenv: false });
   const store = signInStore(workspace, principal, open);
   await store.save({ v: 1, renewedAt: Date.now(), subjectHash: "a".repeat(64), clientId: "issued", refreshToken: randomUUID() });
   const credential = "AMC_CHATGPT_SIGN_IN_" + ownerKey(workspace, principal).slice(0, 32);
@@ -71,7 +71,7 @@ test("a key store that cannot be read stops neither a new sign-in nor a disconne
   const { workspace, owner } = a4Workspace({ solo: true });
   const path = join(process.env.AMC_HOME!, "private");
   let broken = false;
-  const openStore = () => { if (broken) throw new Error("unreadable"); return new LocalCredentialsService({ path, projectDir: null, watch: false, includeDotenv: false }); };
+  const openStore = () => { if (broken) throw new Error("unreadable"); return new LocalCredentialsService({ path, projectDir: null, workspace: null, watch: false, includeDotenv: false }); };
   const scope = { workspace, principalId: "session:LOCAL_USER:" + owner.userId, session: "one", openStore };
   const act = (action: Parameters<typeof chatGPTAction>[1]) => chatGPTAction(scope, action, () => {});
   await signInStore(workspace, scope.principalId, openStore)

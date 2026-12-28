@@ -77,7 +77,7 @@ function harness(script: HttpResponse[]) {
   session.recordUserMessage("Read the fixture file, and report a failure honestly.");
   session.startStep();
   const credentials = new LocalCredentialsService({ env: {}, homeDir: join(workspace, "empty-credentials"),
-    projectDir: null, includeDotenv: false, watch: false });
+    projectDir: null, workspace: null, includeDotenv: false, watch: false });
   credentialStores.push(credentials);
   const sent: HttpRequest[] = [];
   const transport: HttpTransport = async request => {

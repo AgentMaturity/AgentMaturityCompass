@@ -87,7 +87,7 @@ async function record(project: A4Project, owner: { userId: string }, repeatOf?: 
   const trust = loadTrustContext();
   const registry = new AdapterRegistry();
   registry.register(nativeRouteFor(provider, {}, model));
-  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, watch: false, includeDotenv: false });
+  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, watch: false, includeDotenv: false });
   const abort = new AbortController();
   const store = new NativeTaskDescriptors(workspace);
   const send = scriptedModel(text);

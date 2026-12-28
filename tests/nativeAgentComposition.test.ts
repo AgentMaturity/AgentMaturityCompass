@@ -117,7 +117,7 @@ async function agentLoopTurn(dir: string, persona: string, sessionId = randomUUI
     promptProfile: { persona },
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
     routes: [stubProviderRoute()], transport: stubProviderTransport(),
-    credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null } });
+    credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null, workspace: null } });
   return outcome.sessionId;
 }
 
@@ -200,7 +200,7 @@ describe("a composition that throws is not a completed session", () => {
     await expect(runComposedTurn({ workspace: dir, agentId: "default", sessionId, prompt: "hello",
       route: { providerId: "no-such-provider", model: "m", params: {} },
       routes: [stubProviderRoute()], transport: stubProviderTransport(),
-      credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null } })).rejects.toThrow(/no route is registered/);
+      credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null, workspace: null } })).rejects.toThrow(/no route is registered/);
     const record = recorded(dir, sessionId);
     expect(record.closeReason).toBe(COMPOSITION_FAILED);
     expect(rows(dir, sessionId).some(row => row.event_type === "turn/start")).toBe(false);

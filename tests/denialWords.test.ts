@@ -131,7 +131,7 @@ describe("the words on their way to the AI", () => {
       prompt: "install it", route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
       routes: [stubProviderRoute()], tools: echoToolSeam(),
       transport: request => { sent.push(request.body.toString("utf8")); return stub(request); },
-      credentials: { homeDir: join(workspace, "home"), env: {}, watch: false, projectDir: null },
+      credentials: { homeDir: join(workspace, "home"), env: {}, watch: false, projectDir: null, workspace: null },
       ...(answer ? { approvalGate: { actionClass: "WRITE_HIGH" as const, riskTier: "high" as const, onRaised: event => answer(event.approvalRequestId) } } : {}) });
     const ledger = openLedger(workspace);
     const answers = ledger.getAllEvents().filter(row => row.session_id === outcome.sessionId && row.event_type === "approval/answer")

@@ -40,7 +40,7 @@ async function authority(): Promise<Authority> {
   const home = join(root, "credentials"); mkdirSync(home, { mode: 0o700 });
   const file = join(home, ".credentials.yaml");
   const a: Authority = { origin: "", endpoint: new URL("http://127.0.0.1/"), issuer: "", root, home, file,
-    store: new NativeMcpOAuthTokenStore({ homeDir: home, path: file, projectDir: null, userEnvPath: join(root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: "wp41-oauth-fixture-vault" } }),
+    store: new NativeMcpOAuthTokenStore({ homeDir: home, path: file, projectDir: null, workspace: null, userEnvPath: join(root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: "wp41-oauth-fixture-vault" } }),
     refreshRequests: 0, reuseRejected: 0, bearers: [], nextExpiresIn: 3600, tokenDelayMs: 150, validAccess: new Set(["access-0"]), refresh: "refresh-0" };
   let generation = 0;
   const json = (res: import("node:http").ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -96,7 +96,7 @@ function grant(a: Authority, expiresAt: Date): NativeMcpOAuthGrant {
     accessToken: "access-0", refreshToken: "refresh-0", expiresAt: expiresAt.toISOString() };
 }
 const config = { kind: "oauth2" as const, clientId: "synthetic-client" };
-const otherStore = (a: Authority) => new NativeMcpOAuthTokenStore({ homeDir: a.home, path: a.file, projectDir: null,
+const otherStore = (a: Authority) => new NativeMcpOAuthTokenStore({ homeDir: a.home, path: a.file, projectDir: null, workspace: null,
   userEnvPath: join(a.root, "unused-env"), includeDotenv: false, env: { AMC_VAULT_PASSPHRASE: "wp41-oauth-fixture-vault" } });
 
 describe("WP41 MCP OAuth refresh coordination", () => {

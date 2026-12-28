@@ -62,7 +62,7 @@ function harness(adapter: LlmAdapter = openaiResponsesAdapter, responses = [resp
   const bytes = Buffer.from(PNG);
   expect(ingestAttachment({ session, filename: "pixel.png", content: bytes })).toMatchObject({ ok: true, sha256: sha256Hex(PNG), mimeType: "image/png" });
   bytes.fill(0);
-  const store = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(root, "empty-credentials"), includeDotenv: false, watch: false });
+  const store = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(root, "empty-credentials"), includeDotenv: false, watch: false });
   credentials.push(store);
   const registry = new AdapterRegistry();
   registry.register({ providerId: "openai-responses", adapter, baseUrl: "https://responses-image.invalid", credentialRef: null, models: ["fixture-model"] });
@@ -109,7 +109,7 @@ describe("native Responses signed-image encoder and runtime (not executed)", () 
       images: loadNativeImageFiles([file]), route: { providerId: selected.providerId, model: "fixture-model", params: paramsFor(selected.providerId, 64) },
       routes: [{ ...selected, credentialRef: null, baseUrl: "https://responses-composed.invalid" }],
       transport: async request => { sent.push(Buffer.from(request.body)); return responsesImageStream(); },
-      credentials: { homeDir: join(root, "no-credentials"), projectDir: null, includeDotenv: false, watch: false } });
+      credentials: { homeDir: join(root, "no-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false } });
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]!.toString("utf8")).input[0].content).toEqual([{ type: "input_text", text: "Describe" }, imageWire()]);
     rmSync(file); // Only the disposable caller file, never signed history.

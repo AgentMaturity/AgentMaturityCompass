@@ -42,7 +42,7 @@ async function amc(key: string | null, ...words: string[]): Promise<{ out: strin
   return { out: out.join("\n"), err: err.join("\n"), failed };
 }
 async function stored(ref: string): Promise<string | null> {
-  const store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
+  const store = new LocalCredentialsService({ watch: false, projectDir: null, workspace: null, includeDotenv: false });
   try { return store.resolve(credentialRef(ref)); } finally { await store.close(); }
 }
 

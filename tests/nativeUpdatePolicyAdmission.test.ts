@@ -38,7 +38,7 @@ afterEach(() => {
 function run(sessionId: string) {
   return runComposedTurn({ workspace, sessionId, agentId: "default", route, routes: [stubProviderRoute()],
     systemPrompt: "Example persona", prompt: "Say hello", transport: stubProviderTransport(),
-    credentials: { homeDir: credentialsHome, env: {}, watch: false, projectDir: null } });
+    credentials: { homeDir: credentialsHome, env: {}, watch: false, projectDir: null, workspace: null } });
 }
 
 function decisions(sessionId: string) {

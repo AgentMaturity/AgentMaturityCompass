@@ -78,7 +78,7 @@ test("a write refused because a folder moved is a signed audit row and a tool re
       route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
       routes: [stubProviderRoute()], transport: stubProviderTransport(),
       tools: toolset.seam, bindToolSession: (selected) => { writer = selected; },
-      credentials: { homeDir: credentialsHome, env: {}, watch: false, projectDir: null },
+      credentials: { homeDir: credentialsHome, env: {}, watch: false, projectDir: null, workspace: null },
       approvalMode: "default",
       approvalGate: { actionClass: "WRITE_HIGH", riskTier: "high", gatesClasses: approvalModeGatedClasses("default")!, onRaised: onRaised as never },
       keepOpen: false

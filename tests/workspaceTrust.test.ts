@@ -243,7 +243,7 @@ describe("through the real surfaces", () => {
     try {
       expect(amcSecretPaths({})).not.toContain(store);
       // acpStdioMain, wire and the trial runner open the store directly, not through the kernel's credentials service.
-      new LocalCredentialsService({ homeDir: store, projectDir: null, includeDotenv: false, watch: false });
+      new LocalCredentialsService({ homeDir: store, projectDir: null, workspace: null, includeDotenv: false, watch: false });
       expect(amcSecretPaths({})).toEqual(expect.arrayContaining([store, join(store, ".credentials.yaml")]));
     } finally { rmSync(store, { recursive: true, force: true }); }
   });

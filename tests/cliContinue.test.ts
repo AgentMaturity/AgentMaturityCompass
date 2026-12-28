@@ -92,7 +92,7 @@ describe("amc agent-loop run --stop", () => {
     const outcome = await runComposedTurn({
       workspace, agentId: "default", systemPrompt: "You are an AMC-governed agent.", prompt: "first", runLimits: { maxTurns: 1 },
       route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
-      routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null },
+      routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null },
       onReady: handle => { handle.queue("second"); }
     });
     expect(outcome.status).toBe("idle");

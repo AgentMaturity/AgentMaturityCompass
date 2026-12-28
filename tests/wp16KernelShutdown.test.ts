@@ -58,7 +58,7 @@ describe("WP16 bounded native kernel shutdown", () => {
       route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 32, stream: true } },
       routes: [stubProviderRoute()], transport: stubProviderTransport(), tools, config: { toolAbandonGraceMs: 0 },
       bindToolSession: writer => { assertWriterWritable = writer.assertWritable; },
-      credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null },
+      credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null, workspace: null },
       onReady: ready => {
         handle = ready;
         void entered.promise.then(() => {

@@ -66,7 +66,7 @@ function harness(adapter: LlmAdapter = anthropicAdapter, responses: HttpResponse
   const input = Buffer.from(PNG);
   expect(ingestAttachment({ session, filename: "pixel.png", content: input })).toMatchObject({ ok: true, sha256: sha256Hex(PNG), mimeType: "image/png" });
   input.fill(0); // The caller's live Buffer is no longer a possible reconstruction source.
-  const store = new LocalCredentialsService({ env: {}, homeDir: join(workspace, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+  const store = new LocalCredentialsService({ env: {}, homeDir: join(workspace, "empty-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
   credentials.push(store);
   const registry = new AdapterRegistry();
   registry.register({ providerId: "image-fixture", adapter, baseUrl: "https://image.invalid", credentialRef: null, models: ["fixture-model"] });

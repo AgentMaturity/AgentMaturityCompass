@@ -62,7 +62,7 @@ describe("fallback routes in session-open admission", () => {
       const route = { providerId: "stub", model: "amc-stub-1", params: { max_tokens: 16, stream: true } };
       await runComposedTurn({ workspace, agentId: "default", systemPrompt: "s", prompt: "x", route, fallbackRoutes: [{ ...route, providerId: "backup" }],
         routes: [stubProviderRoute(), { providerId: "backup", adapter: stubProviderAdapter, baseUrl: "http://backup.invalid", credentialRef: null, models: ["amc-stub-1"] }],
-        transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null } });
+        transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null } });
       expect(admitted.at(-1)?.model).toEqual({ providerId: "stub", model: "amc-stub-1", providerReportedVersion: null, fallbacks: [{ providerId: "backup", model: "amc-stub-1" }] });
     } finally { rmSync(workspace, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
   });

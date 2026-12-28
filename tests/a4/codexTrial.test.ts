@@ -58,7 +58,7 @@ async function reviewedTurn(root: string, sessionId: string, prompt: string, exp
   const registry = new AdapterRegistry();
   registry.register(route);
   const store = new LocalCredentialsService({ env: { OPENAI_API_KEY: "unrelated" },
-    projectDir: null, watch: false, includeDotenv: false });
+    projectDir: null, workspace: null, watch: false, includeDotenv: false });
   const requests: HttpRequest[] = [];
   const session = openAgentSession({ workspace: root, sessionId, agentId: "default", tools: "none", fixedContext: true, maxSteps: 1,
     route: { providerId: "codex", model, params: paramsFor("codex", 1024) }, systemPrompt,
