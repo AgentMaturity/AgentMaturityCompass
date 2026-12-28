@@ -16,6 +16,9 @@ import { canonicalize } from "../utils/json.js";
 import { vaultStatus } from "../vault/vault.js";
 import { inCheckPass } from "../utils/checkPass.js";
 
+/** The refusal of a folder without a key set. A key store of AMC 1.x has none before it is opened once (src/vault/vault.ts). */
+export const NO_KEY_SET = "This folder has no complete set of signing keys yet. Run amc setup to make one. If the folder comes from AMC 1.x, run amc vault unlock once: that brings its keys up to date.";
+
 function signingEnabled() { if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize policy signing"); }
 
 /** Actual original public config-purpose negative. No private probe, unlock, migration, Describe or Sign.
@@ -28,7 +31,7 @@ export function capturePublicConfigAuthority(workspace: string): () => void {
     return canonicalize(mark === null ? null : { sequence: mark.sequence, sha256: mark.sha256 });
   };
   const originalMark = committedMark(), selectedKeyset = assertKeysetComplete(workspace);
-  if (selectedKeyset === null) throw new Error("original config-signature public authority needs an existing complete key set");
+  if (selectedKeyset === null) throw new Error(NO_KEY_SET);
   const keyset = canonicalize(selectedKeyset), bound = boundProviderKey(workspace, "config-signature"), binding = canonicalize(bound);
   const holder = bound?.binding.provider ?? "file", publicKeyPem = bound?.publicKeyPem ?? getSigningPublicKeyPem(workspace, "config-signature");
   const algorithm = canonicalSigningKey(publicKeyPem)?.algorithm, settings = loadKeysConfig(workspace), selectedPolicy = keyPolicy(settings);
