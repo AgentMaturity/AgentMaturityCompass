@@ -52,7 +52,7 @@ export const MESSAGE_SETTINGS = {
   },
   "start.tips": {
     group: "look", title: "Tips",
-    help: "One small tip a day at the end of Home, when nothing needs you. In the terminal, a line at the start of a chat when tool programs wait for you.",
+    help: "One small tip a day at the end of Home, when nothing needs you. And a line in a new chat, also in the terminal, when tool programs wait for you.",
     find: "tip hint help learn beginner home", page: true, takesEffect: "now", pro: true,
     control: { kind: "switch", default: true }
   },

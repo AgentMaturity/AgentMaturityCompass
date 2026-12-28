@@ -5,14 +5,13 @@
  * Each server passes the same review as one that is named with `--mcp`. One that does not pass stays out and is named, and
  * only one that the person marked as needed ends the start.
  */
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
+import { folderToolsToBring } from "../importers/bringFinder.js";
 import { reviewNativeMcpConfigurations, type ReviewedNativeMcpServer } from "../setup/nativeMcpConfig.js";
 import type { ActionClass } from "../types.js";
 import { MCP_NEEDED_WORDS, mcpWordsInChat, type McpNeeds } from "./mcpNeeds.js";
-import { findScopedMcp, listScopedMcpConfigs, McpKeptOff, McpScopeError, resolveScopedMcpSelection, scopedMcpDirs } from "./mcpScopes.js";
-import { MCP_USE_UNREADABLE, mcpInUse, mcpUseName } from "./mcpUse.js";
+import { findScopedMcp, listScopedMcpConfigs, McpKeptOff, McpScopeError, resolveScopedMcpSelection, scopedMcpDirs, type ScopedMcpConfig } from "./mcpScopes.js";
+import { MCP_USE_UNREADABLE, mcpInUse, mcpKeptOff, mcpUseName } from "./mcpUse.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 
 /** What the saved settings of a chat keep about its servers. */
@@ -34,12 +33,29 @@ export interface McpForChat {
 }
 const NO_MCP_FOR_CHAT: McpForChat = { kept: [], args: [], needs: null, reviewed: [], says: [], copy: false, stop: null };
 
-/** The tool programs that the person could use here after one more step, in a sentence; null when there are none. Only looks. */
-export function waitingMcp(workspace: string, credentialsHome?: string): string | null {
-  const saved = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace, credentialsHome)).entries, waits = saved.filter(({ here }) => here === "not-yet");
-  if (waits.length === 1) return `The tool program ${waits[0]!.id} waits for your look before an AI can use it: amc mcp review ${waits[0]!.scope}:${waits[0]!.id}`;
-  if (waits.length > 1) return `${waits.length} tool programs wait for your look before an AI can use them: amc mcp list`;
-  return saved.length === 0 && existsSync(join(workspace, ".mcp.json")) ? "This folder names tool programs in the file .mcp.json. To see them and take them over: amc mcp bring" : null;
+/** The tool programs that a person could use here after one more step. */
+export interface WaitingMcp {
+  /** The saved ones that wait for a look in this folder. One that is off in all folders waits for nobody. */
+  readonly look: readonly ScopedMcpConfig[];
+  /** How many AMC could still take over from the file .mcp.json of this folder. Null: the file is there, and AMC has not read it. */
+  readonly folder: number | null;
+}
+/** One look for the terminal and the page. It starts nothing, and opens .mcp.json only in a folder that this computer trusts. */
+export function mcpWaiting(workspace: string, saved: readonly ScopedMcpConfig[], credentialsHome?: string): WaitingMcp {
+  return { look: saved.filter(({ here, scope, id }) => here === "not-yet" && mcpKeptOff(`${scope}:${id}`, credentialsHome)?.code !== "mcp-off-everywhere"),
+    folder: folderToolsToBring(workspace, scopedMcpDirs(workspace, credentialsHome)) };
+}
+
+/** The same in sentences for the start of a chat in the terminal. */
+export function waitingMcp(workspace: string, credentialsHome?: string): readonly string[] {
+  const { look: [first, ...more], folder } = mcpWaiting(workspace, listScopedMcpConfigs(workspace, scopedMcpDirs(workspace, credentialsHome)).entries, credentialsHome);
+  return [
+    ...(first === undefined ? [] : [more.length === 0 ? `The tool program ${first.id} waits for your look before an AI can use it: amc mcp review ${first.scope}:${first.id}`
+      : `${more.length + 1} tool programs wait for your look before an AI can use them: amc mcp list`]),
+    ...(folder === 0 ? [] : [folder === null ? "This folder has a file .mcp.json for tool programs. To see what AMC can take over: amc mcp bring"
+      : folder === 1 ? "The file .mcp.json of this folder names a tool program that AMC does not have yet. To see it and take it over: amc mcp bring"
+        : `The file .mcp.json of this folder names ${folder} tool programs that AMC does not have yet. To see them and take them over: amc mcp bring`])
+  ];
 }
 
 /** Why this chat cannot take tool programs, or null. */

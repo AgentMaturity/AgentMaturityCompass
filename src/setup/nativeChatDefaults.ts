@@ -172,8 +172,8 @@ export const NOT_ABOUT_ME = "The AI gets nothing that AMC knows about you. The r
 /** What a chat says at its start about what its AI is told, and what the person could still add. */
 export function startNotes(workspace: string, tools: string, told: ChatTold, credentialsHome?: string): readonly string[] {
   if (tools !== "workspace") return told.aboutMe ? [] : [NOT_ABOUT_ME];
-  const waits = settingsOf(terminalPerson(workspace), { workspace }).get("start.tips") ? waitingMcp(workspace, credentialsHome) : null;
-  return [...(told.aboutMe ? [] : [NOT_ABOUT_ME]), ...instructionNote(workspace), ...(waits === null ? [] : [waits])];
+  const waits = settingsOf(terminalPerson(workspace), { workspace }).get("start.tips") ? waitingMcp(workspace, credentialsHome) : [];
+  return [...(told.aboutMe ? [] : [NOT_ABOUT_ME]), ...instructionNote(workspace), ...waits];
 }
 /** What the program that asks the AI has to know of it. */
 export const aboutYouEnvOf = (told: ChatTold): ReturnType<typeof chatAboutYouEnv> => chatAboutYouEnv(told.aboutMe, told.style === OWN_WAY);

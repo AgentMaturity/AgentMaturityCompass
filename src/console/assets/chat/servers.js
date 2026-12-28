@@ -20,11 +20,16 @@ const NOT_YET = { "not-here": "Nobody allowed it in this folder yet.", changed: 
 /** One of the person's own while AMC cannot read which of them are off in all folders. */
 const UNREAD = "AMC cannot read which programs are off in all your folders, so this one stays out.";
 
+/** What the person could use here after one more step: how many saved programs wait for a look, and how many the file .mcp.json of
+ *  this folder names that AMC does not have yet (null: AMC has not read that file). As the last reading said, for a new chat. */
+export let waitingPrograms = { look: 0, folder: 0 };
+
 /** The saved programs. null: AMC could not read them. undefined: they are not for this person, or not for this computer. */
 export async function readServers(me) {
   if (!owner(me) || me.isAdmin || !localStudio(location)) return undefined;
   try {
-    const { servers } = (await apiGet("/api/v1/mcp/servers")).data;
+    const { servers, waiting } = (await apiGet("/api/v1/mcp/servers")).data;
+    waitingPrograms = waiting;
     const all = servers.filter(({ use }) => use !== "nowhere").map(({ id, scope, state, use, tools, kinds = [], sha256, pages }) => ({ id: `${scope}:${id}`, scope, state, tools, kinds, sha256, pages,
       on: state === "reviewed" && ["on", "must"].includes(use), unread: scope === "user" && use === "unknown" }));
     // Two of one name cannot run in one chat. The one that belongs to the folder goes first.
