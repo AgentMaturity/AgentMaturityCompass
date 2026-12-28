@@ -54,13 +54,16 @@ A question can say “AMC only tries this out here, so the page would not open.�
 | --- | --- | --- |
 | See the changed lines | **What changed** under the answer | `/diff` |
 | Put the files back | **Put back** or **Put all back** on that page | `/rewind` |
-| Go back with the chat too | **Put all back**, then **The files and the chat** or **Only the chat** | `/rewind 3`, then `both` |
+| Go back with the chat too | **Put all back**, then **The files and the chat** or **Only the chat** | `/rewind 3`, then `both` or `chat` |
+| Put back one file | **Put back** beside the file | `/rewind notes.txt`, or `/rewind 3 notes.txt` |
 | See and stop a command in the background | The line under the last answer, such as **1 command runs in the background** | The AI lists and stops them when you ask |
 | Run your tests | **Run my checks**, with **Pro** on | `/checks` |
 | Commit | **Commit these files…** | `/commit` |
 | Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
+
+In the terminal chat you can also go on from an earlier answer. `/fork 3` starts a copy of the chat that ends after answer 3, and your files stay as they are. The first chat stays as it is, and `/fork cancel` goes back to it.
 
 ## Let the AI look at a picture
 

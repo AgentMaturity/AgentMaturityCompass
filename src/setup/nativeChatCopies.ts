@@ -2,7 +2,7 @@
 import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { answerWriters } from "../session/answerWriters.js";
 import { prepareForkConversation, selectForkPrefix } from "../session/forkConversation.js";
-import { prepareForkWords } from "../session/forkWords.js";
+import { prepareForkWords, type ForkWords } from "../session/forkWords.js";
 import { RECORD_BROKEN_FIRST, RECORD_DOES_NOT_CHECK_OUT } from "../session/recordFaults.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
@@ -17,6 +17,9 @@ export type ChatCopy = "words" | "whole" | "written";
 
 /** The flags with which the program of an answer makes this copy. */
 export const copyFlags = (copy: ChatCopy): readonly string[] => copy === "whole" ? [] : copy === "words" ? ["--fork-words"] : ["--fork-words", "--leave-steps"];
+
+/** The same for the plan of such a copy: the words that go along, null for every part. */
+export const copyWords = (copy: ChatCopy): ForkWords | null => copy === "whole" ? null : copy === "words" ? {} : { stepsStay: true };
 
 /** The reason in the way of a copy, null when it works. What is wrong with the record itself is for the program that copies to say. */
 function inTheWay(prepare: () => unknown): string | null {

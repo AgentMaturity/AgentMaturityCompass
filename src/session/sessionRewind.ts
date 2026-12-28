@@ -23,7 +23,7 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readEventPayload } from "./eventPayload.js";
 import { prepareForkConversation, selectForkPrefix } from "./forkConversation.js";
-import { prepareForkWords } from "./forkWords.js";
+import { prepareForkWords, type ForkWords } from "./forkWords.js";
 import { loadCompleteSessionEventHistory } from "./sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "./sessionOwnership.js";
 import { extractEnvelope } from "./sessionTypes.js";
@@ -82,6 +82,8 @@ export interface RewindPlan {
   readonly unfinishedIntendedEventId: string | null;
   /** Only the files that the person chose. The folder is then not as it was after turn N, so no copy of the chat goes on from it. */
   readonly chosen?: true;
+  /** Only the chat goes back, in a copy. Every file stays as it is now. */
+  readonly filesStay?: true;
 }
 
 export class SessionRewindRefused extends Error {
@@ -172,22 +174,42 @@ function surfaceFlags(path: string, mode: number | null, hooks: ReadonlySet<stri
   ];
 }
 
+/** The rows until the end of this turn. Refuses a turn that is not finished. */
+function rowsUntil(rows: readonly EvidenceEvent[], sessionId: string, toTurn: number): readonly EvidenceEvent[] {
+  try { return selectForkPrefix(rows, toTurn).rows; }
+  catch { throw new SessionRewindRefused("TURN", `Turn ${toTurn} is not a finished turn of this session. Pick a turn from amc session show ${sessionId}.`); }
+}
+const cannotGoOn = (toTurn: number, error: unknown): SessionRewindRefused =>
+  new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`);
+
+/**
+ * Only the chat goes back, in a copy that ends with turn `toTurn`; 0 is what a copied chat brought along. Reads no file and
+ * moves none, so another open chat of the folder is not in the way. `all`: the checked record of this chat. `words`: the copy
+ * takes only these words along; null when it takes every part.
+ */
+export function planChatBack(workspace: string, sessionId: string, all: readonly EvidenceEvent[], toTurn: number, words: ForkWords | null): RewindPlan & { readonly filesStay: true } {
+  const rows = all.filter((row) => extractEnvelope(row.meta_json) !== null), until = rowsUntil(rows, sessionId, toTurn);
+  let parts: number;
+  try { parts = (words === null ? prepareForkConversation(workspace, until) : prepareForkWords(workspace, until, words).parts).length; }
+  catch (error) { throw cannotGoOn(toTurn, error); }
+  if (parts === 0) throw new SessionRewindRefused("TURN", "There is nothing in this chat before that answer.");
+  return { workspace, sessionId, toTurn, parentHeadEventHash: rows.at(-1)!.event_hash, files: [], conflicts: [], uncoveredCalls: 0, unfinishedIntendedEventId: null, filesStay: true };
+}
+
 /** Work out what a rewind to `toTurn` would do. Reads only; writes nothing. `only`: these files and no other.
  *  `written`: the person goes on with the words of the chat, and its steps stay behind. */
 export function planSessionRewind(workspace: string, sessionId: string, toTurn: number, unfinishedIntendedEventId: string | null = null, only?: readonly string[], written = false): RewindPlan {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
   const rows = events.filter((row) => row.session_id === sessionId && extractEnvelope(row.meta_json) !== null);
   if (rows.length === 0) throw new SessionRewindRefused("NOT_FOUND", `No native session ${sessionId} in this workspace.`);
-  let prefix: readonly EvidenceEvent[] = [];
-  try { if (only === undefined) prefix = selectForkPrefix(rows, toTurn).rows; }
-  catch { throw new SessionRewindRefused("TURN", `Turn ${toTurn} is not a finished turn of this session. Pick a turn from amc session show ${sessionId}.`); }
+  const prefix = only === undefined ? rowsUntil(rows, sessionId, toTurn) : [];
   // Read first: an unreadable row (a locked vault) is reported as such, before the fork preflight reads the same payloads.
   const after = rows.filter((row) => turnOf(row) > toTurn);
   const changes = changesIn(workspace, after).filter((change) => FILE_TOOLS.has(change.tool) && only?.includes(change.path) !== false);
   const checkpoints = after.filter((row) => row.event_type === "audit" && metaOf(row).auditType === FILE_CHECKPOINT_AUDIT)
     .map((row) => ({ row, meta: metaOf(row), payload: payloadOf(workspace, row) }));
   try { if (only === undefined) { if (written) prepareForkWords(workspace, prefix, { stepsStay: true }); else prepareForkConversation(workspace, prefix); } }
-  catch (error) { throw new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`); }
+  catch (error) { throw cannotGoOn(toTurn, error); }
   assertNoLiveWriter(events);
   const hookRows = after.filter((row) => row.event_type === "audit").map((row) => ({ meta: metaOf(row), payload: () => payloadOf(workspace, row) }));
   const firstTs = new Map<string, number>();
