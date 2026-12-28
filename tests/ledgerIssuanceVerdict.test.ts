@@ -153,7 +153,12 @@ const DECISIONS: Record<string, Decision> = {
   "src/agent/runReport.ts": { decision: "defines verifyAgentRun(s): ok is false for a changed identity, a path not anchored here (anchorNeedsPerson) and while payloads were not evaluated", reason: "M2-3", mustContain: "run.payloadsNotEvaluated.length === 0" },
   "src/a4/assembleBuild.ts": { decision: "A4 Review: erasure, a changed identity, re-anchor needed and unevaluated payloads read as not verified, named", reason: "M2-3", mustContain: "\"payloads-not-evaluated\"" },
   "src/harness/harnessCli.ts": { decision: "harness verify: refuses a changed identity or re-anchor needed; unevaluated payloads exit 3", reason: "M2-3", mustContain: "payloadsNotEvaluated" },
-  "src/cli-session-check-command.ts": { decision: "session check uses the agent run verdict", reason: "the chat report checks the run and its seals", mustContain: "agentRunExitCode({ ...report, ...seals }, trust)" },
+  "src/cli-session-check-command.ts": {
+    decision: "session check uses the agent run verdict",
+    reason: "other open sessions may wait only when the run is sound and no session is quarantined",
+    mustContain: `const intact = soundBesideOpenSessions(report) && !report.quarantinedSessions?.length;
+        const code = agentRunExitCode({ ...report, ...seals, integrityOk: report.integrityOk || intact }, trust);`
+  },
   "src/cli/agentLoopVerification.ts": { decision: "agent-loop verify: agentRunExitCode (not-evaluated payloads exit 3)", reason: "M2-3" },
   "src/studio/nativeTaskVerdict.ts": { decision: "Studio Close and verify: verified only on ok; a changed identity, re-anchor needed, NOT EVALUATED and NOT PINNED are each named with their next step", reason: "M2-3 and first run", mustContain: "NOT PINNED: " },
   "src/trust/monitorPin.ts": issues("amc trust pin-monitor: refuses to pin a key the ledger does not verify under, before the operator factor"),
