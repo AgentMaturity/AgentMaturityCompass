@@ -191,7 +191,8 @@ import {
   type DelegationEdge
 } from "./fleet/trustComposition.js";
 import { registerPassportCard } from "./cli/passportCard.js";
-import { changeAi, registerAgentAdd } from "./cli/agentAdd.js";
+import { registerAgentAdd } from "./cli/agentAdd.js";
+import { changeAi } from "./cli/agentAi.js";
 import { fleetStatusExtras, fleetTag, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
 import {
   createDag,

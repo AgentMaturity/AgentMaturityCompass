@@ -1,12 +1,8 @@
-import { join } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
 import inquirer from "inquirer";
-import YAML from "yaml";
-import { addAgentInteractive, askForAi, listAgents, loadAgentConfig, needsKeyName, signedAgentConfig, signFirst, updateAgentProvider, type AgentConfig, type NewAgentGiven } from "../fleet/registry.js";
+import { addAgentInteractive, needsKeyName, type AgentConfig, type NewAgentGiven } from "../fleet/registry.js";
 import { agentAddFromObserved } from "../fleet/fleetCli.js";
-import { prepareGatewayConfigPair, verifyGatewayConfigSignature, type GatewayConfig } from "../gateway/config.js";
-import { captureOrgPairs, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { reviewPresetProposal } from "../presets/presetProposals.js";
 import { listProviderTemplates, providerTemplateChoices } from "../providers/providerTemplates.js";
 import { unlockBeforeQuestions } from "../vault/operatorContext.js";
@@ -24,7 +20,7 @@ const isNew = ({ name, job, ai, address, key, id, details }: AddOptions): boolea
  * The AI that new chats of the person at this terminal begin with, as the file of an agent names it, and where each AI answers and with which key.
  * `asks`: the person chooses from the list, so the programs on this computer stand there one by one, each with its address.
  */
-async function knownAis(workspace: string, asks: boolean): Promise<Pick<NewAgentGiven, "usual" | "programs" | "addressOf">> {
+export async function knownAis(workspace: string, asks: boolean): Promise<Pick<NewAgentGiven, "usual" | "programs" | "addressOf">> {
   const [{ usualAis }, { placeOf }, { lookupProviderCatalog }, { credentialOptionalOrigin }, { COMPANY_OF_TEMPLATE }, { STUDIO_LOCAL_PROVIDERS }, { aiName }] = await Promise.all([
     import("../setup/nativeChatSetupIo.js"), import("../llm/workspaceAis.js"), import("../llm/providerCatalog.js"), import("../llm/providers/openaiCompatibleRoutes.js"),
     import("../assurance/directRoute.js"), import("../llm/studioProviders.js"), import("../you/aboutYouCompanies.js")]);
@@ -39,62 +35,13 @@ async function knownAis(workspace: string, asks: boolean): Promise<Pick<NewAgent
   return { addressOf, programs, ...(templateId !== null && { usual: { label: `${first.model} (${first.name})`, templateId, baseUrl: place.baseUrl, keyName: place.keyName } }) };
 }
 
-type AgentAi = AgentConfig["provider"];
-const aiCalled = ({ templateId }: AgentAi): string => providerTemplateChoices().find(({ value }) => value === templateId)?.name ?? templateId;
-const saveKey = ({ auth }: AgentAi): readonly string[] => (auth.type === "none" ? [] : [`To save its key: amc credentials set ${auth.env}`]);
+export type AgentAi = AgentConfig["provider"];
+export const aiCalled = ({ templateId }: AgentAi): string => providerTemplateChoices().find(({ value }) => value === templateId)?.name ?? templateId;
+export const saveKey = ({ auth }: AgentAi): readonly string[] => (auth.type === "none" ? [] : [`To save its key: amc credentials set ${auth.env}`]);
 
 /** The AI of a new agent as a person reads it, and how to save its key. */
 const aiLines = (ai: AgentAi): readonly string[] =>
   [`Its AI: ${aiCalled(ai)}, at ${ai.baseUrl}`, `Its key: ${ai.auth.type === "none" ? "none" : `the one named ${ai.auth.env}`}`, ...saveKey(ai)];
-
-/** What gets signed, for a person to read before the yes: the address and its key in one line, and what stays as it is now. */
-function aiPaper(ai: AgentAi, now: AgentAi): readonly string[] {
-  const rows = (one: AgentAi): readonly string[] => {
-    const { auth } = one, way = auth.type === "header_env" ? `the header ${auth.header}` : auth.type === "query_env" ? "the web address" : "the usual place";
-    return [`Its AI: ${aiCalled(one)}`, `Where AMC asks it: ${one.baseUrl}, ${auth.type === "none" ? "without a key" : `with the key ${auth.env} in ${way}`}`, `Its path on the AMC gateway: ${one.routePrefix}`];
-  };
-  const before = rows(now);
-  return rows(ai).map((row, at) => `  ${row}${row === before[at] ? ", as before" : ""}`);
-}
-
-/** The other agents whose words take the same path on the gateway, so the change moves them too. */
-const alsoMoved = (workspace: string, agentId: string, ai: AgentAi): readonly string[] => listAgents(workspace).flatMap(({ id, configSigned }) => {
-  if (id === agentId || !configSigned) return [];
-  const { agentName, provider } = loadAgentConfig(workspace, id);
-  return provider.routePrefix === ai.routePrefix && (provider.baseUrl !== ai.baseUrl || JSON.stringify(provider.auth) !== JSON.stringify(ai.auth)) ? [agentName] : [];
-});
-
-/** The settings of the gateway as they were signed. Others are refused: this command signs them again, and somebody else's change must not come along. */
-function signedGateway(workspace: string, agentId: string): { readonly config: GatewayConfig; readonly seen: OrgPairsSnapshot } {
-  const file = join(workspace, ".amc", "gateway.yaml"), seen = captureOrgPairs([file]);
-  let config: GatewayConfig | undefined;
-  const { reason } = verifyGatewayConfigSignature(workspace, undefined, (signed) => { config = signed; });
-  if (config === undefined) throw new Error(reason === "gateway config missing" ? "This folder has no settings for the AMC gateway yet. Type: amc gateway init" : signFirst(workspace, file, agentId));
-  return { config, seen };
-}
-
-/** `amc provider add`: asks which AI an agent uses from now on, shows what gets signed, and changes both files after the yes. */
-export async function changeAi(workspace: string, agentId: string, details = false): Promise<readonly string[]> {
-  const unchanged = "The AI of this agent was not changed.";
-  const checked = () => ({ agent: signedAgentConfig(workspace, agentId).config, gateway: signedGateway(workspace, agentId) });
-  if (!process.stdin.isTTY) throw new Error(`${unchanged} AMC asks which one it uses, so type this command yourself in a terminal.`);
-  const { agentName, provider: now } = checked().agent;
-  await unlockBeforeQuestions(workspace, "provider add", unchanged);
-  const next = await askForAi({ ...await knownAis(workspace, true), now, details }), others = alsoMoved(workspace, agentId, next);
-  for (const line of [`What AMC saves for ${agentName}:`, ...aiPaper(next, now),
-    ...(others.length === 0 ? [] : [`  ${new Intl.ListFormat("en-GB").format(others)} ${others.length === 1 ? "takes" : "take"} the same path, so what goes through the gateway for ${others.length === 1 ? "it" : "them"} goes there too.`])]) console.log(line);
-  if (!(await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", message: "Save this?", default: true }])).go) return [unchanged];
-
-  const { config, seen } = checked().gateway;
-  const gateway = await prepareGatewayConfigPair(workspace, Buffer.from(YAML.stringify({
-    ...config,
-    upstreams: { ...config.upstreams, [next.upstreamId]: { baseUrl: next.baseUrl, auth: next.auth, providerId: next.templateId } },
-    routes: [...config.routes.filter(({ prefix }) => prefix !== next.routePrefix), { prefix: next.routePrefix, upstream: next.upstreamId, stripPrefix: true, openaiCompatible: next.openaiCompatible, agentId }]
-  })), { previous: seen });
-  const { configPath } = updateAgentProvider(workspace, agentId, next);
-  gateway.publish();
-  return [chalk.green(`Saved for ${agentName} (${agentId})`), ...saveKey(next), details ? `Agent config: ${configPath}` : "AMC filled in the rest. To choose it yourself: amc provider add --details"];
-}
 
 /** The flags that a new agent still needs, where nobody is at a terminal to answer. "" when nothing is missing. */
 function unsaid(given: NewAgentGiven): string {

@@ -507,8 +507,8 @@ export interface NewAgentGiven {
   /** Where the AI of a template answers, and with which key. Null: only the person knows the address. */
   readonly addressOf?: (templateId: string) => Pick<PlacedAi, "baseUrl" | "keyName"> | null;
 }
-/** `now`: the AI that the agent has already, where it gets another one. */
-type AiGiven = NewAgentGiven & { readonly now?: AgentConfig["provider"] };
+/** For an agent that has an AI already. `now`: that AI. `pathFor`: the path on the gateway that the agent gets where it wishes for this one. */
+type AiGiven = NewAgentGiven & { readonly now?: AgentConfig["provider"]; readonly pathFor?: (wished: string) => string };
 interface AiAnswers {
   templateId?: string; baseUrl?: string; routePrefix?: string; authType?: keyof typeof KEY_WAYS; authEnv?: string; authHeader?: string; authParam?: string;
 }
@@ -548,7 +548,7 @@ function idFrom(workspace: string, name: string): string {
 }
 
 /** The questions about the AI of an agent, the same in every command that asks for it, and what the answers write into its file. */
-function aboutAi({ ai, address, key: named, details = false, usual, programs = [], addressOf, now }: AiGiven): {
+function aboutAi({ ai, address, key: named, details = false, usual, programs = [], addressOf, now, pathFor = (wished) => wished }: AiGiven): {
   readonly questions: ReadonlyArray<DistinctQuestion<AiAnswers>>; readonly providerOf: (answer: AiAnswers) => AgentConfig["provider"];
   /** AMC knows which key belongs to the address in the answers. */
   readonly knowsKey: (answer: AiAnswers) => boolean;
@@ -578,14 +578,15 @@ function aboutAi({ ai, address, key: named, details = false, usual, programs = [
     const here = programs.filter(({ templateId }) => templateId === choice.value);
     return here.length > 0 ? here.map(({ id, label }) => ({ name: label, value: id })) : [choice];
   });
-  const pathOf = (answer: AiAnswers): string => kept(answer)?.routePrefix ?? templateOf(answer).routePrefix;
+  const pathOf = (answer: AiAnswers): string => pathFor(kept(answer)?.routePrefix ?? templateOf(answer).routePrefix);
+  const isPath = (path: string): Said => !/^(?:\/[\w-]+)+$/.test(path) ? "Write it with a / in front, for example /openai." : pathFor(path) === path || `Others use this path already. Take ${pathFor(path)}, or choose another one.`;
   return {
     questions: [
       { type: "select", name: "templateId", message: "Which AI does it use?", default: now ? NOW : usual ? USUAL : "openai", when: ai === undefined,
         choices: [...(now ? [{ name: `The one it has now: ${nameOf(now.templateId)}, at ${now.baseUrl}`, value: NOW }] : []), ...(usual ? [{ name: `Your usual AI: ${usual.label}`, value: USUAL }] : []), ...offered] },
       { type: "input", name: "baseUrl", message: "The web address of this AI:", validate: (text: string, answer: AiAnswers = {}) => text === placesOf(answer)[0]?.baseUrl || isAddress(text),
         default: (answer: AiAnswers) => placesOf(answer)[0]?.baseUrl, when: (answer: AiAnswers) => address === undefined && (details || kept(answer) !== undefined || placesOf(answer).length === 0) },
-      { type: "input", name: "routePrefix", message: "Its path on the AMC gateway:", default: pathOf, when: details },
+      { type: "input", name: "routePrefix", message: "Its path on the AMC gateway:", validate: isPath, default: pathOf, when: details },
       { type: "select", name: "authType", message: "How does the key travel?", when: details, default: (answer: AiAnswers) => keyOf(answer).type,
         choices: (answer: AiAnswers) => [...new Set([...templateOf(answer).authStrategies, "none" as const])].map((value) => ({ name: KEY_WAYS[value], value })) },
       { type: "input", name: "authEnv", message: details ? "The name of the key (never the key itself):" : "The name of the key for this address, never the key itself (Enter: it needs no key):",

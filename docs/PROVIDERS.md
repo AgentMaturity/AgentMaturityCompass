@@ -42,7 +42,15 @@ own key along. When you type the address of another host, AMC asks which key bel
 holds for `amc agent add`; in a script, name the key with `--key <name>` or write `--key none`.
 
 Before it signs anything, `provider add` shows the address and the name of its key together, the path on the gateway, and
-what stays as it was. It names the other agents that take the same path. Then it asks for your yes.
+what stays as it was. Then it asks for your yes.
+
+What other agents use stays as it is. When another agent uses the path already, this agent gets a path of its own, for
+example `/openai-support`. When it asks at another address or with another key, it gets an entry of its own under
+`upstreams` too. Fields that a route refuses (`refuseRequestFields`) come along. The gateway looks for them in every
+question to that host, so they can count for more agents than before, and the command says so before your yes.
+
+A running AMC uses the new settings after a new start: `amc down`, then `amc up`. To start the programs of the agent with
+its own path, type `amc connect --agent <agentId>`.
 
 It updates and signs:
 
