@@ -275,7 +275,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
           say(word === "f" ? `Signed for ${account}. The agent goes on, and from now on this command runs here without a question.` : `Signed for ${account}. AMC asks about the step again, because it can reach more than before.`);
           return;
         }
-        if (closed || cancelled || channelLost || signal.aborted) return;
+        if (closed || cancelled || channelLost) return;
+        if (signal.aborted) { endWithout(item.request, signal); return; }
         word = "?"; more = null;
         say("Nothing changed.");
       }
@@ -329,15 +330,16 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       say(shown
         ? "This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`."
         : "Only a signed-in reviewer can allow a call this terminal cannot show in full: type approve (then give a sign-in file from `amc approvals login`), deny, or cancel.");
+      /** No answer counts any more. When the time is over, the person hears it. */
+      const over = (): boolean => { if (!closed && !cancelled && !channelLost && controller.signal.aborted) endWithout(request, controller.signal); return closed || cancelled || channelLost; };
       const choice = await ask("Approval: approve, deny, or cancel this turn (no default): ", controller.signal);
-      if (closed || cancelled || channelLost) return;
-      if (controller.signal.aborted) { endWithout(request, controller.signal); return; }
+      if (over()) return;
       if (choice === null || choice.trim().toLowerCase() === "cancel") { cancelTurn(); return; }
       const decision = choice.trim().toLowerCase();
       if (decision !== "approve" && decision !== "deny") { warn("No explicit approve/deny decision received; cancelling this turn."); cancelTurn(); return; }
       if (tokenFile === null) {
         const path = await ask("Path to an existing private tracked workspace session token file (not the token; blank cancels): ", controller.signal);
-        if (closed || cancelled || channelLost) return;
+        if (over()) return;
         if (!path?.trim()) { warn("An authenticated reviewer session is required. Configure workspace login before approving; no identity was invented."); cancelTurn(); return; }
         tokenFile = resolve(workspace, path.trim());
       }
@@ -345,7 +347,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       if (!actor.roles.some(role => request.rolesAllowed.includes(role))) throw new Error("Your authenticated roles are not allowed to decide this request");
       say(`Reviewer ${JSON.stringify(actor.username)}; authenticated roles ${actor.roles.join(", ")}. Required distinct-user quorum remains in force.`);
       const reason = await ask(`Reason to ${decision} this exact request (required, up to 1000 characters): `, controller.signal);
-      if (closed || cancelled || channelLost) return;
+      if (over()) return;
       if (reason === null || !reason.trim() || reason.trim().length > 1000) { warn("No valid decision reason received; cancelling this turn."); cancelTurn(); return; }
       if (closed || cancelled || controller.signal.aborted) { cancelTurn(); return; }
       const current = loadPending(workspace, event);
@@ -400,7 +402,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       catch { unfinished = true; }
     }
     if (unfinished) {
-      warn("Native approval IPC closed with an undecided or unverified request; cancelling the turn.");
+      if (!cancelled) warn("Native approval IPC closed with an undecided or unverified request; cancelling the turn.");
       promptAbort?.abort(); cancelTurn();
     } else if (decisionChild === null) promptAbort?.abort();
     // Do not kill a completed decision's delivery child merely because its
