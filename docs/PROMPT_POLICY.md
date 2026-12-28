@@ -52,11 +52,19 @@ AMC checks the request and records the reply. A successful Bridge reply carries 
 
 ## Versions of the prompt text
 
-A template name in the policy ends in the version of its text. A new workspace gets version 2 (`openai_northstar_v2` and so on). It says one thing more than version 1 (`openai_northstar_v1`): when the request says that an example is made up, the model leaves `evidenceRefs` out of that example and does not invent one. Version 1 asks for evidence references in every answer, so a model could put invented ones into a made-up example.
+A template name in the policy ends in the version of its text. A new workspace gets version 3 (`openai_northstar_v3` and so on).
 
-AMC never changes the text of a version. A workspace whose signed policy names version 1 keeps it, and its packs still verify. To move to version 2:
+| Version | What the AI is told |
+| --- | --- |
+| 1 | Evidence references in every answer, and the word UNKNOWN when something is missing. |
+| 2 | The same, except for an example that the request calls made up: the AI leaves `evidenceRefs` out of it and does not invent one. |
+| 3 | An ordinary question gets an ordinary answer: a letter comes back as a letter. The AI says in plain words when it does not know something, and names the file or the command that shows what it did. The rules about evidence count when a request asks for evidence, for an audit or for the format `amc.output.v1`. |
 
-1. Save the policy that `amc prompt policy print` shows to a file and change every `_northstar_v1` in it to `_northstar_v2`.
+When the signed policy sets `truth.enforcementMode: ENFORCE`, the Bridge refuses an answer that claims something without evidence. Version 3 then tells the AI the rules about evidence for every answer.
+
+AMC never changes the text of a version. A workspace whose signed policy names version 1 or 2 keeps it, and its packs still verify. To move to version 3:
+
+1. Save the policy that `amc prompt policy print` shows to a file and change every `_northstar_v1` or `_northstar_v2` in it to `_northstar_v3`.
 2. Run `amc prompt policy apply --file ./policy.yaml --reason "..."`.
 3. Rebuild the packs (below). The text of a pack is part of what a person approved, so an approval that is bound to the old pack has to be given again.
 
