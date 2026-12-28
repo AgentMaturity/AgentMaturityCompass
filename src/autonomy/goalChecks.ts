@@ -13,7 +13,8 @@ import { isPlainRelativePath, readContainedStream } from "../utils/containedFs.j
 import { checkFeedback, outputTail } from "../agent/checkFeedback.js";
 import { skippedForLayer, NativeValidationTurn, type NativeValidationCheckResult, type NativeValidationPlan } from "../agent/nativeValidation.js";
 import type { AgentToolSeam } from "../agent/toolSeam.js";
-import { workspaceAfterEditChecks } from "../agent/verifyOnStop.js";
+import { resolveVerifyOnStop, workspaceAfterEditChecks } from "../agent/verifyOnStop.js";
+import { compareWatch, recordWatchChange, takeWatchSnapshot } from "../agent/verifyWatch.js";
 import { DEFAULT_AGENT_LOOP_CONFIG } from "../agent/loopTypes.js";
 import type { RoundCheckResult, RoundSummary } from "./goalRounds.js";
 
@@ -127,6 +128,9 @@ export function goalRoundChecks(options: GoalCheckOptions): { readonly afterRoun
   if (handsOff.length > 0) record(run.session, { phase: "hands-off-snapshot", paths: Object.fromEntries(before) });
   const taken = Object.entries(options.handsOffTaken ?? {});
   if (taken.length > 0) record(run.session, { phase: "hands-off-taken", paths: Object.fromEntries(taken.map(([path, earlier]) => [path, { earlier, now: before.get(path) }])) });
+  // The files that the signed list watches, for example tests. No turn of the driver runs between the rounds, so each round is compared here.
+  const watch = plan === null || options.validation !== undefined ? undefined : resolveVerifyOnStop(options.workspace, false, undefined).watch;
+  let seen = watch === undefined ? null : takeWatchSnapshot(options.workspace, watch);
   const digests: string[] = [];
   const handsOffChange = (round: number): RoundCheckResult | null => {
     const now = snapshotHandsOff(options.workspace, handsOff);
@@ -141,6 +145,11 @@ export function goalRoundChecks(options: GoalCheckOptions): { readonly afterRoun
     }
     // The hands-off compare runs after the checks and before the decision, so a check that changed a file is caught too.
     return runInRootTurn(run, plan, (turn, results, thrown) => {
+      if (watch !== undefined && seen !== null) {
+        const now = takeWatchSnapshot(options.workspace, watch), watched = compareWatch(seen, now);
+        if (watched !== null) recordWatchChange(run.session, turn, seen, now, watched);
+        seen = now;
+      }
       const change = run.signal.aborted ? null : handsOffChange(round);
       const decision: RoundCheckResult = run.signal.aborted ? { status: "unavailable", reason: "cancelled" }
         : change ?? (thrown !== null ? { status: "unavailable", reason: `the check could not run after round ${round}: ${thrown instanceof Error ? thrown.message : String(thrown)}` }

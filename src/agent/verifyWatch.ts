@@ -17,7 +17,7 @@ import { foldName } from "../toolhub/protectedPaths.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 export interface WatchConfig { readonly commands?: readonly string[]; readonly paths?: readonly string[]; readonly tests?: readonly string[] }
-const VERIFICATION_CHANGED_KIND = "native-verification-changed";
+export const VERIFICATION_CHANGED_KIND = "native-verification-changed";
 /** Matching files per snapshot, bytes per file, and paths listed in a row. */
 const LIMITS = Object.freeze({ files: 5_000, fileBytes: 1024 * 1024, listed: 50 });
 /** Directories never walked. Python writes into the last one whenever it runs. ponytail: a glob into these matches nothing; walk them only if a check list needs it. */
@@ -211,7 +211,7 @@ export function compareWatch(before: WatchSnapshot, after: WatchSnapshot): { rea
 }
 
 /** One signed row: counts in meta, at most 50 escaped paths (and how many more) in the payload. */
-export function recordWatchChange(session: SessionService, turn: number, before: WatchSnapshot, after: WatchSnapshot,
+export function recordWatchChange(session: Pick<SessionService, "recordProjectedEvidence">, turn: number, before: WatchSnapshot, after: WatchSnapshot,
   change: { readonly counts: WatchCounts; readonly paths: readonly string[] }): void {
   const listed = change.paths.slice(0, LIMITS.listed).map(path => escapeTerminalControls(path));
   const incomplete = change.counts.complete ? {} : { matched: after.matched, tooLarge: Math.max(before.tooLarge, after.tooLarge),

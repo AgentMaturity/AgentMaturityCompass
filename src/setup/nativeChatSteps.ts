@@ -1,6 +1,7 @@
 import chalk from "chalk";
 import { z } from "zod";
 import { nativeValidationCheckResultSchema } from "../agent/nativeValidationResult.js";
+import { VERIFICATION_CHANGED_KIND } from "../agent/verifyWatch.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { mcpResultWords, mcpToolWords } from "../mcp/mcpToolWords.js";
 import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
@@ -240,6 +241,25 @@ export function failedChecks(workspace: string, sessionId: string): string[] {
     const end = step.lines.slice(-SHOWN_LINES), short = end.length < step.lines.length;
     return [headOf({ ...step, said: end.length === 0 ? step.said : "" }), ...(short ? [`    Its last ${SHOWN_LINES} lines:`] : []), ...end.map(line => `    ${escapeTerminalControls(line)}`)];
   });
+}
+
+const watchedFiles = z.object({ paths: z.array(z.string()), more: z.number().int().nonnegative() });
+/** One sentence for the person when files that they asked AMC to watch changed in this record, for example tests. */
+export function watchedChange(workspace: string, sessionId: string): string | null {
+  const rows = loadSessionEventHistory({ workspace, sessionId }).events.map(event => evidenceWithOpenedMetadata(workspace, event))
+    .filter(event => event.event_type === "audit" && meta(event).kind === VERIFICATION_CHANGED_KIND);
+  if (rows.length === 0) return null;
+  const files = new Set<string>();
+  let more = 0;
+  for (const row of rows) {
+    const read = readText(workspace, row);
+    let listed: z.infer<typeof watchedFiles> | null = null;
+    try { listed = watchedFiles.parse(JSON.parse("text" in read ? read.text : "")); } catch { /* The names are not in the record any more. The sentence stands without them. */ }
+    listed?.paths.forEach(path => files.add(path));
+    more += listed?.more ?? 0;
+  }
+  const named = [...files].slice(0, 5), rest = files.size - named.length + more;
+  return escapeTerminalControls(`Files that you asked AMC to watch changed during the goal${named.length === 0 ? "" : `: ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`}. Read them before you rely on the checks.`);
 }
 
 /** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. A check of the folder that failed is what /show opens first. `most`: only so many lines of each step (the key for the steps). */
