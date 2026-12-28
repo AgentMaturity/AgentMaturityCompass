@@ -1,7 +1,7 @@
 import type { Interface } from "node:readline";
 import { lasts, type Every } from "../console/assets/chat/everyWords.js";
 
-/** `/every 10m ...` of the terminal chat: one question again and again while this chat is open. In memory only, so the end of the chat ends it. */
+/** `/every 10m ...` of the terminal chat: one question again and again while this chat is open. In memory only, so the end of the chat ends it. It belongs to the chat in which it began: a copy of that chat keeps it, another chat ends it. */
 export interface ChatEvery {
   /** The first question goes out now, as what the person typed. */
   readonly start: (what: Every) => void;
@@ -14,6 +14,8 @@ export interface ChatEvery {
 export interface ChatEveryRun extends ChatEvery {
   /** An answer ended. One that was stopped or did not come ends the repetition. */
   readonly answered: (whole: boolean) => void;
+  /** The person goes on in another chat or begins a new one, or the chat before goes on. A repetition that runs ends, with one sentence for the person. */
+  readonly otherChat: () => void;
   /** Before the box opens: the question whose time has come, or null. */
   readonly due: () => string | null;
   /** While the box is open: it rings when the time comes and nobody has begun to write, and Esc in an empty box ends the repetition. */
@@ -33,9 +35,10 @@ export function createChatEvery(terminal: Interface, say: (line: string) => void
     answered: whole => {
       if (run === null) return;
       if (!whole) { end("The last answer was not complete, so AMC does not ask again."); return; }
-      if (run.out && run.left < 1) { end("That was the last time."); return; }
+      if (run.out && run.left < 1) { end("That was the last time, so AMC does not ask again."); return; }
       run = { ...run, out: false };
     },
+    otherChat: () => { if (run !== null) end("This is another chat, so AMC does not ask again."); },
     due: () => {
       if (run === null) return null;
       if (run.out) return end("The last question did not get an answer, so AMC does not ask again.");

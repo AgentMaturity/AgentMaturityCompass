@@ -413,10 +413,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let before: Place | null = null;
     const copyOf = (id: string, was: Place, copy: typeof forkCopy): void => { if (before === null || forkFrom === null) before = was; forkFrom = id; forkCopy = copy; };
     const back = (): void => {
-      smallAhead = null;
+      const was = chatId(); smallAhead = null;
       if (before === null) forkFrom = null;
       else ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told } = before);
-      before = null;
+      before = null; if (chatId() !== was) repeats.otherChat(); // the chat before is another one: a question that comes again stays behind
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
     /** Reads the route again. Refused choices leave everything as it was. */
@@ -445,7 +445,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null);
       let its = how;
       if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }); } catch (error) { ({ route, typed } = now); throw error; }
-      smallAhead = null;
+      smallAhead = null; if (chat.sessionId !== chatId()) repeats.otherChat(); // the same chat, or a copy of it, keeps its question
       selectedHistory = its === null ? chat : null; sessionId = its === null ? chat.sessionId : null; previousSummary = null; forkFrom = null; told = toldOf(chat.sessionId);
       before = was;
       if (its !== null) { forkFrom = chat.sessionId; forkCopy = its; }
@@ -488,7 +488,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (next.chat !== undefined) {
         smallAhead = null;
         choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null);
-        selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
+        repeats.otherChat(); selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
       }
       if (next.copy) goOnInCopy();
       if (next.copy === false && forkFrom !== null) back();
