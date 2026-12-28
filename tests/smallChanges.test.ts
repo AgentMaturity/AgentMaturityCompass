@@ -8,7 +8,7 @@ import type { ApiRouteContext } from "../src/api/index.js";
 import { handleStandingRoute } from "../src/api/standingRouter.js";
 import type { ApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
 import { initApprovalPolicy, loadApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
-import { ASK_OWNER, MORE_PEOPLE, NOT_SMALL, smallChangesRefusal, standingYesNow, STRICT } from "../src/approvals/standing/grant.js";
+import { ASK_OWNER, MORE_PEOPLE, NOT_SMALL, smallChangesAheadRefusal, smallChangesRefusal, standingYesNow, STRICT } from "../src/approvals/standing/grant.js";
 import { listStandingYes, standingDir } from "../src/approvals/standing/record.js";
 import { allowSmallChanges, asksEachTime, endSmallChanges, isSmallChange, ownsAlone, smallChangesPermission } from "../src/approvals/standing/smallChanges.js";
 import { addUser, listVerifiedUsers, setUserRoles, usersConfigPath } from "../src/auth/authApi.js";
@@ -53,6 +53,16 @@ describe("in a real chat", () => {
     for (const dir of [workspace, outside]) rmSync(dir, { recursive: true, force: true });
     vi.unstubAllEnvs();
   });
+
+  it("asks for each small change when the folder becomes regulated", async () => {
+    const { chat, last } = await begin();
+    expect(standingYesNow(workspace, chat)).toHaveLength(1);
+    mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+    const giver = { userId: userId("ada"), authentication: "authenticated" } as const;
+    expect(standingYesNow(workspace, chat)).toEqual([]);
+    expect(smallChangesAheadRefusal(workspace, { ...giver, roles: ["OWNER"] })).toMatch(/regulated/);
+    expect(smallChangesRefusal(workspace, last, askedStep(workspace, last)!, giver)).toMatch(/regulated/);
+  }, 180_000);
 
   it("writes three files in a row after one yes, and each answer names the yes it stands on", async () => {
     const first = await begin();
@@ -227,7 +237,7 @@ describe("in a real chat", () => {
       const context = { workspace, principal: name ?? "token", roles: new Set(roles), revalidateAuthority: () => true,
         nativeTasks: { demo: false, admissionActor: { isAdmin: admin, userId: name && userId(name) } } } as unknown as ApiRouteContext;
       await handleStandingRoute(path, method, req as never, Object.defineProperty(res, "statusCode", { set: (code: number) => { status = code; }, get: () => status }) as never, context);
-      return { status, data: (JSON.parse(text) as { data?: { id?: string; signed?: boolean; smallChanges?: { givenBy: string } | null } }).data };
+      return { status, data: (JSON.parse(text) as { data?: { id?: string; signed?: boolean; smallChanges?: { givenBy: string } | null; noSmallChanges?: string } }).data };
     };
     const yes = { body: '{"weaker":true}' };
     expect((await call("POST", `${PATH}/small-changes`, "vera", ["APPROVER"], yes)).status).toBe(403);
@@ -238,7 +248,11 @@ describe("in a real chat", () => {
     expect((await call("GET", PATH, "vera", ["APPROVER"])).data!.smallChanges).toMatchObject({ givenBy: "ada" });
     expect((await call("POST", `${PATH}/${given.data!.id}/end`, "vera", ["APPROVER"])).status).toBe(404);
     expect((await call("POST", `${PATH}/${given.data!.id}/end`, "ada", ["OWNER"])).data).toEqual({ ended: true, signed: true });
-    expect((await call("GET", PATH, "vera", ["APPROVER"])).data!.smallChanges).toBeNull();
+    expect((await call("GET", PATH, "vera", ["APPROVER"])).data).toMatchObject({ smallChanges: null });
+    mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+    expect((await call("GET", PATH, "ada", ["OWNER"])).data!.noSmallChanges).toContain("regulated");
+    expect((await call("POST", `${PATH}/small-changes`, "ada", ["OWNER"], yes)).status).toBe(409);
+    expect(smallChangesPermission(workspace)).toBeNull();
   }, 120_000);
 
   const garden = ".agents/copies/garden";

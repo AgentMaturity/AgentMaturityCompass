@@ -44,7 +44,7 @@ const checks = [{ id: "unit", title: "Unit", command: "sh unit.sh", timeoutMs: 5
 test("the owner switches comparison on and sees the source of each name", () => {
   expect(watchOf({ checks })).toBeUndefined();
   const watch = { paths: ["schema.json"], tests: ["tests/**"] };
-  expect(watchOf({ checks, watch })).toEqual({ paths: watch.paths, tests: ["tests/**", "unit.sh", "unit.sh/**"] });
+  expect(watchOf({ checks, watch })).toEqual({ paths: watch.paths, tests: ["tests/**", "unit.sh", "unit.sh/**"], commands: ["sh unit.sh"] });
   const config = defaultToolsConfig();
   expect(myChecksView({ ...config, tools: { ...config.tools, afterEdits: { checks, watch } } }).compared).toEqual([
     { name: "schema.json", from: "owner", check: null },

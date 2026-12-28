@@ -82,10 +82,10 @@ test.each([null, "garden", ""])("a choice from the worktree list selects %s", as
 });
 
 test.each(["no", null, "take", "remove"])("the typed reply %s decides a worktree change", async reply => {
-  const chat = terminal({ sessionId: keptChat() }), action = reply === "remove" ? "remove" : "take";
+  const chat = terminal({ sessionId: keptChat(), switches: () => ["--copy", "garden"] }), action = reply === "remove" ? "remove" : "take";
   chat.question.mockResolvedValue(reply);
   work.mockResolvedValue({ mark: "view", files: [{ path: "menu", kind: "new" }], stays: ["key.pem"] });
-  left.mockResolvedValue({ open: [], leftOut: [] });
+  left.mockResolvedValue({ open: [], leftOut: [], since: [], removeMark: "reviewed" });
   take.mockImplementation(async (_place, _mark, _owner, yes) => await yes() ? { files: 1 } : null);
   remove.mockImplementation(async (_place, _owner, yes) => await yes() ? { branch: garden.branch } : null);
   await chat.run(action);
@@ -196,4 +196,15 @@ test.each([true, false])("/resume checks the signed copy before continuing when 
     expect(result.said + result.problems.join(" ")).toContain("The copy that this chat worked in is gone. Start a new chat.");
     expect(result.runs).toEqual([]);
   }
+});
+
+test("the removal question shows every file on one line of its own", async () => {
+  const chat = terminal({ switches: () => ["--copy", "garden"] });
+  const since = [...Array.from({ length: 20 }, (_, i) => String(i)), "last\nline"];
+  left.mockResolvedValue({ open: [], leftOut: [], since, removeMark: "view" });
+  remove.mockImplementation(async (_place, _owner, yes) => await yes() ? { branch: garden.branch } : null);
+  await chat.run("remove");
+  expect(chat.log).toHaveBeenCalledTimes(21);
+  expect(chat.log).toHaveBeenLastCalledWith("  last\\nline");
+  expect(remove).toHaveBeenCalledWith(expect.objectContaining({ name: "garden" }), undefined, expect.any(Function), "view");
 });

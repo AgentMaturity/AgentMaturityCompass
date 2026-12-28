@@ -20,7 +20,7 @@ test("an agent whose rules are signed off works on a computer that is no server"
   expect(fleetSummary([here])).toBe("1 at work here");
   const [server] = agents(s({ worksHere: false })), [held] = agents(s({ worksHere: true, hold: true }));
   expect(server).toMatchObject({ here: false, say: "Answer 1 question" });
-  expect(fleetSummary([server])).toBe("1 on their way");
+  expect(fleetSummary([server])).toBe("1 on its way");
   expect(held.here).toBe(false);
   // Until the next steps have arrived, the list names none.
   expect(agents({ ...s({}), inbox: undefined })[0]).toMatchObject({ say: "Reading its next step…" });

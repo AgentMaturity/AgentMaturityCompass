@@ -5,6 +5,7 @@ import type { AgentToolsetOptions } from "../agent/agentToolset.js";
 import type { AgentStatus } from "../agent/loopTypes.js";
 import { readAgentRunSummary, renderRunSummary } from "../agent/runReport.js";
 import { renderNativeInteractiveToolResults } from "../setup/nativeInteractiveResults.js";
+import { watchedChange } from "../setup/nativeChatSteps.js";
 import { describeRunLimit, wayOnFrom, type RunLimitBreach } from "../agent/runLimits.js";
 import { describeTurnStop } from "../agent/turnGuards.js";
 import { executionStatusFor } from "../execution/executionStatus.js";
@@ -176,6 +177,8 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
         if (goal !== undefined) {
           io.log(`Goal rounds: ${goal.rounds} run, stopped by ${goal.stoppedBy} (${goal.reason}). Each round is a delegated child session in this session's log.`);
           if (goal.lastText) io.log(goal.lastText);
+          const watched = watchedChange(process.cwd(), summary.sessionId);
+          if (watched !== null) io.log(chalk.yellow(watched));
         }
         if (workflow !== undefined) {
           io.log(`Workflow ${workflow.runId}: ${workflow.ok ? "ok" : workflow.cancelled ? "cancelled" : "failed"}; ${workflow.agentsRun} delegation(s) run, ${Object.keys(workflow.outputs).length} node output(s). Each node is a delegated child session in this session's log.`);

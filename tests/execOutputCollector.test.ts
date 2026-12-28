@@ -291,3 +291,16 @@ describe("live output with named values", () => {
     expect(stream.snapshot().text).toBe(SCRUB_PLACEHOLDER + "\n");
   });
 });
+
+it("scrubs overlapping values across lines and reads", () => {
+  const left = "first-line\nshared-part", right = "shared-part\nlast-line";
+  const text = "start first-line\nshared-part\nlast-line end\n";
+  for (let split = 0; split <= text.length; split++) {
+    const { c, teed } = collect(512, [left, right]);
+    c.push(Buffer.from(text.slice(0, split)));
+    c.push(Buffer.from(text.slice(split)));
+    c.end();
+    expect(teed.join("")).toBe(`start ${SCRUB_PLACEHOLDER} end\n`);
+    expect(c.snapshot().text).toBe(teed.join(""));
+  }
+});

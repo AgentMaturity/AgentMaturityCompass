@@ -14,7 +14,7 @@ class Field extends EventTarget {
   dataset = { roles: "OWNER" };
   previousPick?: Field;
   children: Field[] = [];
-  classList = { add: vi.fn() };
+  classList = { add: vi.fn(), remove: vi.fn() };
   closest() { return this; }
   before = vi.fn();
   append(...nodes: Field[]) { this.children.push(...nodes); }
@@ -49,8 +49,14 @@ test("a list with no teams explains why and keeps a typed ID when the teams arri
   field.value = " typed ";
   field.dispatchEvent(new Event("input"));
   expect(field.select).toMatchObject({ value: "typed", disabled: false, required: true, dataset: { roles: "OWNER" } });
-  io.get.mockResolvedValueOnce({ tree: [{ nodeId: "z", name: "West" }, { nodeId: "a", name: "East" }] });
-  await pickTeam(field.input);
+  let arrive!: (answer: unknown) => void;
+  io.get.mockReturnValueOnce(new Promise(resolve => { arrive = resolve; }));
+  const asked = pickTeam(field.input);
+  expect(field.value).toBe(""); // the page asks for a new list when another choice changed, so the ID from before no longer fits
+  field.value = "typed";
+  field.dispatchEvent(new Event("input"));
+  arrive({ tree: [{ nodeId: "z", name: "West" }, { nodeId: "a", name: "East" }] });
+  await asked;
   expect(field.select.value).toBe("typed");
   expect(field.select.children.map(option => option.textContent)).toEqual(["Choose one", "West", "East", "The one you typed"]);
   expect(field.before).toHaveBeenCalledOnce();

@@ -19,8 +19,6 @@ interface EndedCommand {
   readonly args: Readonly<Record<string, unknown>>;
   readonly exitCode: unknown;
   readonly output: string;
-  /** AMC itself kept this command inside its fence, so it could not look into .amc. */
-  readonly fenced: boolean;
 }
 
 /** Their 1 says that nothing was found. */
@@ -57,16 +55,8 @@ function ownNumber(line: string, commands: readonly ShellCommandSegment[], said:
   return before.length === 0 || !/\bcd: /.test(said) && before.every(({ binary }) => ["cd", "echo", "pwd"].includes(binary));
 }
 
-/** A look through everything below the top folder that threw its complaints away. */
-function hidItsComplaints(command: string, workdir: unknown, commands: readonly ShellCommandSegment[], program: string, args: readonly string[]): boolean {
-  if (!/\s2>\s*\/dev\/null/.test(command) || AMC_FOLDER.test(command) || ![undefined, "", "."].includes(workdir as string) || commands.some(({ binary }) => binary === "cd")) return false;
-  const named = args.filter(word => !word.startsWith("-")), top = named.some(word => word === "." || word === "./");
-  return top && ["find", "rg", "du", "tree"].includes(program)
-    || (top || named.length === 1) && ["grep", "egrep", "fgrep"].includes(program) && args.some(word => /^-[A-Za-z]*[rR]|^--recursive$/.test(word));
-}
-
 /** Null: the number says no more than that the command failed. */
-export function commandEnd({ args: { command, workdir }, exitCode, output, fenced }: EndedCommand): CommandEnd | null {
+export function commandEnd({ args: { command }, exitCode, output }: EndedCommand): CommandEnd | null {
   if (typeof command !== "string" || typeof exitCode !== "number" || exitCode === 0) return null;
   // AMC writes a rule that let the command run above the output, and the number below it.
   const said = output.replace(/^(?:\[amc\] [^\n]*(?:\n|$))+/, "").replace(/(?:^|\n)\[amc: exit -?\d+\]\s*$/, "").trim();
@@ -87,6 +77,6 @@ export function commandEnd({ args: { command, workdir }, exitCode, output, fence
   // `find -exec` ends as the command behind it does, and `find -delete` prints nothing about what it found.
   const deletes = last.argv.includes("-delete");
   if (last.argv.some(word => /^-(?:exec|ok)/.test(word))) return silent;
-  if (!complaints.some(one => speaker(one) === program) && !(fenced && !leftOut && !deletes && hidItsComplaints(command, workdir, commands, program, last.argv))) return silent;
+  if (!complaints.some(one => speaker(one) === program)) return silent;
   return { words: `it ${found.length === 0 && !deletes && (FINDS.has(program) || program === "find") ? "found nothing, and " : ""}${LEFT_OUT}`, fine: true };
 }

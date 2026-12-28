@@ -26,9 +26,9 @@ test.each(["runs", "asks", "ended"])("the idle sweep sees a command that %s", as
 test("the sweep gives a quiet program five seconds to answer", async () => {
   const entry = idle(), stop = vi.fn();
   background.mockReturnValue(new Promise(() => {}));
-  wait.mockResolvedValue(false);
+  wait.mockResolvedValue([]);
   await nativeTaskRest(stop)(entry);
-  expect(wait).toHaveBeenCalledWith(5000, false, { ref: false });
+  expect(wait).toHaveBeenCalledWith(5000, [], { ref: false });
   expect(stop).toHaveBeenCalledWith(entry);
 });
 
@@ -50,6 +50,8 @@ test.each([{ detached: true }, { trial: {} }])("work with its own place rests wi
 
 test("a chat with a running command gives way after a newer quiet chat", async () => {
   vi.stubEnv("AMC_SESSION_STORE", "sqlite");
+  background.mockResolvedValue({ commands: [] });
+  wait.mockReturnValue(new Promise(() => {}));
   const busy = idle(1, { projection: { lastCheck: { reason: "background-work-running" } } });
   const quiet = idle(2), next = idle(3, { checkingStart: true });
   const used = new Set([busy, quiet, next]);

@@ -190,7 +190,7 @@ export function chatHistory(workspace: string, sessionId: string): readonly Evid
       throw new ChangesRefused("UNKNOWN", "AMC has no chat with this number in this folder. See your chats with: amc sessions list");
     }
     if (error instanceof SessionHistoryRefused && error.code === "CHANGED") throw new ChangesRefused("CHANGED", "The record of this chat grew while AMC read it. Try again.");
-    throw new ChangesRefused("UNREADABLE", "AMC could not check the record of this chat. No changes are shown.");
+    throw new ChangesRefused("UNREADABLE", "AMC could not check the record of this chat, so it shows and changes nothing. In a terminal, amc session check shows why.");
   }
 }
 

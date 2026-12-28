@@ -68,19 +68,16 @@ const MAX_MEANINGS = 1_000;
 
 /** Takes the checked rows of a chat in their order. At the result of a command that ended with another number than 0 it says what that means, or null. */
 export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandEnd | null {
-  const calls = new Map<unknown, EvidenceEvent>(), fenced = new Set<unknown>();
+  const calls = new Map<unknown, EvidenceEvent>();
   return row => {
-    const fence = row.event_type === "audit" && row.meta_json.includes("NATIVE_SHELL_CONFINEMENT");
-    if (!fence && row.event_type !== "tool/call" && row.event_type !== "tool/result") return null;
+    if (row.event_type !== "tool/call" && row.event_type !== "tool/result") return null;
     const meta = JSON.parse(row.meta_json) as Record<string, unknown>, id = meta.toolCallId;
-    // A command on another computer is fenced there, and nothing is known about its folders.
-    if (fence) { if (meta.auditType === "NATIVE_SHELL_CONFINEMENT" && meta.confined === true && meta.remote === undefined) fenced.add(meta.callId); return null; }
-    if (row.event_type === "tool/call") { calls.delete(id); fenced.delete(id); if (meta.toolName === "bash") calls.set(id, row); return null; }
+    if (row.event_type === "tool/call") { calls.delete(id); if (meta.toolName === "bash") calls.set(id, row); return null; }
     const call = calls.get(id);
     if (call === undefined || meta.outcome !== "ERROR" || typeof meta.exitCode !== "number" || meta.exitCode === 0) return null;
     const known = meanings.get(row.event_hash);
     if (known !== undefined) return known;
-    const read = readText(workspace, row), end = "text" in read ? commandEnd({ args: callArguments(workspace, call), exitCode: meta.exitCode, output: read.text, fenced: fenced.has(id) }) : null;
+    const read = readText(workspace, row), end = "text" in read ? commandEnd({ args: callArguments(workspace, call), exitCode: meta.exitCode, output: read.text }) : null;
     meanings.set(row.event_hash, end);
     if (meanings.size > MAX_MEANINGS) meanings.delete(meanings.keys().next().value!);
     return end;

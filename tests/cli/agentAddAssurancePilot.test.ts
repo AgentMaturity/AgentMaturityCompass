@@ -178,6 +178,7 @@ test.each(["short", "details", "script"])("agent add takes the job, name and AI 
     vi.stubEnv("AMC_HOME", join(workspace, "home"));
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    if (mode !== "script") process.stdin.isTTY = true; // questions need a person at a terminal
     const answers = { agentName: "Notes", primaryTasks: "Draft notes", templateId: "openai" };
     const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue(mode === "script" ? {} : answers);
     const flags = mode === "details" ? ["--details"] : mode === "script" ? ["--name", "Notes", "--job", "Draft notes", "--ai", "openai"] : [];
@@ -279,14 +280,19 @@ function describeProviderChanges() {
   }
 }
 
-test("provider add explains an unresolved address on a key change", () => agentFolder(async workspace => {
+test("provider add changes the key at an address of the environment and keeps the limits there", () => agentFolder(async workspace => {
   const baseUrl = "${REPORTS_ADDRESS}";
   vi.stubEnv("REPORTS_ADDRESS", undefined);
-  const { change, read } = await gatewayAgent(workspace, baseUrl, false);
-  const before = read();
-  vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", authEnv: "NEW_KEY" });
-  await expect(change()).rejects.toThrow("takes a name of the environment");
-  expect(read()).toEqual(before);
+  const { change, paper } = await gatewayAgent(workspace, baseUrl, false);
+  vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ templateId: "now", authType: "bearer_env", authEnv: "NEW_KEY" }).mockResolvedValueOnce({ go: true });
+  await change();
+  const { loadGatewayConfig, verifyGatewayConfigSignature } = await import("../../src/gateway/config.js");
+  const { signedAgentConfig } = await import("../../src/fleet/registry.js");
+  const gateway = loadGatewayConfig(workspace), agent = signedAgentConfig(workspace, "reports").config.provider;
+  expect(verifyGatewayConfigSignature(workspace).valid).toBe(true);
+  expect(gateway.routes.find(({ prefix }) => prefix === agent.routePrefix)).toMatchObject({ agentId: "reports", refuseRequestFields: ["trace"], upstream: agent.upstreamId });
+  expect(gateway.upstreams[agent.upstreamId]).toMatchObject({ baseUrl, auth: { env: "NEW_KEY" } });
+  expect(paper.join(" ")).toContain("The gateway refuses there, as before, questions that hold: trace");
 }));
 
 test("provider add shows the default address and rechecks the signed gateway after confirmation", () => agentFolder(async workspace => {

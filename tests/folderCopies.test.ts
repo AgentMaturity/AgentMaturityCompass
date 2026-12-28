@@ -182,7 +182,7 @@ test.each(["link", ".vscode/tasks.json", ".amc/start"])("a protected change at %
 test("removal protects open and ignored work and keeps the branch", async () => {
   const { top, place } = await copy("clean");
   writeFileSync(join(top, "draft"), "open");
-  await expect(removeCopy(place, undefined, yes)).rejects.toThrow(/No commit holds/);
+  await expect(removeCopy(place, undefined, yes)).rejects.toThrow(/in no commit, and you did not take them over yet: draft/);
   rmSync(join(top, "draft"));
   writeFileSync(join(workspace, ".git/info/exclude"), "ignored\n");
   writeFileSync(join(top, "ignored"), "mine");
@@ -364,7 +364,7 @@ test("an owner sees the work already taken and what changed since before removin
     const res = { setHeader: () => undefined, writeHead: (code: number) => { status = code; return res; },
       set statusCode(code: number) { status = code; }, end: (value: string) => { text = value; } };
     expect(await handleCopiesRoute(path, method, req as never, res as never, { workspace, nativeTasks: native as never })).toBe(true);
-    return { status, body: JSON.parse(text) as { data?: { mark?: string } } };
+    return { status, body: JSON.parse(text) as { data?: { mark?: string; removeMark?: string } } };
   };
   expect(await ask("", { name, agentId: "default" })).toMatchObject({ status: 201, body: { data: { name } } });
   expect(await ask("")).toMatchObject({ status: 200, body: { data: { copies: expect.arrayContaining([{ name, branch: "amc/orchids" }]) } } });
@@ -375,8 +375,10 @@ test("an owner sees the work already taken and what changed since before removin
   expect(await ask("/remove", { chat, password })).toMatchObject({ status: 409, body: { code: "COPY_REFUSED" } });
   expect(await ask("/take-over", { chat, password, mark: preview.body.data?.mark })).toMatchObject({ status: 200, body: { data: { files: 1 } } });
   writeFileSync(join(workspace, file), "Orchid");
-  expect(await ask("/work")).toMatchObject({ status: 200, body: { data: { open: [], taken: [file], since: [file] } } });
-  expect(await ask("/remove", { chat, password })).toMatchObject({ status: 200, body: { data: { branch: "amc/orchids" } } });
+  const read = await ask("/work");
+  expect(read).toMatchObject({ status: 200, body: { data: { open: [], taken: [file], since: [file] } } });
+  expect(await ask("/remove", { chat, password })).toMatchObject({ status: 409, body: { code: "COPY_REFUSED" } });
+  expect(await ask("/remove", { chat, password, removeMark: read.body.data?.removeMark })).toMatchObject({ status: 200, body: { data: { branch: "amc/orchids" } } });
   expect(copyStands(workspace, name)).toBe(false);
   expect(readFileSync(join(workspace, file), "utf8")).toBe("Orchid");
 });

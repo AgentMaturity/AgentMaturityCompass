@@ -297,7 +297,8 @@ test("a chat that AMC cannot open any more says so, and its record stays", async
     expect(look()).toMatchObject({ status: "unavailable", tooLong: true, message: words });
     const refusal = { code: "NATIVE_CHAT_TOO_LONG", statusCode: 409, message: words };
     await expect(service.resume(me, id, 1)).rejects.toMatchObject(refusal);
-    await expect(service.fork(me, id, { clientRequestId: randomUUID(), expectedRevision: 1 })).rejects.toMatchObject(refusal);
+    // A copy is shorter, so AMC would make one of this chat: only the row that the test added is wrong.
+    await expect(service.fork(me, id, { clientRequestId: randomUUID(), expectedRevision: 1 })).rejects.toMatchObject({ code: "NATIVE_FORK_TAMPERED", statusCode: 409 });
   } finally { long.bytes = 0; }
   expect(look()).toMatchObject({ status: "authenticated" });
 }, 60_000);

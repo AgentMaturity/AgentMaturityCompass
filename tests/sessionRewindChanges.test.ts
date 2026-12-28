@@ -141,7 +141,7 @@ describe("what a chat changed in the files", () => {
       expect(store.prepare("UPDATE evidence_events SET meta_json = replace(meta_json, 'fs.write', 'fs.edit') WHERE session_id = ?").run(chat).changes).toBeGreaterThan(0);
     } finally { store.close(); }
     // MUTATION: read the rows without checking them, and the edited record is shown.
-    expect(() => files()).toThrow("AMC could not check the record of this chat. No changes are shown.");
+    expect(() => files()).toThrow("AMC could not check the record of this chat, so it shows and changes nothing. In a terminal, amc session check shows why.");
     expect((await run()).problem).toContain("AMC could not check the record of the chats in this folder.");
   });
 });

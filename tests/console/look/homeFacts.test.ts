@@ -33,13 +33,13 @@ test("an agent on its way says what it needs from the person who makes it, and f
     members: [{ authSource: "LOCAL_USER", username: "meera", roles: ["owner"] }, { authSource: "LOCAL_USER", username: "ines", roles: ["approver"] }] };
   const row = (change = {}) => ({ projectId: "p", step: "proposed", hold: false, blockers: [], gates: { direction: null, completion: null }, allowed: {}, ...change });
   const says = (change: object) => nextFor(row(change), project, maker);
-  expect(says({})).toBe("Ask for a yes");
+  expect(says({})).toBe("Ask for approval");
   expect(says({ allowed: { requestGate: { reasonCodes: ["plan_unresolved"] } } })).toBe("Its rules need one more answer");
   expect(says({ step: "asked", blockers: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:audiences", "ANSWER_STALE:languages"] }] })).toBe("Answer 2 questions");
-  expect(says({ step: "asked" })).toBe("Let AMC write the plan");
+  expect(says({ step: "asked" })).toBe("See what AMC understood");
   expect(says({ step: "built", gates: { direction: { status: "CONSUMED" }, completion: null } })).toBe("Look at the work");
   expect(says({ step: "reviewed", gates: { direction: { status: "CONSUMED" }, completion: null } })).toBe("Ask for the sign-off");
-  expect(says({ step: "reviewed", gates: { completion: { status: "QUORUM_MET" } } })).toBe("Finish this part");
+  expect(says({ step: "reviewed", gates: { completion: { status: "QUORUM_MET" } } })).toBe("Finish Rules");
   expect(says({ gates: { direction: { status: "DENIED" }, completion: null } })).toBe("Read why somebody said no");
   expect(says({ gates: { direction: { status: "EXPIRED" }, completion: null } })).toBe("Ask again. Nobody answered in time");
   // Rules are signed off and only a server could go on: the agent works here, and nobody is sent to questions that lead nowhere.
@@ -53,7 +53,7 @@ test("an agent on its way says what it needs from the person who makes it, and f
 
   const home = { ...base, me: maker, waiting: { ...waiting, person: maker }, page: "home", projects: { projects: [project] }, inbox: { items: [row()] } };
   expect(day(home)).toMatchObject({ kind: "quiet", title: "One agent waits for you.",
-    steps: [{ name: "Visit helper", text: "Ask for a yes", to: "./a4Project?project=p&stage=adapt" }] });
+    steps: [{ name: "Visit helper", text: "Ask for approval", to: "./a4Project?project=p&stage=adapt" }] });
   expect(day({ ...home, me: { ...maker, username: "ines" }, waiting: { ...waiting, person: { username: "ines" } } }).title).toBe("Nothing needs you.");
 });
 test("count only personal decisions and keep blocked and uncertain requests separate", () => {

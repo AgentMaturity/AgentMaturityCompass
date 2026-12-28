@@ -64,7 +64,7 @@ test.each([
   expect(place.innerHTML.includes("Let the AI look at it")).toBe(news);
   expect(dispatch).toHaveBeenCalledTimes(Number(news));
   if (news) expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
-    type: "amc-answer-ready", detail: { command: true, ok: ended === "done", revision: command.id }
+    type: "amc-answer-ready", detail: { command: ended, ok: ended === "done", revision: command.id }
   });
 });
 

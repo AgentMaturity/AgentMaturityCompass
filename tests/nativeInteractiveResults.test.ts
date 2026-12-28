@@ -156,8 +156,8 @@ describe("what a command's exit means", () => {
     ["false; cmp a b", 1, "files differ", "it found a difference"],
     ["set -e; diff a b", 1, "", silent],
     ["cd missing && rg x", 1, "cd: missing", null],
-    ["find . 2>/dev/null", 1, "", left],
-    ["grep -r x . 2> /dev/null", 2, "", left],
+    ["find . 2>/dev/null", 1, "", silent],
+    ["grep -r x . 2> /dev/null", 2, "", silent],
     ["rg x .", 2, "rg: .amc: Permission denied", left],
     ["rg x .amc", 2, "rg: .amc: Permission denied", null],
     ["rg x .", 2, "rg: docs: Permission denied", null],
@@ -168,6 +168,6 @@ describe("what a command's exit means", () => {
     ["make", 9, "[amc] rule\n[amc: exit 9]", silent],
   ] as const)("reports %s ending with %i and %s", async (command, exitCode, output, words) => {
     const { commandEnd } = await import("../src/tools/commandEnd.js");
-    expect(commandEnd({ args: { command }, exitCode, output, fenced: true })).toEqual(words === null ? null : { words, fine: words !== silent });
+    expect(commandEnd({ args: { command }, exitCode, output })).toEqual(words === null ? null : { words, fine: words !== silent });
   });
 });
