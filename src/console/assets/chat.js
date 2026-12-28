@@ -131,7 +131,7 @@ async function load() {
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     const start = stateFor(state, chat);
-    if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
+    if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // from here on this window knows the place (kept.js), or the person chooses the folder again
     const named = id === "new" && !can.demo && (params.get("setup") ?? keptChoices().setup), setup = named && await fromAddress({ ...state, ...start }, named);
     if (id === "new" && params.has("setup")) history.replaceState(history.state, "", chatLocation("new")); // from here on this window keeps it (kept.js)
     return { ...state, ...start, ...(id === "codex" && { ai: helper, folder: null, work: false, without: false, notice: "" }),

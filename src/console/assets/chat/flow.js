@@ -133,21 +133,24 @@ export function failFor(state, chat) {
 }
 
 const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.";
+const RULES_COUNT = "The rules of the folder changed since you chose it. Your chat begins with the new ones.";
 /** What this window kept for a new chat, as far as it still counts, under an AI that the person just chose on another page.
- *  Work after leaving is never brought back. */
+ *  Work after leaving is never brought back. The folder, or the copy of it, stays the place also when its rules changed meanwhile,
+ *  and tools that the person took away stay away. */
 function begun({ can, chats }) {
   const kept = can.demo ? {} : keptChoices();
   const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
-  const first = startWith({ can }, ai), old = Boolean(kept.folder) && kept.folder !== can.scope?.digest;
+  const left = kept.settings?.toolNames?.filter((name) => can.scope?.chatTools?.includes(name)), none = left?.length === 0;
+  const first = startWith({ can }, ai), old = none || Boolean(kept.folder) && kept.folder !== can.scope?.digest;
   const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
-  const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);
+  const chosen = kept.folder && !none && can.scope?.ready && offerOf(can, ai)?.tools !== false ? can.scope.digest : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
   const { validation, ...settings } = staying(kept.settings, folder);
   return {
     ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web,
-    settings: { ...settings, ...(validation && validation.configSha256 === can.validation?.configSha256 && { validation }) },
+    settings: { ...settings, ...(settings.toolNames && { toolNames: left }), ...(validation && validation.configSha256 === can.validation?.configSha256 && { validation }) },
     servers: Array.isArray(kept.servers) ? kept.servers : null,
-    tune: own ? kept.tune ?? {} : {}, notice: old ? RULES_CHANGED : without ? "" : first.notice
+    tune: own ? kept.tune ?? {} : {}, notice: old ? chosen ? RULES_COUNT : RULES_CHANGED : without ? "" : first.notice
   };
 }
 
