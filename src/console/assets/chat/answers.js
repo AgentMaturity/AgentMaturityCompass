@@ -2,7 +2,7 @@
 // on from it in a new chat, give the chat a name, take it out of the list.
 import { chosen } from "../choices.js";
 import { day as date } from "../look/dates.js";
-import { recordMenu } from "./record.js";
+import { controls, recordMenu } from "./record.js";
 import { onWeb, withWork } from "./setup.js";
 import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
@@ -33,6 +33,7 @@ import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { usageFacts } from "../nativeTasksView.js";
 import { canChange, over, sentHelpers, sumOf, turnsOf, wordsOnly } from "./turns.js";
 import { dropList } from "./waiting.js";
+import { beginsWith, forkWhole } from "./whole.js";
 
 const turnAt = (api, index) => now(api.state).turns[index];
 const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
@@ -103,20 +104,22 @@ const saveQuestion = (_, __, api) => saveText("question", now(api.state).turns.a
 const save = (index, _, api) => saveText(nameNow(api), reportFile(turnAt(api, index)));
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
-const branch = (index, _, api) => copyOn(api, "AMC copies the chat up to here. This takes some seconds.",
-  { upTo: turnAt(api, index).n, ...(!wordsOnly(now(api.state).turns.slice(0, Number(index) + 1)) && { stepsStay: true }) });
-async function copyOn(api, words, upTo) {
+const branch = (index, _, api) => copyOn(api, now(api.state).turns.slice(0, Number(index) + 1), turnAt(api, index).n);
+async function copyOn(api, turns, upTo) {
   api.shut();
-  api.toast(words);
+  api.toast("AMC copies the chat. This takes some seconds.");
   const { task } = api.state.chat;
-  const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, ...upTo });
+  const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo, ...(!wordsOnly(turns) && { stepsStay: true }) });
   await openChat(api, next.taskId);
-  api.draw({ next: "A new chat from here. The old one stays as it is." });
+  if (api.state.open === next.taskId) beginsWith(api, "A new chat from here. The old one stays as it is.", turns, task.taskId);
   await refresh(api);
 }
-/** A finished chat can go on in a new one when AMC can copy all of it. */
-export const canGoOn = ({ task, turns, readOnly }) => !readOnly && canMove(task) && !task.trial && !task.queue && !task.continuedBy
-  && turns.length > 0 && wordsOnly(turns);
+/** A finished chat can go on in a new one: with its steps where its menu offers that as well, else with its words. */
+export const canGoOn = ({ task, turns, readOnly }) => !readOnly && canMove(task) && !task.trial && !task.queue && !task.continuedBy && turns.length > 0;
+function goOnNew(_, __, api) {
+  const view = now(api.state);
+  return !wordsOnly(view.turns) && controls(view).some(([name]) => name === "fork") ? forkWhole(api) : copyOn(api, view.turns);
+}
 
 /** An own question once more, to change it. It stands in the message box until the person sends it, and only then AMC copies
  *  what stood before it into a new chat. `typed`: what stood in the box before. */
@@ -136,7 +139,7 @@ async function changeQuestion(index, _, api) {
 /** A finished chat takes no words any more, so the question stands in the message box of a new one. */
 async function changeInNew(api, { task, turns }, index) {
   const { you, n } = turns[index], { open } = api.state;
-  if (n > 1) await copyOn(api, "AMC copies the chat up to here. This takes some seconds.", { upTo: n - 1, ...(!wordsOnly(turns.slice(0, index)) && { stepsStay: true }) });
+  if (n > 1) await copyOn(api, turns.slice(0, index), n - 1);
   else {
     const ai = known(task), tune = await carried(task, ai).catch(() => ({}));
     await openChat(api, "new");
@@ -317,7 +320,7 @@ export const acts = {
   wish: (name, _, api) => wish(api, WISHES[name], name === "again" ? null : `answers.${name}`),
   "say-in": (code, _, api) => wish(api, `Say it in ${LANGUAGES[code]}.`, `language.${code}`),
   "go-on": (_, __, api) => ask(api, GO_ON),
-  "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
+  "go-on-new": goOnNew,
   "change-question": changeQuestion, "change-leave": leaveQuestion, copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
   "copy-link": (_, __, api) => { api.shut(); return api.copy(new URL(`./chat${chatLocation(rawId(api.state.open))}`, location.href).href); },

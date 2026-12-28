@@ -15,7 +15,7 @@ function card(one, s) {
   return html`<li class="pane p-card" id="plugin-${one.name}">
     <h3><span>${one.name}</span>${!s.readOnly && (one.state === "on" || one.state === "off") && toggle(one)}</h3>
     <p>${stateWords(one)}${one.wait > 0 && html` ${link("./skills", "Read what waits")}`}</p>
-    ${one.leaves && html`<p class="soft">${one.leaves}</p>`}
+    ${one.leaves && html`<p class="soft">${one.leaves}${/tool program/.test(one.leaves) && html` Did Claude Code install this plugin too? Then copy its tool programs under ${link("./bring", "Bring your things")}.`}</p>`}
     ${facts([from ? ["Folder", one.folder] : ["From", one.address], !from && ["Version", short(one.version)], ["Added", day(one.addedAt)]])}
     <div class="pro">${facts([!from && ["Whole version", one.version], !from && ["Folder", one.folder], ["Fingerprint", one.mark]])}</div>
     ${!s.readOnly && html`<div class="actions">${!from && btn(one.state === "changed" || one.state === "gone" ? "Fetch it again" : "Look for a newer version", { to: "./plugins?add=1&of=" + encodeURIComponent(one.name) })}

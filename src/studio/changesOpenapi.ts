@@ -18,7 +18,7 @@ const facts = full({ answer: integer, at: orNull("integer", "When the answer was
   checks: { type: ["string", "null"], enum: ["passed", "failed", null], description: "The result of the checks after the last change. Null when there is none." } });
 const checks = full({ checks: list(full({ id: text, title: text, command: text, stage: { ...integer, description: "When a check fails, the ones of a later stage are left out." }, seconds: { ...integer, description: "After this time AMC stops it." } })),
   rules: { ...text, description: "Stands for the signed rules. The next request names it." }, problem: orNull("string", "Why none of them can start here."),
-  found: { ...list(full({ id: text, command: text, script: orNull("string", "What the project puts behind this name now."), from: text })), description: "What AMC finds in the project while no check is set." }, mark: { ...text, description: "Stands for what was found." } });
+  found: { ...list({ ...full({ id: text, command: text, script: orNull("string", "What the project puts behind this name now."), from: text, note: { ...text, description: "What to know before the yes. Only at a check that can change files." } }), required: ["id", "command", "script", "from"] }), description: "What AMC finds in the project while no check is set." }, mark: { ...text, description: "Stands for what was found." } });
 const refused = {
   "400": { description: "AMC did not understand the address." },
   "403": { description: "Not the person of the chat, not at this computer, or a program." },

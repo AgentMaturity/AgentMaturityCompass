@@ -422,13 +422,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // whichever session built it.
   const registry = new AdapterRegistry();
   registry.register(route);
-  const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false, allowLocked: true,
+  const key = keyForAgent(init.workspace, init.agentId, route);
+  const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false, needs: [key === null ? null : credentialRef(key)],
     includeDotenv: init.credentialsMode !== "operator-only", projectEnvAdmitted,
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
-  // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
-  const key = keyForAgent(init.workspace, init.agentId, route);
-  if (credentials.locked !== null && key !== null && !credentials.describe(credentialRef(key)).configured) throw credentials.locked;
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to
@@ -549,7 +547,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     const identity = sessionOptions({ ...params, sessionId: params.parentSessionId }, lease);
     const { service } = forkSession({ workspace: params.workspace, parentSessionId: params.parentSessionId, claimant, agentId: params.agentId, inheritConversation,
       ...(params.words === undefined ? {} : { words: params.words }),
-      leaseToken: lease.leaseToken,
+      ai: { provider: route.providerId, model: route.models?.[0] ?? "" }, leaseToken: lease.leaseToken,
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, policyDigest: identity.policyDigest });
     const forked = redactingSessionFor(service);
     const { orphanSessions } = nativeStartNotice(service);

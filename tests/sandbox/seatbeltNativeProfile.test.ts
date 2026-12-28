@@ -61,6 +61,7 @@ const golden = `(version 1)
 (deny file-write*)
 (allow file-write* (subpath "/synthetic/workspace/build") (subpath "/synthetic/workspace/cache") (subpath "/synthetic/launcher/tmp") (literal "/dev/null"))
 (deny file-read* file-write* (subpath ${signedRootLiteral}) (subpath "/synthetic/operator/.ssh") (subpath "/synthetic/operator/.aws") (subpath "/synthetic/operator/.config/gcloud") (subpath "/synthetic/operator/.azure") (subpath "/synthetic/operator/.gnupg") (subpath "/synthetic/operator/.kube") (subpath "/synthetic/operator/.docker") (subpath "/synthetic/operator/.netrc") (subpath "/synthetic/operator/.npmrc") (subpath "/synthetic/operator/Library/Keychains") (subpath "/synthetic/operator/.amc") (subpath "/synthetic/operator/.okta") (subpath "/synthetic/operator/.vault-token") (subpath "/synthetic/operator/.terraform.d") (subpath "/synthetic/operator/.terraformrc") (subpath "/synthetic/operator/.config/gh") (subpath "/synthetic/operator/.git-credentials") (subpath "/synthetic/operator/.config/git/credentials") (subpath "/synthetic/operator/.pypirc") (subpath "/synthetic/operator/.cargo/credentials.toml") (subpath "/synthetic/custom-deny"))
+(allow file-read-metadata (literal ${signedRootLiteral}))
 ;; A terminal of the person holds what the person types. Only one that the command made itself is open.
 (deny file-read-data (regex #"^/dev/(tty|pty)"))
 (allow file-read-data (require-all (regex #"^/dev/(tty|pty)") (extension "com.apple.sandbox.pty")))

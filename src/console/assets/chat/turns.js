@@ -169,20 +169,24 @@ export const alive = ({ state, sessionId, trial, queue, pendingLeaseRetirement }
 
 /** Nothing but words: no picture, and no work with tools. */
 export const wordsOnly = (turns) => turns.every(({ pictures, steps }) => pictures.length === 0 && steps.length === 0);
-/** The steps of these AIs belong to the record of their own chat, so a copy cannot take them along (src/session/forkConversation.ts). */
-export const stepsStay = ({ task, turns }) => ["gemini", "gemini-audio", "ollama"].includes(task.provider) && !wordsOnly(turns);
+/** The steps of Gemini belong to the record of their own chat, so a copy cannot take them along (src/session/forkConversation.ts). */
+export const stepsStay = ({ task, turns }) => ["gemini", "gemini-audio"].includes(task.provider) && !wordsOnly(turns);
 /**
  * What an AI gets when it goes on with this chat in a copy: "words" when there is nothing else, "whole" with all steps, or
  * "written" when the steps and pictures have to stay in the old chat. `upTo`: a question after that number is asked again, so
  * it counts only when the AI took steps for it.
- * @param {{ task: { provider: string }, turns: any[] }} view
- * @param {{ provider: string }} ai
+ * @param {{ task: { provider: string, model?: string | null }, turns: any[] }} view
+ * @param {{ provider: string, model?: string | null }} ai
  * @param {number} [upTo]
  */
 export function along({ task, turns }, ai, upTo) {
   const later = turns.findIndex(({ n }) => n > upTo), goes = later < 0 || turns.slice(later).some(({ steps }) => steps.length > 0) ? turns : turns.slice(0, later);
   if (wordsOnly(goes)) return "words";
-  return stepsStay({ task, turns: goes }) || ai.provider === "ollama" || goes.some(({ pictures }) => pictures.length > 0) ? "written" : "whole";
+  // A picture goes along to the AI that got it. A step of Ollama goes back only to the model that took it, and Ollama takes no step of another AI.
+  const other = task.provider !== ai.provider || task.model !== ai.model, apart = other && ([task.provider, ai.provider].includes("ollama") || goes.some(({ pictures }) => pictures.length > 0));
+  // A picture that nobody answered has no AI that got it, so AMC does not copy it (src/session/forkConversation.ts).
+  const alone = goes.slice(goes.findLastIndex(({ say, steps }) => say || steps.length > 0) + 1).some(({ pictures }) => pictures.length > 0);
+  return apart || alone || stepsStay({ task, turns: goes }) ? "written" : "whole";
 }
 
 /** The only question of this chat failed, and nothing of its work can go along to this AI. */

@@ -237,8 +237,8 @@ export function createRedactingSession(session: SessionService, redactor: Redact
     return { ...kept, ...digestField("output", keyedOutputDigest(loadTokenKeys(session.workspace).hmac, outputSha256)) };
   };
   const overrides = {
-    recordUserMessage(...[text, provenance, sourceSteeringMessageId]: Parameters<SessionService["recordUserMessage"]>): SessionEventRef {
-      return session.recordUserMessage(active() ? redact(text, "user/message", null) : text, provenance, sourceSteeringMessageId);
+    recordUserMessage(...[text, provenance, sourceSteeringMessageId, sameMessage]: Parameters<SessionService["recordUserMessage"]>): SessionEventRef {
+      return session.recordUserMessage(active() ? redact(text, "user/message", null) : text, provenance, sourceSteeringMessageId, sameMessage);
     },
     recordUserAttachment(params: Parameters<SessionService["recordUserAttachment"]>[0]): SessionEventRef {
       if (!active()) return session.recordUserAttachment(params);

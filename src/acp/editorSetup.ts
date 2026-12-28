@@ -82,7 +82,7 @@ export async function editorSetup(editor: string, options: EditorOptions, log: (
   const entries = each.map(({ ai, tools, maxTokens }): [string, EditorEntry] => {
     return [`AMC, ${basename(folder)}, ${aiInWords(ai)}`, { ...(known === "zed" ? { type: "custom" as const } : {}), command: process.execPath,
       args: [resolve(process.argv[1]!), "acp", "--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
-        ...(options.baseUrl === undefined ? [] : ["--base-url", options.baseUrl]), ...(options.credential === undefined ? [] : ["--credential", options.credential]),
+        ...[ai.baseUrl ?? options.baseUrl].flatMap(address => address === undefined ? [] : ["--base-url", address]), ...(options.credential === undefined ? [] : ["--credential", options.credential]),
         "--max-tokens", maxTokens, ...(tools === "workspace" ? ["--tools", "workspace", "--approval-mode", asks ? "default" : "plan", ...(asks ? ["--editor", known] : [])] : ["--tools", "none"]), "--keep-chats"],
       env }];
   });

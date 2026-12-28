@@ -3205,7 +3205,8 @@ components:
         whole:
           type: boolean
           description: Copy the whole conversation with its steps, for the same AI or another one. Of a very long result
-            the copy has the short form that the AI saw.
+            the copy has the short form that the AI saw. When AMC cannot copy the steps, the questions and the
+            finished answers go along, and the steps stay in the old chat.
           enum:
             - true
         stepsStay:
@@ -3480,6 +3481,11 @@ components:
           type: string
           pattern: ^[a-f0-9]{64}$
           description: The chat that goes on in place of this one. This one takes no more messages.
+        stepsStayed:
+          description: Only the questions and the finished answers of the chat in forkedFrom went along. Its steps and
+            pictures stayed there.
+          enum:
+            - true
         tookOver:
           type: object
           additionalProperties: false

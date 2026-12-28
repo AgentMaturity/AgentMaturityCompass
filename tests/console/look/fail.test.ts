@@ -138,17 +138,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
     }, { chats });
   });
 
-  test("after a crash the chat is closed: one press asks the same in a new one", () => {
-    const chats = clinic({ say: (question) => (chats.sent.some(({ path }) => path.endsWith("/native-tasks")) ? { text: SHORT } : { text: `${question} `.repeat(9), waitAt: 60 }) });
+  test("after a crash the chat is closed: one press goes on in a new one with all that was said", () => {
+    const chats = clinic({ say: (question) => ({ text: `${question} `.repeat(9), waitAt: 60 }) });
     return withChat(browser, async ({ page }) => {
       await send(page, "When can they come?");
       await expect.poll(() => page.locator("#c-live").innerText()).toContain("When can they come?");
       chats.restart("crash");
       await card(page).waitFor();
-      expect(await card(page).innerText()).toMatch(/^AMC stopped before the answer was complete\.\s+Your words are kept\. This chat cannot go on, but a new one can take them\.\s+Ask in a new chat$/);
-      await page.getByRole("button", { name: "Ask in a new chat" }).click();
-      await expect.poll(() => last(page).locator(".c-text").innerText()).toBe(SHORT);
-      expect(chats.sent.find(({ path }) => path.endsWith("/native-tasks"))!.body).toMatchObject({ prompt: "When can they come?", provider: "anthropic" });
+      expect(await card(page).innerText()).toMatch(/^AMC stopped before the answer was complete\.\s+Your words are kept\. This chat cannot go on, but a new one can take all that was said\.\s+Go on in a new chat$/);
+      await page.getByRole("button", { name: "Go on in a new chat" }).click();
+      await expect.poll(() => chats.sent.find(({ path }) => path.endsWith("/fork"))?.body, { timeout: 10_000 }).toBeDefined();
+      await expect.poll(() => card(page).count(), { timeout: 10_000 }).toBe(0);
+      expect(await last(page).innerText()).toContain("When can they come?");
+      expect(await page.locator(".c-bar textarea").isEnabled()).toBe(true);
     }, { chats });
   });
 

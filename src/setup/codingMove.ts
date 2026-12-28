@@ -88,7 +88,7 @@ export async function runCodingMove<R>(workspace: string, webHosts: readonly str
     checkCopies(workspace);
     if (codingMoveInterrupted(workspace)) { await recoverCodingMove(workspace, io); return null; }
     if (hasCodingSetup(workspace)) {
-      io.log("This folder already has the coding setup. Work here with the agent: amc agent-loop chat --provider stub --tools workspace --approval-mode default");
+      io.log("This folder already has the coding setup. To chat with an AI here, type: amc chat");
       return null;
     }
     return startMove(workspace, hosts, io, steps);

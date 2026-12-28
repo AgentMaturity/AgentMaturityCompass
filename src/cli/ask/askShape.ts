@@ -91,7 +91,7 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   let images: ReturnType<typeof loadNativeImageFiles>;
   try { images = loadNativeImageFiles(input.images); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
 
-  const credentials = new LocalCredentialsService({ projectDir: folder, watch: false, projectEnvAdmitted });
+  const credentials = new LocalCredentialsService({ projectDir: folder, watch: false, projectEnvAdmitted, needs: [route.credentialRef] });
   const { seam, state } = outputOnly(shape), record = randomUUID();
   let writer: SessionService | undefined, session: OrderedAgentSession | undefined;
   const note = (auditType: string, meta: Record<string, unknown>): void => { writer!.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType, ...meta } }); };

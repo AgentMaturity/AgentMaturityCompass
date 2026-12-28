@@ -3,6 +3,7 @@
  * Only `amc ask` and `amc acp` do this. The brakes of loadLocalVaultPassphrase hold (agent mode, an agent marker, a
  * folder from elsewhere). A passphrase that a person chose stays with the person.
  */
+import { readStoreKeyInKeptFolder } from "../credentials/rememberedStoreKey.js";
 import { loadLocalVaultPassphrase } from "./localPassphrase.js";
 import { rememberNobodyHere } from "./nobodyHere.js";
 import { unlockVault, vaultOpensWith } from "./vault.js";
@@ -18,6 +19,7 @@ export function openKeptFolder(workspace: string, told?: (sentence: string) => v
   const passphrase = scratch.AMC_VAULT_PASSPHRASE ?? "";
   if (!vaultOpensWith(workspace, passphrase)) return { opened: false, reason: "locked" };
   unlockVault(workspace, passphrase);
+  readStoreKeyInKeptFolder();
   rememberNobodyHere(workspace, told, hint);
   return { opened: true };
 }

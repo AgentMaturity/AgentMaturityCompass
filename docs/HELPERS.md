@@ -308,12 +308,14 @@ tools:
 
 In that file, commands are `bash` (`actionClass: WRITE_HIGH`) and helpers are `delegate`. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
 
-A round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. The AI of the chat sees the changed files, and not the talk of the rounds.
+A round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. In `amc sessions list` it stands as "Goal:" and your words. The AI of the chat sees the changed files, and not the talk of the rounds.
 
 ## What the record holds
 
 Every helper has a signed record of its own in the evidence of the workspace, with each question to the AI and each file that it read. The record of the chat names the helper and its task. AMC gives the words of a helper to the AI as text from outside, so an instruction in a file that a helper read is no order. When a person stops a helper, both records hold the end, and the record of the chat says who did it.
 
 ## In the terminal
+
+`amc chat --tools workspace --delegate` starts a chat in which the AI may ask helpers. Without these words a chat in the terminal works alone, and only `/goal` uses helpers there. `/rules` in the chat says which of the two it is.
 
 `amc agent-loop run --tools workspace --delegate "<task>"` lets the AI of one run hand work to helpers. The switch on the page does not count there. [Native delegation limits](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_DELEGATION_LIMITS.md) says how to set limits.

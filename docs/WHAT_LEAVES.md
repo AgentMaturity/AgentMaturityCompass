@@ -1,6 +1,6 @@
 # What leaves this computer
 
-AMC sends nothing to its maker, and it does not look for new versions by itself. Your chats, records, keys and settings lie on this computer. What goes out goes to the places that you set up.
+AMC sends nothing to its maker. It looks for a new version by itself only when you chose that. Your chats, records, keys and settings lie on this computer. What goes out goes to the places that you set up.
 
 Open **Settings**, choose **Privacy and history**, then **Show it** (`/console/leaves`). In a terminal, type `amc leaves` in the folder of the workspace.
 
@@ -24,7 +24,7 @@ The page reads each way as it is set up at this moment:
 | A second signer | The fingerprint of what it signs. AMC signs on this computer until you set up another signer ([Notary](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NOTARY.md)). |
 | Skills and add-ons from an address | Nothing until you take one from an address. AMC then asks that address. |
 | Trying the way out | Nothing until a person presses **Try it** at the network of a company. AMC then asks the address of the AI that the person chose. It sends no key and no words. |
-| A newer version of AMC | Nothing until a person presses **Look for a newer version** or types `amc update`. AMC then asks github.com for the number of the newest version. |
+| A newer version of AMC | Nothing until a person presses **Look for a newer version** or types `amc update`. AMC then asks github.com for the number of the newest version. For somebody who chose **Once a week** at **Tell me about a new version**, AMC asks by itself, at most once in seven days on this computer. The request says nothing about the computer. |
 
 **Only when you ask** means that nothing goes out by itself. When the computer names a proxy, the line about the AIs says that your words go through it.
 

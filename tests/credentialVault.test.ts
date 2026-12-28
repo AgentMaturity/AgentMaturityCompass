@@ -43,9 +43,9 @@ test("provider keys and rotating grants stay encrypted through set, refresh and 
   await reopened.close();
   expect(f.open().resolve(key)).toBeNull();
   expect(f.raw().includes(fixtureValue)).toBe(false);
-  expect(() => f.open({ AMC_VAULT_PASSPHRASE: "wrong-password" })).toThrow(/credential vault/i);
+  expect(() => f.open({ AMC_VAULT_PASSPHRASE: "wrong-password" })).toThrow(/key store|cannot open the keys/);
   const digest = createHash("sha256").update(f.raw()).digest("hex");
-  expect(() => f.open({})).toThrow(/credential vault/i);
+  expect(() => f.open({})).toThrow(/key store|cannot open the keys/);
   expect(createHash("sha256").update(f.raw()).digest("hex")).toBe(digest);
 });
 
@@ -62,8 +62,8 @@ test("a process that can work without saved keys may start while the file is loc
   expect(store.locked?.words).toContain("This workspace cannot open the keys saved on this computer.");
   expect([store.resolve(key), store.resolve(other)]).toEqual([null, "from-the-environment"]);
   // Nothing is written into a file that does not open, and a later look refuses as before.
-  await expect(store.set(key, "another-value")).rejects.toThrow(/credential vault/);
-  expect(() => store.reload()).toThrow(/credential vault/);
+  await expect(store.set(key, "another-value")).rejects.toThrow(/key store|cannot open the keys/);
+  expect(() => store.reload()).toThrow(/key store|cannot open the keys/);
   expect(f.raw()).toBe(before);
   env.AMC_VAULT_PASSPHRASE = pass;
   store.reload();
@@ -90,7 +90,7 @@ test("a locked key file stops only a chat whose key may be in it", async () => {
   vi.stubEnv("OPENAI_API_KEY", undefined);
   try {
     const openai = { providerId: "openai", model: "fixture-model" };
-    await expect(chat(openai)).rejects.toThrow(/credential vault/);
+    await expect(chat(openai)).rejects.toThrow(/key store|cannot open the keys/);
     expect(await chat({ providerId: "stub" })).toBe("started");
     vi.stubEnv("OPENAI_API_KEY", "from-the-environment");
     expect(await chat(openai)).toBe("started");
@@ -181,7 +181,7 @@ test("a remembered operator session can reopen and update its encrypted keys wit
     vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
     vi.stubEnv("AMC_CREDENTIALS_PASSPHRASE_FILE", undefined);
     vi.spyOn(process, "cwd").mockReturnValue(project);
-    expect(() => open()).toThrow(/credential vault/);
+    expect(() => open()).toThrow(/key store|cannot open the keys/);
     unlockVault(project, pass);
     const reopened = open();
     expect(reopened.resolve(key)).toBe(fixtureValue);
@@ -189,7 +189,7 @@ test("a remembered operator session can reopen and update its encrypted keys wit
     await reopened.close();
     lockVault(project);
     expect(process.env.AMC_VAULT_PASSPHRASE).toBeUndefined();
-    expect(() => open()).toThrow(/credential vault/);
+    expect(() => open()).toThrow(/key store|cannot open the keys/);
     expect(f.open().resolve(key)).toBe(fixtureValue + "-rotated");
   } finally { vi.restoreAllMocks(); vi.unstubAllEnvs(); }
 });
@@ -228,7 +228,7 @@ test("an unlock source that changes during read-back leaves the original plainte
   let reads = 0;
   const env = { get AMC_CREDENTIALS_PASSPHRASE_FILE() { return ++reads === 1 ? first : replacement; } };
   const paths = resolveCredentialsPaths({ homeDir: f.root });
-  expect(() => migrateOperatorCredentials(paths, env)).toThrow(/credential vault|read-back/i);
+  expect(() => migrateOperatorCredentials(paths, env)).toThrow(/key store|read-back/i);
   expect(reads).toBeGreaterThan(1);
   expect(f.raw() === original).toBe(true);
   expect(migrateOperatorCredentials(paths, { AMC_CREDENTIALS_PASSPHRASE_FILE: first })).toBe(true);
@@ -238,5 +238,5 @@ test("an unlock source that changes during read-back leaves the original plainte
   const envelope = JSON.parse(sealed[1]!);
   envelope.cipher.authTagB64 = Buffer.alloc(16).toString("base64");
   writeFileSync(f.file, sealed[0] + "\n" + JSON.stringify(envelope) + "\n");
-  expect(() => f.open({ AMC_CREDENTIALS_PASSPHRASE_FILE: first })).toThrow(/credential vault/i);
+  expect(() => f.open({ AMC_CREDENTIALS_PASSPHRASE_FILE: first })).toThrow(/key store|cannot open the keys/);
 });

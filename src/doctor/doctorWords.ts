@@ -32,6 +32,7 @@ const WORDS: Readonly<Record<string, Words>> = {
   "amc-secret-files": { says: "Other people on this computer can open a file with secrets of this workspace.", run: "amc doctor-fix" },
   "studio-admin-token": { says: "The short-lived pass that AMC uses to start does not check out, or others can read it.", run: "amc studio rotate-admin-token" },
   "monitor-key-pin": { says: "Nobody has confirmed yet that the key which signs your records is the right one. Chats work. AMC makes no files for an auditor until you confirm it once.", run: "amc trust pin-monitor" },
+  "monitor-key-ended": { says: "Your yes for the keys on this computer ended after one year. AMC starts no chat until you renew it.", run: "amc trust pin-monitor" },
   "workspace-initialized": { says: "AMC is not set up in this folder yet.", run: "amc" },
   vault: { says: "AMC is locked, so it cannot sign anything. Start AMC and type its passphrase.", run: "amc up" },
   "runtime-firewall-policy": { says: "The rules for the tools of an AI are not switched on or do not check out, so AMC refuses those tools.", run: "amc firewall status" },

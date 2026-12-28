@@ -15,6 +15,8 @@ import {
   type KeyPurpose, type TrustContext, type VerifierReportV1
 } from "./trust/index.js";
 import { isKeyRefused } from "./trust/signatureCheck.js";
+import { TrustListError } from "./trust/trustList.js";
+import { endOfYes, yesEnded } from "./trust/yesEnded.js";
 import { envelopeForFailedVerification } from "./claims/eligibility/adapters/results.js";
 import type { ClaimEnvelope } from "./claims/eligibility/types.js";
 import { printClaimResult, withClaimFields } from "./cli/claimOutput.js";
@@ -75,14 +77,19 @@ export function withTrustFlags(command: Command,
 export function trustFromFlags(flags: TrustFlags, purposes: readonly KeyPurpose[]): TrustContext {
   // An empty value (often an unset shell variable) is a mistake, not "no pin": refuse it.
   if (flags.pubkey === "") throw new Error("--pubkey needs a path");
-  return loadTrustContext({
-    ...(flags.pubkey !== undefined ? { pubkey: { path: resolve(flags.pubkey), purposes } } : {}),
-    ...(flags.expectMonitor !== undefined ? { expectMonitor: flags.expectMonitor } : {}),
-    trustLists: (flags.trustList ?? []).map((path) => resolve(path)),
-    trustRoots: flags.trustRoot ?? [],
-    allowUnpinned: flags.allowUnpinned === true,
-    allowUnanchored: flags.allowUnanchored === true
-  });
+  try {
+    return loadTrustContext({
+      ...(flags.pubkey !== undefined ? { pubkey: { path: resolve(flags.pubkey), purposes } } : {}),
+      ...(flags.expectMonitor !== undefined ? { expectMonitor: flags.expectMonitor } : {}),
+      trustLists: (flags.trustList ?? []).map((path) => resolve(path)),
+      trustRoots: flags.trustRoot ?? [],
+      allowUnpinned: flags.allowUnpinned === true,
+      allowUnanchored: flags.allowUnanchored === true
+    });
+  } catch (error) {
+    const end = flags.trustList?.length ? null : endOfYes(error); // A list that a flag names is not the one of this computer.
+    throw end === null ? error : new TrustListError("TRUST_LIST_EXPIRED", yesEnded(end));
+  }
 }
 
 /** Moved to src/trust so the API can share it (P0-51). */

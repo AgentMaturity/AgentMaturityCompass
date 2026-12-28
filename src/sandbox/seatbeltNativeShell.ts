@@ -105,6 +105,8 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
     "(deny file-write*)",
     `(allow file-write* ${subpaths([...input.writableRoots, input.privateTmp, ...homes])} (literal "/dev/null"))`,
     `(deny file-read* file-write* ${subpaths(denied)})`,
+    // The folder of AMC itself, nothing in it: a list of the workspace shows its size and its times, so `ls -la` ends as usual.
+    `(allow file-read-metadata (literal "${sbplString(join(input.workspace, ".amc"))}"))`,
     ...seatbeltHiddenNames(input.workspace, input.names ?? []),
     ...(closed.length + files.length === 0 ? [] : [`(deny file-write* ${[subpaths(closed), ...files.map(path => `(literal "${sbplString(path)}")`)].filter(Boolean).join(" ")})`]),
     ";; A terminal of the person holds what the person types. Only one that the command made itself is open.",

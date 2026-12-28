@@ -10,7 +10,7 @@ function inPlainWords(error: unknown): unknown {
   if (!(error instanceof SessionHistoryRefused)) return error;
   return new Error(error.code === "MISSING" ? "AMC does not find the record of this chat, and this command needs it. Nothing was changed. /new starts a new chat."
     : error.code === "CHANGED" ? "Something was recorded while AMC read. Try this command again."
-      : "AMC could not check the record of this folder, so this command does nothing. This command says why: amc verify", { cause: error });
+      : "AMC could not check the record of this folder, so this command does nothing. To see why, type /exit and then: amc session check", { cause: error });
 }
 
 /** Operational command history only; never appends to the selected native session. */

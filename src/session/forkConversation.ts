@@ -1,8 +1,9 @@
 /** A fork snapshots the verified surface; it never replays parent side effects. */
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
-import type { AnswerWriter } from "./answerWriters.js";
+import { answerWriters, type AnswerWriter } from "./answerWriters.js";
 import { readEventPayload } from "./eventPayload.js";
+import { parseRequestHeaderMeta } from "./requestHeaderMeta.js";
 import { historyRefuse } from "./sessionHistoryReader.js";
 import type { SessionService, SessionEventRef } from "./sessionService.js";
 import { extractEnvelope } from "./sessionTypes.js";
@@ -10,8 +11,12 @@ import { foldSurfaceEntries } from "./surfaceProjection.js";
 import { inspectSpillObject } from "./spill/spillStore.js";
 import { readPersonWords } from "./spill/spillInput.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "./spill/spillTypes.js";
-import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
+import { OLLAMA_CHAT_ID } from "../llm/providers/ollamaContract.js";
+import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../llm/providers/ollamaToolIdentity.js";
+import { copiedOllamaCalls, offeredOllamaCall, type OllamaCall } from "../llm/request/ollamaCalls.js";
+import { offersAs } from "../llm/request/requestSources.js";
 import { assertNativeFileBytes } from "../attachments/nativeImageInput.js";
+import { NATIVE_ORDERED_INPUT_FORMAT } from "../attachments/nativeOrderedInput.js";
 import { broughtByTool } from "../agent/toolPictures.js";
 import { holdsAboutYou } from "../prompt/context/aboutYouContext.js";
 
@@ -67,18 +72,46 @@ export interface ForkPart {
   readonly copy: (session: SessionService) => SessionEventRef;
   /** What the AI of the old chat was thinking, not what it said. */
   readonly thought?: true;
+  /** What the next request needs to send this call back to Ollama. */
+  readonly call?: OllamaCall;
+}
+
+/** Reads what the record of this chat says about its calls of Ollama, with the checks of a request that sends them back. */
+function ollamaCalls(workspace: string, rows: readonly EvidenceEvent[], byId: ReadonlyMap<string, EvidenceEvent>): (row: EvidenceEvent, key: unknown, name: unknown) => OllamaCall | null {
+  const copied = copiedOllamaCalls(rows);
+  return (row, key, name) => {
+    try { readOllamaCallKey(key as string); } catch { return null; }
+    if ((JSON.parse(row.meta_json) as { providerName?: unknown }).providerName === undefined) return copied.get(row.id) ?? null;
+    const found = offeredOllamaCall(rows, byId, row);
+    if (typeof found === "string") return null;
+    const read = readEventPayload(workspace, found.offered);
+    return read.status === "ok" && offersAs(read.bytes, found.offered, found.call.wireName, String(name)) ? found.call : null;
+  };
+}
+
+/** The AI that this chat asked last. A copy that asked nothing yet goes on with the AI of its last answer. */
+function lastAsked(rows: readonly EvidenceEvent[]): Pick<AnswerWriter, "provider" | "model"> | undefined {
+  const header = parseRequestHeaderMeta(rows.filter(row => row.event_type === "request/header").at(-1)?.meta_json ?? "{}");
+  return header ? { provider: header.providerId, model: header.model } : [...answerWriters(rows).values()].at(-1);
 }
 
 /** Preflight every byte and supported dependency BEFORE a child or writer exists.
- * Inbox/media groups and provider-specific replay need their own provenance contracts.
+ * Sound and the replay of Gemini need their own provenance contracts.
  * Refuse them rather than copy dangling refs. Of a very long result the AI saw a short form:
  * the copy holds the same bytes, without the reference to the whole text (`wholeResult`).
+ * A picture of the person stands whole in its own row, so its copy needs no row of the inbox.
  * `./forkWords.ts` copies the words alone, which need none of these.
+ * `next`: who answers in the copy, when it can be another AI than until now.
  */
-export function prepareForkConversation(workspace: string, rows: readonly EvidenceEvent[]): readonly ForkPart[] {
-  const byId = new Map(rows.map(row => [row.id, row]));
+export function prepareForkConversation(workspace: string, rows: readonly EvidenceEvent[], next?: { readonly provider: string; readonly model?: string | null }): readonly ForkPart[] {
+  const byId = new Map(rows.map(row => [row.id, row])), callOf = ollamaCalls(workspace, rows, byId);
   const pending = new Set<string>(), completed = new Set<string>();
-  const parts = foldSurfaceEntries(rows).flatMap((entry, index): ForkPart | readonly ForkPart[] => {
+  const entries = foldSurfaceEntries(rows), asked = next && lastAsked(rows);
+  // A picture goes along to the AI that answered after it. Another one may take none, or not this kind.
+  const seen = next === undefined || (asked?.provider === next.provider && (next.model == null || next.model === asked.model))
+    ? entries.map(({ role }) => role).lastIndexOf("assistant") : -1;
+  let before: { readonly turn: number | null; readonly input: unknown } | undefined;
+  const parts = entries.flatMap((entry, index): ForkPart | readonly ForkPart[] => {
     const source = byId.get(entry.sourceEventId);
     if (!source || source.event_hash !== entry.sourceEventHash || source.payload_sha256 !== entry.part.sha256) {
       return historyRefuse("TAMPERED", "Fork surface has inconsistent source provenance.");
@@ -87,22 +120,32 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     const providerName = meta.providerName as { encoderId?: unknown } | undefined;
     // The copy goes on without the pictures that a tool brought. The AI can ask for them again.
     if (entry.role === "user" && broughtByTool(source, rows)) return [];
-    const long = source.event_type === "user/message" && extractSpillRef(source.meta_json) !== null;
+    // The words and pictures of one question stand in one turn, or name the same row of the inbox. The copy has neither, so its rows say it themselves.
+    const { turn } = extractEnvelope(source.meta_json)!, input = meta.sourceInputEventId;
+    const sameMessage = meta.sameMessage === true || (input !== undefined && before !== undefined
+      && (input === before.input || (source.event_type === "user/attachment" && turn !== null && turn === before.turn)));
+    if (entry.role === "user") before = { turn, input };
+    const long = ["user/message", "user/attachment"].includes(source.event_type) && extractSpillRef(source.meta_json) !== null;
     const longResult = source.event_type === "tool/result" ? extractSpillRef(source.meta_json) : null;
+    const ollama = source.event_type === "tool/call" && (providerName?.encoderId === OLLAMA_CHAT_ID || String(meta.toolCallId).startsWith(OLLAMA_CALL_KEY_PREFIX));
+    const call = ollama ? callOf(source, meta.toolCallId, meta.toolName) : null;
+    // A call of Ollama goes back only to the model that made it.
+    const same = next === undefined || (next.provider === "ollama" && (next.model == null || next.model === call?.model));
     if ((meta.spilled != null && !long && longResult === null) || meta.gemini !== undefined
-        || meta.sourceInputEventId !== undefined || meta.sourceInputFormat !== undefined || entry.part.kind === "audio"
-        || providerName?.encoderId === "ollama-chat" || providerName?.encoderId === "gemini-generate-content"
-        || (typeof meta.toolCallId === "string" && meta.toolCallId.startsWith(OLLAMA_CALL_KEY_PREFIX))) {
-      return historyRefuse("UNSUPPORTED_FORMAT", "Fork cannot yet copy retained attachments, ordered media or provider-specific replay provenance; no child was created.");
+        || (meta.sourceInputFormat !== undefined && meta.sourceInputFormat !== NATIVE_ORDERED_INPUT_FORMAT) || entry.part.kind === "audio"
+        || providerName?.encoderId === "gemini-generate-content"
+        || (ollama && (call === null || !same))) {
+      return historyRefuse("UNSUPPORTED_FORMAT", "Fork cannot yet copy sound or provider-specific replay provenance; no child was created.");
     }
-    const payload = readEventPayload(workspace, source);
+    const payload = readEventPayload(workspace, source), whole = long ? readPersonWords(workspace, source, rows, payload) : payload;
+    // The rules for keeping can delete a picture or a file. The words can then go on without it.
+    if (source.event_type === "user/attachment" && whole.status !== "ok") return historyRefuse("UNSUPPORTED_FORMAT", "An attachment is not kept any more; no child was created.");
     if (payload.status !== "ok" || sha256Hex(payload.bytes) !== source.payload_sha256) {
       return historyRefuse("TAMPERED", "Fork conversation payload is unavailable or does not match its signed digest.");
     }
     if (longResult?.locator != null && ["tampered", "invalid-locator"].includes(inspectSpillObject(workspace, longResult).status)) {
       return historyRefuse("TAMPERED", "The kept text of a long result does not match its signed digest.");
     }
-    const whole = long ? readPersonWords(workspace, source, rows, payload) : payload;
     if (whole.status !== "ok") return historyRefuse("TAMPERED", "Fork conversation payload is unavailable or does not match its signed digest.");
     const content = Buffer.from(whole.bytes);
     let copy: ForkPart["copy"];
@@ -116,14 +159,16 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
       }
       const filename = meta.filename, mimeType = meta.mimeType, kind = entry.part.kind as "text" | "image";
       if (kind === "image") assertNativeFileBytes(content, mimeType);
-      copy = session => session.recordUserAttachment({ filename, mimeType, kind, content });
+      // Without `next` a picture that never came through the inbox needs no answer (`ingestAttachment` records such ones).
+      if (kind === "image" && index > seen && (next !== undefined || input !== undefined)) return historyRefuse("UNSUPPORTED_FORMAT", "Fork copies a picture only for the AI that answered after it; no child was created.");
+      copy = session => session.recordUserAttachment({ filename, mimeType, kind, content, sameMessage });
     } else if (entry.role === "user" && entry.part.kind === "text") {
       // Keep the byte round trip exact: malformed UTF-8 is not a user message.
       const text = content.toString("utf8");
       if (!Buffer.from(text).equals(content)) return historyRefuse("TAMPERED", "Fork user text is not valid UTF-8.");
       // The copy can go to an AI that may not see the person's lines. Its first message brings the snapshot of that day.
       if (holdsAboutYou(text)) return [];
-      copy = session => session.recordUserMessage(text);
+      copy = session => session.recordUserMessage(text, undefined, undefined, sameMessage);
     } else if (entry.role === "assistant" && ["text", "thinking"].includes(entry.part.kind)) {
       const blockKind = entry.part.kind, blockIndex = Number.isSafeInteger(meta.blockIndex) ? meta.blockIndex as number : index;
       const stopReason = typeof meta.stopReason === "string" ? meta.stopReason : null;
@@ -151,15 +196,15 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     } else {
       return historyRefuse("UNSUPPORTED_FORMAT", "Fork conversation contains an unsupported role, kind or source event; no child was created.");
     }
-    return { source, copy, ...(entry.part.kind === "thinking" && { thought: true as const }) };
+    return { source, copy, ...(entry.part.kind === "thinking" && { thought: true as const }), ...(call && { call }) };
   });
   if (pending.size) historyRefuse("UNSEALED", "Fork conversation has unresolved tool calls; reconcile the parent explicitly.");
   return parts;
 }
 
-/** What was written: the payload of a row, or the whole text of a long message, which each chat keeps under its own name. */
+/** What was written: the payload of a row, or all of a long message or a large picture, which each chat keeps under its own name. */
 function writtenDigest(session: SessionService, eventId: string, payloadSha256: string, source: EvidenceEvent): readonly [string, string] {
-  const long = source.event_type === "user/message" ? extractSpillRef(source.meta_json) : null;
+  const long = source.event_type.startsWith("user/") ? extractSpillRef(source.meta_json) : null;
   if (long === null) return [payloadSha256, source.payload_sha256];
   const copied = session.readEvents().find(row => row.id === eventId);
   return [(copied && extractSpillRef(copied.meta_json)?.contentSha256) ?? "", long.contentSha256];
@@ -176,8 +221,9 @@ export function copyForkConversation(session: SessionService, parts: readonly Fo
     const forkSource = { ...wholeResult(part.source), sessionId: part.source.session_id, eventId: part.source.id, eventHash: part.source.event_hash,
       turn: extractEnvelope(part.source.meta_json)!.turn };
     // A copied thought belongs to an earlier answer. Request assembly asks this mark who gets it back (historyRuleTwo.ts).
+    // The request that offered a copied call is in the old chat. This says what AMC read there (ollamaCalls.ts).
     const writer = writers.get(part.source.id);
-    const facts = { copiedEventId: copied.eventId, forkSource, ...(writer && { writer }), ...(part.thought && { copiedThought: true }) };
+    const facts = { copiedEventId: copied.eventId, forkSource, ...(writer && { writer }), ...(part.thought && { copiedThought: true }), ...(part.call && { copiedCall: part.call }) };
     session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(facts), meta: facts });
   }
 }

@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import chalk from "chalk";
+import { openVaultForChats } from "./cli-session-list-commands.js";
 import { holdVerdict, withLegalHoldLock } from "./residency/legalHoldRegistry.js";
 import { prepareFileSignatureWithAuditor } from "./org/orgSigner.js";
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from "./keys/provider.js";
@@ -202,6 +203,7 @@ async function applyPlan(workspace: string, plan: RepairPlan, yes: boolean): Pro
 
 export async function runVerifyRepair(opts: { apply: boolean; yes: boolean; expectedMonitorFingerprint?: string }): Promise<number> {
   const workspace = process.cwd();
+  await openVaultForChats(workspace); // a person types the passphrase here. A program names it in its environment
   const plan = planVerifyRepair(workspace, opts.expectedMonitorFingerprint ? { expectedMonitorFingerprint: opts.expectedMonitorFingerprint } : {});
   let code: number;
   if (plan.verified && plan.payloadsNotEvaluated) {
@@ -223,7 +225,9 @@ export async function runVerifyRepair(opts: { apply: boolean; yes: boolean; expe
       default:
         console.log("Nothing has been changed.");
         if (plan.action === "archive_evidence_store") {
-          console.log(chalk.gray("Run amc verify --repair --apply to archive the store (asks to type archive; --yes in scripts)."));
+          console.log("Do you have a copy of this folder from before the fault? Bring that back instead, then check again.");
+          console.log("If not: amc verify --repair --apply moves the record of this folder and the words of its chats to .amc/quarantine."
+            + " AMC deletes nothing, begins a new record, and asks you to type archive first (--yes in scripts).");
         } else if (plan.action === "seal_interrupted_sessions") {
           console.log(chalk.gray("Run amc verify --repair --apply to seal them (asks to type seal; --yes in scripts)."));
         }

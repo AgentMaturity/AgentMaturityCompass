@@ -2,6 +2,7 @@ import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { back, lede } from "../look/parts/facts.js";
+import { trustButton, trustStep } from "../folders/card.js";
 import { notice, unavailable } from "../mine/common.js";
 import { kinds } from "../mine/facts.js";
 import { askOther, count, current, lineLimit } from "./facts.js";
@@ -76,17 +77,20 @@ function stays(s, groups) {
   if (!s.paste) left.push(...s.found.flatMap(p => p.stays.map(f => ({ what: p.name + " · " + f.what, why: f.why, hooks: f.what === "Hooks" }))));
   else left.push({ what: "The answer itself", why: "AMC keeps only the lines you copy." });
   return left.length > 0 && html`<section class="n-stays"><h2>Stays behind</h2><ul>
-    ${left.map(f => html`<li>${ico("lock")}<p><strong>${f.what}</strong>${f.why}${f.hooks && html` <a href="./hooks?take=1">Look at them</a>`}</p></li>`)}</ul></section>`;
+    ${left.map(f => html`<li>${ico("lock")}<p><strong>${f.what}</strong>${trustStep(f.why ?? "").words}${f.hooks && html` <a href="./hooks?take=1">Look at them</a>`}</p></li>`)}</ul></section>`;
 }
 
 function found(s, { groups, rows }) {
   const at = s.first ?? 0, chunk = rows.slice(at, at + 40);
   const empty = !rows.length && !s.pending && !s.errors?.length;
+  // The file of this folder that AMC opens only after a yes. It is why many come here, so it does not wait at the end.
+  const closed = s.found.flatMap(p => p.stays).find(f => trustStep(f.why).asks);
   return html`${!s.paste && html`${s.errors?.map(e => html`<p role="alert">${e}</p>`)}
       ${!empty && html`<div class="n-looked"><p>${s.found.map(p => p.name + " · " + count(p.items.length, "thing")).join(", ")}</p>
         ${s.pending ? html`<p role="status">Reading the next group…</p>` : btn("Look again", { act: "n-refresh" })}</div>`}
       ${!s.readOnly && s.found.filter(p => p.asks).map(p => html`<div class="n-looked"><p>${p.asks}</p>
-        ${btn(p.asked ? "Ask Codex again" : "Ask Codex for its tool programs", { act: "n-codex", off: !!s.pending })}</div>`)}`}
+        ${btn(p.asked ? "Ask Codex again" : "Ask Codex for its tool programs", { act: "n-codex", off: !!s.pending })}</div>`)}
+      ${!s.readOnly && closed && html`<div class="n-looked"><p>${closed.what}: ${trustStep(closed.why).words}</p>${trustButton()}</div>`}`}
     ${whole(s, groups)}
     ${s.paste && btn("Change the answer", { act: "n-reset" })}
     ${rows.length > 40 && html`<div class="actions">${btn("Previous", { act: "n-page", val: at - 40, off: at === 0 })}

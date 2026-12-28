@@ -20,9 +20,9 @@ AMC Studio enforces local-first role-based access control using signed `/.amc/us
 
 ## Stay signed in, and lock AMC
 
-A sign-in with a password lasts eight hours. In **Settings**, **Your account**, **Stay signed in** makes it shorter for you. A change counts from your next sign-in.
+A sign-in with a password lasts eight hours. In **Settings**, **Your account**, **Stay signed in** changes that for you: 1 hour, 4 hours or 8 hours, and up to 30 days where an owner allows it. A change counts from your next sign-in.
 
-An owner sets the most hours for everybody in **People and roles**, **Rules for signing in**: 1 hour, 8 hours or 1 day. The rule stands in the signed list of accounts, and a signed row says who changed it. When you choose more than the rule allows, AMC saves nothing and says so. Every AMC that opens this folder must have this version. An older one drops the rule when it saves the list.
+An owner sets the most hours for everybody in **People and roles**, **Rules for signing in**: 1 hour, 8 hours, 1 day, 7 days or 30 days. Without a rule it is eight hours at most. The rule allows a time and gives it to nobody: each person who wants a longer one chooses it in their own settings. The rule stands in the signed list of accounts, and a signed row says who changed it. When you choose more than the rule allows, AMC saves nothing and says so. A shorter time counts at once: AMC ends each sign-in with a password that is older, also the one of the owner who changed it. With a long time, choose **Lock after** too, so that AMC locks when nobody is there. Every AMC that opens this folder must have this version. An older one drops the rule when it saves the list.
 
 **Lock AMC** in the menu under your letters locks every window of this browser. Only your password opens it again, and you go on where you were. Your AIs, chats and handed-over work go on meanwhile. **Settings**, **Your account**, **Lock after** does it by itself when nobody types or moves the mouse for 5 minutes, 15 minutes or 1 hour. It is off until you choose a time. Five wrong passwords make the lock wait 15 minutes. **Sign in as somebody else** signs you out.
 

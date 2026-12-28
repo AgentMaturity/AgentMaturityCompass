@@ -3,7 +3,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { close } from "../self/parts.js";
 
-const KINDS = { static: "Looks at the text", runtime: "Runs the tests", system: "Runs everything" };
+const KINDS = { static: "Looks at the text or tidies it", runtime: "Runs the tests", system: "Runs everything" };
 const long = seconds => seconds < 60 ? `${seconds} seconds` : Math.ceil(seconds / 60) === 1 ? "1 minute" : `${Math.ceil(seconds / 60)} minutes`;
 const change = (value, words, name = words, look = "btn") => html`<button type="button" class="${look}" data-act="switch" data-val="${JSON.stringify({ checks: value })}" aria-label="${name}">${words}</button>`;
 
@@ -18,7 +18,7 @@ export function myChecks(s, one, may) {
   if (one.id !== "change" || !mine) return "";
   const { checks, before, watch, refusal } = mine, some = checks.length > 0;
   return html`<details class="i-which" id="which-checks"${(s.which === "checks" || location.hash === "#checks") && html` open`}><summary>Checks after a change</summary>
-    <p>${some ? "AMC runs these after each answer that changed files. When one fails, the AI gets one more try." : "A check is a command, for example npm test. AMC runs it after each answer that changed files, and when it fails, the AI gets one more try. No check is on the list yet."}</p>
+    <p>${some ? "AMC runs these after each answer that changed files. When one fails, the AI gets one more try." : "A check is a command, for example npm test. AMC runs it after each answer that changed files, and when it fails, the AI gets one more try. No check is on the list yet. A command that tidies your files fits here too, for example npm run format."}</p>
     ${refusal && html`<p>${refusal}</p>`}
     ${some && html`<ul class="i-list">${checks.map(check => row(check, may))}</ul>`}
     ${may && !refusal && checks.length < 8 && html`<div class="actions">${btn("Find my checks", { act: "findChecks" })}${btn("Add a check", { act: "checkForm", val: "" })}</div>`}
@@ -44,8 +44,8 @@ export const checkForm = one => html`<form class="y-invite i-check" data-act="as
 
 /** The names come from AMC, and the script is text from the project. None is ticked when there is no room for all. */
 export const foundForm = ({ found, refused }, room) => html`<form class="y-invite i-said" data-act="askFound"><h2 tabindex="-1">${found.length > 0 ? "Checks of this project" : "AMC found no new check"}</h2>
-  ${found.length > 0 ? html`<p>Tick what AMC should run after a change.</p><fieldset>${found.map((one, i) => html`<label class="y-pick"><input type="checkbox" id="found-${i}" name="found" value="${i}"${found.length <= room && html` checked`}>
-    <span><code>${one.command}</code><small>${one.script ? html`Now: <code dir="auto">${one.script}</code>` : `From ${one.from}`}</small></span></label>`)}</fieldset>`
+  ${found.length > 0 ? html`<p>Tick what AMC should run after a change.</p><fieldset>${found.map((one, i) => html`<label class="y-pick"><input type="checkbox" id="found-${i}" name="found" value="${i}"${found.length <= room && !one.note && html` checked`}>
+    <span><code>${one.command}</code><small>${one.script ? html`Now: <code dir="auto">${one.script}</code>` : `From ${one.from}`}${one.note && html`<br>${one.note}`}</small></span></label>`)}</fieldset>`
     : html`<p>AMC looks in package.json, Makefile, pyproject.toml, Cargo.toml and go.mod. Add your own command instead.</p>`}
   ${refused.length > 0 && html`<p>The rules here do not allow: ${refused.join(", ")}.</p>`}
   <div class="actions">${found.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(found.length > 0 ? "Cancel" : "Close")}</div></form>`;

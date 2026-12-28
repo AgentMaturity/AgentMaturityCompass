@@ -201,7 +201,7 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
   let failure: { firstError?: string; records: number } | undefined;
   let result: ReturnType<typeof loadListableSessionHistory>;
   try {
-    result = loadListableSessionHistory(workspace, (firstError, records) => { failure = { firstError, records }; });
+    result = loadListableSessionHistory(workspace, ([firstError], { events }) => { failure = { firstError, records: events.length }; });
   } catch (error) {
     rememberCheck(workspace, { whole: false, records: 0, ...failure, ok: error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? false : null,
       texts: "not-read" });

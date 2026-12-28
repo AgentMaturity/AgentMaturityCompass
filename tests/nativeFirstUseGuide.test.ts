@@ -293,7 +293,7 @@ describe("native first-use local inspection", () => {
     expect(guide.message).toContain("Omit --base-url, --credential and --model");
   });
 
-  it("labels a stub recipe as a recording demonstration and still checks its store", async () => {
+  it("labels a stub recipe as a recording demonstration and needs no key store", async () => {
     workspaceMarker();
     const demo = await inspect({ provider: "stub", model: undefined });
     expect(demo.status).toBe("ready");
@@ -301,7 +301,7 @@ describe("native first-use local inspection", () => {
     expect(demo.message).toContain("not a real model answer");
     expect(demo.nextAction?.argv).toEqual(expect.arrayContaining(["--provider", "stub", "--model", "amc-stub-1", "--tools", "echo", "--max-steps", "2"]));
     ownedStore(`OPENAI_API_KEY: [${SECRET}\n`);
-    expect((await inspect({ provider: "stub", model: undefined })).status).toBe("blocked");
+    expect((await inspect({ provider: "stub", model: undefined })).status).toBe("ready");
   });
   it("withholds an invalid credential input and never falls back from an unsupported provider", async () => {
     expect((await inspect({ credential: SECRET })).code).toBe("AMC_CREDENTIAL_REF_INVALID");

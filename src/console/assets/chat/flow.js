@@ -115,9 +115,9 @@ const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && !task
 /** How the last answer of a chat ended badly, as the card needs it, or null. */
 function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
-  const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
+  const turns = turnsOf(events, task), turn = turns.at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: ["locked", "proxy", "programs"].includes(kind) ? serverWords(task).plain : undefined, programs: Boolean(task.mcp), text: kind.startsWith("hook") ? state.sent?.text : turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
+    why: ["locked", "proxy", "programs"].includes(kind) ? serverWords(task).plain : undefined, programs: Boolean(task.mcp), text: kind.startsWith("hook") ? state.sent?.text : turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed", longer: turns.length > 1
   });
 }
 

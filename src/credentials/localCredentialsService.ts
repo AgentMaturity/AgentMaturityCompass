@@ -34,7 +34,7 @@ import {
   type CredentialsSnapshot,
   credentialLayersFor,
   reservedCredentialName, planSignInName,
-  loadCredentialsSnapshot,
+  loadCredentialsSnapshot, NOTHING_READ,
   type ProjectEnvAdmitted,
   type ProjectEnvSkip
 } from "./credentialsSnapshot.js";
@@ -106,6 +106,12 @@ interface LocalCredentialsSettings extends Omit<CredentialsPathsInput, "projectD
    * file does not throw at the start: `locked` says why, and the other layers answer. Later loads and all writes refuse as ever.
    */
   readonly allowLocked?: boolean;
+  /**
+   * The keys that a run can ask for, null for an AI that takes none. Without any, AMC does not open the key file, whatever
+   * stands in it. A file that is only locked stops the run just when one of these keys may be in it: a key from the
+   * environment still answers.
+   */
+  readonly needs?: readonly (CredentialRef | null)[];
   /** Watch for external edits. Default true. */
   readonly watch?: boolean;
   readonly debounceMs?: number;
@@ -157,6 +163,8 @@ export class LocalCredentialsService implements CredentialsService {
   /** Where the AIs work, for the look before a password program starts. Null: this store was told no folder. */
   private readonly workspace: string | null;
   private reloadError: unknown = null;
+  /** The run needs no key (`needs`), so nothing is read, now or later. */
+  private readonly staysShut: boolean;
 
   constructor(options: LocalCredentialsOptions = {}) {
     this.includeDotenv = options.includeDotenv !== false;
@@ -173,7 +181,10 @@ export class LocalCredentialsService implements CredentialsService {
     this.onUpdate = options.onUpdate ?? null;
     this.onReloadError = options.onReloadError ?? null;
 
-    this.snapshot = this.load(options.allowLocked);
+    const needs = options.needs?.filter(ref => ref !== null);
+    this.staysShut = needs?.length === 0;
+    this.snapshot = this.staysShut ? NOTHING_READ : this.load(options.allowLocked || needs !== undefined);
+    if (this.snapshot.locked !== null && needs?.some(ref => !this.describe(ref).configured)) throw this.snapshot.locked;
     this.publish("boot");
 
     if (options.watch === false || !this.prepareWatchDir()) {
@@ -354,6 +365,7 @@ export class LocalCredentialsService implements CredentialsService {
    * every provider, which is a far larger failure than the edit that caused it.
    */
   reload(): void {
+    if (this.staysShut) return;
     this.applySnapshot(this.load(), "reload");
     this.reloadError = null;
   }

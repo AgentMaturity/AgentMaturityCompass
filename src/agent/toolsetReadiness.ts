@@ -44,6 +44,8 @@ export interface ToolsetReadiness {
   readonly writeScope: readonly string[];
   /** Whether `bash` is offered, and under what enforcement (P0-06). */
   readonly shell: NativeShellReadiness;
+  /** Whether the signed list lets an AI run commands at all. {@link shell} only says how one would run. */
+  readonly commandsOn: boolean;
   /** The signed Action Policy native calls meet (AXR-02); "not configured" means none is checked. */
   readonly actionPolicy: ActionPolicyState;
 }
@@ -130,6 +132,7 @@ export function checkToolsetReadiness(workspace: string, options: {
       ? { offered: false, decision: "refused", boundary: null, enforcement: "none", optInSource: null,
           reason: "This selection does not include a shell. No command can run through bash." }
       : options.parentShell === undefined ? nativeShellReadiness(workspace, options.unconfinedShell)
-        : childShellReadiness(workspace, options.parentShell)
+        : childShellReadiness(workspace, options.parentShell),
+    commandsOn: selected.some(tool => tool.name === "bash")
   };
 }

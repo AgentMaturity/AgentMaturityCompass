@@ -2,6 +2,7 @@ import chalk from "chalk";
 import inquirer from "inquirer";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { relockKeyStore } from "../credentials/credentialsVault.js";
 import { assertKeysetComplete, commitKeyset, keysetFileRel, resealRecoveryVaults, type KeysetWrite } from "../keys/keyset.js";
 import { rotateMonitorKeyInVault } from "../keys/purposeKeys.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
@@ -89,6 +90,13 @@ export interface VaultPassphraseChange {
   unopenedCopies: string[];
   /** `.amc/local-vault-passphrase`, which held the old passphrase, was removed. */
   localPassphraseRemoved: boolean;
+  /** The keys of AI companies: `new` when the new passphrase opens them now, `old` when AMC could not write their file, null when this workspace never locked them. */
+  savedKeys: "new" | "old" | null;
+}
+
+/** The passphrase has changed already, so this step never fails the change. It says what became of the saved keys. */
+function moveSavedKeys(previous: string, next: string): VaultPassphraseChange["savedKeys"] {
+  try { return relockKeyStore(previous, next) ? "new" : null; } catch { return "old"; }
 }
 
 /** Complete the local part of an interrupted password rotation. No new key generation.
@@ -102,7 +110,7 @@ function finishPasswordChange(workspace: string, generation: number, current: st
   const localPassphraseRemoved = existsSync(local);
   beforeRemove?.();
   if (localPassphraseRemoved) rmSync(local, { force: true });
-  return { generation, resealedCopies: copies.resealed, unopenedCopies: [...unopened, ...copies.unopened], localPassphraseRemoved };
+  return { generation, resealedCopies: copies.resealed, unopenedCopies: [...unopened, ...copies.unopened], localPassphraseRemoved, savedKeys: moveSavedKeys(current, next) };
 }
 
 /** The active envelope already takes the owner's password. The caller has checked
@@ -174,6 +182,8 @@ export function printVaultPassphraseChange(change: VaultPassphraseChange): void 
     + `vault cop${change.resealedCopies === 1 ? "y" : "ies"} in AMC home re-sealed; remembered entry forgotten`
     + `${change.localPassphraseRemoved ? "; .amc/local-vault-passphrase (it held the old passphrase) removed" : ""}.`));
   if (change.unopenedCopies.length > 0) console.log(chalk.yellow(`Left as they were (they did not open with the current passphrase): ${change.unopenedCopies.join(", ")}`));
+  if (change.savedKeys === "new") console.log("The new passphrase also opens the keys of AI companies that you saved on this computer. Where AMC runs, start it again: amc down, then amc up");
+  if (change.savedKeys === "old") console.log(chalk.yellow("AMC could not write the file with your saved keys, so the old passphrase still opens it. See \"One key store, several workspaces\" in docs/VAULT.md."));
   console.log("A copy of the vault made before this change (a backup, a git commit, another machine) still opens with the old passphrase. "
     + "If it may have leaked, rotate the keys too: docs/VAULT.md \"When to rotate\".");
 }

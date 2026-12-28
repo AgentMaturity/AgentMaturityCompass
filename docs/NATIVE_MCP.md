@@ -85,9 +85,10 @@ Copied tickets. It is off until you allow its tools.
   Look at its tools: amc mcp review tickets
 ```
 
-- It finds the ones that Claude Code uses in every project and in this folder, the ones in Codex, and the file `.mcp.json` of this folder after you trust the folder (`amc trust workspace`). `--from claude-code`, `--from codex` or `--from folder` looks into one place. The page has the same under **Bring your things**.
+- It finds the ones that Claude Code uses in every project and in this folder, the ones that its installed plugins bring, the ones in Codex, and the file `.mcp.json` of this folder after you trust the folder (`amc trust workspace`). `--from claude-code`, `--from codex` or `--from folder` looks into one place. The page has the same under **Bring your things**.
 - What belongs to this folder is saved for this folder (`.amc/mcp`). Everything else is saved only for you.
-- A chat in the terminal says at its start when the folder has a `.mcp.json` that nobody brought over yet, and when a saved tool program still waits for your look. The setting **Tips** (`amc settings set start.tips off`) takes this line away.
+- A tool program of a plugin runs from the folder where Claude Code keeps that plugin. AMC writes this folder where `${CLAUDE_PLUGIN_ROOT}` stands. An update of the plugin gives it a new folder: remove the copy in AMC then, and bring it again. AMC opens no plugin outside Claude Code's own folder, and no package (`.mcpb`, `.dxt`).
+- A new chat says how many tool programs the file `.mcp.json` names that AMC does not have yet, and how many saved ones still wait for your look in this folder. On the page both stand above the question and lead to the right place. In the terminal they are lines at the start of `amc chat`. **Tool programs** names the file too. **Tips** in **Settings** takes these lines away on the page. In the terminal, `amc settings set start.tips off` does the same.
 - In a script, `amc mcp bring <name> --yes` copies without the question. `--from codex --yes` also starts Codex. Without `--yes` a script only sees what is there.
 - A copy starts nothing, replaces nothing and changes nothing in the other program. Values of keys stay there. The signed record holds how many were copied and from where, and that Codex was asked.
 - No Codex, or an answer that AMC cannot read within 30 seconds: "Codex did not give a list that AMC can read. Nothing was copied." AMC never starts a program named `codex` that stands in the open folder.
@@ -138,7 +139,7 @@ You need not leave `amc chat` to see or switch your servers.
 ```
 
 - A recorded chat is bound to the servers that it began with. So after `/mcp on` or `/mcp off` your next question goes on in a copy, as after `/model`, and the first chat stays as it is. `/fork cancel` keeps the first chat and gives it its servers back; the switch in the folder stays.
-- AMC cannot copy a chat with a long result, or with steps that only its own AI can read, for example after Ollama used a tool. AMC says so, and that chat keeps its servers. `/clear` starts a new chat with the ones that are on.
+- AMC cannot copy a chat with sound or with steps that only its own AI can read, for example after Gemini used a tool. AMC says so, and that chat keeps its servers. `/clear` starts a new chat with the ones that are on.
 - A yes to tools is not given inside a chat, because it changes the rules of the folder. AMC names the command for it: `amc mcp review <name>`.
 - A server that you named with `--mcp` at the start stays for the whole chat.
 - While AMC waits for a sign-in, Enter stops the wait.

@@ -7,7 +7,7 @@ import { withoutOwnWords } from "../shield/redaction/ownWords.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 
-const OWN_COMMAND_HELP = "!command: AMC runs a command of your own inside the fence, and its output goes along with your next message. With !! the output stays out of the chat.";
+const OWN_COMMAND_HELP = "!command: AMC runs a command of your own inside the fence, so it changes files only in this folder. Its output goes along with your next message. With !! the output stays out of the chat.";
 
 interface OwnCommandIo {
   readonly say: (line: string) => void;

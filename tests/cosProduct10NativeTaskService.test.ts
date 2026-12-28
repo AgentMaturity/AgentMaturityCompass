@@ -685,7 +685,7 @@ describe("a chat goes on without a button", () => {
     for (const [reason, why] of [
       ["LIVE_WRITER", "It is open in another AMC window or in a terminal. Close it there, then try again."],
       ["CONFIGURATION_MISMATCH", "The instructions, tools or settings of this agent have changed since the chat began, and a chat keeps the ones it began with. Start a new chat to go on."],
-      ["TAMPERED", "Its record does not check out. Run amc verify to see what is wrong, or start a new chat."],
+      ["TAMPERED", "Its record does not check out. In a terminal, amc session check shows what is wrong and what you can do."],
       ["A_REASON_NOBODY_KNOWS", "AMC could not start the program behind it. Try again, or start a new chat."]
     ] as const) {
       refuse(new AMCNativeRefusedError(-32602, "verified session resume was refused", { reason }));
@@ -695,7 +695,7 @@ describe("a chat goes on without a button", () => {
     }
     vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => { throw new Error("broken evidence"); });
     await expect(say(s, id, 1)).rejects.toMatchObject({ code: "NATIVE_EVIDENCE_UNAVAILABLE", statusCode: 409,
-      message: "AMC could not check the record of this chat, so it did not go on with it. Run amc verify to see what is wrong, or start a new chat." });
+      message: "AMC could not check the record of this chat, so it did not go on with it. In a terminal, amc session check shows what is wrong and what you can do." });
     vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => current);
     expect(await say(s, id, 1)).toMatchObject({ state: "running", revision: 2 });
   });

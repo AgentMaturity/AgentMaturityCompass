@@ -1,8 +1,10 @@
 // The AMC on this computer: its version, a check of it, and where its things are.
 import { apiGet, apiNativeRequest } from "../../api.js";
+import { chosen } from "../../choices.js";
 import { readApi } from "../../hpKit.js";
 import { html } from "../../look/html.js";
 import { btn, cmd } from "../../look/kit.js";
+import { weeklyNews } from "../../look/newer.js";
 import { openNews } from "../../look/news.js";
 import { table } from "../../look/parts/table.js";
 import { checks, locations } from "../facts.js";
@@ -18,6 +20,7 @@ const canRepair = (repairs) => repairs?.length > 0 && html`<div class="s-problem
   <div class="actions">${btn("Repair this AMC", { act: "here-repair", go: true })}</div></div>`;
 
 const isOwner = (me) => me?.roles?.includes("OWNER") === true;
+const looksWeekly = (me) => isOwner(me) && chosen("news.version") === "weekly";
 const PLACE = "https://agentmaturity.co/";
 const newest = (found) => found && (found.newer ? `AMC ${found.newest} is out. You have ${found.here}.` : `You have AMC ${found.here}. There is no newer one.`);
 /** The way to a newer AMC. The person installs it. AMC does not change itself. */
@@ -40,12 +43,14 @@ let report = "";
 
 export const here = {
   id: "here", group: "computer", first: true,
-  async load() {
-    const [version, config] = await Promise.all([apiGet("/api/v1/health").then((health) => health.version), readApi("/api/v1/config/status").catch(() => null)]);
-    return { version, config };
+  async load(me) {
+    const [version, config, newer] = await Promise.all([apiGet("/api/v1/health").then((health) => health.version), readApi("/api/v1/config/status").catch(() => null),
+      // The part does not wait for an answer from outside. What comes later stands here at the next visit.
+      looksWeekly(me) ? Promise.race([weeklyNews(me), new Promise((done) => { setTimeout(done, 1500); })]) : null]);
+    return { version, config, ...(newer?.newer && { newer }) }; // a number of last week says nothing about today
   },
   lines: (data, { me }) => [
-    { title: "Version", text: `${data?.version ? `AMC ${data.version}. ` : ""}AMC looks for a newer one only when you press the button.`, result: newest(data?.newer),
+    { title: "Version", text: `${data?.version ? `AMC ${data.version}. ` : ""}${looksWeekly(me) ? "AMC looks for a newer one once a week, and when you press the button." : "AMC looks for a newer one only when you press the button."}`, result: newest(data?.newer),
       control: isOwner(me) ? btn("Look for a newer version", { act: "here-newer" }) : btn("Where to get AMC", { to: PLACE }), find: "update upgrade release number about" },
     { title: "What is new", text: "What each version brought, in plain words.", control: btn("Read what is new", { act: "here-news" }), find: "changelog release notes news changes" },
     { title: "Check this AMC", text: "The check covers the set-up, the keys and the running parts.", result: data?.checked, control: btn("Check this AMC", { act: "here-check", go: true }), find: "doctor diagnose problem health broken repair" },

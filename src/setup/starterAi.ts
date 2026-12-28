@@ -7,17 +7,26 @@ import { AI_COMPANIES, type AiCompanyId } from "../llm/aiCompanies.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { placedKey } from "../llm/companyRequest.js";
+import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { myAis, type MyAis } from "../llm/myAis.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
-import { placeOf } from "../llm/workspaceAis.js";
+import { checkedAddress, hostOf, placeOf, usualBase } from "../llm/workspaceAis.js";
 import { chatStartOf } from "../studio/chatStart.js";
+import { aiName } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
 import { listChats } from "./nativeInteractiveNavigation.js";
 
-export interface ChosenAi { readonly provider: string; /** Missing: AMC has no list, so it asks for the name. */ readonly model?: string }
+export interface ChosenAi {
+  readonly provider: string;
+  /** Missing: AMC has no list, so it asks for the name. */
+  readonly model?: string;
+  /** Another address on this computer than the one that counts here. */
+  readonly baseUrl?: string;
+}
 type Local = (typeof STUDIO_LOCAL_PROVIDERS)[number];
-type Found = Pick<MyAis, "name" | "models"> & { readonly provider: Local };
+type Found = Pick<MyAis, "name" | "models"> & { readonly provider: Local; readonly baseUrl?: string };
 
 interface Row<T> { readonly name: string; readonly value: T }
 export interface StarterAsk {
@@ -25,8 +34,12 @@ export interface StarterAsk {
   readonly agentId: string;
   readonly credentials: Pick<CredentialsService, "resolve"> & Partial<Pick<CredentialsService, "describe">>;
   readonly log: (line: string) => void;
+  /** Why the saved keys stay closed. A person reads it where a key is missing, and never before an AI that needs none. */
+  readonly closed?: string | undefined;
   /** One of these rows; null when the person leaves the list. */
   readonly pick: <T>(message: string, rows: readonly Row<T>[]) => Promise<T | null>;
+  /** Words that the person types; null when the person leaves the question. */
+  readonly ask: (message: string) => Promise<string | null>;
   /** Asks for this key without showing it and keeps it. False: nothing was typed. */
   readonly keepKey: (name: string) => Promise<boolean>;
   /** The AIs that the rules here do not allow. */
@@ -44,12 +57,14 @@ const inTime = async <T>(work: Promise<T>, otherwise: T): Promise<T> => {
   finally { clearTimeout(timer); }
 };
 
-/** The AIs of the programs that run on this computer. No company is asked and nothing leaves the computer. */
-async function aisHere(workspace: string, only: readonly Local[] = STUDIO_LOCAL_PROVIDERS): Promise<readonly Found[]> {
+/** What the programs on this computer answer, at their usual addresses or at another one here. No company is asked and nothing leaves the computer. */
+async function askedHere(workspace: string, only: readonly Local[], at?: string): Promise<readonly (Found & Pick<MyAis, "problem" | "silent">)[]> {
   const none: readonly MyAis[] = [], credentials = { resolve: () => null };
-  const all = await Promise.all(only.map(async provider => (await inTime(myAis({ workspace, credentials, only: provider }), none)).map(one => ({ provider, name: one.name, models: one.models }))));
-  return all.flat().filter(({ models }) => models.length > 0);
+  const all = await Promise.all(only.map(async provider => (await inTime(myAis({ workspace, credentials, only: provider, at }), none)).map(one => ({ ...one, provider, ...(at === undefined ? {} : { baseUrl: at }) }))));
+  return all.flat();
 }
+const aisHere = async (workspace: string, only: readonly Local[] = STUDIO_LOCAL_PROVIDERS, at?: string): Promise<readonly Found[]> =>
+  (await askedHere(workspace, only, at)).filter(({ models }) => models.length > 0);
 
 /** What a person needs to know before the press: Ollama can also run an AI in its own cloud. */
 const whereItRuns = (leaves: boolean | null | undefined, program: string): string =>
@@ -67,8 +82,30 @@ export async function readyAi(workspace: string): Promise<ReadyAi | null> {
   } catch { return null; }
 }
 
-const modelRows = ({ provider, name, models }: Found): Row<ChosenAi>[] =>
-  models.map(({ id, leaves }) => ({ name: `${id} · ${name} · ${whereItRuns(leaves, name)}`, value: { provider, model: id } }));
+const modelRows = ({ provider, name, models, baseUrl }: Found): Row<ChosenAi>[] => models.map(({ id, leaves }) =>
+  ({ name: `${id} · ${name}${baseUrl === undefined ? "" : ` at ${hostOf({ baseUrl })}`} · ${whereItRuns(leaves, name)}`, value: { provider, model: id, ...(baseUrl === undefined ? {} : { baseUrl }) } }));
+
+/** An address as people copy it from their program: with or without http://, with "localhost", with /v1 at the end. */
+const asAddress = (typed: string): string => typed.trim().replace(/^(?![a-z]+:\/\/)/i, "http://").replace(/^http:\/\/localhost(?=[:/]|$)/i, "http://127.0.0.1");
+const EXAMPLE = "http://127.0.0.1:1234";
+
+/** The AIs at an address on this computer that the person typed. Null, with the reason said: AMC got no list there. */
+async function aisAt({ workspace, log, pick }: StarterAsk, typed: string, local: readonly Local[]): Promise<Found | null> {
+  const written = asAddress(typed), usual = URL.canParse(written) ? local.find(id => new URL(usualBase(id)!).origin === new URL(written).origin) : undefined;
+  // Ollama has a list of its own and takes no path. The other programs share one way, so the person says which one runs there.
+  const shared = local.filter(id => id !== "ollama");
+  let at: string;
+  try { at = usual === undefined ? checkedAddress(shared[0] ?? "ollama", written) : new URL(written).origin; } catch (error) { log((error as Error).message); return null; }
+  const asks = usual !== undefined ? [usual] : [...local.filter(id => id === "ollama" && new URL(at).pathname === "/"), ...shared.slice(0, 1)];
+  const answers = await askedHere(workspace, asks, at), found = answers.find(({ models }) => models.length > 0);
+  if (found === undefined) {
+    log(answers.find(({ problem, silent }) => problem !== null && !silent)?.problem ?? `No AI answers at ${at} now. Start its program, then try again.`);
+    return null;
+  }
+  if (usual !== undefined || found.provider === "ollama" || shared.length === 1) return found;
+  const provider = await pick(`Which program runs at ${hostOf({ baseUrl: at })}? For one that is not here, take ${aiName(shared[0]!)}.`, shared.map(id => ({ name: aiName(id), value: id })));
+  return provider === null ? null : { ...found, provider, name: aiName(provider) };
+}
 
 async function ofCompany(id: AiCompanyId, ask: StarterAsk): Promise<ChosenAi | null> {
   const { workspace, credentials } = ask, [one] = await myAis({ workspace, credentials, only: id });
@@ -88,26 +125,69 @@ async function newKey(ask: StarterAsk, without: readonly AiCompanyId[]): Promise
   return await ask.keepKey(placeOf(ask.workspace, taken.id)!.keyName!) ? ofCompany(taken.id, ask) : null;
 }
 
-/** The AI of the newest chat here. */
-function lastAi({ workspace, agentId }: StarterAsk): { readonly provider: string; readonly model: string } | null {
-  try { return listChats(workspace, agentId).find(({ ai }) => ai !== null)?.ai ?? null; } catch { return null; }
+/** The AI of the newest chat here, when it is a real one and the rules allow it. `at`: it was asked at another address than the one that counts now. */
+function lastAi({ workspace, agentId }: StarterAsk, refused: ReadonlySet<string>): { readonly ai: { readonly provider: string; readonly model: string }; readonly at?: string } | null {
+  try {
+    const last = listChats(workspace, agentId).find(({ ai }) => ai !== null);
+    if (last === undefined || last.ai === null || last.ai.provider === "stub" || refused.has(last.ai.provider)) return null;
+    const now = last.address === undefined ? null : placeOf(workspace, last.ai.provider);
+    return last.address === undefined || (now !== null && hostOf(now) === hostOf({ baseUrl: last.address })) ? { ai: last.ai } : { ai: last.ai, at: last.address };
+  } catch { return null; }
 }
 
-/** The AI of the last chat answers again without a question while it can; /model and --ai take another. `type`: AMC asks for the names, as somebody wants who knows them. Null: the person leaves. */
-export async function chooseAi(ask: StarterAsk, company?: string): Promise<ChosenAi | typeof TYPE_IT | null> {
+/**
+ * The program of the last chat at that other address, its AI of then first. A person presses it: an address out of a record is never taken by itself.
+ * Null, with the command said: that address is not on this computer, so AMC does not ask there before the person says so.
+ */
+async function lastPlace({ workspace, log }: StarterAsk, last: ReturnType<typeof lastAi>, local: readonly Local[]): Promise<readonly Found[] | null> {
+  if (last?.at === undefined) return [];
+  const { ai, at } = last, provider = local.find(id => id === ai.provider);
+  if (provider === undefined || !isLoopbackHttp(new URL(at))) {
+    const command = renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "chat", "--ai", `${ai.provider}/${ai.model}`, "--base-url", at] });
+    log(escapeTerminalControls(`Your last chat here asked ${ai.model} at ${hostOf({ baseUrl: at })}. To ask there again, type: ${command}${provider === undefined ? " --credential <name of its key>" : ""}`));
+    return null;
+  }
+  const first = ({ id }: { readonly id: string }): number => id === ai.model ? 0 : 1;
+  return (await aisHere(workspace, [provider], at)).map(found => ({ ...found, models: [...found.models].sort((one, other) => first(one) - first(other)) }));
+}
+
+async function fromAddress(ask: StarterAsk, local: readonly Local[]): Promise<ChosenAi | null> {
+  const typed = (await ask.ask(`Its address, for example ${EXAMPLE} (Enter goes back): `))?.trim(), found = typed ? await aisAt(ask, typed, local) : null;
+  return found === null ? null : ask.pick(`Which AI of ${found.name}?`, modelRows(found));
+}
+
+/**
+ * The AI of the last chat answers again without a question while it can; /model and --ai take another. `type`: AMC asks for the names, as somebody wants who knows them. Null: the person leaves.
+ * @param address where the person says that an AI answers (--base-url)
+ */
+export async function chooseAi(ask: StarterAsk, company?: string, address?: string): Promise<ChosenAi | typeof TYPE_IT | null> {
+  const sayClosed = (): void => { if (ask.closed !== undefined) ask.log(ask.closed); };
   const known = AI_COMPANIES.find(({ id }) => id === company)?.id, program = STUDIO_LOCAL_PROVIDERS.find(id => id === company);
   // Looked up without asking a password program: only the AI that is chosen needs its key.
   const hasKey = (id: AiCompanyId): boolean => placedKey(ask.workspace, id, name => { const ref = credentialRef(name), here = ask.credentials.describe?.(ref); return here === undefined ? ask.credentials.resolve(ref) : here.configured ? "saved" : null; }) !== null;
-  if (company !== undefined) {
-    if (known !== undefined) return hasKey(known) ? ofCompany(known, ask) : TYPE_IT;
+  if (company !== undefined && address === undefined) {
+    if (known !== undefined) { if (hasKey(known)) return ofCompany(known, ask); sayClosed(); return TYPE_IT; }
     const [found] = program === undefined ? [] : await aisHere(ask.workspace, [program]);
     return found === undefined ? TYPE_IT : ask.pick(`Which AI of ${found.name}?`, modelRows(found));
   }
   const refused = await ask.refused([...STUDIO_LOCAL_PROVIDERS, ...AI_COMPANIES.map(({ id }) => id)]);
-  const here = (await aisHere(ask.workspace)).filter(({ provider }) => !refused.has(provider));
-  const allowed = AI_COMPANIES.filter(({ id }) => !refused.has(id)), last = lastAi(ask);
-  if (last !== null && (here.some(({ provider, models }) => provider === last.provider && models.some(({ id }) => id === last.model)) || allowed.some(({ id }) => id === last.provider && hasKey(id)))) return last;
-  if (here.length === 0) ask.log("No AI runs on this computer now. Ollama and LM Studio are free programs that run one here.");
+  const local = STUDIO_LOCAL_PROVIDERS.filter(id => !refused.has(id) && (company === undefined || id === program));
+  if (address !== undefined) {
+    const written = asAddress(address);
+    if (local.length === 0 || !URL.canParse(written) || !isLoopbackHttp(new URL(written))) return TYPE_IT; // a server elsewhere needs a key, so AMC does not ask it for a list
+    const found = await aisAt(ask, address, local);
+    if (found !== null) return ask.pick(`Which AI of ${found.name}?`, modelRows(found));
+    if (company !== undefined) return TYPE_IT;
+    ask.log("Does it run already? Then name the AI too, for example: --ai lmstudio/<model>");
+    return null;
+  }
+  const allowed = AI_COMPANIES.filter(({ id }) => !refused.has(id)), last = lastAi(ask, refused);
+  const [there, usual] = await Promise.all([lastPlace(ask, last, local), aisHere(ask.workspace, local)]), here = [...there ?? [], ...usual];
+  if (last !== null && last.at === undefined && (here.some(({ provider, models }) => provider === last.ai.provider && models.some(({ id }) => id === last.ai.model)) || allowed.some(({ id }) => id === last.ai.provider && hasKey(id)))) return last.ai;
+  sayClosed();
+  const quiet = there === null || (last?.at === undefined ? usual : there).some(({ provider }) => provider === last?.ai.provider) ? undefined : local.find(id => id === last?.ai.provider);
+  if (last !== null && quiet !== undefined) ask.log(`${escapeTerminalControls(last.ai.model)} answered in your last chat here, but not now. Start ${aiName(quiet)}${last.at === undefined ? "" : ` at ${hostOf({ baseUrl: last.at })}`} and try again, or choose another AI.`);
+  else if (here.length === 0) ask.log("AMC finds no AI on this computer now. Ollama and LM Studio are free programs that run one here.");
   for (;;) {
     const keyed = allowed.filter(({ id }) => hasKey(id)), keyless = allowed.filter(({ id }) => !hasKey(id)).map(({ id }) => id);
     const direct = here.filter(({ models }) => models.length <= PER_PROGRAM).flatMap(modelRows);
@@ -117,6 +197,7 @@ export async function chooseAi(ask: StarterAsk, company?: string): Promise<Chose
       ...here.filter(({ models }) => models.length > PER_PROGRAM).map(found => ({ name: `${found.name}, ${found.models.length} AIs on this computer`, value: async () => ask.pick(`Which AI of ${found.name}?`, modelRows(found)) })),
       ...keyed.map(({ id, ...company }) => ({ name: `${named(company)} · your key is here, you pay by use`, value: async () => ofCompany(id, ask) })),
       ...(keyless.length === 0 ? [] : [{ name: "Paste the key of an AI company", value: async () => newKey(ask, keyless) }]),
+      ...(local.length === 0 ? [] : [{ name: "Type the address of an AI on this computer", value: async () => fromAddress(ask, local) }]),
       { name: "Look around first, with made-up answers", value: async () => ({ provider: "stub" }) },
       { name: "Type the name of a company and its AI", value: async () => TYPE_IT }
     ]);

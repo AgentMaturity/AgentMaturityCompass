@@ -3,6 +3,7 @@ import chalk from "chalk";
 import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { endMarkdown, inline, lastBreak, renderMarkdownLine, wrapLine, type MarkdownState } from "../utils/terminalMarkdown.js";
+import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { waitingReason, waitingWords } from "../studio/nativeTaskWaiting.js";
 import { readStepLine, stepLines, stepNow, thoughtLines, type StepFrame } from "./nativeChatSteps.js";
 
@@ -57,6 +58,13 @@ const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mo
 /** A line about the set-up of a run, which the chat says itself at its start. */
 /** What `failure()` says when the chat reached a limit that somebody set for it. */
 export const RUN_LIMIT = "RUN_LIMIT";
+/** What `failure()` says when the program began no answer, because the record of the folder does not check out. */
+export const RECORD_BROKEN = "RECORD_BROKEN";
+/** What `failure()` says when the chat broke off less than a minute ago: its program may still be at work, so AMC waits (sessionRecovery.ts). */
+export const BROKE_OFF_JUST_NOW = "BROKE_OFF_JUST_NOW";
+const BROKEN_FIRST = "Session start refused. AMC_EVIDENCE_INTEGRITY: ", BROKEN_STEP = `  Next: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").nextAction}`;
+/** Whether a program says with this text that the record does not check out. Another cause has a step of its own in it. */
+export const saysRecordBroken = (text: string): boolean => text.startsWith(BROKEN_FIRST) && text.includes(BROKEN_STEP);
 export const isSetupLine = (line: string): boolean => { const text = stripVTControlCharacters(line).trimEnd(); return SETUP.some(pattern => pattern.test(text)); };
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -149,6 +157,7 @@ export function createChatDisplay(options: {
   const open = new Map<string, string>();
   let failing = false; // the line behind it says what to do, and belongs to it
   let failure: string | null = null;
+  let startRefused: string | null = null; // held back until the line behind it says whether the chat has words of its own for it
   let ended = new Set<string>(), record: string | null = null;
   // The thoughts of this answer. Hidden ones wait here, for the person can ask for them while the AI works.
   let showThoughts = false, unseen: readonly string[] = [], thinksSince: number | null = null, thoughtMs = 0, answered = false;
@@ -197,6 +206,7 @@ export function createChatDisplay(options: {
     if (next !== null) busy(next);
   };
 
+  const say = (raw: string) => { clear(); options.writeError(`${wrapLine(escapeExceptColour(raw), options.columns()).join("\n")}\n`); };
   const onLine = (raw: string) => {
     const frame = readStepLine(raw);
     if (frame !== null) { onStep(frame); return; }
@@ -217,8 +227,16 @@ export function createChatDisplay(options: {
     const fault = /^ {2}native error at turn \d+, step \d+: (\w+)/.exec(text);
     if (fault) { failing = true; failure = fault[1]!; return; }
     if (failing && text.startsWith("  Next: ")) { failing = false; return; }
-    const refused = /^(CONFIGURATION_MISMATCH|LIVE_WRITER|SEALED|MISSING): /.exec(text);
+    if (text.startsWith(BROKEN_FIRST)) { startRefused = raw; return; }
+    if (startRefused !== null) {
+      const first = startRefused; startRefused = null;
+      if (text === BROKEN_STEP) { clear(); failure = RECORD_BROKEN; return; }
+      say(first);
+    }
+    if (failure === RECORD_BROKEN && text.startsWith("  First failure: ")) return;
+    const refused = /^(CONFIGURATION_MISMATCH|LIVE_WRITER|SEALED|MISSING|TAMPERED): /.exec(text);
     if (refused) { clear(); failure = refused[1]!; return; }
+    if (/^UNRECOVERED: .*: session is not stale /.test(text)) { clear(); failure = BROKE_OFF_JUST_NOW; return; }
     const limit = /^Run limit reached: max-(tokens|cost-usd):([\d.]+)(?: \((about)[^)]*\))?\. .*larger limit: (--session \S+ --stop \S+)$/.exec(text);
     if (limit) {
       clear(); failure = RUN_LIMIT;
@@ -233,8 +251,7 @@ export function createChatDisplay(options: {
     if (/^turn \d+ ended: (complete|error|blocked|cancelled)$/.test(text)) { clear(); return; }
     if (isSetupLine(text)) return;
     if (text.startsWith("plan mode: only ")) { clear(); wrapLine("Plan first: the AI only reads for this answer. /mode usual lets it work again.", options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); return; }
-    clear();
-    options.writeError(`${wrapLine(escapeExceptColour(raw), options.columns()).join("\n")}\n`);
+    say(raw);
   };
 
   const outside = (text: string) => {
@@ -298,6 +315,7 @@ export function createChatDisplay(options: {
       keep(false);
       if (region !== null) { const current = region; region = null; live += current.tail; current.markdown.feed(current.tail); current.markdown.flush(); }
       if (line !== "") { const rest = line; line = ""; onLine(rest); }
+      if (startRefused !== null) { say(startRefused); startRefused = null; }
       endLine();
       keptLabel = null;
       if (typing) kept = "";

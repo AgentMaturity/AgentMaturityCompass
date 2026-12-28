@@ -87,14 +87,14 @@ function flagMember(flag: string | undefined, value: string): string | undefined
 }
 
 /**
- * A process's command and arguments as evidence stores them (P2-02): `scrubValues`, AMC's own lease and the vault
- * passphrase replaced as the output scrub replaces them, then the secret table and, where the workspace opted in, the
+ * A process's command and arguments as evidence stores them (P2-02): `scrubValues`, AMC's own lease, the vault
+ * passphrase and the key of the key store replaced as the output scrub replaces them, then the secret table and, where the workspace opted in, the
  * protected-data detectors (`bridgeEvidenceRedactor`), each argument under the flag before it as its member name, so
  * `--password hunter2` and `--mrn A1234567` are checked as `--password=hunter2` is. The process runs with the real ones.
  */
 export function recordedArgv(workspace: string, command: string, args: readonly string[], scrubValues: readonly string[] = []):
   { readonly command: string; readonly args: readonly string[] } {
-  const secrets = [...scrubValues, process.env.AMC_LEASE ?? "", process.env.AMC_VAULT_PASSPHRASE ?? ""].filter((value) => value.length >= 8);
+  const secrets = [...scrubValues, process.env.AMC_LEASE ?? "", process.env.AMC_VAULT_PASSPHRASE ?? "", process.env.AMC_CREDENTIALS_STORE_KEY ?? ""].filter((value) => value.length >= 8);
   const scrub = (text: string) => secrets.reduce((out, secret) => out.split(secret).join(SCRUB_PLACEHOLDER), text);
   const evidence = bridgeEvidenceRedactor(workspace);
   return { command: evidence.text(scrub(command)), args: args.map((arg, index) => evidence.text(scrub(arg), flagMember(args[index - 1], arg))) };

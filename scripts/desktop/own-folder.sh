@@ -35,12 +35,13 @@ own_refuse() {
 OWN=$(CDPATH= cd -- "$AMC_APP_FOLDER" 2>/dev/null && pwd -P) || own_refuse "This folder is closed for AMC. Allow it in System Settings, Privacy & Security, Files and Folders, or open another folder."
 OWN_HOME=$(CDPATH= cd -- "$HOME" 2>/dev/null && pwd -P) || OWN_HOME=$HOME
 OWN_SUPPORT=$(CDPATH= cd -- "$SUPPORT_DIR" 2>/dev/null && pwd -P) || OWN_SUPPORT=$SUPPORT_DIR
+OWN_APP=$(CDPATH= cd -- "$APP_RESOURCES_DIR" 2>/dev/null && pwd -P) || OWN_APP=$APP_RESOURCES_DIR
 OWN_WORDS="AMC needs a folder of its own. Choose a project folder, not your whole home folder."
 # The home folder and everything above it, AMC's own folders and what lies above them, and the top of a disk.
 case "$OWN_HOME/" in "${OWN%/}"/*) own_refuse "$OWN_WORDS" ;; esac
 case "$OWN_SUPPORT/" in "$OWN"/*) own_refuse "$OWN_WORDS" ;; esac
 case "$OWN/" in
-  "$OWN_SUPPORT"/*|"$OWN_HOME/.amc"/*|*/.amc/*|"$OWN_HOME/Library/Application Support/Agent Maturity Compass"*|"$APP_RESOURCES_DIR"/*) own_refuse "$OWN_WORDS" ;;
+  "$OWN_SUPPORT"/*|"$OWN_HOME/.amc"/*|*/.amc/*|"$OWN_HOME/Library/Application Support/Agent Maturity Compass"*|"$OWN_APP"/*) own_refuse "$OWN_WORDS" ;;
 esac
 # The same folder has a second name on a Mac (/System/Volumes/Data), and a disk may not tell capital letters apart.
 [ ! "$OWN" -ef "$HOME" ] && [ ! "$OWN" -ef "$SUPPORT_DIR" ] || own_refuse "$OWN_WORDS"

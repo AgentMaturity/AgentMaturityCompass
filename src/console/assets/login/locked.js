@@ -2,6 +2,7 @@
 // answer says that this browser is locked.
 import { apiPost } from "../api.js";
 import { html } from "../look/html.js";
+import { noPassphrase } from "./facts.js";
 import { lock } from "./view.js";
 
 /** @returns {import("../look/html.js").Html} */
@@ -17,7 +18,7 @@ export const lockedView = (name) => lock("AMC is locked.", html`<p>Signed in as 
 
 /** The answer says in its own words what is wrong. */
 export const lockedProblem = (error) => ["PASSWORD_WRONG", "TOO_MANY_TRIES"].includes(error?.code) ? error.message
-  : error?.status === 429 ? "Too many attempts. Wait a minute before trying again."
+  : error?.code === "VAULT_LOCKED" ? noPassphrase : error?.status === 429 ? "Too many attempts. Wait a minute before trying again."
     : "AMC could not finish that step. Try again in a moment.";
 
 export async function unlock(form) {

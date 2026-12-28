@@ -8,7 +8,8 @@ export function population(users, count) {
   return `${["", "", "Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten"][n] ?? n} people.`;
 }
 
-export const lasting = hours => hours === 24 ? "1 day" : hours === 1 ? "1 hour" : `${hours} hours`;
+const several = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
+export const lasting = hours => hours % 24 === 0 ? several(hours / 24, "day") : several(hours, "hour");
 
 /** "Friday 8 January" in the order that the person chose, with the year when it is another one. */
 export const dayWords = (ts) => day(ts, { name: true, year: new Date(ts).getFullYear() !== new Date().getFullYear() });

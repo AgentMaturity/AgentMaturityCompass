@@ -25,9 +25,11 @@ import { keysetAnchoring } from "../keys/keyset.js";
 import { getMode } from "../mode/mode.js";
 import { newVaultPassphraseChoices, promptNewSecret, rememberOrShowOnce, shownOncePassphraseLines } from "../cli/initPassphrase.js";
 import { offerMonitorPin, pinPromptAllowed } from "../cli-trust-pin-command.js";
+import { assertYesHolds } from "../trust/yesEnded.js";
 
 /** True when the person typed the passphrase in this command (amc up asks about the monitor pin by that, as amc init does). */
 export async function ensureUpVaultPassphrase(workspace: string, rememberRequested: boolean, simple = false): Promise<boolean> {
+  assertYesHolds(workspace);
   // LIVE-VAULT-03: AMC_VAULT_REMEMBER=0 turns the stores off, so nothing below reads, offers or writes one.
   const envOptOut = !rememberEnabled();
   const remember = rememberRequested && !envOptOut;

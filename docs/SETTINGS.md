@@ -119,7 +119,7 @@ This writes the whole list. To take an AI out, take its line out.
 
 Not every AI takes every value. The box shows what the AI of this chat takes. When your usual choice does not work with an AI, AMC leaves it out for that chat and says so. It never puts another value in its place. When you chose a value for this one chat and the AI does not take it, AMC refuses and says why.
 
-The signed record of a chat holds the settings it started with. AMC does not change that record, with one exception: when a chat reached the price or the number of tokens that you chose, **Go on for 5.00 dollars more** writes the larger number into it. When you change a setting in a running chat, your next message goes on in a new chat with the same words, and the old one stays in the records. A chat that uses a folder, or that holds a picture, a sound or a file, keeps its settings to the end.
+The signed record of a chat holds the settings it started with. AMC does not change that record, with one exception: when a chat reached the price or the number of tokens that you chose, **Go on for 5.00 dollars more** writes the larger number into it. When you change a setting in a running chat, your next message goes on in a new chat with everything before it, and the old one stays in the records. When AMC cannot copy the steps or the pictures, the new chat gets the words. The panel says so before you choose.
 
 **May use helpers** lets the AI send out other AIs that read in your folder. [Helpers](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/HELPERS.md) says what they may do and why the switch sometimes does not move. It counts for chats in the browser.
 

@@ -400,11 +400,13 @@ function assertSwitchTools(options: RunEvalSuiteOptions, task: EvalTask): void {
  * the credential guidance; it is a local setup problem, not a provider-side failure.
  */
 function assertCredentialsResolve(options: RunEvalSuiteOptions): void {
-  const credentials = new LocalCredentialsService({ projectDir: options.workspace, watch: false, projectEnvAdmitted });
-  for (const selection of [options.provider, options.judgeProvider]) {
-    if (selection === undefined) continue;
-    const ref = resolvedTrialRoute(selection).credential;
-    if (ref === null || credentials.describe(credentialRef(ref)).configured) continue;
+  const named = [options.provider, options.judgeProvider].flatMap(selection => {
+    const ref = selection === undefined ? null : resolvedTrialRoute(selection).credential;
+    return selection === undefined || ref === null ? [] : [{ selection, ref: credentialRef(ref) }];
+  });
+  const credentials = new LocalCredentialsService({ projectDir: options.workspace, watch: false, projectEnvAdmitted, needs: named.map(({ ref }) => ref) });
+  for (const { selection, ref } of named) {
+    if (credentials.describe(ref).configured) continue;
     const guidance = nativeFailureGuidance("MISSING_CREDENTIAL");
     throw new Error(`the credential ${ref} for provider ${selection.providerId} could not be resolved, so no attempt was run. ${guidance.summary} ${guidance.nextAction}`);
   }

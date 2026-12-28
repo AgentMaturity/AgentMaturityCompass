@@ -27,7 +27,7 @@ import { KeyProviderError, KEY_PROVIDER_ERRORS } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { cliActor, recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
 import { pruneSessions } from "./sessionPrune.js";
-import { withinRule } from "./signInTime.js";
+import { olderThanRule, withinRule } from "./signInTime.js";
 import { endThisComputerSessions, lockedNow, matchingSessions, pendingLogin, SIGN_IN_LOCKED, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
 export { forEachSessionRecord, revokeSessionByToken, type SessionStoreRecord } from "./sessionRecords.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
@@ -745,6 +745,7 @@ function verifyStoredSession(params: {
     if (user.passwordChangedTs !== verified.payload.passwordChangedTs) {
       return { ok: false, payload: null, error: "password changed" };
     }
+    if (olderThanRule(verified.payload, users.signIn)) return { ok: false, payload: null, error: "session expired" };
   }
   // Last, so that a locked sign-in is one that would count without the lock.
   if (lockedNow(session)) return { ok: false, payload: verified.payload, error: SIGN_IN_LOCKED };
