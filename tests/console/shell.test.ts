@@ -554,3 +554,12 @@ describe("studio-ui inherit review fixes", () => {
     expect(now()).toEqual(["light", "", "#F4F6F8"]);
   });
 });
+
+test.each([true, false])("a page timeout reports only a stopped AMC (running %s)", async running => {
+  const doc = new FakeDocument();
+  doc.body.appendChild(doc.el("main", {}, []));
+  expect(await reportNoAnswer(doc as never, async () => ({ ok: running }) as Response, true)).toBe(running);
+  const notice = doc.getElementById("shellNotice");
+  if (running) expect(notice).toBeFalsy();
+  else expect(notice?.textContent).toContain("AMC is not running.");
+});
