@@ -358,11 +358,11 @@ AMC sends nothing and shows the command to copy when:
 - Git LFS or another filter changes files of the branch
 - the folder holds only a part of the history, or more than 1,000 commits would go out.
 
-It also sends nothing when a commit holds a file that usually holds keys, even if a later commit took the file out. A commit that only takes such a file out goes out. Before AMC sends, it asks the server which commits it has, and it looks at all others. When more commits would go out than you saw, nothing goes out, and AMC asks you to run `git fetch --prune` and look again. It also sends nothing in a folder in agent mode, and nothing to a server that the rules of the workspace close.
+It also sends nothing when a commit holds a file that usually holds keys or that the signed rules of the folder close, even if a later commit took the file out. A commit that only takes such a file out goes out. Before AMC sends, it asks the server which commits it has, and it looks at all others. When more commits would go out than you saw, nothing goes out, and AMC asks you to run `git fetch --prune` and look again. It also sends nothing in a folder in agent mode, and nothing to a server that the rules of the workspace close.
 
 An AI cannot start this. An agent that works through ToolHub can have a tool of its own, `git.push`, under the signed rules and approvals of [ToolHub](TOOLHUB.md).
 
-AMC signs a row before it sends (`BRANCH_SEND_INTENDED`) and one with the result (`BRANCH_SENT_BY_PERSON` or `BRANCH_NOT_SENT`). They name the person, the server and the commit. When the server gives no answer for a minute, nothing goes out. When Git sends for more than two minutes, AMC stops it and says that it does not know whether the branch arrived. Then only the first row stands.
+AMC signs a row before it sends (`BRANCH_SEND_INTENDED`) and one with the result (`BRANCH_SENT_BY_PERSON`, `BRANCH_NOT_SENT`, or `BRANCH_SEND_UNKNOWN` when Git stopped before AMC could tell). They name the person, the server and the commit. When the server gives no answer for a minute, nothing goes out. When Git sends for more than two minutes, AMC stops it and says that it does not know whether the branch arrived. Then only the first row stands.
 
 `git push -u` also notes where `git pull` looks for the branch, and AMC does not. This command does it: `git branch --set-upstream-to=origin/<branch>`.
 

@@ -46,6 +46,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   PICTURE_NOT_MADE: "A picture that a person asked for was not made.",
   BRANCH_SEND_INTENDED: "A person asked AMC to send a branch to a server.",
   BRANCH_SENT_BY_PERSON: "A person sent a branch to a server.",
+  BRANCH_SEND_UNKNOWN: "Git stopped before AMC could tell whether the branch went out.",
   BRANCH_NOT_SENT: "A branch that a person wanted to send did not go out.",
   COMMIT_BY_PERSON: "A person made a commit.",
   COMMIT_INTENDED: "A person asked AMC for a commit.",

@@ -13,6 +13,7 @@ import { runProcess } from "../exec/runProcess.js";
 import { getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
+import { closedIn } from "../rules/keptNames.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import { rewindActor, type SignedInOwner } from "../session/sessionRewindApply.js";
 import { ensureContainedDir } from "../utils/containedFs.js";
@@ -20,6 +21,8 @@ import { isWithin } from "../utils/pathSafety.js";
 import { isClosedPath } from "./closedPaths.js";
 import type { CommitPlace } from "./commitChange.js";
 import { gitIn, GitRefused, withFilter } from "./fencedGit.js";
+import { pathPatterns } from "./pathPatterns.js";
+import { loadVerifiedToolsConfigSnapshot } from "./toolhubValidators.js";
 import { hooksIn, outsidePath, ownGitSettings } from "./personCommit.js";
 import { placeOf, pullRequestDraft, type GitPlace, type PullRequestDraft } from "./pullRequestDraft.js";
 import { signedInEnv } from "./toolhubExecutors/git.js";
@@ -35,7 +38,7 @@ export interface SendPlan {
   readonly commit: string;
   /** How many commits go out, as far as this computer knows the server. */
   readonly commits: number;
-  /** The server holds this commit already. */
+  /** The local record for the remote branch points at this commit. */
   readonly there: boolean;
   /** The project has a check before a branch goes out, and AMC does not start it. */
   readonly checks: boolean;
@@ -52,7 +55,8 @@ const same = (one: GitPlace | null, other: GitPlace | null): boolean => one !== 
 async function look(workspace: string, { place, branch }: PullRequestDraft, options: Options, held?: readonly string[]): Promise<SendPlan & Way> {
   // Only the commits themselves count. A stand-in for one (refs/replace) or a list beside them (commit-graph) could show other files than the ones that go out.
   const plain = await gitIn(workspace, options), git = (...args: readonly string[]) => plain("--no-replace-objects", "-c", "core.commitGraph=false", "-c", "log.showRoot=true", ...args);
-  const [part, objects = "", grafts = "", commit = ""] = (await git("rev-parse", "--is-shallow-repository", "--git-path", "objects", "--git-path", "info/grafts", "HEAD^{commit}")).text.split("\n");
+  const history = await git("rev-parse", "--is-shallow-repository", "--git-path", "objects", "--git-path", "info/grafts", "HEAD^{commit}");
+  const [part, objects = "", grafts = "", commit = ""] = history.text.split("\n");
   const news = held === undefined ? [commit, "--not", "--remotes=origin"] : ["--ignore-missing", commit, "--not", ...held], some = [`--max-count=${MOST_COMMITS}`, ...news];
   const [own, hooks, address, newest] = await Promise.all([
     git("config", "--local", "-z", "--name-only", "--get-regexp", OWN_WAY), git("config", "--local", "--type=path", "core.hooksPath"), git("remote", "get-url", "--push", "--all", "origin"),
@@ -61,16 +65,20 @@ async function look(workspace: string, { place, branch }: PullRequestDraft, opti
   const [count, whole, listed, mine] = await Promise.all([git("rev-list", "--count", ...news), git("rev-list", "--objects", "--quiet", ...some),
     git("log", "-c", "-z", "--format=", "--name-only", "--diff-filter=d", ...some), ownGitSettings(workspace)]);
   const sends = address.text.trim(), commits = Number(count.text), files = [...new Set(listed.text.split("\0").filter(Boolean))];
-  const closed = files.find(isClosedPath), [filtered] = await withFilter(plain, files);
+  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
+  const denied = signatureValid && config !== null ? pathPatterns([], closedIn(config)) : null;
+  const closed = files.some(file => isClosedPath(file) || denied?.(file) !== null), [filtered] = await withFilter(plain, files);
   const reasons: readonly (readonly [boolean, string])[] = [
     [getMode(workspace) === "agent", "This folder is in agent mode, so AMC sends no branch from here."],
-    [own.code !== 1 || !same(placeOf(sends), place) || !/^[0-9a-f]{40}$/.test(commit) || branch === null || /[\s:^~?*[\\]|\.\.|@\{/u.test(branch), `This folder has settings of its own for the way to the server. ${COPY}`],
-    [part !== "false" || existsSync(resolve(workspace, grafts)) || whole.code !== 0, `This folder holds only a part of the history. ${COPY}`],
-    [!(commits <= MOST_COMMITS) || listed.code !== 0 || listed.cut, `This branch holds more than AMC can look through. ${COPY}`],
-    [closed !== undefined, `A commit of this branch holds ${closed}. Files with such names often hold keys. Look at it before you send the branch yourself.`],
+    [own.code !== 1 || address.code !== 0 || address.cut || !same(placeOf(sends), place) || !/^[0-9a-f]{40}$/.test(commit) || branch === null || /[\s:^~?*[\\]|\.\.|@\{/u.test(branch), `This folder has settings of its own for the way to the server. ${COPY}`],
+    [history.code !== 0 || history.cut || !objects || !grafts || part !== "false" || existsSync(resolve(workspace, grafts)) || whole.code !== 0, `This folder holds only a part of the history. ${COPY}`],
+    [count.code !== 0 || count.cut || !/^\d+$/.test(count.text.trim()), `AMC could not count the commits of this branch. ${COPY}`],
+    [commits > MOST_COMMITS || listed.code !== 0 || listed.cut, `This branch holds more than AMC can look through. ${COPY}`],
+    [denied === null, "AMC could not check which files the signed rules close."],
+    [closed, "A commit of this branch holds a closed file. Check the files in the commits before sending the branch yourself."],
     [filtered !== undefined, `A filter of Git changes files of this branch, as Git LFS does. AMC cannot send those whole. ${COPY}`]];
   const problem = reasons.find(([stands]) => stands)?.[1] ?? null;
-  return { commit, commits, there: newest.text.trim() === commit, problem, objects: resolve(workspace, objects), ssh: !sends.startsWith("https://"),
+  return { commit, commits, there: newest.code === 0 && !newest.cut && newest.text.trim() === commit, problem, objects: resolve(workspace, objects), ssh: !sends.startsWith("https://"),
     checks: hooksIn(workspace, hooks.text.trim() || mine.get("core.hookspath") || ".git/hooks", /^pre-push$/) };
 }
 
@@ -107,8 +115,7 @@ export async function sendBranch({ workspace: folder, sessionId, backend }: Comm
   const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, subjectId: sessionId, payload: { by, username: by.user, host, commit, commits, ...more } }).eventId;
   const intendedEventId = row("BRANCH_SEND_INTENDED", { decision: "allow" });
   const there = await push(workspace, shown, way, looks).catch((error: unknown) => {
-    // When Git did not say, only the first row stands: the branch was meant to go out.
-    if (!(error instanceof GitRefused && error.message === UNSURE)) row("BRANCH_NOT_SENT", { intendedEventId });
+    row(error instanceof GitRefused && error.message === UNSURE ? "BRANCH_SEND_UNKNOWN" : "BRANCH_NOT_SENT", { intendedEventId });
     throw error;
   });
   let record: string | null = null;
@@ -154,7 +161,7 @@ async function push(workspace: string, { host, owner, repository, branch, commit
     writeFileSync(join(own, "objects", "info", "alternates"), `${objects}\n`);
     const named = await git("config", "remote.there.url", ssh ? `git@${host}:${owner}/${repository}.git` : `https://${host}/${owner}/${repository}.git`);
     const ways = [await git("remote", "get-url", "--all", "there"), await git("remote", "get-url", "--push", "--all", "there")];
-    if (made.exitCode !== 0 || named.exitCode !== 0 || !ways.every(({ stdout }) => same(placeOf(stdout.text.trim()), { host, owner, repository }))) throw new GitRefused(`Your own Git settings lead to another address. ${COPY} ${NOTHING_SENT}`);
+    if (made.exitCode !== 0 || named.exitCode !== 0 || !ways.every(({ exitCode, terminatedBy, stdout }) => exitCode === 0 && terminatedBy === null && stdout.droppedBytes === 0 && same(placeOf(stdout.text.trim()), { host, owner, repository }))) throw new GitRefused(`Your own Git settings lead to another address. ${COPY} ${NOTHING_SENT}`);
     // The server says which commits of this branch it holds. Git before 2.32 and a way over ssh of one's own cannot ask that. Then the
     // newest commits of its branches count. The one of the main branch comes first, because a long list is cut.
     let holds = await git("fetch", "--negotiate-only", `--negotiation-tip=${commit}`, "there");
