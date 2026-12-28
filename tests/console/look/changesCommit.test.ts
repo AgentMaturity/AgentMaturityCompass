@@ -79,3 +79,24 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
     });
   });
 });
+
+import { vi } from "vitest";
+import * as native from "../../../src/console/assets/api.js";
+import { pullRequestActs } from "../../../src/console/assets/changes/pullRequest.js";
+
+test.each(["ready", "there", "closed", "no server"])("the branch box shows the next action when %s", async state => {
+  const place = { host: "github.com", owner: "clinic", repository: "notes" };
+  const draft = { title: "A week", text: "Notes", branch: "week", place: state === "no server" ? null : place,
+    url: state === "no server" ? null : "https://github.com/clinic/notes", push: "git push origin week",
+    problem: state === "no server" ? { words: "Choose a server" } : null,
+    send: { commit: "e".repeat(40), commits: 1, there: state === "there", checks: true, problem: state === "closed" ? "Use your terminal" : null } };
+  const request = vi.spyOn(native, "apiNativeRequest").mockResolvedValue(draft), show = vi.fn();
+  try {
+    await pullRequestActs({ chat, agent: "default" })["h-pr"]("", null, { say: vi.fn(), show });
+    const html = String(show.mock.calls[0]![0]);
+    expect(html).toContain({ ready: "1 commit goes out", there: "Your branch is on", closed: "Use your terminal", "no server": "Choose a server" }[state]!);
+    expect(html.includes("Send my branch")).toBe(state === "ready");
+    expect(html.includes('type="password"')).toBe(state === "ready");
+    expect(request).toHaveBeenCalledOnce();
+  } finally { request.mockRestore(); }
+});

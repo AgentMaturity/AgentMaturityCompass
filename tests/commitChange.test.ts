@@ -20,7 +20,7 @@ import { filesFolder, inOut, type FilesFolder } from "./helpers/chatWithFiles.js
 let f: FilesFolder, chat = "", home = "";
 const git = (...args: string[]): string => execFileSync("git", args, { cwd: f.workspace, encoding: "utf8" }).trim();
 const backend: SandboxBackend = { kind: "seatbelt", available: () => ({ ok: true }), async run(command, cwd, policy) {
-  const done = spawnSync(command[0]!, command.slice(1), { cwd, encoding: "utf8" });
+  const done = spawnSync(command[0]!, command.slice(1), { cwd, encoding: "utf8", env: { ...process.env, GIT_DIR: undefined } });
   return { confined: true, backend: "seatbelt", failure: null, exitCode: done.status, timedOut: false, stdout: done.stdout, stderr: done.stderr, writableRoots: policy.writableRoots };
 } };
 const rows = () => { const ledger = openLedger(f.workspace); try { return ledger.getAllEvents().filter(({ meta_json }) => meta_json.includes('"COMMIT_')).map(({ payload_inline }) => JSON.parse(payload_inline!)); } finally { ledger.close(); } };
@@ -107,3 +107,67 @@ test("a program that an AI started makes no commit, and the command says why", a
   expect(said.join()).toContain("stdin is not a terminal. No commit was made.");
   expect(process.exitCode).toBe(1);
 });
+
+import { existsSync } from "node:fs";
+import * as processes from "../src/exec/runProcess.js";
+import { pullRequest, sendBranch, UNSURE } from "../src/toolhub/sendBranch.js";
+
+test.each(["sent", "refused", "timeout"])("sending a branch to a bare repository records the outcome (%s)", async outcome => {
+  const server = realpathSync(mkdtempSync(join(tmpdir(), "amc-remote-")));
+  const audit = () => {
+    const ledger = openLedger(f.workspace);
+    try {
+      return ledger.getAllEvents().filter(row => row.meta_json.includes('"BRANCH_')).map(row =>
+        ({ id: row.id, ...JSON.parse(row.payload_inline!) as { auditType: string; intendedEventId?: string } }));
+    } finally { ledger.close(); }
+  };
+  const before = audit().length, privateDirs = new Set<string>();
+  const run = processes.runProcess, oldDir = process.env.GIT_DIR;
+  try {
+    git("init", "--bare", "-q", server);
+    git("symbolic-ref", "HEAD", "refs/heads/week");
+    git("add", "mine.txt");
+    git("commit", "-qm", "Plan the week");
+    git("remote", "add", "origin", "https://github.com/clinic/notes.git");
+
+    const draft = await pullRequest(f.workspace, chat, { backend });
+    expect(draft.send).toMatchObject({ commits: 1, there: false, problem: null });
+    const shown = { ...draft.place!, branch: "week", commit: git("rev-parse", "HEAD") };
+    expect(await sendBranch(place(), shown, undefined, async () => false)).toBeNull();
+    expect(audit()).toHaveLength(before);
+    // Keep every transport call local. The two URL checks still see the address in the draft.
+    vi.spyOn(processes, "runProcess").mockImplementation(spec => {
+      if (spec.argv[0] !== "git" || !spec.cwd.includes("send-branch-")) return run(spec);
+      privateDirs.add(spec.cwd);
+      expect(spec.env.GIT_DIR).toBeUndefined();
+      const transport = spec.argv.some(arg => ["fetch", "ls-remote", "push"].includes(arg));
+      if (!transport) return run(spec);
+      const push = spec.argv.includes("push");
+      if (push && outcome === "timeout") {
+        const child = run({ ...spec, argv: ["git", "--version"] });
+        return { ...child, done: child.done.then(result => ({ ...result, terminatedBy: "timeout" as const })) };
+      }
+      expect(spec.argv).toContain("there");
+      const argv = spec.argv.map(arg => arg === "there" ? server : arg);
+      const action = argv.findIndex(arg => ["fetch", "ls-remote", "push"].includes(arg));
+      argv.splice(action, 0, "-c", "protocol.file.allow=always", "-c", "protocol.https.allow=never", "-c", "protocol.ssh.allow=never");
+      if (push && outcome === "refused") argv.splice(argv.indexOf("push") + 1, 0, "--receive-pack=false");
+      return run({ ...spec, argv });
+    });
+    process.env.GIT_DIR = join(home, "other.git");
+    const sent = sendBranch(place(), shown, undefined, async () => true);
+    if (outcome === "sent") {
+      await expect(sent).resolves.toMatchObject({ commit: shown.commit, there: false, record: expect.any(String) });
+      expect(execFileSync("git", ["--git-dir", server, "rev-parse", "refs/heads/week"], { encoding: "utf8" }).trim()).toBe(shown.commit);
+    } else await expect(sent).rejects.toThrow(outcome === "timeout" ? UNSURE : /server|Git/);
+    const events = audit().slice(before);
+    expect(events.map(row => row.auditType)).toEqual(["BRANCH_SEND_INTENDED", ...(outcome === "timeout" ? [] : [outcome === "sent" ? "BRANCH_SENT_BY_PERSON" : "BRANCH_NOT_SENT"])]);
+    if (outcome !== "timeout") expect(events[1]!.intendedEventId).toBe(events[0]!.id);
+    expect(privateDirs.size).toBe(1);
+    for (const path of privateDirs) expect(existsSync(path)).toBe(false);
+  } finally {
+    if (oldDir === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = oldDir;
+    vi.restoreAllMocks();
+    rmSync(server, { recursive: true, force: true });
+  }
+}, 60_000);
