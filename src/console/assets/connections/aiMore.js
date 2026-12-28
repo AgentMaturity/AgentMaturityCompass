@@ -159,7 +159,7 @@ const searchQuestion = (id, own) => { const { name, maker } = SEARCHERS[id]; ret
 /** Taking a site off the list makes AMC stricter, so the press is the answer. A list without it stays as it is. */
 async function closeSite(api, id) {
   const change = { site: { name: SEARCHERS[id].site, on: false, for: "search" } };
-  try { const { digest, weaker } = await askRules(api, { change }); await askRules(api, { change, approve: digest, confirmed: weaker }); }
+  try { const { digest } = await askRules(api, { change }); await askRules(api, { change, approve: digest, confirmed: [] }); }
   catch (error) { if (error.code !== "NOTHING_TO_CHANGE") throw error; }
 }
 /** After the signature of the list: the choice itself, then the site of the company from before. */
@@ -202,11 +202,16 @@ const searchActs = {
     const change = { pages: SEARCHERS[id].site, ownYesWeb: new FormData(form).has("ownYesWeb"), search: true };
     let seen;
     try { seen = await askRules(api, { change }); }
-    catch (error) { if (error.code !== "NOTHING_TO_CHANGE") throw error; api.shut(); return searchNow(api, id); }
+    catch (error) {
+      if (error.code !== "NOTHING_TO_CHANGE") throw error;
+      return api.ask(`Let ${SEARCHERS[id].name} search now?`, "The signed rules allow it already. Your choice is all that is left to sign.",
+        html`${btn("Sign my choice", { act: "searchChoose", val: id })}${btn("Cancel", { act: "amc-shut", quiet: true })}`);
+    }
     api.set({ ruled: { change, seen, id, current: sameTurn(api) } });
     api.show(html`<div class="c-rule">${review(seen, change)}</div>`, { label: "Read what changes", look: "ask" });
   }),
   ...signing((api) => searchNow(api, api.state.ruled.id)),
+  searchChoose: said((api, id) => { api.shut(); return searchNow(api, id); }),
   searchAt: askSearch,
   searchYes: (_, __, api) => signSearch(api, searchForm(), ({ problem }) => problem ? "AMC signed the address. Something is left to do, under Web search." : "Agents can search with it now."),
   searchOff: said((api) => signSearch(api, "", () => "Nobody searches for the AIs here any more.")),
