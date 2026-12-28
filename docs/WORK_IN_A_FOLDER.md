@@ -61,9 +61,9 @@ A question can say “AMC only tries this out here, so the page would not open.�
 | Commit | **Commit these files…** | `/commit` |
 | Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
 
-Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
-
 In the terminal chat you can also go on from an earlier answer. `/fork 3` starts a copy of the chat that ends after answer 3, and your files stay as they are. The first chat stays as it is, and `/fork cancel` goes back to it.
+
+Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
 
 ## Let the AI look at a picture
 

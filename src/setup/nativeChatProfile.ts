@@ -162,10 +162,9 @@ export function resolveNativeChatProfile(options: NativeChatProfileOptions, expe
  * Append these composition-only arguments to chat's existing provider/model/
  * credential/tool/budget/approval arguments, all from effectiveOptions + guide.
  * Free text stays one argv entry; it is never interpolated into a shell. The words of a chosen way of answering stand
- * behind the persona. Each turn brings them again, because a run without them has none. A chat keeps its `helpers` itself,
- * so only its runs name them.
+ * behind the persona. Each turn brings them again, because a run without them has none.
  */
-export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run", style: string | null = null, helpers?: string | null): readonly string[] {
+export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run", style: string | null = null): readonly string[] {
   const options = profile.effectiveOptions, persona = [options.persona, styleWords(style)].filter(Boolean).join("\n\n");
   return [
     ...(profile.presetId === null ? [] : [`--preset=${profile.presetId}`]),
@@ -178,14 +177,15 @@ export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run"
       ...(options.maxActiveChildren === undefined ? [] : [`--max-active-children=${options.maxActiveChildren}`]),
       ...(options.delegateScope === undefined ? [] : [`--delegate-scope=${options.delegateScope}`]),
       ...(options.delegateStop === undefined ? [] : options.delegateStop === false || options.delegateStop.length === 0
-        ? ["--no-delegate-stop"] : options.delegateStop.map(condition => `--delegate-stop=${condition}`))] : !helpers ? ["--no-delegate"] : surface === "run" ? helperSwitches(helpers) : [])
+        ? ["--no-delegate-stop"] : options.delegateStop.map(condition => `--delegate-stop=${condition}`))] : ["--no-delegate"])
   ];
 }
 
-/** Helpers that only read, send out none of their own, and end after their minutes. */
-function helperSwitches(helpers: string): readonly string[] {
-  const [atOnce, minutes] = helpers.split(" ");
-  return ["--delegate", "--delegate-provider=in-process", "--max-delegation-depth=1", `--max-active-children=${atOnce}`, "--delegate-scope=READ_ONLY", `--delegate-stop=timeout-ms:${Number(minutes) * 60_000}`];
+/** The switches with the `helpers` of the chat: they only read, send out none of their own, and end after their minutes. A chat keeps them itself, so only its runs name them. */
+export function withHelpers(switches: readonly string[], helpers: string | undefined, surface: "run" | "chat" = "run"): readonly string[] {
+  if (helpers === undefined) return switches;
+  const [atOnce, minutes] = helpers.split(" "), own = switches.filter(word => word !== "--no-delegate");
+  return surface === "chat" ? own : [...own, "--delegate", "--delegate-provider=in-process", "--max-delegation-depth=1", `--max-active-children=${atOnce}`, "--delegate-scope=READ_ONLY", `--delegate-stop=timeout-ms:${Number(minutes) * 60_000}`];
 }
 
 /** A later turn must not silently adopt a newly edited or unsigned composition. */

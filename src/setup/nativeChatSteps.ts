@@ -223,3 +223,9 @@ export function openSteps(workspace: string, sessionId: string, which: number | 
     ...(most === undefined ? step.lines : step.lines.slice(0, most).map(line => cut(line, MAX_LINE))).map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`),
     ...(most === undefined || step.lines.length <= most ? [] : [`    ${chalk.dim(`${step.lines.length - most} more line${step.lines.length - most === 1 ? "" : "s"}: /show ${step.at}`)}`])])];
 }
+
+/** What the key for the steps shows, also while the AI writes. */
+export function lastSteps(workspace: string, sessionId: string | null): readonly string[] {
+  if (sessionId === null) return ["There is no answer yet. Ask something first."];
+  try { return openSteps(workspace, sessionId, "all", 20); } catch { return ["AMC could not check the record of this chat, so it shows no steps."]; }
+}

@@ -179,8 +179,6 @@ function rowsUntil(rows: readonly EvidenceEvent[], sessionId: string, toTurn: nu
   try { return selectForkPrefix(rows, toTurn).rows; }
   catch { throw new SessionRewindRefused("TURN", `Turn ${toTurn} is not a finished turn of this session. Pick a turn from amc session show ${sessionId}.`); }
 }
-const cannotGoOn = (toTurn: number, error: unknown): SessionRewindRefused =>
-  new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`);
 
 /**
  * Only the chat goes back, in a copy that ends with turn `toTurn`; 0 is what a copied chat brought along. Reads no file and
@@ -191,7 +189,7 @@ export function planChatBack(workspace: string, sessionId: string, all: readonly
   const rows = all.filter((row) => extractEnvelope(row.meta_json) !== null), until = rowsUntil(rows, sessionId, toTurn);
   let parts: number;
   try { parts = (words === null ? prepareForkConversation(workspace, until) : prepareForkWords(workspace, until, words).parts).length; }
-  catch (error) { throw cannotGoOn(toTurn, error); }
+  catch (error) { throw new SessionRewindRefused("FORK", `This chat cannot go on from turn ${toTurn}, so it stays as it is: ${error instanceof Error ? error.message : String(error)}`); }
   if (parts === 0) throw new SessionRewindRefused("TURN", "There is nothing in this chat before that answer.");
   return { workspace, sessionId, toTurn, parentHeadEventHash: rows.at(-1)!.event_hash, files: [], conflicts: [], uncoveredCalls: 0, unfinishedIntendedEventId: null, filesStay: true };
 }
@@ -209,7 +207,7 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
   const checkpoints = after.filter((row) => row.event_type === "audit" && metaOf(row).auditType === FILE_CHECKPOINT_AUDIT)
     .map((row) => ({ row, meta: metaOf(row), payload: payloadOf(workspace, row) }));
   try { if (only === undefined) { if (written) prepareForkWords(workspace, prefix, { stepsStay: true }); else prepareForkConversation(workspace, prefix); } }
-  catch (error) { throw cannotGoOn(toTurn, error); }
+  catch (error) { throw new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`); }
   assertNoLiveWriter(events);
   const hookRows = after.filter((row) => row.event_type === "audit").map((row) => ({ meta: metaOf(row), payload: () => payloadOf(workspace, row) }));
   const firstTs = new Map<string, number>();
