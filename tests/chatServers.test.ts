@@ -109,6 +109,29 @@ test("a chat of the page starts with the programs of its owner, keeps them in a 
     expect(f.log(workspace)).toEqual(expect.arrayContaining(["notes start", "db start"]));
     const ready = await studio.settle(task.taskId);
 
+    const use = join(studio.root, "operator-home/state/mcp-use/this-computer.json");
+    const saved = readFileSync(use);
+    const admission = (step: string, extra = {}) => studio.request(studio.taskPath(task.taskId, step), {
+      body: { expectedRevision: ready.revision, ...extra }
+    });
+    expect((await admission("release", { intent: "rest" })).status).toBe(200);
+    for (const broken of [false, true]) {
+      if (broken) writeFileSync(use, "{");
+      else expect((await f.amc(workspace, "off", "notes", "--everywhere")).code).toBe(0);
+      const reason = broken ? "AMC cannot read which tool programs are off in all your folders, so notes does not start" : "notes is off in all your folders";
+      const fresh = await post({ ...ask, clientRequestId: randomUUID() });
+      expect(fresh).toMatchObject({ status: 409, body: { code: "NATIVE_MCP_NOT_READY", error: expect.stringContaining(reason) } });
+      for (const step of ["resume", "turn", "fork"]) {
+        const refused = await admission(step, step === "resume" ? {} : { clientRequestId: randomUUID(), ...(step === "turn" ? { prompt: "Again" } : {}) });
+        const error = expect.stringContaining(reason + ", and this chat began with it.");
+        if (step === "resume") {
+          expect(refused).toMatchObject({ status: 200, body: { data: { taskId: task.taskId, state: "failed", revision: ready.revision, error } } });
+        } else expect(refused).toMatchObject({ status: 409, body: { code: "NATIVE_MCP_CHANGED", error } });
+      }
+      writeFileSync(use, saved);
+    }
+    expect(await admission("resume")).toMatchObject({ status: 200, body: { data: { taskId: task.taskId, state: "idle", error: null } } });
+
     const copy = await studio.request(studio.taskPath(task.taskId, "fork"), { body: { clientRequestId: randomUUID(), expectedRevision: ready.revision, } });
     expect(copy.status, JSON.stringify(copy.body)).toBe(202);
     expect((copy.body.data as NativeTaskView).mcp?.map(({ id }) => id)).toEqual(names);
