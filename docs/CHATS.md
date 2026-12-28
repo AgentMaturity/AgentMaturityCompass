@@ -181,6 +181,8 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 
 `amc session check` gives the same verdict as `amc agent-loop verify`, in words. "Checked" means that the record is whole and that it is signed with the key that you confirmed for this folder with `amc trust pin-monitor`. "Half checked" means that the parts of the record fit together and nobody confirmed the key yet, and the command then ends with an error for scripts. "Not checked to the end" names what is open, for example another chat of the folder that is still open, and says how to close it. A chat on the page stays open while AMC runs, so stop AMC with `amc down` first and check again. A chat in a terminal waits while a question stands in it or an answer is being written. No such check shows whether an answer is right.
 
+While the record of a folder does not check out, AMC starts no chat there. The chat, `amc ask` and the list of chats on the page say so. `amc session check` then says what is wrong and names one next step.
+
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 
 A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
