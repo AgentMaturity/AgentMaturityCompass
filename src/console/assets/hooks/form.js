@@ -40,17 +40,17 @@ const ownForm = ({ typed }) => html`<section class="pro"><h2>One of your own</h2
 
 /** One folder or all of them. A place that takes no new hook now says why. */
 function where({ start, typed }) {
-  const open = [["", "Only in this folder", start.not], ["1", "In all my folders", start.notEverywhere]];
+  const open = [["", "Only in this folder", start.not], ["1", "In all my folders", start.notEverywhere]], shut = open.find(([, , not]) => not);
   return html`<div class="k-where">${field("n-where", "Where does it count?", picks("n-where", "where", open.filter(([, , not]) => !not), typed.everywhere ? "1" : ""),
-    open.find(([, , not]) => not)?.[2] ?? "Hooks for all folders stand in AMC's own folder. No project brings them along or changes them.")}</div>`;
+    shut ? `“${shut[1]}” is not open now. ${shut[2]}` : "Hooks for all folders stand in AMC's own folder. No project brings them along or changes them.")}</div>`;
 }
 
 /** Exactly what will stand there, before the password. */
 const words = form => form?.kind === "import" ? { title: "Take them over", yes: "Take them over", here: ["Your hooks are here.", "You trust them."] }
   : { title: "Add this hook", yes: "Add it", here: ["Your hook is here.", "You trust it."] };
-export const look = ({ shown, form }) => html`${lede("Read it first.", "This is what AMC writes.", `${shown.why ? shown.why.replace(/\.?$/, ". ") : ""}${shown.sentence}`)}
+export const look = ({ shown, form, typed }) => html`${lede("Read it first.", "This is what AMC writes.", `${shown.why ? shown.why.replace(/\.?$/, ". ") : ""}${shown.sentence}`)}
   ${shown.warnings.length > 0 && html`<ul class="points">${shown.warnings.map(words => html`<li>${words}</li>`)}</ul>`}
-  <section><h2>The new files</h2><div class="k-files">${shown.writes.map(file => program(file, true))}</div></section>
+  <section><h2>The new files</h2>${typed?.everywhere && html`<p class="soft">AMC keeps them in its own folder on this computer, not in this one.</p>`}<div class="k-files">${shown.writes.map(file => program(file, true))}</div></section>
   ${shown.beside.length > 0 && html`<section><h2>These stand there already</h2><p class="soft">Your yes covers them too.</p><div class="k-files">${shown.beside.map(file => program(file, false))}</div></section>`}
   <section class="pane k-decide"><div><h2>${words(form).title}</h2><p>${shown.counts}</p></div><div class="actions">${btn(form?.kind === "import" ? "Choose again" : "Change it", { act: "n-back" })}${btn(words(form).yes, { act: "n-add", go: true })}</div></section>`;
 
