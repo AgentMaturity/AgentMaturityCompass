@@ -130,10 +130,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("messages that wait", 
       await goOn(chats);
       await complete(page);
       await page.getByText("You paused this chat. It goes on when you send a message.").waitFor();
-      await page.getByText("These wait for you.").waitFor();
+      await page.getByText("It waits for you.").waitFor();
       expect(asked(chats)).toEqual(["One"]);
       expect(await list(page).innerText()).toContain("Two");
-      await press(page, "Send the first one");
+      await press(page, "Send it");
       await expect.poll(() => asked(chats)).toEqual(["One", "Two"]);
       expect(chats.sent.find(({ body }) => body.prompt === "Two")?.body.byItself).toBeUndefined();
       await goOn(chats);

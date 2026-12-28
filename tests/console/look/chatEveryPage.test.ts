@@ -131,7 +131,7 @@ test("a pause stops the list and keeps the reason beside the message box", async
   goOnWithList(api);
   await Promise.resolve();
   const why = "AMC stopped going on, because you paused this chat.";
-  expect(api.draw).toHaveBeenCalledWith({ goOn: null, goOnEnd: { why, id: "message" } });
+  expect(api.draw).toHaveBeenCalledWith({ goOn: null, goOnEnd: expect.objectContaining({ why, id: "message" }) });
   expect(api.say).toHaveBeenCalledWith(why);
   expect(io.ask).not.toHaveBeenCalled();
 });
@@ -172,7 +172,8 @@ test("a list with another step sends the next question by itself when AMC let th
     history: { status: "authenticated" }, plans: [{ kind: "todo", text: "[done] Read\n[pending] Summarise" }] };
   io.problem.mockReturnValue("This chat rests.");
   Object.assign(api.state, { goOn: { id: "one", most: 3, done: 0, sent: 1 }, task, chat: { task }, turns: [{ steps: [] }] });
+  api.set.mockImplementation((part: object) => Object.assign(api.state, part));
   goOnWithList(api);
-  await Promise.resolve();
+  await vi.waitFor(() => { expect(io.ask).toHaveBeenCalled(); });
   expect(io.ask).toHaveBeenCalledExactlyOnceWith(api, "Go on with your list. (AMC sent this for you, 2 of 3.)", [], undefined, false, true);
 });

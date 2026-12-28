@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mcpForChat } from "../src/mcp/mcpForChat.js";
 import { mergeScopedMcpSelection, refuseKeptOffRequest } from "../src/mcp/mcpScopes.js";
-import { mcpInUse, mcpKeptOff, mcpKeptOffAt } from "../src/mcp/mcpUse.js";
+import { MCP_USE_UNREADABLE as unreadable, mcpInUse, mcpKeptOff, mcpKeptOffAt } from "../src/mcp/mcpUse.js";
 import { canonicalize } from "../src/utils/json.js";
 import { isGovernancePath } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -108,14 +108,12 @@ it("goes on with the servers that a chat began with, and in a copy when one of t
 }, 60_000);
 
 const off = "notes is off in all folders. Switch it on again first: amc mcp on user:notes --everywhere";
-const unreadable = "AMC cannot read which tool programs are off in all folders, so notes does not start. What to do: amc mcp list";
 
-it.each(["{", '{"folders":[]}'])("answers only for personal programs while the list holds %s", damaged => {
+it.each(["{", '{"folders":[]}'])("keeps every program off while the list holds %s", damaged => {
   expect(mcpKeptOff("user:notes")).toBeNull();
   mkdirSync(join(f.home, "state/mcp-use"), { recursive: true });
   writeFileSync(list(), damaged, { mode: 0o600 });
-  expect(mcpKeptOff("project:notes")).toBeNull();
-  for (const name of ["notes", "mail"]) expect(mcpKeptOff("user:" + name)).toEqual({ code: "mcp-use-unreadable", words: unreadable.replace("notes", name) });
+  for (const name of ["project:notes", "user:notes", "user:mail"]) expect(mcpKeptOff(name)).toEqual({ code: "mcp-use-unreadable", words: unreadable });
 });
 
 it("keeps the needed choice in two folders while the program is off everywhere", async () => {
@@ -154,7 +152,11 @@ it.each(["off", "damaged"])("applies the %s list to the same configuration under
     expect(() => refuseKeptOffRequest({ mcpPrompt: "mcp:notes/list", mcpPromptConfig: path }, folder)).toThrow(refused);
   }
   expect(() => refuseKeptOffRequest({ mcpPrompt: "mcp:notes/list" }, folder)).toThrow(refused);
-  for (const options of [{}, { mcpConfig: copy }, { mcpConfig: [copy] }]) expect(mergeScopedMcpSelection(options, folder)).toBe(options);
+  // A copy is nobody's saved server. It starts beside a server that is off, and nothing starts while the list is unreadable.
+  for (const options of [{}, { mcpConfig: copy }, { mcpConfig: [copy] }]) {
+    if (state === "damaged" && "mcpConfig" in options) expect(() => mergeScopedMcpSelection(options, folder)).toThrow(refused);
+    else expect(mergeScopedMcpSelection(options, folder)).toBe(options);
+  }
   expect(chat(folder, kept)).toMatchObject({ copy: true, kept: [], says: [expect.stringContaining("/mcp"), expect.stringContaining("copy")] });
   expect((await f.amc(folder, "get", "notes")).code).toBe(0);
   expect((await f.amc(folder, "sign", "notes", "--scope", "user", "--expect-digest", kept[0]!.sha256)).code).toBe(0);
