@@ -165,3 +165,37 @@ test("the page spends each decision once, keeps the question through sign-in and
     expect(program.chat.state).toBe("ready");
   } finally { vi.useRealTimers(); await close(); }
 });
+
+test.each([
+  [{ status: 500 }, "AMC could not read your helper chats."],
+  [{ status: 403 }, ""],
+  [{ code: "HISTORY_UNAVAILABLE" }, "AMC could not check the record. Start a new chat."]
+])("the helper list explains a failed read (%j)", async (failure, words) => {
+  const { unreadHelpers } = await import("../../../src/console/assets/chat/server.js");
+  expect(unreadHelpers(failure)).toBe(words);
+});
+
+test.each(["success", "timeout", "left"])("after the first helper list times out the next look ends in %s", async outcome => {
+  const { refresh } = await import("../../../src/console/assets/chat/flow.js");
+  const server = await import("../../../src/console/assets/chat/server.js");
+  const state = { open: null, chat: null, chats: [], late: true, listNotice: "", can, signedOut: false };
+  const change = vi.fn((patch: object) => Object.assign(state, patch));
+  const look = vi.spyOn(server, "allChats").mockResolvedValue(outcome === "timeout"
+    ? { tasks: [], error: { name: "TimeoutError" } } : { tasks: [task], error: undefined });
+  try {
+    const pending = refresh({ state, draw: change, set: change });
+    state.signedOut = outcome === "left";
+    await pending;
+    if (outcome === "left") expect(change).not.toHaveBeenCalled();
+    else expect(state).toMatchObject({ late: false, chats: outcome === "success" ? [task] : [],
+      listNotice: outcome === "timeout" ? "AMC could not read your helper chats." : "" });
+  } finally { look.mockRestore(); }
+});
+
+test("the page names the helpers left out of the price of an answer", () => {
+  const paid = { taskId: id, agentId: "default", provider: "openai", state: "idle", revision: 1, usage: { apiCost: { usd: 0.25, basis: "provider-reported" } } };
+  const step = { cursor: 2, turn: 1, kind: "tool", text: "delegate reports", toolCallId: "reports", status: "completed" };
+  const chat = { task: paid, events: [{ ...events[0], kind: "user" }, step, { ...events[1], kind: "assistant", cursor: 3 }] };
+  const view = now({ can, ...stateFor({ can }, chat) });
+  expect(String(talk(view))).toContain("$0.25 without its helpers");
+});

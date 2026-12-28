@@ -67,3 +67,15 @@ test("layer details cannot supply a level for a different report, agent or avera
   expect(verifiedLayers(report, { ...row, runId: "two" }, "agent0")).toBeNull();
   expect(verifiedLayers(report, { ...row, level: null }, "agent0")).toBeNull();
 });
+
+test.each([
+  ["asked", "The questions are answered."], ["understood", "AMC understood you."], ["explained", "AMC understood you."],
+  ["proposed", "The plan is ready. Somebody else reads it."], ["direction_approved", "The plan is agreed."],
+  ["built", "Read what the AI wrote, then close the run."], ["reviewed", "The work is checked. Other people sign it off."],
+  ["completion_approved", "The live key is made."]
+])("the agent page explains the next step after %s", (step, words) => {
+  const agent = { agentId: project.agentId, project: { ...project, step }, inbox: { step, gates: {} }, next: "Continue" };
+  expect(nextStep(agent, { ...base, readiness: { selfApprovalAllowed: false } })[1]).toBe(words);
+  expect(nextStep({ ...agent, here: true, next: "Make a new version" }, base).slice(0, 3))
+    .toEqual(["Make a new version", "A rule or a file has changed.", "Open the plan"]);
+});

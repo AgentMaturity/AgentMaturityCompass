@@ -124,3 +124,27 @@ test("real revisions from the four plan states lead through the questions and an
     expect(page()).not.toMatch(/undefined|NaN|\[object/);
   }
 }, 180_000);
+
+test.each(["suggested", "another", "left", "error"])("the list of models respects the current choice after %s", async outcome => {
+  const server = await import("../../../src/console/assets/chat/server.js");
+  const state = { current: "providers", providers: [{ id: "gemini-audio", credential: { configured: true } }],
+    edits: { providers: { providers: "" } }, ais: {} as Record<string, { why?: string }> };
+  const set = (patch: object) => Object.assign(state, patch);
+  const api = { state, set, draw: set };
+  const read = vi.spyOn(server, "modelsOf").mockImplementation(async () => {
+    if (outcome === "another") state.edits.providers.providers = "stub";
+    if (outcome === "left") state.current = "path";
+    if (outcome === "error") throw new Error("No models here");
+    return { models: [{ id: "first" }, { id: "second" }], suggested: "second" };
+  });
+  try {
+    await partActs.pick("gemini-audio:", null, api);
+    expect(read).toHaveBeenCalledWith("gemini");
+    expect(state.edits.providers.providers).toBe(outcome === "suggested" ? "gemini-audio:second" : outcome === "another" ? "stub" : "gemini-audio:");
+    if (outcome === "error") expect(state.ais["gemini-audio:"]?.why).toContain("No models here");
+    if (outcome === "suggested") {
+      await partActs.pick("gemini-audio:", null, api);
+      expect(read).toHaveBeenCalledOnce();
+    }
+  } finally { read.mockRestore(); }
+});

@@ -300,3 +300,30 @@ describe("enforce resource manifest", () => {
     });
   });
 });
+
+test("a changed gate policy needs review and a valid signature", async () => {
+  const { defaultGatePolicy, writeSignedGatePolicy } = await import("../../src/ci/gate.js");
+  withWorkspace(workspace => {
+    const before = process.env.AMC_VAULT_PASSPHRASE;
+    process.env.AMC_VAULT_PASSPHRASE = "gate-policy-fixture";
+    try {
+      const agentId = "default";
+      initWorkspace({ workspacePath: workspace, agentId, trustBoundaryMode: "isolated" });
+      const { gatePolicy: policyPath, gatePolicySig } = getAgentPaths(workspace, agentId);
+      const write = (minOverall: number) => writeSignedGatePolicy({ workspace, policyPath, policy: { ...defaultGatePolicy(), minOverall } });
+      const decision = () => evaluateEnforceResourceLifecycle({ workspace, agentId }).decision;
+      write(3);
+      writeEnforceResourceManifest({ workspace, agentId });
+      expect(decision()).toBe("accept");
+      write(4);
+      expect(decision()).toBe("review");
+      writeFileSync(gatePolicySig, "{}");
+      expect(decision()).toBe("block");
+      rmSync(gatePolicySig);
+      expect(decision()).toBe("block");
+    } finally {
+      if (before === undefined) delete process.env.AMC_VAULT_PASSPHRASE;
+      else process.env.AMC_VAULT_PASSPHRASE = before;
+    }
+  });
+});

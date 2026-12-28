@@ -62,3 +62,14 @@ describe("P01 recent usage and truthful serialized token shares", () => {
     expect(text).not.toContain("serialized token subtotal");
   });
 });
+
+it("the terminal reports helpers separately from the parent's usage", async () => {
+  const { usageInWords } = await import("../src/setup/nativeChatSummary.js");
+  const own = rows(0), child = rows(1).map(row => ({ ...row, session_id: "helper" }));
+  const sent = { ...own[0]!, event_type: "agent_delegation_started", id: "delegate", meta_json: '{"childSessionId":"helper"}' } as EvidenceEvent;
+  const parent = projectNativeRunUsage([...own, sent, ...child], sessionId);
+  expect(parent.helpers).toBe(1);
+  expect(parent.totals).toEqual(projectNativeRunUsage(own, sessionId).totals);
+  expect(usageInWords(parent)).toContain("helpers not counted");
+  expect(usageInWords(projectNativeRunUsage(child, "helper"))).not.toContain("helpers not counted");
+});

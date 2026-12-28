@@ -108,3 +108,23 @@ describe("what an owner wrote", () => {
     expect(YAML.parse(text).domainRuleProposals.length).toBeGreaterThan(1);
   }, LOADED_MS);
 });
+
+test.each(["unsigned", "edited", "resigned"])("the agent update checks the file reviewed by the owner (%s)", async state => {
+  const { saveAgentConfig, signedAgentConfig } = await import("../../src/fleet/registry.js");
+  const workspace = fleet(), id = "reports";
+  await add(workspace, { agentId: id, templateId: "openai" });
+  const { agentConfig, agentConfigSig } = getAgentPaths(workspace, id);
+  const { config, seen } = signedAgentConfig(workspace, id);
+  if (state === "unsigned") rmSync(agentConfigSig);
+  else writeFileSync(agentConfig, readFileSync(agentConfig, "utf8") + "\n# reviewed separately\n");
+  const before = readFileSync(agentConfig);
+  if (state === "resigned") {
+    signAgentConfig(workspace, id);
+    expect(() => saveAgentConfig(workspace, config, seen)).toThrow(/changed|different/i);
+    expect(verifyAgentConfigSignature(workspace, id).valid).toBe(true);
+  } else {
+    expect(() => signedAgentConfig(workspace, id)).toThrow("fix-signatures --agent reports");
+    expect(() => updateAgentProvider(workspace, id, config.provider)).toThrow("fix-signatures --agent reports");
+  }
+  expect(readFileSync(agentConfig)).toEqual(before);
+});

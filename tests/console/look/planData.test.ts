@@ -247,3 +247,19 @@ test.each([true, false])("the missing approver stays in the record when solo app
   expect(needed.includes("Nothing.")).toBe(permitted);
   expect(text.slice(text.indexOf("Mandatory"))).toContain("NO_SECOND_APPROVER");
 });
+
+test.each(["aspire", "assemble", "adapt", "activate"])("a changed resource calls for a new version of %s", async stage => {
+  const { outOfDate } = await import("../../../src/console/assets/make/planWords.js");
+  const ctx = base({ stage, step: "proposed" }, { readiness: { gates: {}, items: [{ id: "resources.current", status: "BLOCKED", reasonCodes: ["RESOURCE_DRIFTED"] }] } });
+  const move = { act: { label: "Change an answer" } };
+  expect(outOfDate(ctx, move)).toBe(true);
+  expect(outOfDate(ctx, {})).toBe(false);
+  expect(headline(ctx, move)).toEqual(["A rule or a file has changed.", "Make a new version."]);
+  expect(boxText(ctx, move)).toBe((stage === "aspire" ? "" : "It can stay as it is. ") + "AMC then makes a new version with the rules and files of today. You go through its steps once more.");
+  const { dress } = await import("../../../src/console/assets/make/plan.js");
+  const page = String(dress({ ...ctx, allowed: { ...ctx.allowed, ask: { allowed: true } },
+    options: { workspace: { start: { deployFromHere: true } } } }, { move, state: "todo", html: {} }));
+  const box = page.split('aria-label="What to do now">')[1]!.split("</section>")[0]!;
+  expect(box.match(/class="btn go/g)).toHaveLength(1);
+  expect(box).toContain("Change my answers");
+});

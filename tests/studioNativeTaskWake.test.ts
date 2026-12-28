@@ -125,3 +125,14 @@ test.each(["SCOPE_CHANGED", "NATIVE_SCOPE_CHANGED"])("a chat that cannot restart
   expect(whyNot(new NativeTaskServiceError(reason, 409, "detail"), f.workspace))
     .toBe("The tools that this agent may use have changed since the chat began. Start a new chat to go on.");
 });
+
+test.each(["idle", "released"])("only the owner reads background commands while a chat is %s", async how => {
+  const { clearAgentMarkersForTest } = await import("./helpers/agentMarkers.js");
+  clearAgentMarkersForTest();
+  try {
+    const id = await chat(), path = f.taskPath(id, "background");
+    if (how === "released") expect((await f.control(id, "release", 1)).body.data.state).toBe("released");
+    expect((await f.request(path, { identity: "other" })).status).toBe(404);
+    expect(await f.request(path)).toMatchObject({ status: 200, body: { data: { commands: [] } } });
+  } finally { vi.unstubAllEnvs(); }
+}, 60_000);

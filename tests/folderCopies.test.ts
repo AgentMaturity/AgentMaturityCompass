@@ -343,3 +343,42 @@ test("the copy reads Git settings with the project's file filters turned off", a
     expect(git("config", "--get", "filter.notes.required")).toBe("true");
   } finally { git("config", "--remove-section", "filter.notes"); }
 });
+
+test("an owner sees the work already taken and what changed since before removing the copy", async () => {
+  useTestGit();
+  const name = "orchids", chat = "f".repeat(64), password = "fixture";
+  const owner = { userId: "owner", username: "sam", confirm: vi.fn(async (word: string) => {
+    if (word !== password) throw new StepRefusal(403, "PASSWORD_WRONG", "That is not your password.");
+  }) };
+  const auth = { ...owner, nativeCsrfToken: "x", sessionAuthSource: "LOCAL_USER", roles: new Set(["OWNER"]) };
+  const native = { principalId: "session:LOCAL_USER:owner", demo: false, admissionActor: {}, currentAuth: () => auth, executionAllowed: () => true, owner };
+  vi.spyOn(drafts, "personalChat").mockReturnValue({ folderCopy: name, pendingTurn: false } as NativeTaskDescriptor);
+  const ask = async (step: string, body?: object) => {
+    const path = "/api/v1/copies" + step, method = body ? "POST" : "GET";
+    const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), {
+      url: path + (step === "/work" ? "?chat=" + chat : ""), method,
+      socket: { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 1 },
+      headers: { host: "127.0.0.1:1", origin: "http://127.0.0.1:1", "content-type": "application/json", "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": "x" }
+    });
+    let status = 200, text = "";
+    const res = { setHeader: () => undefined, writeHead: (code: number) => { status = code; return res; },
+      set statusCode(code: number) { status = code; }, end: (value: string) => { text = value; } };
+    expect(await handleCopiesRoute(path, method, req as never, res as never, { workspace, nativeTasks: native as never })).toBe(true);
+    return { status, body: JSON.parse(text) as { data?: { mark?: string; removeMark?: string } } };
+  };
+  expect(await ask("", { name, agentId: "default" })).toMatchObject({ status: 201, body: { data: { name } } });
+  expect(await ask("")).toMatchObject({ status: 200, body: { data: { copies: expect.arrayContaining([{ name, branch: "amc/orchids" }]) } } });
+  const file = "orchids.txt";
+  writeFileSync(join(copyTop(workspace, name), file), "Tulip");
+  const preview = await ask("/work");
+  expect(preview).toMatchObject({ status: 200, body: { data: { open: [file], taken: [], since: [], leftOut: [], more: false } } });
+  expect(await ask("/remove", { chat, password })).toMatchObject({ status: 409, body: { code: "COPY_REFUSED" } });
+  expect(await ask("/take-over", { chat, password, mark: preview.body.data?.mark })).toMatchObject({ status: 200, body: { data: { files: 1 } } });
+  writeFileSync(join(workspace, file), "Orchid");
+  const read = await ask("/work");
+  expect(read).toMatchObject({ status: 200, body: { data: { open: [], taken: [file], since: [file] } } });
+  expect(await ask("/remove", { chat, password })).toMatchObject({ status: 409, body: { code: "COPY_REFUSED" } });
+  expect(await ask("/remove", { chat, password, removeMark: read.body.data?.removeMark })).toMatchObject({ status: 200, body: { data: { branch: "amc/orchids" } } });
+  expect(copyStands(workspace, name)).toBe(false);
+  expect(readFileSync(join(workspace, file), "utf8")).toBe("Orchid");
+});

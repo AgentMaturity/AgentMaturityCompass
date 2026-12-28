@@ -62,4 +62,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("in the browser", () =
       await page.getByRole("heading", { level: 1, name: /^What do you need/ }).waitFor();
     }, { chats, at: "?chat=new" });
   });
+
+  test.each([
+    ["default", "anthropic", "claude-opus-5-6", "amc chat"],
+    ["reminder-writer-a4", "anthropic", "claude-opus-5-6", "amc chat --agent reminder-writer-a4"],
+    ["default", "openai", "gpt-5.5", "amc chat --ai openai/gpt-5.5"],
+    ["default", "ollama", "desk model", "amc chat --ai 'ollama/desk model'"],
+    ["default", "ollama", "writer's", "amc chat --ai 'ollama/writer'\\''s'"],
+    ["default", "stub", "stub", "amc chat"]
+  ] as const)("the terminal command follows the open chat of %s with %s and %s", (agent, provider, model, command) => {
+    const chats = clinic({ agent, order: [{ provider: "anthropic", model: "claude-opus-5-6" }] });
+    const { view } = chats.add(["What time?", "Nine."], { agentId: agent, provider, model, state: "idle" });
+    return withChat(browser, async ({ page }) => {
+      const line = page.locator(".cmd").filter({ hasText: "The same in the terminal" });
+      expect(await line.locator("code").textContent()).toBe(command);
+      expect(await line.locator("[data-act=amc-copy]").getAttribute("data-val")).toBe(command);
+    }, { chats, at: `?agent=${agent}&chat=${view.taskId}`, options: { viewport: { width: 1440, height: 900 } } });
+  });
 });

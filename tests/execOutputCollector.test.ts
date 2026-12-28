@@ -246,6 +246,52 @@ it("refuses an invalid capture cap before starting the child", async () => {
   } finally { rmSync(workspace, { recursive: true, force: true }); }
 });
 
+describe("live output with named values", () => {
+  it.each([
+    { values: ["x"], chunks: ["x", "\n"], expected: SCRUB_PLACEHOLDER + "\n" },
+    { values: ["part\ntwo"], chunks: ["part\n", "two\n"], expected: SCRUB_PLACEHOLDER + "\n" },
+    { values: ["shared-key", "shared-key-more"], chunks: ["shared-key-more\nshared-key\n"], expected: (SCRUB_PLACEHOLDER + "\n").repeat(2) },
+    { values: ["unfinished"], chunks: ["unfin"], expected: "unfin" },
+  ])("flushes $chunks with exact named values removed", ({ values, chunks, expected }) => {
+    const shown: string[] = [], stream = new OutputCollector(128, [], text => shown.push(text), values);
+    for (const chunk of chunks) stream.push(Buffer.from(chunk));
+    stream.end();
+    expect(shown.join("")).toBe(expected);
+    expect(stream.snapshot().text).toBe(expected);
+  });
+
+  it.each(["", "\n"])("streams a long line with ending %j and bounds the record", ending => {
+    const { c, teed } = collect(64, ["private-key"]);
+    const body = "a".repeat(4096);
+    c.push(Buffer.from(body + "private-"));
+    expect(teed.join("")).toBe(body.slice(2));
+    c.push(Buffer.from("key" + ending));
+    c.end();
+    expect(teed.join("")).toBe(body + SCRUB_PLACEHOLDER + ending);
+    expect(c.snapshot().text).toHaveLength(64);
+    expect(c.snapshot().text.endsWith(SCRUB_PLACEHOLDER + ending)).toBe(true);
+  });
+
+  it("scrubs both output streams independently", async () => {
+    const shown = { stdout: "", stderr: "" };
+    const result = await runProcess({ argv: [process.execPath, "-e",
+      'process.stdout.write("out private-"); process.stderr.write("err private-key"); process.stdout.write("key")'],
+      cwd: tmpdir(), env: {}, stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 128,
+      scrubValues: ["private-key"], graceMs: 100, onOutput: (stream, part) => { shown[stream] += part; } }).done;
+    expect(shown).toEqual({ stdout: "out " + SCRUB_PLACEHOLDER, stderr: "err " + SCRUB_PLACEHOLDER });
+    expect([result.stdout.text, result.stderr.text]).toEqual([shown.stdout, shown.stderr]);
+  });
+
+  it("recognises the longer value across a chunk ending with the shorter one", () => {
+    const shown: string[] = [], stream = new OutputCollector(128, [], text => shown.push(text), ["shared-key", "shared-key-more"]);
+    stream.push(Buffer.from("shared-key"));
+    stream.push(Buffer.from("-more\n"));
+    stream.end();
+    expect(shown.join("")).toBe(SCRUB_PLACEHOLDER + "\n");
+    expect(stream.snapshot().text).toBe(SCRUB_PLACEHOLDER + "\n");
+  });
+});
+
 it("scrubs overlapping values across lines and reads", () => {
   const left = "first-line\nshared-part", right = "shared-part\nlast-line";
   const text = "start first-line\nshared-part\nlast-line end\n";

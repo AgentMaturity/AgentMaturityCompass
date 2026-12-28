@@ -254,6 +254,73 @@ describe("in a real chat", () => {
     expect((await call("POST", `${PATH}/small-changes`, "ada", ["OWNER"], yes)).status).toBe(409);
     expect(smallChangesPermission(workspace)).toBeNull();
   }, 120_000);
+
+  const garden = ".agents/copies/garden";
+  function makeGarden() {
+    mkdirSync(join(workspace, garden, "notes"), { recursive: true });
+    writeFileSync(join(workspace, garden, ".git"), "gitdir: fixture");
+  }
+
+  it.each(["OWNER", "VIEWER"] as const)("a copy asks the same people as the folder with a second %s", async role => {
+    makeGarden();
+    addUser({ workspace, username: "ines", password: PASSWORD, roles: [role] });
+    const which: unknown[] = [];
+    for (const copy of ["garden", undefined]) {
+      const result = await write("notes/one.txt", { ...(copy && { copy }), person: request => {
+        const page = approvalCallField(workspace, request, "PENDING",
+          { isAdmin: false, username: "ada", userId: userId("ada"), roles: ["OWNER"], sessionAuthSource: "LOCAL_USER" } as never);
+        which.push([page.call && "folder" in page.call ? page.call.folder : null, page.smallChanges]);
+        no(request);
+      } });
+      expect(result.asked).toBe(1);
+    }
+    const choice = role === "OWNER" ? "owner" : "yes";
+    expect(which).toEqual([[garden, choice], [".", choice]]);
+    expect(listStandingYes(workspace)).toEqual([]);
+  }, 120_000);
+
+  it("small changes stay in the copy and ask again in the folder", async () => {
+    makeGarden();
+    const first = await write("notes/one.txt", { copy: "garden", person: request => answer(request, "small-changes") });
+    const next = await write("notes/two.txt", { chat: first.chat });
+    expect([first.asked, next.asked]).toEqual([1, 0]);
+    expect(onDisk(garden + "/notes/two.txt")).toBe("new notes/two.txt\n");
+    expect(onDisk("notes/two.txt")).toBeNull();
+    expect((await write("package.json", { chat: first.chat })).asked).toBe(1);
+    expect(onDisk(garden + "/package.json")).toBeNull();
+    expect((await write("notes/two.txt")).asked).toBe(1);
+    expect(onDisk("notes/two.txt")).toBeNull();
+  }, 180_000);
+
+  it.each(["garden", undefined])("diff and rewind name each file from the top of %s", async copy => {
+    makeGarden();
+    for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
+    const { diff } = await import("../src/setup/chat-commands/diff.js"), { rewind } = await import("../src/setup/chat-commands/rewind.js");
+    const base = copy ? garden : ".";
+    mkdirSync(join(workspace, base, "src"), { recursive: true });
+    const first = await write("notes/same.txt", { ...(copy && { copy }), person: request => answer(request) });
+    await write("src/same.txt", { chat: first.chat, person: request => answer(request) });
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    const lines: string[] = [], say = (line: string) => lines.push(line);
+    const view = { workspace, sessionId: first.chat, say, log: say, error: say, question: async () => "rewind", copyWaits: true } as unknown as ChatCommandView;
+    try {
+      await diff.run("", view);
+      expect(lines.join("\n")).toContain("src/same.txt");
+      expect(lines.join("\n")).not.toContain("notes/same.txt");
+      await diff.run("chat", view);
+      expect(lines.join("\n")).toContain("notes/same.txt");
+      await expect(rewind.run("chat same.txt", view)).rejects.toThrow("More than one file has this name");
+      await rewind.run("chat notes/same.txt", view);
+      expect(onDisk(base + "/notes/same.txt")).toBeNull();
+      expect(onDisk(base + "/src/same.txt")).toBe("new src/same.txt\n");
+      await rewind.run("", view);
+      expect(onDisk(base + "/src/same.txt")).toBeNull();
+      expect(lines.join("\n")).not.toContain(".agents/copies/");
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else Reflect.deleteProperty(process.stdin, "isTTY");
+    }
+  }, 120_000);
 });
 
 test.each([".github/workflows/x.yml", ".circleci/config.yml", ".vscode/tasks.json", ".idea/x.xml", ".husky/pre-commit", ".devcontainer/a.json", ".claude/settings.json", ".codex/a.toml",

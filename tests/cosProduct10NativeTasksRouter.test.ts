@@ -400,3 +400,16 @@ test("a signed plan opts into reading the folder and can leave that choice out",
   expect(paths).toHaveProperty([...body, "properties", "readsFolder", "const"], true);
   expect(paths).toHaveProperty([...body, "required"], expect.not.arrayContaining(["readsFolder"]));
 });
+
+test("the command list names the commands that gave way for their owner", async () => {
+  const f = await fixture();
+  const command = { id: "one", command: "node server.js", state: "ended" as const, startedAt: 1, endedAt: 2, ended: "stopped" as const, output: "ready", cut: false };
+  f.service.background.mockResolvedValueOnce({ commands: [command], gaveWay: [command.command], stopped: false });
+  const list = () => fetch(f.origin + "/api/v1/native-tasks/" + taskId + "/background?agentId=default");
+  expect(await (await list()).json()).toMatchObject({ data: { commands: [command], gaveWay: [command.command] } });
+  expect(f.service.background).toHaveBeenCalledWith(expect.objectContaining({ principalId: "session:LOCAL_USER:" + human.userId }), taskId, undefined);
+  f.service.background.mockRejectedValueOnce(new NativeTaskServiceError("TASK_NOT_FOUND", 404, "No such chat."));
+  const hidden = await list();
+  expect(hidden.status).toBe(404);
+  expect(await hidden.text()).not.toContain(command.command);
+});
