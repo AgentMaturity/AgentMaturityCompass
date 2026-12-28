@@ -17,7 +17,7 @@ import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/b
 import { connect, firstSend } from "./chat/connect.js";
 import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
-import { every, everyActs, everyKeys, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
+import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
@@ -477,7 +477,7 @@ const acts = {
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
     if (isGoal(field().value)) return goal(api, field().value);
-    if (isEvery(field().value)) return api.state.goOn ? refuse(api, "AMC goes on by itself in this chat now. Press “Stop going on” first.") : every(api, field().value);
+    if (isEvery(field().value)) return api.state.goOn && !everyLine(api.state) ? refuse(api, "AMC goes on by itself in this chat now. Press “Stop going on” first.") : every(api, field().value);
     if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);
     if (!api.state.ai && field().value.trim()) return firstSend(api);
     if (!now(api.state).busy && form?.dataset?.act !== "idea") noticeWish(api, field().value);
