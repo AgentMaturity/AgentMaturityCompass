@@ -1,0 +1,244 @@
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Command } from "commander";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { registerCopyCommands } from "../src/cli-copy-commands.js";
+import { registerSkillCarryCommands } from "../src/cli-skills-carry.js";
+import { registerSettingsSetsCommands } from "../src/cli-settings-sets-commands.js";
+const io = vi.hoisted(() => ({
+  open: vi.fn(),
+  vault: vi.fn(),
+  list: vi.fn(),
+  read: vi.fn(),
+  folder: vi.fn(),
+  make: vi.fn(),
+  manifest: vi.fn(),
+  restore: vi.fn(),
+  ask: vi.fn(),
+  audit: vi.fn(),
+  fetch: vi.fn(),
+  look: vi.fn(),
+  plan: vi.fn(),
+  apply: vi.fn(),
+  last: vi.fn(),
+  change: vi.fn(),
+  lines: vi.fn(),
+  allow: vi.fn(),
+  keep: vi.fn(),
+  forget: vi.fn()
+}));
+vi.mock("../src/cli/ask/askRun.js", () => ({ openKey: io.open }));
+vi.mock("../src/cli/ask/askWords.js", () => ({ AskRefusal: class extends Error {} }));
+vi.mock("../src/cli/copyPassword.js", () => ({
+  nobodyToAsk: () => false,
+  copyPassword: vi.fn(),
+  newCopyPassword: vi.fn(),
+  inspectable: () => "cannot open"
+}));
+vi.mock("../src/ops/backup/copyDesk.js", () => ({ copyFolder: io.folder, listCopies: io.list, newPlace: () => "new", readBack: io.read }));
+vi.mock("../src/ops/backup/backupEngine.js", () => ({
+  createBackupAsync: io.make,
+  printBackup: io.manifest,
+  restoreBackup: io.restore,
+  backupReplacementTrust: () => "local"
+}));
+vi.mock("../src/trust/trustContext.js", () => ({ loadTrustContext: (value: unknown) => value }));
+vi.mock("../src/vault/vault.js", () => ({ vaultExists: io.vault }));
+vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: () => ({ ok: false }) }));
+vi.mock("inquirer", () => ({ default: { prompt: async () => ({ go: false }) } }));
+vi.mock("../src/credentials/credentialsPaths.js", () => ({ resolveAmcHome: () => process.env.AMC_HOME }));
+vi.mock("../src/ops/audit.js", () => ({ appendOpsAuditEvent: io.audit }));
+vi.mock("../src/skills/gitAddress.js", () => ({ readAddress: () => ({ host: "example.org", url: "fixture", commit: "abc" }) }));
+vi.mock("../src/skills/pluginDesk.js", () => ({ fetchRow: () => ({ auditType: "fetch", payload: {} }) }));
+vi.mock("../src/skills/pluginGitFetch.js", () => ({ withFetchedPlugin: io.fetch }));
+vi.mock("../src/skills/skillFetch.js", () => ({
+  lookAtSkills: io.look,
+  planTaking: io.plan,
+  refuseTaking: vi.fn(),
+  skillCards: () => [],
+  skillFolders: vi.fn()
+}));
+vi.mock("../src/skills/skillGive.js", () => ({
+  packSkill: () => ({ file: "sample.zip", bytes: Buffer.from("sample"), warnings: ["inspect"], row: { auditType: "save", payload: {} } })
+}));
+vi.mock("../src/skills/skillSteps.js", () => ({ refuseBeforeDeciding: vi.fn() }));
+vi.mock("../src/settings/keptSettings.js", () => ({ keptView: () => ({ start: null }) }));
+vi.mock("../src/settings/profiles.js", () => ({
+  keepSet: io.keep,
+  forgetSet: io.forget,
+  settingsSets: () => [{ id: "quiet", title: "Quiet", about: "Less", values: { volume: 1 } }]
+}));
+vi.mock("../src/settings/register.js", () => ({
+  isSettingId: (id: string) => id !== "unknown",
+  settingAt: (id: string) => ({ title: id, control: { default: 0 }, ...(id === "paid" ? { careful: "Costs", asks: "Sure?" } : {}) })
+}));
+vi.mock("../src/settings/settingsStore.js", () => ({
+  changeSettings: io.change,
+  lastChange: io.last,
+  settingsOf: () => ({ get: () => 0 }),
+  startsWith: () => ({}),
+  settingsPath: () => join(process.env.AMC_HOME!, "unwritten"),
+  SettingsError: class extends Error {
+    constructor(_: string, _status: number, message: string) {
+      super(message);
+    }
+  }
+}));
+vi.mock("../src/settings/startSettings.js", () => ({ USUAL_HERE: { id: "usual" } }));
+vi.mock("../src/settings/settingTypes.js", () => ({ inWords: (_: unknown, value: number) => String(value) }));
+vi.mock("../src/settings/handEdit.js", () => ({ settingsText: vi.fn(), settingsFromText: vi.fn() }));
+vi.mock("../src/setup/nativeChatEditor.js", () => ({ editWords: vi.fn() }));
+vi.mock("../src/settings/otherPrograms.js", () => ({
+  PROGRAM_FILES: {},
+  readAnySettings: () => ({
+    title: "Choices",
+    values: { volume: 2, paid: 1, unknown: 1 },
+    lines: [{ text: "Notes" }],
+    left: [{ what: "old", why: "unused" }]
+  })
+}));
+vi.mock("../src/settings/transfer.js", () => ({ bringLines: io.lines, MOST_FILE_CHARACTERS: 100, settingsFile: () => "sample\n" }));
+vi.mock("../src/you/aboutYouPerson.js", () => ({ assertAboutYouAllowed: io.allow }));
+let root: string;
+const exit = process.exitCode;
+beforeEach(() => {
+  vi.clearAllMocks();
+  root = mkdtempSync(join(process.env.AMC_HOME!, "transfer-"));
+  mkdirSync(join(root, ".amc"));
+  vi.spyOn(process, "cwd").mockReturnValue(root);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  io.folder.mockReturnValue(root);
+  io.vault.mockReturnValue(true);
+  io.ask.mockResolvedValue(null);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  process.exitCode = exit;
+});
+async function run(...args: string[]): Promise<string> {
+  const cmd = new Command();
+  registerCopyCommands(cmd.command("backup"));
+  registerSkillCarryCommands(cmd.command("skills"), io.ask, (error) => {
+    throw error;
+  });
+  let result = "";
+  registerSettingsSetsCommands(cmd.command("settings"), {
+    answer: async (work) => {
+      result = await work("me", { workspace: root });
+    },
+    row: () => "current"
+  });
+  const log = vi.mocked(console.log).mockClear(),
+    err = vi.mocked(console.error).mockClear();
+  await cmd.parseAsync(args, { from: "user" });
+  return [...log.mock.calls, ...err.mock.calls, result].flat().join("\n");
+}
+
+test("backup list names only this workspace's copies and automatic creation reads its copy back", async () => {
+  io.list.mockReturnValueOnce([]).mockReturnValue([{ file: "work", madeTs: 0, bytes: 1000000 }]);
+  expect(await run("backup", "list")).toContain("no copy");
+  expect(await run("backup", "list")).toContain("1.0 MB  work");
+  expect(JSON.parse(await run("backup", "list", "--json"))).toMatchObject({ folder: root });
+  io.vault.mockReturnValueOnce(false);
+  expect(await run("backup", "create")).toContain("not set up");
+  io.make.mockResolvedValue({ outFile: "new", backupId: "id" });
+  io.read.mockReturnValue({ whole: true, current: false, madeTs: 0, files: 4 });
+  expect(await run("backup", "create")).toMatch(/compared all 4 files[\s\S]*reading only/);
+  await run("backup", "create", "--out", "other");
+  expect(io.read).toHaveBeenCalledOnce();
+});
+
+test("backup open requires a new directory and passes foreign key trust for reading only", async () => {
+  const file = join(root, "archive.amcbackup");
+  expect(await run("backup", "open", file)).toContain("no file");
+  writeFileSync(file, "dummy");
+  io.manifest
+    .mockImplementationOnce(() => {
+      throw new Error();
+    })
+    .mockReturnValue({ workspace: { pathHint: "other" }, signing: { auditorFingerprint: "fixture" } });
+  expect(await run("backup", "open", file)).toContain("damaged");
+  expect(await run("backup", "open", file, "--pubkey", file, "--to", root)).toContain("writes over nothing");
+  expect(io.restore).not.toHaveBeenCalled();
+  io.restore.mockResolvedValue({
+    restoredTo: "output",
+    report: { trusted: false },
+    ledger: { ok: false, errors: ["Session c missing seal", "other"] }
+  });
+  expect(await run("backup", "open", "archive.amcbackup", "--pubkey", file)).toMatch(/whose key.*[\s\S]*stay locked[\s\S]*RESTORE_WARNING/);
+  expect(io.restore).toHaveBeenCalledWith(
+    expect.objectContaining({
+      readingOnly: true,
+      toDir: join(root, "archive-files"),
+      trust: { pubkey: { path: file, purposes: ["artifact-seal"] } }
+    })
+  );
+  io.read.mockReturnValue({ whole: false, wrongPassword: true });
+  expect(await run("backup", "try", file)).toContain("not the password");
+});
+
+test("skill previews require a separate decision for taking only the chosen files", async () => {
+  io.fetch.mockImplementation((_: unknown, _home: string, _folder: string, read: (f: unknown) => unknown) => read({}));
+  const skill = { name: "one", folder: "one", why: null, about: "text" };
+  io.look.mockReturnValue({
+    skills: [skill, { ...skill, name: "two", folder: "two" }, { ...skill, name: "bad", why: "invalid" }],
+    more: 1
+  });
+  io.ask.mockResolvedValueOnce("blocked");
+  await expect(run("skills", "get", "source")).rejects.toThrow("blocked");
+  expect(io.fetch).not.toHaveBeenCalled();
+  expect(await run("skills", "get", "source")).toContain("Say which ones");
+  await expect(run("skills", "get", "source", "bad")).rejects.toThrow("Nothing was changed");
+  expect(io.plan).not.toHaveBeenCalled();
+  io.plan.mockReturnValue({
+    taken: [{ name: "one", notes: [], step: { row: { auditType: "take", payload: {} }, run: io.apply } }],
+    left: []
+  });
+  expect(await run("skills", "get", "source", "one", "--path", "sub")).toContain("skills review one");
+  expect(io.plan).toHaveBeenCalledWith({}, expect.objectContaining({ folder: "sub" }), ["one"], root);
+  expect(io.ask.mock.calls.at(-1)?.[1]).toBe("take");
+  expect(io.audit).toHaveBeenLastCalledWith(expect.objectContaining({ auditType: "take", payload: { by: "terminal", username: null } }));
+  expect(io.apply).toHaveBeenCalledOnce();
+});
+
+test("saved skills and settings stay private and never replace earlier files", async () => {
+  expect(await run("skills", "save", "one")).toContain("Look at these places");
+  expect(statSync(join(root, "sample.zip")).mode & 0o777).toBe(0o600);
+  await expect(run("skills", "save", "one")).rejects.toThrow("already");
+  const file = join(root, "settings.json");
+  await run("settings", "export", file);
+  await expect(run("settings", "export", file)).rejects.toThrow("already");
+  expect(readFileSync(file, "utf8")).toBe("sample\n");
+  expect(await run("settings", "path")).toContain("not there yet");
+});
+
+test("import leaves careful settings behind and takes personal lines only by request", async () => {
+  const path = join(root, "settings");
+  writeFileSync(path, "sample");
+  expect(await run("settings", "import", path, "--yes")).toMatch(/Stays behind: paid[\s\S]*--about-me/);
+  expect(io.lines).toHaveBeenCalledWith("me", [], { workspace: root });
+  expect(io.allow).not.toHaveBeenCalled();
+  await run("settings", "import", path, "--yes", "--about-me");
+  expect(io.allow).toHaveBeenCalledWith(root);
+  expect(io.lines).toHaveBeenLastCalledWith("me", [{ text: "Notes" }], { workspace: root });
+  expect(io.change).toHaveBeenLastCalledWith("me", { volume: 2 }, { workspace: root });
+  writeFileSync(path, "x".repeat(101));
+  await expect(run("settings", "import", path)).rejects.toThrow("too large");
+});
+
+test("personal sets, preview and undo leave sensitive choices for an explicit yes", async () => {
+  expect(await run("settings", "sets")).toContain("quiet");
+  await run("settings", "sets", "--keep", "Mine");
+  expect(io.keep).toHaveBeenCalledWith("me", "Mine", { workspace: root });
+  await run("settings", "sets", "--remove", "Mine");
+  expect(io.forget).toHaveBeenCalledOnce();
+  await expect(run("settings", "use", "bad")).rejects.toThrow("no set");
+  expect(await run("settings", "use", "Quiet")).toContain("Nothing changed");
+  expect(io.change).not.toHaveBeenCalled();
+  expect(await run("settings", "use", "quiet", "--yes")).toContain("settings undo");
+  io.last.mockReturnValue({ paid: 1 });
+  await expect(run("settings", "undo")).rejects.toThrow("undo --yes");
+  expect(await run("settings", "undo", "--yes")).toContain("current");
+  expect(io.change).toHaveBeenLastCalledWith("me", { paid: 1 }, { workspace: root });
+});
