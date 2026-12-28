@@ -121,8 +121,8 @@ async function load() {
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
   const state = { me: person, served, agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
-    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
-    ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
+    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {}, late: error?.name === "TimeoutError", listNotice: error?.code === "HISTORY_UNAVAILABLE"
+    ? programProblem(error) : error && error.name !== "TimeoutError" && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
     return { ...state, ...stateFor(state, null), notice: programProblem(error ?? { code: "CHAT_NOT_FOUND" }) };
   }
@@ -337,6 +337,10 @@ function mount(main, api) {
   const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
   document.addEventListener("visibilitychange", again, { signal });
   hearWindows(again, signal, KEY);
+  if (api.state.late) { // AMC was busy when the page asked for the helper chats, so the page asks once more
+    const soon = setTimeout(again, 5000);
+    signal.addEventListener("abort", () => clearTimeout(soon), { once: true });
+  }
   // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
