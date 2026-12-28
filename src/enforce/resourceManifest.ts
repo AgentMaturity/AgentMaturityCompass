@@ -1018,17 +1018,14 @@ export function validateEnforceResourceLifecycle(input: {
   const expected = selected.manifest;
   const verification = verifyEnforceResourceManifest({ workspace: input.workspace, agentId: expected.agentId, manifestPath });
   const current = buildEnforceResourceManifest({ workspace: input.workspace, agentId: expected.agentId });
-  const changedImmutableIds = new Set([
-    ...verification.diff.changed.map((entry) => entry.id),
-    ...verification.diff.removed.map((entry) => entry.id)
-  ]);
-  // A signature that verifies now was changed together with its file by somebody who may sign here. A person reviews that like any other change.
+  // A signed file and its signature are one pair: when one of the two changed, both must verify. A person reviews such a change like any other.
   const paths = getAgentPaths(input.workspace, expected.agentId);
-  const signedAnew = [
-    ...(verifyAgentConfigSignature(input.workspace, expected.agentId).valid ? [paths.agentConfigSig] : []),
-    ...(verifyGatePolicySignature({ workspace: input.workspace, policyPath: paths.gatePolicy }).valid ? [paths.gatePolicySig] : [])
-  ].map((path) => workspaceRelative(input.workspace, path));
-  const immutableChanged = expected.resources.filter((resource) => !resource.mutable && changedImmutableIds.has(resource.id) && !signedAnew.includes(resource.path));
+  const invalid = new Set([
+    ...(verifyAgentConfigSignature(input.workspace, expected.agentId).valid ? [] : [paths.agentConfig, paths.agentConfigSig]),
+    ...(verifyGatePolicySignature({ workspace: input.workspace, policyPath: paths.gatePolicy }).valid ? [] : [paths.gatePolicy, paths.gatePolicySig])
+  ].map((path) => workspaceRelative(input.workspace, path)));
+  const { added, changed: altered, removed } = verification.diff;
+  const immutableChanged = [...added, ...altered, ...removed].filter(({ path }) => invalid.has(path));
   const missingOwner = current.resources.filter((resource) => !resource.owner);
   const unsafePaths = current.resources.filter((resource) => resource.path.startsWith("../") || resource.path.includes("/../") || resource.path.startsWith("/"));
   const snapshotFilesPath = enforceResourceSnapshotFilesPath(input.workspace, expected.agentId, expected.manifestId);
@@ -1073,8 +1070,8 @@ export function validateEnforceResourceLifecycle(input: {
       "immutable-resources-protected",
       immutableChanged.length === 0 ? "passed" : "failed",
       immutableChanged.length === 0
-        ? "Every signature is unchanged or verifies for the file that changed with it."
-        : `${immutableChanged.length} immutable resource(s) changed or were removed.`,
+        ? "Every signed file that changed has a valid signature."
+        : `${immutableChanged.length} file(s) changed and have no valid signature now.`,
       immutableChanged.map((resource) => resource.id)
     ),
     gate(
@@ -1180,9 +1177,7 @@ export function evaluateEnforceResourceLifecycle(input: {
     reasons,
     gates: proposal.validation.gates,
     diff: proposal.diff,
-    nextCommand: decision === "block"
-      ? "amc resource rollback"
-      : "amc resource apply --yes"
+    nextCommand: `amc resource ${decision === "block" ? "rollback" : "apply --yes"}${proposal.agentId === "default" ? "" : ` --agent ${proposal.agentId}`}`
   };
 }
 
