@@ -9,18 +9,23 @@ import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher
 import { isContextSnapshot } from "../../prompt/assembly/interpolate.js";
 import { readEventPayload } from "../../session/eventPayload.js";
 import { loadScopedSessionEventHistory } from "../../session/sessionEventHistory.js";
-import { delegateNotSigned } from "../../studio/helpersOfChat.js";
-import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import { terminalApproverAllowed } from "../../approvals/approvalQuorum.js";
 import { loadApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
+import { signNeed, staysOffHere } from "../../rules/alwaysHere.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
+import { goalNeeds, proposedCheck, type GoalNeed } from "../../rules/goalNeeds.js";
+import { ListRefusal } from "../../rules/listRefusal.js";
+import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
 import { knowsPrice } from "../../settings/chat/limits.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
-const NO_CHECK = "A goal needs a check that says when it is reached. To find the checks of this project and sign them, type in a terminal: amc tools checks suggest --write. Or start the chat with --validate.";
-const NO_COMMANDS = "A check is a command, and commands are not in the signed tool list of this folder. An owner adds bash with actionClass WRITE_HIGH to .amc/tools.yaml and runs: amc tools sign.";
+const NOTHING = "Nothing was started.";
+const CHECKS_OFF = "This chat was started with --no-verify-on-stop, so no check runs here, and nothing could say when a goal is reached. Start a new chat without it.";
+const CHECKS_UNREAD = "AMC cannot use the checks of this folder. Look at them on the page What an AI may do, under Checks after a change.";
+/** What a folder may lack for a goal, as the person reads it. */
+const PARTS: Readonly<Record<GoalNeed, string>> = { commands: "commands", check: "a check that says when it is reached", helpers: "a helper for each round" };
 
 interface LastGoal {
   readonly sessionId: string;
@@ -72,9 +77,10 @@ const plain = (reason: string): string => reason
   .replace(/^the limit max-cost-usd:([\d.]+)(.*) was reached$/, (_, usd: string, unknown: string) => /no known cost/.test(unknown) ? "AMC does not know what one request cost, so it cannot hold your limit in dollars" : `your limit of ${usd} dollars is reached`)
   .replace(/^the limit max-tokens:(\d+)(.*) was reached$/, (_, tokens: string, unknown: string) => /usage/.test(unknown) ? "the AI did not say how many tokens it used, so AMC cannot hold your limit" : `your limit of ${tokens} tokens is reached`)
   .replace("(execution-denied)", "because a rule or a person did not allow it").replace("(day-limit)", "because this workspace reached its limit for today. An owner can change it in House rules").replace(SAME_FAILURE_REASON, SAME_FAILURE)
+  .replace(/^child turn did not complete \(.*\)$/, "the AI gave no whole answer")
   .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
-/** What the rules say about a check, before the first round costs anything. */
-const whoSaysYes = (workspace: string): string => terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), { toolName: "bash", actionClass: "WRITE_HIGH" }))
+/** What the rules say about a check, before the first round costs anything. `own`: with the paper of this goal the own yes is enough. */
+const whoSaysYes = (workspace: string, own: boolean): string => own || terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), { toolName: "bash", actionClass: "WRITE_HIGH" }))
   ? "AMC asks you before it runs a check. With a, that check then runs after every round without a question."
   : "The rules of this folder ask other people before a command, so each check waits for them on Approvals. An owner can change that in House rules.";
 /** A limit in dollars that AMC could not hold: the goal would end after the first request. */
@@ -132,11 +138,57 @@ function changed(typed: string | null, kept: readonly string[] | null): { readon
   return { most, handsOff: kept ?? files };
 }
 
-async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null): Promise<void> {
-  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before);
-  say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(workspace)}`));
-  const plan = changed(await chat.question(kept === null ? "Enter starts it. Or type another number of rounds, files to keep as they are (with commas), or no: " : "Enter starts it. Or type another number of rounds, or no: "), kept);
-  if (plan === null) return say("Nothing was started.");
+/** What the signed list lacks for a goal, and the check that goes on it with the rest. */
+interface Missing { readonly needs: readonly GoalNeed[]; readonly check?: string }
+
+/** The command that says when the goal is reached: the one that AMC found, or what the person types. Null: the person names none. */
+async function namedCheck({ workspace, question, say }: ChatCommandView): Promise<string | null> {
+  const refused = (check: string) => staysOffHere(workspace, { goal: { check } });
+  const known = proposedCheck(workspace), found = known === null || await refused(known.command) !== null ? null : known;
+  if (found !== null) say(escapeTerminalControls(`AMC found this check in ${found.from.split(" ")[0]}: ${found.command}.${found.script === null ? "" : ` It runs now: ${found.script}`}`));
+  for (;;) {
+    if (found === null) say("Which command shows that it is done? For example: sh check.sh");
+    const typed = await question(found === null ? "Type the command, or no: " : `Which command shows that it is done? Enter takes ${found.command}. Or type another one, or no: `);
+    const command = typed === null ? "" : typed.trim() || (found?.command ?? "");
+    if (command === "" || /^no?$/i.test(command)) return null;
+    const why = await refused(command);
+    if (why === null) return command;
+    say(escapeTerminalControls(why));
+  }
+}
+
+/** Looks before the first question whether one signature here is enough. Null: the person names no check, so nothing starts. */
+async function missingHere(chat: ChatCommandView): Promise<Missing | null> {
+  const { workspace, own, say } = chat, checks = chat.checks();
+  if (checks === null && chat.switches().includes("--no-verify-on-stop")) throw new Error(CHECKS_OFF);
+  const needs = goalNeeds(workspace).filter(need => need !== "check" || checks === null);
+  if (checks === null && !needs.includes("check")) throw new Error(CHECKS_UNREAD);
+  if (needs.length === 0) return { needs };
+  own.openVault();
+  const parts = needs.map(need => PARTS[need]).join(", "), stays = await staysOffHere(workspace, { goal: {} });
+  if (stays !== null) throw new Error(`For a goal this folder still needs: ${parts}. ${stays}`);
+  say(`For a goal this folder still needs: ${parts}. You sign once, before the first round.`);
+  if (!needs.includes("check")) return { needs };
+  const check = await namedCheck(chat);
+  return check === null ? null : { needs, check };
+}
+
+/** The one paper with everything that is missing. False: the person did not sign it, and nothing changed. */
+async function signed({ workspace, say, question }: ChatCommandView, check: string | undefined): Promise<boolean> {
+  try {
+    if (!await signNeed(workspace, { goal: check === undefined ? {} : { check } }, line => { say(escapeTerminalControls(line)); }, async text => /^y(?:es)?$/i.test((await question(`${text} (y/N) `))?.trim() ?? ""))) return false;
+  } catch (error) { throw new Error(`${error instanceof ListRefusal ? error.message : "AMC could not sign this."} ${NOTHING}`, { cause: error }); }
+  // Only the person says whether a folder from somewhere else is trusted with its new rules.
+  if (workspaceTrustVerdict(workspace).state !== "trusted") throw new Error("Signed. This folder has new rules now, so trust it again before the goal starts. Type in another terminal window: amc trust workspace. Then type the goal again.");
+  return true;
+}
+
+async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null, { needs, check }: Missing): Promise<void> {
+  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), checks = check === undefined ? chat.checks()!.checks.map(({ title }) => title) : [check];
+  say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${checks.join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(workspace, needs.includes("commands"))}`));
+  const start = needs.length === 0 ? "Enter starts it" : "Enter goes on";
+  const plan = changed(await chat.question(kept === null ? `${start}. Or type another number of rounds, files to keep as they are (with commas), or no: ` : `${start}. Or type another number of rounds, or no: `), kept);
+  if (plan === null) return say(NOTHING);
   const { most, handsOff } = plan;
   for (const file of handsOff) {
     const problem = handsOffPathProblem(workspace, file);
@@ -144,6 +196,7 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
   }
   const took = await taken(chat, before ?? {});
   if (took === null) return;
+  if (needs.length > 0 && !await signed(chat, check)) return say(`Nothing was signed. ${NOTHING}`);
   say(escapeTerminalControls(`AMC works on it now, ${rounds(most)} at most.${handsOff.length > 0 ? ` These files must stay as they are: ${handsOff.join(", ")}.` : ""} Ctrl+C stops it.`));
   const run = await chat.run(["--delegate", "--goal-rounds", String(most), ...handsOff.flatMap(file => ["--goal-hands-off", file]), ...took], text);
   let result: { readonly sessionId: string; readonly goalRounds: GoalRoundsResult };
@@ -172,15 +225,12 @@ export const goal: ChatCommand = {
     }
     if (chat.tools !== "workspace") throw new Error("A goal needs the tools of the folder. Start the chat with --tools workspace.");
     if (chat.own.plan.on) throw new Error("This chat only plans now. /mode usual lets the AI work, then give the goal again.");
-    if (chat.checks() === null) throw new Error(NO_CHECK);
-    // Without this a goal would pay for a round first and then hear that no check can run.
-    if (!loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.some(({ name }) => name === "bash")) throw new Error(NO_COMMANDS);
-    const unsigned = delegateNotSigned(workspace) ?? noPrice(chat);
-    if (unsigned !== null) throw new Error(unsigned);
-    if (text !== "again") return work(chat, text, null);
-    const last = lastGoal(workspace, agentId);
-    if (last === null) throw new Error("There is no goal to start again. Type /goal and what should be true at the end.");
-    chat.say(escapeTerminalControls(`Again: ${last.text}`));
-    return work(chat, last.text, last.handsOff);
+    const dear = noPrice(chat);
+    if (dear !== null) throw new Error(dear);
+    const last = text === "again" ? lastGoal(workspace, agentId) : null;
+    if (text === "again" && last === null) throw new Error("There is no goal to start again. Type /goal and what should be true at the end.");
+    if (last !== null) chat.say(escapeTerminalControls(`Again: ${last.text}`));
+    const missing = await missingHere(chat);
+    return missing === null ? chat.say(NOTHING) : work(chat, last?.text ?? text, last?.handsOff ?? null, missing);
   }
 };

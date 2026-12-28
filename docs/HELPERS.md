@@ -288,7 +288,14 @@ One line says what AMC will do: up to 5 rounds, which checks of this folder it r
 
 AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. Where your own yes is enough, type `a` at the first question: that check then runs after every round without a question, until the goal ends. A check that AMC cannot read whole, for example `sh check.sh`, gets no `a`, so AMC asks each time. Where the signed approval rules ask other people before a command, each check waits for them, and AMC says so before the first round. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay. When the AI asks to change such a file, the question in the terminal says that a yes ends the goal.
 
-A goal needs a check. `amc tools checks suggest --write` finds the ones of the project, and an owner chooses and signs them. `/checks` runs them once. You can also start the chat with `--validation-config` and `--validate`, or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
+A goal needs three things in the signed list of the folder: commands, a check, and helpers, because one works in each round. When one of them is missing, `/goal` says so and brings all of it in one paper:
+
+1. AMC proposes the tests of the project as the check. It knows the usual ones of `package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml` and a `Makefile`. **Enter** takes the proposal, or you type another command. When AMC finds none, it asks which command shows that the goal is reached, for example `sh check.sh`.
+2. The paper names everything that changes, and what gets less strict. You sign it with `y`, and the goal starts. Without your `y` nothing changes and nothing starts.
+
+From then on the check also runs after every answer that changed files. Where two people have to say yes, or where AMC cannot check the rules, it names the one thing to do and starts nothing. A folder that you trusted by hand has new rules after the signature, so trust it again with `amc trust workspace` before the goal starts.
+
+You can also add checks before that: on the page **What an AI may do**, under **Checks after a change**, or with `amc tools checks suggest --write`. A chat that was started with `--validation-config` and `--validate` takes those checks. Or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
 
 ```yaml
 tools:
@@ -299,7 +306,7 @@ tools:
         command: npm test
 ```
 
-`bash` (`actionClass: WRITE_HIGH`) and `delegate` must be in the signed list too: a check is a command, and each round is a helper. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
+In that file, commands are `bash` (`actionClass: WRITE_HIGH`) and helpers are `delegate`. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
 
 A round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. The AI of the chat sees the changed files, and not the talk of the rounds.
 
