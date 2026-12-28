@@ -1,14 +1,16 @@
 /** `amc provider add`: another AI for an agent, or another address for the one it has. Asks, shows what gets signed, and changes the file of the agent and the settings of the gateway after the yes. */
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import chalk from "chalk";
 import inquirer from "inquirer";
 import YAML from "yaml";
 import type { AdapterAgentProfile } from "../adapters/adapterConfigSchema.js";
 import { loadAdaptersConfig } from "../adapters/adapterConfigStore.js";
 import { canonicalAddress } from "../enforce/egressAllowlist.js";
+import { getAgentPaths } from "../fleet/paths.js";
 import { askForAi, listAgents, loadAgentConfig, signedAgentConfig, signFirst, updateAgentProvider } from "../fleet/registry.js";
 import { prepareGatewayConfigPair, resolveGatewayConfigEnv, verifyGatewayConfigSignature, type GatewayConfig } from "../gateway/config.js";
 import { waitingUpstreams } from "../gateway/folderUpstreams.js";
+import { selectRoute } from "../gateway/textDestination.js";
 import { isThisComputer } from "../net/companyNetwork.js";
 import { captureOrgPairs, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { studioStatus } from "../studio/studioSupervisor.js";
@@ -46,65 +48,50 @@ function pathFor(workspace: string, agentId: string, { routes }: GatewayConfig):
   return (wished) => nameThatFits(wished, agentId, (path) => !others.some((other) => isAtOrBelow(path, other)));
 }
 
-/** One name for each host, because the gateway goes by the computer behind a name. This one has several names. */
-function oneName(host: string): string {
-  const name = canonicalAddress(host);
-  return isThisComputer(name) ? "localhost" : name;
-}
-
-/** The host that the gateway asks, with the names of the environment in its address filled in. */
-function hostOf(config: GatewayConfig, upstream: Pick<Upstream, "baseUrl" | "auth">): string {
-  const url = resolveGatewayConfigEnv({ ...config, upstreams: { one: upstream } }).upstreams.one!.baseUrl;
-  return URL.canParse(url) ? oneName(new URL(url).hostname) : url;
+/** The host that the gateway asks, with the names of the environment in its address filled in. Empty when AMC cannot tell, for example because such a name has no value here. */
+function hostOf(config: GatewayConfig, { baseUrl, auth }: Pick<Upstream, "baseUrl" | "auth">): string {
+  const url = resolveGatewayConfigEnv({ ...config, upstreams: { one: { baseUrl, auth } } }).upstreams.one!.baseUrl;
+  const open = [...baseUrl.matchAll(/\$\{(\w+)(?::-)?\}/g)].some(([, name = ""]) => !process.env[name]);
+  return !open && URL.canParse(url) ? canonicalAddress(new URL(url).hostname) : "";
 }
 
 /**
- * What the host that the agent leaves keeps. The gateway keeps a limit for the whole host, and it lets no program through to such a host. So the
- * limits of the route go to the other routes that lead there. When none does, the host leaves the list of those that programs reach. `stays` says it.
+ * The limits on the path of this agent that its new AI would leave behind. The gateway finds the host of a limit at each question, by its addresses,
+ * and nobody who writes the file can do that. So AMC moves none, and a path with limits stays at its host. For the entry that this command writes
+ * anew a name of the environment in the address is no answer either: it can have another value where AMC runs.
  */
-function leaveHost(config: GatewayConfig, prefix: string, host: string): { readonly config: GatewayConfig; readonly stays: readonly string[] } {
-  const { upstreams, proxy } = config, own = config.routes.find((one) => one.prefix === prefix), routes = config.routes.filter((one) => one.prefix !== prefix);
-  const hostOfRoute = ({ upstream }: GatewayConfig["routes"][number]): string => (upstreams[upstream] ? hostOf(config, upstreams[upstream]!) : "");
-  const left = own ? hostOfRoute(own) : "", called = left === "localhost" ? "this computer" : left, limits = own?.refuseRequestFields ?? [], rest = { ...config, routes };
-  if (left === "" || left === host || limits.length === 0) return { config: rest, stays: [] };
-  const users = routes.filter((one) => hostOfRoute(one) === left), lost = limits.filter((limit) => !users.some(({ refuseRequestFields = [] }) => refuseRequestFields.includes(limit)));
-  if (users.length > 0) return lost.length === 0 ? { config: rest, stays: [] } : {
-    config: { ...rest, routes: routes.map((one) => (users.includes(one) ? { ...one, refuseRequestFields: [...(one.refuseRequestFields ?? []), ...lost] } : one)) },
-    stays: [`For the agents that still ask ${called}, these limits stay: ${lost.join(", ")}`] };
-  const hosts = proxy.allowlistHosts.map(oneName);
-  if (!proxy.denyByDefault || hosts.some((one) => left.endsWith(`.${one}`)))
-    return { config: rest, stays: [`Programs then reach ${called} through the gateway. It refused that until now, because of the limit on: ${limits.join(", ")}`] };
-  const allowlistHosts = proxy.allowlistHosts.filter((_, at) => hosts[at] !== left && !hosts[at]!.endsWith(`.${left}`));
-  return allowlistHosts.length === hosts.length ? { config: rest, stays: [] } : { config: { ...rest, proxy: { ...proxy, allowlistHosts } }, stays: [`Programs do not reach ${called} through the gateway, as before`] };
+function limitsLeftBehind(config: GatewayConfig, now: AgentAi, ai: AgentAi): readonly string[] {
+  const { routes, upstreams } = config, host = hostOf(config, ai), own = routes.find(({ prefix }) => prefix === ai.routePrefix);
+  const stays = (route: GatewayConfig["routes"][number]): boolean => {
+    const there = upstreams[route.upstream];
+    if (!there || host === "" || hostOf(config, there) !== host) return false;
+    return route !== own || there.baseUrl === ai.baseUrl || ![there, ai].some(({ baseUrl }) => baseUrl.includes("${"));
+  };
+  return [...new Set([own, selectRoute(now.routePrefix, config)].flatMap((route) => (route && !stays(route) ? route.refuseRequestFields ?? [] : [])))];
 }
 
 interface NewWay { readonly config: GatewayConfig; readonly ai: AgentAi; readonly stays: readonly string[] }
 /**
  * The settings of the gateway with the AI of this agent. What anybody else uses stays as it is: with another address or key than the shared
- * upstream has, the agent gets one of its own. Every limit that counted for the agent or at this AI stays, and the host that the agent
- * leaves keeps the limits of its route. `stays` says those to the person.
+ * upstream has, the agent gets one of its own. Every limit that counts at this AI stands at the path of the agent too. `stays` says it to the person.
  */
-function wayFor(config: GatewayConfig, agentId: string, now: AgentAi, ai: AgentAi): NewWay {
+function wayFor(config: GatewayConfig, agentId: string, ai: AgentAi): NewWay {
   const { routes, upstreams } = config, mine = ({ prefix }: { prefix: string }) => prefix === ai.routePrefix;
   const same = ({ baseUrl, auth }: Upstream) => baseUrl === ai.baseUrl && canonicalize(auth) === canonicalize(ai.auth);
   const upstreamId = nameThatFits(ai.upstreamId, agentId, (id) => {
     const there = upstreams[id], users = routes.filter(({ upstream }) => upstream === id);
     return there === undefined || same(there) || (users.length > 0 && users.every(mine));
   });
-  const host = hostOf(config, ai), asked = Object.keys(upstreams).filter((id) => hostOf(config, upstreams[id]!) === host);
+  const host = hostOf(config, ai), atHost = Object.keys(upstreams).filter((id) => upstreams[id]!.baseUrl === ai.baseUrl || (host !== "" && hostOf(config, upstreams[id]!) === host));
   // What an address may lead to belongs to that host, so it comes along only when the host stays the same.
-  const there = upstreams[[upstreamId, ai.upstreamId].find((id) => asked.includes(id)) ?? ""];
+  const there = upstreams[[upstreamId, ai.upstreamId].find((id) => atHost.includes(id)) ?? ""];
   const upstream: Upstream = { ...there, ...(isThisComputer(host) && { allowLocalhost: true }), baseUrl: ai.baseUrl, auth: ai.auth, providerId: ai.templateId };
   const inside = [...(upstream.allowLocalhost && !isThisComputer(host) ? ["this computer"] : []), ...(upstream.allowNonPublicAddresses ?? [])];
-  const before = [routes.find(({ prefix }) => prefix === now.routePrefix)?.upstream, ai.upstreamId, upstreamId, ...asked];
-  const limits = [...new Set(routes.filter((route) => mine(route) || before.includes(route.upstream)).flatMap(({ refuseRequestFields = [] }) => refuseRequestFields))];
-  const own = routes.find(mine), left = own && upstreams[own.upstream], others = leaveHost(config, ai.routePrefix, host);
-  const asBefore = limits.every((limit) => routes.some(({ upstream, refuseRequestFields = [] }) => asked.includes(upstream) && refuseRequestFields.includes(limit)));
+  const limits = [...new Set(routes.filter((route) => atHost.includes(route.upstream)).flatMap(({ refuseRequestFields = [] }) => refuseRequestFields))];
+  const own = routes.find(mine), left = own && upstreams[own.upstream];
   const route = { stripPrefix: true, ...own, prefix: ai.routePrefix, upstream: upstreamId, openaiCompatible: ai.openaiCompatible, agentId, ...(limits.length > 0 && { refuseRequestFields: limits }) };
-  return { config: { ...others.config, upstreams: { ...upstreams, [upstreamId]: upstream }, routes: [...others.config.routes, route] }, ai: { ...ai, upstreamId }, stays: [
-    ...(limits.length === 0 ? [] : [`The gateway ${asBefore ? "refuses there, as before," : "then refuses there, for every agent,"} questions that hold: ${limits.join(", ")}`]),
-    ...(asBefore ? [] : ["Programs then get there only by a path of the gateway"]),
-    ...others.stays,
+  return { config: { ...config, upstreams: { ...upstreams, [upstreamId]: upstream }, routes: [...routes.filter((one) => !mine(one)), route] }, ai: { ...ai, upstreamId }, stays: [
+    ...(limits.length === 0 ? [] : [`The gateway refuses there, as before, questions that hold: ${limits.join(", ")}`]),
     ...(inside.length === 0 ? [] : [`This address may lead to, as before: ${inside.join(", ")}`]),
     ...(own && !(left && same(left)) ? ["Every program that uses this path asks there from then on"] : [])] };
 }
@@ -134,7 +121,10 @@ export async function changeAi(workspace: string, agentId: string, details = fal
   if (!process.stdin.isTTY) throw new Error(`${unchanged} AMC asks which one it uses, so type this command yourself in a terminal.`);
   const { agentName, provider: now } = signedAgentConfig(workspace, agentId).config, { config } = signedGateway(workspace, agentId);
   await unlockBeforeQuestions(workspace, "provider add", unchanged);
-  const next = wayFor(config, agentId, now, await askForAi({ ...await knownAis(workspace, true), now, details, pathFor: pathFor(workspace, agentId, config) }));
+  const ai = await askForAi({ ...await knownAis(workspace, true), now, details, pathFor: pathFor(workspace, agentId, config) }), limits = limitsLeftBehind(config, now, ai);
+  if (limits.length > 0) throw new Error(`${unchanged} Its path on the AMC gateway has limits (${limits.join(", ")}), and AMC does not move limits to another address. `
+    + `Change .amc/gateway.yaml and ${relative(workspace, getAgentPaths(workspace, agentId).agentConfig)} yourself, then sign them: amc fix-signatures --agent ${agentId}`);
+  const next = wayFor(config, agentId, ai);
   for (const line of [`What AMC saves for ${agentName}:`, ...aiPaper(next, now)]) console.log(line);
   if (!(await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", message: "Save this?", default: true }])).go) return [unchanged];
 
