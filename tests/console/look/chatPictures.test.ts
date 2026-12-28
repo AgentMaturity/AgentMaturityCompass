@@ -107,6 +107,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("pictures in a message
     expect(await page.locator("canvas.c-own").count()).toBe(0);
   }, { options: { viewport: { width, height: 844 }, colorScheme } }));
 
+  test("Move earlier changes the order of the pictures beside the message", () => chat(async ({ page }) => {
+    await drop(page, ["first.jpg", "second.jpg"].map(name => ({ name, width: 40, height: 30 })));
+    const order = () => chips(page).locator("span").allInnerTexts();
+    await expect.poll(order).toEqual(["first.jpg", "second.jpg"]);
+    await page.getByText("Review files and message", { exact: true }).click();
+    await page.getByRole("button", { name: "Move earlier" }).click();
+    await expect.poll(order).toEqual(["second.jpg", "first.jpg"]);
+  }, { at: "?chat=new&folder=1", chats: clinic({ folder: true }) }));
+
   test("a small picture goes out as it is, a see-through one gets a white ground, and one on its side stands upright", () => chat(async ({ page, chats }) => {
     const [size] = await drop(page, [{ name: "small.png", width: 40, height: 30, type: "image/png" }]);
     await chips(page).getByText("small.png").waitFor();

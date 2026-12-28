@@ -31,6 +31,29 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
     await sheet(page).getByText("Your words are kept.").waitFor();
   };
 
+  for (const from of ["Chat", "Connections"]) test(`each way to connect an AI opens its own step from ${from}`, () =>
+    firstDay({}, async ({ page, console: base }) => {
+      if (from === "Chat") await asks(page);
+      else await page.goto(base + "/connect?what=ai");
+
+      await press(page, /^Continue with ChatGPT/);
+      await sheet(page).getByRole("heading", { name: "You sign in on OpenAI's page." }).waitFor();
+      await press(page, "All ways");
+      await press(page, /^Paste a key/);
+      await sheet(page).locator("#u-key").waitFor();
+      await press(page, "All ways");
+      await press(page, /^Use an AI on this computer/);
+      await sheet(page).getByRole("heading", { name: "Nothing found." }).waitFor();
+      await press(page, "All ways");
+      await press(page, /^Connect OpenRouter/);
+      await sheet(page).getByRole("button", { name: "$25" }).waitFor();
+      await press(page, "All ways");
+
+      await press(page, /^Look first, with made-up answers/);
+      if (from === "Chat") await answered(page);
+      else await page.waitForURL("**/chat?chat=new");
+    }, from === "Chat" ? {} : { role: "FIRST" }));
+
   for (const colorScheme of ["dark", "light"] as const) test(`a pasted key answers the words that waited, and stands nowhere afterwards: ${colorScheme}`, () => firstDay({}, async ({ page, chats, trouble }) => {
     const key = madeUp("anthropic", "good");
     await asks(page);
