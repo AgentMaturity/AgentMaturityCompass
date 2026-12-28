@@ -20,8 +20,13 @@ test("the Mac opener receives a link only on stdin, and never over SSH", async (
   expect(readFileSync(join(dir,"args"),"utf8").includes(url)).toBe(false);
   expect(readFileSync(join(dir,"input"),"utf8").includes(url)).toBe(true);
   expect(await openPrivately(url, {PATH:dir}, "linux")).toBe(false);
-  writeFileSync(join(dir,"xdg-open"),'#!/bin/sh\nprintf "%s" "$XAUTHORITY $XDG_CURRENT_DESKTOP $SECRET" > "$PATH/display"\n',{mode:0o700});
+  writeFileSync(join(dir, "xdg-open"), `#!/bin/sh
+[ /dev/stdin -ef /dev/null ] || exit 1
+printf "%s" "$1" > "$PATH/link"
+printf "%s" "$XAUTHORITY $XDG_CURRENT_DESKTOP $SECRET" > "$PATH/display"
+`, { mode: 0o700 });
   expect(await openPrivately(url, {PATH:dir,XAUTHORITY:"cookie",XDG_CURRENT_DESKTOP:"GNOME",SECRET:"kept back"}, "linux")).toBe(true);
+  expect(readFileSync(join(dir,"link"),"utf8")).toBe(url);
   expect(readFileSync(join(dir,"display"),"utf8")).toBe("cookie GNOME ");
 });
 
