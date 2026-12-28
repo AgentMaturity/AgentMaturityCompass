@@ -13,7 +13,7 @@ import { canonicalize } from "../utils/json.js";
 import { checkChange, checkWeaker } from "./checkWords.js";
 import { fenceChange, fenceExtras, fenceWeaker, keysChange, KEYS_OPEN } from "./fenceWords.js";
 import { folderChange, folderWeaker } from "./folderWords.js";
-import { closedName, closesFiles, LOOKING } from "./keptNames.js";
+import { closedName, closesFiles, LOOKING, LOOKS } from "./keptNames.js";
 
 export { closedName, patternWords };
 export const toolName = (name: string): string => choiceLabel("tools", name, true);
@@ -45,6 +45,9 @@ const wholeFolder = (paths: readonly string[]): boolean => paths.some((path) => 
 type Fence = NonNullable<ToolDefinition["nativeSandbox"]>;
 const remoteWords = ({ backend }: NonNullable<Fence["remote"]>): string => backend === "container" ? "They run in a container and not behind the fence of this computer." : `They do not run behind the fence of this computer. ${backend} runs them.`;
 
+/** What runs without a question by this line: all commands that only look as one entry, then each whole command. */
+const withoutQuestion = ({ questions }: ToolDefinition): readonly string[] => [...(questions?.looking ? [LOOKS] : []), ...(questions?.skip ?? [])];
+
 /** The limits and notes of one line of the list, a sentence for each. */
 export function limitWords(tool: ToolDefinition): string[] {
   const { allow, deny } = tool, lines: string[] = [];
@@ -57,7 +60,7 @@ export function limitWords(tool: ToolDefinition): string[] {
   say("Only exactly these commands", allow?.exactCommands);
   say("Never", deny?.argvRegexDenylist?.map(patternWords));
   say("Always asks", tool.questions?.always);
-  say("Runs without a question", tool.questions?.skip);
+  say("Runs without a question", withoutQuestion(tool));
   say("Commands may not open", tool.nativeSandbox?.hiddenNames?.map(closedName));
   if (tool.nativeSandbox?.remote) lines.push(remoteWords(tool.nativeSandbox.remote));
   else if (tool.nativeSandbox) lines.push(tool.nativeSandbox.egress ? `Runs inside the fence. It reaches: ${tool.nativeSandbox.egress.allowHosts.join(", ")}.` : "Runs inside the fence, without the internet.");
@@ -83,12 +86,12 @@ const LISTS = [["allow", "paths", "may work in"], ["deny", "paths", "stays out o
   ["allow", "commands", "may run what begins with"], ["allow", "exactCommands", "may run exactly"], ["deny", "argvRegexDenylist", "never runs"],
   ["nativeSandbox", "hiddenNames", "may not open"], ["nativeSandbox", "egress", "may reach"], ["questions", "always", "always asks before"], ["questions", "skip", "runs without a question"]] as const;
 type Side = typeof LISTS[number][0];
-const listed = (tool: ToolDefinition, side: Side, key: string): readonly string[] => key === "egress" ? tool.nativeSandbox?.egress?.allowHosts ?? [] : (tool[side] as Readonly<Record<string, readonly string[] | undefined>> | undefined)?.[key] ?? [];
+const listed = (tool: ToolDefinition, side: Side, key: string): readonly string[] => key === "egress" ? tool.nativeSandbox?.egress?.allowHosts ?? [] : key === "skip" ? withoutQuestion(tool) : (tool[side] as Readonly<Record<string, readonly string[] | undefined>> | undefined)?.[key] ?? [];
 const shown = (key: string, items: readonly string[]): string => [...new Set(items.map((item) => key === "argvRegexDenylist" ? patternWords(item) : closedName(item)))]
   .filter((item, _at, all) => !(item.endsWith("/") && all.includes(item.slice(0, -1)))).join(", ");
 /** One tool's line without its lists and without the examples and notes, which decide nothing. */
 const rest = ({ allow, deny, nativeSandbox, folders: _folders, questions: _questions, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
-  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null, localServers: null, homeReading: null, times: null, maxProcesses: null, afterWeb: null, sitesAfterWeb: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
+  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null, localServers: null, homeReading: null, environmentNames: null, times: null, maxProcesses: null, afterWeb: null, sitesAfterWeb: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
 
 /** AMC's filter sees the name of a site and not what goes there, so the owner reads this with every site. */
 const SENDS_TOO = "A command can also send something to a site that is open, not only load from it.";
@@ -97,7 +100,7 @@ const serverWords = (reach: readonly number[]): string => `Commands may start se
 const FROM_NETWORK = "Such a server may also be reached from other devices in your network when it listens on every address of this Mac.";
 /** What a fence lets commands do that ran without files to change before. Whatever is not usual in it has its own words. */
 const fenceWords = (fence: Fence): string => wordsOfFence(fence, fenceExtras(fence));
-function wordsOfFence({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, homeReading: _home, remote, readDeny, maxProcesses: _programs, times: _times, afterWeb: _web, sitesAfterWeb: _sites, localServers, ...others }: Fence, extras: string): string {
+function wordsOfFence({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, homeReading: _home, environmentNames: _given, remote, readDeny, maxProcesses: _programs, times: _times, afterWeb: _web, sitesAfterWeb: _sites, localServers, ...others }: Fence, extras: string): string {
   const wide = writableDirectories.filter((place) => place !== "."), whole = wide.length < writableDirectories.length, more = Object.keys(others);
   const change = whole ? `Commands can change files in this folder.${wide.length > 0 ? ` They can also change files in: ${wide.join(", ")}.` : ""}` : wide.length > 0 ? `Commands can change files in: ${wide.join(", ")}.` : "Commands can change no file here.";
   return `${change}${remote ? ` ${remoteWords(remote)}` : ""}${readDeny?.length ? ` They may not open: ${readDeny.join(", ")}.` : ""}${extras}${egress ? ` They can reach: ${egress.allowHosts.join(", ")}. ${SENDS_TOO}` : ""}${localServers ? ` ${serverWords(localServers.reach)}` : ""}${more.length > 0 ? ` The list also sets ${more.join(", ")} for them.` : ""}`;
@@ -123,6 +126,12 @@ function toolChange(before: ToolDefinition, after: ToolDefinition, files: readon
     // The same names for every file tool are one sentence, not one for each tool.
     if (side === "deny" && key === "paths" && closesFiles(after) && files.every((tool) => more.every((glob) => listed(tool, side, key).includes(glob)) && !less.some((glob) => listed(tool, side, key).includes(glob)))) {
       return [...(more.length > 0 ? [`Closed from now on: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`No longer closed: ${shown(key, less)}.`] : [])];
+    }
+    // The first command on one of these two lists closes every other command, and without the last one every command may run again.
+    if (key === "commands" || key === "exactCommands") {
+      const [none, all] = [before, after].map(({ allow }) => allow?.commands === undefined && allow?.exactCommands === undefined), these = key === "commands" ? "what begins with" : "exactly";
+      return [...(more.length > 0 ? [`${name}: from now on it may ${none ? "run only" : "also run"} ${these} ${shown(key, more)}.`] : []),
+        ...(less.length > 0 ? [all ? `${name}: from now on it may run every command again, not only ${these} ${shown(key, less)}.` : `${name}: it may no longer run ${these} ${shown(key, less)}.`] : [])];
     }
     return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [key === "argvRegexDenylist" ? `${name}: Never no longer holds for ${shown(key, less)}.` : `${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
   });
@@ -154,7 +163,13 @@ export function changeWords(before: ToolsConfig, after: ToolsConfig, what: (tool
 export const readsOutside = (who: "it" | "they", tool: ToolDefinition): string => process.platform !== "darwin" ? "" : tool.nativeSandbox?.homeReading === undefined
   ? ` On a Mac ${who} can also read files outside this folder, except the places where programs keep keys.` : ` On a Mac ${who} can read nothing else of your home folder, except your tools.`;
 /** What the owner reads before a command loses its question. */
-function skipWords(tool: ToolDefinition, commands: readonly string[]): string {
+function skipWords(tool: ToolDefinition, all: readonly string[]): string {
+  const looks = all.includes(LOOKS) ? "Commands that only look run without asking you, for example ls src, cat README.md and git status. They also show the AI what stands in files that are not closed." : "";
+  const commands = all.filter((command) => command !== LOOKS);
+  if (commands.length === 0) return looks;
+  return `${looks}${looks && " "}${exactWords(tool, commands)}`;
+}
+function exactWords(tool: ToolDefinition, commands: readonly string[]): string {
   const sites = tool.nativeSandbox?.egress?.allowHosts, one = commands.length === 1, they = one ? "it" : "they", start = `${commands.join(", ")} ${one ? "runs" : "run"} without asking you.`;
   if (commands.every((command) => LOOKING.includes(command))) return `${start} ${one ? "It only shows" : "They only show"} names, for example of files and branches, not what is in the files.`;
   return `${start} An agent can change what ${one ? "it does" : "they do"}, for example the tests behind npm test. `
@@ -171,12 +186,13 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   if (now === undefined) return point;
   if (now.folders !== undefined && (old === undefined || point.startsWith(`tools: allowedTools[${now.name}].folders `))) return folderWeaker(old, now);
   if (old === undefined && isBackground(now.name) && allFour([...byName(after).keys()])) return `Agents may also run ${BACKGROUND}.`;
-  if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox ? ` ${fenceWords(now.nativeSandbox)}` : ""}${siteWords(now.name, "") === null ? "" : ` ${siteWords(now.name, (now.allow?.hostAllowlist ?? []).join(", "))} ${CARRIES}`}${now.questions?.skip ? ` ${skipWords(now, now.questions.skip)}` : ""}`;
+  if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox ? ` ${fenceWords(now.nativeSandbox)}` : ""}${siteWords(now.name, "") === null ? "" : ` ${siteWords(now.name, (now.allow?.hostAllowlist ?? []).join(", "))} ${CARRIES}`}${now.questions ? ` ${skipWords(now, withoutQuestion(now))}`.trimEnd() : ""}`;
   if (side === "nativeSandbox" && key === undefined && old.nativeSandbox === undefined && now.nativeSandbox !== undefined) return fenceWords(now.nativeSandbox);
   if (side === undefined || key === undefined) return point;
   if (key === "localServers") return old.nativeSandbox?.localServers === undefined ? `${serverWords(now.nativeSandbox?.localServers?.reach ?? [])} ${FROM_NETWORK}` : portWords((now.nativeSandbox?.localServers?.reach ?? []).filter((port) => !old.nativeSandbox!.localServers!.reach.includes(port)));
   const limit = side === "nativeSandbox" ? fenceWeaker(key, old, now) : null;
   if (limit) return limit;
+  if (key === "looking") return skipWords(now, [LOOKS]);
   const does = LISTS.find(([one, list]) => one === side && list === key)?.[2];
   if (does === undefined) return point;
   if ((key === "commands" || key === "exactCommands") && now.allow?.commands === undefined && now.allow?.exactCommands === undefined) return `${toolName(now.name)}: every command may run again, except those under Never.`;
@@ -184,7 +200,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   if (key === "egress") return `Commands can reach more web sites: ${shown(key, is.filter((item) => !was.includes(item)))}. ${SENDS_TOO}${now.questions?.skip ? ` This also counts for commands that run without a question.` : ""}`;
   if (key === "hiddenNames") return `Commands may read and change these files again: ${shown(key, less)}.`;
   if (key === "always") return `AMC no longer always asks before: ${shown(key, less)}.`;
-  if (key === "skip") return skipWords(now, is.filter((item) => !was.includes(item)));
+  if (key === "skip") return skipWords(now, is.filter((item) => item !== LOOKS && !was.includes(item)));
   if (side === "deny" && key === "paths" && closesFiles(now) && ![...byName(after).values()].some((tool) => closesFiles(tool) && less.some((glob) => listed(tool, "deny", key).includes(glob)))) return `These files are no longer closed: ${shown(key, less)}.`;
   if (side === "deny") return `${toolName(now.name)}: no longer closed: ${shown(key, less)}.`;
   const more = is.filter((item) => !was.includes(item));

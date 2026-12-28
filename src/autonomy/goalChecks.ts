@@ -27,7 +27,7 @@ const DURATION = /\d+(?:\.\d+)?\s?(?:seconds|secs|sec|min|ms|s|m)\b/g;
 export const SAME_FAILURE_REASON = "the failing checks, their exit codes, timed-out flags and the last 4096 bytes of each one's normalised output were equal three rounds running";
 
 type CheckSession = Pick<SessionService, "workspace" | "readEvents" | "recordProjectedEvidence" | "startTurn" | "endTurn" | "sealTurn">;
-interface CheckRun { readonly session: CheckSession; readonly tools: Pick<AgentToolSeam, "execute">; readonly signal: AbortSignal; readonly abandonGraceMs: number }
+interface CheckRun { readonly session: CheckSession; readonly tools: Pick<AgentToolSeam, "execute" | "supportsEffectGuard">; readonly signal: AbortSignal; readonly abandonGraceMs: number }
 
 /** sha256 over each failing check's id, exit code, timed-out flag and the last 4096 bytes of its normalised output. */
 function failureDigest(failures: readonly { readonly id: string; readonly exitCode: number | null; readonly timedOut: boolean; readonly output: string }[]): string {
@@ -103,7 +103,7 @@ const outputOf = (session: CheckSession, result: NativeValidationCheckResult): s
 interface GoalCheckOptions {
   readonly workspace: string;
   readonly session: CheckSession;
-  readonly tools: Pick<AgentToolSeam, "execute">;
+  readonly tools: Pick<AgentToolSeam, "execute" | "supportsEffectGuard">;
   readonly validation?: NativeValidationPlan;
   readonly verifyOnStop?: false;
   readonly handsOff?: readonly string[];

@@ -22,7 +22,7 @@ An owner names the web sites that agents may open, for example docs.python.org, 
 
 An owner can turn sentences such as "never run `npm publish`" in AGENTS.md and CLAUDE.md into rules. AMC shows each sentence beside its rule, and the owner ticks and signs.
 
-The same rules stand in the terminal: `amc rules show`, `try`, `never`, `only`, `ask`, `allow` and `remove`. A change says first what it does and needs a yes from a person at the terminal. In the terminal chat, `/rules` and `/permissions` show the rules and try a command.
+The same rules stand in the terminal: `amc rules show`, `try`, `never`, `only`, `ask`, `allow` and `remove`. A change says first what it does and needs a yes from a person at the terminal. In the terminal chat, `/rules` and `/permissions` show the rules, try a command and change a rule.
 
 An owner can bring rules over from Claude Code, Codex or another folder with AMC: what never runs, what always asks, and files that stay closed. AMC shows each rule with what it becomes here, and the owner ticks and signs. In a terminal: `amc rules bring`.
 

@@ -57,7 +57,7 @@ export interface SandboxPolicy {
   readonly home?: string;
   /** Places outside of the workspace that the command may read and not change (toolHomes.ts). Real paths. */
   readonly readAlso?: readonly string[];
-  /** Names that lead to programs of the person, such as NVM_DIR, with their real places (toolHomes.ts). */
+  /** Names that lead to programs of the person, such as NVM_DIR, with their real places (toolHomes.ts), and the ones that an owner lets commands have, with their values (commandNames.ts). */
   readonly toolNames?: Readonly<Record<string, string>>;
   /** Present only with a signed egress allowlist: hosts reachable through AMC's per-call proxy. */
   readonly allowHosts?: readonly string[];

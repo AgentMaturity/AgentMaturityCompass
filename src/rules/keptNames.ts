@@ -25,5 +25,7 @@ export function openForCommands(list: ToolsConfig): readonly string[] | null {
 /** Whether a command can open none of the files that are closed for the file tools. */
 export const commandsKeepNames = (list: ToolsConfig): boolean => openForCommands(list)?.length === 0;
 
-/** Commands that only look at this folder, for "Let agents look around without a question". `git diff` prints what stands in files, so it is none of them. */
+/** What stands for all commands that only look (onlyLooks.ts) wherever AMC names a rule: on the page, in a terminal and in the record. */
+export const LOOKS = "commands that only look";
+/** Whole lines that only look too. `git diff` prints what stands in files, also in closed ones, so it is none of them. */
 export const LOOKING: readonly string[] = ["ls", "ls -la", "pwd", "git status", "git status --short", "git log --oneline -20", "git branch"];
