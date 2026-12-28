@@ -10,7 +10,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { addUser, initUsersConfig, revokeUser, usersConfigPath, usersConfigSigPath, verifyTrackedSessionToken } from "../src/auth/authApi.js";
-import { loginNativeApprovals } from "../src/approvals/nativeApprovalLogin.js";
+import { loginNativeApprovals, signInToAnswer } from "../src/approvals/nativeApprovalLogin.js";
 import { readNativeApprovalPasswordFromStdin, registerNativeApprovalLoginCommands } from "../src/approvals/nativeApprovalLoginCli.js";
 import { readNativeApprovalActor } from "../src/setup/nativeApprovalIdentity.js";
 
@@ -44,6 +44,17 @@ function sessionRecords(workspace: string): Array<{ revoked: boolean; userId: st
 async function* chunks(...values: Array<Buffer | string>) { yield* values; }
 
 describe("native approval login preserves existing authenticated authority", () => {
+  it("a terminal reviewer can answer only while the in-memory sign-in lasts", async () => {
+    const { workspace, user, tokenFile } = fixture();
+    await expect(signInToAnswer(workspace, user.username, async () => "")).rejects.toMatchObject({ code: "PASSWORD_INVALID" });
+    const signed = await signInToAnswer(workspace, user.username, async () => password);
+    expect(signed.actor()).toEqual({ userId: user.userId, username: "reviewer", roles: ["APPROVER"] });
+    expect(existsSync(tokenFile)).toBe(false);
+    signed.end();
+    expect(() => signed.actor()).toThrow(/sign-in is over/);
+    expect(sessionRecords(workspace)).toContainEqual(expect.objectContaining({ userId: user.userId, revoked: true }));
+  });
+
   it("a vaultless MCP process can verify a scoped owner session until recovery", async () => {
     const f = fixture(), user = listVerifiedUsers(f.workspace).users.find(record => record.username === "administrator")!;
     const account = { kind: "workspace" as const, root: f.workspace, username: user.username, userId: user.userId };
