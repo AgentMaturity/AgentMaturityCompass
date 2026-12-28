@@ -1,13 +1,17 @@
-import { mkdtempSync, mkdirSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { handleSurfacesRoute } from "../src/api/surfacesRouter.js";
+import { fleetAgentsDir } from "../src/fleet/paths.js";
 import { readFleet } from "../src/surfaces/read/fleet.js";
 import { lookAt } from "../src/surfaces/read/look.js";
 import { surfaceCards } from "../src/surfaces/surfaceCards.js";
 import { SURFACES } from "../src/surfaces/card.js";
+import { lookTool } from "../src/surfaces/lookTool.js";
+import type { ToolExecution } from "../src/tools/toolTypes.js";
+import { callRoute } from "./helpers/routeCall.js";
 
 const workspace = mkdtempSync(join(tmpdir(), "amc-cards-"));
 
@@ -47,4 +51,32 @@ test("people can ask for the AI view and each parameter has one meaning", async 
 test("ambiguous or empty card parameters are refused", async () => {
   for (const query of ["?agentId=default&agentId=default", "?view=counts&view=counts", "?view=all", "?agentId="])
     expect((await get(query)).status, query).toBe(400);
+});
+
+test("the look tool limits a request to its own agent and known cards", async () => {
+  const tool = lookTool(join(workspace, "unset"), "default");
+  const run = async (args: Record<string, string>, agentId = "default") => tool.body({ agentId, arguments: args } as ToolExecution);
+  await expect(run({}, "another")).rejects.toThrow(/different agent/);
+  expect(await run({ about: "wrong" })).toMatchObject({ ok: false, output: expect.stringContaining("score") });
+  expect(await run({ about: "score" })).toMatchObject({ ok: true, output: expect.stringContaining("AMC is not set up") });
+  expect((await run({})).output.split("AMC is not set up")).toHaveLength(10);
+});
+
+test("the card route returns the whole set, rejects unknown agents and rechecks sign-in", async () => {
+  const send = (path: string, valid = true) => callRoute((p, m, req, res) =>
+    handleSurfacesRoute(p, m, req, res, { workspace, revalidateAuthority: () => valid }), workspace, "GET", "/api/v1/surfaces" + path);
+  expect((await send("")).json?.data.cards).toHaveLength(9);
+  expect((await send("/score?agentId=absent")).status).toBe(404);
+  expect((await send("/watch", false)).body).toBe("");
+  expect((await send("/unknown")).status).toBe(400);
+});
+
+test("the score card links to the requested agent and refuses a similar name", async ({ onTestFinished }) => {
+  const project = mkdtempSync(join(tmpdir(), "amc-agent-card-"));
+  onTestFinished(() => rmSync(project, { recursive: true, force: true }));
+  mkdirSync(join(fleetAgentsDir(project), "desk"), { recursive: true });
+  const score = (agent: string) => callRoute((p, m, req, res) =>
+    handleSurfacesRoute(p, m, req, res, { workspace: project }), project, "GET", "/api/v1/surfaces/score?agentId=" + agent);
+  expect((await score("desk")).json?.data.card).toMatchObject({ agentId: "desk", page: "./agent?agent=desk" });
+  expect((await score("desk2")).status).toBe(404);
 });
