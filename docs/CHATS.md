@@ -169,7 +169,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc sessions list --away` | Shows what you put away |
 | `amc session open 3f2a` | Goes on with the chat |
 | `amc session check 3f2a` | Checks the signed record of the chat and says in words what the check found. Without a chat it takes the newest one |
-| `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
+| `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words. In an open chat, type `/rename The garden` or `/rename ""` |
 | `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
 | `amc usage --by project` | Shows what your projects cost |
 | `amc session plan 3f2a` | Says which files that the chat changed stood in its plan, and which did not |
