@@ -47,6 +47,7 @@ describe("usage report", () => {
     const now = Date.now();
     const byModel = foldUsageReport(rows, { since: now - 3_600_000, until: now + 1_000, by: "model" }, "signed-rows (unanchored)");
     expect(byModel.buckets.map((bucket) => bucket.key)).toEqual(["stub/amc-stub-1"]);
+    expect(renderUsageReport(byModel)).toContain("Web searches and pictures that a company charges for are not in these numbers.");
     const stub = byModel.buckets[0]!;
     expect(stub.requests).toBe(2);
     expect(stub.syntheticRequests).toBe(2);
@@ -214,19 +215,21 @@ describe("HL-17: case-execution sessions out of usage", () => {
 describe("amc usage in the terminal", () => {
   it.each([false, true])("reports the amount and coverage of a cost (partial %s)", partial => {
     const empty = foldUsageReport([], { since: 0, until: 1, by: "day" }, "signed-rows (unanchored)");
+    expect(renderUsageReport(empty)).not.toContain("Web searches and pictures");
     const cost = { ...empty.totals.cost, status: partial ? "partial" as const : "complete" as const,
       estimatedSubtotalUsd: 0.012345, partialRequests: Number(partial), completeRequests: Number(!partial) };
-    const text = renderUsageReport({ ...empty, totals: { ...empty.totals, cost, requests: 1 } });
+    const totals = { ...empty.totals, cost, requests: 1 };
+    const text = renderUsageReport({ ...empty, buckets: [{ ...totals, key: "1970-01-01" }], totals });
     expect(text).toContain("$0.012345 by the price list of AMC.");
     expect(text).toContain(partial ? "This is not the whole cost. Requests with only a part of their cost: 1." : "This covers every request.");
   });
 
-  it("names the local clock, unknown cost and the folder key", async () => {
+  it("names the local clock, free practice run and the folder key", async () => {
     await runPlainStubSession(ws, "unknown");
     const cli = usageProgram();
     await cli.run(["usage"]);
     expect(cli.logs[0]).toContain("(the clock of this computer)");
-    expect(cli.logs[0]).toContain("Cost: not known");
+    expect(cli.logs[0]).toContain("Cost: none. The AI runs on this computer, or a plan covers it.");
     expect(cli.logs[0]).toContain("with the key in this folder.");
   });
 
