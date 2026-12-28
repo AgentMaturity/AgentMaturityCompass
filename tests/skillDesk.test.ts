@@ -417,7 +417,8 @@ describe("taking and giving skills", () => {
     expect(readAddress(url + "/-/blob/" + commit.toUpperCase() + "/two%20words/SKILL.md?raw=1", "")).toEqual({ ...source, folder: "two words" });
     expect(readAddress(url + "/tree/main/skills/", commit).folder).toBe("skills");
     expect(() => readAddress(url + "/commit/" + commit, "a".repeat(40))).toThrow(/different versions/);
-    expect(() => readAddress(url, "main")).toThrow(/exact version/);
+    expect(readAddress(url, "main")).toEqual({ ...source, commit: "", ref: "main" });
+    expect(() => readAddress(url, "abc1234")).toThrow(/whole commit/);
     expect(() => readAddress("http://code.example/team", commit)).toThrow(/https/);
     expect(() => readAddress("https://ada@code.example/team", commit)).toThrow(/name or a password/);
   });

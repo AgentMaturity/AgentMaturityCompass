@@ -1,9 +1,12 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { isIP } from "node:net";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { copyTree, IMPORT_LIMITS } from "../importers/configImport.js";
-import { goesDirect, readCompanyNetwork } from "../net/companyNetwork.js";
+import { canonicalHost, isNonPublicAddress } from "../enforce/egressAllowlist.js";
+import { checkWayOut, recordUnchecked } from "../net/outgoing.js";
+import { readCompanyNetwork } from "../net/companyNetwork.js";
 import { assertProxyUsable } from "../net/networkFailure.js";
 import { commandCertificates } from "../sandbox/egress/commandCertificates.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
@@ -48,11 +51,26 @@ function gitEnv(home: string, protocol: Protocol): NodeJS.ProcessEnv {
     GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", GIT_PROTOCOL_FROM_USER: "0" };
 }
 
+export const NOT_PUBLIC = "AMC needs a public repository address. It takes nothing from an address inside your network.";
+
 /** The proxy and the certificates of the company, only for the one call that leaves this computer. The proxy's password never stands in an argument. */
-function networkEnv(url: string, temp: string): NodeJS.ProcessEnv {
+async function networkEnv(url: string, temp: string, workspace: string): Promise<NodeJS.ProcessEnv> {
   assertProxyUsable(url);
-  const { proxy, direct } = readCompanyNetwork(process.env), { hostname, port } = new URL(url);
-  return { ...commandCertificates(temp), ...(proxy !== null && !goesDirect(hostname, port || "443", direct) && { https_proxy: proxy }) };
+  const target = new URL(url), host = canonicalHost(target.hostname), port = target.port || "443";
+  const check = await checkWayOut(host, port, { allowHosts: [host] }), address = check.addresses[0];
+  if (check.unresolved === true) throw new Error(`git fetch failed: could not resolve host ${host}`);
+  if (!check.decision.allowed || check.addresses.some(isNonPublicAddress)) throw new Error(NOT_PUBLIC);
+  if (check.throughProxy) {
+    const { proxy } = readCompanyNetwork(process.env);
+    if (!proxy) throw new Error("The proxy is no longer named. Nothing was sent.");
+    recordUnchecked(check, host, port, workspace);
+    return { ...commandCertificates(temp), https_proxy: proxy };
+  }
+  if (address === undefined) throw new Error(NOT_PUBLIC);
+  if (isIP(host)) return commandCertificates(temp);
+  // Git keeps the original name for TLS and asks curl to connect to the address that AMC checked.
+  const number = isIP(address) === 6 ? `[${address}]` : address;
+  return { ...commandCertificates(temp), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.curloptResolve", GIT_CONFIG_VALUE_0: `${host}:${port}:${number}` };
 }
 
 /**
@@ -91,6 +109,8 @@ export function checkGitPluginSource(rawUrl: string, commit = "", ref?: string):
   // The host the person confirms is the one written: `https:///x` (read as host x) and `https://a\\b/` (read as host a) are refused.
   const written = authority.toLowerCase();
   if (url.hostname === "" || !/^[a-z0-9.:[\]-]+$/.test(url.host) || (written !== url.host && written !== `${url.host}:443`)) throw new Error("the --git URL names no host, or a host AMC cannot record as written");
+  const host = canonicalHost(url.hostname).replace(/\.$/, "");
+  if (/(?:^|\.)(?:localhost|local|internal|home\.arpa)$/.test(host) || (isIP(host) && isNonPublicAddress(host))) throw new Error(NOT_PUBLIC);
   return { url: url.href, commit, ...(ref !== undefined && { ref }), host: url.host };
 }
 
@@ -176,7 +196,7 @@ export async function withFetchedPlugin<T>(source: GitPluginSource, home: string
   try {
     await git(["init", "--quiet", "--template=", "--", repo], temp, env, TIMEOUT_MS.local);
     await git(["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", source.url, source.commit || source.ref || "HEAD"], repo,
-      protocol === "https" ? { ...env, ...networkEnv(source.url, temp) } : env, TIMEOUT_MS.fetch);
+      protocol === "https" ? { ...env, ...await networkEnv(source.url, temp, workspace) } : env, TIMEOUT_MS.fetch);
     const commit = (await git(["rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"], repo, env, TIMEOUT_MS.local)).trim();
     if (!COMMIT.test(commit) || (source.commit !== "" && commit !== source.commit)) throw new Error(`the remote answered with commit ${escapeTerminalControls(commit).slice(0, 80)}, not ${source.commit}; nothing was added`);
     const day = (await git(["log", "-1", "--format=%cI", commit, "--"], repo, env, TIMEOUT_MS.local)).trim(), date = Number.isNaN(Date.parse(day)) ? "" : new Date(day).toISOString();
