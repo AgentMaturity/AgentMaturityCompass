@@ -93,7 +93,7 @@ The copy starts from the last commit, on a Git branch of its own such as `amc/ne
 
 Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. What your folder holds already, with the same words, is no change for it. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
 
-AMC removes a copy only when nothing is lost with it: every change is in a commit, or you took it over into your folder, or your folder holds the same words. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
+AMC removes a copy only when every change in it is in a commit, or you took it over into your folder, or your folder holds the same words. Before you say yes, AMC names the files that your folder holds with other words by now. A file that Git leaves out, or that usually holds keys, keeps the copy until you move or delete it. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
 
 ## Let the AI look at a picture
 
