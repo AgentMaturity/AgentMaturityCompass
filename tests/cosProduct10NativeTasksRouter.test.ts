@@ -7,6 +7,7 @@ import { handleStudioApiDelegation, type StudioApiAuthContext } from "../src/stu
 import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { nativeTaskInputCapabilities } from "../src/studio/nativeTaskInput.js";
 import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
+import { studioExtensionPaths, studioExtensionSchemas } from "../src/studio/openapiExtensions.js";
 import { NativeTaskServiceError, type NativeTaskConfiguration, type NativeTaskService, type NativeTaskView } from "../src/studio/nativeTaskTypes.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { wavBytes } from "./fixtures/nativeSignedAudio.js";
@@ -377,4 +378,25 @@ test("a read-only workspace refuses page reads and steering while keeping the ti
   expect((await fetch(timeline + "?answer=other")).status).toBe(400);
   f.service.poll.mockReturnValueOnce({ task: { ...view, sessionId: null }, events: [], truncated: false });
   expect(await (await fetch(timeline)).json()).toMatchObject({ data: { review: "not-started", events: [] } });
+});
+
+test("the page API describes a chat's copy on start, on reload and beside the files", () => {
+  const paths = studioExtensionPaths(), schemas = studioExtensionSchemas();
+  const name = { type: "string", pattern: expect.stringContaining("[a-z0-9]") };
+  for (const key of ["NativeTaskStart", "NativeTask"]) expect(schemas).toHaveProperty([key, "properties", "folderCopy"], expect.objectContaining(name));
+  for (const path of ["changes", "changes/git", "changes/files"]) {
+    expect(paths).toHaveProperty(["/api/v1/" + path, "get", "responses", "200", "content", "application/json", "schema",
+      "properties", "data", "properties", "folderCopy", "type"], ["string", "null"]);
+  }
+  for (const step of ["take-over", "remove"]) {
+    expect(paths).toHaveProperty(["/api/v1/copies/" + step, "post", "requestBody", "content", "application/json", "schema", "required"],
+      expect.arrayContaining(["chat", "password"]));
+  }
+});
+
+test("a signed plan opts into reading the folder and can leave that choice out", () => {
+  const paths = studioExtensionPaths();
+  const body = ["/api/v1/schedules", "post", "requestBody", "content", "application/json", "schema"];
+  expect(paths).toHaveProperty([...body, "properties", "readsFolder", "const"], true);
+  expect(paths).toHaveProperty([...body, "required"], expect.not.arrayContaining(["readsFolder"]));
 });
