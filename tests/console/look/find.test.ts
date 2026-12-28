@@ -51,3 +51,13 @@ describe("Find", () => {
     expect(search("a", pages).length).toBe(8);
   });
 });
+
+test.each(["search the web", "internet", "google", "web-search"])("Find and the slash list offer Web search for %s", async words => {
+  const { withOtherNames, OTHER_NAMES } = await import("../../../src/console/assets/look/otherNames.js");
+  const { wordsOf } = await import("../../../src/console/assets/chat/slash.js");
+  const address = "./integrations?view=ais#web-search";
+  expect(search(words, withOtherNames(pages))).toContainEqual(expect.objectContaining({ name: "Web search", to: address }));
+  const index = OTHER_NAMES.findIndex(row => row.to === address);
+  const offered = { textContent: OTHER_NAMES[index]!.name, dataset: { act: "elsewhere", val: String(index) } };
+  expect(wordsOf(offered).split(" ")).toContain(words.replaceAll(" ", "-"));
+});
