@@ -44,13 +44,13 @@ const needsAsking = (command: JudgedCommand): boolean => deletesOrSends(command.
 
 /** The one reason of askRefusal that the signature of a rule takes away itself, see closingFirst. */
 export const CLOSE_NAMES_FIRST = "First close the secret files for commands, under Read files.";
-/** Why no command may run without a question here now, or null. */
-export function askRefusal(workspace: string, list: ToolsConfig): string | null {
+/** Why no command may run without a question here now, or null. `ownYes`: the owner signs in the same step that one yes is enough. */
+export function askRefusal(workspace: string, list: ToolsConfig, ownYes = false): string | null {
   if (managedApprovalRequirement(loadManagedState(), COMMAND.toolName, null, COMMAND.actionClass) !== null) return "Your organisation wants a yes for each command, so this rule would change nothing.";
   const { policy } = loadVerifiedApprovalPolicy(workspace);
   if (policy === null) return "AMC could not check the rules about who has to say yes. Look at them in House rules first.";
   const { requiredApprovals, requireDistinctUsers } = approvalRuleForCall(policy, COMMAND);
-  if (requiredApprovals > 1 || requireDistinctUsers) return "Two people have to say yes to a command here, so a rule cannot take the question away.";
+  if (!ownYes && (requiredApprovals > 1 || requireDistinctUsers)) return "Two people have to say yes to a command here, so a rule cannot take the question away.";
   try {
     if (existsSync(actionPolicyPath(workspace)) && loadActionPolicy(workspace).actions.some((rule) => rule.actionClass === COMMAND.actionClass && rule.sensitive)) return "The house rules want a person for each command, so this rule would change nothing.";
   } catch { return "AMC could not check the house rules, so it asks before each command."; }

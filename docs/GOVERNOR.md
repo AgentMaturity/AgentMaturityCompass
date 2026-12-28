@@ -126,8 +126,8 @@ AMC runs none of the steps again. With Pro on, the page also shows the steps the
 ## Let agents run commands
 
 Choose **Let agents run commands** on the same page. The form says what a command can reach: it changes files in this
-folder, it cannot reach the network, and it can read every file here, also `.env`. AMC writes the fence into the signed
-list, without the internet. A computer without a fence, and an organisation that closed commands, get a refusal with the
+folder, it reaches no web site that you do not open, and it opens no secret file such as `.env`. AMC writes the fence into
+the signed list, without the internet. A computer without a fence, and an organisation that closed commands, get a refusal with the
 reason. A list that has `bash` without `nativeSandbox` gets **Let commands change files here** instead.
 
 A command is a `WRITE_HIGH` action, so two people have to say yes. An owner who works alone can tick **My own yes is
@@ -154,7 +154,11 @@ alone, also before anybody has an account. In a workspace from `amc init --regul
 The rule counts on the page and in the terminal. It ends when commands are switched off and come back, and the owner signs it
 again. It does not count for work that goes on after the owner leaves the chat.
 
-The form has a second tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It
+With **Let it look around without asking** in the same form, `ls src`, `cat README.md` and other commands that only look run
+without a question from the start ("Commands that run without a question" below). One signature covers both. The tick
+counts where one yes is enough: tick your own yes too, unless the form says that one yes is enough here.
+
+The form has one more tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It
 writes `web_fetch` and `web_search` into the rule for `NETWORK_EXTERNAL`. A tool of a connected server keeps the number of its
 kind. The question about a page always shows the whole address, because an address can carry words out of the folder.
 
@@ -257,7 +261,7 @@ without a question**. Every other command asks, as before.
 
 AMC lets a command look only when it can read the whole line and place each word in it. It asks when a file is closed or
 lies outside the folder, also behind a link, and when it does not know an option. It also asks before `grep -r` in a folder
-that holds Git's own folder, because an address in there can carry a password.
+that holds Git's own folder, however deep, because an address in there can carry a password.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
 another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with

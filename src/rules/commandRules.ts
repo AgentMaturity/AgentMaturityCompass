@@ -101,11 +101,11 @@ function withLine(document: YAML.Document.Parsed, now: ToolsConfig, at: number, 
 export const closingFirst = (workspace: string, edit: ListEdit): ListEdit => (document, now) => edit(document,
   openForCommands(now)?.every(isName) !== false && !commandsKeepNames(now) && closedNames(now)?.commands === "open" ? editClosedNames(workspace, { commands: true })(document, now) as ToolsConfig : now);
 
-/** "Let agents look around without a question": one word of the signed line, for all commands that only look (onlyLooks.ts). */
-export const letLookAround = (workspace: string, on = true): ListEdit => (document, now): ToolsConfig => {
+/** "Let agents look around without a question": one word of the signed line, for all commands that only look (onlyLooks.ts). `ownYes` as in askRefusal. */
+export const letLookAround = (workspace: string, on = true, ownYes = false): ListEdit => (document, now): ToolsConfig => {
   const at = now.tools.allowedTools.findIndex(({ name }) => name === "bash"), tool = now.tools.allowedTools[at], place = ["tools", "allowedTools", at, "questions", "looking"];
   if (tool === undefined) throw new ListRefusal("NOT_POSSIBLE", COMMANDS_OFF);
-  const asks = on ? askRefusal(workspace, now) : null;
+  const asks = on ? askRefusal(workspace, now, ownYes) : null;
   if (asks !== null) throw new ListRefusal("NOT_POSSIBLE", asks);
   const { looking, ...others } = tool.questions ?? {};
   if ((looking === true) === on) return now; // nothing to change

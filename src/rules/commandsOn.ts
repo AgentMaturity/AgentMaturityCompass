@@ -11,7 +11,7 @@ import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { commandsFenced } from "./callRule.js";
-import { commandRulesView, type CommandRulesView } from "./commandRules.js";
+import { commandRulesView, letLookAround, type CommandRulesView } from "./commandRules.js";
 import { editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
@@ -50,7 +50,8 @@ const edit = (workspace: string): ListEdit => (document, now) => {
   const { tool, version } = commandLine(now, earlierLists(workspace));
   if (at < 0) document.addIn(list, document.createNode(JSON.parse(JSON.stringify(tool))));
   else document.setIn([...list, at, "nativeSandbox"], document.createNode(JSON.parse(JSON.stringify(tool.nativeSandbox))));
-  if (now.tools.allowedTools[at]?.questions?.skip !== undefined) document.deleteIn([...list, at, "questions", ...(tool.questions === undefined ? [] : ["skip"])]);
+  const { skip, looking } = now.tools.allowedTools[at]?.questions ?? {}, free = Object.keys({ ...(skip && { skip }), ...(looking && { looking }) });
+  if (free.length > 0) for (const key of tool.questions === undefined ? [null] : free) document.deleteIn([...list, at, "questions", ...(key === null ? [] : [key])]);
   if (version !== now.tools.version) document.setIn(["tools", "version"], version);
   const tools = now.tools.allowedTools, here = byName(now), more = BACKGROUND_TOOLS.filter(({ name }) => !here.has(name));
   for (const one of more) document.addIn(list, document.createNode({ ...one }));
@@ -68,6 +69,8 @@ export interface CommandsView {
   readonly rules: CommandRulesView | null;
   /** The rule that the own yes is enough. `refusal` says why it cannot be chosen, `ask` whether AMC asks if it should be two people again. */
   readonly ownYes: OwnYesView;
+  /** One yes is enough for every command here already, so the form offers to let the AI look around without that rule. */
+  readonly oneYes: boolean;
 }
 export interface OwnYesView { readonly on: boolean; readonly refusal: string | null; readonly ask: boolean }
 export const ownYesView = (rules: RulesInForce, kind: OwnYesKind, fenced = true): OwnYesView => ({ on: ownYesOn(rules.approvals, kind), ask: asksForTwoAgain(rules).includes(kind),
@@ -77,7 +80,7 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
   const { workspace, tools } = rules, here = byName(tools).get("bash");
   const state = here === undefined ? "off" : here.nativeSandbox === undefined ? "folder" : "on", refusal = commandsRefusal(workspace);
   return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool), rules: here === undefined ? null : commandRulesView(workspace, tools),
-    ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null) };
+    ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null), oneYes: oneIsEnough(rules.approvals, "commands") };
 }
 
 /** What a person reads first about commands, on the page and at the terminal. */
@@ -109,13 +112,13 @@ type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Pro
 const ownYesNotes = (workspace: string, kinds: readonly OwnYesKind[]): string[] => [...(kinds.length > 0 ? ["Your own yes does not count for work that goes on after you leave."] : []), ...(kinds.includes("web") && kindOutcomes(rulesNow(workspace), ["NETWORK_EXTERNAL"], "web_fetch")[0]!.afterYes === "simulated"
   ? ["AMC only simulates opening a web page here for now, also after your yes."] : [])];
 
-/** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. `sets`: the groups of web sites that commands may reach from the start. */
-export async function letCommandsRun(input: Change & { readonly terminal?: true }, kinds: readonly OwnYesKind[], sets: readonly SetId[] = []): Promise<ListPreview | ListSigned> {
+/** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. `sets`: the groups of web sites that commands may reach from the start. `looking`: those that only look ask nobody, which counts only where one yes is enough. */
+export async function letCommandsRun(input: Change & { readonly terminal?: true }, kinds: readonly OwnYesKind[], sets: readonly SetId[] = [], looking = false): Promise<ListPreview | ListSigned> {
   const { workspace, approve } = input, refusal = commandsRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
   const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: (document, now) => {
-    const running = edit(workspace)(document, now) as ToolsConfig;
-    return sets.length === 0 ? running : editCommandSites(workspace, { sets, on: true })(document, running);
+    const running = edit(workspace)(document, now) as ToolsConfig, reaching = sets.length === 0 ? running : editCommandSites(workspace, { sets, on: true })(document, running) as ToolsConfig;
+    return looking ? letLookAround(workspace, true, kinds.includes("commands"))(document, reaching) : reaching;
   }, tried: (before, after) => [limitsUnknown(workspace, before, after), sets.some((id) => id !== "github") ? PACKAGES_RUN : null].filter(Boolean).join(" ") || null, signsNext: kinds, outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
   const again = () => ({ rules: rulesAfterwards(workspace), kinds, on: true, fenced: true, terminal: input.terminal });
   let seen: ListPreview;

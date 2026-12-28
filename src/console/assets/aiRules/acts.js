@@ -36,7 +36,11 @@ async function read(change, api) {
 export const acts = {
   switch: write((value, _button, api) => read(JSON.parse(value), api)),
   commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands, api.state.rules.sites?.ownYes, api.state.rules.reach?.sets), { label: "Let agents run commands", look: "ask" }); }),
-  askCommands: write((_value, form, api) => { const fields = new FormData(form); return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), sets: fields.getAll("sets") }, api); }),
+  askCommands: write((_value, form, api) => {
+    const fields = new FormData(form), ownYes = fields.has("ownYes"), looking = fields.has("looking");
+    if (looking && form.elements.ownYes && !ownYes) return api.toast("Looking around without asking needs your own yes. Tick that too, or leave both.");
+    return read({ commands: true, ownYes, ownYesWeb: fields.has("ownYesWeb"), looking, sets: fields.getAll("sets") }, api);
+  }),
   addRule: write((_value, form, api) => {
     const fields = new FormData(form), chosen = fields.get("list"), hidden = ["starts", "exact"].includes(chosen) && document.documentElement.dataset.depth !== "pro", list = hidden || !chosen ? "never" : chosen;
     api.set({ list }); // after a refusal the choice still stands beside the words
