@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { commitWithoutName } from "../src/sandbox/commitName.js";
+import { commitWithoutName, commitsFor, nobodysChat, personOfChat } from "../src/sandbox/commitName.js";
 import { THIS_COMPUTER } from "../src/you/personalFile.js";
 
 let workspace: string;
@@ -20,4 +20,13 @@ test("only an actual Git commit asks for a missing name", () => {
   expect(asks("git log --grep commit")).toBe(false);
   expect(asks("git commit-tree -h")).toBe(false);
   expect(asks("git -c user.email=robin@example.org commit -m Update")).toBe(false);
+});
+
+test("a chat without a person never inherits the terminal identity", () => {
+  commitsFor(THIS_COMPUTER);
+  expect(personOfChat(workspace)).toBe(THIS_COMPUTER);
+  expect(nobodysChat()).toBe(false);
+  commitsFor(null);
+  expect(nobodysChat()).toBe(true);
+  expect(personOfChat(workspace)).toBeNull();
 });
