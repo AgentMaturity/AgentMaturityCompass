@@ -242,7 +242,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     host.exit(exitCode);
   } catch (error) {
     const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message
-      : (error instanceof SessionHistoryRefused || error instanceof SessionResumeRefused) && error.code === "TAMPERED" ? RECORD_DOES_NOT_CHECK_OUT
+      : error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? RECORD_DOES_NOT_CHECK_OUT
       : copies && error instanceof SessionResumeRefused && error.code === "UNSUPPORTED_FORMAT" ? NO_COPY : FAULT;
     // The question may have gone out, so whoever went away meanwhile hears that it ended.
     if (answer.started && result === null) await told?.(answer.result(RUN_EXIT_CODES.failed), opts.quiet);
