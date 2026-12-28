@@ -2,6 +2,7 @@ import { planChatBack, planSessionRewind, SessionRewindRefused, type RewindPlan 
 import { assertRewindCanRun, executeSessionRewindBesideOthers, signChatBack } from "../../session/sessionRewindApply.js";
 import { answerOf, chatHistory, filesOfAnswer } from "../../session/sessionRewindChanges.js";
 import { STAYS } from "../../studio/putFilesBack.js";
+import { oneLineText } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
 import { chatCopyFor, copyWords, type ChatCopy } from "../nativeChatCopies.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
@@ -12,6 +13,8 @@ const HOW = "Type /rewind for the last answer, /rewind 2 for answer 2, or /rewin
 const WAYS = { files: "files: only the files go back.", both: "both: the chat goes back too, in a copy, and this chat stays as it is.", chat: "chat: only the chat goes back, in a copy. The files stay as they are now." } as const;
 type Way = keyof typeof WAYS;
 type Touched = ReturnType<typeof filesOfAnswer>;
+/** The names of these files. A line break in a name stays in its line. */
+const names = (files: readonly { readonly path: string }[]): string => files.map(({ path }) => oneLineText(path, 1000)).join(", ");
 
 /** The chat as it was before this answer, alone and with every file since then. Null when the chat cannot go on from there. */
 function fromThere({ workspace, sessionId, provider, tools }: ChatCommandView, rows: ReturnType<typeof chatHistory>, answer: number, filesMove: boolean) {
@@ -30,8 +33,8 @@ function fileNamed(files: Touched, typed: string, of: string): Touched {
   const name = typed.replace(/^@/, "").replace(/^(["'])(.*)\1$/, "$2").replace(/^\.\//, ""), same = files.filter(({ path }) => path === name);
   const found = same.length > 0 ? same : files.filter(({ path }) => path.endsWith(`/${name}`));
   if (found.length === 1) return found;
-  if (found.length > 1) throw new Error(`More than one file has this name: ${found.map(({ path }) => path).join(", ")}. Type the whole path.`);
-  throw new Error(`${of} did not change ${name} with the file tools of AMC.${files.length === 0 ? "" : ` It changed: ${files.map(({ path }) => path).join(", ")}.`}`);
+  if (found.length > 1) throw new Error(`More than one file has this name: ${names(found)}. Type the whole path.`);
+  throw new Error(`${of} did not change ${name} with the file tools of AMC.${files.length === 0 ? "" : ` It changed: ${names(files)}.`}`);
 }
 
 /**
@@ -66,14 +69,14 @@ export const rewind: ChatCommand = {
     const more = there?.both?.files.filter(({ path }) => !plan?.files.some((file) => file.path === path) && !plan?.conflicts.some((file) => file.path === path)) ?? [];
     if (files.length === 0) chat.say(`${of} changed no file with the file tools of AMC.`);
     if (plan !== null) chat.say(`Back to the state before ${before}:`);
-    for (const { path, action } of plan?.files ?? []) {
-      const later = files.find((file) => file.path === path)?.later ?? [];
-      chat.say(`  ${path}: ${DOES[action]}.${action !== "already" && later.length > 0 ? ` What answer ${later.join(", ")} wrote in it goes too.` : ""}`);
+    for (const back of plan?.files ?? []) {
+      const { path, action } = back, later = files.find((file) => file.path === path)?.later ?? [];
+      chat.say(`  ${names([back])}: ${DOES[action]}.${action !== "already" && later.length > 0 ? ` What answer ${later.join(", ")} wrote in it goes too.` : ""}`);
     }
-    for (const { path, reason } of plan?.conflicts ?? []) chat.say(`  ${path}: ${STAYS[reason]}`);
+    for (const stays of plan?.conflicts ?? []) chat.say(`  ${names([stays])}: ${STAYS[stays.reason]}`);
     if (more.length > 0) {
       chat.say(files.length === 0 ? "With both, what later answers changed goes back:" : "With both, also what later answers changed:");
-      for (const { path, action } of more) chat.say(`  ${path}: ${DOES[action]}.`);
+      for (const back of more) chat.say(`  ${names([back])}: ${DOES[back.action]}.`);
     }
     if (why !== null) chat.say(why);
     const moves = (one: RewindPlan | null | undefined): boolean => one?.files.some(({ action }) => action !== "already") === true;
@@ -91,10 +94,10 @@ export const rewind: ChatCommand = {
     if (way === "chat") { chat.own.openVault(); signChatBack(there!.chat); }
     else {
       const { results } = await executeSessionRewindBesideOthers(way === "both" ? there!.both! : plan!), done = results.filter(({ status }) => status !== "failed");
-      for (const { path, status } of results) if (status === "failed") chat.error(`${path} stays as it is, because it changed at that moment.`);
-      if (done.length > 0) chat.say(`Put back: ${done.map(({ path }) => path).join(", ")}.`);
+      for (const one of results) if (one.status === "failed") chat.error(`${names([one])} stays as it is, because it changed at that moment.`);
+      if (done.length > 0) chat.say(`Put back: ${names(done)}.`);
       if (way === "files") {
-        if (done.length > 0) chat.say(`The AI does not know this yet. Tell it with your next question: I put ${name === "" ? "these files" : done[0]!.path} back to the state before ${answer === null ? "this chat" : `your answer ${answer}`}.`);
+        if (done.length > 0) chat.say(`The AI does not know this yet. Tell it with your next question: I put ${name === "" ? "these files" : names(done)} back to the state before ${answer === null ? "this chat" : `your answer ${answer}`}.`);
         return;
       }
     }
