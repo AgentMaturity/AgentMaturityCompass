@@ -118,9 +118,10 @@ export function fleetSummary(list) {
   const watched = list.filter(a => a.watched).length;
   if (watched && watched === list.length) return watched === 1 ? "One agent is only watched. AMC cannot stop it."
     : `${number(watched)} agents are only watched. AMC cannot stop them.`;
+  const onTheWay = list.filter(a => (a.project || a.making) && !a.live && !a.here && !a.watched && !a.stopped).length;
   const totals = [[list.filter(a => a.live && !a.watched && !a.stopped).length, "live"],
     [list.filter(a => a.here && !a.stopped).length, "at work here"],
     [list.filter(a => a.stopped).length, "stopped"], [watched, "only watched"],
-    [list.filter(a => (a.project || a.making) && !a.live && !a.here && !a.watched && !a.stopped).length, "on their way"]];
+    [onTheWay, onTheWay === 1 ? "on its way" : "on their way"]];
   return totals.filter(([n]) => n).map(([n, label]) => n + " " + label).join(" · ") || "Agents you can see";
 }
