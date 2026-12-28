@@ -172,15 +172,18 @@ function next(api, later = false) {
 }
 
 function confirm(api) {
-  const { project, readiness, reopen, filling } = api.state;
-  if (!partAnswers(api.state.pending ?? api.state).length) return filling ? leave(api) : draw(api, { pending: null, current: null, seen: [], history: [], edits: {} });
+  const { project, readiness, reopen, filling, saved } = api.state, answers = partAnswers(api.state.pending ?? api.state);
+  if (!answers.length) return filling ? leave(api) : draw(api, { pending: null, current: null, seen: [], history: [], edits: {} });
   // Nothing is lost here, so nothing has to be confirmed.
   if (!reopen && (project.step === "asked" || planWaits(readiness))) return write(api);
-  inBox(api, "Change these answers?", html`<h2>Change these answers?</h2><p>${reopen
+  // After a rule or a file changed, an answer may go out as it is.
+  const same = answers.every(({ questionId, value }) => JSON.stringify(value) === JSON.stringify(saved[questionId] ?? null));
+  const [title, go, stay] = same ? ["Make a new version?", "Make a new version", "Not now"] : ["Change these answers?", "Save the change", "Keep it as it is"];
+  inBox(api, title, html`<h2>${title}</h2><p>${reopen
     ? "This reopens a signed part. You will need to repeat the steps after it."
     : "This makes a new plan. Any open request ends and you ask for approval again."}</p>
     <form data-act="confirm-part">${reopen && html`<label class="m-field">Why does it change?<textarea id="part-reason" name="reason" maxlength="2000" required></textarea></label>`}
-    <div class="actions"><button class="btn go" type="submit">Save the change</button>${btn("Keep it as it is", { act: "cancel-part", quiet: true })}</div></form>`);
+    <div class="actions"><button class="btn go" type="submit">${go}</button>${btn(stay, { act: "cancel-part", quiet: true })}</div></form>`);
 }
 
 function leave(api) {
