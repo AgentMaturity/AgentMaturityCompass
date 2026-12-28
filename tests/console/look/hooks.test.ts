@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { failedReads, fits, mineBrowser } from "./mineBrowser.js";
+import { newHookView } from "../../../src/console/assets/hooks/form.js";
 import { heading, triedWords } from "../../../src/console/assets/hooks/facts.js";
 
 test("the page Hooks starts its own program and has words for every state", () => {
@@ -139,3 +140,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     expect(sent).toEqual([["form", { form }, "undefined"], ["form", { form }, "undefined"], ["add", { form, mark }, "string"], ["undo", {}, "string"]]);
   });
 }
+
+test.each([[true, "Yours for all folders run here."], [false, "Yours for all folders are off here."]] as const)(
+  "a folder with no hooks shows whether personal hooks run here (%s)", (here, sentence) => {
+    expect(heading({ state: "none", hooks: [], mine: { hooks: [hook], here } })).toEqual(["This folder has no hooks.", sentence]);
+  });
+
+test("a folder without hooks offers the first one", () => {
+  expect(heading({ state: "none", hooks: [], mine: null })).toEqual(["No hooks yet.", "Let your own program check each step."]);
+});
+
+test.each([["not", "Only in this folder", "In all my folders"], ["notEverywhere", "In all my folders", "Only in this folder"]])(
+  "the hook form explains the unavailable choice %s", (key, shut, open) => {
+    const page = String(newHookView({ start: { [key]: "An owner must sign.", formatters: [] }, typed: {} }));
+    expect(page).toContain("“" + shut + "” is not open now. An owner must sign.");
+    expect(page).toContain(">" + open + "</option>");
+    expect(page).not.toContain(">" + shut + "</option>");
+  });
+
+test("the hook form names where hooks for all folders live", () => {
+  expect(String(newHookView({ start: { formatters: [] }, typed: {} }))).toContain("Hooks for all folders stand in AMC");
+});
