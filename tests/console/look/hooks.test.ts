@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { failedReads, fits, mineBrowser } from "./mineBrowser.js";
+import { takeView } from "../../../src/console/assets/hooks/take.js";
 import { heading, triedWords } from "../../../src/console/assets/hooks/facts.js";
 
 test("the page Hooks starts its own program and has words for every state", () => {
@@ -139,3 +140,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     expect(sent).toEqual([["form", { form }, "undefined"], ["form", { form }, "undefined"], ["add", { form, mark }, "string"], ["undo", {}, "string"]]);
   });
 }
+
+test.each(["PostToolUse", "Stop", "PreToolUse"])("the %s hook card offers an after-edit check only after work", event => {
+  const hook = { id: "one", event, verdict: "fits", notes: [], line: "npm run format", ready: true, program: "Code", place: "here" };
+  const shown = String(takeView({ hooks: [hook], closed: [], typed: {} }));
+  expect(shown).toContain(hook.line);
+  expect(shown.includes("Checks after a change")).toBe(event !== "PreToolUse");
+});
