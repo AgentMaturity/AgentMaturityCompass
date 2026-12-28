@@ -46,6 +46,7 @@ export function commandRulesView(workspace: string, list: ToolsConfig): CommandR
     notes: [...(plain.some(({ words }) => [...starts, ...exact, ...always, ...skip].includes(words)) ? ["A command that stands in both lists does not run. Never wins."] : []),
       ...(skip.some((one) => always.includes(one)) ? ["A command that stands under Always asks and under Runs without a question asks."] : []),
       ...(looks ? [`Commands that only look: ${[...LOOKING_PROGRAMS, ...LOOKING.filter((one) => one.startsWith("git "))].join(", ")}. AMC asks when it cannot place one word of such a line.`] : []),
+      ...(looks && !byName(list).has("fs.read") ? ["Read files is off, so AMC asks before a command that shows what stands in a file."] : []),
       ...(nobodyAsked(workspace) ? ["Nobody has to say yes to a command here, so Always asks changes nothing."] : []),
       ...(byName(list).has("terminal_open") ? ["These rules do not hold in an open terminal."] : [])] };
 }

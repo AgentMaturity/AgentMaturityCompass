@@ -122,7 +122,7 @@ function roots(workspace: string): string[] {
 }
 const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === "" || !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)); };
 /** Whether `path`, followed through any symlink, lies in the project. */
-const inProject = (workspace: string, path: string) => { const real = realPath(path); return real !== null && roots(workspace).some((root) => inside(root, real)); };
+export const inProject = (workspace: string, path: string): boolean => { const real = realPath(path); return real !== null && roots(workspace).some((root) => inside(root, real)); };
 
 /**
  * Whether `path` is private data: a secret file by name, a credential store in the home folder, AMC's own authority
