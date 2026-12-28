@@ -1,6 +1,7 @@
 // The AI needs its first command while commands are off in this folder, a web page whose site is closed, or files of a folder
 // outside this one. The paper stands in the chat, the owner signs on the same form as under "What an AI may do", and the chat
-// goes on in a copy that takes its place, because a running chat keeps its tools.
+// goes on in a copy that takes its place, because a running chat keeps its tools. One more site for commands counts in the open
+// chat at once, so there the AI only hears that it can go on.
 import { why } from "../aiRules/ownYes.js";
 import { commandsForm, pagesForm } from "../aiRules/view.js";
 import { readApi } from "../hpKit.js";
@@ -11,7 +12,7 @@ import { owner } from "../self/facts.js";
 import { close } from "../self/parts.js";
 import { look, sameTurn } from "./always.js";
 import { ask } from "./ask.js";
-import { now } from "./flow.js";
+import { now, openChat } from "./flow.js";
 import { act } from "./server.js";
 import { agent } from "./taskAddress.js";
 import { copyWhole, openNow, wanted } from "./whole.js";
@@ -56,6 +57,10 @@ async function openForm(api, page) {
   api.show(pagesForm(new URL(page).hostname, sites?.ownYes), { label: "Open web pages here", look: "ask" });
 }
 
+/** Commands could not reach this site. The name comes from the signed rows of AMC's filter (src/rules/commandSites.ts). */
+const openSite = (name, api) => look({ reach: { name, on: true } }, "A command chose this name. Open only a site that you know. Once you sign, the AI goes on and can try it again.", api,
+  { then: async (signed) => { await openChat(signed, signed.state.open, "replaceState"); return ask(signed, "Go on: commands can reach it now."); } }); // the chat follows the new list, and the page has to read that first
+
 /** One press, one try: what goes wrong stands in a note. */
 const press = (work) => async (value, button, api) => {
   button.disabled = true;
@@ -78,6 +83,15 @@ export const neededActs = {
     api.show(commandsForm(commands, sites?.ownYes, reach?.sets), { label: "Let agents run commands", look: "ask" });
   }),
   "pages-open": press((page, api) => openForm(api, page)),
+  "reach-open": press(async (_, api, current) => {
+    const { checked, sentence, wanted } = await readApi(`/api/v1/fence/reached?session=${encodeURIComponent(api.state.chat.task.sessionId)}`);
+    if (!current()) return;
+    if (wanted.length === 0) return api.toast(checked ? "There is nothing to open. The site is open already, or AMC keeps addresses like it closed." : sentence, { stay: true });
+    if (wanted.length === 1) return openSite(wanted[0], api);
+    api.show(html`<h2 tabindex="-1">Which site do you want to open?</h2><p>A command chose these names. Open only a site that you know.</p>
+      <div class="actions">${wanted.map((name) => btn(name, { act: "reach-site", val: name }))}${close("Cancel")}</div>`, { label: "Open a site for commands", look: "ask" });
+  }),
+  "reach-site": press(openSite),
   askCommands(_, form, api) {
     if (!api.state.needCurrent?.()) return;
     const fields = new FormData(form);
