@@ -254,15 +254,16 @@ function planTop(ctx, pieces) {
   const top = asking && now === null ? ["AMC understood you.", whoReads(ctx)] : headline(ctx, pieces.move);
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./fleet", "Your agents")}${lead(top[0], top[1])}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
-      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${!pieces.move.end && talkNow(ctx)}</section></div>
+      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${!pieces.move.end && talkNow(ctx)}${untold(ctx) && html`<p class="tiny" role="status">${untold(ctx)}</p>`}</section></div>
     ${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
 }
+/** Why the chats of this agent miss its rules now, and what writes them anew, or "". */
+const untold = ({ readiness }) => list(readiness?.items).find(({ id }) => id === "chats_told_rules")?.nextAction?.label ?? "";
 /** The agent is written with the first part of its plan, so a person can try it long before it goes live. */
 const WRITTEN = ["built", "reviewed", "completion_approved"];
-function talkNow({ project, stage, readiness }) {
+function talkNow({ project, stage }) {
   if (project.hold || stage !== project.stage || !(["assemble", "adapt"].includes(stage) || stage === "aspire" && WRITTEN.includes(project.step))) return "";
-  const untold = list(readiness?.items).find(({ id }) => id === "chats_told_rules");
-  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.${untold && ` ${untold.nextAction.label}`}</p>
+  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.</p>
     <div class="actions">${btn("Talk to it", { to: chatWith(project.agentId), icon: "chat" })}</div>`;
 }
 const planNumber = row => Number.isSafeInteger(row?.planNo) && row.planNo > 0 ? `Plan ${row.planNo}` : "";
@@ -329,7 +330,7 @@ const proPart = (ctx) => html`<section class="pro m-pro"><h2>All answers of this
 /** HTML of the first part of the page, for a4Start.renderStartHere. `pieces` are finished strings of a4.js. */
 export function dress(ctx, pieces) {
   last = { ctx, pieces };
-  return put(ctx.stage === "activate" ? dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, votePlace, number: planNumber(savedAs(ctx)) }) : planTop(ctx, pieces), pieces.html);
+  return put(ctx.stage === "activate" ? dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, votePlace, untold: untold(ctx), number: planNumber(savedAs(ctx)) }) : planTop(ctx, pieces), pieces.html);
 }
 /** Draws the first part again from the last answers of the server, after a press that sends nothing. */
 function again(patch = {}) {

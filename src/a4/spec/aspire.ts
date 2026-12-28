@@ -253,7 +253,7 @@ function proposalItems(state: A4ReadinessState, spec: Record<string, unknown>, a
  */
 function buildItems(state: A4ReadinessState, spec: Record<string, unknown>, revisionNo: number | null, drifted: readonly string[] | null): A4ReadinessItem[] {
   const due = reached(state, "direction_approved");
-  const build = (spec.build ?? null) as { files?: Array<{ writer?: unknown }>; manifestId?: unknown; manifestError?: unknown; contextPlugin?: { built?: unknown } } | null;
+  const build = (spec.build ?? null) as { files?: Array<{ writer?: unknown }>; manifestId?: unknown; manifestError?: unknown } | null;
   const review = [...state.chain].reverse().find((link) => link.kind === "STEP" && link.body.to === "reviewed" && link.revisionNo === revisionNo)?.body as
     { checks?: { contextGraph?: { valid?: unknown; matchesBuild?: unknown; targetMatches?: unknown; targetProfile?: unknown } };
       integrity?: { agentConfigSignature?: { valid?: unknown; reasonCode?: unknown } } } | undefined;
@@ -278,10 +278,6 @@ function buildItems(state: A4ReadinessState, spec: Record<string, unknown>, revi
       : typeof build?.manifestError === "string" ? item("manifest_active", "BLOCKED", { section: "implementation", kind: "evidence_missing",
         reasonCodes: [...new Set(["ENFORCE_MANIFEST_REFUSED", build.manifestError])] }) : pending("manifest_active")
   ];
-  // Only the part Rules writes that file anew, and other people sign it. So this is an open point and never holds the job up.
-  if (build?.contextPlugin?.built === false) items.push(item("chats_told_rules", "BLOCKED", { section: "implementation", kind: "evidence_untrusted", mandatory: false,
-    reasonCodes: ["CONTEXT_PLUGIN_UNVERIFIED"], nextAction: { label: "The file with this agent's rules is not the one that AMC signed, so its chats work without them. "
-      + "AMC writes the file anew when the plan of the part Rules is carried out." } }));
   // AMC's own signature check: integrity of bytes under the workspace's keys, never a lane, never a claim (design §7).
   if (signature !== undefined) {
     items.push(item("aspire.agent_config_signature", signature.valid === true ? "READY" : "BLOCKED", { section: "integrity",
@@ -290,6 +286,17 @@ function buildItems(state: A4ReadinessState, spec: Record<string, unknown>, revi
         : ["AGENT_CONFIG_SIGNATURE_INVALID", typeof signature.reasonCode === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(signature.reasonCode) ? signature.reasonCode : "SIGNATURE_INVALID"] }));
   }
   return items;
+}
+
+/**
+ * Every part says it when the chats of the agent miss its rules now (the live facts): the file is gone, or it is not the one that a Build
+ * signed last. Only a Build writes it anew, and that can need other people. So this is an open point and never holds a part up.
+ */
+export function chatsToldRules(_state: A4ReadinessState, { live }: A4ReadinessQuery): A4ReadinessItem[] {
+  const missing = live.untoldRules;
+  return !missing ? [] : [item("chats_told_rules", "BLOCKED", { section: "implementation", kind: "evidence_untrusted", mandatory: false, reasonCodes: ["CONTEXT_PLUGIN_UNVERIFIED"],
+    nextAction: { label: `The file with this agent's rules is gone or changed. ${missing.stops ? "This folder asks no AI without them." : "Its chats work without them."} `
+      + `AMC writes it anew when the plan of ${missing.anew ? "Job or Rules" : "Rules"} is carried out.` } })];
 }
 
 /**
