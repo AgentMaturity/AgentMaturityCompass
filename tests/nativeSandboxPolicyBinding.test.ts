@@ -355,7 +355,7 @@ it("a command hides values from eight characters on in its output and the backgr
   vi.stubEnv("PROJECT_SHORT", "short12");
   const run = backend.run.getMockImplementation()!;
   backend.run.mockImplementationOnce(async (argv, cwd, policy) => {
-    const out = new OutputCollector(1024, policy.scrubValues ?? [], text => policy.onOutput?.("stdout", text));
+    const out = new OutputCollector(1024, policy.scrubValues ?? [], text => policy.onOutput?.("stdout", text), policy.namedValues);
     out.push(Buffer.from(`${policy.toolNames?.PROJECT_SHORT} ${policy.toolNames?.PROJECT_TEST_VALUE?.slice(0, 4)}`));
     out.push(Buffer.from(policy.toolNames?.PROJECT_TEST_VALUE?.slice(4) ?? ""));
     out.end();

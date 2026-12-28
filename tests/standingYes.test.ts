@@ -371,7 +371,7 @@ it("a signed change to the House rules asks about the same command again", async
 
 it("explains which commands need a fresh answer in every round", () => {
   const why = (command: string) => commandAsksEachTime(workspace, { toolName: "bash", arguments: { command } });
-  expect(commandAsksEachTime(workspace, { toolName: "fs.read", arguments: { path: "a" } })).toContain("Only a command");
+  expect(commandAsksEachTime(workspace, { toolName: "fs.read", arguments: { path: "a" } })).toContain("can have no yes for the whole chat");
   expect(why("npm test")).toBeNull();
   expect(why('npm test "$(cat names.txt)"')).toBe(UNREAD);
   expect(why("git push")).toBe(SENDS);

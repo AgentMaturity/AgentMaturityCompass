@@ -136,7 +136,7 @@ test("! and a check hide the value that the signed fence gives the command", asy
     afterEdits: { checks: [{ id: "unit", command, title: "Tests", timeoutMs: 2000 }] } } });
   const backend = madeUpFence(), run = backend.run.bind(backend);
   const echo = { ...backend, run: async (...args: Parameters<typeof run>) => {
-    const policy = args[2], out = new OutputCollector(1024, policy.scrubValues ?? []);
+    const policy = args[2], out = new OutputCollector(1024, policy.scrubValues ?? [], undefined, policy.namedValues);
     out.push(Buffer.from(policy.toolNames?.PROJECT_TEST_VALUE ?? ""));
     out.end();
     return { ...await run(...args), stdout: out.snapshot().text };
