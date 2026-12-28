@@ -74,6 +74,8 @@ export function terminalMayDecide(workspace: string, item: ApprovalInboxItem, sh
 export const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner. An owner can let it run in every chat on the page What an AI may do.";
 const CHECK_YES_MEANS = "AMC runs this same check after each round or answer without a question until this chat or goal ends, 8 hours at most. A text from the web can end this sooner.";
 const SMALL_MEANS = "the agent changes files in this folder without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
+/** Where the person changes the name of their commits again. The words are the title of the setting. */
+const NAME_LATER = "You change it in Settings, under “Your name in commits of an AI”. To take it back, type in another terminal window: amc settings reset code.chat-name.";
 /** What happens after one yes, when nothing special holds (approvalOutcome.ts). Any other words stay on the screen. */
 const USUAL = "It runs when one person says yes.", USUAL_AFTER = /^It can run now\. The yes counts for \d+ more minutes?\.$/;
 const ROLE_WORDS: Record<string, string> = { OWNER: "an owner", APPROVER: "an approver", AUDITOR: "an auditor", OPERATOR: "an operator", VIEWER: "a viewer", AGENT: "an agent" };
@@ -219,26 +221,32 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     if (own !== null) say(`Git does not know your name in this folder yet, so this commit would fail. Type c to commit as ${own.name} <${own.address}>, the name from your own Git settings.`);
     // A question from outside the chats of AMC has nobody who hands the words on.
     const tells = item.request.intentId.startsWith("apr_");
-    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), ...(shut !== null ? ["w"] : []), ...(own !== null ? ["c"] : []), ...(tells ? ["t"] : []), "n", "?"];
+    let named = false; // c has done its work
+    // One row for each key that works here: the key, its words in the line, and what ? says about it.
+    const keys = (): readonly (readonly [string, string, string])[] => [
+      ["y", once ? "yes" : "yes, once", "this one step runs. AMC asks again before the next one."],
+      ...(small !== null ? [["s", "yes, and all small changes in this chat", SMALL_MEANS] as const] : []),
+      ...(small !== null || forChat === null ? [] : [["a", check ? "yes, each time it checks" : always === null ? "yes, this same command until the chat ends" : "yes, in this chat", check ? CHECK_YES_MEANS : CHAT_YES_MEANS] as const]),
+      ...(always === null ? [] : [["f", "always, in this folder", "AMC shows you a rule for exactly this command and you sign it. Then it runs without a question in every chat of this folder. /rules shows it."] as const]),
+      ...(shut === null ? [] : [["w", `open the web sites for ${shut.title}`, "AMC shows you these web sites and you sign for them. Then the commands of an AI in this folder reach them, and AMC asks about this step again."] as const]),
+      ...(own === null || named ? [] : [["c", "commit under your name", `all commits in your chats carry this name, and AMC asks about this step again. ${NAME_LATER}`] as const]),
+      ...(tells ? [["t", "yes, and tell the agent something", "it is a yes to this one step, and you write a sentence that the agent reads after it."] as const] : []),
+      ["n", "no", "this step does not run. You can write why, or what the agent should do instead."]
+    ];
     const readLetter = async (words: string, allowed: readonly string[]): Promise<string> => (options.answer === undefined ? await ask(words, signal)
       : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
-    const yes = small !== null ? "y (yes, once), s (yes, and all small changes in this chat)" : forChat === null ? "y (yes)"
-      : check ? "y (yes, once), a (yes, each time it checks)" : always === null ? "y (yes, once), a (yes, this same command until the chat ends)" : "y (yes, once), a (yes, in this chat), f (always, in this folder)";
-    const prompt = `Allow this${once ? " once" : ""}? ${yes}, n (no) or ? (more), then Enter. ${options.answer === undefined ? "Anything else" : "Esc"} stops the AI: `;
+    const prompt = (): string => `Allow this${once ? " once" : ""}? ${keys().map(([key, words]) => `${key} (${words})`).join(", ")} or ? (more), then Enter. ${options.answer === undefined ? "Anything else" : "Esc"} stops the AI: `;
     let word = "";
     do {
       if (word === "?") {
         if (more !== null) say(more);
-        if (forChat !== null) say(check ? `With a, ${CHECK_YES_MEANS}` : `With a, ${CHAT_YES_MEANS}`);
-        if (always !== null) say("With f, AMC shows you a rule for exactly this command and you sign it. Then it runs without a question in every chat of this folder. /rules shows it.");
-        if (tells) say("With t, it is a yes to this one step, and you write a sentence that the agent reads after it.");
-        if (small !== null) say(`With s, ${SMALL_MEANS}`);
+        for (const [key, , means] of keys()) say(`With ${key}, ${means}`);
         say(`Your answer is recorded for ${account}, the account of this computer that runs this terminal. Nobody signs in.`);
       }
-      word = await readLetter(prompt, letters);
+      word = await readLetter(prompt(), [...keys().map(([key]) => key), "?"]);
       if (closed || cancelled || channelLost) return;
       if (word === "c" && own !== null) {
-        try { changeSettings(person!, { "code.chat-name": `${own.name} <${own.address}>` }); say("Commits in your chats carry this name now. Answer the question to go on."); }
+        try { changeSettings(person!, { "code.chat-name": `${own.name} <${own.address}>` }); named = true; say(`Commits in your chats carry this name now. ${NAME_LATER} Answer the question to go on.`); }
         catch (error) { if (!(error instanceof SettingsError)) throw error; say(error.message); }
       }
       if ((word === "f" && always !== null) || (word === "w" && shut !== null)) {
