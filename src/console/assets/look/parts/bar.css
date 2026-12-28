@@ -376,6 +376,7 @@ main[data-drop]::after {
   }
 
   .c-pill {
+    min-width: 44px;
     padding: 0 10px;
   }
 
@@ -391,8 +392,12 @@ main[data-drop]::after {
     margin-left: -12px;
   }
 
+  /* The level and the name of the settings button still belong to its accessible name. */
   .c-pill:not(.who) span {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 }
 
@@ -403,3 +408,5 @@ main[data-drop]::after {
     justify-content: flex-end;
   }
 }
+
+.c-start > .small > a.link { display: inline-flex; align-items: center; min-height: 44px; }
