@@ -30,7 +30,7 @@ const draftFields = { policyId: text, sequence: { type: "integer", minimum: 1 },
 const draft = { ...only(draftFields), required: ["policyId", "sequence", "floor"] };
 const named = list(full({ id: text, words: text })), floorState = { ...text, enum: ["none", "active", "refused"] };
 const draftRefused = { "400": { description: "The error says which entry does not fit. Nothing was saved." }, "403": { description: "Not an owner who signed in at this computer, or AMC only reads here." } };
-const signInRuleFields = { hours: { type: "integer", enum: [1, 8, 24], description: "Nobody stays signed in longer than so many hours. Without a rule: 8." }, secondStep: { type: "boolean", description: "Everybody needs a second step, not only owners." } };
+const signInRuleFields = { hours: { type: "integer", enum: [1, 8, 24, 168, 720], description: "Nobody stays signed in longer than so many hours. Without a rule: 8. A shorter time also ends older sign-ins at once." }, secondStep: { type: "boolean", description: "Everybody needs a second step, not only owners." } };
 const signInRules = full(signInRuleFields);
 const moment = { type: "integer", description: "Milliseconds since 1970." };
 const accountTimes = full({ username: text, roles: { ...stringList, description: "The own roles, without the lent ones." }, endsTs: orNull(moment, "Null: no end."), lent: orNull({ type: "object" }, "The lent roles, until when, and for whom.") });

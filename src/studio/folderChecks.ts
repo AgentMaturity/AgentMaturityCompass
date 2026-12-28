@@ -10,7 +10,7 @@ import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { busy } from "./putFilesBack.js";
 
 const NOTHING = "No check was started.", NOT_SAVED = "Nothing was saved.";
-interface FoundCheck { readonly id: string; readonly command: string; /** What the project puts behind this name now. Shown only. */ readonly script: string | null; readonly from: string }
+interface FoundCheck { readonly id: string; readonly command: string; /** What the project puts behind this name now. Shown only. */ readonly script: string | null; readonly from: string; /** Why no form ticks it beforehand. */ readonly note?: string }
 export interface FolderChecks extends PersonChecks {
   /** What AMC finds in the files of the project, while no check is set. The commands are AMC's own. */
   readonly found: readonly FoundCheck[];
@@ -24,7 +24,7 @@ const markOf = (found: readonly CheckSuggestion[]): string => sha256Hex(JSON.str
 
 export function folderChecks(workspace: string): FolderChecks {
   const now = personChecks(workspace), found = now.checks.length > 0 || now.problem !== null ? [] : usable(workspace);
-  return { ...now, mark: markOf(found), found: found.map(({ id, command, source, shownPre, shownScript, shownPost }) => ({ id, command, from: source, script: [shownPre, shownScript, shownPost].filter(Boolean).join(" && ") || null })) };
+  return { ...now, mark: markOf(found), found: found.map(({ id, command, source, note, shownPre, shownScript, shownPost }) => ({ id, command, from: source, ...(note === undefined ? {} : { note }), script: [shownPre, shownScript, shownPost].filter(Boolean).join(" && ") || null })) };
 }
 
 async function alone<T>(workspace: string, nothing: string, work: () => Promise<T>): Promise<T> {

@@ -9,7 +9,10 @@ import {
   commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL,
   NativeCommandHookError, staleCommandHookReferences, trustedCommandHooksMark, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
+import { readHooksHere } from "./extensions/hookDesk.js";
 import { HOOKS_COUNT } from "./extensions/whenItCounts.js";
+import { yourHooks } from "./setup/chat-commands/hooks.js";
+import { escapeTerminalControls } from "./tools/builtin/askUserTool.js";
 import { carryOut, personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import { exampleFiles, hookExample } from "./extensions/hookTry.js";
 import { planHookSwitching } from "./extensions/hookSteps.js";
@@ -138,8 +141,8 @@ export function registerNativeHookCommands(extension: Command, person: PersonChe
     .option("--json", "machine-readable output")
     .action((opts: { json?: boolean }) => {
       try {
-        const view = inspection(process.cwd());
-        if (opts.json) { console.log(JSON.stringify(view, null, 2)); return; }
+        const view = inspection(process.cwd()), here = readHooksHere(process.cwd()), { files: _files, changed: _changed, mark: _mark, ...yours } = here.mine;
+        if (opts.json) { console.log(JSON.stringify({ ...view, yours: yours.state === "none" ? null : yours }, null, 2)); return; }
         console.log(`Hooks file: ${view.path}\nStatus: ${view.status}${"sha256" in view && view.sha256 ? `\nsha256: ${view.sha256}` : ""}${"reason" in view ? `\n${view.reason}` : ""}`);
         for (const reference of "references" in view ? view.references : []) console.log(`bound workspace file: ${reference.rel} sha256=${reference.sha256}`);
         if ("mark" in view) console.log(`trust value (--sha256): ${view.mark}`);
@@ -149,6 +152,7 @@ export function registerNativeHookCommands(extension: Command, person: PersonChe
           for (const [key, value] of Object.entries(handler.controlNote ?? {})) console.log(`  ${key}: ${value}`);
         }
         for (const note of view.notes) console.log(note);
+        for (const text of yourHooks(here)) console.log(escapeTerminalControls(text));
         console.log(view.authority);
       } catch (error) { fail(error, opts.json === true); }
     });

@@ -17,7 +17,11 @@ const MAX_FILE_BYTES = 256 * 1024;
 const SHOWN_SCRIPT_CHARS = 200;
 const MAX_CHECKS = 8;
 const CHECK_TIMEOUT_MS = 120_000;
-const SCRIPT_NAMES = ["typecheck", "lint", "test", "build"] as const;
+/** In the order in which they run: what tidies the files comes before what looks at them. */
+const SCRIPT_NAMES = ["format", "lint:fix", "typecheck", "lint", "test", "build"] as const;
+/** These write. So a person ticks them, and no form ticks them beforehand. */
+const WRITES: ReadonlySet<string> = new Set(["format", "lint-fix"]);
+const WRITES_NOTE = "It can change files that the AI did not touch.";
 const FILES = ["package.json", "go.mod", "Cargo.toml", "pyproject.toml", "Makefile"] as const;
 
 export interface CheckSuggestion {
@@ -31,6 +35,8 @@ export interface CheckSuggestion {
   /** The `pre<name>` and `post<name>` script bodies, shown the same way. */
   readonly shownPre?: string;
   readonly shownPost?: string;
+  /** What a person has to know before the yes. A check with a note is never ticked beforehand. */
+  readonly note?: string;
   /** What the signed bash entry's command checks say about the command; null when the policy was not read. */
   readonly preflight: { readonly ok: boolean; readonly reason: string } | null;
 }
@@ -77,7 +83,7 @@ function packageRows(workspace: string, text: string): Row[] {
   };
   for (const name of SCRIPT_NAMES) {
     const shown = script(name), pre = script(`pre${name}`), post = script(`post${name}`);
-    if (shown !== undefined) rows.push({ id: name, title: `${pm} run ${name}`, command: `${pm} run ${name}`, source: `package.json scripts.${name}`, shownScript: shown,
+    if (shown !== undefined) rows.push({ id: name.replace(":", "-"), title: `${pm} run ${name}`, command: `${pm} run ${name}`, source: `package.json scripts.${name}`, shownScript: shown,
       ...(pre === undefined ? {} : { shownPre: pre }), ...(post === undefined ? {} : { shownPost: post }) });
   }
   return rows;
@@ -85,8 +91,8 @@ function packageRows(workspace: string, text: string): Row[] {
 const fixed = (source: string, rows: readonly (readonly [string, string])[]): Row[] => rows.map(([id, command]) => ({ id, title: command, command, source }));
 function pythonRows(text: string): Row[] {
   const has = (section: string) => new RegExp(`^\\[tool\\.${section}[\\].]`, "m").test(text);
-  return fixed("pyproject.toml", [["test", "python -m pytest"], ["typecheck", "python -m mypy ."], ["lint", "python -m ruff check ."]]
-    .filter(([id]) => has(id === "test" ? "pytest" : id === "typecheck" ? "mypy" : "ruff")) as [string, string][]);
+  return fixed("pyproject.toml", ([["black", "format", "python -m black ."], ["pytest", "test", "python -m pytest"], ["mypy", "typecheck", "python -m mypy ."], ["ruff", "lint", "python -m ruff check ."]] as const)
+    .filter(([section]) => has(section)).map(([, id, command]) => [id, command] as const));
 }
 function makeRows(text: string): Row[] {
   return fixed("Makefile", ([["test", "make test"], ["lint", "make lint"]] as [string, string][]).filter(([id]) => new RegExp(`^${id}[ \\t]*::?(?![:=])`, "m").test(text)));
@@ -120,7 +126,7 @@ export function suggestChecks(workspace: string): ChecksSuggestReport {
     taken.add(row.id);
     const verdict = config === null ? null : bash === undefined ? { ok: false, reason: "the signed policy has no bash entry" }
       : commandVerdict(bash, { command: row.command, timeoutMs: CHECK_TIMEOUT_MS });
-    suggestions.push({ ...row, timeoutMs: CHECK_TIMEOUT_MS,
+    suggestions.push({ ...row, timeoutMs: CHECK_TIMEOUT_MS, ...(WRITES.has(row.id) ? { note: WRITES_NOTE } : {}),
       preflight: verdict === null ? null : verdict.ok ? { ok: true, reason: "not refused by the bash entry's command checks" } : { ok: false, reason: verdict.reason } });
   }
   const status = snapshot === null ? "missing" : config === null ? "unverified" : "verified";
@@ -131,15 +137,22 @@ export function suggestChecks(workspace: string): ChecksSuggestReport {
 /** Why `--write` wrote nothing; the message is AMC's own text. */
 export class ChecksWriteRefused extends Error { constructor(message: string) { super(message); this.name = "ChecksWriteRefused"; } }
 
-/** The verified bytes with `chosen` appended to `tools.afterEdits.checks`; every other node, comment and key is kept. */
-function withChecks(verified: Buffer, chosen: readonly Pick<CheckSuggestion, "id" | "title" | "command" | "timeoutMs">[]): Buffer {
+type NewCheck = Pick<CheckSuggestion, "id" | "title" | "command" | "timeoutMs">;
+/** What tidies the files runs before every other check, so a test reads the tidy files. The rest goes to the end. */
+const placed = <T>(chosen: readonly NewCheck[], there: readonly T[], as: (check: NewCheck) => T): T[] =>
+  [...chosen.filter(({ id }) => WRITES.has(id)).map(as), ...there, ...chosen.filter(({ id }) => !WRITES.has(id)).map(as)];
+
+/** The verified bytes with `chosen` added to `tools.afterEdits.checks`; every other node, comment and key is kept. */
+function withChecks(verified: Buffer, chosen: readonly NewCheck[]): Buffer {
   const doc = YAML.parseDocument(verified.toString("utf8"));
   if (doc.errors.length > 0) throw new ChecksWriteRefused("The tools policy did not parse as YAML.");
   const at = ["tools", "afterEdits", "checks"];
-  const rows = chosen.map(({ id, title, command, timeoutMs }) => ({ id, title, command, timeoutMs }));
+  // The kind "static" is the first in line. AMC refuses a list in which a later kind comes first.
+  const row = ({ id, title, command, timeoutMs }: NewCheck) => ({ id, title, command, timeoutMs, ...(WRITES.has(id) ? { layer: "static" } : {}) });
   try {
-    if (doc.hasIn(at)) for (const row of rows) doc.addIn(at, doc.createNode(row));
-    else doc.setIn(at, doc.createNode(rows));
+    const list = doc.getIn(at);
+    if (YAML.isSeq(list)) list.items = placed<unknown>(chosen, list.items, check => doc.createNode(row(check)));
+    else doc.setIn(at, doc.createNode(placed(chosen, [], row)));
   } catch (error) { throw new ChecksWriteRefused(`The tools policy could not be edited: ${oneLineText(error instanceof Error ? error.message : String(error), 200)}.`); }
   return Buffer.from(doc.toString(), "utf8");
 }
@@ -148,7 +161,7 @@ function withChecks(verified: Buffer, chosen: readonly Pick<CheckSuggestion, "id
  * HL-07 `--write`: adds `chosen` to the signed checks and signs. Refused when the file is missing, does not verify, an id
  * exists, the list would pass 8, or the merged list fails the freezer the runtime uses.
  */
-export async function writeSuggestedChecks(workspace: string, chosen: readonly Pick<CheckSuggestion, "id" | "title" | "command" | "timeoutMs">[]): Promise<{ configPath: string; checks: readonly string[] }> {
+export async function writeSuggestedChecks(workspace: string, chosen: readonly NewCheck[]): Promise<{ configPath: string; checks: readonly string[] }> {
   const path = toolsConfigPath(workspace);
   if (!existsSync(path)) throw new ChecksWriteRefused("This folder has no AMC tool policy (.amc/tools.yaml); run amc init --coding first.");
   const snapshot = loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
@@ -161,7 +174,7 @@ export async function writeSuggestedChecks(workspace: string, chosen: readonly P
   if (clash !== undefined) throw new ChecksWriteRefused(`A check with id ${clash.id} exists already.`);
   if (existing.length + chosen.length > MAX_CHECKS) throw new ChecksWriteRefused(`The list would hold ${existing.length + chosen.length} checks; at most ${MAX_CHECKS} are allowed.`);
   const bytes = withChecks(verified, chosen);
-  const expected = [...existing.map(row => row.id), ...chosen.map(row => row.id)];
+  const expected = placed(chosen, existing.map(row => row.id), row => row.id);
   const readBack = (YAML.parse(bytes.toString("utf8")) as { tools?: { afterEdits?: { checks?: { id?: unknown }[] } } } | null)?.tools?.afterEdits?.checks;
   if (!Array.isArray(readBack) || readBack.map(row => row?.id).join("\n") !== expected.join("\n"))
     throw new ChecksWriteRefused("The edited tools policy does not read back with the new checks.");

@@ -45,6 +45,7 @@ import { COVERED, hide } from "./coverRule.js";
 import { markFind, openKeys, pressed, run } from "./keys.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
+import { newerActs, startNewer } from "./newer.js";
 import { noticeActs, startNotices, tabWaits } from "./notices.js";
 import { openedByItself, rememberPage } from "./startPage.js";
 import { PLACES, workspaceName } from "./places.js";
@@ -88,7 +89,7 @@ export async function start({ page, title, place = page, load = async () => ({})
     state = Object.freeze({ signedOut: true });
     clearBoxes();
     frame.showPerson(null);
-    document.getElementById("ownerNotices")?.remove();
+    for (const id of ["ownerNotices", "newer"]) document.getElementById(id)?.remove();
     fill(frame.page, html`<h1 class="sr">${title}</h1>`);
     showShellNotice("signedOut");
   }
@@ -116,6 +117,7 @@ export async function start({ page, title, place = page, load = async () => ({})
       if (me && !telling) {
         startNotices(me);
         startVisits(me);
+        void startNewer(me);
         telling = true;
       }
       const byItself = me && openedByItself(), // who signs in first comes back here, and it counts then
@@ -352,6 +354,7 @@ const frameActs = (api, frame, begin) => ({
   "amc-find": () => openFind({ me: api.me }),
   "amc-keys": () => openKeys(),
   ...noticeActs,
+  ...newerActs,
   ...findActs,
   "amc-tools": () => openFind({ me: api.me, typing: false }),
   "amc-person": () => openPersonMenu(api.me),

@@ -15,10 +15,12 @@ function renderSuggestions(report: ChecksSuggestReport): string[] {
     `Signed checks now: ${report.currentChecks.length === 0 ? "none" : report.currentChecks.join(", ")}`,
     `Files: ${report.files.map(file => `${file.name} ${file.status}`).join(", ")}`, ""];
   for (const s of report.suggestions) {
+    const script = s.source.replace("package.json scripts.", "");
     out.push(`${s.id}: ${s.command}    (from ${s.source})`);
-    if (s.shownPre !== undefined) out.push(`    pre${s.id} script: ${s.shownPre}`);
+    if (s.shownPre !== undefined) out.push(`    pre${script} script: ${s.shownPre}`);
     if (s.shownScript !== undefined) out.push(`    the script now: ${s.shownScript}`);
-    if (s.shownPost !== undefined) out.push(`    post${s.id} script: ${s.shownPost}`);
+    if (s.shownPost !== undefined) out.push(`    post${script} script: ${s.shownPost}`);
+    if (s.note !== undefined) out.push(`    ${s.note}`);
     out.push(`    preflight: ${s.preflight === null ? "not checked (no verified tools policy)" : s.preflight.ok ? s.preflight.reason : `refused: ${s.preflight.reason}`}`);
   }
   if (report.suggestions.length === 0) out.push("No check to propose.");

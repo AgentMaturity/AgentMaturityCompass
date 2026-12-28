@@ -273,12 +273,12 @@
     {
       "siteId": "src/computer/newerVersion.ts:residencyFetch:60665895322f3bfa:1",
       "path": "src/computer/newerVersion.ts",
-      "line": 31,
+      "line": 39,
       "call": "residencyFetch",
       "source": "const answer = await residencyFetch(workspace, \"network-tool\", RELEASES, { method: \"HEAD\", headers: { \"user-agent\": \"agent-maturity-compass\" }, credentials: \"omit\", signal: AbortSignal.timeout(10_000) });",
       "status": "gated",
       "gate": "residencyFetch",
-      "reason": "Asks the fixed release page of AMC at github.com for the number of the newest release, only after a person pressed the button or typed amc update. HEAD without a body, credentials or anything about this computer. residencyFetch checks the rules of the workspace first and follows no redirect; only the number in the location header is used."
+      "reason": "Asks the fixed release page of AMC at github.com for the number of the newest release, when a person pressed the button or typed amc update, and at most once in seven days for a person who chose the setting news.version weekly. HEAD without a body, credentials or anything about this computer. residencyFetch checks the rules of the workspace first and follows no redirect; only the number in the location header is used."
     },
     {
       "siteId": "src/console/assets/api.js:fetch:6881b8ae4454cb3a:1",

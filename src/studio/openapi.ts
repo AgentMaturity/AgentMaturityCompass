@@ -1485,8 +1485,10 @@ function studioSchemas(): Record<string, unknown> {
       ok:{type:"boolean",const:true}, data:{type:"object",required:["checkedTs","hooks"],properties:{
         checkedTs:{type:"integer"}, hooks:{type:"array",items:{$ref:"#/components/schemas/HookHealth"}}}} } },
     McpServersResponse: {type:"object",required:["ok","data"],properties:{
-      ok:{type:"boolean",const:true},data:{type:"object",required:["servers","problems","ready"],properties:{
+      ok:{type:"boolean",const:true},data:{type:"object",required:["servers","problems","ready","waiting"],properties:{
         ready:{type:"array",items:{type:"object",required:["id","name","what","wants","url","keys","page","looked"]}},
+        waiting:{type:"object",required:["look","folder"],properties:{look:{type:"integer",description:"How many saved programs wait for a look in this folder."},
+          folder:{type:["integer","null"],description:"How many the file .mcp.json of this folder names that AMC does not have yet. Null: AMC has not read the file."}}},
         servers:{type:"array",items:{type:"object",required:["id","scope","transport","reviewed","signatureValid","tools","kinds","state","use","sha256","path","runs","keys"],properties:{
           id:{type:"string"}, scope:{type:"string",enum:["user","project"]},transport:{type:"string",enum:["stdio","streamable-http"]},
           reviewed:{type:"boolean"},signatureValid:{type:["boolean","null"]},tools:{type:"array",items:{type:"string"}},

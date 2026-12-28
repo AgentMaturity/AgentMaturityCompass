@@ -66,8 +66,8 @@ function roster(s, active, chosen) {
 
 /** What an owner decides about signing in, for everybody. */
 const signingIn = ({ signIn }) => html`<section class="block"><h2>Rules for signing in</h2><p>Every AMC that opens this folder must have this version. An older one drops these rules when it saves the list of accounts.</p><ul class="card"><li class="y-session">
-    <div><strong>Stay signed in at most</strong><p>After this time everybody types the password again. It counts from the next sign-in. People can choose less in their settings.</p></div>
-    ${seg("hours", String(signIn.hours), [1, 8, 24].map(hours => [String(hours), lasting(hours)]), "Stay signed in at most")}</li>
+    <div><strong>Stay signed in at most</strong><p>After this time everybody types the password again. The usual time stays 8 hours: who wants another one chooses it in <a href="./settings#account.sign-in-hours">Your account</a>. A shorter time ends older sign-ins at once, also yours.</p></div>
+    ${seg("hours", String(signIn.hours), [1, 8, 24, 168, 720].map(hours => [String(hours), lasting(hours)]), "Stay signed in at most")}</li>
     <li class="y-session"><div><strong>Who needs a second step</strong><p>Six numbers from an app on the phone, after the password. People without a linked phone link one at their next sign-in.</p></div>
     ${seg("stepRule", signIn.secondStep ? "all" : "owners", [["owners", "Only owners"], ["all", "Everybody"]], "Who needs a second step")}</li></ul></section>`;
 
