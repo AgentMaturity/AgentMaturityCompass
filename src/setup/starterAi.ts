@@ -34,6 +34,8 @@ export interface StarterAsk {
   readonly agentId: string;
   readonly credentials: Pick<CredentialsService, "resolve"> & Partial<Pick<CredentialsService, "describe">>;
   readonly log: (line: string) => void;
+  /** Why the saved keys stay closed. A person reads it where a key is missing, and never before an AI that needs none. */
+  readonly closed?: string | undefined;
   /** One of these rows; null when the person leaves the list. */
   readonly pick: <T>(message: string, rows: readonly Row<T>[]) => Promise<T | null>;
   /** Words that the person types; null when the person leaves the question. */
@@ -159,11 +161,12 @@ async function fromAddress(ask: StarterAsk, local: readonly Local[]): Promise<Ch
  * @param address where the person says that an AI answers (--base-url)
  */
 export async function chooseAi(ask: StarterAsk, company?: string, address?: string): Promise<ChosenAi | typeof TYPE_IT | null> {
+  const sayClosed = (): void => { if (ask.closed !== undefined) ask.log(ask.closed); };
   const known = AI_COMPANIES.find(({ id }) => id === company)?.id, program = STUDIO_LOCAL_PROVIDERS.find(id => id === company);
   // Looked up without asking a password program: only the AI that is chosen needs its key.
   const hasKey = (id: AiCompanyId): boolean => placedKey(ask.workspace, id, name => { const ref = credentialRef(name), here = ask.credentials.describe?.(ref); return here === undefined ? ask.credentials.resolve(ref) : here.configured ? "saved" : null; }) !== null;
   if (company !== undefined && address === undefined) {
-    if (known !== undefined) return hasKey(known) ? ofCompany(known, ask) : TYPE_IT;
+    if (known !== undefined) { if (hasKey(known)) return ofCompany(known, ask); sayClosed(); return TYPE_IT; }
     const [found] = program === undefined ? [] : await aisHere(ask.workspace, [program]);
     return found === undefined ? TYPE_IT : ask.pick(`Which AI of ${found.name}?`, modelRows(found));
   }
@@ -181,6 +184,7 @@ export async function chooseAi(ask: StarterAsk, company?: string, address?: stri
   const allowed = AI_COMPANIES.filter(({ id }) => !refused.has(id)), last = lastAi(ask, refused);
   const [there, usual] = await Promise.all([lastPlace(ask, last, local), aisHere(ask.workspace, local)]), here = [...there ?? [], ...usual];
   if (last !== null && last.at === undefined && (here.some(({ provider, models }) => provider === last.ai.provider && models.some(({ id }) => id === last.ai.model)) || allowed.some(({ id }) => id === last.ai.provider && hasKey(id)))) return last.ai;
+  sayClosed();
   const quiet = there === null || (last?.at === undefined ? usual : there).some(({ provider }) => provider === last?.ai.provider) ? undefined : local.find(id => id === last?.ai.provider);
   if (last !== null && quiet !== undefined) ask.log(`${escapeTerminalControls(last.ai.model)} answered in your last chat here, but not now. Start ${aiName(quiet)}${last.at === undefined ? "" : ` at ${hostOf({ baseUrl: last.at })}`} and try again, or choose another AI.`);
   else if (here.length === 0) ask.log("AMC finds no AI on this computer now. Ollama and LM Studio are free programs that run one here.");

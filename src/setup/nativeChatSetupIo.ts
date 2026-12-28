@@ -69,9 +69,8 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
         if (goesAroundProxy(workspace, process.env)) return "type"; // the names can be typed
         store = find();
         const closed = store.locked?.message;
-        if (closed !== undefined && options.baseUrl === undefined) log(closed);
         const chosen = await chooseAi({
-          workspace, agentId: resolveAgentId(workspace, options.agentId), log, ask, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),
+          closed, workspace, agentId: resolveAgentId(workspace, options.agentId), log, ask, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),
           credentials: { resolve: (name) => store?.resolve(name) ?? null },
           keepKey: async (ref) => {
             if (closed !== undefined) { log(closed); return false; }
