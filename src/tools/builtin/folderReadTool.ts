@@ -9,9 +9,9 @@ import { z } from "zod";
 import { closedIn } from "../../rules/keptNames.js";
 import { isClosedPath } from "../../toolhub/closedPaths.js";
 import { FOLDER_TOOL } from "../../toolhub/folderFields.js";
-import { closedFolder } from "../../toolhub/openFolders.js";
+import { closedFolder, foldersFor } from "../../toolhub/openFolders.js";
 import { pathPatterns } from "../../toolhub/pathPatterns.js";
-import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolBodyResult, ToolDefinition, ToolExecution } from "../toolTypes.js";
 import { readPresentation } from "./fsReadPresentation.js";
@@ -35,7 +35,7 @@ const refused = (output: string): ToolBodyResult => ({ ok: false, output, bytes:
 function openFor(workspace: string, agentId: string): { readonly folders: readonly string[]; readonly closed: readonly string[] } {
   const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
   if (!signatureValid || config === null) return { folders: [], closed: [] };
-  return { folders: (findToolDefinition(config, FOLDER_TOOL)?.folders ?? []).filter(({ agent }) => agent === agentId).map(({ path }) => path), closed: closedIn(config) };
+  return { folders: foldersFor(config, agentId), closed: closedIn(config) };
 }
 
 async function body(execution: ToolExecution): Promise<ToolBodyResult> {

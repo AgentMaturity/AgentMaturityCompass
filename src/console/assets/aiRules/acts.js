@@ -4,7 +4,7 @@ import { stillHere } from "../self/reads.js";
 import { ask, PATH, why } from "./ownYes.js";
 import { owner } from "../self/facts.js";
 import { checkForm, foundForm } from "./myChecks.js";
-import { bringForm, broughtForm, commandsForm, mayReadEarlier, review, sentencesForm } from "./view.js";
+import { bringForm, broughtForm, commandsForm, mayReadEarlier, review, sentencesForm, ticksRefusal } from "./view.js";
 
 const SENTENCES = `${PATH}/sentences`;
 export const load = async ({ me }) => ({ me, tried: null, rules: await readApi(PATH).catch(() => null),
@@ -37,9 +37,9 @@ export const acts = {
   switch: write((value, _button, api) => read(JSON.parse(value), api)),
   commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands, api.state.rules.sites?.ownYes, api.state.rules.reach?.sets), { label: "Let agents run commands", look: "ask" }); }),
   askCommands: write((_value, form, api) => {
-    const fields = new FormData(form), ownYes = fields.has("ownYes"), looking = fields.has("looking");
-    if (looking && form.elements.ownYes && !ownYes) return api.toast("Looking around without asking needs your own yes. Tick that too, or leave both.");
-    return read({ commands: true, ownYes, ownYesWeb: fields.has("ownYesWeb"), looking, sets: fields.getAll("sets") }, api);
+    const fields = new FormData(form), refusal = ticksRefusal(form, fields);
+    if (refusal !== null) return api.toast(refusal);
+    return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), looking: fields.has("looking"), sets: fields.getAll("sets") }, api);
   }),
   addRule: write((_value, form, api) => {
     const fields = new FormData(form), chosen = fields.get("list"), hidden = ["starts", "exact"].includes(chosen) && document.documentElement.dataset.depth !== "pro", list = hidden || !chosen ? "never" : chosen;
