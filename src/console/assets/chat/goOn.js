@@ -146,7 +146,8 @@ export function goOnWithList(api) {
   const { state } = api, run = state.goOn;
   if (!run) return;
   if (run.sending) { // the question has its number as soon as it stands in the chat
-    if (state.sent?.text === run.text) api.set({ goOn: { ...run, id: state.sent.id, sending: false } });
+    // The first message of a new chat can end with the words for the whole chat (forThisChat.js).
+    if (state.sent?.text.startsWith(run.text)) api.set({ goOn: { ...run, id: state.sent.id, sending: false } });
     return;
   }
   const view = now(state);
