@@ -95,7 +95,9 @@ describe("unified run", () => {
       expect(plain).not.toContain("\x1b");
       expect(plain).toContain("Overall Grade:  B-");
       chalk.level = 3;
-      expect(renderUnifiedResult(result)).toContain("\x1b[");
+      const coloured = renderUnifiedResult(result);
+      expect(coloured).toContain("\x1b[");
+      expect(coloured).not.toMatch(/\u001b\[(?:37|97|38;[25];[0-9;]+)m/);
     } finally {
       chalk.level = level;
     }
