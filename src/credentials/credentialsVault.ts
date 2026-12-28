@@ -25,9 +25,9 @@ const LOCKED = {
     + "(https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VAULT.md#one-key-store-several-workspaces).",
   named: "The key store stays closed. The passphrase in the file that AMC_CREDENTIALS_PASSPHRASE_FILE names does not open it. Put the right one into that file, then try again."
 } as const;
-/** `missing` for a person at a terminal, where no AMC runs that they could stop. */
-const NO_PASSPHRASE_HERE = "AMC has no passphrase in this folder, so its key store stays closed. Type amc in this folder first, then try again. "
-  + "A script names a private file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
+/** `missing` in the terminal, where no AMC runs that a person could stop. The folder can have a passphrase that AMC uses only for a person at a terminal. */
+const NO_PASSPHRASE_HERE = "This command has no passphrase, so AMC's key store stays closed. Type amc in this folder once, then this command alone in your own terminal. "
+  + "A script or a pipe needs a private file with the passphrase. Name that file in AMC_VAULT_PASSPHRASE_FILE.";
 
 /** What happened and what to do, for a person: the message in the terminal, `words` on the page. */
 export class CredentialVaultLockedError extends Error {
