@@ -20,7 +20,7 @@ import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadSessionEventHistory, SessionHistoryRefused } from "./sessionEventHistory.js";
-import { changesIn, FILE_TOOLS, metaOf, payloadOf, SessionRewindRefused, turnOf, wordsOf } from "./sessionRewind.js";
+import { changesIn, FILE_TOOLS, lookedOnly, metaOf, payloadOf, SessionRewindRefused, turnOf, wordsOf } from "./sessionRewind.js";
 import { retrieveSpilledContent } from "./spill/spillEvidence.js";
 import { extractSpillRef } from "./spill/spillTypes.js";
 
@@ -235,10 +235,10 @@ export function answerOf(rows: readonly EvidenceEvent[], wanted: ChangesWanted["
   return { answer, answers: turns.length };
 }
 
-/** Steps that may have changed something and that no kept text covers: commands, jobs, other agents, outside tools. */
-export function otherStepsIn(rows: readonly EvidenceEvent[]): number {
-  const refused = new Set(rows.filter((row) => row.event_type === "tool/result" && metaOf(row).outcome === "DENIED").map((row) => metaOf(row).toolCallId));
-  return rows.filter((row) => row.event_type === "tool/call" && !refused.has(metaOf(row).toolCallId)
+/** Steps that may have changed something and that no kept text covers: commands, jobs, other agents, outside tools. `all`: the whole chat, when `rows` is one answer of it. */
+export function otherStepsIn(rows: readonly EvidenceEvent[], all: readonly EvidenceEvent[] = rows): number {
+  const refused = new Set(rows.filter((row) => row.event_type === "tool/result" && metaOf(row).outcome === "DENIED").map((row) => metaOf(row).toolCallId)), looked = lookedOnly(all);
+  return rows.filter((row) => row.event_type === "tool/call" && !refused.has(metaOf(row).toolCallId) && !looked.has(metaOf(row).toolCallId)
     && !FILE_TOOLS.has(String(metaOf(row).toolName)) && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName))).length;
 }
 
@@ -254,7 +254,7 @@ export function changesOf(workspace: string, sessionId: string, rows: readonly E
         ...linesOfFile(record, path, mine, wanted.lines) }];
     });
     const from = rows.find((row) => row.event_type === "session/open"), parent = from && (metaOf(from).parentSession as { readonly sessionId?: unknown } | undefined)?.sessionId;
-    return { sessionId, answer, answers, files, otherSteps: otherStepsIn(asked), copyOf: typeof parent === "string" ? parent : null };
+    return { sessionId, answer, answers, files, otherSteps: otherStepsIn(asked, rows), copyOf: typeof parent === "string" ? parent : null };
   } catch (error) {
     if (error instanceof SessionRewindRefused && error.code === "UNREADABLE") {
       throw new ChangesRefused("UNREADABLE", "AMC could not read the record of this chat, so no changes are shown. If this folder is locked, unlock it with: amc vault unlock");

@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { READ_ONLY_TOOLS } from "../agent/turnVerification.js";
+import { LOOKS } from "../rules/keptNames.js";
 import { copyTop } from "../toolhub/copyPlaces.js";
 import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns, pathAllowedInCopy } from "../toolhub/toolhubValidators.js";
 import { leftByHooks } from "../extensions/hookFiles.js";
@@ -35,6 +36,9 @@ import { extractSpillRef } from "./spill/spillTypes.js";
 
 export const REWIND_INTENDED_AUDIT = "SESSION_REWIND_INTENDED";
 export const REWIND_FINISHED_AUDIT = "SESSION_REWIND_FINISHED";
+/** The calls that ran under the signed rule for commands that only look (../rules/onlyLooks.ts), so they changed nothing. The signed row that names the rule stands outside its answer. */
+export const lookedOnly = (rows: readonly EvidenceEvent[]): ReadonlySet<unknown> =>
+  new Set(rows.map((row) => row.event_type === "audit" ? metaOf(row) : {}).filter(({ toolName, signedRule }) => toolName === "bash" && signedRule === LOOKS).map(({ callId }) => callId));
 export const FILE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
 const INSTRUCTION_FILES = new Set(["AGENTS.md", "AMC.md", "AMC.local.md", "CLAUDE.md"]);
 
@@ -258,7 +262,7 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
       fromSha256: now, toSha256: head.beforeSha256, bytes: Number(checkpoint.payload.bytes ?? 0), mode,
       flags: surfaceFlags(path, mode, hooks), checkpointEventId: checkpoint.row.id, commitmentEventId: commitment?.id ?? null });
   }
-  const uncoveredCalls = after.filter((row) => row.event_type === "tool/call" && !FILE_TOOLS.has(String(metaOf(row).toolName))
-    && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName))).length;
+  const looked = lookedOnly(rows), uncoveredCalls = after.filter((row) => row.event_type === "tool/call" && !FILE_TOOLS.has(String(metaOf(row).toolName))
+    && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName)) && !looked.has(metaOf(row).toolCallId)).length;
   return { workspace, sessionId, toTurn, parentHeadEventHash: rows.at(-1)!.event_hash, files, conflicts, uncoveredCalls, unfinishedIntendedEventId, ...(only === undefined ? {} : { chosen: true as const }) };
 }

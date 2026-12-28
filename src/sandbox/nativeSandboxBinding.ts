@@ -129,7 +129,7 @@ export function createNativeSandboxBash(options: {
         // Exit on a failed cd before any part of the original shell script can run.
         const script = execution.arguments.workdir === undefined ? command : `cd '${cwd.replaceAll("'", "'\\''")}' || exit\n${command}`;
         outcome = await withCommandHome(workspace, policy.readDeny ?? [], extra => new SandboxRunner({ backends: [shellFence()] }).run(["/bin/sh", "-c", script], workspace, { ...policy, ...(policy.onEgress ? watchedNetwork(policy) : {}), ...extra,
-          toolNames: { ...extra.toolNames, ...commitNames(workspace) } }));
+          toolNames: { ...policy.toolNames, ...extra.toolNames, ...commitNames(workspace) } }));
       }
     } catch (error) {
       outcome = { confined: false, backend: "none", failure: { kind: "runner-failure",
