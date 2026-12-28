@@ -245,6 +245,15 @@ async function runWithStore(
   }
 }
 
+/** For a command that looks at one saved key or takes it out: `body` gets the key that the person names. */
+async function runWithSavedKey(io: CredentialsCliIo, raw: string, opts: StoreOptions & { readonly json?: boolean },
+  body: (store: LocalCredentialsService, ref: CredentialRef) => Promise<void> | void, writes = false): Promise<void> {
+  await runWithStore(io, opts, async (store) => {
+    const ref = await keyNamed(io, raw, opts, store);
+    if (ref !== null) await body(store, ref);
+  }, writes);
+}
+
 export function registerCredentialsCommands(program: Command, io: CredentialsCliIo = defaultIo): void {
   const credentials = program
     .command("credentials")
@@ -345,9 +354,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       .argument("<ref>", KEY_WORDS)
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
-    await runWithStore(io, opts, async (store) => {
-      const ref = await keyNamed(io, raw, opts, store);
-      if (ref === null) return;
+    await runWithSavedKey(io, raw, opts, (store, ref) => {
       const entry = row(store, ref);
       // HL-24: a .env this folder holds but AMC skipped explains a missing or user-env answer.
       const note = entry.source === null || entry.source === "user-env" ? skippedProjectEnvWords(store) : null;
@@ -426,9 +433,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       .argument("<ref>", KEY_WORDS)
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
-    await runWithStore(io, opts, async (store) => {
-      const ref = await keyNamed(io, raw, opts, store);
-      if (ref === null) return;
+    await runWithSavedKey(io, raw, opts, async (store, ref) => {
       const removed = await store.unset(ref);
       const entry = row(store, ref);
       if (opts.json) {
