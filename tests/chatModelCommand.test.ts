@@ -91,7 +91,7 @@ test("without a saved key, with a name in two words, or without consent to leave
 test("a chat with unsupported history keeps its model and effort", async () => {
   seed("long", { result: "x".repeat(40_000) });
   const talked = await withUnsupportedHistory(() => chat(["/model claude-sonnet-5", "/effort low", "Go on"], { session: "long" }));
-  expect(talked.problems).toEqual(Array<string>(2).fill("AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read. Nothing was changed. /new starts a new chat, there every AI can be chosen."));
+  expect(talked.problems).toEqual(Array<string>(2).fill("AMC cannot copy this chat yet: it holds sound, a picture that this AI did not answer, or steps that only its own AI can read. Nothing was changed. /new starts a new chat, there every AI can be chosen."));
   expect(talked.runs[0]).toEqual(expect.arrayContaining(["--model", "claude-opus-5", "--session", "long"]));
 }, 60_000);
 

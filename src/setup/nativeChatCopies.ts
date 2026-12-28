@@ -28,7 +28,7 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   catch { return "whole"; } // The program that copies says what is wrong with the record.
   if (next.tools === "none" && inTheWay(() => prepareForkWords(workspace, rows, {})) === null) return "words";
   const others = (): boolean => [...answerWriters(rows).values()].some(writer => writer.provider !== next.provider);
-  const why = inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows, next)) !== null ? "AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read."
+  const why = inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows, next)) !== null ? "AMC cannot copy this chat yet: it holds sound, a picture that this AI did not answer, or steps that only its own AI can read."
     : next.provider === "ollama" && others() && rows.some(row => row.event_type === "tool/call" && !row.meta_json.includes(OLLAMA_CALL_KEY_PREFIX)) ? "Ollama cannot take over the steps of another AI." : null;
   if (why === null) return "whole";
   if (next.written && inTheWay(() => prepareForkWords(workspace, rows, { stepsStay: true })) === null) return "written";
