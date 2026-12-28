@@ -1,3 +1,4 @@
+import inquirer from "inquirer";
 import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -228,6 +229,26 @@ describe("init flag refusals (P1-40)", () => {
 });
 
 describe("runStarterInit (P1-40)", () => {
+  it("asks twice for a masked vault passphrase and leaves the folder alone when the entries differ", async () => {
+    const dir = emptyDir();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+    try {
+      const prompt = vi.spyOn(inquirer, "prompt")
+        .mockResolvedValueOnce({ value: PASSPHRASE })
+        .mockResolvedValueOnce({ value: "a-different-entry" });
+      await expect(runStarterInit(dir, "coding")).rejects.toThrow("Vault passphrase: the two entries differ");
+      expect(prompt).toHaveBeenCalledTimes(2);
+      expect(prompt).toHaveBeenLastCalledWith([expect.objectContaining({ type: "password", mask: "*", message: "Vault passphrase (again)" })]);
+      expect(existsSync(join(dir, ".amc"))).toBe(false);
+      expect(process.env.AMC_VAULT_PASSPHRASE).toBeUndefined();
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+      else Reflect.deleteProperty(process.stdin, "isTTY");
+    }
+  });
+
   it("never generates a passphrase: a non-interactive shell without one is refused", async () => {
     const dir = emptyDir();
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
@@ -312,4 +333,18 @@ describe("ACP and Studio still start in each starter workspace (P1-40)", () => {
       await studio.close();
     }
   }, 60_000);
+});
+
+it("a coding starter suggests the package sites used here without granting access", async () => {
+  const dir = emptyDir();
+  Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+  vi.stubEnv("AMC_BOOTSTRAP_OWNER_USERNAME", OWNER.username);
+  vi.stubEnv("AMC_BOOTSTRAP_OWNER_PASSWORD", OWNER.password);
+  writeFileSync(join(dir, "package.json"), "{}");
+  writeFileSync(join(dir, "requirements.txt"), "");
+  const lines: string[] = [];
+  vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+  await runStarterInit(dir, "coding");
+  expect(lines.join("\n")).toContain("This folder uses npm and Python. Commands can load from there after: amc sandbox sites add npm python");
+  expect(lines.join("\n")).not.toContain("npm python rust");
 });
