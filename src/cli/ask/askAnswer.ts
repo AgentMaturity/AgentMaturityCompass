@@ -9,6 +9,9 @@ import { renderNativeVerifyHint } from "../../setup/nativeFirstUseGuide.js";
 import { aiAsTyped, aiInWords, type AskAi } from "./askAi.js";
 import { ENDED, NO_ANSWER_BY_AI, NOTHING_CHANGED, PROBLEMS } from "./askWords.js";
 
+/** Then no AI had an answer to finish. */
+const NOTHING_SENT = /\b(?:AMC|it) sen(?:t|ds) nothing\b/;
+
 /** The two outputs of the command. Only the answer goes to `write`. */
 export interface AskOutput {
   readonly write: (text: string) => void;
@@ -105,7 +108,8 @@ export class AskAnswer {
 
   /** What a person has to know beside the answer. The AI may say that it saved something. */
   notes(exitCode: number): string[] {
-    return [...(this.playedThrough ? [NOTHING_CHANGED] : []), ...(exitCode === 0 ? [] : [[ENDED[exitCode] ?? ENDED[1], exitCode === 1 ? this.problem : null].filter(Boolean).join(" ")])];
+    const why = exitCode === 1 ? this.problem : null, ended = why !== null && NOTHING_SENT.test(why) ? null : ENDED[exitCode] ?? ENDED[1];
+    return [...(this.playedThrough ? [NOTHING_CHANGED] : []), ...(exitCode === 0 ? [] : [[ended, why].filter(Boolean).join(" ")])];
   }
 }
 

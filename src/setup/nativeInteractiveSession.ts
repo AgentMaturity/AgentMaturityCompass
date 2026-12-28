@@ -29,7 +29,7 @@ import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import type { ChatAiChange } from "./chat-commands/own.js";
-import { chatCopyFor, copyFlags, nothingWasSent, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
+import { chatCopyFor, copyFlags, nothingWasSent, recordBroken, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
 import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
@@ -44,6 +44,7 @@ import { nativeUnknownUsageNotice } from "../budgets/nativeBudgetAdmission.js";
 import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
 import { proxyProblem } from "../studio/firmProxy.js";
+import { assertYesHolds } from "../trust/yesEnded.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { learnLocalModel } from "../llm/companyRequest.js";
@@ -56,7 +57,7 @@ import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, tol
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
-import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
+import { createChatDisplay, isSetupLine, RECORD_BROKEN, RUN_LIMIT } from "./nativeChatDisplay.js";
 import { lastThoughts, thoughtLines } from "./nativeChatSteps.js";
 import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
@@ -110,7 +111,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
   // credential and approval settings are never among them; the person's own flags for those go on the resume line.
   let opening: ChatOpening;
-  try { ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { io.error((error as Error).message); io.fail(); return; }
+  try { assertYesHolds(resolve(options.workspace)); ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { if (!recordBroken(io, error)) { io.error((error as Error).message); io.fail(); } return; }
   const { saved } = opening, { stop, maxSteps } = options;
   options = saved === null ? askAllAtStart(options) : withChatSettings(options, saved);
   const begun = options;
@@ -578,7 +579,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const priorSession = sessionId, pendingFork = forkFrom, asked = Date.now();
       notice?.works();
       const outcome = await execute(args, { ...runDisplay(), stdin: named ? prompt : typedCommands.goAlong(prompt) }).finally(() => { notice?.ends(); });
-      if (outcome.code !== 0 && !outcome.vaultLocked && (before !== null || outcome.stdout.trim() === "") && nothingWasSent(cwd, asked, pendingFork === null ? priorSession : null, chatDisplay.failure())) {
+      if (outcome.code !== 0 && !outcome.vaultLocked && (before !== null || outcome.stdout.trim() === "" || chatDisplay.failure() === RECORD_BROKEN) && nothingWasSent(cwd, asked, pendingFork === null ? priorSession : null, chatDisplay.failure())) {
         if (!outcome.cancelRequested) {
           const other = before !== null, why = refusedInWords(cwd, pendingFork ?? priorSession, chatDisplay.failure(), other || pendingFork !== null);
           if (other) back();

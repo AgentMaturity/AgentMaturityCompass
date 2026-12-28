@@ -229,12 +229,13 @@ function pendingDirective(request: EchoedRequest): boolean {
 const STUB_USAGE = Object.freeze({ inputTokens: 0, outputTokens: 0 });
 
 /**
- * True when `{text}` can satisfy the tool's published schema: no schema was sent, or every required argument is `text`.
+ * True when `{text}` can satisfy the tool's published schema: no schema was sent, or it knows `text` and requires nothing else.
  * fs.read needs a path; calling it with the sentence as `text` fails its schema, which reads as a product failure (UX-28).
  */
 function takesText(tool: EchoedRequest["tools"][number]): boolean {
-  const required = (tool.input_schema as { required?: unknown } | undefined)?.required;
-  return !Array.isArray(required) || required.every((name) => name === "text");
+  const schema = tool.input_schema as { required?: unknown; properties?: object; additionalProperties?: unknown } | undefined;
+  if (schema?.additionalProperties === false && !Object.hasOwn(schema.properties ?? {}, "text")) return false;
+  return !Array.isArray(schema?.required) || schema.required.every((name) => name === "text");
 }
 
 /** Said when tools are offered but none takes a sentence: the stand-in cannot choose arguments, so it says how to ask. */

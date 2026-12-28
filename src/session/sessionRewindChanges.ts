@@ -15,6 +15,7 @@ import { CHECKPOINT_SALT_BYTES, FILE_CHECKPOINT_AUDIT } from "../tools/builtin/f
 import { readRegularFile } from "../tools/builtin/fsRegularFile.js";
 import { shownDiff } from "../tools/builtin/fsWritePrimitives.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
+import type { FileChange } from "../tools/toolTypes.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -208,7 +209,13 @@ export function filesTouched(workspace: string, rows: readonly EvidenceEvent[], 
   return files;
 }
 /** Made and removed again, or put back to what it was. */
-const asBefore = (mine: readonly Change[]): boolean => mine[0]!.beforeSha256 === mine.at(-1)!.afterSha256;
+const asBefore = (mine: readonly FileChange[]): boolean => mine[0]!.beforeSha256 === mine.at(-1)!.afterSha256;
+
+/** The files that a chat left other than they were, and those that are again as they were before it. */
+export function leftAndBack(touched: ReadonlyMap<string, readonly FileChange[]>): { readonly changed: readonly string[]; readonly back: readonly string[] } {
+  const paths = [...touched.keys()], isBack = (path: string): boolean => asBefore(touched.get(path)!);
+  return { changed: paths.filter((path) => !isBack(path)), back: paths.filter(isBack) };
+}
 
 /** The files that one answer or the whole chat changed, each with the later answers that changed it too: what "Put back" is about. `onward`: also those that only later answers changed. */
 export function filesOfAnswer(workspace: string, rows: readonly EvidenceEvent[], answer: number | null, onward = false): readonly { readonly path: string; readonly later: readonly number[] }[] {
@@ -225,6 +232,13 @@ export function answerOf(rows: readonly EvidenceEvent[], wanted: ChangesWanted["
   return { answer, answers: turns.length };
 }
 
+/** Steps that may have changed something and that no kept text covers: commands, jobs, other agents, outside tools. */
+export function otherStepsIn(rows: readonly EvidenceEvent[]): number {
+  const refused = new Set(rows.filter((row) => row.event_type === "tool/result" && metaOf(row).outcome === "DENIED").map((row) => metaOf(row).toolCallId));
+  return rows.filter((row) => row.event_type === "tool/call" && !refused.has(metaOf(row).toolCallId)
+    && !FILE_TOOLS.has(String(metaOf(row).toolName)) && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName))).length;
+}
+
 export function changesOf(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], wanted: ChangesWanted = {}): SessionChanges {
   const { answer, answers } = answerOf(rows, wanted.answer);
   try {
@@ -236,11 +250,8 @@ export function changesOf(workspace: string, sessionId: string, rows: readonly E
       return [{ path, kind: before === null ? "new" : after === null ? "removed" : "changed", answers: [...new Set(mine.map((change) => turnOf(change.row)))], calls: mine.map((change) => change.callId),
         ...linesOfFile(record, path, mine, wanted.lines) }];
     });
-    const refused = new Set(asked.filter((row) => row.event_type === "tool/result" && metaOf(row).outcome === "DENIED").map((row) => metaOf(row).toolCallId));
-    const otherSteps = asked.filter((row) => row.event_type === "tool/call" && !refused.has(metaOf(row).toolCallId)
-      && !FILE_TOOLS.has(String(metaOf(row).toolName)) && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName))).length;
     const from = rows.find((row) => row.event_type === "session/open"), parent = from && (metaOf(from).parentSession as { readonly sessionId?: unknown } | undefined)?.sessionId;
-    return { sessionId, answer, answers, files, otherSteps, copyOf: typeof parent === "string" ? parent : null };
+    return { sessionId, answer, answers, files, otherSteps: otherStepsIn(asked), copyOf: typeof parent === "string" ? parent : null };
   } catch (error) {
     if (error instanceof SessionRewindRefused && error.code === "UNREADABLE") {
       throw new ChangesRefused("UNREADABLE", "AMC could not read the record of this chat, so no changes are shown. If this folder is locked, unlock it with: amc vault unlock");

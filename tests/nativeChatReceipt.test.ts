@@ -58,5 +58,5 @@ test("no steps, no receipt; a damaged record gets a sentence and no receipt", ()
   const ledger = openLedger(root);
   try { for (const name of ["protect_evidence_immutable", "no_update_evidence"]) ledger.db.exec(`DROP TRIGGER IF EXISTS ${name}`); ledger.db.prepare("UPDATE evidence_events SET meta_json = replace(meta_json, '\"bash\"', '\"fs.read\"') WHERE session_id = 'work'").run(); }
   finally { ledger.close(); }
-  expect(receiptOf(root, "work")).toBe("AMC could not check the record, so there is no receipt. See amc session verify.");
+  expect(receiptOf(root, "work")).toBe("AMC could not check the record, so there is no receipt. To see why, type: amc session check");
 });

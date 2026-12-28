@@ -691,10 +691,12 @@ function processCommandLine(pid: number): string | null {
   }
 }
 
+const NOT_RUNNING = "AMC is not running in this folder.";
+
 export function stopStudioDaemon(workspace: string): { stopped: boolean; message: string } {
   const state = readStudioState(workspace);
   if (!state || !state.pid) {
-    return { stopped: false, message: "Studio is not running." };
+    return { stopped: false, message: NOT_RUNNING };
   }
   // state.json is unsigned and outlives a crashed Studio, so its pid can be invalid or reused by another program:
   // only a pid whose command line carries the daemon entry (`amc up` spawns `cli.js _studio-daemon`) is signalled.
@@ -702,7 +704,7 @@ export function stopStudioDaemon(workspace: string): { stopped: boolean; message
     return { stopped: false, message: `Studio state names an invalid pid (${String(state.pid)}); nothing was signalled.` };
   }
   if (!processRunning(state.pid)) {
-    return { stopped: false, message: "Studio state exists but process is not running." };
+    return { stopped: false, message: NOT_RUNNING };
   }
   const commandLine = processCommandLine(state.pid);
   if (commandLine === null) {
@@ -718,7 +720,7 @@ export function stopStudioDaemon(workspace: string): { stopped: boolean; message
   try {
     process.kill(state.pid, "SIGTERM");
     clearStudioState(workspace);
-    return { stopped: true, message: `Sent SIGTERM to studio pid ${state.pid}` };
+    return { stopped: true, message: "AMC closes now. To open it again, type: amc up" };
   } catch (error) {
     return { stopped: false, message: String(error) };
   }
