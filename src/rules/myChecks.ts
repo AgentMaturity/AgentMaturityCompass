@@ -8,7 +8,7 @@ import { YAMLSeq, type Document } from "yaml";
 import { freezeNativeValidationPlan, validCheckFix } from "../agent/nativeValidation.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { pathGlobProblem } from "../skills/skillPathGlob.js";
-import { suggestChecks } from "../toolhub/checkSuggestions.js";
+import { suggestChecks, type CheckSuggestion } from "../toolhub/checkSuggestions.js";
 import { commandVerdict } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
@@ -27,7 +27,7 @@ const TEST_FILES = ["**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/*_test.*",
 
 const no = (message: string): ListRefusal => new ListRefusal("NOT_POSSIBLE", message);
 const COMMANDS_OFF = "A check is a command, and commands are off in this folder. Let agents run commands first.";
-const NOT_ALLOWED = "The rules of this folder do not allow this command, so it cannot be a check. Look at Which commands, under Run commands.";
+const NOT_ALLOWED = "The rules of this folder do not allow this command, so it cannot be a check. The page What an AI may do shows the rules, under Run commands.";
 const FIRST = "First add a check.";
 
 interface CheckInput { readonly command: string; readonly title?: string | undefined; readonly kind?: CheckKind | undefined; readonly minutes?: number | undefined; readonly fix?: string | undefined }
@@ -60,9 +60,10 @@ const KIND_OF: Readonly<Record<string, CheckKind>> = { test: "runtime", build: "
 /** What the files of the project name as their checks. The commands come from a fixed table of AMC, never from a file. */
 export function findChecks(workspace: string): FoundChecks {
   const { suggestions } = suggestChecks(workspace), kept = new Set(suggestions.filter(({ preflight }) => preflight?.ok === true));
-  return { found: [...kept].map(({ id, command, source, note, shownPre, shownScript, shownPost }) => ({ command, kind: KIND_OF[id] ?? "static", from: source, ...(note === undefined ? {} : { note }),
-    script: [shownPre, shownScript, shownPost].filter(Boolean).map((text) => redactSecrets(text!, () => "…").redacted).join(" && ") || null })), refused: suggestions.filter((one) => !kept.has(one)).map(({ command }) => command) };
+  return { found: [...kept].map(foundAs), refused: suggestions.filter((one) => !kept.has(one)).map(({ command }) => command) };
 }
+export const foundAs = ({ id, command, source, note, shownPre, shownScript, shownPost }: CheckSuggestion): FoundChecks["found"][number] => ({ command, kind: KIND_OF[id] ?? "static", from: source, ...(note === undefined ? {} : { note }),
+  script: [shownPre, shownScript, shownPost].filter(Boolean).map((text) => redactSecrets(text!, () => "…").redacted).join(" && ") || null });
 
 const PLAIN = /^[^\x00-\x1f\x7f\u2028\u2029]+$/;
 function checkOf(workspace: string, now: ToolsConfig, input: CheckInput, others: readonly Check[], was: Check | undefined): Check {

@@ -34,7 +34,7 @@ Five programs let an AI chat with you and work in your files. This page puts 38 
 
 | Question | AMC | Claude | Codex | pi | DeepSeek Harness |
 |---|---|---|---|---|---|
-| Can it search the web? | Yes, with a key of Anthropic or OpenAI. For other AIs an owner names a search server of your own. [How](NATIVE_STUDIO_TASKS.md#choose-what-the-task-may-access) | Yes. [Tools][c-tools] | Yes. [Web search][x-web] | Not said. [Commands][p-slash], [settings][p-settings] | Yes. [Web search][d-web] |
+| Can it search the web? | Yes, with a key of Anthropic or OpenAI. That key can search for every other AI too, or an owner names a search server of your own. [How](STUDIO.md#a-search-service-for-every-ai) | Yes. [Tools][c-tools] | Yes. [Web search][x-web] | Not said. [Commands][p-slash], [settings][p-settings] | Yes. [Web search][d-web] |
 | Can it research a question and write a report? | Yes. It writes a plan, you change it, and the report names its sources. In the terminal: `/research`. | Yes, in the app. [Research][c-research] | Yes, with a ChatGPT account. [Web search][x-web] | Not said. [Use][p-usage] | Not said. [All settings][d-catalog] |
 | Can I give it a PDF, a Word file or a table? | Yes. Words of Word, Excel, PowerPoint and OpenDocument files go along with every AI. A PDF goes along when the AI reads PDF. | Yes. [Files][c-files] | Yes. [Asking][x-prompting] | Partly. Pi Roam takes files up to 25 MB. [Pi Roam][p-roamrepo] | Yes. [Chat page][d-conversation] |
 | Can it make pictures? | Yes, with a key of OpenAI. You see the price first. | Not said. [Tools][c-tools] | Yes. [Pictures][x-pictures] | Partly, with some AIs. [AIs][p-models] | Not said. [AI companies][d-providers] |

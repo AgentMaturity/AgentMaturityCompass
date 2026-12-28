@@ -25,6 +25,17 @@ amc agent use salesbot
 amc fleet tag salesbot --owner "Priya Shah"
 ```
 
+`amc agent add` asks what the agent does, its name and its AI. The vault passphrase comes first, and the AI that your new
+chats begin with stands at the top of the list. Ollama, LM Studio, vLLM and llama.cpp stand there by name, each with its own
+address on this computer. AMC makes the id from the name and fills in the rest. `--details` asks for the role, the field, the
+risk, the address and the key as well. In a script, give the answers in the command:
+
+```bash
+amc agent add --name "Sales Bot" --id salesbot --job "Answer questions about our prices" --ai openai
+```
+
+`amc provider list` shows the ids of the AIs. `--address` names the web address of an AI that AMC does not know.
+
 AMC writes a first `.amc/fleet.yaml` when it makes the workspace, and `amc fleet init` puts your own name into it. Once the
 file holds settings of your own, the command leaves it as it is and says so. Change the file, then sign it with
 `amc fix-signatures`.
@@ -97,7 +108,7 @@ first record there is no overdue time. A false `quietKnown` means AMC could not 
 `lastSeenKnown` means AMC could not check the records. In either case AMC cannot tell whether the agent is
 overdue. This check runs when you read the inventory. It sends no messages.
 
-For the same totals as `amc usage`, use `GET /api/v1/usage`. It leaves out test runs and questions from your
+For the same totals as `amc usage`, use `GET /api/v1/usage`. It leaves out web searches, pictures, test runs and questions from your
 own programs. It starts at local midnight on the first day of the month by default. You can give `since` and
 `until` as ISO times with a time zone. Check the returned window and the number of requests with unknown prices.
 For each group, including each agent and AI company pair, `usd` adds only priced calls. It stays `null`

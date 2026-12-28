@@ -33,6 +33,9 @@ export const inUse = (entry: Entry): boolean => !!entry.client || !!entry.prepar
 const canGiveWay = (entry: Entry): boolean => !!entry.client && (entry.state === "idle" || entry.state === "failed")
   && !entry.turn && !entry.work && !entry.preparation && !entry.descriptor.detached && !entry.descriptor.trial;
 
+/** Its last answer left a command running in the background, which ends with the chat. So this chat gives way after the quiet ones. */
+const works = (entry: Entry): number => Number(entry.projection?.lastCheck?.reason === "background-work-running");
+
 /** Count reservations on admission. Only a start that passed every check can displace another writer. */
 export function nativeTaskPlaces(workspace: string, maxActive: number, descriptors: NativeTaskDescriptors,
   usedPlaces: () => Entry[], stopping: () => boolean, stop: (entry: Entry) => Promise<void>): {
@@ -62,7 +65,7 @@ export function nativeTaskPlaces(workspace: string, maxActive: number, descripto
         if (used.length < limit()) { entry.checkingStart = false; return; }
         const other = (e: Entry) => Number(e.descriptor.principalId !== entry.descriptor.principalId);
         return used.find(e => e.finishing) ?? used.filter(canGiveWay).sort((a, b) =>
-          Number(b === replaces) - Number(a === replaces) || other(a) - other(b) || a.touchedAt - b.touchedAt)[0];
+          Number(b === replaces) - Number(a === replaces) || works(a) - works(b) || other(a) - other(b) || a.touchedAt - b.touchedAt)[0];
       });
       if (!idle) return;
       await stop(idle);

@@ -12,7 +12,7 @@ import { encodeNativeOrderedInput, materializeNativeInputParts, snapshotNativeIn
 import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudioParts, MAX_NATIVE_AUDIO_BYTES, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
-import { setupPin } from "./nativeTaskDescriptors.js";
+import { folderCopyName, setupPin } from "./nativeTaskDescriptors.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
@@ -74,7 +74,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   tools: z.enum(["none", "workspace", "web"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   toolNames: toolNamesSchema.optional(), mcp: chatMcpNames.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
-  detached: z.literal(true).optional(), way: chatWaySchema.optional(), wayBefore: z.literal("ask-all").optional(), smallChanges: z.literal(true).optional(), ...payload,
+  detached: z.literal(true).optional(), way: chatWaySchema.optional(), wayBefore: z.literal("ask-all").optional(), smallChanges: z.literal(true).optional(), folderCopy: folderCopyName.optional(), ...payload,
   maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(), fast: z.literal(true).optional(), setup: setupPin.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);

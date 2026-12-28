@@ -211,9 +211,10 @@ export const toolDefinitionSchema = z.object({
       "remote.container is required with backend container and allowed only with it").optional(),
     ...fenceFields
   }).strict().optional(),
-  // Which commands of a chat run without a question (`skip`, each one a whole command in exact words) and which always ask
-  // (`always`, by their first words). src/rules/commandQuestions.ts judges both. Needs version 4.
-  questions: z.object({ skip: questionList.optional(), always: questionList.optional() }).strict().optional(),
+  // Which commands of a chat run without a question (`skip`, each one a whole command in exact words; `looking`, all that
+  // only look at this folder, src/rules/onlyLooks.ts) and which always ask (`always`, by their first words).
+  // src/rules/commandQuestions.ts judges all three. Needs version 4.
+  questions: z.object({ skip: questionList.optional(), always: questionList.optional(), looking: z.literal(true).optional() }).strict().optional(),
   // Folders outside the workspace that one agent may read (src/toolhub/folderFields.ts). Needs version 4.
   ...folderFields
 }).superRefine((tool, ctx) => {
@@ -240,7 +241,7 @@ export const toolDefinitionSchema = z.object({
   if (tool.questions !== undefined && !nativeBash(tool)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["questions"], message: "questions applies only to the native bash tool" });
   }
-  for (const [key, list] of Object.entries(tool.questions ?? {})) for (const [index, rule] of (list ?? []).entries()) {
+  for (const key of ["skip", "always"] as const) for (const [index, rule] of (tool.questions?.[key] ?? []).entries()) {
     if (commandRuleWords(rule) === null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["questions", key, index], message: `questions.${key} "${rule}" is not one plain command` });
   }
   if (tool.folders !== undefined && (tool.name !== FOLDER_TOOL || tool.actionClass !== "READ_ONLY" || tool.context?.kind === "mcp")) {

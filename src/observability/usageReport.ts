@@ -236,6 +236,6 @@ export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<strin
   if (report.excluded.requests > 0) lines.push(`  Left out ${many(report.excluded.requests, "request")} of test runs (eval suites, the AI that judges answers, the editor of amc evolve and trials of experiments). --include-eval counts them.`);
   if (report.ownChats && report.ownChats.otherRequests > 0) lines.push(`  Not in these numbers: ${many(report.ownChats.otherRequests, "request")} of other chats.`);
   for (const note of report.ownChats?.notes ?? []) lines.push(`  ${note}`);
-  if (!none) lines.push("  Not reported does not mean zero. The price list of AMC gives an estimate, and the bill of the AI company is what counts. A failed request keeps the tokens that the AI reported for it.");
+  if (!none) lines.push("  Web searches and pictures that a company charges for are not in these numbers.", "  Not reported does not mean zero. The price list of AMC gives an estimate, and the bill of the AI company is what counts. A failed request keeps the tokens that the AI reported for it.");
   return lines.join("\n");
 }

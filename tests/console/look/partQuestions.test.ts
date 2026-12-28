@@ -154,7 +154,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("real Studio saves Setup a
       await page.locator(".m-q").getByRole("link", { name: "Change my answers" }).click();
       await check(page.locator("h1")).toContainText("Do you want to change one?");
       await page.getByRole("link", { name: "More answers (optional)" }).click();
-      await check(page.locator('details[data-a4-open="optional"]')).toHaveAttribute("open", "");
+      await check(page.locator('details[data-a4-open="optional"]')).toHaveAttribute("open", "", { timeout: BUSY_MAC });
     });
   } finally { cleanupGovernanceFixtures(); }
 }, 3 * BUSY_MAC);

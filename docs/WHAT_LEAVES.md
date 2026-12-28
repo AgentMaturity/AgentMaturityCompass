@@ -13,7 +13,7 @@ The page reads each way as it is set up at this moment:
 | The AIs you use | What you write in a chat, the files you add and what its tools read. AMC names the companies that have a key, and ChatGPT when you signed in to it. When an owner gave a company another address, for example a server of your firm, AMC names that address, and the words go there. A plan under **Schedules** asks the AI of the plan at its times. |
 | Pictures from OpenAI | The words for a picture, when you press **Make the picture** in a chat. This needs a key of OpenAI and works only at the address of OpenAI itself. |
 | Sites that agents may reach | What an agent asks for, with a tool or with a command inside the fence. A command that you type yourself with `!` in a terminal chat reaches the same sites and no other. The signed rules name them. |
-| A search service for agents | The words that an agent searches for, when an owner named a search service and the signed rules let agents use it. |
+| A search service for agents | The words that an agent searches for, when an owner chose who searches and the signed rules let agents use it. They go to Claude or OpenAI with your saved key, or to the server that the owner named. |
 | Pages that you paste | AMC asks the site for a page when you paste its address into a chat and say yes. Sites on your own list need no yes. An owner switches this on. |
 | Tool programs | What an agent asks a tool program on another computer. A program on this computer can send things on, and AMC does not see that. |
 | Sign-in at a tool program | You sign in on the page of the service. AMC asks the service, and the sign-in that it names, for a pass and renews it before it runs out. |

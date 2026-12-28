@@ -255,8 +255,10 @@ function may(_, button, api) {
     ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
-    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
+    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: Boolean(chat) || locked || !ready,
       text: ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
+    ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
+      text: view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
     ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
@@ -278,14 +280,15 @@ async function newAccess(_, __, api) {
   field()?.focus();
 }
 
-function use(what, _, api) {
+/** `copy`: the name of the copy of the folder that the chat works in (copyFolder.js). */
+export function use(what, _, api, copy) {
   const view = now(api.state), web = what === "web", folder = what === "folder" ? view.can.scope.digest : null;
   api.shut();
   if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
   if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
   const plain = api.state.without && { without: false, notice: "" };
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web, ...plain }); // chosen now, not only usual
-  api.draw({ web, folder, setup: null, ...plain, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web && copy === view.folderCopy) return void api.set({ web, ...plain }); // chosen now, not only usual
+  api.draw({ web, folder, setup: null, ...plain, settings: copy ? { ...staying(api.state.settings), folderCopy: copy } : staying(api.state.settings, view.folderCopy ? null : folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");

@@ -13,7 +13,7 @@ const free = (id, short, ask, help, ideas, values, name = v => v) =>
   question(id, short, ask, help, unique([...ideas, ...list(values[id])]).map(v => choice(v, name(v))), { many: true, add: true });
 
 /** The AIs that the person uses in Chat stand first; the usual one is chosen until they take another. */
-const inChat = ({ providers = [], start }) => [...ordered({ start }), ...recall()].filter(ai => ai.model && !madeUp(ai) && providers.some(p => p.id === ai.provider && p.refused !== "rules"))
+export const inChat = ({ providers = [], start }) => [...ordered({ start }), ...recall()].filter(ai => ai.model && !madeUp(ai) && providers.some(p => p.id === ai.provider && p.refused !== "rules"))
   .map((ai, at) => choice(`${ai.provider}:${ai.model}`, nameOf(ai), at ? "You use it in Chat" : "Your usual AI"));
 function aiChoices(state) {
   const { providers = [] } = state, first = inChat(state);

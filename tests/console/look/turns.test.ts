@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { alive, costOf, dayOf, endsOf, sumOf, timesOf, tookWords, turnsOf, wordsOnly } from "../../../src/console/assets/chat/turns.js";
+import { along, alive, costOf, dayOf, endsOf, sumOf, timesOf, tookWords, turnsOf, wordsOnly } from "../../../src/console/assets/chat/turns.js";
 
 let cursor = 0;
 const event = (kind: string, text: string, more = {}) => ({ cursor: cursor += 1, kind, text, evidence: "committed", ...more });
@@ -117,4 +117,20 @@ describe("what stands under an answer", () => {
     const list = [view(), view({ state: "failed", ...never }), view({ state: "released", ...never }), view({ state: "starting", ...never })];
     expect(list.filter(alive).map(({ state }) => state)).toEqual(["idle", "starting"]);
   });
+});
+
+test.each(["picture", "tool"])("the same Ollama model takes the %s and a different AI gets the words", kind => {
+  const task = view();
+  const detail = kind === "picture" ? event("user", "", { attachment: { type: "image" } }) : event("tool", "read", { toolCallId: "one" });
+  const turns = turnsOf([event("user", "What?"), detail, event("assistant", "Done")], task);
+  expect(along({ task, turns }, task)).toBe("whole");
+  expect(along({ task, turns }, { ...task, model: "another" })).toBe("written");
+  expect(along({ task, turns }, { ...task, provider: "openai" })).toBe("written");
+});
+
+test("a picture after the last answer stays behind even for the same AI", () => {
+  const task = view();
+  const turns = turnsOf([event("user", "One"), event("assistant", "First"), event("user", "", { attachment: { type: "image" }, message: 2 })], task);
+  expect(along({ task, turns }, task)).toBe("written");
+  expect(along({ task, turns }, task, 1)).toBe("words");
 });

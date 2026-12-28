@@ -114,7 +114,7 @@ describe("native command operational audit", () => {
 it.each([
   ["MISSING", "/new starts a new chat"],
   ["CHANGED", "Try this command again"],
-  ["TAMPERED", "amc verify"]
+  ["TAMPERED", "AMC could not check the record of this folder, so this command does nothing. To see why, type /exit and then: amc session check"]
 ] as const)("explains %s when a chat command cannot use its record", async (code, message) => {
   const publish = vi.spyOn(humanAudit, "appendHumanActionEventAsync").mockResolvedValue({} as humanAudit.HumanLogEntry);
   const cause = new SessionHistoryRefused(code, "record refused");

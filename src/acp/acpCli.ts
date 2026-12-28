@@ -7,11 +7,13 @@ import { browserPerson } from "../you/aboutYouPerson.js";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
 import { openKeyForEditor } from "./editorKey.js";
-import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TASK_WAY_ENV, NATIVE_TASK_WAYS } from "./acpRuntimeContracts.js";
+import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_COPY_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TASK_WAY_ENV, NATIVE_TASK_WAYS } from "./acpRuntimeContracts.js";
+import { isCopyName } from "../toolhub/copyPlaces.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { registerAcpHostCommands } from "./client/acpHostsCli.js";
 import { compactionFromFlags } from "../agent/compaction/promptPressure.js";
+import { AGENT_RULES_UNREADABLE, agentRulesNote, withAgentRules } from "../prompt/context/agentRulesContext.js";
 import type { RunOptions } from "../cli-agent-options.js";
 
 /**
@@ -128,6 +130,8 @@ export function registerAcpCommands(program: Command): void {
       delete process.env[NATIVE_DETACHED_TASK_ENV];
       const way = process.env[NATIVE_TASK_WAY_ENV];
       delete process.env[NATIVE_TASK_WAY_ENV];
+      const folderCopy = process.env[NATIVE_TASK_COPY_ENV];
+      delete process.env[NATIVE_TASK_COPY_ENV];
       const privateChat = process.env[NATIVE_PRIVATE_CHAT_ENV] === "1";
       delete process.env[NATIVE_PRIVATE_CHAT_ENV];
       const sdk = process.env[NATIVE_SDK_LAUNCH_ENV];
@@ -137,12 +141,17 @@ export function registerAcpCommands(program: Command): void {
         // toolset also scrubs it from tool output.
         const leaseToken = takeNativeTaskLease();
         const taskId = takeNativeTaskSteeringId();
+        // A chat of the page brings the agent's rules along, or knows why not (src/studio/nativeTaskContext.ts). An editor or a program does not.
+        const instructions = composedPrompt || (taskId === undefined ? withAgentRules(process.cwd(), opts.agentId, opts.systemPrompt) : opts.systemPrompt);
+        if (instructions === null) throw new Error(AGENT_RULES_UNREADABLE);
+        if (taskId === undefined) agentRulesNote(process.cwd(), opts.agentId).forEach((note) => process.stderr.write(`amc acp: ${note}\n`));
         const compaction = compactionFromFlags(opts);
         const known = NATIVE_TASK_WAYS.find((one) => one === way);
         if (known !== way) throw new Error("AMC does not know this way of working, so it did not start the chat.");
+        if (folderCopy !== undefined && !isCopyName(folderCopy)) throw new Error("AMC does not know this copy of the folder, so it did not start the chat.");
         const editor = openKeyForEditor(process.cwd(), opts.editor);
         handle = startAcpStdio({
-          ...(known === undefined ? {} : { way: known }),
+          ...(known === undefined ? {} : { way: known }), ...(folderCopy === undefined ? {} : { folderCopy }),
           ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
           ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
           ...(leaseToken ? { leaseToken } : {}),
@@ -153,7 +162,7 @@ export function registerAcpCommands(program: Command): void {
           providerId: opts.provider,
           ...(trialReview === undefined ? {} : { trialReview }),
           ...(detachedTask === undefined ? {} : { detachedTask }), ...(privateChat ? { privateChat } : {}),
-          systemPrompt: composedPrompt ? composedPrompt : opts.systemPrompt,
+          systemPrompt: instructions,
           tools: opts.tools as "none" | "workspace" | "web",
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}), ...commandLimitsOf(opts),
           ...(opts.trustWorkspace === true ? { trustWorkspace: true } : {}),

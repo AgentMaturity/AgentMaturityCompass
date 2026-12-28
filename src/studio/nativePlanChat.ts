@@ -118,6 +118,6 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
 export function aiView(d: NativeTaskDescriptor): { failure?: AiFailure } & Pick<NativeTaskDescriptor, "settings" | "fast"> & { setup?: string; asking?: "untrusted" | "plan" } {
   const f = d.lastFailure;
   return { ...(d.settings === undefined ? {} : { settings: d.settings }), ...(d.fast ? { fast: true } : {}), ...(d.setup === undefined ? {} : { setup: d.setup.name }),
-    ...(d.approvalMode === undefined || d.approvalMode === "default" ? {} : { asking: d.approvalMode }),
+    ...(d.approvalMode === "untrusted" || d.approvalMode === "plan" ? { asking: d.approvalMode } : {}),
     ...(f?.kind === "ai" && f.revision === d.revision ? { failure: { code: f.code, ...(f.returnsAt === undefined ? {} : { returnsAt: f.returnsAt }) } } : {}) };
 }

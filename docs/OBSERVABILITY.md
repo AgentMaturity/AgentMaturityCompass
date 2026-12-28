@@ -154,6 +154,8 @@ Requests from sessions stamped as case executions (their rows carry `caseExecuti
 
 `amc costs show` is unchanged and reads imported external traces, not native sessions. `amc budgets status` keeps today's budget view with tool counts.
 
+Web searches and pictures that a company charges for are not in the report. They have no `request/header`. The limit of a person for a month (`limit.month-usd`) and `/cost` of a chat count the searches.
+
 Limit: the report scans every row (the verified path); an indexed path is deferred (D-05).
 
 `amc usage --left [--json]` is a different question: what is left at your AI companies. It asks each company whose key AMC has. OpenRouter tells it for the key, DeepSeek for the account. For every other company AMC prints the company's own page, because the company does not tell AMC. AMC never works the number out from its own records, keeps no answer, and shows no number when the answer has another form than expected. The other options do not go with `--left`.

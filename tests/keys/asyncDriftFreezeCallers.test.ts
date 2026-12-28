@@ -343,3 +343,73 @@ test("a tampered newest run is INSUFFICIENT_EVIDENCE, never a rollback to the ol
   expect(result.reasons[0]).toMatch(/^INSUFFICIENT_EVIDENCE: unverifiable diagnostic run/);
   expect(incidents(f)).toEqual([]);
 });
+
+test.each(["fresh", "both", "alerts.yaml", "alerts.yaml.sig"])("alerts test names the missing files on the command line and page (%s)", async missing => {
+  const { workspace } = freshDriftWorkspace();
+  const fresh = missing === "fresh";
+  if (!fresh) {
+    const sign = (digest?: string) => alerts.reviewLocalDriftRules(workspace, "owner", () => {}, digest);
+    await sign((await sign()).digest);
+    for (const name of missing === "both" ? ["alerts.yaml", "alerts.yaml.sig"] : [missing]) {
+      const path = join(workspace, ".amc", name);
+      renameSync(path, path + ".saved");
+    }
+  }
+  const res = await routed(handleDriftRoute, workspace, "/api/v1/drift/alerts/test", {}, () => true);
+  const { spawnSync } = await import("node:child_process");
+  const cli = spawnSync(process.execPath, [join(process.cwd(), "dist", "amc.js"), "alerts", "test"], { cwd: workspace, encoding: "utf8" });
+  expect(cli.error).toBeUndefined();
+  expect(cli.status).toBe(fresh ? 3 : 1);
+  expect(res.status).toBe(fresh ? 409 : 500);
+  for (const text of [JSON.stringify(res.body), cli.stderr + cli.stdout]) {
+    expect(text).not.toContain("ENOENT");
+    if (fresh) expect(text).toMatch(/\.amc\/alerts.yaml is missing.*amc alerts init/);
+    else {
+      expect(text).toContain(missing === "both" ? ".amc/alerts.yaml and .amc/alerts.yaml.sig are missing" : ".amc/" + missing + " is missing");
+      expect(text).not.toContain("amc alerts init");
+    }
+  }
+}, 60000);
+
+test("the alert test route keeps an unexpected delivery error private", async () => {
+  const { workspace } = freshDriftWorkspace();
+  const send = vi.spyOn(alerts, "sendTestAlert").mockRejectedValueOnce(new Error("private delivery detail"));
+  try {
+    const res = await routed(handleDriftRoute, workspace, "/api/v1/drift/alerts/test", {}, () => true);
+    expect(send).toHaveBeenCalledOnce();
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({ ok: false, error: "Internal server error" });
+    expect(JSON.stringify(res.body)).not.toContain("private delivery detail");
+  } finally { send.mockRestore(); }
+});
+
+test("an owner who has signed rules gets recovery instructions when trying to initialise them again", async () => {
+  const { workspace, alertsPath } = freshDriftWorkspace();
+  const sign = (digest?: string) => alerts.reviewLocalDriftRules(workspace, "owner", () => {}, digest);
+  await sign((await sign()).digest);
+  const before = readFileSync(alertsPath);
+  const response = await routed(handleDriftRoute, workspace, "/api/v1/drift/alerts/init", {}, () => true);
+  expect(response.status).toBe(409);
+  expect(response.body).toMatchObject({ code: "DRIFT_SETUP_CONFLICT", error: expect.stringContaining("check their signed history") });
+  expect(readFileSync(alertsPath)).toEqual(before);
+  expect(verifyAlertsConfigSignature(workspace).valid).toBe(true);
+});
+
+test.each(["alerts/init", "check"])("the drift route %s rechecks the caller before starting", async path => {
+  const { workspace, alertsPath } = freshDriftWorkspace();
+  const response = await routed(handleDriftRoute, workspace, "/api/v1/drift/" + path, { agentId: "default" }, () => false);
+  expect(response.status).toBe(403);
+  expect(response.body).toMatchObject({ error: "Current authority no longer permits this operation" });
+  expect(existsSync(alertsPath)).toBe(false);
+  expect(existsSync(alertsPath + ".sig")).toBe(false);
+});
+
+test.each(["alerts/init", "check"])("the drift route %s identifies an unavailable signing service without its private details", async path => {
+  const { workspace } = freshDriftWorkspace();
+  const { KeyProviderError } = await import("../../src/keys/provider.js");
+  const offline = () => { throw new KeyProviderError("KEY_PROVIDER_UNAVAILABLE", "aws-kms", "private delivery detail"); };
+  const response = await routed(handleDriftRoute, workspace, "/api/v1/drift/" + path, { agentId: "default" }, offline);
+  expect(response.status).toBe(503);
+  expect(response.body).toMatchObject({ error: "KEY_PROVIDER_UNAVAILABLE" });
+  expect(JSON.stringify(response.body)).not.toContain("private delivery detail");
+});

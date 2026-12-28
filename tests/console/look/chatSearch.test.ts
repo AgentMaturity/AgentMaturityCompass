@@ -145,7 +145,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("switching AI and starting
       expect(await may.innerText()).toContain("Only this chat");
     }, { at: "?chat=new", chats, knows: [CLAUDE, older], answers: { instead: path => path === "/api/v1/about-you"
       ? { status: 200, body: { ok: true, data: { on: true, allowed: true, lines: [{ on: true, kind: "name", text: "Call me mEeRa." }] } } } : false },
-      options: { viewport: { width: 720, height: 900 } } });
+      options: { viewport: { width: 1440, height: 900 } } });
   } finally { await browser.close(); }
 }, BUSY_MAC);
 

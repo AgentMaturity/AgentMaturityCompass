@@ -22,6 +22,8 @@ const SCRIPT_NAMES = ["format", "lint:fix", "typecheck", "lint", "test", "build"
 /** These write. So a person ticks them, and no form ticks them beforehand. */
 const WRITES: ReadonlySet<string> = new Set(["format", "lint-fix"]);
 const WRITES_NOTE = "It can change files that the AI did not touch.";
+/** Whether one of these checks can say that work is done. What only tidies the files passes at any time. */
+export const tellsWhenDone = (checks: readonly { readonly id: string }[]): boolean => checks.some(({ id }) => !WRITES.has(id));
 const FILES = ["package.json", "go.mod", "Cargo.toml", "pyproject.toml", "Makefile"] as const;
 
 export interface CheckSuggestion {

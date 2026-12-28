@@ -1,3 +1,4 @@
+import { assertNotInCopy } from "../../cli/copyOption.js";
 import { personChecks, runPersonCheck, type CheckResult } from "../../toolhub/personChecks.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
@@ -11,6 +12,7 @@ export async function checksInTerminal({ workspace, sessionId, say, log }: Pick<
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) throw new Error(`Only a person at a terminal can start the checks here, and ${operatorRefusalText(operator)}. No check was started.`);
   if (sessionId === null) { say("This chat has no answer yet. Ask the AI first."); return false; }
+  assertNotInCopy(workspace, sessionId);
   const { checks, rules, problem } = personChecks(workspace);
   if (problem !== null) throw new Error(problem);
   if (checks.length === 0) { say("This folder has no checks yet. Add them on the page What an AI may do, under Checks after a change. Or find the ones of this project in a terminal:"); log("  amc tools checks suggest --write"); return false; }

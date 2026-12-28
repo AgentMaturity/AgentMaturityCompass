@@ -101,11 +101,11 @@ export function carry(row) {
   return row?.gates?.direction?.status === "QUORUM_MET" && row.allowed?.progress?.allowed && row.allowed?.build?.allowed && !row.hold;
 }
 
-/** What an agent on its way needs from the person who makes it. Empty: other people go on, or AMC cannot tell. */
-/** Its rules are signed off, and live work needs a server that this computer is not: it works here, for whoever asks it in Chat. */
+/** The server says it (a4Deploy.ts, worksHere): this agent works here, for whoever asks it in Chat, and what is left needs other people or a server. */
 export const worksHere = row => row?.worksHere === true && !row.hold;
 export const chatWith = id => `./chat?agent=${encodeURIComponent(id)}&chat=new`;
 
+/** What an agent on its way needs from the person who makes it. Empty: other people go on, or AMC cannot tell. */
 export function nextFor(row, project, me) {
   const makes = project?.members?.some(m => m.authSource === "LOCAL_USER" && m.username === me?.username &&
     m.roles?.some(role => role === "owner" || role === "builder"));

@@ -31,6 +31,7 @@ test("files and chat use the later files on the list and the words before the se
   const content = String(api.show.mock.calls[0]![0]);
   expect(content).toContain("note&lt;1&gt;");
   expect(content).toContain("second");
+  expect(content).toContain("You go on in a new chat with your questions and the finished answers before question 2. The steps stay in this chat, and this chat stays in your list.");
   await actions["h-yes"]("", form, api);
   expect(apiNativeRequest).toHaveBeenLastCalledWith("/api/v1/changes/put-back", expect.objectContaining({ body: {
     chat: "chat", answer: 2, onward: true, files: ["note<1>", "second"], password: "fixture", head: plan.head

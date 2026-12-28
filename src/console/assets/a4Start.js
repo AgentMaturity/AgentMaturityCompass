@@ -124,9 +124,10 @@ function rawMove(ctx) {
   }
   if (step === "built") {
     if (stage === "assemble" && list(ctx.allowed?.review?.reasonCodes).some((value) => SESSION_CODES.includes(value))) return sessionMove(ctx);
+    if (setUpAlone(ctx)) return endMove(ctx);
     return { now: "Review: AMC checks what was built; you can add your own findings.", act: { label: "Review", press: "review" } };
   }
-  if (step === "reviewed") return gateMove(ctx, "completion");
+  if (step === "reviewed") return setUpAlone(ctx) ? endMove(ctx) : gateMove(ctx, "completion");
   if (stage === "activate" && step === "completion_approved") {
     return { now: releaseOutcome(project, readiness), act: { label: "Review release records", focus: "[data-card=release] [data-a4-action=load-views]" } };
   }
@@ -134,6 +135,10 @@ function rawMove(ctx) {
   return nextStage ? { now: `${title(stage)} is complete.`, act: { label: `Go to ${title(nextStage)}`, href: `./a4Project?project=${encodeURIComponent(project.projectId)}&stage=${nextStage}` } }
     : { now: `${title(stage)} is complete.` };
 }
+
+/** Setup ends here for the only person of a workspace: the agent works (a4Deploy.worksHere), and only its sign-off needs others. */
+const setUpAlone = ({ project, stage }) => stage === "assemble" && project.worksHere === true;
+const endMove = (ctx) => ({ ...peopleMove(ctx, { required: 2, ...list(ctx.project.gateRules).find((row) => row.stage === "assemble" && row.gate === "completion"), eligible: 0, open: false }), end: true });
 
 /** Second requests have their own reviewers from GET /approvals/requests/:id/view. */
 export function pendingSecondRequest(ctx) {

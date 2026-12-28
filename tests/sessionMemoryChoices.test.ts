@@ -24,7 +24,7 @@ const row = (event_type: string, id: string, meta: object = {}) =>
 const note = (id: string) => row("audit", "note-" + id, { phase: "context-delivery", contextEventId: id });
 type Entry = Parameters<typeof shortenParts>[0][number];
 const item = (id: string, role = "assistant", kind = "text", bytes: number | null = 10, call = "call") =>
-  ({ originEventId: id, kind, role, slot: kind + ":" + call, bytes } as Entry);
+  ({ originEventId: id, sourceEventId: id, kind, role, slot: kind + ":" + call, bytes } as Entry);
 const last = item("last", "user");
 test("shortening keeps questions, the newest context, incomplete tool calls and the final answer", () => {
   const entries = [

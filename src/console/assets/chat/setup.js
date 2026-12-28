@@ -14,6 +14,7 @@ import { fitTo } from "./tune.js";
 import { ofSetup, pickedTools, toolGroups, toolPicker } from "./toolPick.js";
 import { over } from "./turns.js";
 import { noWays, talkFirst } from "./ways.js";
+import { changesLink } from "./workView.js";
 
 /** Work that AMC leads, or the chat of an agent that somebody made. */
 export const led = task => Boolean(task.queue || task.trial || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default");
@@ -116,6 +117,9 @@ function permissions({ scope, limits, shell }, folder, task, tune, setup, settin
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
+  const copy = task ? task.folderCopy : settings?.folderCopy;
+  if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. It reads and changes files there and asks you as usual. It runs no commands, tool programs or helpers.</p>
+    ${task && html`<p><a class="link" href="${changesLink(task)}">Take its changes over, or remove the copy</a></p>`}`;
   const actions = toolGroups(scope.tools, task ? task.toolNames : settings?.toolNames ?? setup?.toolNames).map(({ label }) => label);
   const chosen = { ...setup?.settings, ...task?.settings, ...tune };
   if (chosen["chat.helpers"]) actions.push(chosen["chat.helpers.may"] === "chat" ? "Send out helpers that may do the same, and ask you the same way" : "Send out helpers that read");
@@ -131,22 +135,22 @@ function permissions({ scope, limits, shell }, folder, task, tune, setup, settin
 export function folderOptions({ can, task, setup = null, settings = {}, tune, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const chosen = task ? task.toolNames : settings.toolNames ?? setup?.toolNames, tools = scope.tools.filter(t => !chosen || chosen.includes(t.name));
-  const picker = folder && (!task || task.toolsDigest === scope.digest) && toolPicker(ofSetup(can, setup), task, settings);
+  const copy = task ? task.folderCopy : settings.folderCopy, picker = folder && !copy && (!task || task.toolsDigest === scope.digest) && toolPicker(ofSetup(can, setup), task, settings);
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
     ${web ? html`<p>${webAccess(can, ai, { task, tune }).text}</p>` : permissions(can, folder, task, tune ?? {}, setup, settings, picker)}
     <div class="pro">${picker}
-    ${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
+    ${folder && !copy && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
       ${c.title} · Needs ${c.requiredTool === "fs.read" ? "file access" : "permission to run commands"}</label>`)}
     ${pin && html`<p class="pro">${pin.checkIds.join(", ")} · ${pin.configSha256}</p>`}
     ${pin && pin.configSha256 !== checks?.configSha256 && html`<p>The checks changed. Start a new chat to use them.</p>`}</fieldset>`}
-    ${!task && !web && can.detachedAvailable && html`<label><input type="checkbox" name="detached" id="nativeTaskDetached"
+    ${!task && !web && !copy && can.detachedAvailable && html`<label><input type="checkbox" name="detached" id="nativeTaskDetached"
       ${settings.detached && html` checked`}${files.length > 0 && html` disabled`}> Keep working after I leave</label>
       <p>Use made-up text only. Leave AMC running. It saves the request, waits for permission and closes when done.
       A rule that your own yes is enough does not count there.
       After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
-    ${!task && (folder || !web && can.detachedAvailable) && html`<div class="pro"><p class="c-wrong" role="alert"></p><button class="btn" type="submit">Use these settings</button></div>`}
+    ${!task && !copy && (folder || !web && can.detachedAvailable) && html`<div class="pro"><p class="c-wrong" role="alert"></p><button class="btn" type="submit">Use these settings</button></div>`}
     <div class="pro">${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
     <details><summary>Permissions and limits</summary><p>${can.boundary}</p>
       ${web ? "The web." : !folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."

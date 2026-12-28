@@ -47,6 +47,7 @@ const hindered = ({ can, ai, web, settings, tune, setup }) => (setup?.tools === 
   : isPrivate({ tune }) ? "Tool programs stay out of a private chat, because AMC keeps the record of their work."
   : web ? "Tool programs stay out of a chat that searches the web."
   : settings?.detached ? "Tool programs stay out of work that goes on after you leave."
+  : settings?.folderCopy ? "Tool programs stay out of a chat that works in a copy of the folder."
     : ai && offerOf(can, ai)?.tools === false ? `${nameOf(ai)} cannot use tool programs, so they stay out.`
       : !can.scope?.ready ? "This workspace has no working rules yet, so tool programs stay out." : "");
 

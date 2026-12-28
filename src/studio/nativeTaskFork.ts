@@ -22,6 +22,8 @@ import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import { needOf, type Need } from "../tools/builtin/askUserTool.js";
 import type { EvidenceEvent } from "../types.js";
+import { assertFolderCopy, namesInCopy } from "./chatCopyFolder.js";
+import { copyOfRows } from "../session/chatCopyRow.js";
 import { waysHere } from "./chatWay.js";
 import { pinnable } from "./chatToolNames.js";
 import { folderChatMode } from "./folderChatApproval.js";
@@ -128,10 +130,10 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
    * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
    * `more`: the one exception, commands or web pages that the AI asked for while the folder had none.
    */
-  function toolsToday(actor: NativeTaskActor, had: readonly string[], more: readonly string[] = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
+  function toolsToday(actor: NativeTaskActor, folderCopy: string | undefined, had: readonly string[], more: readonly string[] = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
     const { toolsDigest, toolNames = [] } = hooks.toolsNow(actor);
     // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
-    const same = toolNames.filter(name => had.includes(name) || more.includes(name)).map(name => ({ name })), kept = [...pinnable(eligibleStudioTools(same, "confined", true), same)].sort();
+    const same = toolNames.filter(name => had.includes(name) || more.includes(name)).map(name => ({ name })), kept = namesInCopy(folderCopy, [...pinnable(eligibleStudioTools(same, "confined", true), same)].sort());
     return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
   }
 
@@ -231,7 +233,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const sameCompany = provider === undefined || provider === parent.provider;
     const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: web ?? parent.tools };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai);
-    assertSetupKept(workspace, parent, ai, parsed.data);
+    assertSetupKept(workspace, parent, ai, parsed.data); assertFolderCopy(workspace, parent);
     const words: ForkWords | undefined = parsed.data.words && { ...(upTo === undefined ? {} : { upTo }), ...(stepsStay && { stepsStay }) };
     let copy: Pick<CopyMode, "whole" | "words"> = words ? { words } : {}, tools: ReturnType<typeof toolsToday> = null;
     const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...wish }); // the same copy, also when a press asks for it again
@@ -253,7 +255,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
           // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
           const need = asked ? lastNeed(workspace, rows) : undefined;
           if (asked && need === undefined) throw new NativeTaskServiceError("NOTHING_ASKED", 409, "This chat did not ask for more. Start a new chat to use other tools.");
-          tools = toolsToday(actor, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);
+          tools = toolsToday(actor, parent.folderCopy, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);
           if (need !== undefined && !tools?.toolNames?.includes(NEEDED_TOOLS[need][0]!)) throw new NativeTaskServiceError("STILL_CLOSED", 409, need === "command" ? "Commands are still off in this folder. An owner switches them on first." : "Web pages are still closed in this folder. An owner opens them first.");
           if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
         }
@@ -280,7 +282,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       const keepsLength = sameAi && effort === parent.settings?.["chat.effort"] && parsed.data.settings?.["chat.max-tokens"] === undefined;
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
-        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
+        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.folderCopy ? { folderCopy: parent.folderCopy } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
         ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...(parent.way === "ask-all" || parent.wayBefore ? { way: "ask-all" as const } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens
@@ -316,19 +318,20 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     if (!provider) throw new NativeTaskServiceError("AI_NOT_HERE", 409, "The AI of this chat works only in the terminal.");
     const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows, { provider, model: used!.model });
     const asked = parseRequestHeaderMeta(rows.filter(row => row.event_type === "request/header").at(-1)?.meta_json ?? "{}");
-    const worked = rows.some(row => row.event_type === "tool/call");
-    const today = asked?.toolSchemaEventId != null || worked ? toolsToday(actor, offeredTools(workspace, rows)) : null, folder = today !== null;
+    const worked = rows.some(row => row.event_type === "tool/call"), folderCopy = copyOfRows(rows);
+    const today = asked?.toolSchemaEventId != null || worked ? toolsToday(actor, folderCopy, offeredTools(workspace, rows)) : null, folder = today !== null;
     if (worked && !folder) throw new NativeTaskServiceError("TOOLS_GONE", 409, "This chat used tools, and the page can use none of them in this folder now. Go on with it in the terminal.");
     const ai = { provider, model: provider === "stub" ? null : used!.model, tools: folder ? "workspace" as const : "none" as const };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai); admit(ai);
     await hooks.assertOffered(actor, ai);
+    if (folder) assertFolderCopy(workspace, { ...ai, agentId: actor.agentId, folderCopy });
     const d = descriptors.lock(() => {
       hooks.assertUniqueSubmission(actor, taskId, clientRequestId);
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       descriptors.assertRoom();
       const now = Date.now(), chosen = settingsForChat(actor.principalId, hooks.chatAi({ ...ai, agentId: actor.agentId }, { ...today }), undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
-        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }), ...(askedBeforeAll(rows) && waysHere(workspace, actor.agentId).includes("ask-all") ? { way: "ask-all" as const } : {}) } : {}),
+        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...(folderCopy === undefined ? {} : { folderCopy }), ...folderChatMode(workspace, { ...actor, pageChat: true }), ...(askedBeforeAll(rows) && waysHere(workspace, actor.agentId).includes("ask-all") ? { way: "ask-all" as const } : {}) } : {}),
         ...chosen, maxSteps: chosenSteps(chosen.settings) ?? hooks.maxSteps,
         maxTokens: chatMaxTokens(provider, ai.model, { effort: chosen.settings?.["chat.effort"], length: chosen.settings?.["chat.max-tokens"], workspace, agentId: actor.agentId }),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };

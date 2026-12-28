@@ -28,26 +28,23 @@ import { readNativeTaskProjection } from "../src/studio/nativeTaskProjection.js"
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import * as mac from "../src/sandbox/seatbeltNativeShell.js";
+import * as linux from "../src/sandbox/bwrapBackend.js";
+import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { standingChats } from "./helpers/standingChats.js";
 
 /**
  * "Yes, for this chat" with the real agent, the real approvals engine and a stand-in for the fence: the second time the
  * same command comes in the same chat, it runs on the signed yes of the first time, and nobody is asked.
  */
-const ran = vi.hoisted((): string[] => []);
-const backend = vi.hoisted(() => ({ ready: true, run: async (argv: readonly string[], _cwd: string, policy: { writableRoots: readonly string[]; sourcePolicySha256?: string | null }) => {
+const ran: string[] = [];
+const backend = { ready: true, run: async (argv: readonly string[], _cwd: string, policy: { writableRoots: readonly string[]; sourcePolicySha256?: string | null }) => {
   ran.push(argv.at(-1) ?? "");
   return { confined: true, backend: "bwrap", failure: null, exitCode: 0, timedOut: false, stdout: "done\n", stderr: "", writableRoots: policy.writableRoots, treeExitProven: true,
     enforcement: { boundary: "linux-bwrap", hostWrites: "declared-roots-only", reads: "workspace-ro-and-runtime", network: "denied", allowHosts: [], processLimit: null,
-      readonlyRoots: [], privateWritableRoots: [], launcherStatus: "command-exited", sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: ["A stand-in: no command ran."] } };
-} }));
-const available = () => backend.ready ? { ok: true } : { ok: false, reason: "no fence in this test" };
-vi.mock("../src/sandbox/bwrapBackend.js", async original => ({
-  ...await original<typeof import("../src/sandbox/bwrapBackend.js")>(), bwrapBackend: () => ({ kind: "bwrap", available, run: backend.run })
-}));
-vi.mock("../src/sandbox/seatbeltNativeShell.js", async original => ({
-  ...await original<typeof import("../src/sandbox/seatbeltNativeShell.js")>(), seatbeltNativeShell: () => ({ kind: "seatbelt", available, run: backend.run })
-}));
+      readonlyRoots: [], privateWritableRoots: [], launcherStatus: "command-exited", sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: ["A stand-in: no command ran."] } } as const;
+} };
+const available = () => backend.ready ? { ok: true } as const : { ok: false, reason: "no fence in this test" } as const;
 
 const OWNER = { username: "ada", password: "standing-yes-fixture" };
 const TEST = { command: "npm test" };
@@ -55,6 +52,8 @@ const originalCwd = process.cwd();
 let root = "", workspace = "", outside = "";
 beforeEach(() => {
   ran.length = 0; backend.ready = true;
+  vi.spyOn(mac, "seatbeltNativeShell").mockReturnValue({ kind: "seatbelt", available, run: backend.run });
+  vi.spyOn(linux, "bwrapBackend").mockReturnValue({ kind: "bwrap", available, run: backend.run });
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "standing-yes-fixture");
   root = realpathSync(mkdtempSync(join(tmpdir(), "amc-standing-yes-")));
   workspace = join(root, "chat");
@@ -67,6 +66,7 @@ beforeEach(() => {
   process.chdir(workspace);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   process.chdir(originalCwd);
   try { lockVault(workspace); } catch { /* not unlocked */ }
@@ -206,19 +206,72 @@ describe("a yes for the whole chat", () => {
     Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
     onTestFinished(() => { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; });
     const choices: string[][] = [];
-    const typing = (letter: string) => async (request: ApprovalRequestRecord) => {
+    const typing = (letter: string, event: { helper?: string; harnessCheck?: string } = {}) => async (request: ApprovalRequestRecord) => {
       const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
       const log = (line: string) => { logs.push(line); };
-      const replies = letter === "a" ? ["?", letter] : [letter];
+      const replies = letter === "c" ? ["?", "c", "n"] : letter === "f" ? ["?", "f", "y"] : ["?", letter];
+      const called = prompts.length, logged = logs.length;
       const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused.js", question: async () => "", log, error: log,
         answer: async (prompt, _signal, letters) => { prompts.push(prompt); choices.push([...letters]); const reply = replies.shift(); return reply && letters.includes(reply) ? reply : null; } });
       child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: request.intentId,
-        approvalRequestId: request.approvalRequestId, call: askedStep(workspace, request)!.call });
-      await vi.waitFor(() => expect(logs.join("\n")).toMatch(/Allowed for this chat|Refused\. Recorded/), { timeout: 20_000 });
+        approvalRequestId: request.approvalRequestId, call: askedStep(workspace, request)!.call, ...event });
+      await vi.waitFor(() => expect(logs.slice(logged).join("\n")).toMatch(/Allowed for this chat|Refused\. Recorded|Signed for /), { timeout: 20_000 });
       await helper.close();
+      const shown = [...prompts[called]!.matchAll(/(?:^| )([a-z]) \(/g)].map(match => match[1]);
+      expect([...logs.slice(logged).join(" ").matchAll(/With ([a-z]),/g)].map(match => match[1])).toEqual(shown);
+      expect(choices[called]).toEqual([...shown, "?"]);
     };
     return { typing, prompts, logs, choices };
   }
+
+  it.each([
+    [{ harnessCheck: "tests" }, "a", "t"],
+    [{ helper: "reader" }, "t", "f"]
+  ] as const)("help explains just the available letters for %j", async (event, yes, absent) => {
+    const { typing, choices } = terminal();
+    await step(TEST, { person: typing("n", event) });
+    expect(choices[0]).toContain(yes);
+    expect(choices[0]).not.toContain(absent);
+  }, 240_000);
+
+  it("f confirms in its first sentence that the command runs without another question", async () => {
+    const { typing, logs } = terminal();
+    const send = Object.getOwnPropertyDescriptor(process, "send"), connected = Object.getOwnPropertyDescriptor(process, "connected");
+    const raised = vi.fn();
+    Object.defineProperty(process, "send", { configurable: true, value: raised });
+    Object.defineProperty(process, "connected", { configurable: true, value: true });
+    onTestFinished(() => {
+      if (send) Object.defineProperty(process, "send", send); else Reflect.deleteProperty(process, "send");
+      if (connected) Object.defineProperty(process, "connected", connected); else Reflect.deleteProperty(process, "connected");
+    });
+    const command = "npm run check-notes";
+    const signed = () => loadVerifiedToolsConfigSnapshot(workspace).config!.tools.allowedTools.find(tool => tool.name === "bash")!.questions?.skip ?? [];
+    expect(signed()).not.toContain(command);
+    const first = await step({ command }, { person: typing("f"), interactive: true });
+    expect(first.asked).toBe(1);
+    expect(raised).toHaveBeenCalledWith(expect.objectContaining({ type: "amc/native-approval-raised" }), expect.any(Function));
+    expect(ran).toHaveLength(1);
+    expect(signed()).toContain(command);
+    const answer = logs.find(line => line.startsWith("Signed for "));
+    expect(answer?.replace(/\s+/g, " ")).toMatch(/^Signed for .+?\. The agent goes on, and from now on this command runs here without a question\.$/);
+  }, 240_000);
+
+  it("help explains opening sites for a package install", async () => {
+    const { typing, choices } = terminal();
+    await step({ command: "npm install" }, { person: typing("n") });
+    expect(choices[0]).toContain("w");
+  }, 240_000);
+
+  it("after c the terminal explains how to change or remove the commit name and asks again", async () => {
+    const git = vi.spyOn(await import("../src/toolhub/personCommit.js"), "nameFromGit").mockResolvedValue({ name: "Pat", address: "pat@example.org" });
+    const { typing, choices, logs } = terminal();
+    try {
+      await step({ command: "git commit -m notes" }, { person: typing("c") });
+      expect(choices[0]).toContain("c");
+      expect(choices[2]).not.toContain("c");
+      expect(logs.join(" ").replace(/\s+/g, " ")).toContain("Commits in your chats carry this name now. You change it in Settings, under “Your name in commits of an AI”. To take it back, type in another terminal window: amc settings reset code.chat-name.");
+    } finally { git.mockRestore(); }
+  }, 240_000);
 
   it.each(["here", "above"])("the page and terminal ask about git status when Git begins %s", async where => {
     mkdirSync(join(where === "above" ? root : workspace, ".git"));

@@ -10,17 +10,17 @@ import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
-import { admissionActs, ask, halt } from "./chat/ask.js";
+import { admissionActs, ask, halt, refuse } from "./chat/ask.js";
 import { bindWhole, wholeChat } from "./chat/forThisChat.js";
 import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
-import { every, everyActs, everyKeys, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
+import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
-import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
+import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
@@ -28,6 +28,7 @@ import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.j
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
 import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
+import { copyActs } from "./chat/copyFolder.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
@@ -384,7 +385,7 @@ function typed(box, api, event) {
   pageTyped(event, api);
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="offers"], [data-act="at-take"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="offers"], [data-act="at-take"], [data-act="at-helper"]')];
 
 /** Up and Down go from the search field of a box through the lines below it, and back. */
 function stepThrough(event) {
@@ -439,7 +440,9 @@ const acts = {
   ...setupActs,
   ...answerActs, ...standActs, ...besideActs, ...toldActs,
   ...programActs,
-  ...menuActs,
+  ...menuActs, ...copyActs,
+  // The copy of this chat is gone. The words wait in a new chat, so the person sees where it works before they go out.
+  "copy-new": (_, button, api) => { helpActs.back(_, button, api); return menuActs["new-access"](_, button, api); },
   ...tuneActs,
   ...helperActs,
   ...backgroundActs,
@@ -478,7 +481,8 @@ const acts = {
     if (!await mayGo(api)) return;
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
-    if (isEvery(field().value)) return every(api, field().value);
+    if (isGoal(field().value)) return goal(api, field().value);
+    if (isEvery(field().value)) return api.state.goOn && !everyLine(api.state) ? refuse(api, "AMC goes on by itself in this chat now. Press “Stop going on” first.") : every(api, field().value);
     if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);
     if (!api.state.ai && field().value.trim()) return firstSend(api);
     if (!now(api.state).busy && form?.dataset?.act !== "idea") noticeWish(api, field().value);

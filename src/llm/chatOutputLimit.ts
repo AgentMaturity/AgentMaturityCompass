@@ -42,13 +42,15 @@ const CHOSEN_TOKENS: Readonly<Record<string, number>> = { short: 2048, medium: 8
 
 /**
  * The output tokens one chat answer gets when nobody typed a number: the length that the person chose, or the room for the
- * level of thinking. At most what the model can write and what the signed numbers of the folder leave.
+ * level of thinking. At most what the model can write, a quarter of what it reads at once where the company's list says that
+ * number, so that the chat itself has room too, and what the signed numbers of the folder leave.
  */
 export function chatMaxTokens(provider: string, model: string | null, place?: AnswerPlace): number {
   if (provider === "ondevice") return 1024;
   if (provider === "stub") return STAND_IN_TOKENS;
   if (model === null) return UNKNOWN_MODEL_TOKENS;
-  const longest = abilitiesOf(provider, model)?.longest ?? lookupModelPrice(model)?.maxOutputTokens ?? byName(provider, model);
+  const said = abilitiesOf(provider, model), quarter = said?.reads ? Math.floor(said.reads / 4) : Infinity;
+  const longest = Math.min(said?.longest ?? lookupModelPrice(model)?.maxOutputTokens ?? byName(provider, model), quarter);
   const folder = place === undefined ? Infinity : roomInFolder(place.workspace, place.agentId, { provider, model }, USUAL_TOKENS);
   const chosen = hasOwnLength(provider) ? undefined : CHOSEN_TOKENS[String(place?.length)];
   return Math.min(chosen ?? roomFor(place?.effort), longest, folder);

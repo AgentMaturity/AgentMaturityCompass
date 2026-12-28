@@ -27,6 +27,7 @@ const provider = { type: "string", enum: [...STUDIO_NATIVE_PROVIDERS, "chatgpt",
 const tools = { type: "string", enum: ["none", "workspace", "web"] };
 const way = { type: "string", enum: [...NATIVE_TASK_WAYS], description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads. Without it the AI works as usual." };
 const wayBefore = { const: "ask-all", description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the plan asks again." };
+const folderCopy = { type: "string", pattern: "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$", description: "The copy of the folder that this chat works in for good. It changes files only there and runs no commands. Without it the chat works in the folder itself." };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
 const mcp = { type: "string", pattern: "^(user|project):[a-zA-Z0-9_-]{1,32}$" };
@@ -182,7 +183,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       mcp: { type: "array", minItems: 1, maxItems: 16, uniqueItems: true, items: mcp, description: "Tool programs (MCP servers) for this chat, by name, such as user:notes. Only for the owner at this computer, with workspace tools and without detached. Each one needs a review in this folder. AMC writes name, fingerprint and tools of each into the signed record of the chat." },
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
-      way, wayBefore, smallChanges: { type: "boolean", const: true, description: "Let small changes to files run without a question in this chat from the first message on. Only for a signed-in person who may say yes to such a change alone, once an owner allowed it for the folder (scope.smallChanges). It ends with the chat, with a stop, when the signed rules change, and after 8 hours." },
+      way, wayBefore, folderCopy, smallChanges: { type: "boolean", const: true, description: "Let small changes to files run without a question in this chat from the first message on. Only for a signed-in person who may say yes to such a change alone, once an owner allowed it for the folder (scope.smallChanges). It ends with the chat, with a stop, when the signed rules change, and after 8 hours." },
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: MOST_STEPS, description: `The most steps for one answer. Without a chosen limit, a chat on the page gets ${USUAL_STEPS} steps and other tasks get ${CAREFUL_STEPS}.` },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
       settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." },
@@ -191,7 +192,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
-        not: { anyOf: ["toolsDigest", "toolNames", "mcp", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
+        not: { anyOf: ["toolsDigest", "toolNames", "folderCopy", "mcp", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
       }],
       description: "Supply exactly one of prompt or ordered input. Only workspace tools take the reviewed toolsDigest. Web allows hosted search only for signed-in people using a key. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
     NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: revision, prompt, way, wayBefore,
@@ -269,11 +270,13 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         checksDigest: digest, priceDigest: digest, practice: { type: "string", pattern: "^[a-f0-9]{24}$" }, repeatOf: digest,
         connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
       clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
-      toolsDigest: { ...digest, type: ["string", "null"] }, toolNames,
+      toolsDigest: { ...digest, type: ["string", "null"] }, toolNames, folderCopy,
       mcp: { type: "array", maxItems: 16, description: "The tool programs the chat began with. out: it did not start, and the chat goes on without it.",
         items: object({ id: mcp, sha256: digest, must: bool, out: { type: "boolean", const: true }, tools: { type: "array", maxItems: 128, items: object({ name: string, as: string, kind: string }) } }, undefined, ["out"]) },
       completion: object({ status: { type: "string", enum: [...completionStatuses] },
-        reason: { type: "string", enum: [...completionReasons] }, turn: { type: ["integer", "null"], minimum: 0 } }),
+        reason: { type: "string", enum: [...completionReasons] }, turn: { type: ["integer", "null"], minimum: 0 },
+        check: { ...object({ status: { type: "string", enum: ["no-changes", "changed-and-checked-pass", "changed-and-checked-fail", "changed-unchecked"] }, reason: nullableString,
+          testsChanged: { type: "boolean", const: true, description: "The answer changed files that the checks use." } }, undefined, ["testsChanged"]), description: "What the checks of the folder said after the last answer." } }, undefined, ["check"]),
       validationSelection: { oneOf: [{ type: "null" }, ref("NativeTaskValidationSelection")] }, validation: ref("NativeTaskValidationResult"),
       validationOutputs: { type: "array", maxItems: 8, items: ref("NativeTaskValidationOutput") },
       plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") }, way, wayBefore,
@@ -314,12 +317,13 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       waiting: { description: "Only while an answer is being written: since when AMC waits for the AI, or when it asks again.", oneOf: [object({ since: integer, thinks: { ...bool, const: true, description: "The AI may think before it answers." } }, ["since"]),
         object({ again: integer, reason: { type: "string", enum: [...WAITING_REASONS] }, words: { ...string, description: "Why AMC asks again, as a sentence for a person." }, attempt: integer, of: { type: ["integer", "null"] } })] },
       leftOut: { type: "integer", minimum: 1, description: "Messages omitted from the latest request to the small AI." },
+      rulesOut: { ...bool, const: true, description: "The program of this chat started without signed instructions of its agent, because AMC could not use them." },
       hosts: { type: "array", items: string, description: "Every host that got a question of this chat, from its signed record." },
       resumeBlockedReason: nullableString, runtimeStopsAt: { type: ["integer", "null"] }, history: ref("NativeTaskHistory"),
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "hosts", "plans", "way", "wayBefore", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
+    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
