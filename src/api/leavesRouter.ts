@@ -19,7 +19,7 @@ export const handleLeavesRoute: ApiRouteHandler = async (pathname, method, req, 
   if (pathname === "/api/v1/leaves") {
     const ais = await connectedAis(workspace, context.principalId ?? null);
     if (context.revalidateAuthority?.() === false) return true;
-    apiSuccess(res, { ways: waysOut({ workspace, env: process.env, ais, weekly: looksWeekly(browserPerson(context.principalId)) }, roles.has("OWNER")) });
+    apiSuccess(res, { ways: waysOut({ workspace, env: process.env, ais, weekly: roles.has("OWNER") && looksWeekly(browserPerson(context.principalId)) }, roles.has("OWNER")) });
     return true;
   }
   if (!roles.has("OWNER") && !roles.has("AUDITOR")) { apiError(res, 403, "Only an owner or an auditor can see what went out."); return true; }
