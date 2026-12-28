@@ -185,3 +185,13 @@ test("an unfinished record keeps its own repair instructions", () => {
   expect(endedBadly(view({ error: message }))).toBe("neverClosed");
   expect(read({ kind: "neverClosed" })).toContain("amc verify --repair");
 });
+
+test.each(["This file is too big.", "AMC cannot use this file.", "ZodError: invalid_type"])("a refused message gives the person their words back (%s)", why => {
+  const kind = kindOf({ code: "NATIVE_INPUT_INVALID", message: why }, CLAUDE);
+  expect(kind).toBe("message");
+  const card = read({ kind, why });
+  expect(card).toContain("AMC did not send this message.");
+  expect(card.includes(why)).toBe(!why.startsWith("ZodError"));
+  expect(card).toContain("Change my words");
+  expect(String(failCard({ kind, why, ai: CLAUDE, text: "Keep my question" } as never))).toContain('data-act="back"');
+});
