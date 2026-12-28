@@ -158,3 +158,22 @@ test("picture rejection drops only tool attachments and subsequent reads give a 
   pictures.accept(picture);
   expect(inbox.insert.mock.calls.at(-1)?.[1]).toContain("does not take pictures");
 });
+
+test("a resumed chat charges its helper's search once against the next helper's limit", async () => {
+  const display = await import("../src/budgets/displayEvents.js");
+  const charge = (session_id: string, usd: number, auditType: string) => ({ session_id, ts: 1, event_type: "audit",
+    meta_json: JSON.stringify({ auditType, usd, token: "search", request: 1 }) });
+  const read = vi.spyOn(display, "readDisplayEvents").mockReturnValue([
+    charge("earlier", 0.02, "NATIVE_WEB_EGRESS"), charge("earlier", 0.012, "NATIVE_WEB_SEARCH_COST"),
+    charge("unrelated", 0.02, "NATIVE_WEB_SEARCH_COST")
+  ] as EvidenceEvent[]);
+  try {
+    const chat = withReadingHelpers({ agentId: "agent", sessionId: "s", workspace: "fixture", route: {},
+      runLimits: { limits: { maxCostUsd: 2.01, about: true } } } as unknown as Parameters<typeof withReadingHelpers>[0],
+      { refusal: () => null, minutes: 2, atOnce: 1, may: "chat" }, undefined, "owner", { raised: vi.fn(), settled: vi.fn() });
+    const init = chat.init as unknown as { bindTools(c: object): void; runLimits: { family: { usd: number } } };
+    init.bindTools({ session: { readEvents: () => [{ event_type: "agent_delegation_started", meta_json: '{"childSessionId":"earlier"}' }] },
+      toolset: { grantSubagents: vi.fn(), readiness: { shell: "none" } } });
+    expect(init.runLimits.family.usd).toBeCloseTo(2.012, 6);
+  } finally { read.mockRestore(); }
+});
