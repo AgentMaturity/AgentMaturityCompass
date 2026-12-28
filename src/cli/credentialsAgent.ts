@@ -25,6 +25,8 @@ export interface AgentKeyOptions { readonly remove?: boolean; readonly yes?: boo
 
 export async function agentKeyAction(workspace: string, store: LocalCredentialsService, agent: string | undefined, written: string | undefined, keyName: string | undefined, options: AgentKeyOptions): Promise<string[]> {
   const all = agentKeys(workspace), agentId = agent === undefined ? undefined : normalizeAgentId(agent);
+  // The line of an agent that is gone can still be looked at and taken away.
+  if (agentId !== undefined && !agentExists(workspace, agentId) && (keyName !== undefined || !all.some(one => one.agentId === agentId))) throw new Error(`AMC does not know an agent ${agentId} here. See them: amc agent list`);
   if (written === undefined) {
     if (options.remove) throw new Error("Name the agent and the company too, for example: amc credentials agent shop anthropic --remove");
     const shown = all.filter(one => agentId === undefined || one.agentId === agentId);
@@ -40,7 +42,6 @@ export async function agentKeyAction(workspace: string, store: LocalCredentialsS
     return [`The agent ${agentId} uses the usual key for ${company.name} again. The key ${now.keyName} is still saved. Take it out: amc credentials unset ${now.keyName}`];
   }
   if (keyName === undefined) return now === undefined ? [`The agent ${agentId} uses the usual key for ${company.name}.`, `Name one: amc credentials agent ${agentId} ${company.id} ${proposedAgentKey(company.id, agentId!, ownPlace(workspace, company.id) !== null)}`] : [line(now, store)];
-  if (!agentExists(workspace, agentId!)) throw new Error(`AMC does not know an agent ${agentId} here. See them: amc agent list`);
   if (!options.yes) throw new Error(`The agent ${agentId} then asks ${company.name} only with the key ${keyName}, and never with the usual one. AMC tests the key first. To do it, add --yes.`);
   const { reason, line: signed } = await keepAgentKey(store, workspace, company.id, keyName, null, false);
   await changeAis(workspace, SETTING, id, signed);
