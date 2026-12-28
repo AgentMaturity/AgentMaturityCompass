@@ -1,10 +1,11 @@
 /** A new hook by the form: what the person reads is what stands in the folder afterwards, and what may not be made. */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hookFormBody, planNewHook, type HookForm } from "../src/extensions/hookForm.js";
-import { readHooks } from "../src/extensions/hookDesk.js";
+import { openPersonHooks, startForAllFolders, switchPersonHooksHere } from "../src/extensions/personHooks.js";
+import { readHooks, readHooksHere } from "../src/extensions/hookDesk.js";
 import { planHookSwitch } from "../src/extensions/hookSwitch.js";
 import { loadNativeCommandHooks } from "../src/extensions/nativeCommandHookConfig.js";
 import { workspaceNativeHooks } from "../src/extensions/nativeHookRuntime.js";
@@ -141,5 +142,136 @@ describe.skipIf(process.platform === "win32")("what the form refuses", () => {
     const other = join(base, "other");
     mkdirSync(other);
     expect(() => planNewHook(other, keep)).toThrow("Trust this folder first");
+  });
+});
+
+describe("hooks in all my folders", () => {
+  function copy(directory: string, executable = true): string {
+    mkdirSync(directory, { recursive: true });
+    const file = join(directory, "my-check");
+    writeFileSync(file, "#!/bin/sh\nexit 0\n", { mode: executable ? 0o700 : 0o600 });
+    return file;
+  }
+
+  it.each([".git", ".amc"])("shows the reason for a program beside %s and offers the folder choice", marker => {
+    mkdirSync(join(base, "programs", marker));
+    const why = marker === ".git" ? "a project" : "a folder that holds .amc";
+    expect(() => planNewHook(folder, byProgram(program), true)).toThrow(expect.objectContaining({
+      code: "HOOKS_FORM", message: expect.stringContaining(why)
+    }));
+    expect(() => planNewHook(folder, byProgram(program), true)).toThrow(/Only in this folder/);
+    const mine = openPersonHooks();
+    expect(() => planNewHook(mine, byProgram(program))).toThrow(/somewhere else\. Nothing was changed/);
+    expect(readHooks(mine).state).toBe("none");
+    add(byProgram(program));
+    expect(readHooks(folder).hooks[0]?.stopped).toBeNull();
+  });
+
+  it("checks the program and the links along its path", () => {
+    const inside = copy(folder), link = join(base, "outside");
+    symlinkSync(inside, link);
+    for (const path of [inside, link, ...(existsSync(inside.toUpperCase()) ? [inside.toUpperCase()] : [])]) {
+      expect(() => planNewHook(folder, byProgram(path), true)).toThrow(/folder where the AI works/);
+    }
+    for (const path of [join(base, "missing"), base + "/programs/../programs/my-check"]) {
+      expect(startForAllFolders(folder, path)).toContain("AMC cannot find out where it stands");
+    }
+    expect(startForAllFolders(folder, "./missing")).toContain("AMC found no");
+    mkdirSync(join(base, "project", ".git"), { recursive: true });
+    const through = join(base, "project", "link");
+    symlinkSync(program, through);
+    expect(startForAllFolders(folder, through)).toContain("is reached through");
+    const bin = join(base, ".local", "bin");
+    mkdirSync(bin, { recursive: true });
+    symlinkSync(copy(join(base, "project")), join(bin, "script"));
+    expect(startForAllFolders(folder, join(bin, "script"))).toContain("a project");
+  });
+
+  it.each([".nvm", ".pyenv", ".rbenv", ".asdf", ".local/share/uv", ".local/share/mise", ".local/pipx", "go/bin", ".cargo/bin", ".local/bin"])("allows %s in a home kept in Git", place => {
+    mkdirSync(join(base, ".git"));
+    const path = copy(join(base, place));
+    expect(startForAllFolders(folder, path)).toMatchObject({ program: path });
+    expect(startForAllFolders(folder, copy(join(base, "bin")))).toContain("a project");
+    mkdirSync(join(base, place, "clone", ".git"), { recursive: true });
+    expect(startForAllFolders(folder, copy(join(base, place, "clone")))).toContain("a project");
+  });
+
+  it("recognises AMC's own home files and refuses a workspace in the home folder", () => {
+    const amc = join(base, ".amc");
+    mkdirSync(amc);
+    expect(startForAllFolders(folder, program)).toMatchObject({ program });
+    for (const name of ["control-checkpoints", "control-checkpoints.shards", "diagnostics"]) mkdirSync(join(amc, name));
+    expect(startForAllFolders(folder, program)).toMatchObject({ program });
+    writeFileSync(join(amc, "settings"), "");
+    expect(startForAllFolders(folder, program)).toContain("holds .amc");
+  });
+
+  it.each(["file", "link"])("treats a .amc %s as a workspace", kind => {
+    if (kind === "file") writeFileSync(join(base, ".amc"), "");
+    else symlinkSync(join(base, "programs"), join(base, ".amc"));
+    expect(startForAllFolders(folder, program)).toContain("holds .amc");
+  });
+
+  it("passes over project copies and supplies only safe folders in PATH", () => {
+    const project = join(base, "project"), good = join(base, "programs"), alias = join(base, "alias");
+    mkdirSync(join(project, ".git"), { recursive: true });
+    copy(project, false);
+    mkdirSync(join(base, "two:places"));
+    symlinkSync(join(base, "two:places"), alias);
+    vi.stubEnv("PATH", [project, folder, alias, "", ".", "bin", good + "/.", good].join(":"));
+    expect(startForAllFolders(folder, "my-check")).toEqual({ program, path: good });
+    chmodSync(program, 0o600);
+    expect(startForAllFolders(folder, "my-check")).toContain("no program that AMC can start");
+    vi.stubEnv("PATH", project);
+    expect(startForAllFolders(folder, "my-check")).toContain(project);
+  });
+
+  it("shows a stopped program on its own card only where the hook counts", () => {
+    const { shown, step } = planNewHook(folder, byProgram(program), true);
+    step(shown.mark).run();
+    const card = () => readHooksHere(folder).mine.hooks[0]!;
+    expect(card().stopped).toBeNull();
+    mkdirSync(join(base, "programs", ".git"));
+    expect(card().stopped).toContain("a project");
+    switchPersonHooksHere(folder, true);
+    expect(card().stopped).toBeNull();
+    switchPersonHooksHere(folder, false);
+    expect(card().stopped).toContain("a project");
+  });
+});
+
+describe("a personal formatter chooses each program separately", () => {
+  function executable(directory: string, name: string): string {
+    mkdirSync(directory, { recursive: true });
+    const path = join(directory, name);
+    writeFileSync(path, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    return path;
+  }
+
+  it.each(["node", "prettier"])("uses a later %s when a project supplies the first one", name => {
+    const first = join(base, "tools"), project = join(base, "project", "node_modules", ".bin"), last = join(base, "more");
+    const rejected = executable(project, name);
+    const wanted = executable(last, name);
+    const other = executable(first, name === "node" ? "prettier" : "node");
+    vi.stubEnv("PATH", [project, first, last, "/bin"].join(":"));
+    const form = { kind: "format", formatter: "prettier" } as const;
+    const script = planNewHook(folder, form, true).shown.writes[0]!.text;
+    expect(script).toContain(wanted);
+    expect(script).toContain(other);
+    expect(script).not.toContain(rejected);
+    const here = planNewHook(folder, form).shown.writes[0]!.text;
+    expect(here).toContain(name === "node" ? project : rejected);
+    expect(here).not.toContain("command -v readlink");
+  });
+
+  it("names the script language and offers the folder only when a local hook can use it", () => {
+    const project = join(base, "project");
+    executable(project, "sh");
+    mkdirSync(join(project, ".git"));
+    vi.stubEnv("PATH", project);
+    expect(() => planNewHook(folder, own(), true)).toThrow(/Install sh .*Only in this folder/);
+    expect(planNewHook(folder, own()).shown.writes[0]?.text).toBe("exit 0\n");
+    vi.stubEnv("PATH", join(base, "empty"));
+    expect(() => planNewHook(folder, own(), true)).toThrow(/put its folder first in AMC's PATH\. Nothing was changed\./);
   });
 });

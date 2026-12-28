@@ -42,9 +42,10 @@ describe("turn failures in Studio's words", () => {
 
   test("a hook refusal is named by its code, for an untrusted hooks file and for a hook that said no", () => {
     expect(nativeTurnFailure(hookRefusal("AMC_PROMPT_HOOK_UNTRUSTED"), 1)).toEqual({ kind: "hook", revision: 1, code: "AMC_PROMPT_HOOK_UNTRUSTED" });
-    expect(nativeTurnFailureWords(hookRefusal("AMC_PROMPT_HOOK_UNTRUSTED"))).toBe("This workspace's prompt hooks (.amc/hooks.json) are not trusted on this machine, "
-      + "so AMC refused the prompt before it was queued. Nothing was sent to the model. In the workspace folder run amc native-extension hooks inspect to review "
-      + "the hooks and the files they run, then trust them with the amc native-extension hooks trust command it prints.");
+    expect(nativeTurnFailureWords(hookRefusal("AMC_PROMPT_HOOK_UNTRUSTED"))).toBe("The hooks that count in this workspace are not trusted on this machine as they are now, or AMC cannot use them, "
+      + "so AMC refused the prompt before it was queued. Nothing was sent to the model. The page Hooks in the console shows the hooks of this workspace and your own for all folders, "
+      + "and says what a person has to do. For the hooks of this workspace alone, run amc native-extension hooks inspect in its folder to review them and the files they run, "
+      + "then trust them with the amc native-extension hooks trust command it prints.");
     expect(nativeTurnFailureWords(hookRefusal("AMC_PROMPT_HOOK_REFUSED"))).toContain("A prompt hook in this workspace refused the prompt before it was queued.");
     expect(() => turnFailureSchema.parse({ kind: "hook", revision: 1, code: "AMC_SOMETHING_ELSE" })).toThrow();
     // A chat with lines about a person that one of its AIs may not get stops at the same place (docs/ABOUT_YOU.md).
