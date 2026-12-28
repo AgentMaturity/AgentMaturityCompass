@@ -49,7 +49,7 @@ function goOn(chat: ChatCommandView, id: string, next: ChatServers, unchanged: s
   if (servers.named.includes(id)) { say(`${id} was named when this chat began, so it stays in this chat.`); return; }
   if (list(next) === before) { say(unchanged); return; }
   if (sessionId !== null && !canBeCopied(chat, sessionId)) {
-    say("This chat keeps its tool programs. To change them, AMC goes on in a copy, and it cannot copy a chat with a long result or with steps that only its own AI can read. A new chat has them as they are now: /clear");
+    say("This chat keeps its tool programs. To change them, AMC goes on in a copy, and a part of this chat cannot go along: for example sound, a picture without an answer, or a step that only its own AI can read. A new chat has them as they are now: /clear");
     return;
   }
   for (const note of chat.change({ servers: next })) say(inChat(note));

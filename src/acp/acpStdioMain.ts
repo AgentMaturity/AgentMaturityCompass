@@ -553,7 +553,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     const identity = sessionOptions({ ...params, sessionId: params.parentSessionId }, lease);
     const { service } = forkSession({ workspace: params.workspace, parentSessionId: params.parentSessionId, claimant, agentId: params.agentId, inheritConversation,
       ...(params.words === undefined ? {} : { words: params.words }),
-      leaseToken: lease.leaseToken,
+      ai: { provider: route.providerId, model: route.models?.[0] ?? "" }, leaseToken: lease.leaseToken,
       harnessVersion: identity.harnessVersion, compositionDigest: identity.compositionDigest, policyDigest: identity.policyDigest });
     const forked = redactingSessionFor(service);
     const { orphanSessions } = nativeStartNotice(service);

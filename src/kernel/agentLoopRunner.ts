@@ -470,7 +470,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
   } else if (options.forkFrom !== undefined) {
     refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
     const { parentSessionId, claimant, inheritConversation, handoffNote, words } = options.forkFrom;
-    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, words, leaseToken: options.leaseToken, ...identity }));
+    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, words, ai: { provider: options.route.providerId, model: options.route.model }, leaseToken: options.leaseToken, ...identity }));
   } else {
     session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity, ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken) });
   }

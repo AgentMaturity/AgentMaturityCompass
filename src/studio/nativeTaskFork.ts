@@ -2,7 +2,8 @@
  * A new chat that comes from an old one. By itself it only names the old chat (P2-13). With `words` it begins with the
  * conversation so far, as text that every AI can read (src/session/forkWords.ts): that is how a person changes the AI in
  * the middle, asks again, or changes an earlier message. With `whole` it begins with all of it, the steps too
- * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal.
+ * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal. Where AMC
+ * cannot copy the steps, such a chat goes on with its words, and the page says that the steps stayed in the old chat.
  */
 import { assertSetupKept } from "./chatSetup.js";
 import { handedIn } from "./handedOver.js";
@@ -47,17 +48,29 @@ export interface CopyMode { readonly forkFrom: string; readonly words?: ForkWord
 
 /** Why AMC cannot copy all of a chat, by the code of `prepareForkConversation`. */
 export const noCopyWords = (code: unknown): string =>
-  code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds a picture, sound or an answer of an AI whose chats AMC cannot copy."
+  code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet. A part of it cannot go along: for example sound, a picture without an answer, or an answer of an AI whose chats AMC cannot copy."
     : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
 
-/** All of a chat, read before a new one exists: with its steps, or as words when it has no steps and the AI's own answers cannot be copied. */
-function wholeCopy(workspace: string, rows: readonly EvidenceEvent[]): Pick<CopyMode, "whole" | "words"> {
-  try { prepareForkConversation(workspace, selectForkPrefix(rows).rows); return { whole: true }; }
+const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };
+/** An answer whose process is gone is not written any more. The new chat then starts without it. */
+function assertNobodyWrites(copy: PreparedForkWords, rows: readonly EvidenceEvent[]): void {
+  if (copy.openTurn) try { assertSessionOwnerAvailable(rows.at(-1)!); } catch { unfinished(); }
+}
+
+/** All of a chat for `ai`, read before a new one exists: with its steps, or as words when it has no steps, when AMC cannot copy them, or when its last answer broke off. The steps then stay in the old chat. */
+function wholeCopy(workspace: string, rows: readonly EvidenceEvent[], ai: Pick<NativeTaskDescriptor, "provider" | "model">): Pick<CopyMode, "whole" | "words"> {
+  try { prepareForkConversation(workspace, selectForkPrefix(rows).rows, ai); return { whole: true }; }
   catch (error) {
     if (!(error instanceof SessionHistoryRefused)) throw error;
-    if (error.code === "UNSUPPORTED_FORMAT") try { if (!prepareForkWords(workspace, rows, {}).openTurn) return { words: {} }; }
-    catch (again) { if (!(again instanceof SessionHistoryRefused)) throw again; }
-    throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
+    if (error.code !== "UNSUPPORTED_FORMAT" && error.code !== "UNSEALED") throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
+    for (const words of [{}, { stepsStay: true }] as const) {
+      let copy: PreparedForkWords;
+      try { copy = prepareForkWords(workspace, rows, words); }
+      catch (again) { if (again instanceof SessionHistoryRefused) continue; throw again; }
+      assertNobodyWrites(copy, rows);
+      return { words };
+    }
+    throw new NativeTaskServiceError(`FORK_${error.code}`, 409, "AMC cannot copy this chat: some of its words are not in its record any more.");
   }
 }
 
@@ -95,7 +108,6 @@ export interface ForkHooks {
   chatAi(ai: ChatAi, chat: ChatOfAi): ChatAi;
 }
 
-const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };
 /** An answer of this chat is being written, or its message is about to be sent. */
 const answering = (entry: Entry): boolean => !!entry.turn || !!entry.work || ["starting", "running", "cancel-requested"].includes(entry.state);
 
@@ -156,8 +168,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       if (!(error instanceof SessionHistoryRefused)) throw error;
       throw new NativeTaskServiceError(`FORK_${error.code}`, 409, error.message.slice(error.code.length + 2));
     }
-    // An answer whose process is gone is not written any more. The new chat then starts without it.
-    if (copy.openTurn) try { assertSessionOwnerAvailable(events.at(-1)!); } catch { unfinished(); }
+    assertNobodyWrites(copy, events);
     // When retrying the very first question the copied prefix is empty. Its destination must still be allowed.
     const failed = old.descriptor.lastFailure?.revision === old.descriptor.revision;
     if (copy.messages || failed) await assertMayRead(old.descriptor, failed ? events : copy.rows, target);
@@ -236,7 +247,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       else if (whole) {
         const rows = await recordOf(sessionId, parent.agentId);
         await assertMayRead(parent, rows, ai);
-        copy = wholeCopy(workspace, rows);
+        copy = wholeCopy(workspace, rows, ai);
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {
           // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
@@ -274,7 +285,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens
           : chatMaxTokens(ai.provider, ai.model, { effort, length: next.settings?.["chat.max-tokens"], workspace, agentId: parent.agentId })),
-        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
+        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }), ...(copy.words?.stepsStay && { stepsStay: true as const }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
     });
@@ -303,7 +314,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     if (state === "stopped") throw new NativeTaskServiceError("CHAT_CUT_OFF", 409, `Its last answer was cut off. Repair it first in the terminal: amc session recover ${sessionId}`);
     const provider = STUDIO_TRIAL_PROVIDERS.find(id => id === used?.provider);
     if (!provider) throw new NativeTaskServiceError("AI_NOT_HERE", 409, "The AI of this chat works only in the terminal.");
-    const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows);
+    const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows, { provider, model: used!.model });
     const asked = parseRequestHeaderMeta(rows.filter(row => row.event_type === "request/header").at(-1)?.meta_json ?? "{}");
     const worked = rows.some(row => row.event_type === "tool/call");
     const today = asked?.toolSchemaEventId != null || worked ? toolsToday(actor, offeredTools(workspace, rows)) : null, folder = today !== null;

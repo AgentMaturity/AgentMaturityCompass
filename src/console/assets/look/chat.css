@@ -263,6 +263,16 @@
   min-height: calc(100cqh + 16px);
 }
 
+/* The line that follows it takes its room from it. So it stands in sight above the message box, and still nothing jumps. */
+.c-turn.is-last:has(+ .c-mark) {
+  min-height: calc(100cqh - 120px);
+}
+
+.c-turn.is-last + .c-mark {
+  min-height: 90px;
+  scroll-margin-bottom: 12px;
+}
+
 .c-you {
   justify-self: end;
   max-width: min(560px, 88%);
