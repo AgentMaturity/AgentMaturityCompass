@@ -219,7 +219,8 @@ export function endedBadly(task, turn) {
   }
   if (state === "failed") return end ? "unknown" : "restarted";
   if (end === "error") return "unknown";
-  return end === "complete" && turn && !turn.say && turn.steps.length === 0 ? "empty" : null;
+  if (end !== "complete" || !turn || turn.say || turn.steps.length > 0) return null;
+  return error ? "restarted" : "empty"; // an error: AMC stopped in the middle, and the end is the one of the answer before
 }
 
 /** The one sentence that says what happened. */
