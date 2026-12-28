@@ -6,6 +6,7 @@ import { NO_MARKS, stays } from "./answers.js";
 import { openChat } from "./flow.js";
 import { writing } from "./live.js";
 import { drawList, isAway, isPinned, keep, listAgain, nextOpen, shown, shownAgain } from "./marks.js";
+import { unread } from "./news.js";
 import { waitingLine } from "./requests.js";
 import { archive } from "./send.js";
 import { askDeletion, canForget, deleteWords } from "./server.js";
@@ -136,6 +137,15 @@ export const tidyActs = {
   "tidy-do": choose,
   "tidy-yes": yes,
   "tidy-stop"(_, button, api) { api.state.tidying.on = false; button.disabled = true; },
+  /** "Mark all as read", beside the number of new answers. The list shows it at once, and the pressed button is gone then: the
+   *  keyboard goes on at the first chat. */
+  async "all-read"(_, __, api) {
+    const { me, state } = api, kept = keepAll(api, unread(state).map(({ taskId }) => [taskId, { seen: null }]));
+    (document.querySelector("dialog[open] .c-open") ?? document.querySelector(".c-list .c-open"))?.focus({ preventScroll: true });
+    if (!(await kept) || api.state.signedOut || api.me !== me) return;
+    if (api.state.unread === state.unread) api.set({ unread: null });
+    api.say("All answers count as read.");
+  },
   /** No room for another chat: the oldest that were put away have a tick, else the oldest of the list. */
   async "make-room"(_, __, api) {
     const open = api.state.chats.filter((task) => !task.archived && !leftOut("archive", task)), away = open.filter((task) => isAway(task, api.state));

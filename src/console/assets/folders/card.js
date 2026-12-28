@@ -58,7 +58,8 @@ export function trustView(card, { mayDecide, me, mac = false }) {
     ${card.items.some(({ kind }) => kind === "hooks") && cmd("amc native-extension hooks inspect", "Shows these programs in a terminal, and how you accept them.")}
     <p>Say yes only when you know who made these files. Your yes also counts when they change later.</p>
     ${mayDecide ? html`<form data-act="fo-yes"><label for="fo-word">Your password</label>
-        <input id="fo-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+        <input id="fo-word" aria-describedby="fo-error" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+        <p id="fo-error" role="alert" hidden></p>
         <div class="actions"><button type="submit" class="btn go">Trust this folder</button>${btn("Not now", { act: "amc-shut" })}</div></form>`
     : html`<p>${me?.thisComputer ? "Only an owner can trust a folder here. Make yourself the owner of this folder first." : "An owner of this folder decides this. Ask one."}
         ${me?.thisComputer && !mac && "Or type this in a terminal:"}</p>${me?.thisComputer && !mac && cmd("amc trust workspace", null)}
@@ -102,7 +103,14 @@ export const folderActs = ({ after } = {}) => ({
       await apiNativeRequest("/api/v1/folders/trust", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { digest: card.digest, password } });
     } catch (error) {
       if (error.status === 401 || error.code === "ACCOUNT_NEEDED") throw error;
-      if (error.code === "PASSWORD_WRONG") field.focus(); else api.shut();
+      if (error.code === "PASSWORD_WRONG") {
+        const note = form.querySelector("#fo-error");
+        note.textContent = wordsOf(error);
+        note.hidden = false;
+        field.focus();
+        return;
+      }
+      api.shut();
       return api.toast(wordsOf(error), { stay: true });
     }
     api.shut();

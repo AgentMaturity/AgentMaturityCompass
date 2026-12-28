@@ -84,7 +84,7 @@ export function renderPart(state) {
   const s = { ...state, at, back: state.history.length > 0, fresh: qs.findIndex(item => item.id === state.fresh),
     answers: { ...papers(state), later: state.filling ? state.seen : qs.map(item => item.id) } };
   const title = STAGE_SHORT[s.stage];
-  const heading = !s.mayChange ? lead(title, "These are the answers.", "You can read them here. Somebody else has to change them.")
+  const heading = !s.mayChange ? lead(title, "These are the answers.", "You can read them here. You cannot change them now. The plan says what comes next.")
     : !qs.length ? lead(title, "Those questions are no longer open.", "Return to the plan to see what it needs.")
       : q ? lead(`${title} · Question ${at + 1} of ${qs.length}.`, q.ask, q.help)
         : s.filling ? qs.every(item => isAnswered(s.answers, item.id)) ? lead(title, "That is all AMC needs.", "Check your answers. Press a paper to change it.")

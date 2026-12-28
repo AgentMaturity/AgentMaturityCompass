@@ -20,6 +20,7 @@ import { buildResidencyPolicy, buildTenantBoundary } from "./residencyRecordBodi
 import { envelopeForUnverifiedResult } from "../claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
+import { assertOwnerMode } from "../mode/mode.js";
 import { issueScopedLegalHold, releaseScopedLegalHold, listLegalHolds } from "../residency/legalHoldRegistry.js";
 // Redaction lives in privacyRedaction.ts; re-exported so the public surface is
 // unchanged.
@@ -219,6 +220,7 @@ export function createResidencyPolicy(opts: {
 export async function createResidencyPolicyAsync(opts: Parameters<typeof createResidencyPolicy>[0], workspace?: string): Promise<ResidencyPolicy> {
   if (!workspace) return createResidencyPolicy(opts);
   const root = resolve(workspace);
+  assertOwnerMode(root, "residency-policy --region");
   const policy = buildResidencyPolicy(structuredClone(opts));
   const prepared = await prepareWorkspaceRecordAsync(root, POLICIES_AT, policy.policyId, { ...policy }, policy.createdTs);
   return withWorkspaceRecordPublicationLock(root, POLICIES_AT, () => {

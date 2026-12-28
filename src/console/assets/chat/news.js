@@ -88,11 +88,12 @@ export function watchOthers(api, signal) {
 
 /** An answer of the open chat can wait for later again. */
 export const canUnread = ({ chat: { task }, sorted, readOnly }) => Boolean(sorted) && !readOnly && !task.trial && !task.archived && !writing(task) && task.revision > 0;
-const unread = (state) => shown(state).filter((task) => isNew(task, state));
-/** Above the list, as long as an answer waits to be read. */
+export const unread = (state) => shown(state).filter((task) => isNew(task, state));
+/** Above the list, as long as an answer waits to be read: the way to the next one, and the way to be done with all of them (tidy.js). */
 export function toNews(state) {
   const { length } = unread(state);
-  return length > 0 && html`<button type="button" class="c-act" data-act="next-new">${ico("chat", 20)}<span>${length === 1 ? "1 new answer" : `${length} new answers`}</span></button>`;
+  return length > 0 && html`<button type="button" class="c-act" data-act="next-new">${ico("chat", 20)}<span>${length === 1 ? "1 new answer" : `${length} new answers`}</span></button>${
+    !state.readOnly && html`<button type="button" class="c-act" data-act="all-read">${ico("check", 20)}<span>${length === 1 ? "Mark it as read" : "Mark all as read"}</span></button>`}`;
 }
 
 export const newsActs = {

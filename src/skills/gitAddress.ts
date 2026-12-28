@@ -2,7 +2,7 @@ import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { isEgressRefusal } from "../residency/checkEgress.js";
 import { noWayOut } from "../net/networkFailure.js";
 import { StepRefusal } from "../studio/localOwner.js";
-import { checkGitPluginSource, isGitRef, withFetchedPlugin, type FetchedPlugin, type GitPluginSource, type PickedFiles } from "./pluginGitFetch.js";
+import { checkGitPluginSource, isGitRef, NOT_PUBLIC, withFetchedPlugin, type FetchedPlugin, type GitPluginSource, type PickedFiles } from "./pluginGitFetch.js";
 
 /**
  * An address and a version, as a person types or pastes them on a page, and one fetch from there. Without a version it is the newest one. The rules of the
@@ -38,13 +38,15 @@ export function readAddress(typedUrl: string, typedVersion: string, kept = ""): 
   if (ref !== undefined && (!isGitRef(ref) || /^[0-9a-f]{7,39}$/.test(ref))) throw refuse("ADDON_VERSION", "AMC cannot read this version. Leave it empty for the newest one, or give the name of a branch or a tag, or the whole commit with 40 letters and digits.");
   try { return { ...checkGitPluginSource(url, commit, ref), folder }; }
   catch (error) {
-    throw refuse("ADDON_ADDRESS", error instanceof Error && error.message.includes("credentials")
+    const said = error instanceof Error ? error.message : "";
+    throw refuse("ADDON_ADDRESS", said === NOT_PUBLIC ? NOT_PUBLIC : said.includes("credentials")
       ? "This address holds a name or a password. Take that out first." : "AMC cannot read this address. Copy it once more from the page of the repository.");
   }
 }
 
 /** Why a fetch did not work out, by the words of the part that stopped it. The first one that fits counts. */
 const REASONS: readonly (readonly [RegExp, string])[] = [
+  [/^AMC needs a public repository/, NOT_PUBLIC],
   [/did not finish: ENOENT/, "AMC needs the program git for this, and this computer does not have it."],
   [/did not finish: ETIMEDOUT/, "The address did not answer in time. Try again later."],
   [/^git fetch .*(?:from proxy after CONNECT|resolve proxy|CONNECT tunnel failed)/is, "The proxy of your company did not let this through. Ask whoever looks after your network."],

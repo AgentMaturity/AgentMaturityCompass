@@ -1,6 +1,6 @@
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { inWorld, kept, releaseWorlds, type Worlds } from "./planWorld.js";
+import { inWorld, kept, planPost, releaseWorlds, type Worlds } from "./planWorld.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
 
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -26,7 +26,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
   /** What a press sends, without the page's own sign of life. */
   const posts = (page: Page): string[] => {
     const sent: string[] = [];
-    page.on("request", (request) => { if (request.method() === "POST" && !request.url().endsWith("/presence")) sent.push(new URL(request.url()).pathname); });
+    page.on("request", (request) => { if (planPost(new URL(request.url()).pathname, request.method())) sent.push(new URL(request.url()).pathname); });
     return sent;
   };
   const reached = (page: Page) => page.locator(".m-place.on h2").allInnerTexts().then((names) => names.map((name) => name.split("\n")[0]!.replace(/, reached$/, "")));
@@ -43,7 +43,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
     ["live", "Visit Helper is live. Its records go on here.", ["Ready", "Test place", "Live"]]] as const)("at %s", (name, words, places) => open(name, async ({ page, trouble }) => {
     await says(page, words);
     expect(await reached(page)).toEqual(places);
-    expect(await page.locator(".m-q :is(.btn.go, .a4-primary)").count()).toBeLessThanOrEqual(1);
+    if (name === "live") {
+      expect(await box(page).locator(":is(.btn.go, .a4-primary)").allInnerTexts()).toEqual(["Talk to it", "See its records"]);
+      expect(await box(page).locator(".btn.go").allInnerTexts()).toEqual(["Talk to it"]);
+      expect(await box(page).getByRole("link", { name: "Talk to it" }).getAttribute("href")).toMatch(/^\.\/chat\?agent=.+&chat=new$/);
+      expect(await box(page).getByRole("button", { name: "See its records" }).getAttribute("data-a4-go")).toBe("[data-card=release] [data-a4-action=load-views]");
+    } else {
+      expect(await page.locator(".m-q :is(.btn.go, .a4-primary)").count()).toBeLessThanOrEqual(1);
+    }
     expect(await wide(page)).toBe(0);
     await page.waitForTimeout(700);
     await picture(page, `release-${name}-1440-dark`);

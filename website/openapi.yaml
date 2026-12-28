@@ -2840,7 +2840,9 @@ components:
           enum:
             - ask-all
         byItself:
-          description: The message waited until the AI was free, and the open page sent it without another press.
+          description: Nobody pressed for this message now. It waited until the AI was free, or it is one that the open
+            page sends for the person. The chat says so. A chat that its person paused refuses it with
+            NATIVE_CHAT_PAUSED.
           enum:
             - true
         input:
@@ -2992,9 +2994,28 @@ components:
           maximum: 1000
         intent:
           type: string
-          description: Refuse if the task gained a session or no permission awaits retirement.
           enum:
             - end-permission
+            - rest
+          description: "end-permission: refuse if the task gained a session or no permission awaits retirement. rest:
+            the caller makes room by itself, so this is no pause of the person."
+      description: Without an intent the person pauses the chat. The task then has pausedByPerson, and refuses what
+        comes with byItself, until the person sends a message or resumes it.
+    NativeTaskResume:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        byItself:
+          description: Nobody pressed for it. A chat that its person paused refuses it with NATIVE_CHAT_PAUSED.
+          enum:
+            - true
+      description: Without byItself it also ends the pause of the person, when the chat runs again.
     NativeTaskSteer:
       type: object
       additionalProperties: false
@@ -3171,7 +3192,14 @@ components:
         takeOver:
           type: boolean
           description: "Nobody pressed a button: the next AI answers because the person allowed it in the setting
-            ai.fallback. AMC checks that again and refuses with NATIVE_FORK_TAKE_OVER."
+            ai.fallback. AMC checks that again and refuses with NATIVE_FORK_TAKE_OVER. A chat that its person
+            paused refuses it as it refuses byItself."
+          enum:
+            - true
+        byItself:
+          type: boolean
+          description: The copy is for a message that nobody pressed for. A chat that its person paused refuses it with
+            NATIVE_CHAT_PAUSED.
           enum:
             - true
         whole:
@@ -3492,8 +3520,13 @@ components:
           items:
             type: integer
             minimum: 1
-          description: The numbers of the messages that waited until the AI was free and then went out by themselves, as
-            the page said when it sent them.
+          description: "The numbers of the messages that went out by themselves, as the page said when it sent them:
+            nobody pressed for them then."
+        pausedByPerson:
+          description: Its person paused this chat. It refuses what comes with byItself until they send a message or
+            resume it. A chat that AMC let rest does not have this field.
+          enum:
+            - true
         queue:
           $ref: "#/components/schemas/NativeTaskQueue"
         trial:
@@ -3958,6 +3991,13 @@ components:
               minimum: 0
           description: "After an answer: the limit of the day, the price of this chat, or the person's own limit for a
             month, that is nearly used up. From the percent that the person chose (limit.notice)."
+        cleanup:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+          description: "What did not end cleanly when the program behind the chat was stopped, each in a sentence: the
+            writer of its record, the program itself, or its temporary permission."
         maxSteps:
           type: integer
           minimum: 0
@@ -4080,6 +4120,7 @@ components:
                 - CHAT_TOO_LONG
                 - AI_REFUSED
                 - KEY_REFUSED
+                - KEY_PROGRAM
                 - QUOTA
                 - DAY_LIMIT
                 - MINUTE_LIMIT
@@ -20597,7 +20638,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/NativeTaskControl"
+              $ref: "#/components/schemas/NativeTaskResume"
       responses:
         "200":
           description: Current owned task state or operation outcome; no-store.

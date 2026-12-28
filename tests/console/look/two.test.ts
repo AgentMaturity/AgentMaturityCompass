@@ -1,6 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CLAUDE, GPT, QWEN, SHORT, clinic, withChat } from "./clinic.js";
+import { keyStore } from "./keyStandIn.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 const OTHER = "**Medicine over the holidays**\n\nPlan ahead. You can fetch medicine until 24 December, 12:30. From 28 December we are here again as usual.\n\nIf you need help at once, call 112.";
@@ -69,7 +70,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("two answers to one qu
   });
 
   test("a chat that stayed on this computer goes to a company only after a yes", () => {
-    const chats = clinic({ say: () => ({ text: SHORT }) }), local = [...chats.chats.values()].find(({ view }) => view.provider === "ollama")!;
+    const keys = keyStore({ saved: ["openai", "openai-responses"], running: ["ollama"] });
+    const chats = clinic({ keys, say: () => ({ text: SHORT }) }), local = [...chats.chats.values()].find(({ view }) => view.provider === "ollama")!;
     return withChat(browser, async ({ page }) => {
       await askToo(page, "GPT-5.5");
       await box(page).getByRole("heading", { name: "Your question goes to OpenAI" }).waitFor();
@@ -82,7 +84,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("two answers to one qu
       await box(page).getByRole("button", { name: "Ask GPT too" }).click();
       await last(page).getByRole("button", { name: "Take GPT's answer" }).waitFor();
       expect(await papers(page).last().innerText()).toContain(SHORT);
-      expect(chats.sent.map(({ body: { provider, prompt } }) => [provider, prompt])).toEqual([["openai", "Make a table of what we must order."]]);
+      expect(chats.sent.map(({ body: { provider, model, prompt } }) => [provider, model, prompt])).toEqual([["openai-responses", GPT.model, "Make a table of what we must order."]]);
     }, { chats, knows: [QWEN, GPT], at: `?chat=${local.view.taskId}` });
   });
 

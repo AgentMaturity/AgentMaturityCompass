@@ -48,6 +48,9 @@ function configureWriter(db: Database.Database, workspace: string): void {
   db.pragma(`fullfsync = ${ledgerFullFsync(workspace) ? 1 : 0}`);
 }
 
+const noRecord = (workspace: string, dbPath: string): Error =>
+  new Error(`This folder has no record: ${relative(workspace, dbPath)} is not there. If somebody moved it, put it back and try again.`);
+
 export function openLedgerConnection(
   workspace: string,
   options: LedgerOpenOptions & { unsignedSignatures: boolean }
@@ -63,14 +66,14 @@ export function openLedgerConnection(
   const dbPath = selected?.dbPath ?? join(workspace, options.store === "unsigned" ? UNSIGNED_EVIDENCE_STORE : ".amc/evidence.sqlite");
   if (options.existingOnly) {
     if (options.store !== undefined || selected || options.unsignedSignatures) throw new Error("Expected an existing signed ledger");
-    if (!containedExists(workspace, ".amc/evidence.sqlite")) throw new Error("Missing evidence ledger. Restore the original before retrying.");
+    if (!containedExists(workspace, ".amc/evidence.sqlite")) throw noRecord(workspace, dbPath);
     for (const suffix of ["-wal", "-shm", "-journal"]) containedExists(workspace, ".amc/evidence.sqlite" + suffix);
   }
   if (options.readonly) {
     // Public-only exports must never initialize a vault, replace trust anchors,
     // migrate evidence, or create an empty ledger. SQLite may still create WAL
     // coordination sidecars. Immutable mode would risk omitting live WAL evidence.
-    if (!existsSync(dbPath)) throw new Error(`This folder has no record: ${relative(workspace, dbPath)} is not there. If somebody moved it, put it back and try again.`);
+    if (!existsSync(dbPath)) throw noRecord(workspace, dbPath);
     return {
       db: new Database(dbPath, { readonly: true, fileMustExist: true }),
       lease: null

@@ -32,12 +32,16 @@ function nextStep(known, open) {
   if (project.hold) return ["This agent is paused. An owner can start it again.", "Open the plan", page(id)];
   if (open > 0 && isAsked(known)) return [`${open === 1 ? "One question is" : `${open} questions are`} still open. Nobody can say yes to the plan before that.`, "Ask me again", null, "agent-ask-again"];
   if (isAsked(known) && !understood) return ["Everything is said. AMC puts it together as a plan, without an AI, and you check it.", "Write the plan", null, "agent-write"];
+  const [kind, given] = { proposed: ["direction", "direction_approved"], reviewed: ["completion", "completion_approved"] }[project.step] ?? [];
+  const gate = kind && (readiness?.nextGate ?? readiness?.gates?.[kind]), own = readiness?.selfApprovalAllowed === true && gate?.required === 1;
+  if (gate?.status === "DENIED") return ["The answer was no. Change an answer to make a new plan.", "Open the plan", page(id)];
+  const yes = (text) => (own ? [`${text} You may say it yourself.`, "Read it and decide"] : [text, "See who says yes"]);
   const [says, does] = {
     asked: ["AMC shows what it understood, and you check it.", "Check what AMC understood"], understood: ["AMC shows what it understood, and you check it.", "Check what AMC understood"],
-    explained: ["The plan is ready to be read.", "Read the plan"], proposed: ["The plan needs its yes before anything is built.", "See who says yes"],
-    direction_approved: ["The plan has its yes. Now it can be carried out.", "Carry out the plan"], built: ["This part is done. Somebody looks at it before it counts.", "Check the result"],
-    reviewed: ["The result needs its yes.", "See who says yes"], completion_approved: ["This part has its yes.", "Go on"]
-  }[project.step] ?? ["", "Open the plan"];
+    explained: ["The plan is ready to be read.", "Read the plan"], proposed: yes("The plan needs its yes before anything is built."),
+    direction_approved: ["The plan has its yes. Now it can be carried out.", "Carry out the plan"], built: ["This part is done. The result needs a check before it counts.", "Check the result"],
+    reviewed: yes("The result needs its yes."), completion_approved: ["This part has its yes.", "Go on"]
+  }[gate?.status === "QUORUM_MET" ? given : project.step] ?? ["", "Open the plan"];
   return [says, does, page(id)];
 }
 

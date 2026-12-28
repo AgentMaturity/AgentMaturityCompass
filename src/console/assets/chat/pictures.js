@@ -1,8 +1,9 @@
 // The pictures that a person adds: a large one is made smaller before it goes out, files can be dropped on the chat, and
 // this window shows the own pictures. AMC gives a receipt for a picture and no bytes, so after a reload only the line stays.
-import { nativeTaskMediaCapabilities, readNativeMediaAttachment } from "../nativeTaskSubmission.js";
+import { isPdf, nativeTaskMediaCapabilities, readNativeMediaAttachment } from "../nativeTaskSubmission.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
+import { inKB } from "./setup.js";
 
 const SIDES = [2000, 1400, 1000, 700], QUALITIES = [0.8, 0.6]; // the longest side in pixels, and how exact the JPEG is
 const FRAME = 2048, EACH = 128; // bytes that go along with a message, and with each picture in it
@@ -13,8 +14,8 @@ const no = (plain) => Object.assign(new Error(plain), { plain });
 
 /* ---- small enough ---- */
 
-/** Draws the picture anew: upright, on white, and with less and less detail until it fits. */
-async function smaller(file, most) {
+/** Draws the picture anew: upright, on white, and with less and less detail until it fits. `limit`: why it has to be that small. */
+async function smaller(file, most, limit) {
   const picture = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => {
     throw no("This browser cannot open the picture. Save it as JPEG first.");
   });
@@ -37,19 +38,21 @@ async function smaller(file, most) {
   } finally {
     picture.close();
   }
-  throw no("AMC could not make this picture small enough. Send it with the next message, or cut out the part that matters.");
+  throw no(`AMC could not make this picture small enough.${limit} Send it with the next message, or cut out the part that matters.`);
 }
 
 /** The bytes that pictures can still have in this message. Some room stays for words that the person writes afterwards. */
-function roomLeft({ maxSerializedPartsBytes, maxPromptFrameBytes, maxTextBytes }, words, there) {
+function roomLeft({ maxSerializedPartsBytes, maxPromptFrameBytes, maxTextBytes, maxImagesBytes }, words, there) {
   const all = Math.min(maxSerializedPartsBytes, maxPromptFrameBytes - FRAME);
   const texts = bytesOf(words) + there.filter(({ type }) => !type).reduce((sum, { name, text }) => sum + bytesOf([name, text]), 0);
   const pictures = there.filter(({ type }) => type).reduce((sum, { data }) => sum + data.length + EACH, 0);
-  return (all - Math.max(texts, Math.min(maxTextBytes, all / 10)) - pictures) * 3 / 4; // a picture travels as text
+  const taken = there.filter(({ type }) => type === "image").reduce((sum, { bytes }) => sum + bytes, 0); // a PDF counts as a picture
+  return Math.min((maxImagesBytes || Infinity) - taken,
+    (all - Math.max(texts, Math.min(maxTextBytes, all / 10)) - pictures) * 3 / 4); // a picture travels as text
 }
 
 /**
- * Makes the chosen pictures fit together into one message. A picture that fits already is not touched.
+ * Makes the chosen pictures and PDFs fit together into one message. A picture that fits already is not touched, and a PDF stays as it is.
  * @param {File[]} files
  * @param {unknown} input what the server offers for this AI
  * @param {{ words: string, there: object[] }} message what stands in the message already
@@ -64,15 +67,25 @@ export async function fitPictures(files, input, { words, there }) {
   // The small ones first: what they leave is for the large ones.
   const now = all.slice(0, free).sort((one, two) => one.size - two.size);
   let room = roomLeft(can, words, there);
+  const sum = can.maxImagesBytes ? ` Up to ${inKB(roomLeft(can, "", []))} fit into one message.` : "";
+  const full = (limit) => no(`There is no room left for it in this message.${limit} Send it with the next one.`);
+  // The PDFs come first, because AMC can make only a picture smaller. One that is too large for every message is refused when it is read.
+  for (const file of files.filter((one) => isPdf(one) && can.imageMimeTypes.includes("application/pdf") && !(can.maxImagesBytes && one.size > can.maxImagesBytes))) {
+    if (file.size > room) done.set(file, { error: full(sum) });
+    else room -= file.size + EACH;
+  }
   for (const [at, file] of now.entries()) {
     const most = Math.floor(Math.min(room / (now.length - at) - EACH, can.maxFileBytes || Infinity));
     const fits = file.size <= most, moves = file.type === "image/gif";
+    // Which limit it meets here, with the number of the server: the one for each picture, or the one for all of a message.
+    const limit = can.maxFileBytes && most === can.maxFileBytes ? ` One picture may have up to ${inKB(most)}.` : sum;
     try {
-      if (most < 4096) throw no("There is no room left for it in this message. Send it with the next one.");
+      if (most < 4096) throw full(limit);
       if (moves && !can.imageMimeTypes.includes(file.type)) throw no("This AI takes no GIF. Save it as PNG or JPEG first.");
-      if (moves && !fits) throw no(`AMC does not make a moving picture smaller. Up to ${Math.floor(most / 1024)} KB fit here.`);
-      done.set(file, fits && can.imageMimeTypes.includes(file.type) ? { file } : await smaller(file, most));
-      room -= done.get(file).file.size + EACH;
+      if (moves && !fits) throw no(`AMC does not make a moving picture smaller.${limit || ` Up to ${Math.floor(most / 1024)} KB fit here.`}`);
+      const ready = fits && can.imageMimeTypes.includes(file.type) ? { file } : await smaller(file, most, limit);
+      done.set(file, fits || !limit ? ready : { ...ready, made: `${ready.made}.${limit}` });
+      room -= ready.file.size + EACH;
     } catch (error) {
       done.set(file, { error });
     }

@@ -189,6 +189,18 @@ const noAddresses = (words) => typeof words === "string" && words.includes("cann
 
 const neverClosed = (words) => typeof words === "string" && words.includes("has a part that was never closed");
 
+/** The cards of a bad end that do not know the reason, and the words of AMC that say the same as one of them. */
+export const NO_REASON = ["unknown", "unstarted", "restarted"];
+const SAME = ["AMC could not start this chat. Check your settings and try again.",
+  "AMC stopped before the last answer was finished. It did not send your message a second time. Read the chat, then go on with your next message."];
+const RECORDED = /The signed native turn ended with \w+; no successful task is claimed\./;
+/** The words of AMC about a chat, without the facts that stand on their own (cleanup) and without what the card says already.
+ *  `recorded` is the sentence for a person who reads the record. */
+export function serverWords({ error, cleanup = [] }, fail) {
+  const words = [...cleanup, ...(NO_REASON.includes(fail?.kind) ? SAME : [])].reduce((rest, said) => rest.replaceAll(said, ""), error ?? "");
+  return { plain: words.replace(RECORDED, "").trim(), recorded: words.match(RECORDED)?.[0] };
+}
+
 /** What a refused request means. AMC gave no answer at all when there is no status. */
 export function kindOf(error, ai) {
   if (error?.message?.startsWith?.(rulesNotice)) return "aiRules";

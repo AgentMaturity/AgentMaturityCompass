@@ -1,3 +1,5 @@
+import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
+import { notesOfAmc } from "../../session/memoryParts.js";
 import { foldSurfaceEntries } from "../../session/surfaceProjection.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
 import { readNativeSessionEvents } from "../../session/readNativeSessionEvents.js";
@@ -6,7 +8,7 @@ import { callTarget } from "../nativeInteractiveResults.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
 
-const GROUPS = ["Instructions", "Your messages", "Answers", "Steps and their results", "Pictures and sound"] as const;
+const GROUPS = ["Instructions and notes", "Your messages", "Answers", "Steps and their results", "Pictures and sound"] as const;
 type Entry = Pick<ReturnType<typeof foldSurfaceEntries>[number], "role"> & { readonly kind: string; readonly bytes: number | null };
 
 function groupOf({ role, kind }: Entry): number {
@@ -26,7 +28,8 @@ export function shares(entries: readonly Entry[]): readonly number[] {
 }
 
 const metaOf = (row: EvidenceEvent) => JSON.parse(row.meta_json) as { readonly toolCallId?: unknown; readonly toolName?: unknown };
-const size = (bytes: number): string => bytes < 1000 ? `${bytes} bytes` : `${Math.round(bytes / 1000).toLocaleString("en-US")} KB`;
+/** How large a part is, for a person: bytes below a thousand, whole KB from there on. */
+export const size = (bytes: number): string => bytes < 1000 ? `${bytes} bytes` : `${Math.round(bytes / 1000).toLocaleString("en-US")} KB`;
 
 export const context: ChatCommand = {
   name: "context",
@@ -35,8 +38,9 @@ export const context: ChatCommand = {
   needsChat: true,
   description: "Show what fills this chat",
   async run(_, { workspace, sessionId, log, say, own }) {
-    const { entries } = inspectSessionCompaction(workspace, sessionId!), rows = new Map(readNativeSessionEvents(workspace, sessionId!).map(row => [row.id, row]));
-    const parts = shares(entries);
+    const { entries } = inspectSessionCompaction(workspace, sessionId!), rows = new Map(readNativeSessionEvents(workspace, sessionId!).map(row => [row.id, evidenceWithOpenedMetadata(workspace, row)]));
+    // What AMC itself wrote to the AI has the role of the person. It counts with the instructions, as on the page.
+    const notes = notesOfAmc([...rows.values()]), parts = shares(entries.map(entry => notes.has(entry.sourceEventId) ? { ...entry, role: "system" as const } : entry));
     if (parts.every(part => part === 0)) { say("There is nothing in this chat yet."); return; }
     say("What the AI reads with your next question:");
     GROUPS.forEach((name, at) => { log(`  ${name.padEnd(24)}${"█".repeat(Math.round(parts[at]! / 5)).padEnd(20, "░")} ${String(parts[at]).padStart(3)}%`); });

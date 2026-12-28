@@ -24,6 +24,21 @@ function group(title, list) {
     <span class="chip">${a.say}</span></a></li>`)}</ul></div>`;
 }
 
+/** The programs where AMC can check that its control over their actions holds. */
+const REFUSES = { "claude-code": "Claude Code", pi: "Pi" };
+/** What the inventory calls missing, each with the step that settles it. Where a person has nothing to do, nothing stands there. */
+const STEPS = {
+  // Without a name the agent has no file of its own yet, and the command needs one.
+  "an owner": a => a.agentName && html`<p>Nobody is named who answers for this agent. Name a person in a terminal: <code>amc fleet tag ${a.agentId} --owner "&lt;name&gt;"</code></p>`,
+  "a budget": () => html`<p>AMC found no daily limit for it. If the file <code>.amc/budgets.yaml</code> is missing, an owner makes it in a terminal in this folder: <code>amc budgets init</code>. If AMC cannot read the file, put it back from a copy.</p>`,
+  "verified control": a => a.hooks.filter(h => Object.hasOwn(REFUSES, h.provider) && !h.releaseWarning).map(h => html`<p>${
+    h.state === "installed" && h.mode !== "control" ? `AMC only watches ${REFUSES[h.provider]}. To let it refuse actions too, open`
+      : h.state === "installed" && h.provider === "claude-code" ? "AMC has not seen Claude Code start under this connection yet. Start it once in this folder. If you did, open"
+        : `The connection to ${REFUSES[h.provider]} needs a look. Open`} <a href="./integrations?open=${encodeURIComponent("hook:" + h.provider)}">Connections</a>.</p>`),
+  "a qualified runtime release": a => a.hooks.map(h => h.releaseWarning && html`<p>${h.releaseWarning}</p>`)
+};
+const missing = a => a.missing?.map(word => Object.hasOwn(STEPS, word) ? STEPS[word](a) : html`<p>Missing · ${word}</p>`);
+
 function expert(list) {
   return html`<div class="pro"><p>A person recorded each live release. AMC did not see the launch.</p>
     <div class="a-table"><table><caption class="sr">Agents you can see</caption><thead><tr>
@@ -32,9 +47,9 @@ function expert(list) {
     <th scope="row"><a href="${agentUrl(a.agentId)}">${a.name}</a><span class="tiny">${a.agentId}</span></th>
     <td data-label="State">${a.say} ${a.watched && `Watched in ${a.hooks.map(h => h.provider).join(", ")}`}</td>
     <td data-label="Step">${a.field} ${a.done !== null && `${a.done} of 32`}</td><td data-label="Last model">${a.lastModel || "Unknown"}</td>
-    <td data-label="Last record">${a.last}</td><td data-label="This month">${a.price}</td><td data-label="Owner and limits">${a.owner || "Owner unknown"}
+    <td data-label="Last record">${a.last}</td><td data-label="This month">${a.price}</td><td data-label="Owner and limits">${a.owner || (!(a.agentName && a.missing?.includes("an owner")) && "Owner unknown")}
       ${a.budget && html`<p>${Number(a.budget.maxLlmTokensPerDay).toLocaleString()} tokens a day · ${a.budget.maxCostUsdPerDay == null ? "No dollar limit" : `$${a.budget.maxCostUsdPerDay} a day`}${a.budget.inherited && " (shared default)"}</p>`}
-      ${a.missing?.length > 0 && html`<p>Missing · ${a.missing.join(", ")}</p>`}</td></tr>`)}</tbody></table></div>
+      ${missing(a)}</td></tr>`)}</tbody></table></div>
     ${cmd("amc fleet status --inventory", "List agent details")}</div>`;
 }
 

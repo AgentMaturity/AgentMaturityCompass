@@ -498,7 +498,7 @@ describe("real surfaces", () => {
     try {
       // Shared sessions answer remote hosts (ACP, SDK, Studio): a fixed code and words, never the hook's text or a local path.
       const refused = { ok: false, failureCodes: ["AMC_PROMPT_HOOK_REFUSED"],
-        reason: "A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model. Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or review the hooks with amc native-extension hooks inspect." };
+        reason: "A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model. Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or look at the hooks on the page Hooks in the console: the ones of this workspace, your own for all folders and the ones that your organisation requires." };
       expect(await session.prompt("my password is hunter2")).toEqual(refused);
       expect(await session.prompt("/deploy prod")).toEqual(refused);
       // A secret in a later text part, after an image, is still submitted: the hook sees every text part.
