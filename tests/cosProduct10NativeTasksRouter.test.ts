@@ -7,7 +7,7 @@ import { handleStudioApiDelegation, type StudioApiAuthContext } from "../src/stu
 import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { nativeTaskInputCapabilities } from "../src/studio/nativeTaskInput.js";
 import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
-import type { NativeTaskConfiguration, NativeTaskService, NativeTaskView } from "../src/studio/nativeTaskTypes.js";
+import { NativeTaskServiceError, type NativeTaskConfiguration, type NativeTaskService, type NativeTaskView } from "../src/studio/nativeTaskTypes.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { wavBytes } from "./fixtures/nativeSignedAudio.js";
 
@@ -86,6 +86,15 @@ const start = () => ({ clientRequestId: requestId, agentId: "default", provider:
     { type: "text", text: "" }, { type: "image", mimeType: "image/png", data: IMAGE_PNG_BASE64 }, { type: "text", text: " after  " }] } });
 
 describe("P10 native media HTTP admission", () => {
+  test.each(["TASK_CHANGED", "NATIVE_TASK_CHANGED"])("the timeline returns one native prefix for %s", async code => {
+    const f = await fixture();
+    const message = "Another window changed this chat. Open it again.";
+    f.service.poll.mockImplementationOnce(() => { throw new NativeTaskServiceError(code, 409, message); });
+    const reply = await fetch(f.origin + `/api/v1/native-tasks/${taskId}/timeline?agentId=default`);
+    expect(reply.status).toBe(409);
+    expect(await reply.json()).toEqual({ ok: false, code: "NATIVE_TASK_CHANGED", error: message });
+  });
+
   test("the timeline requires the task owner, refuses extra selectors and never returns unauthenticated history", async () => {
     const f = await fixture();
     const path = `/api/v1/native-tasks/${taskId}/timeline?agentId=default`;
