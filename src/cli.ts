@@ -231,6 +231,7 @@ import {
 } from "./bundles/bundle.js";
 import { defaultEvidenceExportPath, exportVerifierEvidence, generateAuditPacket } from "./evidence/index.js";
 import { initCiForAgent, initCiForAgentAttemptAsync, printCiSteps, runBundleGate } from "./ci/gate.js";
+import { NO_KEY_SET } from "./config/configSignaturePair.js";
 import { describeArchetype, listArchetypes, previewArchetypeApply } from "./archetypes/index.js";
 import { captureArchetypeApply } from "./archetypes/archetypePublication.js";
 import { exportBadge, exportPolicyPack } from "./exports/policyExport.js";
@@ -2187,6 +2188,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
     ensureInstantWorkspace(commandRoot, "default");
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
+  if (path === "residency-policy" && (actionCommand.opts<{ list: boolean }>().list || !actionCommand.opts<{ region?: string }>().region)) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
     || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
   // B1: AMC_VAULT_PASSPHRASE_FILE opens the vault as AMC_VAULT_PASSPHRASE does (that wins); up, bootstrap, host bootstrap, studio start and doctor read it themselves. `mcp serve` never holds the vault; `mcp add`/`mcp sign` sign like `tools sign`.
@@ -4022,11 +4024,9 @@ program
   .command("status")
   .description("See whether AMC is running and where to open it.")
   .action(async () => {
-    const workspace = process.cwd();
-    if (!isWorkspaceInitialized(workspace)) {
-      console.log(workspaceInitHint(workspace, "AMC workspace is not initialized."));
-      return;
-    }
+    const workspace = process.cwd(), say = (...lines: string[]): void => { process.stdout.write(`${lines.join("\n")}\n`); };
+    if (!isWorkspaceInitialized(workspace)) return say(workspaceInitHint(workspace, "AMC is not set up in this folder yet."));
+    const { notaryLines, reasonLines, signatureLine } = await import("./cli/statusWords.js");
     const studio = studioStatus(workspace);
     const vault = vaultStatusNow(workspace);
     process.stdout.write((studio.running ? success("AMC is running.") : "AMC is not running.") + "\n");
@@ -4035,62 +4035,41 @@ program
     if (studio.state) {
       if (studio.state.catalogRecovery) return console.log(catalogRecoveryMessage(studio.state));
       process.stdout.write(`Open AMC: http://${studio.state.host}:${studio.state.apiPort}/console\nAgent: ${studio.state.currentAgent}\n\nFor experts\n`);
-      console.log(`Gateway: http://${studio.state.host}:${studio.state.gatewayPort}`);
+      say(`Gateway (programs reach an AI through it): http://${studio.state.host}:${studio.state.gatewayPort}`);
       if (studio.state.proxyPort > 0) {
-        console.log(`Proxy: http://${studio.state.host}:${studio.state.proxyPort}`);
+        say(`Proxy (programs reach other sites through it): http://${studio.state.host}:${studio.state.proxyPort}`);
       }
-      console.log(`Dashboard: http://${studio.state.host}:${studio.state.dashboardPort}`);
-      console.log(`Studio API: http://${studio.state.host}:${studio.state.apiPort}`);
-      console.log(`Bridge: http://${studio.state.host}:${studio.state.apiPort}/bridge`);
+      say(`Dashboard (the page that amc dashboard build makes): http://${studio.state.host}:${studio.state.dashboardPort}`,
+        `Studio API (programs talk to AMC here): http://${studio.state.host}:${studio.state.apiPort}`,
+        `Bridge (programs ask an AI here, under the rules of AMC): http://${studio.state.host}:${studio.state.apiPort}/bridge`);
       for (const note of studio.state.portNotes ?? []) process.stdout.write(note + "\n");
-      console.log(`Untrusted config: ${studio.state.untrustedConfig ? "yes" : "no"}`);
+      say(studio.state.untrustedConfig ? "Signed settings: some were not in order, or AMC could not check them, when it started. Type amc doctor." : "Signed settings: in order when AMC started");
       try {
         const ready = await httpGetJson(`http://${studio.state.host}:${studio.state.apiPort}/readyz`);
         if (ready.status >= 200 && ready.status < 300) {
-          console.log("Readiness: READY");
+          say("Ready for work: yes");
         } else {
           const parsed = JSON.parse(ready.body) as { reasons?: unknown };
           const reasons = Array.isArray(parsed.reasons) ? parsed.reasons.map((row) => String(row)) : [];
-          console.log("Readiness: NOT_READY");
-          if (reasons.length > 0) {
-            console.log(`Readiness reasons: ${reasons.join("; ")}`);
-          }
+          say("Ready for work: no", ...reasonLines(reasons));
         }
       } catch (error) {
-        console.log(`Readiness: unavailable (${String(error)})`);
+        say(studio.running ? `Ready for work: not known, because AMC gave no clear answer (${toErrorMessage(error)})` : "Ready for work: no, because AMC is not running");
       }
     }
     const moved = workspaceMoved(workspace);
-    if (moved) console.log(`Signatures: NOT CHECKED. ${moved.message}`);
+    if (moved) say(`Signatures: not checked. ${moved.message}`);
     for (const row of inspectSignatures(workspace, studio.state?.currentAgent).statuses) {
-      if (row.reason !== NOT_CHECKED_WHEN_MOVED) console.log(`Signature ${row.kind}: ${row.valid ? "VALID" : `INVALID (${row.reason ?? "unknown"})`}`);
+      if (row.reason !== NOT_CHECKED_WHEN_MOVED) say(signatureLine(workspace, row));
     }
     const trustSig = verifyTrustConfigSignature(workspace);
-    const trustCheck = await checkNotaryTrust(workspace).catch((error) => ({
-      mode: "LOCAL_VAULT" as const,
-      ok: false,
-      reasons: [String(error)],
-      signatureValid: trustSig.valid,
-      notaryReachable: false,
-      pinnedFingerprint: null,
-      currentFingerprint: null,
-      attestationLevel: null,
-      attestationBasis: null,
-      requiredAttestationLevel: null,
-      lastAttestationTs: null
-    }));
-    console.log(`Trust mode: ${trustCheck.mode}`);
-    if (!moved || failsWithoutKey(trustSig)) console.log(`Trust config signature: ${trustSig.valid ? "VALID" : `INVALID (${trustSig.reason ?? "unknown"})`}`);
-    if (trustCheck.mode === "NOTARY") {
-      console.log(`Notary reachable: ${trustCheck.notaryReachable ? "yes" : "no"}`);
-      console.log(`Notary fingerprint: pinned=${trustCheck.pinnedFingerprint ?? "n/a"} current=${trustCheck.currentFingerprint ?? "n/a"}`);
-      console.log(`Notary attestation: current=${trustCheck.attestationLevel ?? "n/a"} basis=${trustCheck.attestationBasis ?? "unknown"} required=${trustCheck.requiredAttestationLevel ?? "n/a"}`);
-      if (trustCheck.lastAttestationTs) {
-        console.log(`Notary last attestation: ${new Date(trustCheck.lastAttestationTs).toISOString()}`);
-      }
-      if (trustCheck.reasons.length > 0) {
-        console.log(`Notary reasons: ${trustCheck.reasons.join("; ")}`);
-      }
+    if (!moved || failsWithoutKey(trustSig)) say(signatureLine(workspace, { ...trustSig, kind: "TRUST_CONFIG" }));
+    try {
+      const { mode, ...notary } = await checkNotaryTrust(workspace);
+      if (mode === "NOTARY") say("Signing: by a notary, a service that signs apart from AMC", ...notaryLines(notary));
+      else say("Signing: with the keys of this folder");
+    } catch (error) {
+      say(`Signing: AMC could not find out who signs for this folder (${toErrorMessage(error)})`);
     }
     try {
       const policy = loadOpsPolicy(workspace);
@@ -4103,13 +4082,13 @@ program
         const latest = backups[0]!;
         const ageDays = Number(((Date.now() - latest.ts) / (24 * 60 * 60 * 1000)).toFixed(2));
         const warningDays = policy.opsPolicy.backups.maxBackupAgeDaysWarning;
-        console.log(`Last backup age: ${ageDays}d (threshold ${warningDays}d)`);
+        say(`Last backup: ${ageDays} days ago. Your settings ask for a new one after ${warningDays} days.`);
         if (ageDays > warningDays) {
-          console.log(chalk.yellow("The last backup is older than your ops policy allows. Make a new one with: amc backup create --workspace \"$PWD\" --out amc-backup.amcbackup"));
+          say(chalk.yellow("The last backup is older than your settings allow. Make a new one with: amc backup create --workspace \"$PWD\" --out amc-backup.amcbackup"));
         }
       }
     } catch (error) {
-      console.log(`Backup status: unavailable (${String(error)})`);
+      say(`Backup: AMC could not find out when the last one was made (${toErrorMessage(error)})`);
     }
     process.stdout.write(success(studio.running ? "Check this folder: amc doctor" : "Start AMC: amc up") + "\n");
   });
@@ -10648,9 +10627,9 @@ ci
       }
       console.log(`Expected bundle path: ${created.suggestedBundlePath}`);
     } catch (e: unknown) {
-      const msg = toErrorMessage(e);
-      if (isVaultLockedError(e) && vaultStatusNow(process.cwd()).exists) throw e; // the question for the passphrase comes, then the command runs again
-      if (msg.includes("Vault locked") || msg.includes("Vault is locked")) {
+      const msg = toErrorMessage(e), { exists } = vaultStatusNow(process.cwd());
+      if (exists && isVaultLockedError(e)) throw e; // the question for the passphrase comes, then the command runs again
+      if (!exists && (isVaultLockedError(e) || msg === NO_KEY_SET)) {
         console.error(chalk.red("❌ CI init requires a vault for policy signing."));
         console.error(chalk.yellow("   The vault stores cryptographic keys used to sign your gate policy."));
         console.error(chalk.yellow("   Run `amc setup` to create a vault, then re-run `amc ci init`."));

@@ -126,7 +126,7 @@ export function loadDestinationRegistrySnapshot(workspace: string): DestinationR
 }
 /** Owner signing endorses registry bytes, not the truth or legal sufficiency of their declarations. */
 export function signDestinationRegistry(workspace: string): string {
-  assertOwnerMode(workspace, "residency sign");
+  assertOwnerMode(workspace, "residency init");
   const bytes = readBounded(destinationRegistryPath(workspace), MAX_REGISTRY_BYTES); parse(bytes);
   const digestSha256 = sha256Hex(bytes), path = destinationRegistrySigPath(workspace);
   writeFileAtomic(path, JSON.stringify({ digestSha256, signature: signHexDigest(digestSha256, getSigningKey(workspace, "config-signature")),
