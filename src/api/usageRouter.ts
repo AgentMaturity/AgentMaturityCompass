@@ -4,16 +4,15 @@ import { statStamp } from "../utils/containedFs.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { storeKey } from "../evidence/sessionAudit.js";
-import { foldUsageReport, readVerifiedNativeRows, type UsageReport } from "../observability/usageReport.js";
+import { foldUsageReport, knownCost, readVerifiedNativeRows, type UsageReport } from "../observability/usageReport.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 
 const timestamp = z.string().datetime({ offset: true }).transform(Date.parse).pipe(z.number().finite());
 const query = z.object({ since: timestamp.optional(), until: timestamp.optional() }).strict();
 
 function amount(bucket: UsageReport["totals"]) {
-  const { cost, requests } = bucket;
-  return { requests, usd: cost.attributedSubtotalUsd, estimate: cost.estimatedSubtotalUsd !== null,
-    unknownRequests: cost.status === "invalid" ? requests : cost.unknownRequests + cost.partialRequests };
+  const { cost, requests } = bucket, { usd, unknownRequests } = knownCost(bucket);
+  return { requests, usd, estimate: cost.estimatedSubtotalUsd !== null, unknownRequests: cost.status === "invalid" ? requests : unknownRequests };
 }
 
 function calculate(workspace: string, since: number, until: number) {
