@@ -1,6 +1,10 @@
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { mkdtempSync } from "node:fs";
+import { Command } from "commander";
+import { registerAgentCommands } from "../src/cli-agent-commands.js";
+import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { McpServerNeeded, mountChosenServers } from "../src/mcp/mountChosenServers.js";
@@ -96,3 +100,34 @@ it("tells the person of a run which one is missing, and writes one row for each,
   vi.stubEnv(MCP_NEEDS_ENV, "");
   await expect(run()).rejects.toThrow();
 }, 60_000);
+
+it("the CLI records a reviewed program in the folder and refuses it in a copy", async () => {
+  const f = setupNativeMcpFixture({ tools: [{ name: "lookup", description: "Looks up", inputSchema: { type: "object" } }] });
+  const { digest } = await discoverNativeMcpCatalog(f.server, f.workspace);
+  const path = join(f.workspace, "fixture.json");
+  const bytes = JSON.stringify({ schemaVersion: 1, server: f.server, expectedCatalogDigest: digest,
+    grants: [{ name: "lookup", actionClass: "READ_ONLY" }] });
+  writeFileSync(path, bytes);
+  const run = async (...extra: string[]) => {
+    const errors: string[] = [], output: string[] = [], fail = vi.fn();
+    const program = new Command().exitOverride();
+    registerAgentCommands(program, { log: line => output.push(line), error: line => errors.push(line), fail });
+    const cwd = process.cwd();
+    process.chdir(f.workspace);
+    try {
+      await program.parseAsync(["agent-loop", "run", "Hello", "--provider", "stub", "--json", "--tools", "workspace",
+        "--approve-tools", "READ_ONLY", "--mcp-config", path, "--mcp-config-sha256", sha256Hex(bytes), ...extra], { from: "user" });
+      return { errors: errors.join("\n"), output, fail };
+    } finally { process.chdir(cwd); }
+  };
+  const copy = await run("--copy", "red");
+  expect(copy.fail).toHaveBeenCalledOnce();
+  expect(copy.errors).toContain("A chat in a copy works only there.");
+  const plain = await run();
+  expect(plain.fail, plain.errors).not.toHaveBeenCalled();
+  const { sessionId } = JSON.parse(plain.output.at(-1)!) as { sessionId: string };
+  const events = readNativeSessionEvents(f.workspace, sessionId);
+  const receipts = events.map(row => JSON.parse(row.meta_json)).filter(meta => meta.auditType === "NATIVE_MCP_PIN");
+  expect(receipts).toEqual([expect.objectContaining({ serverId: "fixture", configDigest: sha256Hex(bytes) })]);
+  expect(f.calls()).toEqual([]);
+});
