@@ -89,7 +89,7 @@ const IN_GIT_FOLDER = /^git (?:add|am|apply|bisect|blame|branch|checkout|cherry-
 export function gitBeginsAbove(workspace: string, command: string): boolean {
   try {
     const here = realpathSync(workspace), reading = readShellCommand(command);
-    if (existsSync(join(here, ".git")) || !findDeniedCommand(IN_GIT_FOLDER, reading) || findDeniedCommand(/^git (?:init|clone)(?: |$)/u, reading)) return false;
+    if (existsSync(join(here, ".git")) || !findDeniedCommand(IN_GIT_FOLDER, reading) || findDeniedCommand(/^git (?:init|clone|diff --no-index)(?: |$)/u, reading)) return false;
     const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
     if (!signatureValid || config === null) return false;
     fenceOf(config); // throws where commands are off or run elsewhere
