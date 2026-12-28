@@ -64,7 +64,7 @@ const inside = (value: unknown, ...names: readonly string[]): unknown =>
   names.reduce<unknown>((at, name) => typeof at === "object" && at !== null ? (at as Params)[name] : undefined, value);
 
 /** The level that a request asks for, in the form of any company. Null: the AI decides. "tokens": a number instead of a level. */
-function levelIn(params: Params): Effort | "tokens" | null {
+export function levelIn(params: Params): Effort | "tokens" | null {
   const asked = inside(params, "output_config", "effort") ?? inside(params, "reasoning", "effort") ?? params.reasoning_effort ?? params.think
     ?? inside(params, "generationConfig", "thinkingConfig", "thinkingLevel");
   const word = typeof asked === "string" ? asked.toLowerCase() : asked;

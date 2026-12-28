@@ -2,6 +2,8 @@ import { askedHosts } from "../session/askedHosts.js";
 import { webAnswers, type WebRecord } from "../llm/web/webEvidence.js";
 import { readSessionWriter } from "../session/sessionOwnership.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
+import { levelIn } from "../llm/highestEffort.js";
+import type { Effort } from "../llm/reasoningParams.js";
 import { projectTurnChecks, type TurnCheckRow } from "../agent/turnVerification.js";
 import { finalTurnCheck, taskCompletion } from "../agent/taskCompletion.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
@@ -144,6 +146,8 @@ export interface NativeTaskProjection {
   readonly messages: ReadonlyMap<string, number | null>;
   readonly droppedEvents: number; readonly ending: string | null; readonly closed: boolean;
   readonly leftOut?: number;
+  /** How hard the newest request asks the AI to think. Left out when the AI decides. */
+  readonly thinks?: Effort;
   /** Every host that got a question of this chat. */
   readonly hosts: readonly string[];
   readonly endingId: string | null;
@@ -225,7 +229,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const events: NativeTaskEvent[] = [];
   const plans: NativeTaskPlan[] = [];
   const open = new StillOpen(), requests = open.questions;
-  let leftOut: number | undefined, stopCause: StopCause | undefined;
+  let leftOut: number | undefined, thinks: Effort | undefined, stopCause: StopCause | undefined;
   let interrupted = false;
   let endingTurn: number | null = null;
   const endings: EndedAnswer[] = [];
@@ -234,7 +238,10 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     if (row.event_type === "turn/start") { interrupted = true; stopCause = undefined; }
     if (row.event_type === "loop/cancel") { const { cause } = JSON.parse(row.meta_json) as { cause?: unknown }; if (isTurnCancelCause(cause) && cause.kind === "limit") stopCause = cause; }
     if (row.event_type === "turn/seal") interrupted = false;
-    if (row.event_type === "request/header") leftOut = parseRequestHeaderMeta(row.meta_json)?.leftOutMessages;
+    if (row.event_type === "request/header") {
+      const header = parseRequestHeaderMeta(row.meta_json), level = levelIn(header?.params ?? {});
+      leftOut = header?.leftOutMessages; thinks = level === null || level === "tokens" ? undefined : level;
+    }
     open.add(row);
     if (row.event_type === "turn/end") {
       const meta = readTurnEndMeta(row.meta_json);
@@ -301,7 +308,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
-    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), ...(waiting ? { waiting } : {}), hosts: askedHosts(rows), ...(handed ? { handed } : {}), ...(kept ? { kept } : {}), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
+    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), ...(thinks ? { thinks } : {}), ...(waiting ? { waiting } : {}), hosts: askedHosts(rows), ...(handed ? { handed } : {}), ...(kept ? { kept } : {}), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 
