@@ -54,7 +54,7 @@ function money({ usage, by = "company", now }) {
     Test runs, work AMC only watches and questions from your own programs are left out.</p>
     <div class="pro l-by">${seg("by", by, byKind, "Show the cost by")}
     ${table([byKind.find(([k]) => k === by)[1], "Questions", "This month", "Share of known cost"], rows.map(r => [
-      r.key, r.requests, amount(r), usage.total.usd > 0 && Number.isFinite(r.usd) ? `${Math.round(100*r.usd/usage.total.usd)}%` : "Unknown"]))}
+      r.key, r.requests, amount(r), r.usd === 0 && !r.unknownRequests ? "None" : usage.total.usd > 0 && Number.isFinite(r.usd) ? `${Math.round(100*r.usd/usage.total.usd)}%` : "Unknown"]))}
     ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
 }
 

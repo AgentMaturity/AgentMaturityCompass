@@ -12,6 +12,7 @@ import { budgetMeta, budgetSessionOwners, localDayStart } from "../budgets/nativ
 import { foldNativeRequestCosts, type NativeCostProjection } from "../budgets/nativeCostProjection.js";
 import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { nearestRank } from "../experiments/stats.js";
+import { IN_ITS_CLOUD, UNPAID_PROVIDERS } from "../llm/studioProviders.js";
 import { verifyMonitorTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { projectsOfChats, type ProjectsOfChats } from "../session/chatProjects.js";
@@ -45,6 +46,8 @@ interface UsageBucket {
   readonly failedRequests: number;
   readonly pendingRequests: number;
   readonly invalidRequests: number;
+  /** Requests without a price that nobody pays by use: the AI runs on this computer, or a plan covers it. `cost` counts them as unknown. */
+  readonly unpaidRequests: number;
   /** Null observed tokens mean "not reported", never zero. */
   readonly tokens: Readonly<Record<TokenField, NativeUsageMetric>>;
   readonly cost: NativeCostProjection;
@@ -74,6 +77,7 @@ export function carriesCaseExecution(row: EvidenceEvent): boolean {
 
 interface FoldedRequest {
   readonly key: string;
+  readonly unpaid: boolean;
   readonly usage: NativeRunUsage;
   readonly durationMs: number | null;
 }
@@ -102,9 +106,14 @@ function bucketOf(key: string, folded: readonly FoldedRequest[]): UsageBucket {
     }
   }
   return { key, requests: folded.length, syntheticRequests: synthetic, reportedRequests: reported, unreportedRequests: unreported, failedRequests: failed, pendingRequests: pending,
-    invalidRequests: folded.filter((request) => request.usage.status === "invalid").length, tokens,
+    invalidRequests: folded.filter((request) => request.usage.status === "invalid").length, unpaidRequests: folded.filter((request) => request.unpaid).length, tokens,
     cost: foldNativeRequestCosts(folded.flatMap((request) => request.usage.cost?.requests ?? []), invalid),
     latency: { p50Ms: durations.length ? nearestRank(durations, 0.5) : null, p95Ms: durations.length ? nearestRank(durations, 0.95) : null, measuredRequests: durations.length } };
+}
+
+/** What is known of a cost. Nothing to pay is 0. A missing price is null and never 0. */
+export function knownCost({ cost, requests, unpaidRequests }: UsageBucket): { readonly usd: number | null; readonly unknownRequests: number } {
+  return { usd: cost.attributedSubtotalUsd ?? (requests > 0 && unpaidRequests === requests ? 0 : null), unknownRequests: cost.unknownRequests - unpaidRequests + cost.partialRequests };
 }
 
 /** Pure fold over already-verified rows; `buildUsageReport` reads and verifies them first. */
@@ -140,7 +149,8 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
     const durationMs = typeof settledMeta.durationMs === "number" && Number.isFinite(settledMeta.durationMs) && settledMeta.durationMs >= 0 ? settledMeta.durationMs : null;
     const key = options.by === "day" ? dayKey(header.ts, options.utc === true) : options.by === "session" ? header.session_id : options.by === "agent" ? agent : options.by === "project" ? options.projects!.bySession.get(header.session_id)!
       : options.by === "provider" ? parsed?.providerId ?? "(invalid header)" : parsed ? `${parsed.providerId}/${parsed.model}` : "(invalid header)";
-    folded.push({ key, usage, durationMs });
+    const unpaid = parsed !== null && UNPAID_PROVIDERS.has(parsed.providerId) && !IN_ITS_CLOUD.test(parsed.model) && usage.cost?.status === "unavailable";
+    folded.push({ key, unpaid, usage, durationMs });
   }
   const groups = new Map<string, FoldedRequest[]>();
   for (const request of folded) {
@@ -201,8 +211,10 @@ export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<strin
     if (counts.invalidRequests > 0) lines.push(`    Tokens and cost: not shown, because the record of ${many(counts.invalidRequests, "request")} is damaged.`);
     else {
       lines.push(`    Tokens in: ${tok(tokens.inputTokens)}; out: ${tok(tokens.outputTokens)}; read from the cache: ${tok(tokens.cacheReadTokens)}; written to the cache: ${tok(tokens.cacheWriteTokens)}`);
-      lines.push(cost.status === "unavailable" ? "    Cost: not known"
-        : `    Cost: ${usd(cost.reportedSubtotalUsd)} reported by the AI company, ${usd(cost.estimatedSubtotalUsd)} by the price list of AMC. ${cost.status === "complete" ? "This covers every request." : `This is not the whole cost. Requests with only a part of their cost: ${cost.partialRequests}. Requests without a known cost: ${cost.unknownRequests}.`}`);
+      const unknown = cost.unknownRequests - counts.unpaidRequests, unpaid = counts.unpaidRequests > 0 ? ` ${many(counts.unpaidRequests, "request")} cost nothing.` : "";
+      lines.push(counts.unpaidRequests === counts.requests ? "    Cost: none. The AI runs on this computer, or a plan covers it."
+        : cost.status === "unavailable" ? `    Cost: not known.${unpaid}`
+        : `    Cost: ${usd(cost.reportedSubtotalUsd)} reported by the AI company, ${usd(cost.estimatedSubtotalUsd)} by the price list of AMC. ${unknown + cost.partialRequests === 0 ? "This covers every request." : `This is not the whole cost. Requests with only a part of their cost: ${cost.partialRequests}. Requests without a known cost: ${unknown}.`}${unpaid}`);
     }
     lines.push(`    Time for an answer: ${p50Ms === null || p95Ms === null ? "not measured" : `half within ${seconds(p50Ms)}, 95 of 100 within ${seconds(p95Ms)} (measured for ${many(measuredRequests, "request")})`}`);
   };
@@ -210,17 +222,20 @@ export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<strin
     const { asked, taken: times } = taken?.get(key) ?? { asked: 0, taken: 0 };
     return taken === null ? "AMC cannot check the record of it" : asked < FEW_CHOICES ? "Too few to say" : `${times} of ${asked}`;
   };
-  if (report.buckets.length === 0) lines.push("  No request of AMC's own chats and tasks falls in this time.");
+  const none = report.buckets.length === 0;
+  if (none) lines.push("  No request of AMC's own chats and tasks falls in this time.");
   for (const bucket of report.buckets) {
     render(bucket);
     if (taken !== undefined) lines.push(`    taken when two AIs answered: ${choice(bucket.key)}`);
   }
-  lines.push("  ---");
-  render(report.totals);
-  if (taken !== undefined) lines.push("  Taken counts the choices of everybody in this workspace. It does not say which AI is better for others.");
+  if (!none) {
+    lines.push("  ---");
+    render(report.totals);
+    if (taken !== undefined) lines.push("  Taken counts the choices of everybody in this workspace. It does not say which AI is better for others.");
+  }
   if (report.excluded.requests > 0) lines.push(`  Left out ${many(report.excluded.requests, "request")} of test runs (eval suites, the AI that judges answers, the editor of amc evolve and trials of experiments). --include-eval counts them.`);
   if (report.ownChats && report.ownChats.otherRequests > 0) lines.push(`  Not in these numbers: ${many(report.ownChats.otherRequests, "request")} of other chats.`);
   for (const note of report.ownChats?.notes ?? []) lines.push(`  ${note}`);
-  lines.push("  Not reported does not mean zero. The price list of AMC gives an estimate, and the bill of the AI company is what counts. A failed request keeps the tokens that the AI reported for it.");
+  if (!none) lines.push("  Not reported does not mean zero. The price list of AMC gives an estimate, and the bill of the AI company is what counts. A failed request keeps the tokens that the AI reported for it.");
   return lines.join("\n");
 }

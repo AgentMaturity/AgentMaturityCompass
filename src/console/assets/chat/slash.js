@@ -18,7 +18,7 @@ import { SURFACES, surfaceOf } from "./surfaces/words.js";
 import { changesLink } from "./workView.js";
 
 /** The icon, the words, and what other programs call it. */
-const HERE = {
+export const HERE = {
   who: ["cloud", "Choose another AI", "model models scoped-models"],
   way: ["list", "Way of working", "plan mode approvals"],
   tune: ["sliders", "How the AI works here", "effort thinking style output-style personality fast"],

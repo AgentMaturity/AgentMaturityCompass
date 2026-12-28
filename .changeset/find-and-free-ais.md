@@ -1,0 +1,11 @@
+---
+"agent-maturity-compass": minor
+---
+
+**Find understands everyday words, and an AI that costs nothing says so.**
+
+- Find knows the words that people type: "1Password", "Claude", "migrate", "backup", "phone code", "language", "PDF". Little words such as "my" and "how do I" no longer stand in the way. On every page outside a chat it also lists what a chat can do, for example "Make a picture" and "Ask the same again and again", with the word to type after the sign /.
+- An AI that runs on this computer, or that a plan covers, shows "No cost" on Connections and on the Agents page, and `amc usage` says "Cost: none" in place of "not known". A model that Ollama runs in its own cloud stays "not known", because it can cost money.
+- `amc usage` ends after one sentence when no request falls in the time that you asked for.
+
+**For scripts:** each row of `amc usage --json` has a new field `unpaidRequests`: requests without a price that nobody pays by use. `cost` stays as it was. `GET /api/v1/usage` and the inventory of agents give 0 in place of null when all requests of a row are of that kind, and no longer count them as unknown.
