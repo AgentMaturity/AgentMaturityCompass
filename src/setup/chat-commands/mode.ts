@@ -114,11 +114,11 @@ export const mode: ChatCommand = {
     const { tools, say, error, pick } = view;
     if (tools !== "workspace") { error("This chat has no tools for the folder, so there is nothing to ask you about. amc agent-loop chat --tools workspace starts a chat with them."); return; }
     if (words === "next") { await goOn(view); return; }
-    const now = wayNow(view), typed = words.toLowerCase();
-    const taken = words === "" ? await pick("How should AMC ask you?", MODES.map(one => ({ name: `${one.name}${one.word === now ? " (now)" : ""}`, value: one }))) : MODES.find(one => one.word === typed);
+    const now = wayNow(view), typed = words.toLowerCase(), commands = wideNow(view).includes("commands"), here = commands && now !== "plan" ? " (now, with commands that run without a question)" : " (now)";
+    const taken = words === "" ? await pick("How should AMC ask you?", MODES.map(one => ({ name: `${one.name}${one.word === now ? here : ""}`, value: one }))) : MODES.find(one => one.word === typed);
     if (taken === undefined) { error(`Type /mode ${MODES.map(one => one.word).join(", /mode ")}, or /mode alone for the list.`); return; }
     // The usual way asks before each command again, also where nothing else changes.
-    if (taken === null || (taken.word === now && !(now === "usual" && wideNow(view).includes("commands")))) { say("Nothing was changed."); return; }
+    if (taken === null || (taken.word === now && !(now === "usual" && commands))) { say("Nothing was changed."); return; }
     const why = await take(taken, view, mayLeaveSteps(view));
     if (why !== null) { if (why === "") say(wayNow(view) === now ? "Nothing was changed." : "The rest stays as it is."); else error(why); return; }
     if (taken.word !== "small") say(`${taken.name}: this counts from your next question on. The signed rules of this folder stay as they are.`);
