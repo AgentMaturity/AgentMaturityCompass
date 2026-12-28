@@ -7,7 +7,7 @@ import { budgetsPath, loadBudgetsConfig, signBudgetsConfig } from "../src/budget
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { openKeptFolder } from "../src/vault/keptFolder.js";
-import { asNewProcess, askFolder, type Asked, type Reply } from "./helpers/askFolder.js";
+import { asNewProcess, askFolder, lockedAskStore, type Asked, type Reply } from "./helpers/askFolder.js";
 import { installLayer, layer, newLayerDir, removeLayer } from "./helpers/managedLayer.js";
 
 vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/managedLayerPaths.js")).mockedManagedPaths());
@@ -31,6 +31,18 @@ describe("amc ask --shape", () => {
     try { return ledger.getAllEvents().map(row => ({ type: row.event_type, session: row.session_id, meta: JSON.parse(row.meta_json) as Record<string, unknown> })); } finally { ledger.close(); }
   };
   const noted = (type: string): Record<string, unknown>[] => rows().filter(row => row.meta.auditType === type).map(row => row.meta);
+
+  it("ask --shape with a locked store can use a key from the environment", async () => {
+    const credential = await lockedAskStore(here.folder);
+    const stopped = await ask([], { credential });
+    expect(stopped.errors).toContain("cannot open the keys");
+    expect(here.ai.sent).toEqual([]);
+    vi.stubEnv(credential, "this-folder-sentinel");
+    const answer = await ask([filled(RIGHT)], { credential });
+    expect(JSON.parse(answer.out)).toEqual(RIGHT);
+    expect(answer.errors).not.toContain("sentinel");
+    expect(here.ai.sent).toHaveLength(1);
+  });
 
   it("prints only the object, and the record holds the fingerprint of the shape and the result", async () => {
     const { out, errors, code, record } = await ask([filled(RIGHT)]);
@@ -171,7 +183,7 @@ describe("amc ask --shape", () => {
     installLayer({ requiredHooks: { UserPromptSubmit: [{ command: guard }] } });
     const { out, errors, code } = await ask([filled(RIGHT)]);
     expect([out, code]).toEqual(["", 1]);
-    expect(errors).toContain("A check of this folder or of your organisation refused this question, so AMC sent nothing.");
+    expect(errors).toContain("A check of this folder, one of yours for all folders or one of your organisation refused this question, so AMC sent nothing.");
     expect(here.ai.sent).toEqual([]);
   });
 });
