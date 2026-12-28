@@ -14,12 +14,15 @@ const field = (id, label, control, hint = "") => html`<label class="field-in" fo
 const picks = (id, name, options, chosen) => html`<select id="${id}" name="${name}">${options.map(([value, words]) => html`<option value="${value}"${value === chosen && html` selected`}>${words}</option>`)}</select>`;
 const send = html`<div class="actions"><button type="submit" class="btn">Look at it</button></div>`;
 
+/** A program that lies in the folder is no hook, because a hook runs outside the fence. */
+export const asCheck = html`As a check it runs inside the fence, after each answer that changed files: <a href="./ai-rules#checks">Checks after a change</a>.`;
 function formatCard({ start, typed }) {
   const { formatters } = start, chosen = formatters.find(one => one.name === typed.formatter);
   return html`<li class="pane k-card"><h2>Put each changed file in order</h2>
     <p>After an AI changed files, a program that you have tidies their spaces and lines.</p>
     ${formatters.length === 0 ? html`<p class="soft">AMC found no such program on this computer. It looks for gofmt, ruff, shfmt, clang-format and Prettier, outside this folder. Install one, then open this page again.</p>`
-      : html`<form data-act="n-look" data-val="format">${field("n-formatter", "Program", picks("n-formatter", "formatter", formatters.map(one => [one.name, `${one.name}, for ${one.endings.slice(0, 4).map(end => "." + end).join(" ")}${one.endings.length > 4 ? " and more" : ""}`]), chosen?.name))}${send}</form>`}</li>`;
+      : html`<form data-act="n-look" data-val="format">${field("n-formatter", "Program", picks("n-formatter", "formatter", formatters.map(one => [one.name, `${one.name}, for ${one.endings.slice(0, 4).map(end => "." + end).join(" ")}${one.endings.length > 4 ? " and more" : ""}`]), chosen?.name))}${send}</form>`}
+    <p class="soft">Does your project bring its own, such as Prettier, ESLint or Black? ${asCheck}</p></li>`;
 }
 const keepCard = ({ typed }) => html`<li class="pane k-card"><h2>Keep the AI away from certain files</h2>
   <p>Before an AI reads, changes or names one of these, AMC refuses the action.</p>

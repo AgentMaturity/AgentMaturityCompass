@@ -17,7 +17,11 @@ const MAX_FILE_BYTES = 256 * 1024;
 const SHOWN_SCRIPT_CHARS = 200;
 const MAX_CHECKS = 8;
 const CHECK_TIMEOUT_MS = 120_000;
-const SCRIPT_NAMES = ["typecheck", "lint", "test", "build"] as const;
+/** In the order in which they run: what tidies the files comes before what looks at them. */
+const SCRIPT_NAMES = ["format", "lint:fix", "typecheck", "lint", "test", "build"] as const;
+/** These write. So a person ticks them, and no form ticks them beforehand. */
+const WRITES: ReadonlySet<string> = new Set(["format", "lint-fix"]);
+const WRITES_NOTE = "It can change files that the AI did not touch.";
 const FILES = ["package.json", "go.mod", "Cargo.toml", "pyproject.toml", "Makefile"] as const;
 
 export interface CheckSuggestion {
@@ -31,6 +35,8 @@ export interface CheckSuggestion {
   /** The `pre<name>` and `post<name>` script bodies, shown the same way. */
   readonly shownPre?: string;
   readonly shownPost?: string;
+  /** What a person has to know before the yes. A check with a note is never ticked beforehand. */
+  readonly note?: string;
   /** What the signed bash entry's command checks say about the command; null when the policy was not read. */
   readonly preflight: { readonly ok: boolean; readonly reason: string } | null;
 }
@@ -77,7 +83,7 @@ function packageRows(workspace: string, text: string): Row[] {
   };
   for (const name of SCRIPT_NAMES) {
     const shown = script(name), pre = script(`pre${name}`), post = script(`post${name}`);
-    if (shown !== undefined) rows.push({ id: name, title: `${pm} run ${name}`, command: `${pm} run ${name}`, source: `package.json scripts.${name}`, shownScript: shown,
+    if (shown !== undefined) rows.push({ id: name.replace(":", "-"), title: `${pm} run ${name}`, command: `${pm} run ${name}`, source: `package.json scripts.${name}`, shownScript: shown,
       ...(pre === undefined ? {} : { shownPre: pre }), ...(post === undefined ? {} : { shownPost: post }) });
   }
   return rows;
@@ -85,8 +91,8 @@ function packageRows(workspace: string, text: string): Row[] {
 const fixed = (source: string, rows: readonly (readonly [string, string])[]): Row[] => rows.map(([id, command]) => ({ id, title: command, command, source }));
 function pythonRows(text: string): Row[] {
   const has = (section: string) => new RegExp(`^\\[tool\\.${section}[\\].]`, "m").test(text);
-  return fixed("pyproject.toml", [["test", "python -m pytest"], ["typecheck", "python -m mypy ."], ["lint", "python -m ruff check ."]]
-    .filter(([id]) => has(id === "test" ? "pytest" : id === "typecheck" ? "mypy" : "ruff")) as [string, string][]);
+  return fixed("pyproject.toml", ([["black", "format", "python -m black ."], ["pytest", "test", "python -m pytest"], ["mypy", "typecheck", "python -m mypy ."], ["ruff", "lint", "python -m ruff check ."]] as const)
+    .filter(([section]) => has(section)).map(([, id, command]) => [id, command] as const));
 }
 function makeRows(text: string): Row[] {
   return fixed("Makefile", ([["test", "make test"], ["lint", "make lint"]] as [string, string][]).filter(([id]) => new RegExp(`^${id}[ \\t]*::?(?![:=])`, "m").test(text)));
@@ -120,7 +126,7 @@ export function suggestChecks(workspace: string): ChecksSuggestReport {
     taken.add(row.id);
     const verdict = config === null ? null : bash === undefined ? { ok: false, reason: "the signed policy has no bash entry" }
       : commandVerdict(bash, { command: row.command, timeoutMs: CHECK_TIMEOUT_MS });
-    suggestions.push({ ...row, timeoutMs: CHECK_TIMEOUT_MS,
+    suggestions.push({ ...row, timeoutMs: CHECK_TIMEOUT_MS, ...(WRITES.has(row.id) ? { note: WRITES_NOTE } : {}),
       preflight: verdict === null ? null : verdict.ok ? { ok: true, reason: "not refused by the bash entry's command checks" } : { ok: false, reason: verdict.reason } });
   }
   const status = snapshot === null ? "missing" : config === null ? "unverified" : "verified";
