@@ -8,7 +8,7 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { aboutChecks } from "./checkWords.js";
 import { letCommandsRun } from "./commandsOn.js";
-import { changeList, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
+import { changeList, ListRefusal, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { editMyChecks, foundAs, type FoundChecks } from "./myChecks.js";
 import type { OwnYesKind } from "./ownYes.js";
 import { byName } from "./ruleWords.js";
@@ -34,6 +34,7 @@ export function proposedCheck(workspace: string): FoundChecks["found"][number] |
 /** Beside the commands: the check, when the goal needs one, and helpers. What is there already stays as it is. */
 const goalEdit = (workspace: string, check: string | undefined): ListEdit => (document, now) => {
   const known = suggestChecks(workspace).suggestions.find(({ command }) => command === check), kind = known && foundAs(known).kind;
+  if (known?.note !== undefined) throw new ListRefusal("NOT_POSSIBLE", "This command only tidies the files, so it cannot show that the goal is reached. Name another one.");
   return switchTools(workspace, ["delegate"], true)(document, check === undefined ? now : editMyChecks(workspace, { keep: [{ command: check, kind }] })(document, now) as ToolsConfig);
 };
 
