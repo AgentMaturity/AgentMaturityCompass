@@ -67,11 +67,14 @@ function valuesOf(text: string): Map<string, string> {
   }));
 }
 
-/** Where a Git of the person can lie. This folder is no such place, because an agent can write a program there. A place that leads here over a link is none either, nor one that is not there. */
+/** Where a Git of the person can lie, by the real places, so a link that changes later means nothing. This folder is no such place, by name or over a link, because an agent can write a program there. */
 export function outsidePath(workspace: string, PATH = ""): string {
-  const here = realpathSync(workspace);
-  return PATH.split(":").filter((place) => {
-    try { return isAbsolute(place) && !isWithin(here, realpathSync(place)); } catch { return false; }
+  const here = [resolve(workspace), realpathSync.native(workspace)];
+  return PATH.split(":").flatMap((place) => {
+    try {
+      const real = realpathSync.native(place);
+      return isAbsolute(place) && !here.some((folder) => isWithin(folder, place) || isWithin(folder, real)) ? [real] : [];
+    } catch { return []; } // it is not there
   }).join(":");
 }
 
