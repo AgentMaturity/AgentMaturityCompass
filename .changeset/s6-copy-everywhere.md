@@ -4,7 +4,7 @@
 
 A chat in a copy of the folder works more like any other chat.
 
-- **Small changes without a question** count in a copy too. Press **Yes, and all small changes in this chat**, or type `/mode small` in the terminal chat. Files that hold rules or start programs still ask each time.
+- **Small changes without a question** count in a copy too. Press **Yes, and all small changes in this chat**, or type `/mode small` in the terminal chat. Files that hold rules or start programs still ask each time. With a second account, the terminal chat offers it in a copy only after an owner allowed it in **House rules**.
 - **Remove the copy…** needs no commit when your folder has the changes already. **Take the changes over…** brings them there. A file that your folder holds with the same words counts too.
 - The question in the chat, **Approvals** and the terminal name the copy, for example "plan.txt, in the copy new-prices". `@` lists the files of the copy. In the terminal chat, `/diff`, `/rewind` and `/receipt` name them as the project does.
 - When a copy is gone, the message box of its chat says so, and so does the terminal chat when you open it. You can still read the chat.
