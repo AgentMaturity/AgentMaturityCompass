@@ -17,6 +17,8 @@ import { decideApprovalForIntent } from "../approvalEngine.js";
 import { GIT_ABOVE, gitBeginsAbove } from "../../rules/commandSites.js";
 import { alwaysAsks, deletesOrSends } from "../../rules/commandQuestions.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
+import { namedOwnerRefusal } from "../../rules/ownYes.js";
+import { copyOfChat } from "../../session/chatCopyRow.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { oneYesIsEnough, plainQuestion, voteBeforeReading, voteOfStandingYes } from "./match.js";
@@ -88,6 +90,10 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
   return commandAsksEachTime(workspace, asked.call) ?? (stepFingerprint(workspace, request, asked) === null ? UNREAD : null);
 }
 
+/** Nobody else has to agree. In a copy of the folder the terminal decides this only where it may make a rule less strict (rules/ownYes.ts). Else an owner allows it on the page. */
+const needsNobodyElse = (workspace: string, giver: SmallChangesGiver, inCopy: boolean): boolean =>
+  ownsAlone(workspace, giver) && (!inCopy || giver.authentication !== "terminal" || namedOwnerRefusal(workspace) === null);
+
 /** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */
 export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, giver: SmallChangesGiver, allows = false): string | null {
   const terminal = giver.authentication === "terminal", named = namedInFolder(workspace, asked.sessionId, request);
@@ -95,7 +101,7 @@ export function smallChangesRefusal(workspace: string, request: ApprovalRequestR
   if (!plainQuestion(request) || !isSmallChange(named) || instructsAnAi(workspace, request.files) || (named !== request && instructsAnAi(workspace, named.files))) return NOT_SMALL;
   if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return MORE_PEOPLE;
   if (!asked.mayStand) return STRICT;
-  return allows || smallChangesPermission(workspace) !== null || ownsAlone(workspace, giver) ? null : ASK_OWNER;
+  return allows || smallChangesPermission(workspace) !== null || needsNobodyElse(workspace, giver, copyOfChat(workspace, asked.sessionId) !== undefined) ? null : ASK_OWNER;
 }
 const chatFingerprint = ({ sessionId }: Pick<AskedStep, "sessionId">, agentId: string): string => sha256Hex(canonicalize({ v: 1, sessionId, agentId, covers: "small-changes" }));
 
@@ -126,19 +132,19 @@ async function publish(workspace: string, record: StandingYes, request: Approval
 type Giver = StandingYes["givenBy"];
 /** Files are AMC's own tools, so this is the question that a yes before any question stands for. */
 const ANY_SMALL_CHANGE = { toolName: "fs.write", actionClass: "WRITE_LOW" } as const;
-/** Why this person cannot allow the small changes of a chat before the AI asks for one, or null when they can. */
-export function smallChangesAheadRefusal(workspace: string, { userId, roles, authentication }: Pick<Giver, "userId" | "roles" | "authentication">): string | null {
+/** Why this person cannot allow the small changes of a chat before the AI asks for one, or null when they can. `inCopy`: the chat works in a copy of the folder. */
+export function smallChangesAheadRefusal(workspace: string, { userId, roles, authentication }: Pick<Giver, "userId" | "roles" | "authentication">, inCopy = false): string | null {
   const rule = approvalRuleForCall(loadApprovalPolicy(workspace), ANY_SMALL_CHANGE);
   if (!oneYesIsEnough(rule, authentication === "terminal")) return MORE_PEOPLE;
   if (!roles.some((role) => rule.rolesAllowed.includes(role))) return NOT_YOURS;
-  return smallChangesPermission(workspace) === null && !ownsAlone(workspace, { userId, authentication }) ? ASK_OWNER : null;
+  return smallChangesPermission(workspace) === null && !needsNobodyElse(workspace, { userId, authentication }, inCopy) ? ASK_OWNER : null;
 }
 
 /** The yes for the small changes of one chat before the AI asks for one. The caller has checked that it is this person's chat, and that it does not ask before everything. */
 export async function giveSmallChangesAhead(workspace: string, { sessionId, agentId }: { readonly sessionId: string; readonly agentId: string }, givenBy: Giver): Promise<StandingYes> {
   const held = standingYesNow(workspace, sessionId).find(({ record }) => record.covers === "small-changes" && record.givenBy.userId === givenBy.userId);
   if (held !== undefined) return held.record;
-  const refusal = smallChangesAheadRefusal(workspace, givenBy), now = Date.now();
+  const refusal = smallChangesAheadRefusal(workspace, givenBy, copyOfChat(workspace, sessionId) !== undefined), now = Date.now();
   if (refusal !== null) throw new StandingRefusal(refusal);
   return publish(workspace, parseStandingYes({ schema: "amc.standing-yes/v1", standingId: newId(), sessionId, agentId, covers: "small-changes", permissionId: smallChangesPermission(workspace)?.permissionId ?? null,
     ...ANY_SMALL_CHANGE, stepSha256: chatFingerprint({ sessionId }, agentId), rulesSha256: rulesFingerprint(workspace, agentId), approvalRequestId: null, approvalDecisionId: null, givenBy,

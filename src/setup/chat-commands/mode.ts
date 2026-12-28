@@ -24,7 +24,7 @@ const chosenNow = ({ sessionId, switches, style, aboutMe, servers }: ChatCommand
 
 const STILL_ASKS = "Commands, sending, deleting and moving still ask.";
 /** The signed yes for this chat, before the AI asks. A new chat has no record yet, so there it is written down with the first question. Null when it counts, else why not. */
-async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say, error }: ChatCommandView): Promise<string | null> {
+async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say, error, switches }: ChatCommandView): Promise<string | null> {
   if (own.asking.mode === "untrusted") return "This chat asks before everything. Type /mode usual first, then /mode small.";
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) return `Only a person at this terminal can allow this: ${operatorRefusalText(operator)}.`;
@@ -38,7 +38,7 @@ async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, ow
     } catch (refused) { return refused instanceof StandingRefusal ? refused.message : "AMC could not write this down, so it asks as before."; }
   };
   if (sessionId !== null && !copyWaits) return give(sessionId);
-  const refusal = smallChangesAheadRefusal(workspace, giver);
+  const refusal = smallChangesAheadRefusal(workspace, giver, switches().includes("--copy"));
   if (refusal !== null) return refusal;
   own.small.wait(async (chat) => { const why = await give(chat); if (why !== null) error(why); });
   say(`From your next question on, the AI makes small changes to files in this chat without asking you. ${STILL_ASKS} /mode usual ends it.`);
