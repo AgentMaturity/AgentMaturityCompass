@@ -151,3 +151,29 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("switching AI and starting
 test("the hidden attachment chooser has its own name", () => {
   expect(String(bar(state, true))).toMatch(/<label[^>]*for="c-file">[^<]+<\/label>/);
 });
+
+test("a question from the page wakes a resting chat and leaves a paused one for its person", async () => {
+  const chat = clinic({ say: () => ({ text: "Answer", pace: 0 }) });
+  const server = await startStandIn({ me: OWNER, waiting: 0, chat });
+  const location = new URL("/console/chat", server.base), send = fetch;
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { location }));
+  vi.stubGlobal("location", location);
+  vi.stubGlobal("fetch", (path: string, init: RequestInit) => send(new URL(path, server.base), init));
+  try {
+    await whoami();
+    const sent = () => ({ id: crypto.randomUUID(), copy: crypto.randomUUID(), words: { prompt: "More" }, ai: CLAUDE, byItself: true });
+    const resting = chat.add(["One", "First"], { model: CLAUDE.model });
+    await deliver(sent(), resting.view);
+    expect(chat.sent.slice(-2).map(({ path, body }) => [path.split("/").at(-1), body.byItself])).toEqual([["resume", true], ["turn", true]]);
+    const paused = chat.add(["Two", "Second"], { model: CLAUDE.model, pausedByPerson: true });
+    const message = sent();
+    await expect(deliver(message, paused.view)).rejects.toMatchObject({ code: "NATIVE_CHAT_PAUSED" });
+    expect(chat.sent.at(-1)?.path).toMatch(/\/resume$/);
+    expect(paused.view.pausedByPerson).toBe(true);
+    await expect(deliver({ ...sent(), ai: GPT, takeOver: true }, paused.view)).rejects.toMatchObject({ code: "NATIVE_CHAT_PAUSED" });
+    expect(chat.sent.at(-1)?.body).toMatchObject({ byItself: true, takeOver: true });
+    await deliver({ ...message, byItself: false }, paused.view);
+    expect(chat.sent.slice(-2).map(({ path, body }) => [path.split("/").at(-1), body.byItself])).toEqual([["resume", undefined], ["turn", undefined]]);
+    expect(paused.view.pausedByPerson).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); await server.close(); }
+});
