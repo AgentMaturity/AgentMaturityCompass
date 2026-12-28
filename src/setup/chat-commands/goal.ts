@@ -85,7 +85,8 @@ const plain = (reason: string): string => reason
   .replace(/^the limit max-cost-usd:([\d.]+)(.*) was reached$/, (_, usd: string, unknown: string) => /no known cost/.test(unknown) ? "AMC does not know what one request cost, so it cannot hold your limit in dollars" : `your limit of ${usd} dollars is reached`)
   .replace(/^the limit max-tokens:(\d+)(.*) was reached$/, (_, tokens: string, unknown: string) => /usage/.test(unknown) ? "the AI did not say how many tokens it used, so AMC cannot hold your limit" : `your limit of ${tokens} tokens is reached`)
   .replace("(execution-denied)", "because a rule or a person did not allow it").replace("(day-limit)", "because this workspace reached its limit for today. An owner can change it in House rules").replace(SAME_FAILURE_REASON, SAME_FAILURE)
-  .replace(/^child turn did not complete \(.*\)$/, "the AI gave no whole answer")
+  .replace(/^child turn did not complete \((.*)\)$/, (_, end: string) => end === "max_steps" ? "the AI reached the number of steps that it may take in one round"
+    : `the AI gave no whole answer${end === "error" ? ". Send it a message here to see why" : ""}`)
   .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
 interface Check { readonly title: string; readonly command: string }
 const OTHERS = "The rules of this folder ask other people before a command, so each check waits for them on Approvals.";
