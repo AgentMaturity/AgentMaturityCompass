@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser } from "@playwright/test";
+import { madeKind } from "../../../src/console/assets/look/words.js";
 import { filesView, mention, sizeOf } from "../../../src/console/assets/changes/files.js";
 import { recordMenu } from "../../../src/console/assets/chat/record.js";
 import { BUSY_MAC, pageIsThere, startBrowser, withLook } from "./standIn.js";
@@ -40,6 +41,30 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(async () => { await browser?.close(); });
 
+  test("an isolated preview keeps complete text and the reading choice follows the next file", { timeout: BUSY_MAC }, async () => {
+    await withLook(browser, async ({ page, console: base }) => {
+      const text = '<p>Hours &amp; "notes" end here.</p><img src="logo.png">';
+      await page.route(/\/api\/v1\/changes\/files(\/text)?\?/, route => {
+        const path = new URL(route.request().url()).searchParams.get("path");
+        return route.fulfill({ json: { ok: true, data: path ? { path, text, size: text.length, why: null }
+          : { in: "", more: false, left: 0, entries: [entry("first.htm"), entry("second.htm")] } } });
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${base}/changes?chat=${chat}&view=files`);
+      await page.getByRole("button", { name: /first.htm/ }).click();
+      const frame = page.locator("iframe.paper");
+      expect(await frame.getAttribute("sandbox")).toBe("");
+      expect(await frame.getAttribute("srcdoc")).toContain('Hours &amp; "notes" end here.');
+      expect(await page.locator(".c-made-note").innerText()).toContain("Open it from its folder.");
+      await page.getByText("As text", { exact: true }).click();
+      expect(await page.locator(".h-one pre").textContent()).toBe(text);
+      expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("As text");
+      await page.getByRole("button", { name: "Back to the list" }).click();
+      await page.getByRole("button", { name: /second.htm/ }).click();
+      expect(await page.locator(".h-one pre").textContent()).toBe(text);
+    });
+  });
+
   test("a person walks through the folders, finds a file, reads it and asks about it", { timeout: BUSY_MAC }, async () => {
     const asked: string[] = [];
     await withLook(browser, async ({ page, console: base, trouble }) => {
@@ -71,4 +96,15 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
       expect(trouble).toEqual([]);
     });
   });
+});
+
+test.each([["note.markdown", "Hello", "document"], ["page.htm", "<p>Hello</p>", "page"],
+  ["image.xml", "<?xml version='1.0'?><svg></svg>", "drawing"], ["x.constructor", "Hello", ""]])("the ending of %s selects its preview", (path, text, kind) => {
+  expect(madeKind(path.split(".").at(-1)!, text)).toBe(kind);
+});
+
+test.each([{ text: "", why: null }, { text: null, why: "File refused" }])("a file without readable text offers no preview for %j", value => {
+  const page = String(filesView({ files: { ...files, file: { path: "a.htm", size: 0, ...value } }, opens: "folder" }));
+  expect(page).not.toContain("As it looks");
+  expect(page).toContain(value.why ?? "This file is empty.");
 });
