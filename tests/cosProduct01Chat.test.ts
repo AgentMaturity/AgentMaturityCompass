@@ -21,11 +21,13 @@ import { setMode } from "../src/mode/mode.js";
 // a real terminal, credentials, signed session or provider. The separate measured
 // terminal suite covers public CLI workflows.
 // Operational command audit has its own signed-publication regression suite.
-vi.mock("../src/setup/nativeInteractiveCommandAudit.js", () => ({
+vi.mock("../src/setup/nativeInteractiveCommandAudit.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeInteractiveCommandAudit.js")>(),
   runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run()
 }));
 
-vi.mock("../src/setup/nativeInteractiveApprovals.js", () => ({ createNativeInteractiveApprovals: (options: {
+vi.mock("../src/setup/nativeInteractiveApprovals.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeInteractiveApprovals.js")>(), createNativeInteractiveApprovals: (options: {
   child: ChildProcess; question: (prompt: string, signal?: AbortSignal) => Promise<string | null>
 }) => {
   const controller = new AbortController();
@@ -36,12 +38,15 @@ vi.mock("../src/setup/nativeInteractiveApprovals.js", () => ({ createNativeInter
     close: async () => { seam.closeApproval(); controller.abort(); }
   };
 } }));
-vi.mock("../src/setup/nativeChatProfile.js", () => ({
+vi.mock("../src/setup/nativeChatProfile.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeChatProfile.js")>(),
   resolveNativeChatProfile: () => ({ effectiveOptions: seam.presetOptions, presetId: Object.keys(seam.presetOptions).length === 0 ? null : "reviewer" }),
   nativeChatProfileArgv: () => [], assertNativeChatProfileCurrent: () => {}
 }));
-vi.mock("../src/setup/nativeValidationConfig.js", () => ({ resolveNativeValidationSelection: () => undefined }));
-vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({
+vi.mock("../src/setup/nativeValidationConfig.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeValidationConfig.js")>(), resolveNativeValidationSelection: () => undefined }));
+vi.mock("../src/setup/nativeFirstUseGuide.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeFirstUseGuide.js")>(),
   NATIVE_FIRST_USE_PROVIDER_LIST: "openai, stub",
   inspectNativeFirstUse: async (options: NativeChatOptions) => ({ status: "ready", agentId: options.agentId ?? "reviewer",
     model: "synthetic-model", baseUrl: null, credential: null,
@@ -50,14 +55,16 @@ vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({
   renderNativeGuideCommand: (command: { argv: readonly string[] }) => command.argv.join(" "),
   renderNativeVerifyHint: (_cwd: string, sessionId: string) => `amc agent-loop verify ${sessionId}`
 }));
-vi.mock("../src/extensions/nativeExtensionRuntime.js", () => ({
+vi.mock("../src/extensions/nativeExtensionRuntime.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/extensions/nativeExtensionRuntime.js")>(),
   loadNativeExtensions: () => ({ list: () => [], prepareTurn: () => ({ commands: [] }), unloadAll: () => {} }),
   nativeExtensionRunArgv: () => []
 }));
-vi.mock("../src/setup/nativeInteractiveNavigation.js", () => {
+vi.mock("../src/setup/nativeInteractiveNavigation.js", async importOriginal => {
   const row = { sessionId: "known-session", source: "native", state: "released", canResume: true, agentId: "reviewer",
     parentSessionId: null, headEventId: "head", headEventHash: "a".repeat(64), updatedAt: 1, turns: 1 };
   return {
+    ...await importOriginal<typeof import("../src/setup/nativeInteractiveNavigation.js")>(),
     namedChats: () => [{ chat: row, name: "March invoice", ai: null }], renderChatRow: () => "March invoice · today", renderNativeInteractiveSession: () => "Session known-session · released",
     lastWords: () => ["You asked: How much is it?", "It is 12."],
     assertNativeInteractiveSelection: () => {
@@ -67,7 +74,8 @@ vi.mock("../src/setup/nativeInteractiveNavigation.js", () => {
     }
   };
 });
-vi.mock("../src/setup/nativeInteractiveWithdraw.js", () => ({
+vi.mock("../src/setup/nativeInteractiveWithdraw.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeInteractiveWithdraw.js")>(),
   listNativeQueuedSubmissions: (_workspace: string, sessionId: string) => {
     seam.withdrawCalls.push(`list:${sessionId}`);
     return { headEventId: "listed-head", pending: [{ messageId: "queued-1", target: "next-turn", origin: "followup" }] };
@@ -77,7 +85,8 @@ vi.mock("../src/setup/nativeInteractiveWithdraw.js", () => ({
     return { status: seam.withdrawStatus, messageId };
   }
 }));
-vi.mock("../src/skills/skillTurn.js", () => ({ workspaceSkillRoots: () => [], prepareSkillTurn: () => ({ ok: false, reason: "No synthetic skill" }) }));
+vi.mock("../src/skills/skillTurn.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/skills/skillTurn.js")>(), workspaceSkillRoots: () => [], prepareSkillTurn: () => ({ ok: false, reason: "No synthetic skill" }) }));
 vi.mock("../src/skills/skillTiers.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/skills/skillTiers.js")>(),
   governedSkillCatalog: () => ({ skills: [], held: [], problems: [] })
@@ -548,12 +557,14 @@ describe("P01 connected native chat behavior", () => {
   });
 
   it("clears a queued fork without changing history or dispatching a command for the cancellation", async () => {
+    vi.spyOn(await import("../src/setup/nativeChatCopies.js"), "endsEarlier").mockReturnValue(null);
     seam.answers = ["/fork", "/fork cancel", "continue parent", "/exit"];
     seam.results = [{ code: 0, body: summary() }];
     await run({ session: "known-session" });
     expect(seam.commands).toHaveLength(1);
     expect(option(seam.commands[0]!, "--session")).toBe("known-session");
     expect(option(seam.commands[0]!, "--fork-from")).toBeUndefined();
+    expect(logs.join("\n")).toContain("Your next question goes on in a copy of this chat.");
     expect(logs.join("\n")).toContain("There is no copy any more. Your next question goes on in this chat");
   });
 
