@@ -9,7 +9,8 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 const seen = vi.hoisted(() => [] as { readonly words: string; readonly model: string | null; readonly tools: string; readonly sessionId: string | null }[]);
 const switches = vi.hoisted(() => [] as (readonly string[])[]);
 vi.mock("../src/setup/chat-commands/index.js", async original => {
-  const { CHAT_COMMANDS } = await original<typeof import("../src/setup/chat-commands/index.js")>();
+  const real = await original<typeof import("../src/setup/chat-commands/index.js")>();
+  const { CHAT_COMMANDS } = real;
   const mine: typeof CHAT_COMMANDS = [
     { name: "explain", description: "Asks the AI to explain something.", run: async (words, { model, tools, sessionId }) => {
       seen.push({ words, model, tools, sessionId });
@@ -24,13 +25,15 @@ vi.mock("../src/setup/chat-commands/index.js", async original => {
     { name: "choose", description: "Asks for one of two.", run: async (_, { pick, say }) => { say(`Taken: ${await pick("Which one?", [{ name: "A\u001b[2J", value: 1 }, { name: "B", value: 2 }])}`); } },
     { name: "breaks", description: "Fails.", changes: true, run: async () => { throw new Error("This folder has no such thing."); } }
   ];
-  return { CHAT_COMMANDS: [...CHAT_COMMANDS, ...mine] };
+  return { ...real, CHAT_COMMANDS: [...CHAT_COMMANDS, ...mine] };
 });
 
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { readLine } from "../src/setup/chat-commands/find.js";
 import { helpLines } from "../src/setup/chat-commands/help.js";
 import { CHAT_COMMANDS } from "../src/setup/chat-commands/index.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { seedChat } from "./helpers/recordedChat.js";
 import { initWorkspace } from "../src/workspace.js";
 import { amcPrints, asTerminal, earlyPrograms, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -171,4 +174,26 @@ test("a ready task with nothing to look at says so and asks the AI nothing", asy
   const { questions, problems } = await chat("/review", "/init", "Thanks");
   expect(problems).toEqual(["Nothing changed in this chat yet. For all open changes of a Git folder, write git behind the name of the task."]);
   expect(questions).toEqual(["/init", "Thanks"]);
+}, 60_000);
+
+test("only /recap more sends a question when the person asks for a recap and a receipt", async () => {
+  seedChat(at.project, "session-1", "Review the plan", "Done.");
+  const { questions, said, problems } = await chat("Review the plan", "/recap", "/receipt", "/recap more");
+  expect(problems).toEqual([]);
+  expect(said).toContain('you asked "Review the plan".');
+  expect(said).toContain("The AI used no tools in this chat");
+  expect(questions).toEqual(["Review the plan", "What happened here? In at most five short lines: what I wanted, what is done, and what is still open."]);
+}, 60_000);
+
+test("/recap directs the person to check a changed record and keeps the question private", async () => {
+  seedChat(at.project, "session-1", "Private question", "Done.");
+  const ledger = openLedger(at.project);
+  try {
+    for (const name of ["protect_evidence_immutable", "no_update_evidence"]) ledger.db.exec(`DROP TRIGGER IF EXISTS ${name}`);
+    expect(ledger.db.prepare("UPDATE evidence_events SET writer_sig = 'changed' WHERE session_id = 'session-1' AND event_type = 'user/message'").run().changes).toBe(1);
+  } finally { ledger.close(); }
+  const { problems, said, questions } = await chat("First", "/recap");
+  expect(problems.join(" ")).toContain("amc session check");
+  expect(said).not.toContain("Private question");
+  expect(questions).toEqual(["First"]);
 }, 60_000);
