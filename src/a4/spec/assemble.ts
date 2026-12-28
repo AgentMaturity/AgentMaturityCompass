@@ -342,7 +342,8 @@ export function assembleItems(state: A4ReadinessState, query: A4ReadinessQuery):
         : item("understanding_confirmed", "READY", { section: "recommendation" }),
     proposed ? item("plan_proposed", "READY", { section: "recommendation" })
       : waiting("plan_proposed", [spec.schema === ASSEMBLE_SPEC_SCHEMA ? "PLAN_STALE" : "NOT_PROPOSED"], { section: "recommendation", nextAction: proposeNextAction(state, "assemble", "Propose the plan") }),
-    proposed ? baselineItem(state, spec) : waiting("baseline_manifest", ["PRODUCED_AT_PROPOSE"]),
+    // A new version with the same answers still holds the plan before it: its list counts again only when this version is proposed.
+    proposed && reached(state, "proposed") ? baselineItem(state, spec) : waiting("baseline_manifest", ["PRODUCED_AT_PROPOSE"]),
     claim === null ? waiting("path_supported", ["ANSWER_MISSING:path"], { section: "recommendation" })
       : claim.supported === "supported" ? item("path_supported", "READY", { section: "recommendation", reasonCodes: [`BOUNDARY:${claim.enforcementBoundary}`] })
         : waiting("path_supported", ["UNSUPPORTED_INTEGRATION", `PATH:${claim.path}`, `STATUS:${claim.supported}`, `KEY:${claim.reason ?? "none"}`],
