@@ -82,7 +82,7 @@ function one(s, server) {
     ${trying === name && html`<p role="status">AMC starts it once and asks for its tools.</p>`}
     <div class="actions">${wants && btn("Sign in", { act: "serverSignIn", val: name, go: true })}${allowed && btn("Try it", { act: "serverTry", val: name, go: !wants, off: Boolean(trying) })}
       ${btn(changed ? "Look at what changed" : "Look at its tools", { act: "serverLook", val: name, go: !allowed })}${btn("What it did", { act: "serverUses", val: name })}${server.signedIn && btn("Sign out", { act: "serverSignOut", val: name })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
-    <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>Each new chat in this folder starts it. One chat can still leave it out.</p></div>${onOff(server)}</li>
+    <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>${server.use === "nowhere" ? "It is off in all your folders, so no chat starts it." : "When this is on, each new chat in this folder starts it. One chat can still leave it out."}</p></div>${onOff(server)}</li>
       ${server.scope === "user" && html`<li class="s-row"><div><h2>In my folders</h2><p>${server.use === "nowhere" ? "Off everywhere. No chat, no run and no editor starts it. Switch it on, and each folder counts as it was before."
         : server.use === "unknown" ? html`AMC cannot read which programs are off in all your folders, so no chat, no run and no editor starts this one. In a terminal, <code>amc mcp list</code> says what to do.`
         : "Off means that no chat, no run and no editor starts it, in every folder, whatever a folder says."}${allowed && ' You can still start it once with "Try it".'}</p></div>${onOff(server, "all")}</li>`}
@@ -158,7 +158,7 @@ export const serverActs = {
     },
     serverSwitch: async (value, _, api) => {
       const [name, setting] = value.split(" "), one = find(api, name), to = setting === "all" ? one.use === "nowhere" ? "back" : "off-everywhere" : setting === "must" ? one.use === "must" ? "on" : "must" : isOn(one) ? "off" : "on", { use } = await step(api, one, "switch", { to });
-      api.draw({ mcp: keep(api.state.mcp, name, { use }) });
+      api.draw({ mcp: keep(api.state.mcp, name, { use }), result: "" });
       api.say(`${one.id}. ${USED[use]}`);
     },
     serverTry: async (name, _, api) => {
