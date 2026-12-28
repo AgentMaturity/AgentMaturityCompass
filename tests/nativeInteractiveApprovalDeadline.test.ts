@@ -13,16 +13,18 @@ const seam = vi.hoisted(() => ({
 }));
 const requestId = `apprreq_${"a".repeat(32)}`;
 const approvalId = "apr_00000000-0000-4000-8000-000000000001";
-vi.mock("../src/approvals/approvalInbox.js", () => ({ getApprovalInboxItem: () => ({
+vi.mock("../src/approvals/approvalInbox.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/approvals/approvalInbox.js")>(), getApprovalInboxItem: () => ({
   request: { approvalRequestId: `apprreq_${"a".repeat(32)}`, agentId: "default", intentId: "apr_00000000-0000-4000-8000-000000000001",
-    expiresTs: Date.now() + 120_000, rolesAllowed: ["OWNER"], toolName: "fs.write", actionClass: "WRITE_LOW", riskTier: "medium",
+    createdTs: Date.now(), expiresTs: Date.now() + 120_000, rolesAllowed: ["OWNER"], toolName: "fs.write", actionClass: "WRITE_LOW", riskTier: "medium",
     requestedMode: "EXECUTE", effectiveMode: "EXECUTE", boundHashes: {} },
   requestIntegrity: { valid: true }, chainIntegrity: { valid: true }, contextIntegrity: { valid: true },
   requestDigestSha256: "fixture-reviewed-digest", status: seam.recorded ? "APPROVED" : "PENDING", quorum: { received: seam.recorded ? 1 : 0, required: 1 },
   decisions: seam.recorded ? [{ approvalDecisionId: "fixture-decision", userId: "fixture-user", username: "fixture-reviewer",
     decision: "APPROVE_EXECUTE", requestDigestSha256: "fixture-reviewed-digest" }] : []
 }) }));
-vi.mock("../src/setup/nativeApprovalIdentity.js", () => ({ readNativeApprovalActor: () => ({ userId: "fixture-user", username: "fixture-reviewer", roles: ["OWNER"] }) }));
+vi.mock("../src/setup/nativeApprovalIdentity.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeApprovalIdentity.js")>(), readNativeApprovalActor: () => ({ userId: "fixture-user", username: "fixture-reviewer", roles: ["OWNER"] }) }));
 vi.mock("node:child_process", async importOriginal => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   const { EventEmitter: Events } = await import("node:events");
@@ -123,4 +125,22 @@ describe("native interactive approval command deadline", () => {
     expect(result.caller.kill).toHaveBeenCalledWith("SIGINT");
     expect(seam.commands).toHaveLength(1);
   });
+});
+
+it.each([0, 1, 2])("an approval expiring at reviewer prompt %i records no answer", async where => {
+  vi.useFakeTimers();
+  seam.commands = []; seam.recorded = false;
+  const caller = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) });
+  const lines: string[] = [], answers = ["approve", "reviewer.txt", "reviewed"];
+  const question = vi.fn(async () => answers.length === 3 - where ? new Promise<string>(() => {}) : answers.shift()!);
+  const active = createNativeInteractiveApprovals({ child: caller as unknown as ChildProcess, workspace: "/synthetic-amc-workspace",
+    entry: "fixture", question, log: line => lines.push(line), error: line => lines.push(line) });
+  try {
+    caller.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId, approvalRequestId: requestId });
+    await vi.advanceTimersByTimeAsync(120_001);
+    expect(question).toHaveBeenCalledTimes(where + 1);
+    expect(lines.join(" ")).toContain("2 minutes are over, so AMC stopped. Nothing was allowed.");
+    expect(seam.commands).toEqual([]);
+    expect(seam.recorded).toBe(false);
+  } finally { await active.close(); vi.useRealTimers(); }
 });

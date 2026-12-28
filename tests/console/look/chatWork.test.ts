@@ -403,6 +403,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
         await page.evaluate('import("./assets/look/boxes.js").then(({ toast }) => toast("The file was saved."))');
         await page.locator("#toast").waitFor();
         const note = (await page.locator("#toast").boundingBox())!;
+        expect(note.y).toBeCloseTo(88 * scale, 0);
         for (const part of [".c-vote", ".c-bar"]) {
           const box = (await page.locator(part).boundingBox())!;
           expect(note.y + note.height <= box.y || box.y + box.height <= note.y ||
@@ -511,4 +512,109 @@ test("the chat list and outcome call attention to pending requests and failures"
   expect(stepLine({ text: "fs.read notes.txt", status: "failed" })).toBe("Read notes.txt · failed");
   expect(stepLine({ text: "bash npm test", status: "cancelled" })).toBe("Run npm test · stopped");
   expect(stepLine({ text: "foo_tool", status: "in_progress" })).toBe("Use foo_tool · in progress");
+});
+
+import * as accountApi from "../../../src/console/assets/api.js";
+import * as reads from "../../../src/console/assets/hpKit.js";
+import { neededActs } from "../../../src/console/assets/chat/needed.js";
+import { bringQuestion, questionCard } from "../../../src/console/assets/chat/question.js";
+
+test("only an owner at the last answer can open a site that the fence closed", () => {
+  const me = vi.spyOn(accountApi as { getCurrentUser: () => typeof OWNER | null }, "getCurrentUser").mockReturnValue(OWNER);
+  const show = (again: boolean, result: string) => String(steps([{ text: "bash npm test", status: "failed",
+    output: "amc: blocked a network connection to docs.example.org" + result }], true, "", null, again));
+  try {
+    expect(show(true, ".")).toContain("Open the site…");
+    expect(show(false, ".")).not.toContain("reach-open");
+    expect(show(true, " did not resolve.")).not.toContain("c-reach");
+    me.mockReturnValue({ ...OWNER, roles: ["OPERATOR"] });
+    expect(show(true, ".")).toContain("See which one");
+    expect(show(true, ".")).not.toContain("reach-open");
+  } finally { me.mockRestore(); }
+});
+
+test.each([true, false])("the site list explains why it has no names (checked %s)", async checked => {
+  const read = vi.spyOn(reads, "readApi").mockResolvedValue({ checked, sentence: "The signed list does not check out.", wanted: [] });
+  const toast = vi.fn(), show = vi.fn(), button = { disabled: false };
+  try {
+    await neededActs["reach-open"]("", button, { toast, show, me: OWNER, state: { open: "a", chat: { task: { sessionId: "one", revision: 2 } } } });
+    expect(read).toHaveBeenCalledWith("/api/v1/fence/reached?session=one");
+    expect(toast).toHaveBeenCalledWith(checked ? "There is nothing to open. The site is open already, or AMC keeps addresses like it closed." : "The signed list does not check out.", { stay: true });
+    expect(show).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(false);
+  } finally { read.mockRestore(); }
+});
+
+test("a question comes into view once per turn and a reader keeps their place", () => {
+  const scrollIntoView = vi.fn(), card = { scrollIntoView, offsetHeight: 40, closest: () => ({ clientHeight: 80 }) };
+  const querySelector = vi.fn();
+  vi.stubGlobal("document", { querySelector });
+  const show = (turn: number, readOnly = false) => {
+    const task = { handed: { kind: "question", turn, questions: [{ question: "Which?" }] } };
+    const html = String(questionCard({ task, readOnly }));
+    querySelector.mockReturnValue(html.includes("c-asks") ? card : null);
+    bringQuestion({ open: "notes", chat: { task } });
+  };
+  show(1, true);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+  show(1); show(1);
+  expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+  card.offsetHeight = 120;
+  show(2); show(2);
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "start" });
+  show(2, true);
+});
+
+test("Refresh status belongs to the pending message until AMC knows its outcome", async () => {
+  const { retryBox } = await import("../../../src/console/assets/chat/admission.js");
+  const task = { taskId: "notes", agentId: "default", tools: "workspace", state: "idle", history, turnEndReason: "complete", verification: "not-verified" };
+  for (const pending of [true, false]) {
+    const inside = String(record({ task, turns: [{}], pending }));
+    const outside = String(retryBox({ pending, checking: false, retryReady: false, admissionError: "" }));
+    expect((outside + inside).match(/>Refresh status</g)).toHaveLength(1);
+    expect(inside.includes('data-act="recheck"')).toBe(!pending);
+    expect(outside.includes('data-act="reconcile"')).toBe(pending);
+  }
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a short note stands above the message field when no decision waits", async () => {
+  const browser = await startBrowser();
+  try {
+    await withLook(browser, async ({ page, answers, console: base }) => {
+      const chat = answers.chat.add(["Compare", "Done."]);
+      await page.goto(base + "/chat?chat=" + chat.view.taskId);
+      await page.locator("#c-in").waitFor();
+      await page.evaluate('import("./assets/look/boxes.js").then(({ toast }) => toast("The file was saved.", { stay: true }))');
+      await page.locator("#toast").waitFor();
+      await expect.poll(() => page.evaluate(() => {
+        const note = document.querySelector("#toast")!.getBoundingClientRect(), top = document.querySelector(".c-dock")!.getBoundingClientRect().top;
+        return note.bottom <= top && top - note.bottom <= 16;
+      })).toBe(true);
+    }, { viewport: { width: 1440, height: 900 } });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+test.each(["MacIntel", "Linux x86_64"])("the step shortcut on %s toggles the last group and yields to an open dialog", async platform => {
+  vi.resetModules();
+  vi.stubGlobal("navigator", { platform });
+  const { pressed } = await import("../../../src/console/assets/look/keys.js");
+  const { workActs } = await import("../../../src/console/assets/chat/workSeen.js");
+  const first = { open: false }, last = { open: false, firstElementChild: { scrollIntoView: vi.fn() } };
+  let dialog = false;
+  vi.stubGlobal("document", { body: { dataset: { page: "chat" } }, createElement: () => ({ dataset: {} }),
+    querySelector: (selector: string) => selector === "dialog[open]" ? dialog : selector.startsWith("details.c-work") ? last : null,
+    querySelectorAll: () => [first, last] });
+  const event = { key: "o", ctrlKey: true, altKey: platform !== "MacIntel", preventDefault: vi.fn() };
+  const say = vi.fn();
+  for (const opened of [true, false]) {
+    expect(pressed(event)?.dataset.act).toBe("show-work");
+    workActs["show-work"]("", null, { say });
+    expect(last.open).toBe(opened);
+    expect(first.open).toBe(false);
+    expect(say).toHaveBeenLastCalledWith(opened ? "The steps are open." : "The steps are closed.");
+  }
+  dialog = true;
+  expect(pressed(event)).toBeNull();
+  expect(last.firstElementChild.scrollIntoView).toHaveBeenCalledTimes(2);
 });

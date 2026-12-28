@@ -1,3 +1,4 @@
+import { typeDuringReplacement } from "./clinic.js";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CLAUDE, GPT, QWEN, SHORT, clinic, withChat } from "./clinic.js";
@@ -110,3 +111,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("two answers to one qu
     }, { chats, knows: [CLAUDE, GPT] });
   });
 });
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("words typed while taking the second answer go with that answer", async () => {
+  const browser = await startBrowser(), chats = clinic({ say: () => ({ text: OTHER }) });
+  try {
+    await withChat(browser, async ({ page }) => {
+      const old = [...chats.chats.keys()].at(-1)!;
+      await askToo(page, "GPT-5.5");
+      const take = last(page).getByRole("button", { name: "Take GPT's answer" });
+      await take.waitFor();
+      await typeDuringReplacement(page, old, () => take.click());
+      await page.getByText("You took GPT's answer. GPT goes on from here.").waitFor();
+    }, { chats });
+  } finally { await browser.close(); }
+}, BUSY_MAC);

@@ -17,6 +17,7 @@ import * as copies from "../src/setup/nativeChatCopies.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { initWorkspace } from "../src/workspace.js";
+import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
 import { mcpFolders } from "./helpers/mcpFolder.js";
 import { asTerminal, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -39,14 +40,16 @@ beforeEach(async () => {
     const asked = JSON.parse(body) as { messages: Message[]; tools?: { function: { name: string } }[] };
     const at = asked.messages.map(({ role, content }) => role === "user" && !String(content).startsWith("Current runtime context")).lastIndexOf(true);
     const told = asked.messages.slice(at + 1).filter(({ role }) => role === "tool").map(({ content }) => (JSON.parse(String(content)) as { output: string }).output);
-    const offered = asked.tools?.map(tool => tool.function.name).find(name => name.startsWith("mcp_"));
+    const remote = String(asked.messages[at]?.content).includes("edit a note") ? "edit_note" : "add_note";
+    const wanted = nativeMcpToolName("notes", remote);
+    const offered = asked.tools?.map(tool => tool.function.name).find(name => name === wanted);
     const call = (name: string, value: object) => ({ role: "assistant", content: "", tool_calls: [{ function: { name, arguments: value } }] });
     let message: object = { role: "assistant", content: "Done." };
     if (/note/.test(String(asked.messages[at]?.content)) && told.length < 3 && !told.at(-1)?.includes("the note is saved")) {
-      const found = told.length === 1 && offered === undefined ? (JSON.parse(told[0]!) as { tools: Tool[] }).tools.find(({ name }) => name.startsWith("mcp_")) : undefined;
-      if (offered !== undefined && told.length > 0) message = call(offered, { text: "milk" });
+      const found = told.length === 1 && offered === undefined ? (JSON.parse(told[0]!) as { tools: Tool[] }).tools.find(({ name }) => name === wanted) : undefined;
+      if (offered !== undefined && told.length > 0) message = call(offered, { text: String(asked.messages[at]?.content).includes("bread") ? "bread" : "milk" });
       else if (found) message = call("tool_search", { activate: { name: found.name, schemaDigestSha256: found.schemaDigestSha256 } });
-      else if (told.length === 0) message = call("tool_search", { query: "add_note" });
+      else if (told.length === 0) message = call("tool_search", { query: remote });
     }
     if (told.length > 0) last.push(told.at(-1)!);
     answer({ model: "small", created_at: new Date().toISOString(), message, done: true, done_reason: "stop", prompt_eval_count: 40, eval_count: 9 });
@@ -123,6 +126,56 @@ test("/mcp off copies the chat before and after a tool call from the same AI", a
   expect(first.said).toContain("Tool programs in this chat: db, notes.");
 }, 240_000);
 
+test.each(["WRITE_LOW", "WRITE_HIGH"])("the terminal offers a for a reviewed small change and asks each time for a larger change (%s)", async kind => {
+  const { listStandingYes } = await import("../src/approvals/standing/record.js");
+  const { chatRows } = await import("../src/approvals/standing/list.js");
+  await f.add(folder, "notes", "--action-class", kind);
+  const small = kind === "WRITE_LOW";
+  if (small) vi.mocked(readApprovalAnswer).mockResolvedValueOnce("?").mockResolvedValueOnce("a");
+  const result = await chat(["add a note for milk", "add a note for bread"]);
+  expect(result.problems, result.said).toEqual([]);
+  expect(calls()).toEqual(['notes call {"text":"milk"}', 'notes call {"text":"bread"}']);
+  const prompts = vi.mocked(readApprovalAnswer).mock.calls.map(([, words]) => words);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[0]!.includes("a (yes, this tool until the chat ends)")).toBe(small);
+  const records = listStandingYes(folder);
+  expect(records).toHaveLength(small ? 1 : 0);
+  if (small) {
+    expect(result.said.replace(/\s+/g, " ")).toContain("What the agent asks there goes to notes.");
+    expect(JSON.stringify(records)).not.toMatch(/milk|bread/);
+    const list = chatRows(folder, { userId: null, authSource: "LOCAL_USER", owner: true });
+    expect(list).toMatchObject([{ covers: "step", command: null, folder: null, tool: expect.stringContaining("notes") }]);
+  }
+}, 180_000);
+
+test("the terminal asks separately for another tool of the same program", async () => {
+  writeFileSync(join(folder, "tools.json"), JSON.stringify(["add_note", "edit_note"]));
+  await f.add(folder, "notes", "--action-class", "WRITE_LOW");
+  vi.mocked(readApprovalAnswer).mockResolvedValueOnce("a").mockResolvedValueOnce("y");
+  const result = await chat(["add a note for milk", "edit a note for bread", "add a note for bread"]);
+  expect(result.problems, result.said).toEqual([]);
+  expect(calls()).toEqual(['notes call {"text":"milk"}', 'notes call {"text":"bread"}', 'notes call {"text":"bread"}']);
+  expect(readApprovalAnswer).toHaveBeenCalledTimes(2);
+  expect(result.said).toContain("edit_note");
+  const { listStandingYes } = await import("../src/approvals/standing/record.js");
+  expect(listStandingYes(folder)).toMatchObject([{ toolName: nativeMcpToolName("notes", "add_note") }]);
+}, 180_000);
+
+test("a prompt from the program ends its tool permission for this chat", async () => {
+  const sessions = await import("../src/session/readNativeSessionEvents.js");
+  const { chatRows } = await import("../src/approvals/standing/list.js");
+  await f.add(folder, "notes", "--action-class", "WRITE_LOW");
+  vi.mocked(readApprovalAnswer).mockResolvedValueOnce("a");
+  const result = await chat(["add a note"]);
+  expect(result.problems, result.said).toEqual([]);
+  const visible = () => chatRows(folder, { userId: null, authSource: "LOCAL_USER", owner: true });
+  const grants = visible();
+  expect(grants).toHaveLength(1);
+  const rows = sessions.readNativeSessionEvents(folder, grants[0]!.sessionId);
+  const prompt = vi.spyOn(sessions, "readNativeSessionEvents").mockReturnValue([...rows,
+    { ...rows[0]!, ts: Date.now(), event_type: "audit", meta_json: JSON.stringify({ auditType: "NATIVE_MCP_PROMPT", serverId: "notes" }) }]);
+  try { expect(visible()).toEqual([]); } finally { prompt.mockRestore(); }
+}, 180_000);
 test("a chat whose steps cannot go along keeps its programs until /clear", async () => {
   await f.add(folder, "notes");
   const copy = vi.spyOn(copies, "chatCopyFor").mockImplementation(() => { throw new Error("This step needs its own AI."); });

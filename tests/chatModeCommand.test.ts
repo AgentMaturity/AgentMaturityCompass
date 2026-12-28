@@ -13,6 +13,7 @@ import * as chatBox from "../src/setup/nativeChatBox.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../src/workspace.js";
 import { asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
+import { seedChat } from "./helpers/recordedChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
@@ -58,6 +59,7 @@ test("what asks first by a flag of the start stays, and planning still works; wi
 
 test("cancelling a copy drops the small changes waiting for that copy", async () => {
   for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
+  seedChat(at.project, "session-1", "One", "Done");
   const talked = await chat(["One", "/fork", "/mode small", "/fork cancel", "/mode", "1"]);
   expect(talked.problems).toEqual([]);
   expect(talked.said).toContain("From your next question on");

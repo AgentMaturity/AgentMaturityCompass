@@ -34,6 +34,7 @@ const io = vi.hoisted(() => ({
   save: vi.fn(),
   get: vi.fn(),
   draft: vi.fn(),
+  push: vi.fn(),
   list: vi.fn(),
   name: vi.fn(),
   way: vi.fn(),
@@ -54,7 +55,9 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => ["folder", "AGENTS.md"] }));
 vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
-vi.mock("../src/toolhub/sendBranch.js", () => ({ NOTHING_SENT: "Nothing was sent.", pullRequest: io.draft, sendBranch: vi.fn() }));
+vi.mock("../src/toolhub/sendBranch.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/toolhub/sendBranch.js")>(), pullRequest: io.draft, sendBranch: io.push
+}));
 vi.mock("../src/setup/whereItStands.js", async original => ({ ...await original<object>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
@@ -456,4 +459,51 @@ test.each([
   expect(lines[1]).toContain("Yours, in all folders.");
   expect(lines[1]).toContain(expected);
   expect(lines[2]).toContain("refuses everything that the hook checks");
+});
+
+const destination = { host: "git.local", owner: "pat", repository: "docs" };
+const ready = { title: "Notes", text: "new notes", place: destination, branch: "my-change", push: "git push origin my-change",
+  url: "https://git.local/pat/docs/compare/my-change", problem: null };
+const delivery = { commit: "d".repeat(40), commits: 2, there: false, checks: true, problem: null };
+
+test.each(["send", "yes", ""])("/pr send requires the word send after showing the destination and checks (%s)", async answer => {
+  const { view, lines } = chat(answer);
+  io.operator.mockReturnValue({ ok: true });
+  io.draft.mockResolvedValueOnce({ ...ready, send: delivery });
+  io.push.mockReset().mockImplementation(async (_where, _branch, _options, confirm: () => Promise<boolean>) => {
+    expect(lines.join(" ")).toMatch(/git.local: owner pat, repository docs, branch my-change.*expects to send 2 commits.*git push origin my-change.*checks a branch/);
+    return await confirm() ? { record: "sent" } : null;
+  });
+  await pr.run("send", view);
+  expect(io.push).toHaveBeenCalledExactlyOnceWith({ workspace: view.workspace, sessionId: view.sessionId, person: "pat" },
+    { ...destination, branch: ready.branch, commit: delivery.commit }, undefined, expect.any(Function));
+  if (answer === "send") {
+    expect(lines).toContain("Your branch is on git.local.");
+    expect(lines.at(-1)).toBe("  " + ready.url);
+  } else {
+    expect(lines.at(-1)).toBe("Nothing was sent.");
+    expect(lines.join(" ")).not.toContain(ready.url);
+  }
+});
+
+test.each([true, false])("/pr send leaves a branch alone when it is already there or needs a manual push (%s)", async there => {
+  const { view, lines } = chat("send");
+  io.operator.mockReturnValue({ ok: true });
+  io.push.mockReset();
+  io.draft.mockResolvedValueOnce({ ...ready, send: { ...delivery, there, problem: there ? null : "Open the terminal." } });
+  await pr.run("send", view);
+  expect(lines.join(" ")).toContain(there ? "This computer last saw the same commit on git.local" : "Open the terminal.");
+  expect(lines.includes("  " + ready.push)).toBe(!there);
+  expect(lines.at(-1)).toBe("  " + ready.url);
+  expect(io.push).not.toHaveBeenCalled();
+});
+
+test("only a person at the terminal can send a branch", async () => {
+  const { view, lines } = chat();
+  io.operator.mockReturnValueOnce({ ok: false });
+  io.draft.mockClear();
+  await pr.run("now", view);
+  expect(lines).toEqual(["Type /pr to prepare a pull request, or /pr send to send your branch."]);
+  await expect(pr.run("send", view)).rejects.toThrow("Only a person at a terminal can send a branch, and no terminal. Nothing was sent.");
+  expect(io.draft).not.toHaveBeenCalled();
 });

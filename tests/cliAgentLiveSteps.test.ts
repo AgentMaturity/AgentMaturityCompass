@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { liveWords, startLiveSteps } from "../src/cli-agent-live-steps.js";
 import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { SessionService } from "../src/session/sessionService.js";
-import { failedChecks, readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
+import { failedChecks, lastSteps, readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
 import { todoTool } from "../src/tools/builtin/todoTool.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -114,6 +114,47 @@ test("/show opens one step of the last answer, the last one or all of them, from
   writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn(); writer.startTurn({ trigger: "user" });
   expect(openSteps(workspace, sessionId, "last")).toEqual(["2. ✓ Ran npm test", "    all", "    good"]);
   expect(openSteps(workspace, sessionId, 7)).toEqual(["That answer had 2 steps. Type a number from 1 to 2."]);
+});
+
+test.each([21, 60])("the step key shows twenty of %i lines and names the rest", count => {
+  const lines = Array.from({ length: count }, (_, i) => "line " + (i + 1));
+  step("one", "bash", { command: "npm test" }, lines.join("\n"));
+  const shown = lastSteps(workspace, sessionId);
+  expect(shown[0]).toBe("Steps of the last answer:");
+  expect(shown.slice(2, 22)).toEqual(lines.slice(0, 20).map(line => "    " + line));
+  expect(shown.at(-1)).toContain(count === 21 ? "1 more line: /show 1" : "40 more lines: /show 1");
+  expect(openSteps(workspace, sessionId, 1).slice(1)).toEqual(lines.map(line => "    " + line));
+  writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn(); writer.startTurn({ trigger: "user" });
+  expect(lastSteps(workspace, sessionId)[0]).toBe("The last answer has no steps. An earlier one has these:");
+});
+
+test("a folder check follows the AI step and opens by number", () => {
+  step("one", "fs.read", { path: "notes" }, "one");
+  writer.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { kind: "native-validation", phase: "finished",
+    checks: [{ id: "lint", title: "Check spelling", status: "failed", callId: "spell", exitCode: 1, timedOut: false, reason: null, outputEventId: null }] } });
+  const shown = openSteps(workspace, sessionId, 2);
+  expect(shown[0]).toMatch(/^2\..*Check spelling.*exit 1/);
+  expect(lastSteps(workspace, sessionId).slice(-shown.length)).toEqual(shown);
+});
+
+test("/show opens the failed check before a later passing one and the short report keeps its last twenty lines", () => {
+  step("one", "fs.read", { path: "notes" }, "one");
+  const lines = Array.from({ length: 25 }, (_, i) => "issue " + (i + 1));
+  const output = writer.recordProjectedEvidence({ eventType: "audit", payload: lines.join("\n"), meta: {
+    kind: "native-validation", phase: "check-result", checkId: "spell", callId: "spelling", status: "failed", exitCode: 1
+  } });
+  writer.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { kind: "native-validation", phase: "finished", checks: [
+    { id: "spell", title: "Check spelling", status: "failed", callId: "spelling", exitCode: 1, timedOut: false, reason: null, outputEventId: output.eventId },
+    { id: "format", title: "Check layout", status: "passed", callId: "layout", exitCode: 0, timedOut: false, reason: null, outputEventId: null }
+  ] } });
+  const full = openSteps(workspace, sessionId, "last");
+  expect(full).toEqual(openSteps(workspace, sessionId, 2));
+  expect(full[0]).toContain("Check spelling");
+  expect(full.slice(1)).toEqual(lines.map(line => "    " + line));
+  expect(openSteps(workspace, sessionId, 3)[0]).toContain("Check layout");
+  const summary = failedChecks(workspace, sessionId);
+  expect(summary[0]).toMatch(/Check spelling.*failed/);
+  expect(summary.slice(1)).toEqual(["    Its last 20 lines:", ...lines.slice(-20).map(line => "    " + line)]);
 });
 
 function checkRun(payload: string): void {

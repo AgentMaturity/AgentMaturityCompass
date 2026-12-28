@@ -116,3 +116,23 @@ it("lists public project changes and omits AMC state and sealed project files", 
   for (const file of [".amc/state", "a4-projects/agent/private/key", "a4-projects/agent/private/job", "a4-projects/agent/brief", ".amc-notes"]) put(file, "changed");
   expect((await list()).files.map(file => file.path).sort()).toEqual([".amc-notes", "a4-projects/agent/brief"]);
 });
+
+it("shows changes with every configured Git filter switched off", async () => {
+  git("config", "filter.docs.clean", "cat");
+  git("config", "filter.docs.smudge", "cat");
+  git("config", "filter.media.required", "true");
+  put("a.txt", "revised\n");
+  const changes = await list();
+  expect(changes.files.map(item => item.path)).toEqual(["a.txt"]);
+  const calls = asked.slice(1);
+  expect(calls.length).toBeGreaterThan(0);
+  for (const { command } of calls) {
+    for (const name of ["docs", "media"]) {
+      for (const setting of ["clean=", "smudge=", "process=", "required=false"]) {
+        const option = `filter.${name}.${setting}`;
+        expect(command.filter(value => value === option)).toEqual([option]);
+        expect(command[command.indexOf(option) - 1]).toBe("-c");
+      }
+    }
+  }
+});

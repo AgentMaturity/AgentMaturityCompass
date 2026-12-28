@@ -374,3 +374,9 @@ test("Web search opens once when Connections redraws after a visit from Find", a
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center" });
   } finally { vi.unstubAllGlobals(); }
 });
+
+test("Web search on Connections links to the search settings in AIs", () => {
+  const html = String(view({ ...first, connect: true }));
+  expect(html).toMatch(/href="\.\/integrations\?view=ais#web-search"[^>]*>[\s\S]*?Web search/);
+  expect(String(view({ ...first, connect: true, view: "ais", keys: { ...first.keys, search: { address: "", company: null, problem: null, words: "" } } }))).toContain('id="web-search"');
+});

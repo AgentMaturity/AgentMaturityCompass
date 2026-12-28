@@ -168,6 +168,8 @@ test("checks sort by layer and edits preserve identity, time limits and watch no
   expect(findChecks(at.project)).toMatchObject({ found: [{ command: "npm test", script: "vitest" }], refused: ["build"] });
   const testRun = { command: "npm test", title: "Suite" };
   const list = change(base, { keep: [testRun, { command: "lint", kind: "static", minutes: 1 }] });
+  expect(myChecksView(base).tells).toBe(false);
+  expect(myChecksView(list).tells).toBe(true);
   expect(myChecksView(list).checks.map(check => check.command)).toEqual(["lint", "npm test"]);
   expect(checkChange(base, list).join(" ")).toMatch(/looks at the text.*1 minute.*runs the tests.*2 minutes/);
   expect(aboutChecks(base, list)).toContain("same rules");

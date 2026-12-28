@@ -114,3 +114,26 @@ describe("SH-PROVIDERS-02 reasoning params", () => {
     }
   });
 });
+
+test.each([
+  ["anthropic", "claude-opus-5", { thinking: { type: "adaptive", display: "summarized" } }],
+  ["gemini", "gemini-2.5-pro", { generationConfig: { thinkingConfig: { includeThoughts: true } } }],
+  ["openai-responses", "gpt-5", { reasoning: { summary: "auto" } }],
+  ["ollama", "small", null]
+] as const)("%s takes the thinking summary choice without changing other request fields", (provider, model, summary) => {
+  const make = (thinkingSummary?: string) => paramsFor(provider, 4096, { model, thinkingSummary });
+  const usual = make();
+  expect(JSON.stringify(usual)).not.toMatch(/summarized|includeThoughts|"summary"/);
+  expect(make("never")).toEqual(usual);
+  if (summary === null) expect(make("always")).toEqual(usual);
+  else expect(make("always")).toMatchObject(summary);
+  expect(make("usual")).toEqual(provider === "openai-responses" ? usual : make("always"));
+  expect(() => make("sometimes")).toThrow("--thinking-summary takes usual, always or never.");
+});
+
+test("the terminal names the thinking choice when OpenAI refuses a summary", async () => {
+  const { renderNativeRunDiagnostics } = await import("../src/agent/nativeFailureGuidance.js");
+  const row = { eventId: "request", source: "request-failure", turn: 1, step: 1 };
+  expect(renderNativeRunDiagnostics([{ ...row, summaryRefused: true }])).toContain("OpenAI gives this organisation no summary of the thinking; --thinking-summary never asks without one");
+  expect(renderNativeRunDiagnostics([row])).not.toContain("--thinking-summary");
+});

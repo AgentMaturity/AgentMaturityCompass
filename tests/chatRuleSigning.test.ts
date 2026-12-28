@@ -69,3 +69,57 @@ test("a local AI offers signed OpenAI search only while its key is available", a
   expect(await offered("fictional-search-key")).toMatchObject({ available: true, service: true, message: expect.stringMatching(/OpenAI.*one cent/) });
   expect(await offered()).toEqual({ available: false, message: expect.stringMatching(/OpenAI.*does not find its key.*Connections/) });
 }, 60_000);
+
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { folderWish } from "../src/rules/openFolders.js";
+import * as listChange from "../src/rules/listChange.js";
+import * as agentRules from "../src/governor/agentRules.js";
+
+test("a folder question shows the same real place for a relative name, a home path and a link", () => {
+  const dir = folder(), home = folder(), other = join(home, "work notes");
+  mkdirSync(other);
+  vi.stubEnv("HOME", home);
+  symlinkSync(other, join(dir, "link"));
+  for (const path of [relative(dir, other), "~/work notes", "link"]) {
+    expect(folderWish(dir, "default", { folder: path, question: "Read?" }, false)).toEqual([{ folder: other, question: "Read?" }]);
+  }
+});
+
+test("a missing, closed or non-folder name gives the AI the same answer", () => {
+  const dir = folder(), outside = folder();
+  writeFileSync(join(outside, "note"), "hello");
+  mkdirSync(join(outside, ".ssh"));
+  for (const path of ["note", "absent", ".ssh"]) expect(folderWish(dir, "default", { folder: join(outside, path) }, true))
+    .toBe("AMC cannot open this folder for you. Name another one, or ask the person for what you need.");
+});
+
+test("an open folder needs a new chat only when this one has no folder reader", async () => {
+  const dir = folder(), path = folder();
+  await sign(dir, { folder: { path, agent: "default", on: true } });
+  expect(folderWish(dir, "default", { folder: path }, true)).toBe(`This folder is open already. Call folder_read with folder ${path}.`);
+  expect(folderWish(dir, "default", { folder: path }, false)).toContain("start a new chat");
+});
+
+test("a plan and an agent confined to one folder keep a new folder closed", () => {
+  const dir = folder(), wish = { folder: folder() };
+  vi.spyOn(listChange, "planFixesList").mockReturnValue(true);
+  expect(folderWish(dir, "default", wish, false)).toBe("A signed plan fixes the tools of this folder.");
+  vi.spyOn(agentRules, "readAgentRules").mockReturnValue({ state: "signed", rules: { folder: "docs" } } as ReturnType<typeof agentRules.readAgentRules>);
+  expect(folderWish(dir, "default", wish, true)).toContain("cannot open this folder");
+});
+
+test("closing one folder leaves the other open and closing the last removes the folder reader", async () => {
+  const dir = folder(), first = folder(), second = folder();
+  const change = (path: string, on: boolean) => sign(dir, { folder: { path, agent: "default", on } });
+  await change(first, true);
+  await change(second, true);
+  const row = (path: string) => ({ path, agent: "default", problem: null });
+  expect((await view(dir)).folders?.open).toEqual([row(first), row(second)]);
+  await change(first, false);
+  expect((await view(dir)).folders?.open).toEqual([row(second)]);
+  expect(listText(dir)).toContain("folder_read");
+  await change(second, false);
+  expect((await view(dir)).folders?.open).toEqual([]);
+  expect(listText(dir)).not.toContain("folder_read");
+}, 60_000);

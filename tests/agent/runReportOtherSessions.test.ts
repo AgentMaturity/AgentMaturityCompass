@@ -97,6 +97,12 @@ async function checkChat(workspace: string, sessionId: string) {
   }
 }
 
+function waitingLine(id: string, neighbours: readonly string[]): string {
+  let length = 4;
+  while (neighbours.some(other => other !== id && other.startsWith(id.slice(0, length)))) length++;
+  return `The check of the whole folder still waits for the chat “New chat” (${id.slice(0, length)}).`;
+}
+
 test.each([true, false])("session check names the waiting chats and only passes with a confirmed key (confirmed %s)", async confirmed => {
   const { workspace, open, sessionId } = finishedSession();
   clearAgentMarkersForTest();
@@ -105,7 +111,9 @@ test.each([true, false])("session check names the waiting chats and only passes 
   try {
     const { words, code } = await checkChat(workspace, sessionId);
     expect(words).toContain(confirmed ? "Checked:" : "Half checked:");
-    for (const other of others) expect(words).toContain(`still waits for the chat “New chat” (${other.sessionId.slice(0, 4)})`);
+    const neighbours = [sessionId, ...others.map(other => other.sessionId)];
+    for (const other of others) expect(words).toContain(waitingLine(other.sessionId, neighbours));
+    expect(words.match(/The check of the whole folder still waits/g)).toHaveLength(2);
     if (confirmed) expect(code).toBe(0);
     else expect(code).not.toBe(0);
   } finally {
@@ -122,7 +130,8 @@ test.each([true, false])("session check distinguishes a sound chat from open and
     const { words, code } = await checkChat(workspace, sessionId);
     expect(words).toContain(confirmed ? "Not checked to the end: AMC found no fault" : "Half checked:");
     expect(words).toContain("somebody set them aside");
-    expect(words).toContain(`still waits for the chat “New chat” (${other.sessionId.slice(0, 4)})`);
+    expect(words).toContain(waitingLine(other.sessionId, [sessionId]));
+    expect(words).toContain(`amc chat --session ${other.sessionId}`);
     expect(words).not.toContain("This record does not check out");
     expect(code).not.toBe(0);
   } finally { other.close({ reason: "completed" }); }

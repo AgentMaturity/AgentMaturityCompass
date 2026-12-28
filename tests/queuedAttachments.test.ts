@@ -42,3 +42,11 @@ test("picture checks distinguish short incidental bytes from a program header", 
   expect(detonateAttachment("file.exe", "").safe).toBe(false);
   expect(detonateAttachment("file.txt", "MZ\x00").safe).toBe(false);
 });
+
+test.each([["a.b.png", true], ["a.exe.png", false], ["a.sh.png", false], ["a.docm.pdf", false]] as const)(
+  "attachment names are checked before the final extension (%s)", (name, safe) => {
+    const bytes = name.endsWith(".pdf") ? Buffer.from("%PDF-1.7") : Buffer.from("89504e470d0a1a0a", "hex");
+    const verdict = detonateAttachment(name, bytes.toString("latin1"), bytes);
+    expect(verdict.safe).toBe(safe);
+    if (!safe) expect(verdict.threats).toContain("Double extension detected");
+  });

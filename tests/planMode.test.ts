@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToolRegistry, defineTool } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { applyPlanMode, PLAN_MODE_DENIAL, PLAN_MODE_GUARD, planModeDenies } from "../src/agent/planMode.js";
@@ -114,6 +114,40 @@ describe("amc agent-loop run --plan", () => {
     const verified = await verifyAgentRun(workspace, planning.summary!.sessionId);
     expect(verified.integrityOk).toBe(true);
   });
+
+  it("the terminal stream shows the parent's words and keeps a helper's live text in its own chat", async () => {
+    const runner = await import("../src/kernel/agentLoopRunner.js"), options = await import("../src/cli-agent-options.js");
+    const preview = vi.fn(), printer = vi.spyOn(options, "liveTextPreviewPrinter").mockReturnValue(preview);
+    const compose = runner.runComposedTurn;
+    const joined = vi.spyOn(runner, "runComposedTurn").mockImplementation(input => compose({ ...input, onReady(handle) {
+      input.onReady!(handle);
+      for (const sessionId of [handle.sessionId, "helper"]) input.onLiveText!({ sessionId, kind: "text", headerEventId: "fixture", trust: "provisional", text: "Preview " + sessionId });
+    } }));
+    try {
+      const result = await runCli(["Hello", "--tools", "workspace", "--stream"]);
+      expect(result.failed, result.errors.join(" ")).toBe(false);
+      const previews = preview.mock.calls.map(([event]) => event.text).filter(text => text?.startsWith("Preview "));
+      expect(previews).toEqual(["Preview " + result.summary!.sessionId]);
+    } finally { joined.mockRestore(); printer.mockRestore(); }
+  }, 120_000);
+
+  it.each(["READ_ONLY", "READ_ONLY,WRITE_LOW", "WRITE_HIGH"])("planning checks the helper scope %s", async scope => {
+    const { initToolsConfig, loadToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+    const config = loadToolsConfig(workspace);
+    if (!config.tools.allowedTools.some(tool => tool.name === "delegate")) initToolsConfig(workspace, { ...config,
+      tools: { ...config.tools, allowedTools: [...config.tools.allowedTools, { name: "delegate", actionClass: "READ_ONLY" }] } });
+    const plan = await runCli([write, "--tools", "workspace", "--plan", "--delegate", "--delegate-scope", scope]);
+    if (scope === "READ_ONLY") {
+      expect(plan.failed, plan.errors.join(" ")).toBe(false);
+      expect(plan.summary?.sessionId).toBeTruthy();
+      expect(plan.errors.join(" ")).toContain("delegates are scoped to: READ_ONLY");
+    } else {
+      expect(plan.failed).toBe(true);
+      expect(plan.errors.join(" ")).toContain("unless --delegate-scope is READ_ONLY");
+      expect(plan.summary).toBeNull();
+    }
+    expect(existsSync(planned())).toBe(false);
+  }, 120_000);
 
   it("refuses --plan with --delegate, with --goal-rounds and without workspace tools, before any session row", async () => {
     // MUTATION: drop the --validate refusal and a planning turn runs checks plan mode can only deny.

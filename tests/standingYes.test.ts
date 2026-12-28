@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
+import { sha256Hex } from "../src/utils/hash.js";
+import { canonicalize } from "../src/utils/json.js";
 import { approvalCallField } from "../src/evidence/sessionAudit.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
@@ -15,7 +17,7 @@ import { inspectApprovalChainIntegrity, listApprovalDecisions, type ApprovalRequ
 import { listApprovalInbox } from "../src/approvals/approvalInbox.js";
 import { approvalRequestBindingDigest } from "../src/approvals/approvalSchemas.js";
 import { GIT_ABOVE } from "../src/rules/commandSites.js";
-import { commandAsksEachTime, chatYesRefusal, EACH_TIME, endYesForChat, NO_FENCE, RULE, SENDS, standingYesNow, UNREAD } from "../src/approvals/standing/grant.js";
+import { commandAsksEachTime, commandsRefusal, whyAgain, chatYesRefusal, EACH_TIME, endYesForChat, NO_FENCE, RULE, SENDS, standingYesNow, UNREAD } from "../src/approvals/standing/grant.js";
 import { listStandingYes, standingDir, STANDING_YES_MS } from "../src/approvals/standing/record.js";
 import { addUser, setUserRoles } from "../src/auth/authApi.js";
 import { askedStep, sessionActions } from "../src/evidence/sessionAudit.js";
@@ -210,14 +212,20 @@ describe("a yes for the whole chat", () => {
     const typing = (letter: string, event: { helper?: string; harnessCheck?: string } = {}) => async (request: ApprovalRequestRecord) => {
       const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
       const log = (line: string) => { logs.push(line); };
-      const replies = letter === "c" ? ["?", "c", "n"] : letter === "f" ? ["?", "f", "y"] : ["?", letter];
+      const replies = letter === "ry" ? ["r", "y"] : letter === "rn" ? ["r", "n", "n"] : letter === "c" ? ["?", "c", "n"] : letter === "f" ? ["?", "f", "y"] : ["?", letter];
       const called = prompts.length, logged = logs.length;
       const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused.js", question: async () => "", log, error: log,
         answer: async (prompt, _signal, letters) => { prompts.push(prompt); choices.push([...letters]); const reply = replies.shift(); return reply && letters.includes(reply) ? reply : null; } });
       child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: request.intentId,
         approvalRequestId: request.approvalRequestId, call: askedStep(workspace, request)!.call, ...event });
-      await vi.waitFor(() => expect(logs.slice(logged).join("\n")).toMatch(/Allowed for this chat|Refused\. Recorded|Signed for /), { timeout: 20_000 });
+      await vi.waitFor(() => expect(logs.slice(logged).join("\n")).toMatch(/Commands are allowed for this chat|Allowed for this chat|Refused\. Recorded|Signed for /), { timeout: 20_000 });
       await helper.close();
+      if (letter === "ry" || letter === "rn") {
+        expect(choices[called]).toContain("r");
+        expect(prompts[called + 1]).toContain("Commands without a question for this chat?");
+        expect(choices[called + 1]).toEqual(["y", "n"]);
+        return;
+      }
       const shown = [...prompts[called]!.matchAll(/(?:^| )([a-z]) \(/g)].map(match => match[1]);
       expect([...logs.slice(logged).join(" ").matchAll(/With ([a-z]),/g)].map(match => match[1])).toEqual(shown);
       expect(choices[called]).toEqual([...shown, "?"]);
@@ -323,13 +331,7 @@ describe("a yes for the whole chat", () => {
     expect((await step(TEST, { chat })).asked).toBe(1);
   }, 180_000);
 
-  it("stands in the lists of the giver and of owners only, and each of them can end it", async () => {
-    const { chat } = await begin();
-    const second = await step(TEST, { chat }), [record] = listStandingYes(workspace);
-    const events = readNativeTaskProjection(workspace, chat, "default").events;
-    expect(events.filter(event => event.kind === "tool-update").map(event => event.allowed ?? null)).toEqual([null, { by: "ada", since: Date.parse(record!.from) }]);
-    expect(second.asked).toBe(0);
-    const call = async (method: string, path: string, userId: string | null, roles: string[], over: Partial<ApiRouteContext> = {}) => {
+  const call = async (method: string, path: string, userId: string | null, roles: string[], over: Partial<ApiRouteContext> = {}) => {
       let status = 0, body = "";
       const res = { headersSent: false, setHeader: () => undefined, writeHead: (code: number) => { status = code; return res; }, end: (text?: string) => { body = text ?? ""; } };
       const context = { workspace, principal: "someone", roles: new Set(roles), revalidateAuthority: () => true,
@@ -337,6 +339,136 @@ describe("a yes for the whole chat", () => {
       await handleStandingRoute(path, method, { url: path } as never, Object.defineProperty(res, "statusCode", { set: (code: number) => { status = code; }, get: () => status }) as never, context);
       return { status, body: JSON.parse(body) as { data?: { steps?: { id: string; command: string; mine: boolean }[]; ended?: boolean; signed?: boolean } } };
     };
+
+  it.each(["first", "n", "t", "r"])("one minute ends the %s question without signing an answer", async where => {
+    terminal();
+    const inbox = await import("../src/approvals/approvalInbox.js");
+    const { asked } = await step(TEST, { person: async request => {
+      const item = inbox.getApprovalInboxItem({ workspace, agentId: "default", approvalRequestId: request.approvalRequestId });
+      const now = Date.now(), lines: string[] = [], prompts: string[] = [];
+      const pending = vi.spyOn(inbox, "getApprovalInboxItem").mockReturnValue({ ...item, request: { ...item.request, createdTs: now - 59_900, expiresTs: now + 100 } });
+      const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
+      const log = (line: string) => { lines.push(line); };
+      // Only the terminal sees the last 100 ms of a minute-long question. The agent keeps its own clock.
+      const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused.js", log, error: log,
+        question: async prompt => { prompts.push(prompt); return new Promise<string>(() => {}); },
+        answer: async (prompt, signal, letters) => {
+          prompts.push(prompt);
+          if (prompts.length === 1 && where !== "first") { expect(letters).toContain(where); return where; }
+          return new Promise<null>(resolve => signal.addEventListener("abort", () => resolve(null), { once: true }));
+        } });
+      try {
+        child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: request.intentId,
+          approvalRequestId: request.approvalRequestId, call: askedStep(workspace, request)!.call });
+        await vi.waitFor(() => expect(lines.join(" ")).toContain("1 minute is over"), { timeout: 5_000 });
+        expect(prompts).toHaveLength(where === "first" ? 1 : 2);
+        expect(prompts.at(-1)).toContain(({ first: "Allow this", n: "Why not", t: "What should", r: "Commands without a question" } as Record<string, string>)[where]);
+        expect(lines.join(" ")).toContain("1 minute is over, so AMC stopped. Nothing was allowed.");
+        expect(decisionsOf(request)).toEqual([]);
+        expect(listStandingYes(workspace)).toEqual([]);
+      } finally { pending.mockRestore(); await helper.close(); }
+      return no(request);
+    } });
+    expect(asked).toBe(1);
+  }, 120_000);
+
+  it("r followed by n returns to the command and grants nothing", async () => {
+    const { typing, logs, prompts } = terminal();
+    const { last } = await step(TEST, { person: typing("rn") });
+    expect(logs.join(" ")).toContain("Nothing changed.");
+    expect(prompts[2]).toEqual(prompts[0]);
+    expect(decisionsOf(last).map(vote => vote.decision)).toEqual(["DENY"]);
+    expect(listStandingYes(workspace)).toEqual([]);
+    expect(ran).toEqual([]);
+  }, 120_000);
+
+  it("r followed by y covers another command with its own signed question and answer", async () => {
+    const { typing } = terminal();
+    const first = await step(TEST, { person: typing("ry") });
+    const [held] = standingYesNow(workspace, first.chat);
+    expect(held?.record.covers).toBe("commands");
+    const reply = await call("GET", "/api/v1/approvals/standing", null, ["OWNER"]);
+    expect(reply.body.data?.steps).toContainEqual(expect.objectContaining({ covers: "commands", sessionId: first.chat, id: held!.record.standingId }));
+    const second = await step({ command: "npm run build" }, { chat: first.chat });
+    expect(second.asked).toBe(0);
+    expect(second.last.approvalRequestId).not.toBe(first.last.approvalRequestId);
+    expect(decisionsOf(second.last)).toMatchObject([{ decision: "APPROVE_EXECUTE", standing: { record: held!.record.standingId } }]);
+    for (const request of [first.last, second.last]) {
+      expect(inspectApprovalChainIntegrity({ workspace, agentId: "default", approvalRequestId: request.approvalRequestId }).valid).toBe(true);
+    }
+    expect(whyAgain(workspace, second.last, { ...askedStep(workspace, second.last)!, background: true })).toContain("What runs on in the background asks each time.");
+    expect(ran).toHaveLength(2);
+  }, 180_000);
+
+  it.each(["NATIVE_MCP_PROMPT", "TOOL_CALL_ALLOWED", "NATIVE_WEB_EGRESS"])("a command asks again after outside text from %s", async auditType => {
+    const { typing } = terminal();
+    if (auditType === "NATIVE_WEB_EGRESS") {
+      const list = loadVerifiedToolsConfigSnapshot(workspace).config!;
+      snapshots.initToolsConfig(workspace, { ...list, tools: { ...list.tools, allowedTools: list.tools.allowedTools.map(tool =>
+        tool.name === "bash" ? { ...tool, nativeSandbox: { ...tool.nativeSandbox!, afterWeb: "usual" } } : tool) } });
+      const signed = loadVerifiedToolsConfigSnapshot(workspace).config!;
+      expect(snapshots.findToolDefinition(signed, "bash")!.nativeSandbox?.afterWeb).toBe("usual");
+    }
+    const { chat, last } = await step(TEST, { person: typing("ry") });
+    const pending = askedStep(workspace, last)!, rows = sessions.readNativeSessionEvents(workspace, chat);
+    expect(standingYesNow(workspace, chat)).toHaveLength(1);
+    const source = vi.spyOn(sessions, "readNativeSessionEvents").mockReturnValue([...rows,
+      { ...rows[0]!, ts: Date.now(), event_type: "audit", meta_json: JSON.stringify({ auditType, decision: "allow", toolName: "add_note", effectiveMode: "EXECUTE" }) }]);
+    try {
+      expect(standingYesNow(workspace, chat)).toEqual([]);
+      expect(whyAgain(workspace, last, pending)).toBe(AFTER_YES);
+    } finally { source.mockRestore(); }
+  }, 120_000);
+
+  it("a key in the command description keeps a separate question", async () => {
+    const { asked } = await step(TEST, { person: async request => {
+      const pending = askedStep(workspace, request)!;
+      const call = { toolName: "bash", arguments: { ...TEST, description: "sk-" + "a".repeat(24) } };
+      expect(commandsRefusal(workspace, boundTo(request, call), { ...pending, call }, { userId: request.initiator!, authentication: "terminal" }))
+        .toBe("Something in this step looks like a key, so AMC asks each time.");
+      return no(request);
+    } });
+    expect(asked).toBe(1);
+  }, 120_000);
+
+  it("command permission belongs to the one owner in their own ordinary folder and chat", async () => {
+    const { asked } = await step(TEST, { person: request => {
+      const pending = askedStep(workspace, request)!, giver = { userId: request.initiator!, authentication: "terminal" as const };
+      const reason = () => commandsRefusal(workspace, request, pending, giver);
+      expect(reason()).toBeNull();
+      expect(commandsRefusal(workspace, request, { ...pending, mayStand: false }, giver)).toBe(RULE);
+      expect(commandsRefusal(workspace, { ...request, requiredApprovals: 2 }, pending, giver)).toBe(EACH_TIME);
+      expect(commandsRefusal(workspace, request, pending, { ...giver, userId: "someone-else" })).toContain("chat of your own");
+      backend.ready = false;
+      expect(reason()).toBe(NO_FENCE);
+      backend.ready = true;
+      addUser({ workspace, username: "ines", password: OWNER.password, roles: ["OWNER"] });
+      expect(reason()).toContain("Only the one owner");
+      mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+      expect(reason()).toContain("regulated work");
+      return no(request);
+    } });
+    expect(asked).toBe(1);
+    expect(listStandingYes(workspace)).toEqual([]);
+  }, 120_000);
+
+  it.each([["npm test ../other", "This command names a place outside this folder, so AMC asks each time."],
+    ["npm test && npm run build", "This is more than one command, so AMC asks each time."],
+    ["rm notes.txt", SENDS], ["git push", SENDS]])(
+    "the terminal asks separately for %s", async (command, reason) => {
+      const { asked } = await step({ command }, { person: request => {
+        expect(commandsRefusal(workspace, request, askedStep(workspace, request)!, { userId: request.initiator!, authentication: "terminal" })).toBe(reason);
+        return no(request);
+      } });
+      expect(asked).toBe(1);
+    }, 120_000);
+
+  it("stands in the lists of the giver and of owners only, and each of them can end it", async () => {
+    const { chat } = await begin();
+    const second = await step(TEST, { chat }), [record] = listStandingYes(workspace);
+    const events = readNativeTaskProjection(workspace, chat, "default").events;
+    expect(events.filter(event => event.kind === "tool-update").map(event => event.allowed ?? null)).toEqual([null, { by: "ada", since: Date.parse(record!.from) }]);
+    expect(second.asked).toBe(0);
     const LIST = "/api/v1/approvals/standing", END = `${LIST}/${record!.standingId}/end`, giver = record!.givenBy.userId;
     expect((await call("GET", LIST, giver, ["APPROVER"])).body.data!.steps).toEqual([expect.objectContaining({ id: record!.standingId, command: "npm test", folder: ".", givenBy: "ada", mine: true })]);
     expect((await call("GET", LIST, "grace", ["OWNER"])).body.data!.steps).toEqual([expect.objectContaining({ mine: false })]);
@@ -368,6 +500,131 @@ it("a signed change to the House rules asks about the same command again", async
   expect(new Set(ids).size).toBe(2);
   expect(ran).toHaveLength(0);
 }, 60_000);
+
+import * as snapshots from "../src/toolhub/toolhubValidators.js";
+import * as sessions from "../src/session/readNativeSessionEvents.js";
+import { listVerifiedUsers } from "../src/auth/authApi.js";
+import { appendOpsAuditEvent } from "../src/ops/audit.js";
+import { AFTER_YES } from "../src/enforce/ownChatInput.js";
+import { CLOSE_NAMES_FIRST } from "../src/rules/commandQuestions.js";
+import { commandsHereRefusal } from "../src/approvals/standing/commands.js";
+
+it("the page offers command consent to the owner who began the chat", async () => {
+  const { asked } = await step(TEST, { person: request => {
+    const userId = listVerifiedUsers(workspace).users.find(person => person.username === OWNER.username)!.userId;
+    const viewer = { isAdmin: false, roles: ["OWNER"], userId, sessionAuthSource: "LOCAL_USER" };
+    const field = (id: string) => approvalCallField(workspace, { ...request, initiator: "session:LOCAL_USER:" + id }, "PENDING", viewer);
+    expect(field(userId)).toMatchObject({ chatYes: true, chatCommands: true });
+    expect(field("another")).not.toHaveProperty("chatCommands");
+    return no(request);
+  } });
+  expect(asked).toBe(1);
+}, 120_000);
+
+it("the command offer requires closed secret files, a closed home and no rule that always asks", async () => {
+  const { asked } = await step(TEST, { person: request => {
+    const snapshot = loadVerifiedToolsConfigSnapshot(workspace), list = snapshot.config!;
+    const bash = snapshots.findToolDefinition(list, "bash")!, pending = askedStep(workspace, request)!;
+    const spy = vi.spyOn(snapshots, "loadVerifiedToolsConfigSnapshot");
+    const giver = { authentication: "terminal" as const, userId: request.initiator! };
+    const change = (patch: Partial<typeof bash>) => spy.mockReturnValue({ ...snapshot, config: { ...list, tools: { ...list.tools,
+      allowedTools: list.tools.allowedTools.map(tool => tool === bash ? { ...tool, ...patch } : tool) } } });
+    try {
+      change({ questions: { ...bash.questions, always: ["npm test"] } });
+      expect(commandsRefusal(workspace, request, pending, giver)).toBe(RULE);
+      change({ nativeSandbox: { ...bash.nativeSandbox!, hiddenNames: [] } });
+      expect(commandsHereRefusal(workspace, request, pending.sessionId, giver)).toBe(CLOSE_NAMES_FIRST);
+      if (process.platform === "darwin") {
+        const { homeReading: _reading, ...sandbox } = bash.nativeSandbox!;
+        change({ nativeSandbox: sandbox });
+        expect(commandsHereRefusal(workspace, request, pending.sessionId, giver)).toContain("rest of your home folder");
+      }
+    } finally { spy.mockRestore(); }
+    return no(request);
+  } });
+  expect(asked).toBe(1);
+}, 120_000);
+
+it.each(["waiting", "recurring"])("a %s message sent by AMC keeps its command question", async kind => {
+  const { asked } = await step(TEST, { person: request => {
+    const pending = askedStep(workspace, request)!, giver = { authentication: "terminal" as const, userId: request.initiator! };
+    const reason = () => commandsRefusal(workspace, request, pending, giver);
+    expect(reason()).toBeNull();
+    appendOpsAuditEvent({ workspace, auditType: "CHAT_MESSAGE_WENT_BY_ITSELF", ...(kind === "waiting" && { subjectId: pending.sessionId }), payload: { kind } });
+    expect(reason()).toContain("Nobody pressed for this message now");
+    return no(request);
+  } });
+  expect(asked).toBe(1);
+}, 120_000);
+
+it.each(["native-validation", "native-verify-baseline", "native-goal-check"])("the source of the check matters for command permission (%s)", async kind => {
+  const { asked } = await step(TEST, { person: request => {
+    const pending = askedStep(workspace, request)!, rows = sessions.readNativeSessionEvents(workspace, pending.sessionId);
+    const changed = rows.map(row => {
+      if (row.event_type !== "tool/call") return row;
+      const call = JSON.parse(row.meta_json) as { toolCallId: string };
+      return { ...row, event_type: "audit" as const, meta_json: JSON.stringify({ kind, phase: "check-start", callId: call.toolCallId }) };
+    });
+    const source = vi.spyOn(sessions, "readNativeSessionEvents").mockReturnValue(changed);
+    try {
+      const why = commandsRefusal(workspace, request, pending, { authentication: "terminal", userId: request.initiator! });
+      if (kind === "native-goal-check") expect(why).toContain("Nobody pressed");
+      else expect(why).toBeNull();
+    } finally { source.mockRestore(); }
+    return no(request);
+  } });
+  expect(asked).toBe(1);
+}, 120_000);
+
+function boundTo(request: ApprovalRequestRecord, call: { toolName: string; arguments: object }): ApprovalRequestRecord {
+  const { authorizationIntent: _intent, ...question } = request;
+  return { ...question, toolName: call.toolName, boundHashes: { ...request.boundHashes, intentHash: sha256Hex(canonicalize(call)) } };
+}
+
+it.each([
+  ["a key", "Something in this step looks like a key, so AMC asks each time."],
+  ["a cut off preview", "AMC cannot show this step whole, so it asks each time."],
+  ["two people", EACH_TIME],
+  ["regulated work", "This folder is for regulated work, so AMC asks each time."]
+])("a tool of a reviewed program asks each time for %s", async (caseName, reason) => {
+  const { asked } = await step(TEST, { person: request => {
+    const pending = askedStep(workspace, request)!;
+    const snapshot = loadVerifiedToolsConfigSnapshot(workspace), list = snapshot.config!;
+    const tool = { ...snapshots.findToolDefinition(list, "bash")!, name: "add_note", requireExecTicket: false,
+      actionClass: "WRITE_LOW" as const, context: { kind: "mcp" as const, server: { id: "notes", name: "notes" } } };
+    const spy = vi.spyOn(snapshots, "loadVerifiedToolsConfigSnapshot").mockReturnValue({ ...snapshot,
+      config: { ...list, tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, tool] } } });
+    const refusal = (text: string, requiredApprovals = 1) => {
+      const call = { toolName: tool.name, arguments: { text } };
+      return chatYesRefusal(workspace, { ...boundTo(request, call), actionClass: tool.actionClass, requiredApprovals }, { ...pending, call }, true);
+    };
+    try {
+      expect(refusal("milk")).toBeNull();
+      if (caseName === "regulated work") mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+      const words = caseName === "a key" ? "sk-" + "a".repeat(24) : caseName === "a cut off preview" ? "x".repeat(501) : "milk";
+      expect(refusal(words, caseName === "two people" ? 2 : 1)).toBe(reason);
+    } finally { spy.mockRestore(); }
+    return no(request);
+  } });
+  expect(asked).toBe(1);
+}, 120_000);
+
+it("the first command of a goal comes from the person and the separate goal check asks again", async () => {
+  const config = snapshots.loadToolsConfig(workspace);
+  snapshots.initToolsConfig(workspace, { ...config, tools: { ...config.tools,
+    afterEdits: { checks: [{ id: "tests", title: "Tests", command: "npm test", timeoutMs: 20_000 }] } } });
+  const questions: { session: string; why: string | null }[] = [];
+  const result = await step({ command: "npm run build" }, { firstRound: true, person: request => {
+    const pending = askedStep(workspace, request)!;
+    questions.push({ session: pending.sessionId, why: commandsHereRefusal(workspace, request, pending.sessionId,
+      { authentication: "terminal", userId: request.initiator! }) });
+    return answer(request);
+  } });
+  expect(questions).toHaveLength(2);
+  expect(questions[0]!.session).not.toBe(result.chat);
+  expect(questions[0]!.why).toBeNull();
+  expect(questions[1]).toEqual({ session: result.chat, why: expect.stringContaining("Nobody pressed") });
+}, 120_000);
 
 it("explains which commands need a fresh answer in every round", () => {
   const why = (command: string) => commandAsksEachTime(workspace, { toolName: "bash", arguments: { command } });

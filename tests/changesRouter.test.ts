@@ -201,12 +201,24 @@ test("the route itself, for the person of the chat and for others", async () => 
   expect(await ask(`chat=${chat}`, null)).toMatchObject({ status: 403, body: { error: "Open AMC on the computer where it runs." } });
   expect(await ask(`chat=${chat}`, native({ sessionAuthSource: "WORKSPACE_ROUTER" }))).toMatchObject({ status: 403 });
   expect(await ask(`chat=${chat}&answer=1`, native(), "/api/v1/changes/git")).toMatchObject({ status: 409, body: { code: "CHAT_NO_FOLDER" } });
+  const asOwner = (over = {}) => ({ ...native(), executionAllowed: () => true, owner: { userId, username: "x", confirm: () => Promise.reject(new Error("no password was asked for")) }, ...over });
+  const path = "/api/v1/changes/pull-request";
+  const shown = { chat, password: "x", host: "github.com", owner: "clinic", repository: "notes", commit: "b".repeat(40), branch: "week" };
+  for (const odd of [{ extra: true }, { host: "other" }, { owner: "" }, { branch: "" }, { repository: "" }, { commit: "b".repeat(39) }, { commit: "G".repeat(40) }, { password: undefined }]) {
+    expect(await ask("", asOwner(), path, { ...shown, ...odd }), JSON.stringify(odd)).toMatchObject({ status: 400 });
+  }
+  const signed = asOwner({ owner: { userId, username: "x", confirm: async () => undefined } });
+  expect(await ask("", signed, path, shown)).toMatchObject({ status: 409, body: { code: "CHANGES_NOT_SENT" } });
+  const copy = vi.spyOn(NativeTaskDescriptors.prototype, "read").mockReturnValue({ ...task, folderCopy: "second" });
+  try {
+    expect(await ask("", signed, path, shown)).toMatchObject({ status: 409, body: { code: "CHANGES_IN_COPY" } });
+  } finally { copy.mockRestore(); }
   const git = await ask(`chat=${chat}`, native(), "/api/v1/changes/git");
   expect(git.status).toBe(FENCE ? 200 : 409);
   if (FENCE) expect(git.body?.data?.files.find(({ path }) => path === "plan.txt")).toMatchObject({ text: null, why: "The rules of this folder close this file." });
   expect((await ask(`chat=${chat}`, native(), "/api/v1/changes/other")).mine).toBe(false);
   // Putting files back is the owner's, with the password, and never while AMC may only read.
-  const back = "/api/v1/changes/put-back", asOwner = (over = {}) => ({ ...native(), executionAllowed: () => true, owner: { userId, username: "x", confirm: () => Promise.reject(new Error("no password was asked for")) }, ...over });
+  const back = "/api/v1/changes/put-back";
   const body = { chat, files: ["workspace/output/b.txt"], head: "0".repeat(64), password: "x" };
   expect(await ask(`chat=${chat}`, native(), back)).toMatchObject({ status: 403, body: { code: "ACCOUNT_NEEDED" } });
   expect(await ask("", native(), back, body)).toMatchObject({ status: 403, body: { code: "ACCOUNT_NEEDED" } });

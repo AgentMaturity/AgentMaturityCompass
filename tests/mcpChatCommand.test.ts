@@ -1,10 +1,11 @@
 /** `/mcp` in the terminal chat: see, try and switch the tool programs without leaving the chat. */
 import { canonicalize } from "../src/utils/json.js";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("../src/setup/nativeInteractiveCommandAudit.js", () => ({ runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
+vi.mock("../src/setup/nativeInteractiveCommandAudit.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeInteractiveCommandAudit.js")>(), runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 // Only AMC's own commands end at once. The tool programs really start.
 vi.mock("node:child_process", async original => {
@@ -53,6 +54,7 @@ test("a person sees them, switches one off and on again, and each time the chat 
 }, 120_000);
 
 test("before the first answer there is nothing to copy, and /fork cancel gives a chat its tool programs back", async () => {
+  seedChat(folder, "session-1", "one", "OK", { provider: "ollama", model: "a-model" });
   const early = await chat(["/mcp off db", "one", "/mcp off notes", "/fork cancel", "two"]);
   expect(early.problems).toEqual([]);
   const [first, second] = went(early);
@@ -166,3 +168,103 @@ test.each(["off", "unreadable"])("requests, pages and completion start no progra
   expect(completion).toEqual([[], "/notes:"]);
   expect(f.log(folder)).toEqual(log);
 }, 120_000);
+
+import * as copies from "../src/toolhub/folderCopy.js";
+import * as place from "../src/toolhub/copyPlaces.js";
+import * as resultOfCopy from "../src/toolhub/copyResult.js";
+import * as chosenCopy from "../src/cli/copyOption.js";
+import * as scope from "../src/studio/chatCopyFolder.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { changeSettings } from "../src/settings/settingsStore.js";
+import { THIS_COMPUTER } from "../src/you/personalFile.js";
+import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { startingToolsConfig } from "../src/setup/startingRules.js";
+import { saveChatSettings, type ChatSettings } from "../src/setup/nativeChatInput.js";
+
+function allowCopy(listFromGit = false) {
+  clearAgentMarkersForTest();
+  const { tools } = startingToolsConfig();
+  const programs = loadToolsConfig(folder).tools.allowedTools.filter(tool =>
+    tool.context?.kind === "mcp" || (tool.name === "tool_search" && !tools.allowedTools.some(other => other.name === tool.name)));
+  initToolsConfig(folder, { tools: { ...tools, allowedTools: [...tools.allowedTools, ...programs] } });
+  trustFolderForTest(folder);
+  changeSettings(THIS_COMPUTER, { "chat.helpers": true }, { workspace: folder });
+  vi.spyOn(scope, "whyNotInCopy").mockReturnValue(null);
+  vi.spyOn(copies, "whyNoCopy").mockReturnValue(null);
+  vi.spyOn(copies, "copyStands").mockReturnValue(true);
+  if (listFromGit) return;
+  vi.spyOn(copies, "listCopies").mockResolvedValue([{ name: "notes-copy", branch: "notes-branch", head: "a".repeat(40) }]);
+  vi.spyOn(place, "copyTop").mockReturnValue(folder);
+  vi.spyOn(chosenCopy, "copyOfChat").mockImplementation((_, id) => id === "invoice" ? undefined : "notes-copy");
+  vi.spyOn(resultOfCopy, "onlyInCopy").mockResolvedValue({ open: [], leftOut: [], taken: [], since: [], removeMark: "read" });
+  vi.spyOn(resultOfCopy, "removeCopy").mockImplementation(async (_, __, yes) => await yes() ? { branch: "notes-branch", record: "removed" } : null);
+}
+
+test("a typed --delegate keeps the chat out of a folder copy", async () => {
+  allowCopy();
+  try {
+    const result = await chat(["/worktree notes-copy"], { tools: "workspace", delegate: true });
+    expect(result.problems.join(" ")).toContain("This chat was started with helpers");
+    expect(copies.listCopies).not.toHaveBeenCalled();
+  } finally { vi.restoreAllMocks(); }
+});
+
+test.each(["remove", "resume"])("a new chat keeps its copy until %s brings back the folder's helpers and programs", async way => {
+  allowCopy();
+  try {
+    if (way === "resume") {
+      seedChat(folder, "invoice", "Invoice", "Done");
+      const { mcpForChat } = await import("../src/mcp/mcpForChat.js");
+      const { kept } = mcpForChat({ workspace: folder, credentialsHome: f.home, without: null, began: undefined,
+        typed: { paths: [], pins: undefined }, approvalClass: "WRITE_HIGH" });
+      expect(kept.map(row => row.name)).toEqual(["user:db", "user:notes"]);
+      saveChatSettings(folder, "invoice", { tools: "workspace", provider: "ollama", model: "a-model", helpers: "3 5", servers: kept } as ChatSettings, f.home);
+    }
+    const back = way === "remove" ? ["/worktree remove", "remove"] : ["/resume invoice"];
+    const result = await chat(["/worktree notes-copy", "First", "/new", "Second", ...back, "Third"], { tools: "workspace", approvalMode: "default" });
+    expect(result.problems).toEqual([]);
+    expect(result.questions).toEqual(["First", "Second", "Third"]);
+    for (const args of result.runs.slice(0, 2)) {
+      expect(args[args.indexOf("--copy") + 1]).toBe("notes-copy");
+      expect(args).not.toContain("--delegate");
+      expect(names(args)).toEqual([]);
+    }
+    const next = result.runs[2]!;
+    expect(next).not.toContain("--copy");
+    expect(next).toContain("--delegate");
+    expect(next).toContain("--delegate-scope=READ_ONLY");
+    expect(names(next), result.said).toEqual(["db", "notes"]);
+  } finally { vi.restoreAllMocks(); }
+}, 120_000);
+
+test("a chat whose steps Ollama cannot copy keeps its programs until /clear", async () => {
+  seedChat(folder, "session-1", "one", "OK", { provider: "anthropic", result: "done" });
+  const result = await chat(["one", "/mcp off db", "two", "/clear", "three"]);
+  expect(result.problems).toEqual([]);
+  expect(result.said).toContain("This chat keeps its tool programs. To change them, AMC goes on in a copy");
+  expect(result.runs.map(names)).toEqual([["db", "notes"], ["db", "notes"], ["notes"]]);
+  expect(result.runs[1]).toContain("--session");
+  expect(result.runs[1]).not.toContain("--fork-from");
+}, 120_000);
+
+test("/worktree lists only copies still in the folder and keeps the chat when the person cancels", async () => {
+  const fenced = await import("../src/toolhub/fencedGit.js");
+  allowCopy(true);
+  try {
+    const entry = (name: string) => `worktree ${place.copyTop(folder, name)}\nHEAD ${"a".repeat(40)}\nbranch refs/heads/amc/${name}`;
+    for (const name of ["notes10", "notes2"]) mkdirSync(place.copyTop(folder, name), { recursive: true });
+    const list = vi.fn<(...args: string[]) => Promise<import("../src/toolhub/fencedGit.js").GitAnswer>>().mockResolvedValue({ code: 0, text: ["notes10", "missing", "notes2"].map(entry).join("\n\n"), problem: "", cut: false });
+    vi.spyOn(fenced, "gitIn").mockResolvedValue(list);
+    const result = await chat(["/worktree", "", "Stay here"], { tools: "workspace", approvalMode: "default" });
+    expect(result.problems).toEqual([]);
+    expect(list).toHaveBeenCalledWith("worktree", "list", "--porcelain");
+    expect(result.said).toContain("2. notes2, on the branch amc/notes2");
+    expect(result.said).toContain("3. notes10, on the branch amc/notes10");
+    expect(result.said).not.toContain("amc/missing");
+    expect(result.said).toContain("The chat goes on as before.");
+    expect(result.runs).toHaveLength(1);
+    expect(result.runs[0]).not.toContain("--copy");
+    expect(result.runs[0]).toContain("--delegate");
+    expect(names(result.runs[0]!)).toEqual(["db", "notes"]);
+  } finally { vi.restoreAllMocks(); }
+});

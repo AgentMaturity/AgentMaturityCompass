@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { acts } from "../../../src/console/assets/chat/answers.js";
 import { ask } from "../../../src/console/assets/chat/ask.js";
 import { everyChatActs, look } from "../../../src/console/assets/chat/always.js";
@@ -8,22 +8,41 @@ import { act, options } from "../../../src/console/assets/chat/server.js";
 import { apiNativeRequest } from "../../../src/console/assets/api.js";
 import { readApi } from "../../../src/console/assets/hpKit.js";
 
-vi.mock("../../../src/console/assets/api.js", async original => ({ ...await original<object>(), apiNativeRequest: vi.fn() }));
-vi.mock("../../../src/console/assets/hpKit.js", async original => ({ ...await original<object>(), readApi: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/ask.js", async original => ({ ...await original<object>(), ask: vi.fn(), newNumber: () => "copy" }));
-vi.mock("../../../src/console/assets/chat/bar.js", async original => ({ ...await original<object>(), draft: vi.fn(), field: vi.fn(), keepDraft: vi.fn() }));
-// Without the original: flow.js and the scripts around it import each other, and a script that the original loads would keep the original.
-vi.mock("../../../src/console/assets/chat/flow.js", () => ({ now: vi.fn(() => ({ turns: [] })), openChat: vi.fn(), put: vi.fn(), refresh: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/marks.js", async original => ({ ...await original<object>(), pinAlong: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/server.js", async original => ({ ...await original<object>(), act: vi.fn(), options: vi.fn() }));
-afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); });
+import * as network from "../../../src/console/assets/api.js";
+import * as reads from "../../../src/console/assets/hpKit.js";
+import * as messages from "../../../src/console/assets/chat/ask.js";
+import * as bar from "../../../src/console/assets/chat/bar.js";
+import * as flow from "../../../src/console/assets/chat/flow.js";
+import * as marks from "../../../src/console/assets/chat/marks.js";
+import * as server from "../../../src/console/assets/chat/server.js";
+
+const requestId = "f1562bac-6bc4-4da3-b153-52ed973a620f";
+
+// Keep the real page modules linked to each other before replacing their I/O.
+beforeEach(() => {
+  vi.spyOn(network, "apiNativeRequest").mockResolvedValue({});
+  vi.spyOn(reads, "readApi").mockResolvedValue({});
+  vi.spyOn(messages, "ask").mockResolvedValue(true);
+  vi.spyOn(messages, "newNumber").mockReturnValue(requestId);
+  vi.spyOn(bar, "draft").mockReturnValue("");
+  vi.spyOn(bar, "field").mockReturnValue(null);
+  vi.spyOn(bar, "keepDraft").mockImplementation(() => {});
+  vi.spyOn(flow, "now").mockReturnValue({ turns: [] } as never);
+  vi.spyOn(flow, "openChat").mockResolvedValue(undefined);
+  vi.spyOn(flow, "refresh").mockResolvedValue(undefined);
+  vi.spyOn(marks, "pinAlong").mockResolvedValue(undefined);
+  vi.spyOn(server, "act").mockResolvedValue({});
+  vi.spyOn(server, "options").mockResolvedValue({});
+  vi.spyOn(server, "chats").mockResolvedValue([]);
+});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function page() {
   vi.stubGlobal("document", { getElementById: () => null });
   const task = { taskId: "first", revision: 1, state: "idle", handed: { kind: "question", questions: [{ command: "pwd" }] } };
-  const state = { open: task.taskId, chat: { task } };
+  const state = { open: task.taskId, chats: [task], chat: { task } };
   const set = (patch: object) => Object.assign(state, patch);
-  return { state, set, draw: vi.fn(set), me: { userId: "reader" }, show: vi.fn(), shut: vi.fn(), toast: vi.fn() };
+  return { state, set, draw: vi.fn(set), me: { userId: "reader" } as { userId: string; roles?: string[] }, show: vi.fn(), shut: vi.fn(), toast: vi.fn() };
 }
 
 test.each(["chat", "person", "closed"])("the Git name stays with the person and chat that asked for it (%s)", async change => {
@@ -108,9 +127,39 @@ test.each([false, true])("go on from a finished chat with steps when archived is
   vi.mocked(act).mockResolvedValue({ taskId: "copy", state: "idle" });
   vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "copy", chat: { task: { taskId: "copy", state: "idle" } } }); });
   await acts["go-on-new"]("", {}, api);
-  expect(act).toHaveBeenCalledWith(task, "fork", archived ? { clientRequestId: "copy", words: true, upTo: undefined, stepsStay: true }
-    : { clientRequestId: expect.any(String), whole: true });
+  expect(act).toHaveBeenCalledWith(task, "fork", archived ? { clientRequestId: requestId, words: true, upTo: undefined, stepsStay: true }
+    : { clientRequestId: requestId, whole: true });
   expect(String((api.state as { next?: unknown }).next)).toContain("Open the old chat");
+});
+
+test("the message about a signed site waits until AMC has read the chat again", async () => {
+  vi.stubGlobal("FormData", class { getAll() { return []; } });
+  let release!: () => void;
+  const api = page(), read = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(apiNativeRequest).mockResolvedValue({ words: [], weaker: [], also: [] });
+  vi.mocked(options).mockResolvedValue({});
+  vi.mocked(openChat).mockImplementation(() => read);
+  api.me = { ...api.me, roles: ["OWNER"] };
+  api.set({ reachChoice: { current: () => true, wanted: ["docs.example.org"] } });
+  await neededActs["reach-site"]("docs.example.org", {}, api);
+  const signing = everyChatActs.sign("", {}, api);
+  await vi.waitFor(() => expect(openChat).toHaveBeenCalledWith(api, "first", "replaceState"));
+  expect(ask).not.toHaveBeenCalled();
+  release();
+  await signing;
+  expect(ask).toHaveBeenCalledExactlyOnceWith(api, "Go on: commands can reach it now.");
+});
+
+test.each([true, false])("copying a full chat reads the latest rules when they changed (%s)", async changed => {
+  const { chats } = await import("../../../src/console/assets/chat/server.js");
+  const { wholeActs } = await import("../../../src/console/assets/chat/whole.js");
+  const api = page(), task = { taskId: "full", revision: 7, title: "Notes", tools: "workspace", toolsDigest: "before" };
+  api.set({ can: { scope: { ready: true, digest: changed ? "now" : "before" } } });
+  vi.mocked(chats).mockResolvedValue([task]);
+  vi.mocked(act).mockResolvedValue({ taskId: "copy", state: "idle" });
+  await wholeActs["copy-full"]("full", {}, api);
+  expect(act).toHaveBeenCalledExactlyOnceWith(task, "fork", { clientRequestId: requestId, whole: true, replaces: true, ...(changed && { newTools: true }) });
+  expect(openChat).toHaveBeenCalledWith(api, "copy", "pushState", false, false);
 });
 
 test.each([{ busy: true }, { readOnly: true }, { task: { state: "closed" } }])("Draw it waits for a writable chat (%s)", change => {

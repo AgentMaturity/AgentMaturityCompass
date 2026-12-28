@@ -25,6 +25,10 @@ vi.mock("../src/setup/chat-commands/index.js", async original => {
       return `Then ${words}`;
     } },
     { name: "choose", description: "Asks for one of two.", run: async (_, { pick, say }) => { say(`Taken: ${await pick("Which one?", [{ name: "A\u001b[2J", value: 1 }, { name: "B", value: 2 }])}`); } },
+    { name: "lock-for-test", description: "Close the vault", run: async (_, { workspace }) => {
+      const { lockVault } = await import("../src/vault/vault.js");
+      lockVault(workspace);
+    } },
     { name: "breaks", description: "Fails.", changes: true, run: async () => { throw new Error("This folder has no such thing."); } }
   ];
   return { ...real, CHAT_COMMANDS: [...CHAT_COMMANDS, ...mine] };
@@ -69,7 +73,7 @@ test("a command that fails says why, and the chat goes on", async () => {
 }, 60_000);
 
 test("/help shows a short list in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
-  const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
+  const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "lock-for-test", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
   expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind", "worktree", "add-dir",
     "help", "status", "copy", "browser", "export", "recap", "verify",
@@ -190,12 +194,12 @@ test("a ready task with nothing to look at says so and asks the AI nothing", asy
   expect(questions).toEqual(["/init", "Thanks"]);
 }, 60_000);
 
-test.each(["/rewind", "/commit", "/diff"])("%s shows a control character in a file name as text", async command => {
+test.each(["/rewind", "/commit", "/diff", "amc session changes"])("%s shows control characters and line breaks in file names as text", async command => {
   const changes = await import("../src/session/sessionRewindChanges.js");
   const commits = await import("../src/toolhub/commitChange.js");
   const rewinds = await import("../src/session/sessionRewind.js");
   clearAgentMarkersForTest();
-  const path = "note\u001b[2J.txt";
+  const path = "note\u001b[2J\nsecond.txt";
   const file = { path, answers: [1], kind: "changed" as const, added: 1, removed: 0, text: null, why: null, cut: false, edits: false };
   vi.spyOn(changes, "sessionChanges").mockReturnValue({ files: [file], answer: 1, answers: 1, sessionId: "session-1", otherSteps: 0, copyOf: null });
   vi.spyOn(commits, "commitPlan").mockResolvedValue({ files: [{ ...file, closed: false, mine: true, mark: "fixture", filtered: false }], more: false, problem: null, hooks: false, who: null, first: "", end: "" });
@@ -204,9 +208,19 @@ test.each(["/rewind", "/commit", "/diff"])("%s shows a control character in a fi
   vi.spyOn(changes, "filesOfAnswer").mockReturnValue([{ path, later: [] }]);
   vi.spyOn(rewinds, "planSessionRewind").mockReturnValue({ files: [{ path, action: "already" }], conflicts: [], uncoveredCalls: 0 } as unknown as ReturnType<typeof rewinds.planSessionRewind>);
   try {
+    if (command === "amc session changes") {
+      const { Command } = await import("commander");
+      const { registerSessionChangesCommand } = await import("../src/cli-session-changes-command.js");
+      const session = new Command().exitOverride(), output = vi.spyOn(console, "log").mockImplementation(() => {});
+      registerSessionChangesCommand(session);
+      await session.parseAsync(["changes", "session-1"], { from: "user" });
+      expect(output.mock.calls.flat().join(" ")).toContain("note\\u001b[2J\\nsecond.txt");
+      expect(output.mock.calls.flat().join(" ")).not.toContain(path);
+      return;
+    }
     const { said, problems } = await chat("Write a note", command, "cancel");
     expect(problems).toEqual([]);
-    expect(said).toContain("note\\u001b[2J.txt");
+    expect(said).toContain("note\\u001b[2J\\nsecond.txt");
     expect(said).not.toContain(path);
   } finally { vi.restoreAllMocks(); }
 });
@@ -261,3 +275,107 @@ test("/recap directs the person to check a changed record and keeps the question
   expect(said).not.toContain("Private question");
   expect(questions).toEqual(["First"]);
 }, 60_000);
+
+import { mkdirSync } from "node:fs";
+import * as rulesCli from "../src/rules/rulesCli.js";
+import { openFoldersNow } from "../src/toolhub/openFolders.js";
+
+test("/add-dir tells a chat without tools how to read files", async () => {
+  expect((await chat("/add-dir ../notes")).problems.join(" ")).toContain("amc chat --tools workspace");
+});
+
+test.each([false, true])("/add-dir reads a quoted folder and needs a person to sign it (%s)", async present => {
+  clearAgentMarkersForTest();
+  const { applyStarterProfile } = await import("../src/setup/starterProfiles.js");
+  applyStarterProfile(at.project, "coding", { username: "owner", password: "a-password-of-this-test" });
+  trustFolderForTest(at.project);
+  const path = join(at.project, "..", "my notes");
+  mkdirSync(path);
+  const vault = await import("../src/vault/vault.js");
+  const pass = vi.spyOn(await import("../src/setup/nativeChatVault.js"), "chatVaultPassphrase").mockResolvedValue("a-passphrase-of-this-test");
+  const opened = vi.spyOn(vault, "unlockVault");
+  const check = vi.spyOn(rulesCli, "personRefusal").mockReturnValue(present ? null : "Signing needs a person.");
+  try {
+    const result = await talk(runNativeInteractiveSession, at, ["/lock-for-test", '/add-dir "../my notes"', ...(present ? ["yes"] : []), "/add-dir"],
+      { provider: "anthropic", model: "claude-opus-5", tools: "workspace" });
+    expect(result.problems, result.said).toEqual([]);
+    expect(opened, result.said).toHaveBeenCalledWith(at.project, "a-passphrase-of-this-test");
+    expect(result.said, result.problems.join(" ")).toContain(present ? "The folder is open." : "Signing needs a person.");
+    expect(openFoldersNow(at.project, "default")).toEqual(present ? [path] : []);
+    expect(result.questions).toEqual([]);
+  } finally { check.mockRestore(); pass.mockRestore(); opened.mockRestore(); }
+});
+
+test("/keys shows the steps key beside the keys for thoughts and earlier questions", async () => {
+  const { said, problems } = await chat("/keys");
+  expect(problems).toEqual([]);
+  expect(said).toMatch(/steps\s+Ctrl\+O\s+Show the steps of the last answer/i);
+  expect(said).toMatch(/thinking\s+Ctrl\+T\s+Show or hide what the AI thinks/i);
+  expect(said).toMatch(/search\s+Ctrl\+R\s+Search your earlier questions/i);
+});
+
+test("when the vault cannot reopen the terminal says why once and still runs the typed line", async () => {
+  const vault = await import("../src/vault/vault.js");
+  const pass = vi.spyOn(await import("../src/setup/nativeChatVault.js"), "chatVaultPassphrase").mockResolvedValue("a-passphrase-of-this-test");
+  const unlock = vi.spyOn(vault, "unlockVault").mockImplementationOnce(() => { throw new Error("The vault could not open."); });
+  try {
+    const result = await chat("/lock-for-test", "/explain");
+    expect(result.problems.filter(line => line === "The vault could not open.")).toHaveLength(1);
+    expect(seen.map(entry => entry.words)).toEqual([""]);
+  } finally { unlock.mockRestore(); pass.mockRestore(); }
+});
+
+test("/commit signs the intention and the result when the vault closed after an answer", async () => {
+  const git = await import("../src/toolhub/personCommit.js"), vault = await import("../src/vault/vault.js");
+  clearAgentMarkersForTest();
+  seedChat(at.project, "session-1", "Write a note", "Done");
+  vi.spyOn(await import("../src/setup/nativeChatVault.js"), "chatVaultPassphrase").mockResolvedValue("a-passphrase-of-this-test");
+  const opened = vi.spyOn(vault, "unlockVault");
+  const file = { path: "a\nline.txt", mark: "a1", kind: "new" as const, closed: false, filtered: false };
+  vi.spyOn(git, "commitList").mockResolvedValue({ files: [file], more: false, hooks: false, problem: null, who: { name: "Pat", address: "pat@example.test" } });
+  const make = vi.spyOn(git, "makeCommit").mockResolvedValue("f".repeat(40));
+  try {
+    const result = await chat("Write a note", "/lock-for-test", "/commit Add the note", "all", "commit");
+    expect(result.problems, result.said).toEqual([]);
+    expect(opened).toHaveBeenCalledWith(at.project, "a-passphrase-of-this-test");
+    expect(result.said).toContain("a\\nline.txt");
+    expect(result.said).not.toContain(file.path);
+    expect(result.said).toContain("Commit ffffffffff is made.");
+    expect(make).toHaveBeenCalledOnce();
+    expect(make.mock.calls[0]![2].files).toEqual([{ path: file.path, mark: file.mark }]);
+    const ledger = openLedger(at.project);
+    try {
+      const rows = ledger.getAllEvents().map(row => JSON.parse(row.meta_json) as { auditType?: string });
+      expect(rows.flatMap(row => row.auditType?.startsWith("COMMIT_") ? [row.auditType] : [])).toEqual(["COMMIT_INTENDED", "COMMIT_BY_PERSON"]);
+    } finally { ledger.close(); }
+  } finally { vi.restoreAllMocks(); }
+});
+
+test("/rewind names each matching file on one line when two folders share a name", async () => {
+  const changes = await import("../src/session/sessionRewindChanges.js");
+  clearAgentMarkersForTest();
+  vi.spyOn(changes, "chatHistory").mockReturnValue([]);
+  vi.spyOn(changes, "answerOf").mockReturnValue({ answer: 1, answers: 1 });
+  const paths = ["a\nb/note.txt", "c\nd/note.txt"];
+  vi.spyOn(changes, "filesOfAnswer").mockReturnValue(paths.map(path => ({ path, later: [] })));
+  try {
+    const result = await chat("Write a note", "/rewind 1 note.txt");
+    const error = result.problems.join(" ");
+    expect(error).toContain("More than one file has this name");
+    for (const path of paths) {
+      expect(error).toContain(path.replace("\n", "\\n"));
+      expect(error).not.toContain(path);
+    }
+  } finally { vi.restoreAllMocks(); }
+});
+
+test("the first question of /every counts as a message sent by the person", async () => {
+  const result = await chat("/every 10m 2 times Check the report", "/every off");
+  expect(result.problems).toEqual([]);
+  expect(result.questions).toEqual(["Check the report"]);
+  const ledger = openLedger(at.project, { readonly: true });
+  try {
+    const rows = ledger.getAllEvents().map(row => JSON.parse(row.meta_json) as { auditType?: string });
+    expect(rows.map(row => row.auditType)).not.toContain("CHAT_MESSAGE_WENT_BY_ITSELF");
+  } finally { ledger.close(); }
+});

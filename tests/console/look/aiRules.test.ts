@@ -48,3 +48,22 @@ test("under a signed list the sheet names what the rules allow and offers only w
   expect(open).not.toContain("The rules here");
   for (const way of ["Continue with ChatGPT", "Paste a key", "Use an AI on this computer", "Connect OpenRouter", "Look first"]) expect(open).toContain(way);
 });
+
+import { vi } from "vitest";
+import { acts } from "../../../src/console/assets/aiRules/acts.js";
+import { neededActs } from "../../../src/console/assets/chat/needed.js";
+import * as session from "../../../src/console/assets/self/reads.js";
+import * as rules from "../../../src/console/assets/aiRules/ownYes.js";
+
+test.each(["chat", "rules"])("the %s form explains the missing own yes before sending anything", async place => {
+  const fields = new FormData();
+  fields.set("looking", "on");
+  vi.stubGlobal("FormData", class { constructor() { return fields; } });
+  const here = vi.spyOn(session, "stillHere").mockResolvedValue(true), ask = vi.spyOn(rules, "ask").mockRejectedValue(new Error("Unexpected write"));
+  const toast = vi.fn(), api = { set: vi.fn(), toast, state: { needCurrent: () => true } };
+  try {
+    await (place === "chat" ? neededActs : acts).askCommands("", { elements: { ownYes: {} } }, api);
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Looking around without asking needs your own yes. Tick that too, or leave both.");
+    expect(ask).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); here.mockRestore(); ask.mockRestore(); }
+});

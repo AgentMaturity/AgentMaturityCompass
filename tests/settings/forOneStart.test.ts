@@ -2,7 +2,8 @@
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
-vi.mock("../../src/setup/nativeInteractiveCommandAudit.js", () => ({ runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
+vi.mock("../../src/setup/nativeInteractiveCommandAudit.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/setup/nativeInteractiveCommandAudit.js")>(), runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
 // The rules of the folder let the AI ask helpers.
 vi.mock("../../src/studio/helpersOfChat.js", async original => ({ ...await original<typeof import("../../src/studio/helpersOfChat.js")>(), helpersRefusal: () => null }));
 vi.mock("node:readline", async original => (await import("../helpers/terminalChat.js")).typedLines(await original()));
@@ -192,8 +193,51 @@ describe("amc chat --set", () => {
     expect(flagIn(await chat(["Again"], { session: "session-1" }), "--effort")).toEqual(["high"]);
   }, 60_000);
 
+  test.each([
+    [{ tools: "workspace", delegate: false }, "Say once whether the AI may use helpers: with --set chat.helpers, or with the other switch."],
+    [{ tools: "workspace", delegate: true }, "Say once whether the AI may use helpers: with --set chat.helpers, or with the other switch."],
+    [{ tools: "none" }, "Helpers read the files of a folder. Start a chat with a folder first."]
+  ] as const)("a conflicting helper choice stops before asking the AI (%j)", async (flags, sentence) => {
+    const { runs, problems } = await chat(["Hello"], { ...flags, set: ["chat.helpers=on"] });
+    expect(runs).toEqual([]);
+    expect(problems).toEqual([sentence, "failed"]);
+  });
+
   test("says before the first question what it cannot do", async () => {
     const { runs, problems } = await chat(["Hello"], { set: ["chat.efort=high"] });
     expect([runs, problems]).toEqual([[], ["AMC has no setting with the name chat.efort. Did you mean chat.effort?", "failed"]]);
   }, 60_000);
+});
+
+import { chatSummary } from "../../src/setup/nativeChatDefaults.js";
+import { withHelpers } from "../../src/setup/nativeChatProfile.js";
+
+test("a new AI takes the thinking choice and a resumed chat keeps its own", () => {
+  changeSettings(THIS_COMPUTER, { "chat.summary": "always" });
+  saveChatSettings(at.project, "earlier", { ...CLAUDE } as ChatSettings);
+  expect(chatSummary(at.project, {}, CLAUDE)).toBe("always");
+  expect(chatSummary(at.project, { session: "earlier" }, CLAUDE)).toBeUndefined();
+  expect(chatSummary(at.project, { forkFrom: "earlier" }, { ...CLAUDE, provider: "gemini", model: "gemini-2.5-pro" })).toBe("always");
+  expect(chatSummary(at.project, {}, { ...CLAUDE, provider: "ollama" })).toBeUndefined();
+  expect(flags(["chat.summary=never"])).toMatchObject({ thinkingSummary: "never" });
+});
+
+test("a helper choice lasts for one start and needs the folder tools", () => {
+  changeSettings(THIS_COMPUTER, { "chat.helpers": true });
+  const set = ["chat.helpers=on"];
+  expect(chatHelpers(at.project, {}, "workspace")).toEqual({ helpers: "3 5" });
+  expect(chatHelpers(at.project, { set: ["chat.helpers=off"] }, "workspace")).toEqual({});
+  expect(chatHelpers(at.project, {}, "none")).toEqual({});
+  expect(chatHelpers(at.project, { helpers: "none" }, "workspace")).toEqual({});
+  expect(() => chatHelpers(at.project, { set, helpers: "none" }, "workspace")).toThrow("Say once whether the AI may use helpers");
+  expect(() => chatHelpers(at.project, { set }, "none")).toThrow("Helpers read in your folder. Add --tools workspace.");
+  expect(() => chatHelpers(at.project, { set, onlyTools: "fs.read" }, "workspace")).toThrow("This chat has its own list of tools");
+});
+
+test("the chat keeps its helper choice and each run limits helpers to reading", () => {
+  const switches = ["--no-delegate", "--plan"];
+  expect(withHelpers(switches, undefined)).toEqual(switches);
+  expect(withHelpers(switches, "2 4", "chat")).toEqual(["--plan"]);
+  expect(withHelpers(switches, "2 4", "run")).toEqual(["--plan", "--delegate", "--delegate-provider=in-process", "--max-delegation-depth=1",
+    "--max-active-children=2", "--delegate-scope=READ_ONLY", "--delegate-stop=timeout-ms:240000"]);
 });

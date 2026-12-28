@@ -85,3 +85,85 @@ describe("the Bubblewrap namespace probe fails closed", () => {
     expect(nativeShellReadiness(dir)).toMatchObject({ offered: true, decision: "confined", boundary: "linux-bwrap" });
   });
 });
+
+import * as launcher from "../src/exec/runProcess.js";
+import { writeFileSync, writeSync } from "node:fs";
+
+// The test host can have no /proc. Remember the file each descriptor opened for the mount identity check.
+vi.mock("node:fs", async original => {
+  const fs = await original<typeof import("node:fs")>();
+  const paths = new Map<number, string>();
+  return { ...fs,
+    openSync: (...args: Parameters<typeof fs.openSync>) => {
+      const fd = fs.openSync(...args);
+      if (typeof args[0] === "string") paths.set(fd, args[0]);
+      return fd;
+    },
+    closeSync: (fd: number) => { paths.delete(fd); fs.closeSync(fd); },
+    readlinkSync: (path: string) => {
+      const match = /^\/proc\/self\/fd\/(\d+)$/.exec(path);
+      return (match && paths.get(Number(match[1]))) ?? fs.readlinkSync(path);
+    }
+  };
+});
+
+function commandReceipt(text: string, treeExitProven = true) {
+  linuxHost({ ok: true });
+  const stream = { text: "", droppedBytes: 0, totalBytes: 0 };
+  return vi.spyOn(launcher, "runProcess").mockImplementation(spec => {
+    writeSync(spec.extraFds![0]!, text);
+    return { pid: null, write: async () => false, terminate: () => {}, endStdin: () => {},
+      done: Promise.resolve({ pid: null, treeExitProven, durationMs: 2, signal: null, terminatedBy: null, exitCode: 0,
+        stdout: { text: "ok", droppedBytes: 1, totalBytes: 3 }, stderr: stream }) };
+  });
+}
+
+const finished = '{"child-pid":42}\n{"exit-code":0}\n';
+it("a matching launcher receipt records a read-only command and the output limit", async () => {
+  const cwd = workspace(), run = commandReceipt(finished);
+  const result = await bwrapBackend().run(["echo", "ok"], cwd, { writableRoots: [], timeoutMs: 5000, network: "deny", outputBytes: 2 });
+  expect(result).toMatchObject({ confined: true, failure: null, exitCode: 0, stdout: "ok", droppedBytes: 1, writableRoots: [],
+    enforcement: { boundary: "linux-bwrap", network: "denied", launcherStatus: "command-exited" } });
+  expect(run).toHaveBeenCalledOnce();
+  expect(run.mock.calls[0]![0].argv.slice(-5)).toEqual(["--chdir", cwd, "--", "echo", "ok"]);
+});
+
+it.each(["", '{"child-pid":42}\n', '{"child-pid":42}\n{"exit-code":1}\n'])("a missing or different exit receipt leaves confinement unconfirmed (%j)", async text => {
+  const cwd = workspace(), run = commandReceipt(text);
+  const result = await bwrapBackend().run(["true"], cwd, { writableRoots: [], timeoutMs: 5000 });
+  expect(run).toHaveBeenCalledOnce();
+  expect(result).toMatchObject({ confined: false, exitCode: null, failure: { kind: "runner-failure", reason: expect.stringContaining("command-exit receipt") } });
+  expect(result.enforcement).toBeUndefined();
+});
+
+it("a completed command still needs proof that its process group exited", async () => {
+  const cwd = workspace();
+  commandReceipt(finished, false);
+  const result = await bwrapBackend().run(["true"], cwd, { writableRoots: [], timeoutMs: 5000 });
+  expect(result).toMatchObject({ treeExitProven: false, exitCode: 0, failure: { reason: expect.stringContaining("process-group cleanup") } });
+});
+
+it("a cancelled command never reaches the launcher", async () => {
+  const cwd = workspace(), run = commandReceipt(finished);
+  const result = await bwrapBackend().run(["true"], cwd, { writableRoots: [], timeoutMs: 5000, signal: AbortSignal.abort() });
+  expect(result).toMatchObject({ cancelled: true, notStarted: true, confined: false });
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("a named file stays hidden when a command can read the folder", async () => {
+  const cwd = workspace(), hidden = join(cwd, ".env");
+  writeFileSync(hidden, "a private value");
+  const run = commandReceipt(finished);
+  const result = await bwrapBackend().run(["true"], cwd, { writableRoots: [], hiddenNames: [".env"], timeoutMs: 5000 });
+  expect(result.failure).toBeNull();
+  const argv = run.mock.calls[0]![0].argv;
+  const at = argv.indexOf(hidden);
+  expect(argv.slice(at - 2, at + 1)).toEqual(["--ro-bind", "/dev/null", hidden]);
+});
+
+it("a command cannot receive write access to the folder of AMC records", async () => {
+  const cwd = workspace(), run = commandReceipt(finished);
+  const result = await bwrapBackend().run(["true"], cwd, { writableRoots: [join(cwd, ".amc")], timeoutMs: 5000 });
+  expect(result).toMatchObject({ confined: false, notStarted: true, writableRoots: [], failure: { kind: "runner-failure" } });
+  expect(run).not.toHaveBeenCalled();
+});

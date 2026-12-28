@@ -28,6 +28,26 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("messages that wait", 
   afterAll(() => browser.close());
   const chat = (chats: ChatStandIn, run: (look: Chatting) => Promise<void>, more: Parameters<typeof withChat>[2] = {}) => withChat(browser, run, { chats, ...more });
 
+  test("a chat that fills up while the AI writes opens the copy question just once", () => {
+    const chats = slow();
+    return chat(chats, async ({ page }) => {
+      await begin(page);
+      const full = answering(chats);
+      chats.instead = (action, _, subject) => action === "read" && subject === full
+        ? { status: 409, body: { ok: false, code: "NATIVE_CHAT_TOO_LONG", error: "This chat is full." } } : undefined;
+      await goOn(chats);
+      const box = page.getByRole("dialog");
+      await box.getByText("This chat is full.", { exact: true }).waitFor();
+      expect(await box.getByRole("button", { name: "Go on in a copy" }).count()).toBe(1);
+      await page.keyboard.press("Escape");
+      await box.waitFor({ state: "hidden" });
+      expect(new URL(page.url()).searchParams.get("chat")).not.toBe(full.view.taskId);
+      await field(page).fill("Words for another chat");
+      expect(await box.count()).toBe(0);
+      expect(chats.sent.filter(row => row.path.endsWith("/fork"))).toEqual([]);
+    }, { options: { viewport: { width: 1440, height: 900 } } });
+  });
+
   for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`two messages go out one after the other, each once: ${width}`, () => {
     const chats = slow();
     return chat(chats, async ({ page, trouble }) => {

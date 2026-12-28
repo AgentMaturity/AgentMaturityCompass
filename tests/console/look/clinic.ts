@@ -58,3 +58,30 @@ export function firstDay(browser: Browser, keys: Partial<KeyStore>, run: (look: 
   const chats = new ChatStandIn({ keys: store, about: { used: [], ask: null }, skills: [], say: () => ({ text: SHORT }), ...more });
   return withChat(browser, (look) => run({ ...look, keys: store }), { chats, knows: [], options, answers: more.role === "FIRST" ? { me: FIRST } : {} });
 }
+
+/** Hold the first read of a replacement chat until the person has typed in the original one. */
+export async function typeDuringReplacement(page: Look["page"], old: string, press: () => Promise<void>): Promise<void> {
+  let read!: (id: string) => void, release!: () => void;
+  const reading = new Promise<string>(resolve => { read = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const words = "And the opening hours on Friday?";
+  await page.evaluate('import("./assets/chat/bar.js").then(({ keepDraft }) => keepDraft("elsewhere", "My other draft"))');
+  await page.route("**/native-tasks/*?*", async route => {
+    const url = new URL(route.request().url()), id = url.pathname.split("/").at(-1)!;
+    if (route.request().method() === "GET" && id !== old && url.searchParams.get("cursor") === "0") {
+      read(id);
+      await held;
+    }
+    await route.fallback();
+  });
+  try {
+    await press();
+    await reading;
+    await page.locator("#c-in").fill(words);
+  } finally { release(); }
+  const readId = await reading;
+  await page.waitForURL(url => url.searchParams.get("chat") === readId);
+  const drafts = await page.evaluate('import("./assets/chat/bar.js").then(({ draft }) => [draft(' + JSON.stringify(old) + '), draft("elsewhere")])');
+  if (JSON.stringify(drafts) !== JSON.stringify(["", "My other draft"])) throw new Error("The drafts did not stay with their chats.");
+  if (await page.locator("#c-in").inputValue() !== words) throw new Error("The words did not go with the chat.");
+}

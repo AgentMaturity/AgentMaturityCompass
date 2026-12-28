@@ -798,3 +798,21 @@ describe("a chat goes on without a button", () => {
     expect(ids.map(id => state(s, id))).toEqual(["released", "released", "idle", "idle"]);
   });
 });
+
+test("stopping an answer keeps the signed permission for small changes until the person ends it", async () => {
+  const { cliInitiator } = await import("../src/approvals/approvalEngine.js");
+  const { giveSmallChangesAhead, standingYesNow, endYesForChat } = await import("../src/approvals/standing/grant.js");
+  const { applyStarterProfile } = await import("../src/setup/starterProfiles.js");
+  const { seedChat } = await import("./helpers/recordedChat.js");
+  applyStarterProfile(root, "coding", { username: "owner", password: "a-password-of-this-test" });
+  const s = service(), task = await s.start(actor, input()), sessionId = task.sessionId!;
+  seedChat(root, sessionId, "First", "Done");
+  expect(sessionId).toBeTruthy();
+  const record = await giveSmallChangesAhead(root, { agentId: "default", sessionId },
+    { userId: cliInitiator(), username: cliInitiator(), authentication: "terminal", roles: ["OWNER"] });
+  expect(s.cancel(actor, task.taskId, task.revision).state).toBe("cancel-requested");
+  await finish();
+  expect(standingYesNow(root, sessionId).map(row => row.record.standingId)).toEqual([record.standingId]);
+  expect(await endYesForChat(root, record, cliInitiator())).toBe(true);
+  expect(standingYesNow(root, sessionId)).toEqual([]);
+});
