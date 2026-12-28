@@ -110,6 +110,10 @@ export async function makeCopy(folder: string, by: Omit<ReturnType<typeof rewind
   if (why !== null) throw new GitRefused(`${why} ${NO_COPY}`);
   if (wanted !== undefined && !isCopyName(wanted)) throw new GitRefused(`${WHY.NAME} ${NO_COPY}`);
   if (wanted === "take" || wanted === "remove") throw new GitRefused(`${WHY.STEP} ${NO_COPY}`);
+  for (const path of [".agents", COPIES]) {
+    const part = lstatSync(join(workspace, path), { throwIfNoEntry: false });
+    if (part && !part.isDirectory()) throw new GitRefused(`${WHY.PLACE} ${NO_COPY}`);
+  }
   // Each copy holds all files of the last commit.
   if (copyNames(workspace).length >= 20) throw new GitRefused(`${WHY.MANY} ${NO_COPY}`);
   const git = await writeGit(workspace, options), newest = await git("rev-parse", "--verify", "-q", "HEAD^{commit}"), head = newest.text.trim();
