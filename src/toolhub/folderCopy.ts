@@ -23,8 +23,8 @@ export const COPY_TAKEN_OVER = "FOLDER_COPY_TAKEN_OVER";
 export const NO_COPY = "No copy was made.";
 /** The number of a commit or of a state of the files. */
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-/** Git's own cleaning up must not go on behind AMC. */
-const WRITES = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+/** Git's own cleaning up must not go on behind AMC, and the entry of a copy names its whole place, whatever the person's settings say. */
+const WRITES = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "worktree.useRelativePaths=false"];
 const WHY = {
   AGENT: "This folder is in agent mode, so AMC makes no copy of it.",
   NO_GIT: "A copy needs Git. This folder has none.",
@@ -63,10 +63,10 @@ export function whyNoCopy(workspace: string): string | null {
 
 /** The copies that Git knows, each in its own place and nowhere else. */
 export async function listCopies(folder: string, options: CopyOptions = {}, git?: Git): Promise<readonly FolderCopy[]> {
-  const workspace = realpathSync.native(folder), { code, text, cut } = await (git ?? await readGit(workspace, options))("worktree", "list", "--porcelain", "-z");
+  const workspace = realpathSync.native(folder), { code, text, cut } = await (git ?? await readGit(workspace, options))("worktree", "list", "--porcelain");
   if (code !== 0 || cut) throw new GitRefused("Git did not list the copies of this folder.");
-  return text.split("\0\0").flatMap((block) => {
-    const lines = new Map(block.split("\0").filter(Boolean).map((line) => { const at = line.indexOf(" "); return at < 0 ? [line, ""] as const : [line.slice(0, at), line.slice(at + 1)] as const; }));
+  return text.split("\n\n").flatMap((block) => {
+    const lines = new Map(block.split("\n").filter(Boolean).map((line) => { const at = line.indexOf(" "); return at < 0 ? [line, ""] as const : [line.slice(0, at), line.slice(at + 1)] as const; }));
     const place = lines.get("worktree") ?? "", name = place.slice(join(workspace, COPIES).length + 1), head = lines.get("HEAD") ?? "";
     // A folder that somebody put elsewhere, or a copy whose folder is gone, is none of these.
     return isCopyName(name) && place === copyTop(workspace, name) && COMMIT.test(head) && isRealFolder(place)

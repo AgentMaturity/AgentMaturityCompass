@@ -22,6 +22,7 @@ import { gitIn, GitRefused, type Git } from "./fencedGit.js";
 import { baseOf, COPY_TAKEN_OVER, copyStands, takeAway } from "./folderCopy.js";
 import { openGitChanges } from "./gitChanges.js";
 import { assertOnItsBranch, markOf } from "./personCommit.js";
+import { foldName } from "./protectedPaths.js";
 
 export const NOT_TAKEN = "Nothing was taken over.";
 export const NOT_REMOVED = "The copy is still there.";
@@ -80,12 +81,14 @@ export async function workInCopy(place: CopyPlace): Promise<CopyWork> {
 /** `:100644 100755 <id> <id> M`, then the path. Why AMC does not carry one of them into the folder, or nothing. */
 function assertCarries(workspace: string, list: string): number {
   const parts = list.split("\0").slice(0, -1), root = realpathSync(workspace), { places } = closedPlacesAtOnce({ workspace: root, writable: [root] });
+  // Also in other letters: on most Macs and on Windows `.VSCode` is the same folder as `.vscode`.
+  const starts = (full: string): boolean => [join(root, COPIES), ...places].some((one) => within(one, full) || within(foldName(one), foldName(full)));
   for (let at = 0; at + 1 < parts.length; at += 2) {
     const [before = "", after = ""] = parts[at]!.slice(1).split(" "), path = parts[at + 1]!, full = join(root, path);
     const stop = (why: string): never => { throw new GitRefused(`${path}: ${why} ${NOT_TAKEN}`); };
     if (LEADS_ELSEWHERE.has(before) || LEADS_ELSEWHERE.has(after)) stop("This is a link or a Git folder of its own, and AMC carries over neither.");
     if (isClosedPath(path)) stop("This file usually holds keys, so AMC does not carry it over.");
-    if (path.normalize("NFKC").split("/").some((part) => /^\.(?:git|amc)$/iu.test(part.replace(/\p{Cf}/gu, ""))) || within(join(root, COPIES), full) || places.some((one) => within(one, full))) {
+    if (path.normalize("NFKC").split("/").some((part) => /^\.(?:git|amc)$/iu.test(part.replace(/\p{Cf}/gu, ""))) || starts(full)) {
       stop("Programs of this computer start what stands here, so AMC does not write it. Carry it over yourself.");
     }
   }
