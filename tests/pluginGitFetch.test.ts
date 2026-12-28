@@ -134,7 +134,7 @@ describe("URL and commit check (before any git call)", () => {
     expect(spawn.calls).toEqual([]);
   });
 
-  it.each(["main", "v1.0.0", "0123456", SHA.toUpperCase(), "a".repeat(64), `${SHA}\n`, undefined])("refuses commit %j", commit => {
+  it.each(["main", "v1.0.0", "0123456", SHA.toUpperCase(), "a".repeat(64), `${SHA}\n`])("refuses commit %j", commit => {
     expect(() => checkGitPluginSource("https://host/repo.git", commit)).toThrow("--commit needs the full 40-character lowercase commit id");
   });
 
@@ -153,6 +153,18 @@ describe("URL and commit check (before any git call)", () => {
 });
 
 describe("fetch from a local repository", () => {
+  it.each([undefined, "main"])("resolves the newest version of %s and records its date", async ref => {
+    const repo = repository(pluginFiles());
+    spawn.localRepo = repo.bare;
+    const from = checkGitPluginSource(TEST_URL, undefined, ref);
+    expect(from.commit).toBe("");
+    await withFetchedPlugin(from, amcHome, ws, async copy => {
+      expect(copy.commit).toBe(repo.commit);
+      expect(copy.date).toBe(new Date(fixtureGit(base, "--git-dir", repo.bare, "log", "-1", "--format=%cI")).toISOString());
+    });
+    expect(spawn.calls.find(call => call.args.includes("fetch"))!.args.at(-1)).toBe(ref ?? "HEAD");
+  });
+
   it("runs each git command as built, with only the designed environment, and hands over a copy without .git", async () => {
     const repo = repository(pluginFiles());
     const tree = await fetchLocal(repo, async fetched => {
@@ -171,6 +183,7 @@ describe("fetch from a local repository", () => {
       [...config, "init", "--quiet", "--template=", "--", repoDir],
       [...config, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", repo.bare, repo.commit],
       [...config, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"],
+      [...config, "log", "-1", "--format=%cI", repo.commit, "--"],
       [...config, "ls-tree", "-r", "-l", "-z", "--full-tree", repo.commit],
       [...config, "checkout", "--quiet", "--detach", repo.commit, "--"]]);
     for (const call of spawn.calls) {
@@ -247,7 +260,7 @@ describe("fetch from a local repository", () => {
       const use = vi.fn();
       await expect(fetchLocal(repository(files), use)).rejects.toThrow(words);
       expect(use).not.toHaveBeenCalled();
-      expect(gitVerbs()).toEqual(["init", "fetch", "rev-parse", "ls-tree"]);
+      expect(gitVerbs()).toEqual(["init", "fetch", "rev-parse", "log", "ls-tree"]);
       expect(temps()).toEqual([]);
     }
     const atLimit = repository(pluginFiles("tools", Object.fromEntries(Array.from({ length: 254 }, (_, i) => [`many/f${i}.txt`, `${i}`]))));
