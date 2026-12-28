@@ -102,6 +102,7 @@ const FAILS = {
     html`Run <code>amc verify all</code>. If you restored the store on purpose or accepted a repair, run
       <code>amc session accept-head --reason "&lt;why&gt;"</code> yourself in a terminal with the vault passphrase or an owner sign-in.
       If the agent is still refused, an owner must check and save its rules again.`, HOUSE],
+  planRules: () => ["AMC cannot read the rules of this agent.", `${KEPT} Nothing was sent, because this chat may not start without them. The plan of the agent writes them anew when it is carried out: Job first, then Rules.`, ["Open Agents", { to: "./fleet" }]],
   hook: () => ["One of your hooks refused this question.", "Look at it on the page Hooks. Nothing was sent.", HOOKS],
   hooksWait: () => ["AMC cannot use the hooks here as they are now.", "Look at them on the page Hooks. Nothing was sent.", HOOKS],
   rule: () => ["A rule of this workspace stopped the answer.", "The record says which rule it was.",
@@ -179,7 +180,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
-  [/^AMC_EVIDENCE_INTEGRITY:/, "broken"],
+  [/^AMC_EVIDENCE_INTEGRITY:/, "broken"], [/^The agent's (prompt pack|A4 context plugin) /, "planRules"],
   [/a chat here needs it/, "programs"], [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];

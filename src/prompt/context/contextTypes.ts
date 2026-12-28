@@ -106,3 +106,6 @@ export const TIME_CONTEXT = "context:time";
 
 /** Join order of the time contribution — last, because it changes fastest. */
 export const TIME_CONTEXT_ORDER = 900;
+
+/** The job and the rules that the plan of the agent wrote down (./agentRulesContext.ts). */
+export const AGENT_RULES_CONTEXT = "context:agent-rules";

@@ -472,7 +472,7 @@ export function runDoctor(workspace = process.cwd()): {
   } else if (agentSig.signatureExists) {
     lines.push(`WARNING agent config signature invalid (${activeAgent}): ${agentSig.reason}`);
   } else {
-    lines.push(`WARNING agent config missing for ${activeAgent}. Run \`amc agent add\`.`);
+    lines.push(`WARNING agent config missing for ${activeAgent}. Run \`amc agent add --id ${activeAgent}\`.`);
   }
 
   let gatewayConfigured = false;

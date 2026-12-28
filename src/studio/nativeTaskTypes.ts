@@ -205,6 +205,8 @@ export interface NativeTaskHistory {
 }
 export interface NativeTaskView {
   readonly leftOut?: number;
+  /** Signed instructions of the agent were there and AMC could not use them, so the program of this chat started without them. */
+  readonly rulesOut?: true;
   /** While an answer is being written: since when AMC waits for the AI, or when it asks again. */
   readonly waiting?: import("./nativeTaskWaiting.js").NativeTaskWaiting;
   /** Every host that got a question of this chat, from its signed record. Absent before the first question and for made-up answers. */

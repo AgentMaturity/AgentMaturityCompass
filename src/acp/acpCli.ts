@@ -12,6 +12,7 @@ import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { registerAcpHostCommands } from "./client/acpHostsCli.js";
 import { compactionFromFlags } from "../agent/compaction/promptPressure.js";
+import { AGENT_RULES_UNREADABLE, agentRulesNote, withAgentRules } from "../prompt/context/agentRulesContext.js";
 import type { RunOptions } from "../cli-agent-options.js";
 
 /**
@@ -137,6 +138,10 @@ export function registerAcpCommands(program: Command): void {
         // toolset also scrubs it from tool output.
         const leaseToken = takeNativeTaskLease();
         const taskId = takeNativeTaskSteeringId();
+        // A chat of the page brings the agent's rules along, or knows why not (src/studio/nativeTaskContext.ts). An editor or a program does not.
+        const instructions = composedPrompt || (taskId === undefined ? withAgentRules(process.cwd(), opts.agentId, opts.systemPrompt) : opts.systemPrompt);
+        if (instructions === null) throw new Error(AGENT_RULES_UNREADABLE);
+        if (taskId === undefined) agentRulesNote(process.cwd(), opts.agentId).forEach((note) => process.stderr.write(`amc acp: ${note}\n`));
         const compaction = compactionFromFlags(opts);
         const known = NATIVE_TASK_WAYS.find((one) => one === way);
         if (known !== way) throw new Error("AMC does not know this way of working, so it did not start the chat.");
@@ -153,7 +158,7 @@ export function registerAcpCommands(program: Command): void {
           providerId: opts.provider,
           ...(trialReview === undefined ? {} : { trialReview }),
           ...(detachedTask === undefined ? {} : { detachedTask }), ...(privateChat ? { privateChat } : {}),
-          systemPrompt: composedPrompt ? composedPrompt : opts.systemPrompt,
+          systemPrompt: instructions,
           tools: opts.tools as "none" | "workspace" | "web",
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}), ...commandLimitsOf(opts),
           ...(opts.trustWorkspace === true ? { trustWorkspace: true } : {}),

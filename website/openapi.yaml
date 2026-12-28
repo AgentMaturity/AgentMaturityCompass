@@ -4200,6 +4200,12 @@ components:
           type: integer
           minimum: 1
           description: Messages omitted from the latest request to the small AI.
+        rulesOut:
+          type: boolean
+          description: The program of this chat started without signed instructions of its agent, because AMC could not
+            use them.
+          enum:
+            - true
         hosts:
           type: array
           items:

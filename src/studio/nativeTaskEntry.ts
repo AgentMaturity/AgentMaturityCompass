@@ -21,6 +21,8 @@ export interface Entry {
   silence?: string; near?: import("./nativeTaskNear.js").NativeTaskNear;
   /** Tool programs of the chat that did not start with the running program. */
   mcpOut?: readonly string[];
+  /** The running program started without signed instructions of its agent, because AMC could not use them. */
+  rulesOut?: boolean;
   writerAtDispatch?: NativeTaskProjection["writer"];
   exitedWriter?: NativeTaskProjection["writer"];
   checkingStart?: boolean;

@@ -343,7 +343,7 @@ import { forgetStoreKey, forgetVaultPassphrase, unlockWithRememberedPassphrase }
 import { resolveCredentialsPaths } from "./credentials/credentialsPaths.js";
 import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
+import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockBeforeQuestions, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table, title, warning } from "./cliFormat.js";
@@ -15119,6 +15119,7 @@ provider
   .action(async (opts: { agent?: string }) => {
     const agentId = resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const existing = loadAgentConfig(process.cwd(), agentId);
+    await unlockBeforeQuestions(process.cwd(), "provider add", "The AI of this agent was not changed.");
     const templateChoice = await inquirer.prompt([
       {
         type: "select",

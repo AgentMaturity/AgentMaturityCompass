@@ -20,7 +20,7 @@ import { assertAllowed, evaluateFor, governed, livePrincipal, loadA4State, type 
 import { recordEnvelope, writeReleaseRecord } from "./a4Package.js";
 import { assertPurposeKeys, vaultLocked } from "./a4Preflight.js";
 import type { A4ReadinessState } from "./a4Readiness.js";
-import { a4DeploymentReceiptV1Schema, headSeqSchema, type A4ChainLink, type A4Stage } from "./a4Schema.js";
+import { a4DeploymentReceiptV1Schema, headSeqSchema, type A4ChainLink, type A4ReadinessV1, type A4Stage } from "./a4Schema.js";
 import { A4StoreError, type A4ChangeSpec, type A4Store, type A4TransitionResult } from "./a4Store.js";
 import { currentRelease, DESTINATION_REF, IDENTITY_NOT_EVALUATED, IMAGE_TAG_ONLY_REASON, productionLeaseOf, productionReleaseOf, releaseDestination, rollbackRecorded, rollbackRoute, rollbackStarted,
   rolledBack, rolledBackTarget, TOPOLOGY_QUALIFICATION } from "./spec/activate.js";
@@ -50,9 +50,19 @@ export function hostingNow(): { kind: "compose" | "helm" | null; signal: string 
   return marker === undefined ? { kind: null, signal: null } : { kind: "compose", signal: marker };
 }
 
-/** Its rules are signed off, it runs on AMC itself, and this Studio cannot deploy it: the agent works here, for the person who asks it in Chat. */
-export const worksHere = (state: Pick<A4ReadinessState, "project" | "revisions">): boolean =>
-  state.project.stage === "activate" && hostingNow().kind === null && assembleSpecOf(state).spec.path === "native";
+/** The answers to Setup's sign-off that say how it goes on. Without one of them nobody has asked for it, or the question has lapsed. */
+const SIGN_OFF_OPEN = ["PENDING", "QUORUM_MET", "CONSUMED", "DENIED", "CHANGES_REQUESTED"];
+/**
+ * The agent works here, for the person who asks it in Chat, and it runs on AMC itself. Either its rules are signed off and this Studio cannot
+ * deploy it. Or it is set up, its AI run is closed, and the only person of this workspace stands before a sign-off that needs others.
+ */
+export const worksHere = (state: Pick<A4ReadinessState, "project" | "revisions">, readiness?: A4ReadinessV1): boolean => {
+  const { stage, step } = state.project;
+  if (assembleSpecOf(state).spec.path !== "native") return false;
+  if (stage === "activate") return hostingNow().kind === null;
+  return stage === "assemble" && readiness?.selfApprovalAllowed === true && (step === "built" ? readiness.allowed.review?.allowed === true
+    : step === "reviewed" && !SIGN_OFF_OPEN.includes(String(readiness.gates.completion?.status)));
+};
 
 export interface DeployPlanInput {
   readonly releaseId: string;
