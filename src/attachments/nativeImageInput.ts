@@ -78,7 +78,8 @@ export function snapshotNativeImages(images: readonly NativeImageInput[] = []): 
     total += image.bytes.length;
     if (total > MAX_NATIVE_IMAGE_INPUT_BYTES) throw new NativeImageInputError("Native image input exceeds the aggregate byte limit; no input was queued.");
     const verdict = detonateAttachment(image.filename, image.bytes.toString("latin1"), image.bytes);
-    if (!verdict.safe) throw new NativeImageInputError(`Image attachment refused: ${verdict.threats.join("; ")}`);
+    if (!verdict.safe) throw new NativeImageInputError(`This ${image.mediaType === PDF_MEDIA_TYPE ? "PDF" : "picture"} ${verdict.threats.includes("Double extension detected")
+      ? "has the ending of another kind of file inside its name, such as .exe or .docm. Give it another name." : "holds a program or the words of a script, so AMC does not send it."}`);
     return Object.freeze({ filename: image.filename, mediaType: image.mediaType, data: image.bytes.toString("base64") });
   }));
 }

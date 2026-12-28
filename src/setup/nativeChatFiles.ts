@@ -54,7 +54,7 @@ export function picturesRefusal(paths: readonly string[], sees: boolean, provide
   try { loadNativeImageFiles(paths, provider); return null; }
   catch (error) {
     const why = (error as Error).message;
-    if (pdf && /^This (file|PDF) /.test(why)) return `${why} Nothing was sent.`;
+    if (/^This (file|PDF|picture) /.test(why)) return `${why} Nothing was sent.`;
     return `AMC cannot use ${paths.length === 1 ? `this ${pdf ? "PDF" : "picture"}` : `one of these ${pdf ? "files" : "pictures"}`}. It takes PNG, JPEG, GIF and WebP up to ${MAX_NATIVE_IMAGE_BYTES / 1024 / 1024} MB each${pdf ? `, a PDF up to ${MAX_NATIVE_PDF_BYTES / 1024 / 1024} MB,` : ""} and ${MAX_NATIVE_IMAGE_INPUT_BYTES / 1024 / 1024} MB together. Nothing was sent.`;
   }
 }
