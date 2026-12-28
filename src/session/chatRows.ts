@@ -166,12 +166,12 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
     const { history, unreadable } = loadListableSessionHistory(workspace, (findings, stored) => { Object.assign(heard, { findings, stored }); });
     return { ...chatsIn(workspace, agentId, history, options), history, unreadable };
   } catch (error) {
-    const { findings = [], stored } = heard;
     // Somebody else wrote while AMC read: that is no fault.
-    if (stored === undefined || !(error instanceof SessionHistoryRefused) || error.code !== "TAMPERED") throw error;
+    if (!(error instanceof SessionHistoryRefused) || !["TAMPERED", "UNREADABLE"].includes(error.code)) throw error;
+    const { findings = [], stored } = heard; // nothing when AMC could not even read an entry, or the file
     let rows: readonly ChatRow[] = [];
-    try { ({ rows } = chatsIn(workspace, agentId, stored, options)); } catch { /* then no chat can be named */ }
-    throw new NoChatList(error, findings, stored.events, rows);
+    if (stored !== undefined) try { ({ rows } = chatsIn(workspace, agentId, stored, options)); } catch { /* then no chat can be named */ }
+    throw new NoChatList(error, findings, stored?.events ?? [], rows);
   }
 }
 

@@ -29,8 +29,9 @@ interface FaultPlace {
   readonly end?: string | undefined;
 }
 
-/** One sentence that says what is wrong, and one next step. */
+/** One sentence that says what is wrong, and one next step. Without a finding AMC could not read the record so far. */
 export function faultWords(findings: readonly string[], events: readonly Pick<EvidenceEvent, "id" | "session_id">[], { named, own, end }: FaultPlace): readonly [what: string, next: string] {
+  if (findings.length === 0) return ["AMC cannot read a part of it.", FAULT_STEP];
   const session = new Map(events.map(row => [row.id, row.session_id]));
   const chatsWith = (pattern: RegExp): ReadonlySet<string> => new Set(findings.flatMap(finding => {
     const [, first, second] = pattern.exec(finding) ?? [];
