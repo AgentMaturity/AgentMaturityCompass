@@ -10,6 +10,7 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 
 import { handoffDraftPrompt } from "../src/session/handoffDraft.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import * as chatBox from "../src/setup/nativeChatBox.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../src/workspace.js";
 import { withUnsupportedHistory } from "./helpers/refuseChatCopy.js";
@@ -110,3 +111,87 @@ test("a short form that is longer than the chat does not count, and leaving afte
   aiWrites("Pay 12.");
   expect((await chat("old", "/compact", "y")).said).toContain("No question went out after the short form. It stays in");
 }, 60_000);
+
+test("/compact parts shows each part on one line and asks for ids before recording the receipt", async () => {
+  seed();
+  const entries = [
+    { role: "assistant", bytes: 1200, originEventId: "one" },
+    { kind: "tool_result", bytes: null, originEventId: "two" },
+    { kind: "image", bytes: 42, originEventId: "pic\u001b[2J" }
+  ];
+  let saved: readonly string[] = [];
+  amcPrints(args => {
+    if (args.includes("--list")) return JSON.stringify({ ok: true, headEventHash: "head", entries });
+    if (!args.includes("compact")) return undefined;
+    saved = args;
+    return "Shortened two parts.\n";
+  });
+  const { prompts, lines, problems } = await chat("old", "/compact parts", "one,two", "note.md", "shorter");
+  expect(problems).toEqual([]);
+  const start = lines.findIndex(line => line.includes("The parts of this chat"));
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(lines.slice(start + 1, start + 6).map(line => line.trim().replace(/ +/g, " "))).toEqual([
+    "Answer 1 KB one", "Result of a step not kept any more two", "Picture 42 bytes pic\\u001b[2J",
+    "Shortened two parts.", "Compaction recorded. /verify checks the record."
+  ]);
+  expect(prompts.some(line => line.startsWith("Ids of the parts to shorten, next to each other and in this order"))).toBe(true);
+  expect(saved.slice(saved.indexOf("compact"))).toEqual(["compact", "old", "--origins", "one,two", "--summary-file", file("note.md"), "--reason", "shorter", "--expect-head", "head"]);
+});
+
+test.each([false, true])("/compact parts identifies both the person's words and the note in the record (protected %s)", async protectedRecord => {
+  if (protectedRecord) await (await import("./helpers/recordedChat.js")).protectChatRecords(at.project);
+  seed({ contextNote: "Read the guide" }, "OK");
+  const { inspectSessionCompaction } = await import("../src/session/sessionCompactionWorkflow.js");
+  const plan = inspectSessionCompaction(at.project, "old");
+  amcPrints(args => args.includes("--list") ? JSON.stringify(plan) : undefined);
+  const { lines, problems } = await chat("old", "/compact parts", "");
+  expect(problems).toEqual([]);
+  const labels = lines.filter(line => line.includes("Your message") || line.includes("Note from AMC"));
+  expect(labels.map(line => line.trim().replace(/ +/g, " "))).toEqual([
+    "Your message 17 bytes " + plan.entries[0]!.originEventId, "Note from AMC 14 bytes " + plan.entries[1]!.originEventId
+  ]);
+});
+
+test("the question box offers /compact and recalls the person's question without the note or the request for a short form", async () => {
+  seed({ contextNote: "Read the guide" }, "OK");
+  seedChat(at.project, "draft", handoffDraftPrompt(), "Short form");
+  const create = chatBox.createChatBox;
+  const openedWith = vi.fn();
+  const keyboard = vi.spyOn(chatBox, "createChatBox").mockImplementationOnce(options => {
+    const box = create(options);
+    return { ...box, open(words) {
+      const opened = box.open(words);
+      openedWith(options.completes("/compac"), options.completes("/compact"), options.earlier());
+      return opened;
+    } };
+  });
+  try {
+    const result = await chat("old", "/exit");
+    expect(openedWith).toHaveBeenCalledExactlyOnceWith(true, false, ["The March invoice"]);
+    expect(result.problems).toEqual([]);
+    expect(result.runs).toEqual([]);
+  } finally { keyboard.mockRestore(); }
+});
+
+test("/compact parts still lists a message when the record cannot be opened", async () => {
+  amcPrints(args => args.includes("--list") ? JSON.stringify({ ok: true, headEventHash: "head", entries: [
+    { role: "user", bytes: 14, originEventId: "part1", sourceEventId: "part1" }
+  ] }) : undefined);
+  const { said, problems } = await talk(runNativeInteractiveSession, at, ["One", "/compact parts", ""], { provider: "anthropic", model: "claude-opus-5" });
+  expect(problems).toEqual([]);
+  expect(said).toMatch(/Message to the AI +14 bytes +part1/);
+});
+
+test("/compact parts attributes the short form of a range starting with an AMC note to the person", async () => {
+  seed({ contextNote: "Numbers in the invoice" });
+  const { inspectSessionCompaction, compactReleasedSession } = await import("../src/session/sessionCompactionWorkflow.js");
+  const before = inspectSessionCompaction(at.project, "old");
+  const ids = before.entries.slice(1).map(entry => entry.originEventId);
+  compactReleasedSession({ workspace: at.project, sessionId: "old", expectedHeadHash: before.headEventHash, originEventIds: ids,
+    mode: "summarize", summaryRole: "user", replacement: "Pay 12.", reason: "Keep the amount" });
+  const plan = inspectSessionCompaction(at.project, "old");
+  amcPrints(args => args.includes("--list") ? JSON.stringify(plan) : undefined);
+  const { lines, problems } = await chat("old", "/compact parts", "");
+  expect(problems).toEqual([]);
+  expect(lines.find(line => line.endsWith(ids[0]!))).toMatch(/Your message +7 bytes/);
+});
