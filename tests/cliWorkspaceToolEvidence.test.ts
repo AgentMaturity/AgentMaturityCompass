@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -26,6 +26,8 @@ beforeEach(() => {
   credentialsHome = realpathSync(mkdtempSync(join(tmpdir(), "amc-cli-tool-home-")));
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   initBudgets(workspace, "default");
+  mkdirSync(join(workspace, "workspace"), { recursive: true });
+  writeFileSync(join(workspace, "workspace", "menu.txt"), "Tea");
   writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
   priorExitListeners = process.listeners("exit");
   process.chdir(workspace);
@@ -57,8 +59,11 @@ async function runCli(extra: string[]): Promise<AgentRunSummary> {
     error: (line) => errors.push(line),
     fail: () => { failed = true; }
   });
+  const prompt = extra.includes("workspace")
+    ? JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/menu.txt" } })
+    : "Start the chat";
   await program.parseAsync([
-    "agent-loop", "run", "exercise the workspace tools", "--provider", "stub",
+    "agent-loop", "run", prompt, "--provider", "stub",
     "--credentials-home", credentialsHome, "--json", ...extra
   ], { from: "user" });
   expect(failed, errors.join("\n")).toBe(false);
@@ -77,8 +82,7 @@ describe("CLI workspace tools use the actual native session writer", () => {
   it.each(["fresh", "resume", "fork"] as const)("records governed evidence for a %s run", async (mode) => {
     let seed: AgentRunSummary | null = null;
     if (mode !== "fresh") {
-      // No tool result in the seed: the real keyless stub will ask for its first
-      // offered workspace tool when the continued/forked turn exposes one.
+      // Only the next turn asks for the file.
       seed = await runCli(["--tools", "none", ...(mode === "resume" ? ["--keep-open"] : [])]);
     }
     const seedRows = seed === null ? [] : rows(seed.sessionId);
