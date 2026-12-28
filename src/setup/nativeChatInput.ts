@@ -115,7 +115,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
 }
 
 /** Reads the file that was checked and no other: what is open has to be the file that stands at its real place in the folder. */
-function readBounded(workspace: string, path: string, size: number): Buffer {
+export function readBounded(workspace: string, path: string, size: number): Buffer {
   const buffer = Buffer.alloc(size), real = realpathSync(path);
   const fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {

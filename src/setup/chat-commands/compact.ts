@@ -1,5 +1,5 @@
-import { existsSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { handoffDraftRun, writeHandoffDraft } from "../../session/handoffDraft.js";
 import { handoffFlags } from "../../session/handoffNote.js";
@@ -7,6 +7,7 @@ import { notesOfAmc } from "../../session/memoryParts.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
 import { loadSessionEventHistory } from "../../session/sessionEventHistory.js";
 import { isClosedPath } from "../../toolhub/closedPaths.js";
+import { readContained } from "../../utils/containedFs.js";
 import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
@@ -14,7 +15,7 @@ import { chatCopyFor } from "../nativeChatCopies.js";
 import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { pathIn } from "../nativeChatFiles.js";
-import { attachMentionedFiles } from "../nativeChatInput.js";
+import { attachMentionedFiles, readBounded } from "../nativeChatInput.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { size } from "./context.js";
 
@@ -53,16 +54,42 @@ function numbersIn(typed: string, most: number): readonly number[] | null {
   return found.length > 0 && found.every((one, at) => one > 0 && (at === 0 || one === found[at - 1]! + 1)) ? found : null;
 }
 
-/** The file with the person's own short form, asked again while there is none. Null when the person stops. */
+/** So much text can a short form hold, in bytes. The command takes no more. */
+const MOST = 1_000_000;
+/** The place in this folder that a name leads to, seen from the folder. Null when it leads out of it, or to nothing. */
+function placeOf(workspace: string, path: string): string | null {
+  try {
+    const place = relative(realpathSync(workspace), realpathSync(path));
+    return isAbsolute(place) || /^\.\.([\\/]|$)/.test(place) ? null : place;
+  } catch { return null; }
+}
+
+/** The person's own short form, or why the AI does not get this file. The name counts and the place that it leads to. What is read here is what goes out. */
+function shortFormAt(workspace: string, name: string): { readonly words: string } | { readonly why: string } {
+  const path = resolve(workspace, name), none = { why: `There is no file at ${escapeTerminalControls(path)}.` }, closed = (one: string): boolean => isClosedPath(one.replaceAll("\\", "/"));
+  // Looking at a path of another computer can already sign in there.
+  try { if (/^[\\/]{2}/.test(name) || !statSync(path).isFile()) return none; } catch { return none; }
+  const place = placeOf(workspace, path);
+  if (place === null) return { why: "This file lies outside this folder. Copy it into the folder first." };
+  const draft = DRAFT.test(place);
+  if (!draft && (closed(relative(workspace, path)) || closed(place))) return { why: "This file can hold keys, so AMC does not give it to the AI." };
+  try {
+    const bytes = draft ? readContained(realpathSync(workspace), place, MOST) : readBounded(workspace, path, MOST + 1);
+    // A second name of the same file can hide which file it is.
+    if (bytes.length > MOST || statSync(path).nlink > 1) throw new Error("Not a short form.");
+    const words = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return words.trim() === "" ? { why: "This file is empty." } : { words };
+  } catch { return { why: "AMC cannot read this file. A short form is plain text of up to 1 MB." }; }
+}
+
+/** The words of the person's own short form, asked again while there are none. Null when the person stops. */
 async function ownShortForm({ workspace, question, say }: ChatCommandView): Promise<string | null> {
-  const isFile = (path: string): boolean => { try { return statSync(path).isFile(); } catch { return false; } };
   for (;;) {
     const typed = (await question("File with your short form (Enter cancels): "))?.trim();
     if (!typed) return null;
-    const path = resolve(workspace, pathIn(typed.replace(/^@/, "")));
-    if (!isFile(path)) say(`There is no file at ${escapeTerminalControls(path)}.`);
-    else if (!DRAFT.test(relative(workspace, path)) && isClosedPath(path.replaceAll("\\", "/").replace(/^\/+/, ""))) say("This file can hold keys, so AMC does not give it to the AI.");
-    else return path;
+    const found = shortFormAt(workspace, pathIn(typed.replace(/^@/, "")));
+    if ("words" in found) return found.words;
+    say(found.why);
   }
 }
 
@@ -71,9 +98,6 @@ const REFUSED: readonly (readonly [RegExp, string])[] = [
   [/orphan a tool|tool call\/result pair/, "A step and its result go together. Take both or neither."],
   [/system prompts/, "The instructions of AMC stay as they are. Take other parts."],
   [/must be smaller/, "Your short form is not shorter than these parts."],
-  [/explicit summary text/, "This file is empty."],
-  [/byte limit/, "This file is too large for a short form."],
-  [/encoded data/, "This file is not plain text."],
   [/bounded reason/, "This reason is too long."],
   [/unique ordered origins/, "Up to 256 parts go at once."],
   [/changed/, "The chat went on meanwhile. Type /compact parts again."]
@@ -102,12 +126,12 @@ async function parts(chat: ChatCommandView, sessionId: string): Promise<void> {
     numbers = numbersIn(typed, ids.length);
     if (numbers === null) say(`Type numbers from 1 to ${ids.length} that stand next to each other, such as 3-6.`);
   }
-  const path = await ownShortForm(chat);
-  if (path === null) return;
+  const words = await ownShortForm(chat);
+  if (words === null) return;
   const reason = await question("Why? It stands in the record (Enter cancels): ");
   if (!reason?.trim()) return;
   const ran = await amc(["session", "compact", sessionId, "--origins", numbers.map(number => ids[number - 1]).join(","),
-    "--summary-file", path, "--reason", reason.trim(), "--expect-head", head, "--json"]);
+    "--summary-file", "-", "--reason", reason.trim(), "--expect-head", head, "--json"], words);
   let said: { ok?: unknown; error?: unknown; replacedBytes?: unknown; replacementBytes?: unknown } = {};
   try { said = JSON.parse(ran.stdout) as typeof said; } catch { /* the last sentence below */ }
   if (ran.code === 0 && said.ok === true && typeof said.replacedBytes === "number" && typeof said.replacementBytes === "number") {
@@ -127,7 +151,7 @@ function goOn({ own, say }: ChatCommandView, path: string): void {
 /** A short form that the person wrote. The rules for a file behind @ hold here too; AMC's own drafts are the exception. */
 function fromFile(chat: ChatCommandView, sessionId: string, name: string): void {
   const { workspace, say, error } = chat, path = resolve(workspace, name);
-  if (!DRAFT.test(relative(workspace, path))) {
+  if (!DRAFT.test(placeOf(workspace, path) ?? "")) {
     const { notes, pictures } = attachMentionedFiles(workspace, `@"${name}"`);
     if (pictures.length > 0 || name.endsWith("/")) { error(`A short form is a text file. ${NOTHING}`); return; }
     if (!notes[0]?.startsWith("Attached ")) { error(`${notes[0] ?? `There is no file ${escapeTerminalControls(name)} in this folder.`} ${NOTHING}`); return; }

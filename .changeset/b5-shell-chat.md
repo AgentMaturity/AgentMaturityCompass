@@ -16,6 +16,6 @@ The report of `amc run`, the one of the first start and `amc mirofish` use the c
 
 Ctrl+O shows the steps of the last answer in the terminal chat: what the AI read, changed and ran, with up to 20 lines of each. On the page, Control+O on a Mac and Ctrl+Alt+O elsewhere open and close them. `/keys` and the shortcuts under Settings give this action other keys.
 
-`/compact parts` gives each part of the chat a number. You type the numbers, such as `3-6`, then the file with your own short form and your reason. When AMC refuses, it says why, and the chat is as it was.
+`/compact parts` gives each part of the chat a number. You type the numbers, such as `3-6`, then the file in your folder with your own short form, and your reason. When AMC refuses, it says why, and the chat is as it was.
 
 When nobody answers a question for a yes in time, the terminal says how many minutes are over, that nothing was allowed, and that you can ask again.
