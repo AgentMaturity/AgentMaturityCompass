@@ -63,7 +63,7 @@ const canRepair = (view) => free(view) && !view.busy && !view.fail && !view.wait
 
 /** Above the message box, also while the list is folded: how far it is, or why it stopped. */
 export function goOnLine(view) {
-  const { goOn, goOnEnd } = view, why = goOnEnd?.id === asked(view) && goOnEnd.why;
+  const { goOn, goOnEnd } = view, why = goOnEnd?.id === asked(view) && `${goOnEnd.why}${goOnEnd.still && view.busy ? STILL : ""}`;
   if (goOn) return html`<p class="c-note"><span>${goOn.goal !== undefined ? `AMC lets the AI work until the checks pass: round ${goOn.sent} of ${goOn.most}.`
     : goOn.sent === 0 ? `AMC goes on by itself after this answer, up to ${goOn.most} times.`
     : `AMC goes on by itself: ${goOn.sent} of ${goOn.most}.`}</span>${btn("Stop going on", { act: "list-off", quiet: true })}</p>`;
@@ -72,10 +72,12 @@ export function goOnLine(view) {
     repair && btn("Let the AI repair it until the checks pass", { act: "goal-repair", icon: "retry" })}</p>`;
 }
 
-const stop = (api, why) => {
+/** Stands behind the reason only as long as it is true. */
+const STILL = " The answer that is being written goes on to its end.";
+const stop = (api, why, still = false) => {
   const { state } = api;
-  api.draw({ goOn: null, goOnEnd: { why, id: asked(state), goal: state.goOn?.goal } });
-  api.say(why);
+  api.draw({ goOn: null, goOnEnd: { why, still, id: asked(state), goal: state.goOn?.goal } });
+  api.say(`${why}${still ? STILL : ""}`);
 };
 /** The two ways in which AMC writes that a step got no yes (src/tools/toolPipeline.ts, src/agent/approvalGate.ts). */
 const noYes = /^\[amc\] approval denied: |^\[amc:approval\] /;
@@ -251,5 +253,5 @@ export const goOnActs = {
     api.set({ goOnEnd: null });
     return void send(api, run);
   },
-  "list-off": (_, __, api) => stop(api, "AMC stopped going on. The answer that is being written goes on to its end.")
+  "list-off": (_, __, api) => stop(api, "AMC stopped going on.", now(api.state).busy)
 };
