@@ -105,8 +105,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "200": json("A retry returned the recorded transition for this request ID.", ref("A4MutationResponse")),
     "201": json("Attached the result of the signed plan named in the latest tuning step.", ref("A4MechanicAttached"))
   };
-  const keys = operation("See, save, test or remove the key of one AI company, ask what is left there, list its models, test the search service, or start a sign-in with OpenRouter", "A4Response", {
-    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask for the models only. The companies and whether a key is saved, the search service and what keeps agents from using it, a test result, what is left, the models, or the page to open. No answer holds a key.",
+  const keys = operation("See, save, test or remove the key of one AI company, ask what is left there, list its models, see which model servers run on this computer, test the search service, or start a sign-in with OpenRouter", "A4Response", {
+    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask only for the models and for what runs on this computer. The companies and whether a key is saved, the search service and what keeps agents from using it, a test result, what is left, the models, what runs on this computer, or the page to open. No answer holds a key.",
     conflict: "A4_KEY_REPLACE (confirm replacement), A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
   keys.responses = { ...keys.responses,
     "422": json("A4_KEY_REFUSED, A4_KEY_OTHER_COMPANY or A4_KEY_OTHER_ADDRESS: this key does not go there. Nothing was saved, and an older key stays.", ref("A4Error")),
@@ -419,6 +419,7 @@ export function a4Schemas(): Record<string, unknown> {
       object({ action: { const: "test" }, provider: company }),
       object({ action: { const: "left" }, provider: company }),
       object({ action: { const: "models" }, provider: { type: "string", enum: [...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS] } }),
+      object({ action: { const: "programs", description: "Every model server that AMC knows, each with its models. models is null when it does not answer, and an empty list when it runs and holds none." } }),
       object({ action: { const: "remove" }, provider: company, confirmed: { const: true } }),
       object({ action: { const: "begin" }, provider: { const: "openrouter" }, confirmed: { const: true },
         limitUsd: { type: "integer", enum: [...KEY_LIMITS_USD], default: 10, description: "The spending limit AMC asks OpenRouter for, in US dollars." },

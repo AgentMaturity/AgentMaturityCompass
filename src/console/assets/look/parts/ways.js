@@ -191,14 +191,15 @@ const testAgain = (provider, _, api) => ask(keys("test", { provider }), ({ test,
 
 /* ---- an AI on this computer ---- */
 
-/** Asks all programs at the same time. The small AI of the Mac app needs no asking. */
+/** Asks AMC once what runs on this computer. The small AI of the Mac app needs no asking. */
 function programsHere(can) {
   const own = can.providers.find(p => p.id === SMALL && !p.refused)?.models ?? [];
   const small = own.slice(0, 1).map(({ id }) =>
     ({ id: SMALL, name: "Small AI", models: [{ id, name: "Small AI", leaves: false, pictures: false }], suggested: id }));
-  const asked = Object.entries(PROGRAMS).filter(([id]) => can.providers.some(p => p.id === id && !p.refused)).map(([id, name]) =>
-    modelsOf(id).then(({ models, suggested }) => ({ id, name, models, suggested }), () => ({ id, name, models: null })));
-  return Promise.all(asked).then((all) => [...small, ...all].sort((one, two) => rank(one) - rank(two)));
+  const offered = Object.entries(PROGRAMS).filter(([id]) => can.providers.some(p => p.id === id && !p.refused));
+  const asked = offered.length ? keys("programs").then(({ programs }) => programs, () => []) : Promise.resolve([]);
+  return asked.then((here) => [...small, ...offered.map(([id, name]) => ({ id, name, models: null, ...here.find(({ provider }) => provider === id) }))]
+    .sort((one, two) => rank(one) - rank(two)));
 }
 
 /** The first one found stands in the middle. */

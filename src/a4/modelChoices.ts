@@ -10,6 +10,7 @@ import { noWayOut } from "../net/networkFailure.js";
 import { nativeTaskInputCapabilities } from "../studio/nativeTaskInput.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
+import { A4StoreError } from "./a4Store.js";
 import { localPerson, modelName } from "./trialRouter.js";
 
 /** Model names are advisory. No user-supplied destination or credential, and no connection until the owner asks. */
@@ -30,6 +31,22 @@ export async function modelsOf(route: Pick<A4Route, "workspace">, provider: AiCo
   return { ...listed, models: listed.models.map((model) => ({ ...model, ...factsOf(provider, model.id, model.reads),
     pictures: sendsPictures ? model.pictures ?? abilitiesOf(provider, model.id)?.pictures ?? null : false })) };
 }
+
+export interface ProgramHere extends Pick<KnownModels, "suggested"> { readonly provider: LocalServer; readonly models: KnownModels["models"] | null }
+
+/**
+ * Which model servers run on this computer, each with its models. One that does not answer, or that a rule forbids, is no
+ * fault here: its models are null. A program that runs and holds no model has an empty list.
+ */
+export const programsHere = (route: Pick<A4Route, "workspace">): Promise<readonly ProgramHere[]> => Promise.all(STUDIO_LOCAL_PROVIDERS.map(async (provider): Promise<ProgramHere> => {
+  try {
+    const { models, suggested } = await modelsOf(route, provider, null);
+    return { provider, models, suggested };
+  } catch (error) {
+    if (!(error instanceof A4StoreError)) throw error;
+    return { provider, models: error.code === "A4_MODELS_UNAVAILABLE" && error.cause === undefined ? [] : null, suggested: null };
+  }
+}));
 
 async function listOf(route: Pick<A4Route, "workspace">, provider: AiCompanyId | LocalServer, given: CompanyKey): Promise<CompanyModels> {
   const company = isLocal(provider) ? LOCAL_NAMES[provider] : aiCompany(provider).name;
