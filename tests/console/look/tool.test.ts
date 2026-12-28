@@ -8,6 +8,9 @@ import { FakeDocument, FakeElement } from "../fakeDom.js";
 class ToolElement extends FakeElement {
   get parentNode() { return this.parent; }
   get parentElement() { return this.parent; }
+  get elements() {
+    return Object.fromEntries(this.querySelectorAll("input[name]").map(input => [input.getAttribute("name")!, input]));
+  }
   get firstChild() { return this.children[0] ?? null; }
   get value() { return this.getAttribute("value") ?? this.textContent; }
   set value(value: string) { this.setAttribute("value", value); }
@@ -28,7 +31,7 @@ class ToolElement extends FakeElement {
   append(...nodes: (string | FakeElement)[]) {
     for (const node of nodes) this.appendChild(typeof node === "string" ? this.ownerDocument.createText(node) : node);
   }
-  replaceChildren(...nodes: FakeElement[]) { this.textContent = ""; this.append(...nodes); }
+  replaceChildren(...nodes: (string | FakeElement)[]) { this.textContent = ""; this.append(...nodes); }
   close() { this.open = false; }
   closest(selector: string): FakeElement | null {
     return selector.split(",").some(s => this.matches(s)) ? this : (this.parent as ToolElement | null)?.closest(selector) ?? null;
@@ -141,6 +144,11 @@ test.each(names)("%s opens in place with one sign-in and only its own reads and 
     if (!mounted) expect(doc.querySelector(".back")?.textContent).toBe("All tools");
   }, { timeout: 3000 });
   expect(doc.getElementById(mounted ? "main" : "app")).toBe(app);
+  if (page === "harness") {
+    const compare = app.querySelector('form[aria-label="Compare two harness records"]')!;
+    expect(compare.querySelectorAll("select").map(select => select.querySelector("option")?.textContent)).toEqual(["No record yet", "No record yet"]);
+    expect(compare.querySelectorAll("input[name]").map(input => input.getAttribute("name"))).toEqual(["a", "b"]);
+  }
   checkPageMarkup(doc.querySelector("main")!);
   expect(doc.querySelectorAll("h1")).toHaveLength(1);
   const title = file.match(/<title>(.*?) · AMC/)![1];
