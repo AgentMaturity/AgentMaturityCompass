@@ -62,6 +62,23 @@ A question can say “AMC only tries this out here, so the page would not open.�
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
 
+## Work in a copy of the folder
+
+Let a chat try something while your own files stay as they are, or let two chats work side by side, each in a copy of its own. The folder needs Git and at least one commit. On Windows AMC does not offer this yet.
+
+| | In the browser | In the terminal chat |
+| --- | --- | --- |
+| Start a chat in a copy | **What it may use**, then **A copy of the folder** | `/worktree`, or `/worktree new-prices` with a name of your own |
+| Bring its changes into your folder | **What changed**, then **Take the changes over…** | `/worktree take` |
+| Keep its changes on a branch | **Commit these files…** on that page | `/commit` |
+| Remove the copy | **Remove the copy…** on that page | `/worktree remove` |
+
+The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself.
+
+Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
+
+AMC removes a copy only when a commit holds every change in it. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. The copies lie in `.agents/copies`, and Git leaves that place out.
+
 ## Let the AI look at a picture
 
 Name the picture that lies in the folder, for example "look at shot.png". The AI reads it with its file tool, and AMC sends the picture with the next request. A picture that a tool program gives back goes the same way.
