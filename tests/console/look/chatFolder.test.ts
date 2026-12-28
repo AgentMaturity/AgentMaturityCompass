@@ -87,7 +87,7 @@ test("folder settings distinguish reads, small changes, and operations that need
   }
 });
 
-vi.mock("../../../src/console/assets/look/frame.js", () => ({ start: vi.fn() }));
+vi.mock("../../../src/console/assets/look/frame.js", async original => ({ ...await original<object>(), start: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/list.js", async original => ({
   ...await original<object>(), column: () => "", columnLook: () => ""
 }));
@@ -137,4 +137,41 @@ test.each([
   expect(page).toContain('class="c-fail"');
   expect(page).toContain('id="nativeTaskRecord"');
   expect(page).not.toMatch(proRecord);
+});
+
+import { copyActs } from "../../../src/console/assets/chat/copyFolder.js";
+import { use } from "../../../src/console/assets/chat/menus.js";
+import { startOptions } from "../../../src/console/assets/chat/send.js";
+import { allowed } from "../../../src/console/assets/chat/bar.js";
+
+test.each(["folder", "none"])("choosing %s after a copy clears its name from the next message", selection => {
+  const digest = "a".repeat(64);
+  const state = { ...view, folder: null as string | null, ai: null, can: { ...can, scope: { ...can.scope, digest } }, settings: { maxSteps: 5 }, open: "new", chat: null, times: [] };
+  const draw = (patch: object) => Object.assign(state, patch);
+  const api = { state, draw, set: draw, shut: vi.fn() };
+  vi.stubGlobal("document", { getElementById: () => ({ focus: vi.fn() }) });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  vi.stubGlobal("location", { href: "http://localhost/console/chat" });
+  try {
+    copyActs["copy-take"]("garden", undefined, api);
+    expect(allowed(now(state))).toMatchObject({ name: "A copy", says: "garden, a copy of the folder" });
+    expect(startOptions(state)).toMatchObject({ tools: "workspace", toolsDigest: digest, folderCopy: "garden", maxSteps: 5 });
+    use(selection, undefined, api);
+    expect(startOptions(state)).not.toHaveProperty("folderCopy");
+    expect(startOptions(state)).toMatchObject({ tools: selection === "folder" ? "workspace" : "none", maxSteps: 5 });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test.each(["/every 1m status", "/every off"])("%s leaves a running list in charge of the chat", async value => {
+  const { start } = await import("../../../src/console/assets/look/frame.js");
+  await import("../../../src/console/assets/chat.js");
+  const { acts } = vi.mocked(start).mock.calls[0]![0] as unknown as { acts: { send: (id: string, form: object, api: object) => Promise<void> } };
+  const state = { ...view, open: "one", goOn: { most: 3, sent: 1 } };
+  const api = { state, toast: vi.fn(), set: vi.fn() };
+  vi.stubGlobal("document", { getElementById: () => ({ value, focus: vi.fn() }) });
+  try {
+    await acts.send("", { dataset: {} }, api);
+    expect(api.toast).toHaveBeenCalledWith(expect.stringContaining("Stop going on"), { stay: true });
+    expect(api.set).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
 });
