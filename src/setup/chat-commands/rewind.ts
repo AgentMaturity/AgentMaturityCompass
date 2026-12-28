@@ -66,7 +66,8 @@ export const rewind: ChatCommand = {
     catch (error) { if (!(error instanceof SessionRewindRefused)) throw error; why = error.message; }
     const there = answer === null || name !== "" || chat.copyWaits ? null : fromThere(chat, rows, answer, why === null);
     if (why !== null && there === null) throw new Error(why);
-    const more = there?.both?.files.filter(({ path }) => !plan?.files.some((file) => file.path === path) && !plan?.conflicts.some((file) => file.path === path)) ?? [];
+    const ofLater = <T extends { readonly path: string }>(all: readonly T[] = []): T[] => all.filter(({ path }) => ![...plan?.files ?? [], ...plan?.conflicts ?? []].some((file) => file.path === path));
+    const more = ofLater(there?.both?.files), stay = ofLater(there?.both?.conflicts);
     if (files.length === 0) chat.say(`${of} changed no file with the file tools of AMC.`);
     if (plan !== null) chat.say(`Back to the state before ${before}:`);
     for (const back of plan?.files ?? []) {
@@ -74,9 +75,10 @@ export const rewind: ChatCommand = {
       chat.say(`  ${names([back])}: ${DOES[action]}.${action !== "already" && later.length > 0 ? ` What answer ${later.join(", ")} wrote in it goes too.` : ""}`);
     }
     for (const stays of plan?.conflicts ?? []) chat.say(`  ${names([stays])}: ${STAYS[stays.reason]}`);
-    if (more.length > 0) {
+    if (more.length + stay.length > 0) {
       chat.say(files.length === 0 ? "With both, what later answers changed goes back:" : "With both, also what later answers changed:");
       for (const back of more) chat.say(`  ${names([back])}: ${DOES[back.action]}.`);
+      for (const one of stay) chat.say(`  ${names([one])}: ${STAYS[one.reason]}`);
     }
     if (why !== null) chat.say(why);
     const moves = (one: RewindPlan | null | undefined): boolean => one?.files.some(({ action }) => action !== "already") === true;
