@@ -93,3 +93,9 @@ it("cancelling a delayed practice answer leaves the next question available", as
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   await expect(send(request)).resolves.toMatchObject({ status: 200 });
 });
+
+it.each([null, true, "text", []].map(schema => ({ schema })))("a sentence passes over a tool with schema $schema", async ({ schema }) => {
+  expect(await reply("hello", [{ name: "other", input_schema: schema }, echo])).toMatchObject({
+    kind: "tool_use", name: "echo", arguments: JSON.stringify({ text: "hello" })
+  });
+});
