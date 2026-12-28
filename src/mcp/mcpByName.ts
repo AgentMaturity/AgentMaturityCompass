@@ -26,8 +26,8 @@ export function switchMcpOnByName(workspace: string, name: string, must: boolean
 
 /** Only one of the person's own. One of a project stands in that folder only. */
 export function switchMcpEverywhereByName(workspace: string, name: string, off: boolean, home?: string): { readonly id: string; readonly recorded: boolean } {
-  const { id, scope } = findScopedMcp(workspace, name, scopedMcpDirs(workspace, home));
-  if (scope !== "user") throw new McpScopeError(`${id} belongs to this folder only. Switch it off here: amc mcp off ${id}`);
+  const { id, scope } = findScopedMcp(workspace, name, scopedMcpDirs(workspace, home)), to = off ? "off" : "on";
+  if (scope !== "user") throw new McpScopeError(`${id} belongs to this folder only. Switch it ${to} here: amc mcp ${to} ${id}`);
   return { id, ...switchMcpEverywhere(workspace, `user:${id}`, off, home) };
 }
 

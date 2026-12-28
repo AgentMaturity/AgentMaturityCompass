@@ -8,7 +8,7 @@ const refused = {
   "400": { description: "AMC did not understand the request." },
   "403": { description: "Not the owner at the computer where AMC runs, a wrong password, or records that do not verify." },
   "404": { description: "There is no saved program with this name." },
-  "409": { description: "The settings changed meanwhile, the vault is locked, or this folder has not allowed the program." }
+  "409": { description: "The settings changed meanwhile, the vault is locked, this folder has not allowed the program, the program is off in all folders, or AMC cannot read which programs are off in all folders." }
 };
 
 const word = { ...text, description: "The random word of the step before. It is good for ten minutes and for one use." };

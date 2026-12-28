@@ -11,7 +11,7 @@ import { mcpTimingOf, saveMcpTiming } from "../mcp/mcpTiming.js";
 import { McpReviewStopped } from "../mcp/mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
 import { serverExtras, ServerExtraRefused, takeServerPage, takeServerRequest } from "../mcp/serverExtras.js";
-import { mcpInUse, McpUseError, mcpOffEverywhere, mcpUseName, switchMcp, switchMcpEverywhere } from "../mcp/mcpUse.js";
+import { mcpInUse, mcpKeptOff, McpUseError, mcpUseName, switchMcp, switchMcpEverywhere } from "../mcp/mcpUse.js";
 import { mcpUses, mcpUseWords } from "../mcp/mcpUses.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
@@ -62,6 +62,7 @@ export function refuseAgents(workspace: string, nothing: string): void {
 export function inPageWords(error: unknown, nothing: string): unknown {
   if (isVaultLockedError(error)) return locked(nothing);
   if (error instanceof ServerExtraRefused) return new StepRefusal(409, "MCP_NOT_ADDED", `${error.message} ${nothing}`);
+  if (error instanceof McpUseError && error.code === "OFF_EVERYWHERE") return new StepRefusal(409, "MCP_OFF_EVERYWHERE", `This tool program is off in all your folders. Switch it on under In my folders first. ${nothing}`);
   if (error instanceof McpUseError) return error.code === "NO_RECORD" ? locked(nothing) : new StepRefusal(409, error.code, error.message);
   if (error instanceof CredentialsError || error instanceof CredentialVaultLockedError) return new StepRefusal(409, "MCP_KEY_STORE", keyStoreWords(error));
   if (!(error instanceof McpScopeError)) return error;
@@ -102,7 +103,9 @@ const NOT_ADDED = "Nothing was added to your message.";
 async function fromProgram<T>(context: McpStepContext, owner: LocalOwner, name: string, entry: ScopedMcpConfig, what: string, read: () => Promise<T>): Promise<T> {
   const key = `${context.workspace}\0${name}`;
   if (entry.here !== "allowed") throw new StepRefusal(409, "MCP_NOT_ALLOWED", `Look at its tools and allow them first. ${NOT_ADDED}`);
-  if (mcpOffEverywhere().includes(name)) throw new StepRefusal(409, "MCP_OFF_EVERYWHERE", `${entry.id} is off in all your folders. Switch it on again first. ${NOT_ADDED}`);
+  const kept = mcpKeptOff(name);
+  if (kept !== null) throw kept.code === "mcp-off-everywhere" ? new StepRefusal(409, "MCP_OFF_EVERYWHERE", `${entry.id} is off in all your folders. Switch it on again first. ${NOT_ADDED}`)
+    : new StepRefusal(409, "MCP_USE_UNREADABLE", `AMC cannot read which tool programs are off in all your folders, so ${entry.id} does not start. ${NOT_ADDED} See what to do in a terminal: amc mcp list`);
   if (running.has(key)) throw new StepRefusal(409, "ALREADY_TRYING", "AMC is asking this one already. Wait for the answer.");
   running.add(key);
   try {

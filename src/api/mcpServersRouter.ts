@@ -5,7 +5,7 @@ import { shownServerText } from "../mcp/mcpAddReview.js";
 import { mcpKeysOf } from "../mcp/mcpRemove.js";
 import { mcpTimingOf } from "../mcp/mcpTiming.js";
 import { mayReadPages } from "../mcp/serverExtras.js";
-import { mcpInUse, mcpOffEverywhere } from "../mcp/mcpUse.js";
+import { mcpInUse, mcpKeptOff } from "../mcp/mcpUse.js";
 import { mcpToolTokens } from "../mcp/mcpWords.js";
 import { READY_SERVERS } from "../mcp/readyServers.js";
 import { nativeMcpHttpEndpoint } from "../mcp/nativeMcpHttpTransport.js";
@@ -39,16 +39,18 @@ async function signedIn(workspace: string, { server }: NativeMcpConfiguration): 
 
 const tokens = (about: number | undefined) => about === undefined ? {} : { tokens: about };
 async function savedServers(workspace: string) {
-  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), nowhere = mcpOffEverywhere(), trusted = admitFolderContent(workspace).loaded;
+  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), trusted = admitFolderContent(workspace).loaded;
   return {
     ready: READY_SERVERS,
     servers: await Promise.all(entries.map(async ({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config,path,sha256}) => {
       const state = here === "changed" ? "changed" : reviewed && scope === "project" && !trusted ? "not-trusted" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
       const tools = config.grants?.filter(({ name }) => !name.startsWith("resources/")).map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];
+      // "unknown": AMC cannot read the list, so it says of no server whether it is on.
+      const kept = mcpKeptOff(`${scope}:${id}`)?.code;
       return { id, scope, transport, reviewed, signatureValid, tools: tools.map(({ name }) => name), kinds: tools.map(({ kind }) => kind), ...(mayReadPages(config) ? { pages: true } : {}), state,
         sha256, path, runs: runsOf(config.server), keys: mcpKeysOf({ config }),
         timing: mcpTimingOf(config), ...tokens(here === "allowed" ? mcpToolTokens({ path, config }) : undefined),
-        use: use === "damaged" ? "unknown" : nowhere.includes(`${scope}:${id}`) ? "nowhere" : use[`${scope}:${id}`] ?? "off", ...await signedIn(workspace, config) };
+        use: use === "damaged" || kept === "mcp-use-unreadable" ? "unknown" : kept === "mcp-off-everywhere" ? "nowhere" : use[`${scope}:${id}`] ?? "off", ...await signedIn(workspace, config) };
     })),
     problems: problems.map(({scope,path}) => {
       const id = basename(path, ".json");

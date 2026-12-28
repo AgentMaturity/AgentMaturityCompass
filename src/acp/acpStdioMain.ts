@@ -46,7 +46,7 @@ import { isActionClass } from "../governor/actionCatalog.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { matchesToolSelection, toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations } from "../setup/nativeMcpConfig.js";
-import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
+import { McpKeptOff, mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { listFits } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -525,7 +525,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     onApprovalRaised: event => {
       if (approvalRaised) approvalRaised(session.sessionId, event);
       else stderr.write(`amc acp: signed approval pending: ${event.approvalRequestId}\n`);
-    } });
+    } })
+    // The person keeps one of this session's tool programs off (src/mcp/mcpUse.ts). The editor gets the sentence and the code of the list.
+    .catch((error: unknown) => { throw error instanceof McpKeptOff ? new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: error.code }) : error; });
   };
   /**
    * Both fork operations acquire the lease before opening a child. Standard fork

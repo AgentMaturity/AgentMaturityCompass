@@ -101,7 +101,7 @@ amc mcp list              # says for each one: on, off, or a chat needs it
 amc mcp off notion        # new chats start without it; your yes stays
 amc mcp on notion         # on again, without a new look at its tools
 amc mcp on notion --must  # a chat does not start when this one fails
-amc mcp off notion --everywhere  # out of every chat in every folder; back: amc mcp on notion --everywhere
+amc mcp off notion --everywhere  # off in all your folders; back: amc mcp on notion --everywhere
 amc chat --no-mcp         # one chat without any of them
 ```
 
@@ -113,6 +113,11 @@ amc chat --no-mcp         # one chat without any of them
 - Servers stay out of a chat that only plans, of a chat without the tools of this folder, and of a chat in which nobody can answer a question. The folder must be set up: `amc init --coding`.
 - To add a server to one chat yourself, use `--mcp <name>`. It starts beside the ones that are on, and the chat does not start without it.
 - Which ones are on stands in `<AMC home>/state/mcp-use/this-computer.json`, only for you on this computer. A project cannot switch one on. The list is not a yes: a server without your yes in this folder never starts.
+- `--everywhere` is for a server that is saved only for you, and **In my folders** on its page does the same: the server is then off in all your folders. No chat, no run and no session of an editor starts it. It does not start by itself, not with `--mcp <name>`, and not when you name its saved file with `--mcp-config` or `--mcp-prompt-config`, also not through a link or with capital letters that the disk takes for the same name.
+- AMC looks into the list right before each such start: when `amc chat`, `amc agent-loop run` or `amc acp` begins, at each question in the chat of the terminal, at each new chat and each message on the page, at each session of an editor that keeps `amc acp` open, when a server that ended by itself would start again, and when you ask for its prepared requests or its pages in a chat or take one into a message. A chat that began with the server says so at your next question. A server that runs already goes on until that answer or that session ends.
+- What you do yourself with the name of a server still works, because nothing of it goes to an AI: `amc mcp test <name>`, `/mcp test <name>` and **Try it** start it once, and a look at its tools and a sign-in work too. `amc mcp test` without a name leaves it out and says so.
+- The names of the servers that are off in all your folders stand in `this-computer.json` too. When you remove a server, its name leaves that list. A command with another AMC home (`--credentials-home`) uses the file of that home.
+- While AMC cannot read that file, no server starts by itself, and none of your own starts for a chat, a run or a session of an editor, because AMC cannot tell which ones are off in all folders. `amc mcp test` without a name leaves them out, and with a name it starts that one once. `amc mcp list` names the file and says what to do, and `/mcp` in a chat says it too. While AMC cannot read the folder `mcp` in the AMC home folder, no server at all starts for a chat, a run or a session of an editor, because AMC cannot tell whether it is one of your own.
 - The chat of the page has the same servers. The button beside the message field that sets how the AI works lists them under **Tool programs**, with one switch each for this chat. The line under the field names the ones that the AI may use. A request names the tool as the server does: `Use delete_note of notes`. The page sends names only; AMC looks each server up, and the signed record of the chat keeps its name, the fingerprint of its settings and its tools. Only the owner can use them there, at this computer. They stay out of a private chat, because AMC keeps the record of their work, out of a chat that searches the web, out of work that goes on after you leave, and out of a chat with an AI that cannot use tools. A server that is on by itself never keeps your question from going out: when it is not ready, the question goes without it, and the page says why.
 - A chat of the page ends with its servers: after a new yes to one of them, or when it is gone, that chat takes no more questions and AMC says to start a new one.
 - Only a person can switch. The signed record gets a row for each switch, and for each server that a chat left out. With a locked vault `on` is refused; `off` works, and says that the row is missing.
@@ -126,6 +131,7 @@ You need not leave `amc chat` to see or switch your servers.
 /mcp                 each server, and whether this chat has it
 /mcp off notion      this folder and this chat go on without it
 /mcp on notion       with it again
+/mcp on notion --everywhere   no longer off in all your folders; each folder counts as before
 /mcp test notion     start it once and say whether it works
 /mcp login notion    sign in to its service
 /mcp details         what the last answer started
@@ -241,7 +247,7 @@ Some services want you to sign in. AMC sees that when it adds or reviews the ser
 ```sh
 amc mcp login notion     # sign in again
 amc mcp logout notion    # forget the sign-in on this computer
-amc mcp test             # every server that this folder allows; amc mcp test notion for one
+amc mcp test             # each server that this folder allows and that is not off in all your folders; amc mcp test notion for one
 ```
 
 - A service may want to know which program asks. AMC sends its name and this computer's return address only after you type `yes`, once for each service, and never without a person. The question names the host that gets them. AMC does not send them to an AI company that it knows, also not after a yes. If the service signs in only programs that it knows, ask it for a client ID and add `--client-id <id>`.
@@ -491,7 +497,7 @@ When the session composes a human answerer for `ask_user`, a 2026-07-28 mount de
 
 `subscribeResources({ uris, ttlMs, onUpdated })` on a stdio mount delivers `notifications/resources/updated` for reviewed resource URIs until `ttlMs` (1 s to 1 h) passes or the subscription is closed, then cancels the stream (2026-07-28 `subscriptions/listen`) or unsubscribes each URI (legacy `resources/subscribe`). HTTP mounts refuse subscriptions.
 
-A stdio server that exits on its own is relaunched at most three times per mount with the reconnect backoff. It must pass the executable check for a pinned review, negotiate the same protocol and serve the mounted catalog, or the attempt is refused. Every attempt writes an `MCP_STDIO_RESTART` audit row with its outcome (`restarted`, `refused`, `exhausted`). A call in flight when the server exited is reported as `TOOL_OUTCOME_UNKNOWN` and never replayed; live subscriptions are re-opened for their remaining lifetime.
+A stdio server that exits on its own is relaunched at most three times per mount with the reconnect backoff. It must pass the executable check for a pinned review, negotiate the same protocol and serve the mounted catalog, or the attempt is refused. In a chat, a run or a session of an editor the attempt is also refused when the server is [off in all your folders](#on-and-off-in-a-folder) by then, or when the file with its settings is gone. Every attempt writes an `MCP_STDIO_RESTART` audit row with its outcome (`restarted`, `refused`, `exhausted`). A call in flight when the server exited is reported as `TOOL_OUTCOME_UNKNOWN` and never replayed; live subscriptions are re-opened for their remaining lifetime.
 
 ## Limits and deliberate choices
 

@@ -10,6 +10,7 @@ import { startingKind } from "./mcpLook.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
 import { planMcpSignOut } from "./mcpSignOut.js";
+import { mcpKeptOff } from "./mcpUse.js";
 import { registerMcpUsesCommand } from "./mcpUses.js";
 
 /** The short commands for a server that is saved already. Each takes the server's name, or `project:name` and `user:name` when both places have one. */
@@ -111,7 +112,11 @@ export function registerMcpDailyCommands(mcp: Command): void {
         const { entries, problems } = name === undefined ? listScopedMcpConfigs(workspace, dirs) : { entries: [findScopedMcp(workspace, name, dirs)], problems: [] };
         const checks: McpCheck[] = [];
         for (const entry of entries) {
-          const check = await checkMcpServer(workspace, entry, opts.credentialsHome);
+          // Without a name, one that its person keeps off is not started. With its name, the person asked for this one.
+          const kept = name === undefined && entry.here === "allowed" ? mcpKeptOff(`${entry.scope}:${entry.id}`, opts.credentialsHome) : null;
+          const check: McpCheck = kept === null ? await checkMcpServer(workspace, entry, opts.credentialsHome) : { id: entry.id, scope: entry.scope, state: "not-allowed",
+            says: kept.code === "mcp-off-everywhere" ? `is off in all folders, so AMC did not start it. To try it anyway: amc mcp test user:${entry.id}`
+              : "was not started, because AMC cannot read which tool programs are off in all folders. What to do: amc mcp list" };
           checks.push(check);
           if (opts.json !== true) console.log(`${check.id} ${check.says}`);
         }

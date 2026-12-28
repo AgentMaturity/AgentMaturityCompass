@@ -52,6 +52,7 @@ function whyNot(workspace: string, name: string, dirs: ReturnType<typeof scopedM
   const id = nameOf(name);
   if (error instanceof McpScopeError && error.code === "mcp-scope-missing") return `${id} is not saved any more. Take it out of this chat.`;
   if (error instanceof McpScopeError && error.code === "mcp-off-everywhere") return `${id} is off in all your folders. Take it out of this chat, or switch it on again under Connections, Tool programs.`;
+  if (error instanceof McpScopeError && error.code === "mcp-use-unreadable") return `AMC cannot read which tool programs are off in all your folders, so ${id} does not start. Take it out of this chat, or see what to do in a terminal: amc mcp list`;
   if (error instanceof McpScopeError && error.code === "mcp-scope-untrusted-folder") return `${id} belongs to this folder, and nobody here has said yet that AMC may trust the folder. Take it out of this chat.`;
   try { if (findScopedMcp(workspace, name, dirs).here === "not-yet") return `${id} is not allowed in this folder yet. ${LOOK}`; }
   catch { /* the sentence below fits */ }
@@ -68,6 +69,7 @@ export function assertChatServers(workspace: string, mcp: ChatMcp, amcHome?: str
     catch (error) {
       if (error instanceof McpScopeError && error.code === "mcp-scope-missing") refuse("MCP_CHANGED", `${id} is not saved any more, and this chat began with it. Start a new chat.`);
       if (error instanceof McpScopeError && error.code === "mcp-off-everywhere") refuse("MCP_CHANGED", `${id} is off in all your folders, and this chat began with it. Start a new chat, or switch it on again under Connections, Tool programs.`);
+      if (error instanceof McpScopeError && error.code === "mcp-use-unreadable") refuse("MCP_CHANGED", `AMC cannot read which tool programs are off in all your folders, so ${id} does not start, and this chat began with it. Start a new chat, or see what to do in a terminal: amc mcp list`);
       refuse("MCP_CHANGED", `${id} changed after this chat began. ${LOOK} Then start a new chat.`);
     }
     if (now !== sha256) refuse("MCP_CHANGED", `${id} was looked at again after this chat began. Start a new chat to use it.`);

@@ -13,7 +13,7 @@ import { earlierYes, jsonForTerminal, kindsOf, mcpAddReviewLines, ownYes, pagesB
 import { whyMcpFailed } from "./mcpCheck.js";
 import { McpReviewStopped, mcpConfigForEveryFolder, nameQuestion, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
 import { mcpKeysOf } from "./mcpRemove.js";
-import { mcpInUse, switchMcp } from "./mcpUse.js";
+import { MCP_USE_UNREADABLE, mcpInUse, mcpKeptOff, switchMcp } from "./mcpUse.js";
 import { writeScopedMcpConfig, type ScopedMcpConfig } from "./mcpScopes.js";
 import { changesSinceYes, mcpChangeLines } from "./mcpWords.js";
 import { nativeMcpFailureDiagnostics, type NativeMcpCatalog } from "./nativeMcpClient.js";
@@ -161,7 +161,8 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (input.allowUnchangedSubset) say("This review allows only unchanged granted tools to mount after catalog drift.");
   if (selection.granted.length === 0) return stop(`No tool can be allowed. ${unreviewed(input)}`);
   say("Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.");
-  say(`After your yes, each new chat in this folder starts ${id}. To stop that: amc mcp off ${id}`);
+  const staysOff = mcpInUse(input.workspace, input.credentialsHome) === "damaged" ? MCP_USE_UNREADABLE : mcpKeptOff(`${input.scope}:${id}`, input.credentialsHome)?.words;
+  say(staysOff === undefined ? `After your yes, each new chat in this folder starts ${id}. To stop that: amc mcp off ${id}` : `Your yes does not switch ${id} on. ${staysOff}`);
   const allowed = input.yes || await askYes(`Allow ${tools} ${selection.granted.some(tool => tool.actionClass && !tool.name.startsWith("resources/")) ? "with the kinds above" : `as ${actionClass}`}${readsPages(selection) ? ", and its pages for reading" : ""}? Type yes to sign, anything else to stop: `);
   if (!allowed) return stop(unreviewed(input));
   let saved: Awaited<ReturnType<typeof saveMcpYes>>;

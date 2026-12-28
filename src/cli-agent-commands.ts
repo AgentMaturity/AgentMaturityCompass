@@ -48,7 +48,7 @@ import { answerDespiteCleanup, continuedSession, reportContinueRefusal, reportEv
 import { agentToolset, toolsetConfinementNotice, type AgentToolset } from "./agent/agentToolset.js";
 import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
-import { mcpNeedsFrom } from "./mcp/mcpNeeds.js";
+import { mcpNeedsFrom, mcpWordsOfRun } from "./mcp/mcpNeeds.js";
 import { resolveNativeValidationSelection } from "./setup/nativeValidationConfig.js";
 import type { RunServers } from "./mcp/mountRunServers.js";
 import { NativeMcpConfigError, reviewedNativeMcpApprovalOptions, type ReviewedNativeMcpServer } from "./setup/nativeMcpConfig.js";
@@ -415,7 +415,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       catch (error) { io.error(error instanceof Error ? error.message : "Invalid provider parameters."); io.fail(); return; }
       // SH-EXT-02: scoped ids become explicit paths plus exact-bytes pins before the unchanged review below.
       try { opts = mergeScopedMcpSelection(opts, process.cwd()); }
-      catch (error) { io.error(chalk.red(error instanceof Error ? error.message : "MCP scope resolution refused.")); io.fail(); return; }
+      catch (error) { io.error(chalk.red(error instanceof Error ? mcpWordsOfRun(error.message) : "MCP scope resolution refused.")); io.fail(); return; }
       if (opts.mcpConfigSha256 !== undefined && opts.mcpConfig === undefined) {
         io.error("--mcp-config-sha256 requires --mcp-config."); io.fail(); return;
       }

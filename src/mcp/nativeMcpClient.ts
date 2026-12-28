@@ -497,8 +497,10 @@ export async function mountNativeMcpServer(options: {
 }): Promise<MountedNativeMcpServer> {
   return mountNativeMcpServerForSession(options);
 }
-export async function mountNativeMcpServerForSession(options: Parameters<typeof mountNativeMcpServer>[0], sampling?: NativeMcpSamplingHandler): Promise<MountedNativeMcpServer> {
+/** `mayStart` is asked right before the first start, and with `true` before a stdio server that ended by itself is started again. It throws to refuse. */
+export async function mountNativeMcpServerForSession(options: Parameters<typeof mountNativeMcpServer>[0] & { readonly mayStart?: (again: boolean) => void }, sampling?: NativeMcpSamplingHandler): Promise<MountedNativeMcpServer> {
   if (options.signal?.aborted) throw new Error("MCP mount cancelled before launch");
+  options.mayStart?.(false);
   if (!/^[a-f0-9]{64}$/.test(options.expectedCatalogDigest)) throw new Error("Pin the reviewed MCP catalog digest before mounting tools");
   if (!options.grants.length || options.grants.length > 256) throw new Error("Choose an explicit bounded MCP tool grant");
   if (new Set(options.grants.map((grant) => grant.name)).size !== options.grants.length
@@ -547,7 +549,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
    * and must negotiate the same protocol and serve the pinned catalog digest
    * again. In-flight calls are lost and never replayed. Each attempt, success
    * or failure is one MCP_STDIO_RESTART audit row; a row that cannot be written
-   * ends the mount. The mount closes when the attempts are spent.
+   * ends the mount. The mount closes when the attempts are spent. A refusal of `mayStart` is a failed attempt.
    */
   const restart = async (): Promise<void> => {
     const audit = (outcome: string, attempt: number) => {
@@ -563,6 +565,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
         assertManagedMcpAllowed(server);
         transport = stdioTransport(server as NativeMcpStdioServer, workspace, diagnostics, sampling);
         try {
+          options.mayStart?.(true);
           const again = await negotiate(client, transport, server, timeout, stopRestart.signal, capabilities);
           if (!mcpMountCatalogMatches(server, workspace, initial, await catalog(client, server, timeout, again.protocol, stopRestart.signal, transport, again))) throw new Error("catalog changed");
           if (again.protocol.mode !== negotiated.protocol.mode || again.protocol.negotiatedVersion !== negotiated.protocol.negotiatedVersion) throw new Error("protocol changed");

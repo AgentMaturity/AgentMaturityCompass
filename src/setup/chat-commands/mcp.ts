@@ -1,24 +1,27 @@
 import { shownServerText } from "../../mcp/mcpAddReview.js";
-import { MCP_NOT_RECORDED, signInMcpByName, switchMcpOffByName, switchMcpOnByName } from "../../mcp/mcpByName.js";
+import { MCP_NOT_RECORDED, signInMcpByName, switchMcpEverywhereByName, switchMcpOffByName, switchMcpOnByName } from "../../mcp/mcpByName.js";
 import { checkMcpServer } from "../../mcp/mcpCheck.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs, type ScopedMcpConfig } from "../../mcp/mcpScopes.js";
 import type { ChatServers } from "../../mcp/mcpForChat.js";
+import { mcpWordsInChat } from "../../mcp/mcpNeeds.js";
 import { nameQuestion } from "../../mcp/mcpReviewSteps.js";
-import { MCP_USE_UNREADABLE, mcpInUse, McpUseError } from "../../mcp/mcpUse.js";
+import { MCP_USE_DAMAGED, mcpInUse, mcpKeptOff, McpUseError } from "../../mcp/mcpUse.js";
 import { chatCopyFor } from "../nativeChatCopies.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const RULES = "Allowing tools changes the rules of this folder. Leave the chat, then:";
 const NONE = "No tool programs yet. Leave the chat, then add one: amc mcp add notion";
-/** The sentences of the terminal commands, with the way that a person has inside a chat. */
-const inChat = (words: string): string => words.replaceAll(/: amc mcp review /g, `. ${RULES} amc mcp review `).replaceAll(/\bamc mcp (on|off|test|login) /g, "/mcp $1 ");
+/** The sentences of the terminal commands, with the way that a person has inside a chat. A yes to tools is not given there. */
+const inChat = (words: string): string => mcpWordsInChat(words.replaceAll(/: amc mcp review /g, `. ${RULES} amc mcp review `));
 const fullName = ({ scope, id }: ScopedMcpConfig): string => `${scope}:${id}`;
 
 /** `name` is what the person has to type for it. */
 function state(entry: ScopedMcpConfig, name: string, { servers }: ChatCommandView): string {
   const { here, config: { grants = [] } } = entry, many = grants.filter(({ name: tool }) => !tool.startsWith("resources/")).length, tools = `${many} tool${many === 1 ? "" : "s"}`;
-  if (servers.named.includes(entry.id)) return "in this chat, because it was named when the chat began";
+  const off = mcpKeptOff(fullName(entry), servers.home)?.code === "mcp-off-everywhere";
+  if (servers.named.includes(entry.id) && !off) return "in this chat, because it was named when the chat began";
   if (here !== "allowed") return `${here === "changed" ? "changed since your yes" : "not allowed in this folder yet"}. Leave the chat, then: amc mcp review ${name}`;
+  if (off) return `off in all folders · /mcp on ${name} --everywhere`;
   return servers.now.some(one => one.name === fullName(entry)) ? `in this chat · ${tools}` : `not in this chat · ${tools} · /mcp on ${name}`;
 }
 
@@ -30,7 +33,7 @@ function list(chat: ChatCommandView): void {
     chat.log(`${entry.id} · ${entry.scope === "user" ? "only for you" : "for this folder"} · ${state(entry, name, chat)}`);
   }
   for (const { path } of problems) chat.error(`AMC could not read ${shownServerText(path, 4096)}.`);
-  if (mcpInUse(chat.workspace, chat.servers.home) === "damaged") chat.error(MCP_USE_UNREADABLE);
+  if (mcpInUse(chat.workspace, chat.servers.home) === "damaged") chat.error(MCP_USE_DAMAGED);
   chat.say("Try one: /mcp test <name>. Switch: /mcp on <name>, /mcp off <name>. Sign in: /mcp login <name>. What the last answer started: /mcp details");
 }
 
@@ -89,10 +92,17 @@ const STEPS: Readonly<Record<string, (chat: ChatCommandView, name: string) => Pr
   login
 };
 
+/** `/mcp on notes --everywhere`: the way back from off in all folders. What a folder said before counts again. */
+function countsAgain({ workspace, servers: { home, now, named }, say }: ChatCommandView, name: string): void {
+  const { id } = switchMcpEverywhereByName(workspace, name, false, home);
+  say(`${id} is no longer off in all folders. It is on where it was on before.${named.includes(id) || now.some(one => one.name === `user:${id}`) ? "" : ` For this chat: /mcp on ${id}`}`);
+}
+
 /** Refuses a name that nobody saved, and shows the ones that there are. */
 function known({ workspace, servers: { home, now } }: ChatCommandView, name: string): void {
-  // One whose file is gone can still be switched off.
-  const all = [...listScopedMcpConfigs(workspace, scopedMcpDirs(workspace, home)).entries.map(fullName), ...now.map(({ name: one }) => one), ...Object.keys(mcpInUse(workspace, home))];
+  // One whose file is gone can still be switched off. A list that AMC cannot read names none.
+  const use = mcpInUse(workspace, home), on = use === "damaged" ? [] : Object.keys(use);
+  const all = [...listScopedMcpConfigs(workspace, scopedMcpDirs(workspace, home)).entries.map(fullName), ...now.map(({ name: one }) => one), ...on];
   if (all.some(one => one === name || one.endsWith(`:${name}`))) return;
   const ids = [...new Set(all.map(one => one.slice(one.indexOf(":") + 1)))];
   throw new McpScopeError(ids.length === 0 ? NONE : `No tool program has the name ${shownServerText(name, 80)}. There are: ${ids.join(", ")}.`);
@@ -104,11 +114,11 @@ export const mcp: ChatCommand = {
   words: "[step name]",
   description: "See, try and switch your tool programs",
   async run(words, chat) {
-    const [step = "", name, ...rest] = words.split(/\s+/);
+    const [step = "", name, ...rest] = words.split(/\s+/), everywhere = step === "on" && rest.join(" ") === "--everywhere";
     if (step === "") { list(chat); return; }
     if (step === "details" && name === undefined) { chat.servers.last().forEach(chat.log); return; }
-    const take = Object.hasOwn(STEPS, step) ? STEPS[step] : undefined;
-    if (take === undefined || name === undefined || rest.length > 0) {
+    const take = everywhere ? countsAgain : Object.hasOwn(STEPS, step) ? STEPS[step] : undefined;
+    if (take === undefined || name === undefined || (rest.length > 0 && !everywhere)) {
       chat.error("Type /mcp, or one of these with a name: /mcp on notes, /mcp off notes, /mcp test notes, /mcp login notion. More: /mcp details");
       return;
     }
