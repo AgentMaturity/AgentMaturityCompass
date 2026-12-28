@@ -152,7 +152,7 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
   // Keyed by the model's call id, the only id both rows carry; any ambiguity in it counts as a change nothing checked.
   const open = new Map<string, { readonly eventId: string; readonly name: string }>();
   const seen = new Set<string>();
-  // AMC read each of these commands whole, and no program in them can change a file (onlyLooks.ts). The signed row of the call, which stands before its result, names the rule.
+  // AMC read each of these commands whole, and each program in them is one for looking (onlyLooks.ts). The signed row of the call, which stands before its result, names the rule.
   const looked = new Set<unknown>();
   const approvalByCall = new Map<string, string>(), answerByApproval = new Map<string, unknown>();
   const runs: CheckRun[] = [];
