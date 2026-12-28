@@ -87,9 +87,10 @@ export const newRules = (view) => !openNow(view) && rulesChanged(view) && (steps
 /** The chats of the terminal come after the others. Only an account on this computer gets them. */
 export async function addTerminal(api) {
   if (api.state.readOnly || !canForget(api.state.sorted)) return;
-  const { tasks, notes } = await terminalChats().catch(() => ({ tasks: [], notes: ["AMC could not read the chats of the terminal. Load the page again."] }));
-  if (api.state.signedOut || tasks.length + notes.length === 0) return;
-  api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes });
+  const { tasks, notes, problem } = await terminalChats().catch((error) => error.code === "NATIVE_TAMPERED" ? { tasks: [], notes: [], problem: error.message }
+    : { tasks: [], notes: ["AMC could not read the chats of the terminal. Load the page again."] });
+  if (api.state.signedOut || (tasks.length + notes.length === 0 && !problem)) return;
+  api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes, terminalProblem: problem });
 }
 
 /** Stands in place of the message bar below a chat of the terminal. */
