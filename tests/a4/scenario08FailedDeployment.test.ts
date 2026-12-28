@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { probeDestination, verifyDeployment } from "../../src/a4/a4DeployVerify.js";
 import { openA4Store } from "../../src/a4/a4Store.js";
-import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
+import { cleanupGovernanceFixtures, governanceFixture } from "../governor/governanceFixture.js";
 import { refusal, requestId } from "./a4Harness.js";
 import { ACTIVATE_ANSWERS, Journey } from "./a4Journey.js";
 
@@ -99,5 +99,23 @@ describe("scenario: failed deployment", () => {
       store.close();
     }
     expect((await j.item("deployment.amc_check"))?.status).not.toBe("BLOCKED");
+
+    // A healthy process cannot keep a previous readiness result alive.
+    const again = await verify(j, release.releaseId, destination({ status: 200, body: Buffer.from("{") }));
+    expect(again).toMatchObject({ amcCheckStatus: "failed", statusText: expect.stringContaining("REMOTE_BODY_INVALID") });
+    expect(await j.item("deployment.amc_check")).toMatchObject({ status: "BLOCKED" });
   });
+});
+
+test("a proxy resolves the deployment name and a partial readiness reply cannot pass", async () => {
+  const { workspace } = governanceFixture();
+  const fetch = vi.fn(destination(answer(200, { status: "READY" })));
+  const result = await probeDestination(workspace, "deploy.example", {
+    addresses: [], throughProxy: true, decision: { allowed: true, reason: "company proxy" }
+  }, fetch);
+  expect(fetch.mock.calls.map(([host, port, address, path, , proxy]) => [host, port, address, path, proxy])).toEqual([
+    ["deploy.example", 443, null, "/readyz", true], ["deploy.example", 443, null, "/healthz", true]
+  ]);
+  expect(result).toMatchObject({ amcCheckStatus: "failed", reasonCodes: ["REMOTE_BODY_INVALID"], resolvedAddress: null });
+  expect(result.checks).toContainEqual(expect.objectContaining({ name: "healthz", status: "passed" }));
 });
