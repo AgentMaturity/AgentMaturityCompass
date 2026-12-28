@@ -22,7 +22,7 @@ Did a chat already do what you need? Open **More** under the answer and choose *
 
 **Setup** asks **Which AI does the work?** The AI that you use in **Chat** stands first. Choose a company to see its models.
 
-Once **Setup** is carried out, a new chat with the agent begins with that AI. When AMC cannot use it now, for example because its key is missing, your usual AI answers and the chat says why. When a newer **Setup** is refused, the AI of the one before stays.
+Once **Setup** is carried out, a new chat with the agent on the page **Chat** begins with that AI. When AMC cannot use it now, for example because its key is missing, your usual AI answers and the chat says why. When a newer **Setup** is refused, the AI of the one before stays. In a terminal, `amc chat --agent <id>` begins with your usual AI. To take another one there, add `--ai <company/model>`.
 
 An agent whose programs ask through the AMC gateway gets another AI in a terminal: `amc provider add --agent <id>`. [Provider setup](PROVIDERS.md) shows what AMC asks and what it signs.
 
