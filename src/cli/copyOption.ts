@@ -9,11 +9,19 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { copyStands } from "../toolhub/folderCopy.js";
 
 export const IN_COPY = "This chat works in a copy of the folder. Take its changes over first with /worktree take, then do this in a chat of the folder itself.";
+export const COPY_GONE = "The copy that this chat worked in is gone. Start a new chat.";
 export const COPY_HELP = "work in this copy of the folder and run no commands; /worktree in amc chat makes one";
 
 /** The copy that the chat with this id works in. Without a record that AMC can read, the tools of the chat refuse later (src/tools/chatCopy.ts). */
 export function copyOfChat(workspace: string, sessionId: string): string | undefined {
   try { return copyOfRows(readNativeSessionEvents(workspace, sessionId)); } catch { return undefined; }
+}
+
+/** Where a chat that goes on works, when that is a copy. Throws when somebody took the copy away. */
+export function copyToGoOnIn(workspace: string, sessionId: string): string | undefined {
+  const name = copyOfChat(workspace, sessionId);
+  if (name !== undefined && !copyStands(workspace, name)) throw new Error(COPY_GONE);
+  return name;
 }
 
 /** Refuses a step that works in the folder itself, for a chat in a copy. */
@@ -32,5 +40,5 @@ export function copyForRun(workspace: string, asked: string | undefined, run: {
   if (run.toolMode !== "workspace") return { refused: "--copy is for a chat that works with files; add --tools workspace." };
   if (run.beside) return { refused: "A chat in a copy works only there. Leave out --delegate, --goal-rounds, --workflow-plan, --mcp-config, --validate and --tool-mode code." };
   if (copyStands(workspace, name)) return { name };
-  return { refused: recorded === undefined ? escapeTerminalControls(`This folder has no copy with the name "${name}".`) : "The copy that this chat worked in is gone. Start a new chat." };
+  return { refused: recorded === undefined ? escapeTerminalControls(`This folder has no copy with the name "${name}".`) : COPY_GONE };
 }

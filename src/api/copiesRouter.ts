@@ -10,7 +10,7 @@ import type { NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import { busy } from "../studio/putFilesBack.js";
 import { NOT_REMOVED, NOT_TAKEN, onlyInCopy, removeCopy, takeOver, workInCopy, type CopyPlace } from "../toolhub/copyResult.js";
-import { GitRefused } from "../toolhub/fencedGit.js";
+import { GitRefused, SHOWN_ANYWAY } from "../toolhub/fencedGit.js";
 import { listCopies, makeCopy, NO_COPY, whyNoCopy } from "../toolhub/folderCopy.js";
 import { apiSuccess } from "./apiHelpers.js";
 import { asked, chatOf, question } from "./changesRouter.js";
@@ -86,7 +86,7 @@ export async function handleCopiesRoute(pathname: string, method: string, req: I
     }
     return false;
   } catch (error) {
-    answerRefusal(res, error instanceof GitRefused ? new StepRefusal(409, "COPY_REFUSED", error.message)
+    answerRefusal(res, error instanceof GitRefused ? new StepRefusal(409, "COPY_REFUSED", error.message.replace(` ${SHOWN_ANYWAY}`, ""))
       : error instanceof NativeTaskServiceError ? new StepRefusal(409, "CHAT_UNREADABLE", "AMC could not check this chat. Open the chat again.") : error);
     return true;
   }

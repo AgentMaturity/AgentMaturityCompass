@@ -18,7 +18,7 @@ import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInte
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
 import { withItsChange } from "../skills/ready/change.js";
-import { copyOfChat } from "../cli/copyOption.js";
+import { copyOfChat, copyToGoOnIn } from "../cli/copyOption.js";
 import { copyTop } from "../toolhub/copyPlaces.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
@@ -74,7 +74,7 @@ import { receiptOf } from "./nativeChatReceipt.js";
 import { chatOwnCommands } from "./nativeChatOwnCommand.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } from "./nativeChatSummary.js";
 import { comesBackByItself, shortCommands, shortEnd, shortStatus, type StatusLine } from "./starterStatus.js";
-import { costsNothing, factLines, fenceMatters, keyLines, type ChatFacts } from "./starterWords.js";
+import { costsNothing, factLines, fenceMatters, inCopyWords, keyLines, type ChatFacts } from "./starterWords.js";
 import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
@@ -413,13 +413,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       return found;
     };
     const openChat = async ({ chat }: NativeChatRow, asked: boolean): Promise<void> => {
-      const { settings: kept, browser, asks } = chatBegun(cwd, chat.sessionId), copy = asked || browser, now = here(), was = forkFrom !== null && before !== null ? before : now;
+      const itsCopy = copyToGoOnIn(cwd, chat.sessionId), { settings: kept, browser, asks } = chatBegun(cwd, chat.sessionId), copy = asked || browser, now = here(), was = forkFrom !== null && before !== null ? before : now;
       if (!copy) assertNativeInteractiveSelection(cwd, guide.agentId, chat);
       if (browser) say(BROWSER_COPY);
       const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), stop: own.stop }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }), ...(options.approvalMode === undefined && options.approveTools === undefined ? asks : {}) };
       const found = await guideFor(choices);
       const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }) : null;
-      choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null, copyFor(chat.sessionId));
+      choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null, itsCopy);
       let its = how;
       if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }); } catch (error) { ({ route, typed } = now); throw error; }
       smallAhead = null; if (chat.sessionId !== chatId()) repeats.otherChat(); // the same chat, or a copy of it, keeps its question
@@ -429,6 +429,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const planned = initialPlanMode(cwd, { session: chat.sessionId }, planRefusal()).on;
       planMode = planRefusal() === null && (planned || planMode);
       say(`${kept === null ? "AMC does not know which AI this chat was begun with. It" : "This chat"} goes on with ${aiNow()}${route.tools === "workspace" ? ` and the tools for this folder. AMC ${route.approvalMode === "refuse" ? "refuses what needs a yes" : `asks ${route.approvalMode === "untrusted" ? "before everything" : "as usual"}`} here` : ""}.`);
+      if (itsCopy !== undefined) say(inCopyWords(itsCopy));
       if (planMode) say(planned ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
       route.mcp.says.forEach(say);
       if (!told.aboutMe) say(NOT_ABOUT_ME);
@@ -454,7 +455,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
     const change = (next: ChatChange): readonly string[] => {
       // A refused copy and refused choices leave everything as it was.
-      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools, ...(next.copy === "written" && { written: true }) }) : null;
+      const left = next.chat === null && next.folderCopy === undefined ? folderCopy() : undefined, was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools, ...(next.copy === "written" && { written: true }) }) : null;
       const goOnInCopy = () => { if (sessionId !== null && copy !== null && forkFrom === null) copyOf(sessionId, was, copy); };
       if (next.servers !== undefined) {
         choose({ ...typed, mcp: typed.mcp === false ? undefined : typed.mcp }, route.guide, route.tools, next.servers);
@@ -470,7 +471,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       if (next.copy) goOnInCopy();
       if (next.copy === false && forkFrom !== null) back();
-      return next.servers === undefined && next.chat === undefined ? [] : route.mcp.says;
+      return [...(left === undefined ? [] : [`The new chat works in your folder itself, not in ${left}. This starts one there again: /worktree ${left}`]), ...(next.servers === undefined && next.chat === undefined ? [] : route.mcp.says)];
     };
     const statusLines = (all: boolean): StatusLine[] => {
       const toolset = route.tools === "workspace" && folderCopy() === undefined ? toolsetNow() : null;

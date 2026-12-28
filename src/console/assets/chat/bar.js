@@ -88,7 +88,7 @@ function line(view) {
   if (!view.ai) return "Write first. Then you choose which AI answers.";
   const may = [view.folder && (view.folderCopy ? `${view.folderCopy}, a copy of the folder` : "the folder of this workspace"), view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
   const whose = view.agent && agentName(view.agent, view.agents);
-  return [whose && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.folderCopy && "It runs no commands there.", view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
+  return [whose && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.folderCopy && "It runs no commands, tool programs or helpers there.", view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
 }
 /** What it may use, on the button: a folder, the web, tool programs, or only this chat. */
 function allowedPill({ folder, folderCopy, web, mcp }) {

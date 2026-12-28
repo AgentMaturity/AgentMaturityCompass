@@ -2,6 +2,7 @@ import { copyOfChat } from "../../cli/copyOption.js";
 import { rewindActor } from "../../session/sessionRewindApply.js";
 import { whyNotInCopy } from "../../studio/chatCopyFolder.js";
 import { NOT_REMOVED, NOT_TAKEN, onlyInCopy, removeCopy, takeOver, workInCopy, type CopyPlace } from "../../toolhub/copyResult.js";
+import { GitRefused, SHOWN_ANYWAY } from "../../toolhub/fencedGit.js";
 import { listCopies, makeCopy, NO_COPY, whyNoCopy } from "../../toolhub/folderCopy.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
@@ -85,5 +86,8 @@ export const worktree: ChatCommand = {
   words: "[name|take|remove]",
   description: "Work in a copy of the folder",
   changes: true,
-  run: async (words, chat) => words === "take" ? take(chat) : words === "remove" ? remove(chat) : begin(words, chat)
+  async run(words, chat) {
+    try { await (words === "take" ? take(chat) : words === "remove" ? remove(chat) : begin(words, chat)); }
+    catch (error) { throw error instanceof GitRefused ? new Error(error.message.replace(` ${SHOWN_ANYWAY}`, "")) : error; }
+  }
 };
