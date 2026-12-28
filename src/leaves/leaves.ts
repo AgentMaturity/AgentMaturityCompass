@@ -36,7 +36,8 @@ export interface WayOut {
   readonly page?: string;
 }
 type Answer = Pick<WayOut, "state" | "text"> & { readonly places?: readonly string[] };
-interface Asked { readonly workspace: string; readonly env: NodeJS.ProcessEnv; readonly ais: readonly string[] | null }
+/** `weekly`: this person chose the look for a newer version once a week. */
+interface Asked { readonly workspace: string; readonly env: NodeJS.ProcessEnv; readonly ais: readonly string[] | null; readonly weekly?: boolean }
 
 const closed = (text: string): Answer => ({ state: "closed", text });
 const open = (text: string, places: readonly string[] = []): Answer => ({ state: "open", text, places: [...new Set(places)].sort() });
@@ -202,7 +203,10 @@ const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (
   { id: "signer", title: "A second signer", page: "trust", read: signer },
   { id: "addons", title: "Skills and add-ons from an address", page: "plugins", read: asked("When you take one from an address, AMC asks that address and no other.") },
   { id: "way-out", title: "Trying the way out", page: "settings#computer", read: () => ({ state: "asked", text: "When you press Try it, AMC asks the address of the AI that you choose there. It sends no key and none of your words." }) },
-  { id: "version", title: "A newer version of AMC", page: "settings#computer", read: asked("When you press Look for a newer version, AMC asks for the number of the newest one. It says nothing about this computer.", ["github.com"]) }
+  { id: "version", title: "A newer version of AMC", page: "settings#computer", read: one => {
+    const answer = asked(`${one.weekly ? "Once a week AMC asks for the number of the newest one, because you chose that." : "When you press Look for a newer version, AMC asks for the number of the newest one. By itself it asks only for somebody who chose that."} It says nothing about this computer.`, ["github.com"])(one);
+    return one.weekly && answer.state === "asked" ? { ...answer, state: "open" } : answer;
+  } }
 ];
 
 export function waysOut(asked: Asked, namesPlaces: boolean): readonly WayOut[] {

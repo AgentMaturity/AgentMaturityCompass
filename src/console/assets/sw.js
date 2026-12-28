@@ -349,6 +349,7 @@ function staticAssets() {
     assetPath("assets/look/light.js"),
     assetPath("assets/look/letters.js"),
     assetPath("assets/look/menus.js"),
+    assetPath("assets/look/newer.js"),
     assetPath("assets/look/news.js"),
     assetPath("assets/look/notices.js"),
     assetPath("assets/look/noted.js"),

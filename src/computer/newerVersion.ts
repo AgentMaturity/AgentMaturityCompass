@@ -1,17 +1,22 @@
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
+import { z } from "zod";
 import { getMode } from "../mode/mode.js";
 import { assertWayOut, noWayOut } from "../net/networkFailure.js";
 import { isEgressRefusal, residencyFetch } from "../residency/checkEgress.js";
+import { settingsOf } from "../settings/settingsStore.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { amcVersion } from "../version.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
+import { PersonalFile, THIS_COMPUTER, type PersonalFileOptions } from "../you/personalFile.js";
 
 /**
- * Is there a newer AMC? AMC asks one address, and only after a person pressed the button or typed `amc update`. The request
- * says nothing about this computer. The only thing used of the answer is a number with three parts, so a changed answer can
- * at worst name a number that does not exist. AMC installs nothing: it names the way in which this AMC came here.
+ * Is there a newer AMC? AMC asks one address: when a person presses the button or types `amc update`, and at most once in
+ * seven days for a person who chose that (the setting `news.version`). The request says nothing about this computer. The only
+ * thing used of the answer is a number with three parts, so a changed answer can at worst name a number that does not exist.
+ * AMC installs nothing: it names the way in which this AMC came here.
  */
 const RELEASES = "https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest";
 const NEWEST = /^https:\/\/github\.com\/AgentMaturity\/AgentMaturityCompass\/releases\/tag\/v(\d{1,5}\.\d{1,5}\.\d{1,5})$/;
@@ -78,4 +83,64 @@ export async function newerVersion(workspace: string, ask: (workspace: string) =
   if (agentMarker() !== null || getMode(workspace) === "agent") throw new StepRefusal(403, "AGENT_PROCESS", "Only a person can let AMC look for a newer version. Type amc update in your own terminal.");
   const newest = await ask(workspace);
   return { here, newest, newer: isNewer(newest, here), get: howToGet() };
+}
+
+/* ---- once a week, after a yes ---- */
+
+const DAY = 86_400_000, WEEK = 7 * DAY;
+/** `since`: the first start of a chat here with an unanswered question. `said`: the terminal has named the setting. `asked`: the last look. */
+const keptSchema = z.strictObject({ type: z.literal("amc.newer-version"), version: z.literal(1), since: z.number(), said: z.boolean(), asked: z.number(), newest: z.string().regex(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/).nullable() });
+type Kept = Readonly<z.infer<typeof keptSchema>>;
+const NOTHING_KEPT: Kept = Object.freeze({ type: "amc.newer-version", version: 1, since: 0, said: false, asked: 0, newest: null });
+/** One file for everybody on this computer, because they all have the same AMC: `<AMC home>/state/newer-version/this-computer.json`. */
+const file = new PersonalFile<Kept>({ folder: "newer-version", maxBytes: 4_096, schema: keptSchema, nothing: NOTHING_KEPT, refused: why => new Error(why) });
+const kept = (): Kept => { const now = file.read(THIS_COMPUTER); return now === "damaged" ? NOTHING_KEPT : now; };
+/** Changes the file as its only writer. `change` returns null when there is nothing to do. */
+const keep = (workspace: string, change: (now: Kept) => Partial<Kept> | null): boolean => file.locked({ workspace }, home => {
+  const now = kept(), more = change(now);
+  if (more !== null) file.write(home, THIS_COMPUTER, { ...now, ...more });
+  return more !== null;
+});
+
+export const looksWeekly = (person: string | null, options: PersonalFileOptions = {}): boolean => settingsOf(person, options).get("news.version") === "weekly";
+
+function known(): NewerVersion | null {
+  const { newest } = kept();
+  return newest === null ? null : { here: amcVersion, newest, newer: isNewer(newest, amcVersion), get: howToGet() };
+}
+
+/**
+ * What AMC knows of a newer version, for a person who said yes to the look. It asks at most once in seven days on this
+ * computer, whoever wants to know. The day is written first, so two windows never ask twice, and a computer without a way out
+ * does not ask again and again. No answer is no error here, because nobody waits for it.
+ */
+export async function weeklyNewer(workspace: string, person: string | null, ask: (workspace: string) => Promise<string> = newestRelease, now = Date.now()): Promise<NewerVersion | null> {
+  if (!looksWeekly(person, { workspace })) return null;
+  try {
+    if (keep(workspace, ({ asked }) => Math.abs(now - asked) < WEEK ? null : { asked: now })) {
+      const newest = await ask(workspace);
+      keep(workspace, () => ({ newest }));
+    }
+  } catch { /* an AI runs AMC now, the rules say no, or no answer came: the number from before still counts */ }
+  return known();
+}
+
+/** What a chat in the terminal says about versions at its start. After a yes the look runs beside the chat, and its answer comes at the next start. */
+export function versionNote(workspace: string, now = Date.now()): readonly string[] {
+  const person = terminalPerson(workspace), choice = settingsOf(person, { workspace }).get("news.version");
+  if (choice === "weekly") {
+    const news = known();
+    void weeklyNewer(workspace, person);
+    return news?.newer ? [`AMC ${news.newest} is out. You have ${news.here}. Type: amc update`] : [];
+  }
+  if (choice === "never" || person === null) return [];
+  let says = false;
+  try {
+    keep(workspace, ({ since, said }) => {
+      if (since === 0) return { since: now }; // not on the first day
+      says = !said && now - since > DAY;
+      return says ? { said: true } : null;
+    });
+  } catch { return []; } // an AI runs AMC now
+  return says ? ["AMC can look once a week for a newer version. It says nothing about this computer. Type: amc settings set news.version weekly"] : [];
 }
