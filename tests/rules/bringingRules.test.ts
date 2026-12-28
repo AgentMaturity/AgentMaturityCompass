@@ -35,6 +35,8 @@ vi.mock("../../src/rules/commandRules.js", async importOriginal => ({
 vi.mock("../../src/rules/closedNames.js", () => ({ closedNames: () => ({ own: ["private"], byHand: [] }), globsFor: (_: string, text: string) => [text], editClosedNames: rules.edit }));
 vi.mock("../../src/rules/keptNames.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/rules/keptNames.js")>(), closedIn: () => [], LOOKING: [] }));
+vi.mock("../../src/rules/goalNeeds.js", () => ({ goalNeeds: () => [], letGoalsRun: rules.save }));
+vi.mock("../../src/rules/onlyLooks.js", () => ({ onlyLooks: (_workspace: string, command: string) => command === "pwd" }));
 vi.mock("../../src/rules/ruleControls.js", () => ({ redacted: (s: string) => s }));
 vi.mock("../../src/rules/listChange.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/rules/listChange.js")>(), ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: rules.fixed, changeList: rules.save }));
@@ -44,8 +46,9 @@ vi.mock("../../src/rules/callRule.js", () => ({ OWN_YES_TOOLS: new Set(["bash"])
 vi.mock("../../src/rules/commandsOn.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/rules/commandsOn.js")>(), commandsRefusal: () => null, rulesNow: () => ({ approvals: {} }), letCommandsRun: rules.save, ownYesView: vi.fn(), FENCED: "Commands run in a fence." }));
 vi.mock("../../src/rules/pagesOn.js", () => ({ letPagesOpen: rules.save }));
+vi.mock("../../src/rules/openFolders.js", () => ({ editFolders: rules.edit }));
 vi.mock("../../src/rules/ownYes.js", async importOriginal => ({
-  ...await importOriginal<typeof import("../../src/rules/ownYes.js")>(), oneIsEnough: () => false, ownYesOn: () => false, ownYesRefusal: rules.alone }));
+  ...await importOriginal<typeof import("../../src/rules/ownYes.js")>(), oneIsEnough: () => false, ownYesOn: () => false, namedOwnerRefusal: () => null, ownYesRefusal: rules.alone }));
 vi.mock("../../src/rules/commandSites.js", () => ({ editCommandSites: rules.edit, aboutSites: vi.fn(), PACKAGES_RUN: "Packages run" }));
 vi.mock("../../src/vault/operatorContext.js", () => ({ AGENT_ENV_MARKERS: [], interactiveOperator: () => ({ ok: true }) }));
 vi.mock("../../src/you/personalFile.js", async importOriginal => ({

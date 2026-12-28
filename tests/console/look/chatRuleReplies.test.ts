@@ -11,7 +11,7 @@ import { readApi } from "../../../src/console/assets/hpKit.js";
 vi.mock("../../../src/console/assets/api.js", () => ({ apiNativeRequest: vi.fn() }));
 vi.mock("../../../src/console/assets/hpKit.js", () => ({ readApi: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/ask.js", () => ({ ask: vi.fn(), newNumber: () => "copy" }));
-vi.mock("../../../src/console/assets/chat/bar.js", () => ({ field: vi.fn(), keepDraft: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/bar.js", () => ({ draft: vi.fn(), field: vi.fn(), keepDraft: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/flow.js", () => ({ now: vi.fn(() => ({ turns: [] })), openChat: vi.fn(), put: vi.fn(), refresh: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/marks.js", () => ({ pinAlong: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/server.js", () => ({ act: vi.fn(), options: vi.fn() }));
@@ -60,7 +60,7 @@ test.each(["second", "copy"])("a command continuation goes only to the opened co
   vi.mocked(act).mockResolvedValue({ taskId: "copy", state: "idle" });
   vi.mocked(openChat).mockImplementation(async () => { api.set({ open: id, chat: { task: { taskId: id, state: "idle" } } }); });
   await neededActs["needed-go"]("", {}, api);
-  expect(openChat).toHaveBeenCalledWith(api, "copy", "replaceState");
+  expect(openChat).toHaveBeenCalledWith(api, "copy", "replaceState", false, true);
   expect(ask).toHaveBeenCalledTimes(id === "copy" ? 1 : 0);
 });
 

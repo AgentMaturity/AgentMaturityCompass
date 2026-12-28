@@ -118,6 +118,17 @@ export function searchInWorker(input: SearchWorkerInput, signal?: AbortSignal): 
   });
 }
 
+/**
+ * Where a search looks: `folder` is its top, the folder of the workspace or the copy of it that the chat works in, and the path
+ * counts from there. `confined` (HP-36 fifth review): the search walks inside the held attempt folder instead, in its own child.
+ */
+function placeOf<Args extends { readonly path?: string | undefined }>({ workspace, fileBoundary: confined }: ToolExecution, args: Args, copy: string | undefined) {
+  const { path } = args;
+  if (path === undefined && confined !== undefined) throw new Error("a confined call names a path inside its folder");
+  const place = copy === undefined ? undefined : lookIn(workspace, path ?? ".", copy);
+  return { confined, folder: place?.folder ?? workspace, args: path === undefined ? args : { ...args, path: place?.rel ?? insideWorkspace(workspace, path, confined).rel } };
+}
+
 /** `copy`: the copy of the folder that the chat works in. The search then takes the top of the copy for its folder (../chatCopy.ts). */
 export function searchTools(copy?: string): readonly ToolDefinition[] {
   return [
@@ -139,13 +150,8 @@ export function searchTools(copy?: string): readonly ToolDefinition[] {
         required: ["pattern"]
       },
       body: (execution) => {
-        const args = globArgs.parse(execution.arguments);
-        if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
-        const place = copy === undefined ? undefined : lookIn(execution.workspace, args.path ?? ".", copy);
-        if (args.path !== undefined) args.path = place?.rel ?? insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
-        // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.
-        if (execution.fileBoundary !== undefined) return Promise.resolve(confinedSearch(execution.workspace, execution.fileBoundary, "glob", args));
-        return searchInWorker({ kind: "glob", workspace: place?.folder ?? execution.workspace, args: { ...args, times: true } }, execution.signal);
+        const { args, folder, confined } = placeOf(execution, globArgs.parse(execution.arguments), copy);
+        return confined ? Promise.resolve(confinedSearch(execution.workspace, confined, "glob", args)) : searchInWorker({ kind: "glob", workspace: folder, args: { ...args, times: true } }, execution.signal);
       }
     }),
 
@@ -179,13 +185,8 @@ export function searchTools(copy?: string): readonly ToolDefinition[] {
       body: (execution) => {
         const parsed = grepArgs.parse(execution.arguments), rules = searchRules(execution.workspace);
         if (rules === null) return Promise.resolve({ ok: false, output: "[amc: The rules of this folder could not be checked. Nothing was searched.]" });
-        const args = { ...parsed, rules, ...(copy === undefined ? {} : { under: copyPlace(copy) }) };
-        if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
-        const place = copy === undefined ? undefined : lookIn(execution.workspace, args.path ?? ".", copy);
-        if (args.path !== undefined) args.path = place?.rel ?? insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
-        // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.
-        if (execution.fileBoundary !== undefined) return Promise.resolve(confinedSearch(execution.workspace, execution.fileBoundary, "grep", args));
-        return searchInWorker({ kind: "grep", workspace: place?.folder ?? execution.workspace, args }, execution.signal);
+        const { args, folder, confined } = placeOf(execution, { ...parsed, rules, ...(copy === undefined ? {} : { under: copyPlace(copy) }) }, copy);
+        return confined ? Promise.resolve(confinedSearch(execution.workspace, confined, "grep", args)) : searchInWorker({ kind: "grep", workspace: folder, args }, execution.signal);
       }
     })
   ];

@@ -5,7 +5,7 @@ import { inEachCopy } from "../toolhub/copyPlaces.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import { commandValues } from "./commandNames.js";
+import { commandValues, soundsLikeKey } from "./commandNames.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import { hiddenNamesFor, USUAL_TIMES } from "./fenceFields.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
@@ -63,9 +63,9 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
   });
   const sandbox = definition.nativeSandbox;
   if (sandbox?.homeReading === "closed" && within(root, home)) throw new Error("This folder is your home folder, so AMC cannot close it for commands. Work in a folder of its own.");
-  // A command on another machine gets none of them. A short value, such as 1, stands in many a text that has nothing to do with it.
-  const values = sandbox?.remote === undefined ? commandValues(sandbox?.environmentNames) : {}, hidden = Object.values(values).filter((value) => value.length >= 8);
-  return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, ...(Object.keys(values).length === 0 ? { scrubValues } : { scrubValues: [...(scrubValues ?? []), ...hidden], toolNames: values }),
+  // A command on another machine gets none of them. A short value, such as 1 or test, stands in many a text that has nothing to do with it, so AMC hides one only when its name sounds like a key.
+  const values = sandbox?.remote === undefined ? commandValues(sandbox?.environmentNames) : {}, namedValues = Object.entries(values).filter(([name, value]) => value.length >= 8 || soundsLikeKey(name)).map(([, value]) => value);
+  return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, scrubValues, ...(Object.keys(values).length === 0 ? {} : { namedValues, toolNames: values }),
     sourcePolicySha256: snapshot.digestSha256,
     // What is closed in the folder is closed in every copy of it too.
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)).flatMap(path => within(root, path) ? inEachCopy(root, relative(root, path)).map(place => join(root, place)) : [path]),

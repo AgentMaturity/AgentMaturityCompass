@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -124,4 +124,19 @@ print("found=%s"%(service!=0)); print("open=%s"%hex(iokit.IOServiceOpen(service,
       passed = true;
     } finally { await f.finish(passed); }
   });
+});
+
+macTest("a chat can list its working directory while the contents of .amc stay private", async () => {
+  const root = workspace();
+  mkdirSync(join(root, ".amc"));
+  writeFileSync(join(root, ".amc", "private-entry"), "private-body");
+  writeFileSync(join(root, "notes.txt"), "notes");
+  const listing = await confined(["/bin/ls", "-la"], root);
+  expect(listing.exitCode).toBe(0);
+  expect(listing.stdout).toContain("notes.txt");
+  for (const command of [["/bin/ls", "-la", ".amc"], ["/bin/cat", ".amc/private-entry"], ["/usr/bin/stat", ".amc/private-entry"]]) {
+    const result = await confined(command, root);
+    expect(result.exitCode).toBeGreaterThan(0);
+    expect(result.stdout.replace(/^total 0\n$/, "")).toBe(""); // "ls -la" counts before it opens the folder
+  }
 });

@@ -31,6 +31,9 @@ function waiting() {
 
 /* ---- the shortcuts ---- */
 
+/** The folded steps above an answer (chat/workSeen.js, chat/workView.js). */
+export const FOLDED_WORK = 'details.c-work[id^="c-unseen-"]';
+
 /** The control of an act that has no button on the page. */
 function made(act) {
   const button = document.createElement("button");
@@ -59,6 +62,9 @@ export const KEYS = [
   { id: "next-way", title: "Next way of working, while you write", keys: ["shift+tab"], on: "chat", field: true, words: "plan read only mode ask",
     control: () => document.querySelector('.c-bar [data-act="way"]:enabled') && made("next-way") },
   { id: "find-words", title: "Find words in this chat", get keys() { return macApp() ? ["mod+f"] : []; }, on: "chat", control: () => document.querySelector(".c-turns") && made("find-words"), words: "search text" },
+  // Plain Ctrl+O opens a file in the browsers of Windows and Linux.
+  { id: "show-work", title: "Show or hide the steps of the last answer", keys: ["mod+alt+o"], mac: ["other+o"], on: "chat", words: "work details expand fold open close",
+    control: () => document.querySelector(FOLDED_WORK) && made("show-work") },
   { id: "next-chat", title: "Next chat", keys: ["mod+shift+."], on: "chat", control: beside(1), words: "down" },
   { id: "chat-before", title: "Chat before", keys: ["mod+shift+,"], on: "chat", control: beside(-1), words: "previous up" },
   { id: "waiting-chat", title: "Next chat that waits for you", keys: ["mod+alt+a"], on: "chat", control: waiting, words: "approval request unread" },

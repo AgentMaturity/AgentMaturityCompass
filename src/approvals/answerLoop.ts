@@ -6,7 +6,7 @@
 import { AI_REVIEW_TOOL } from "../residency/aiReview.js";
 import { askedStep } from "../evidence/sessionAudit.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
-import { CHAT_YES_MEANS, describeAsk, terminalMayDecide } from "../setup/nativeInteractiveApprovals.js";
+import { chatYesMeans, COMMANDS_ASK, COMMANDS_MEAN, describeAsk, terminalMayDecide } from "../setup/nativeInteractiveApprovals.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import { clock } from "../utils/time.js";
 import { approvalRequestBindingDigest, listApprovalDecisions } from "./approvalChainStore.js";
@@ -16,7 +16,7 @@ import { getApprovalInboxItem, type ApprovalInboxItem } from "./approvalInbox.js
 import { approvalOutcomeFields } from "./approvalOutcome.js";
 import type { AnswerSignIn } from "./nativeApprovalLogin.js";
 import { denialWordsRefusal, NO_REASON_GIVEN, NO_REMARK_GIVEN, terminalReason } from "./seam/denialWords.js";
-import { chatYesRefusal, giveYesForChat, type AskedStep } from "./standing/grant.js";
+import { chatYesRefusal, commandsRefusal, giveYesForChat, type AskedStep, type Covers } from "./standing/grant.js";
 import { waitingList, type WaitingItem } from "./waitingList.js";
 
 interface AnswerIo {
@@ -77,9 +77,11 @@ async function answerOne(options: AnswerOptions, row: WaitingItem, place: string
   const onlyNo = row.you === "only_no";
   if (onlyNo) io.log(OWN_QUESTION);
   const forChat: AskedStep | null = !onlyNo && step !== null && chatYesRefusal(workspace, request, step, signIn === null) === null ? step : null;
-  if (forChat !== null) io.log(`With a, ${CHAT_YES_MEANS}`);
-  const letters = [...(onlyNo ? [] : ["y"]), ...(forChat === null ? [] : ["a"]), "n", "s", "q"];
-  const names: Record<string, string> = { y: "y yes", a: "a yes for this chat", n: "n no", s: "s later", q: "q stop" };
+  if (forChat !== null) io.log(`With a, ${chatYesMeans(workspace, request.toolName)}`);
+  const giver = signIn === null ? { userId: cliInitiator(), authentication: "terminal" as const } : { userId: signIn.actor().userId, authentication: "authenticated" as const };
+  const commands = forChat !== null && commandsRefusal(workspace, request, forChat, giver) === null;
+  const letters = [...(onlyNo ? [] : ["y"]), ...(forChat === null ? [] : ["a"]), ...(commands ? ["r"] : []), "n", "s", "q"];
+  const names: Record<string, string> = { y: "y yes", a: "a yes for this chat", r: "r yes and commands without asking in this chat", n: "n no", s: "s later", q: "q stop" };
   const prompt = `${letters.map(letter => names[letter]).join(", ")}: `;
 
   // Somebody else can answer meanwhile, on the page or in the chat itself.
@@ -96,6 +98,9 @@ async function answerOne(options: AnswerOptions, row: WaitingItem, place: string
     while (letter === null && !over.signal.aborted && !io.stop.aborted) {
       letter = await io.letter(prompt, over.signal, letters);
       if (letter === null && !over.signal.aborted) io.log("Type one letter, then press Enter.");
+      if (letter !== "r") continue;
+      io.log(`With r, ${COMMANDS_MEAN}`);
+      if (await io.letter(`${COMMANDS_ASK} y yes, n no: `, over.signal, ["y", "n"]) !== "y") letter = null;
     }
     if (letter === "n") {
       for (let refusal: string | null = ""; refusal !== null && words !== null;) {
@@ -110,7 +115,7 @@ async function answerOne(options: AnswerOptions, row: WaitingItem, place: string
     const now = read(workspace, row.agentId, row.id);
     if (now.status !== "PENDING") { io.log(ended(now.status)); return "answered"; }
     if (now.requestDigestSha256 !== shown.requestDigestSha256) { io.log("The question changed while you were reading. Nothing was recorded."); return "answered"; }
-    await record(options, shown, letter, words.trim(), letter === "a" ? forChat : null);
+    await record(options, shown, letter, words.trim(), letter === "a" || letter === "r" ? forChat : null);
     return "answered";
   } finally {
     clearInterval(watcher); io.stop.removeEventListener("abort", stop);
@@ -132,7 +137,8 @@ async function record({ workspace, signIn, io }: AnswerOptions, { request }: App
     const yes = listApprovalDecisions({ workspace, agentId, approvalRequestId }).find(row => row.approvalDecisionId === approval.lastDecisionId);
     try {
       if (yes === undefined) throw new Error("no such answer");
-      lasts = ` It counts for this chat until ${clock(Date.parse((await giveYesForChat(workspace, request, forChat, yes)).until))}. Approvals on the page shows it and ends it.`;
+      const covers: Covers = letter === "r" ? "commands" : "step", until = clock(Date.parse((await giveYesForChat(workspace, request, forChat, yes, covers)).until));
+      lasts = ` ${covers === "commands" ? "Commands run without a question in this chat" : "It counts for this chat"} until ${until}. Approvals on the page shows it and ends it.`;
     } catch { lasts = " AMC could not keep the yes for the whole chat, so it asks again next time."; }
   }
   io.log(`${approved ? "Yes" : "No"}, recorded for ${oneLineText(person.username, 80)}.${lasts} ${approvalOutcomeFields(workspace, agentId, approvalRequestId).sentence ?? ""}`.trimEnd());

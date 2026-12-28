@@ -98,7 +98,7 @@ async function confirm(api, s, out, reason) {
       : a.status === "PENDING" && a.quorum ? [remaining(a.quorum), outcome(out)].join(" ")
         : "AMC cannot confirm what happened. Check the record.");
     // Kept apart, because AMC reads the record again and writes its sentence anew.
-    if (s.lasts) result.detail += result.lasts = out.forChat?.until ? ` ${s.lasts === "small-changes" ? "Small changes run" : "The same command runs"} without a question in this chat until ${clock(Date.parse(out.forChat.until))}.`
+    if (s.lasts) result.detail += result.lasts = out.forChat?.until ? ` ${s.lasts === "small-changes" ? "Small changes run" : s.lasts === "commands" ? "Commands run" : s.record.request.toolName === "bash" ? "The same command runs" : "This tool runs"} without a question in this chat until ${clock(Date.parse(out.forChat.until))}.`
       : " AMC could not keep the yes for the whole chat, so it asks again next time.";
   }
   await completed(api, result);

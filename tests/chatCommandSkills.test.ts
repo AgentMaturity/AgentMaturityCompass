@@ -44,7 +44,7 @@ test("/skills waiting names the skill, its reason and the command, and decides n
   expect(said).toContain(`Decide on the page Skills, or with amc skills review in another terminal. ${SKILLS_COUNT}`);
   expect(said).toContain("No skill fits this word.");
   expect(said).toMatch(/\/skills \[word\] +Show your skills and start one/);
-  expect(said).toMatch(/\/hooks +Show your hooks and this folder’s hooks/);
+  expect(said).toMatch(/\/hooks +Show the hooks of this folder and yours/);
   expect([questions, problems]).toEqual([[], []]);
 }, 60_000);
 

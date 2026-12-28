@@ -157,6 +157,8 @@ export function view(s) {
 const tick = (name, words) => html`<label class="y-pick"><input type="checkbox" id="${name}" name="${name}" value="1">${words}</label>`;
 /** Offered only where one yes is enough, because a rule cannot take the question to two people away. */
 const lookingTick = more => html`<fieldset>${tick("looking", "Let it look around without asking")}<p>Commands that only look then run by themselves, for example ls src and cat README.md.${more}</p></fieldset>`;
+/** Why the ticks of this form do not go together, or null. */
+export const ticksRefusal = (form, fields) => fields.has("looking") && form.elements.ownYes && !fields.has("ownYes") ? "Looking around without asking needs your own yes. Tick that too, or leave both." : null;
 /** What a command can reach, before the owner decides. The ticks are off at first. */
 export const commandsForm = ({ about, ownYes: { refusal }, oneYes }, web, sets) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}

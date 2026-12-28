@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 vi.mock("../../src/setup/nativeInteractiveCommandAudit.js", () => ({ runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
+// The rules of the folder let the AI ask helpers.
+vi.mock("../../src/studio/helpersOfChat.js", async original => ({ ...await original<typeof import("../../src/studio/helpersOfChat.js")>(), helpersRefusal: () => null }));
 vi.mock("node:readline", async original => (await import("../helpers/terminalChat.js")).typedLines(await original()));
 vi.mock("node:child_process", async original => (await import("../helpers/terminalChat.js")).silentAi(await original()));
 
@@ -13,7 +15,8 @@ import { keptView } from "../../src/settings/keptSettings.js";
 import { settingAt, SETTING_IDS } from "../../src/settings/register.js";
 import { changeSettings, settingsOf } from "../../src/settings/settingsStore.js";
 import type { SettingControl, SettingValue } from "../../src/settings/settingTypes.js";
-import { chatCommandLimits, chatRoom, toldInChat, usualLimits, usualSteps, usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { chatCommandLimits, chatHelpers, chatRoom, toldInChat, usualLimits, usualSteps, usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { saveChatSettings, type ChatSettings } from "../../src/setup/nativeChatInput.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
@@ -59,18 +62,21 @@ describe("a setting for one start", () => {
   test.each(SETTING_IDS.filter(id => settingAt(id).chat === true))("%s changes the start or tells the person where it works", id => {
     const [word, value] = another(settingAt(id).control);
     const set = [`${id}=${word}`];
-    if (id === "chat.summary" || id === "chat.private") {
-      expect(() => forOneStart(set)).toThrow(id === "chat.summary" ? "AMC asks for a summary of the thinking only in a chat on the page Chat."
-        : "A private chat starts on the page Chat, with New private chat. In the terminal every chat is an ordinary one.");
+    if (id === "chat.private") {
+      expect(() => forOneStart(set)).toThrow("A private chat starts on the page Chat, with New private chat. In the terminal every chat is an ordinary one.");
       return;
     }
-    if (settingAt(id).group === "helpers") {
-      const why = "Choose " + id + " on the Chat page. A terminal chat cannot use this setting.";
-      expect(() => forOneStart(set)).toThrow(why);
-      expect(() => assertForOneStart(set, { thinking: false }, { ...CLAUDE, tools: "workspace" })).toThrow(why);
+    if (id === "chat.helpers.may" || id === "chat.helpers.effort") {
+      expect(() => forOneStart(set)).toThrow("In the terminal helpers only read, and they think like the chat. Choose this on the page Chat.");
       return;
     }
     expect(forOneStart(set)).toEqual({ [id]: value });
+    if (settingAt(id).group === "helpers") {
+      const helpers = (more: readonly string[]) => chatHelpers(at.project, { set: more }, "workspace").helpers;
+      expect(helpers([])).toBeUndefined();
+      expect(helpers(["chat.helpers=on", ...set])).toBe({ "chat.helpers": "3 5", "chat.helpers.at-once": `${word} 5`, "chat.helpers.minutes": `3 ${word}` }[id as string]);
+      return;
+    }
     if (id === "chat.stop-usd") {
       vi.setSystemTime(new Date("2026-12-25T12:00:00Z"));
       onTestFinished(() => { vi.useRealTimers(); });
@@ -136,6 +142,15 @@ describe("a setting for one start", () => {
     installLayer({ person: { settings: { "chat.effort": "low" } } });
     expect(() => forOneStart(["chat.effort=high"])).toThrow("Your organisation set \"How hard the AI thinks\" for this computer.");
     expect(flags([])).toEqual({ effort: "low" });
+  });
+
+  test("a chat that began with helpers has none once the organisation switched them off", () => {
+    saveChatSettings(at.project, "a-chat", { provider: "anthropic", model: "claude-opus-5", tools: "workspace", helpers: "3 5" } as ChatSettings);
+    expect(chatHelpers(at.project, { session: "a-chat" }, "workspace")).toEqual({ helpers: "3 5" });
+    installLayer({ person: { settings: { "chat.helpers": false } } });
+    for (const from of [{ session: "a-chat" }, { forkFrom: "a-chat" }]) {
+      expect(chatHelpers(at.project, from, "workspace")).toEqual({ note: "This chat has no helpers. Your organisation switched them off." });
+    }
   });
 });
 

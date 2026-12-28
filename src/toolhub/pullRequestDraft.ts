@@ -15,7 +15,7 @@ import { quoted } from "./personCommit.js";
 
 const MOST_FILES = 50, MOST_COMMITS = 20, LONGEST_LINE = 200;
 
-interface GitPlace { readonly host: "github.com" | "gitlab.com"; readonly owner: string; readonly repository: string }
+export interface GitPlace { readonly host: "github.com" | "gitlab.com"; readonly owner: string; readonly repository: string }
 export interface PullRequestDraft {
   readonly title: string;
   readonly text: string;
@@ -30,7 +30,7 @@ export interface PullRequestDraft {
 }
 
 /** The two usual spellings of the two servers. A name or a password in the address is dropped, and everything else gives null. */
-function placeOf(address: string): GitPlace | null {
+export function placeOf(address: string): GitPlace | null {
   const found = /^(?:https:\/\/(?:[^/@\s]*@)?|(?:ssh:\/\/)?git@)(github\.com|gitlab\.com)(?::443|:22)?[/:]([\w./-]+?)(?:\.git)?\/?$/.exec(address);
   const host = found?.[1] as GitPlace["host"] | undefined, parts = found?.[2]?.split("/") ?? [];
   if (host === undefined || parts.length < 2 || (host === "github.com" && parts.length !== 2) || parts.some((part) => !/^[\w.][\w.-]*$/.test(part) || /^\.+$/.test(part))) return null;

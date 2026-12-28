@@ -14,7 +14,7 @@ import { lastChatName, listChats, renderChatRow } from "../src/setup/nativeInter
 import { initWorkspace } from "../src/workspace.js";
 import { seedChat, type RecordedChat } from "./helpers/recordedChat.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
-import { asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
+import { amcEnds, amcPrints, asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
@@ -116,6 +116,53 @@ test("a row says the name, the time, the answers and the AI", () => {
   expect(renderChatRow(row(new Date(2026, 11, 3, 16, 20).getTime(), { state: "active" }), now)).toBe("March invoice · 3 Dec 16:20 · 6 answers · claude-opus-5 · open in another window");
   expect(renderChatRow({ ...row(new Date(2025, 11, 3, 16, 20).getTime()), name: null, ai: null }, now)).toBe("Chat without words to show · 3 Dec 2025 16:20 · 6 answers");
 });
+
+const another = "This is another chat, so AMC does not ask again.";
+
+test.each(["/resume invoice", "/clear"])("%s ends the question that belonged to the first chat", async change => {
+  seed("invoice", "The invoice", "Paid");
+  const result = await chat("/every 1m check", change, "/every off");
+  expect(result.questions).toEqual(["check"]);
+  expect(result.said.split(another)).toHaveLength(2);
+  expect(result.said).toContain("No question comes again here.");
+}, 60000);
+
+test("the same chat keeps /every through a refused resume and the choices of a copy", async () => {
+  seed("invoice", "The invoice", "Paid");
+  const result = await chat("/resume invoice", "/every 1m check", "/resume absent", "/resume invoice", "/fork", "/resume invoice", "/resume invoice",
+    "/fork cancel", "/model", "", "/effort", "", "/mcp", "/every", "/every off");
+  expect(result.said).not.toContain(another);
+  expect(result.said).toContain("Asks again at");
+  expect(result.said).toContain("AMC does not ask again.");
+}, 60000);
+
+const sessionsAfterRefusal = (result: Awaited<ReturnType<typeof chat>>) => {
+  expect(result.problems).toHaveLength(1);
+  return result.runs.map(argv => argv.includes("--session") ? argv[argv.indexOf("--session") + 1] : undefined);
+};
+
+test("a refusal that takes the person back to another chat ends the new repetition once", async () => {
+  seed("invoice", "The invoice", "Paid");
+  const fails = (argv: readonly string[]) => argv.includes("--session") && argv.includes("invoice");
+  amcPrints(argv => fails(argv) ? "" : undefined);
+  amcEnds(argv => fails(argv) ? 1 : 0);
+  const result = await chat("/resume invoice", "/every 1m check", "/every off", "Here");
+  expect(result.problems.join(" ")).toContain("Your next question starts a new chat");
+  expect(result.said.split(another)).toHaveLength(2);
+  expect(result.said).toContain("No question comes again here.");
+  expect(sessionsAfterRefusal(result)).toEqual(["invoice", undefined]);
+}, 60_000);
+
+test("a copy that does not start leaves the repetition in its own chat", async () => {
+  seed("invoice", "The invoice", "Paid");
+  amcPrints(argv => argv.includes("--fork-from") ? "" : undefined);
+  amcEnds(argv => argv.includes("--fork-from") ? 1 : 0);
+  const result = await chat("/resume invoice", "/every 1m check", "/fork", "In a copy", "/every off", "Here");
+  expect(result.problems.join(" ")).toContain("The chat before it goes on");
+  expect(result.said).not.toContain(another);
+  expect(result.said).not.toContain("No question comes again here.");
+  expect(sessionsAfterRefusal(result)).toEqual(["invoice", undefined, "invoice"]);
+}, 60_000);
 
 test.each([
   { label: "quoted empty name", lines: ['/rename ""'] },

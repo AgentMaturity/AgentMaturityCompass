@@ -93,7 +93,7 @@ test("the terminal signs a proposed check and carries just the corrected files a
   const { questions, runs, said, problems } = await chat(["/goal", "/goal make it work", "/exit", "y", "51", "2, README.md", "y"]);
   expect(problems, said).toEqual([]);
   expect(said).toContain("No goal yet.");
-  expect(said).toContain("Chat commands do not run as checks.");
+  expect(said).toContain("AMC cannot take “/exit” as the check.");
   expect(said).toContain("A goal has 1 to 50 rounds.");
   expect(questions).toEqual(["make it work"]);
   expect(runs[0]!.join(" ")).toContain("--goal-rounds 2 --goal-hands-off README.md");
@@ -125,7 +125,7 @@ test("without a proposed check the terminal asks what yes means and accepts a bl
   await allowCheckSetup();
   initToolsConfig(at.project, startingToolsConfig());
   const { said, runs, prompts } = await chat(["/goal finish", "yes", ""]);
-  expect(said).toContain("Type a command, not “yes”.");
+  expect(said).toContain("AMC cannot take “yes” as the check.");
   expect(prompts.filter(prompt => prompt.includes("Type the command, or no"))).toHaveLength(2);
   expect(said).toContain("Nothing was started.");
   expect(runs).toEqual([]);

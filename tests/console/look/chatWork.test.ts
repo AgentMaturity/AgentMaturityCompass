@@ -64,6 +64,13 @@ function shownRequest(toolName: string, lines: string[], options: {
   return String(requests({ task, stale: false, decisions: { [screen.id]: { ...task, id: screen.id, screen: read } } }));
 }
 
+test("a web request names the site only when AMC supplies it", () => {
+  expect(shownRequest("web_fetch", ["Host: clinic.example"])).toContain("Open a web page of clinic.example");
+  const unnamed = shownRequest("web_fetch", ["URL: https://clinic.example/"]);
+  expect(unnamed).toContain("Open a web page");
+  expect(unnamed).not.toContain("Open a web page of");
+});
+
 test("the request describes the action, names the folder and uses one local deadline", () => {
   const list = shownRequest("ls", ["path: ."]);
   expect(list).toContain("List the files in the folder");
@@ -367,6 +374,53 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
         await expect.poll(() => clear("#main .c-request [data-val=yes]")).toBe(true);
         await expect.poll(() => clear("#main .c-request [data-val=no]")).toBe(true);
       }, { colorScheme: "dark" }));
+
+  for (const scale of [1, 1.25]) for (const long of [false, true]) {
+    test(`the ${long ? "long" : "short"} request starts above the answers at text size ${scale}`, () =>
+      withLook(browser, async ({ page, answers, console: base }) => {
+        await page.addInitScript(size => {
+          document.addEventListener("DOMContentLoaded", () => {
+            const style = document.createElement("style");
+            style.textContent = ":root { --text: " + size + " !important; }";
+            document.head.append(style);
+          });
+        }, scale);
+        answers.chat.folder = true;
+        const { p, screen } = request();
+        const chat = answers.chat.add(["Read the notes. ".repeat(100)], { tools: "workspace", provider: "stub",
+          toolsDigest: digest, state: "running", approvals: [p] });
+        const call = { ...screen.record.call, lines: ["New file: notes.md", ...(long ? Array(160).fill("+ Another line") : ["+ Hello."])] };
+        answers.instead = path => path.endsWith("/waiting") ? { status: 200, body: { ok: true, data: screen.waiting } }
+          : path.endsWith(screen.id) ? { status: 200, body: { ...screen.record, call } } : false;
+        await page.goto(base + "/chat?chat=" + chat.view.taskId);
+        await page.locator(".c-request .approval-call-lines").waitFor();
+        await expect.poll(() => page.evaluate(tall => {
+          const at = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const paper = at(".c-request .paper"), votes = at(".c-vote"), area = at(".c-scroll");
+          return paper.top >= area.top - 1 && paper.top < votes.top && votes.bottom <= at(".c-dock").top + 1
+            && (tall ? paper.top <= area.top + 50 : paper.bottom <= votes.top + 1);
+        }, long)).toBe(true);
+        await page.evaluate('import("./assets/look/boxes.js").then(({ toast }) => toast("The file was saved."))');
+        await page.locator("#toast").waitFor();
+        const note = (await page.locator("#toast").boundingBox())!;
+        for (const part of [".c-vote", ".c-bar"]) {
+          const box = (await page.locator(part).boundingBox())!;
+          expect(note.y + note.height <= box.y || box.y + box.height <= note.y ||
+            note.x + note.width <= box.x || box.x + box.width <= note.x).toBe(true);
+        }
+      }, { viewport: { width: 1440, height: 900 } }));
+  }
+
+  test("a rule in Chat has a borderless group and a twenty pixel choice", () =>
+    withLook(browser, async ({ page, console: base }) => {
+      await page.goto(base + "/chat?chat=new");
+      await page.locator("#c-in").waitFor();
+      await page.evaluate(`Promise.all([import("./assets/look/boxes.js"), import("./assets/aiRules/view.js")])
+        .then(([{ show }, { pagesForm }]) => show(pagesForm("example.org", { on: false, refusal: null }), { label: "Open web pages", look: "c-rule" }))`);
+      const group = page.locator(".y-invite fieldset");
+      expect(await group.evaluate(el => getComputedStyle(el).borderWidth)).toBe("0px");
+      expect(await group.getByRole("checkbox").evaluate(el => [getComputedStyle(el).width, getComputedStyle(el).height])).toEqual(["20px", "20px"]);
+    }, { viewport: { width: 1440, height: 900 } }));
 
   test("a failed check, then an ordinary chat", () => withLook(browser, async ({ page, answers, console: base }) => {
     const chat = answers.chat.add(["Check", "Answer"], { provider: "stub", state: "idle", tools: "workspace", toolsDigest: digest,

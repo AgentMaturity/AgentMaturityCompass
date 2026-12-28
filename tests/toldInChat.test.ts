@@ -99,6 +99,7 @@ function record() {
     { name: "context:about-you", text: person },
     { name: "context:operator-skill", text: "# Skill: math\nCalculate" },
     { name: mission.name, text: unchangedLine(mission) },
+    { name: "context:agent-rules", text: "Review the names of the stations" },
     { name: "context:time", text: "Time sampled while preparing turn 2" }
   ];
   return [
@@ -203,6 +204,8 @@ test("terminal preview gives the exact command for words and refuses invalid num
     };
   const view = { ...chat, workspace: root, say: log, log } as ChatCommandView;
   await told.run(" 2 ", view);
+  expect(lines.join(" ")).toContain("The job and the rules of this agent");
+  expect(lines.join(" ")).not.toContain("Review the names of the stations");
   expect(lines.at(-1)).toContain("amc told chat --turn 2 --words");
   expect(lines.join(" ")).not.toContain("Use tests");
   for (const value of ["0", "-1", "two", "1000000"]) await expect(told.run(value, view)).rejects.toThrow("number");

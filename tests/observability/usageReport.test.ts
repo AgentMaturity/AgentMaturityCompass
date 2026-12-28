@@ -47,6 +47,7 @@ describe("usage report", () => {
     const now = Date.now();
     const byModel = foldUsageReport(rows, { since: now - 3_600_000, until: now + 1_000, by: "model" }, "signed-rows (unanchored)");
     expect(byModel.buckets.map((bucket) => bucket.key)).toEqual(["stub/amc-stub-1"]);
+    expect(renderUsageReport(byModel)).toContain("Web searches and pictures that a company charges for are not in these numbers.");
     const stub = byModel.buckets[0]!;
     expect(stub.requests).toBe(2);
     expect(stub.syntheticRequests).toBe(2);
@@ -264,6 +265,7 @@ it("an empty time window ends with the no-request sentence", async () => {
 describe("amc usage in the terminal", () => {
   it.each([false, true])("reports the amount and coverage of a cost (partial %s)", partial => {
     const empty = foldUsageReport([], { since: 0, until: 1, by: "day" }, "signed-rows (unanchored)");
+    expect(renderUsageReport(empty)).not.toContain("Web searches and pictures");
     const cost = { ...empty.totals.cost, status: partial ? "partial" as const : "complete" as const,
       estimatedSubtotalUsd: 0.012345, partialRequests: Number(partial), completeRequests: Number(!partial) };
     const totals = { ...empty.totals, cost, requests: 1 };

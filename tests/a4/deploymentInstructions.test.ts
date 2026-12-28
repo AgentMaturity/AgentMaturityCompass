@@ -77,3 +77,23 @@ test("Activate shows an earlier signed Helm plan intact, without offering stale 
     expect(request.mock.calls.every(([, options]) => !options)).toBe(true);
   } finally { request.mockRestore(); }
 });
+
+test("Rollback offers typed IDs before a preview and a choice for each ID after it", async () => {
+  register();
+  const project = "clinic_rollback", context = { project: { projectId: project }, allowed: {}, readiness: { items: [] } };
+  const request = vi.spyOn(api, "apiNativeRequest").mockImplementation(async path => path === "/releases"
+    ? { releases: [{ releaseId }] } : path === "/releases/" + releaseId ? { releaseId } : {});
+  const args = { button: { dataset: { project, release: releaseId } }, projectPath: (path: string) => path, value: () => "staging", headBinding: () => ({}) };
+  try {
+    await stageAction("activate", "load-views")!(args).pending;
+    const card = stageCards("activate").find(item => item.id === "rollback")!;
+    if (typeof card.render !== "function") throw new Error("Expected the rollback card");
+    const html = card.render(context);
+    for (const name of ["rollback-to", "rollback-manifest"]) expect(html).toContain(`<input name="${name}"`);
+    stageAction("activate", "rollback-preview")!(args).got({ preview: { toReleaseId: "old-release", confirmManifestId: "old-rules" } });
+    const choices = card.render(context);
+    for (const [name, id] of [["rollback-to", "old-release"], ["rollback-manifest", "old-rules"]]) {
+      expect(choices).toContain(`<select name="${name}"><option value="">None</option><option value="${id}">`);
+    }
+  } finally { request.mockRestore(); }
+});

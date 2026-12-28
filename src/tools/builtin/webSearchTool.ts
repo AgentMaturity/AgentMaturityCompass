@@ -35,7 +35,7 @@ const MAX_PROVIDER_REQUESTS = 3;
 const MAX_FIELD_CHARS = 1_000;
 const MAX_QUERIES = 5;
 
-const query = z.string().min(1).max(500);
+const query = z.string().min(1).max(500).refine(text => text.trim().length > 0);
 const limit = z.number().int().positive().max(20).default(5);
 /** One query, or up to five in `queries` sharing one request and byte budget. */
 const argsSchema = z.union([

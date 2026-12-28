@@ -400,9 +400,9 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     throw new Error("Audio input requires its complete ordered sequence, without legacy prompt/images or schedule execution.");
   }
   // SH-LOOP-04: plan mode narrows the ROOT toolset only. Children, goal rounds and schedule passes build their toolsets
-  // afresh, so the restriction and its signed per-turn claim would not hold for them: refused before any session row.
-  if (options.planMode !== undefined && (options.delegation !== undefined || options.goalRounds !== undefined || options.schedulePass !== undefined)) {
-    throw new Error("Plan mode narrows the root toolset only; delegation, goal rounds and schedule passes cannot run under it. No session was opened.");
+  // afresh, so the restriction and its signed per-turn claim would not hold for them, unless they only read: refused before any session row.
+  if (options.planMode !== undefined && ((options.delegation !== undefined && options.delegation.scope?.join() !== "READ_ONLY") || options.goalRounds !== undefined || options.schedulePass !== undefined)) {
+    throw new Error("Plan mode narrows the root toolset only; delegation beyond READ_ONLY, goal rounds and schedule passes cannot run under it. No session was opened.");
   }
   // SH-LOOP-06: goal rounds, schedules and workflows start no root driver. The rounds of a goal count tokens and dollars together;
   // a limit that could not be enforced is refused rather than silently dropped.

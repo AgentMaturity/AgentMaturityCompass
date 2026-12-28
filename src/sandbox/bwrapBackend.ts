@@ -299,7 +299,7 @@ export function bwrapBackend(): SandboxBackend {
         const outcome = await runProcess({ argv: limit === null ? args : withProcessLimit(limit, args), cwd: workspace,
           env: { ...bwrapLaunchEnv(proxy?.token, policy), ...certificates },
           stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: policy.outputBytes ?? 64_000,
-          scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
+          namedValues: policy.namedValues, scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
           ...(policy.signal ? { signal: policy.signal } : {}), extraFds: descriptors }).done;
         leftoverCleanup = outcome.leftoverCleanup;

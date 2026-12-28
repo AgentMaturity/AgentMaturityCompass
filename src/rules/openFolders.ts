@@ -5,9 +5,9 @@ import { isAbsolute, join, resolve } from "node:path";
 import { agentExists, normalizeAgentId } from "../fleet/paths.js";
 import { readAgentRules } from "../governor/agentRules.js";
 import { FOLDER_TOOL } from "../toolhub/folderFields.js";
-import { closedFolder } from "../toolhub/openFolders.js";
+import { closedFolder, openFoldersNow } from "../toolhub/openFolders.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
-import { ListRefusal, type ListEdit } from "./listChange.js";
+import { ListRefusal, planFixesList, type ListEdit } from "./listChange.js";
 import { byName } from "./ruleWords.js";
 import { closedByCompany, COMPANY_CLOSED } from "./toolSwitch.js";
 
@@ -30,6 +30,28 @@ function agentFor(workspace: string, name: string): string {
   if (own.state === "refused") throw no(own.reason);
   if (own.state === "signed" && own.rules.folder !== null) throw no(`The rules of the agent ${agent} keep it in the folder ${own.rules.folder}. Change these rules first.`);
   return agent;
+}
+
+/** A folder as a person or an AI names it from here: `../api` begins at the workspace. */
+export const folderFrom = (workspace: string, typed: string): string => typed.trim().startsWith("~") ? typed : resolve(workspace, typed.trim());
+
+/**
+ * What the person is asked when an AI needs a folder outside this one: the same question with the real place, which the person reads and signs.
+ * Or, for the AI, why nobody is asked. That a folder is missing or stays closed is one and the same answer, so that an AI cannot find out what
+ * lies outside. `hasTool`: this chat has `folder_read`.
+ */
+export function folderWish<T extends { readonly folder?: string }>(workspace: string, agent: string, wish: T, hasTool: boolean): readonly T[] | string {
+  const open = openFoldersNow(workspace, agent), typed = wish.folder ?? "";
+  if (!hasTool && open.length > 0) return "This chat began without other folders. The person can start a new chat for them."; // a plan or a set-up can have kept them from it
+  let folder: string | null = null;
+  try {
+    // A path of another computer is not looked at: asking for it can already sign in there.
+    const path = /^\s*[\\/]{2}/.test(typed) ? null : placeOf(folderFrom(workspace, typed));
+    if (path !== null && closedFolder(workspace, path) === null && agentFor(workspace, agent) === agent) folder = path;
+  } catch (error) { if (!(error instanceof ListRefusal)) throw error; }
+  if (folder === null) return "AMC cannot open this folder for you. Name another one, or ask the person for what you need.";
+  if (open.includes(folder)) return `This folder is open already. Call ${FOLDER_TOOL} with folder ${folder}.`;
+  return planFixesList(workspace) ? "A signed plan fixes the tools of this folder." : [{ ...wish, folder }];
 }
 
 export const editFolders = (workspace: string, { path: typed, agent: name, on }: FolderEdit): ListEdit => (document, now) => {

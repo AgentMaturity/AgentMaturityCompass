@@ -39,8 +39,8 @@ export const studioApprovalDecisionInputSchema = z.object({
   reason: z.string().trim().min(1).max(1_000).optional(),
   /** The digest the reviewer was shown (the inbox row's requestDigestSha256, or the engine's binding digest). */
   expectedRequestDigestSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  /** A yes that also covers the same step for the rest of the chat. The service finds the chat and the step itself. */
-  lasts: z.enum(["chat", "small-changes"]).optional(),
+  /** A yes that also covers the same step, all small changes or the commands for the rest of the chat. The service finds the chat and the step itself. */
+  lasts: z.enum(["chat", "small-changes", "commands"]).optional(),
   /** With "small-changes": an owner read what it means and allows them for this folder, for everybody. */
   weaker: z.literal(true).optional(),
   /** HP-40 (design 5.2): sign this decision; needs the reviewed digest. The route takes it off before anything else sees it. */
@@ -433,10 +433,12 @@ export function askedBy(request: ApprovalRequestRecord, actor: { readonly userId
 
 /** The step of the signed chat that this yes would cover, or a refusal before anything is written. */
 async function askedForChat(params: DecideInput, request: ApprovalRequestRecord, decision: ApprovalDecisionKind): Promise<AskedStep> {
-  const { chatYesRefusal, smallChangesRefusal, EACH_TIME, UNREAD } = await import("./standing/grant.js"), small = params.input.lasts === "small-changes";
+  const { chatYesRefusal, commandsRefusal, smallChangesRefusal, EACH_TIME, UNREAD } = await import("./standing/grant.js"), { lasts } = params.input;
+  const giver = { userId: params.actor.userId ?? null, authentication: "authenticated" as const };
   const step = (await import("../evidence/sessionAudit.js")).askedStep(params.workspace, request);
   const refusal = step === null ? UNREAD : decision !== "APPROVE_EXECUTE" || params.sign !== undefined ? EACH_TIME
-    : small ? smallChangesRefusal(params.workspace, request, step, { userId: params.actor.userId ?? null, authentication: "authenticated" }, allowsFolder(params)) : chatYesRefusal(params.workspace, request, step, false);
+    : lasts === "commands" ? commandsRefusal(params.workspace, request, step, giver)
+    : lasts === "small-changes" ? smallChangesRefusal(params.workspace, request, step, giver, allowsFolder(params)) : chatYesRefusal(params.workspace, request, step, false);
   if (step === null || refusal !== null) throw new ApprovalStudioError(409, refusal ?? UNREAD, undefined, "CHAT_YES_REFUSED");
   return step;
 }
@@ -450,9 +452,9 @@ async function keepForChat(params: DecideInput, request: ApprovalRequestRecord, 
     const yes = listApprovalDecisions({ workspace: params.workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId })
       .find((row) => row.approvalDecisionId === decisionId);
     if (yes === undefined) return { until: null };
-    const { giveYesForChat } = await import("./standing/grant.js"), small = params.input.lasts === "small-changes";
-    if (small && allowsFolder(params)) await (await import("./standing/smallChanges.js")).allowSmallChanges(params.workspace, yes.userId);
-    return { until: (await giveYesForChat(params.workspace, request, step, yes, small ? "small-changes" : "step")).until };
+    const { giveYesForChat } = await import("./standing/grant.js"), { lasts = "chat" } = params.input;
+    if (lasts === "small-changes" && allowsFolder(params)) await (await import("./standing/smallChanges.js")).allowSmallChanges(params.workspace, yes.userId);
+    return { until: (await giveYesForChat(params.workspace, request, step, yes, lasts === "chat" ? "step" : lasts)).until };
   } catch { return { until: null }; }
 }
 

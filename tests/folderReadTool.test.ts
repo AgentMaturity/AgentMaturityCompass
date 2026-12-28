@@ -1,12 +1,16 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { folderFields } from "../src/toolhub/folderFields.js";
 import { closedFolder } from "../src/toolhub/openFolders.js";
 import { folderTools } from "../src/tools/builtin/folderReadTool.js";
+import { scanGrep, type GrepArgs } from "../src/tools/builtin/grepScan.js";
 import { at, ownHome } from "./settings/home.js";
 
 const policy = vi.hoisted(() => ({ valid: true, root: "" }));
+vi.mock("../src/tools/builtin/searchTools.js", () => ({
+  searchInWorker: async ({ workspace, args }: { workspace: string; args: GrepArgs }) => scanGrep(workspace, args)
+}));
 vi.mock("../src/toolhub/toolhubValidators.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/toolhub/toolhubValidators.js")>(),
   loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: policy.valid, config: { tools: { allowedTools: [
@@ -43,7 +47,17 @@ test("the reader enforces the agent, closed names and the current signature on e
   const [tool] = folderTools(workspace, "worker");
   const read = (args: Record<string, unknown>) => tool!.body({ arguments: args, workspace, agentId: "worker", name: "folder_read",
     actionClass: "READ_ONLY", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", parentToken: null, token: "read", callId: "1", rootCallId: "1" });
-  expect((await read({})).output).toContain("notes");
+  mkdirSync(join(root, ".SsH"));
+  writeFileSync(join(root, ".env"), "example");
+  writeFileSync(join(root, "control\nname"), "second");
+  symlinkSync(workspace, join(root, "elsewhere"));
+  const listing = (await read({})).output;
+  expect(listing).toContain("notes");
+  expect.soft(listing).not.toMatch(/private.txt|\.SsH|\.env|elsewhere|control/);
+  expect(await read({ search: "second|hidden|example" })).toMatchObject({ ok: true, output: "notes:2:second" });
+  const unavailable = await read({ file: "unknown" });
+  expect(unavailable.ok).toBe(false);
+  for (const file of [".env", "private.txt", ".SsH", "elsewhere"]) expect.soft(await read({ file })).toEqual(unavailable);
   expect((await read({ file: "empty" })).output).toMatch(/nothing to show/);
   expect((await read({ file: "notes", limit: 1, offset: 2 })).output).toContain("second");
   expect((await read({ file: "notes" })).output).toContain("third");
@@ -52,6 +66,10 @@ test("the reader enforces the agent, closed names and the current signature on e
   expect((await read({ file: "../work" })).ok).toBe(false);
   expect((await read({ folder: workspace })).output).toContain(root);
   expect((await read({ file: "notes", search: "second" })).output).toMatch(/Leave out file/);
+  renameSync(root, join(at.project, "moved"));
+  expect.soft(await read({})).toEqual(unavailable);
+  writeFileSync(root, "ordinary file");
+  expect.soft(await read({})).toEqual(unavailable);
   policy.valid = false;
   expect((await read({ file: "notes" })).output).toMatch(/No other folder/);
 });

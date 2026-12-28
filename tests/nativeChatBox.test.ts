@@ -23,7 +23,7 @@ function chat(more: { readonly earlier?: () => string[]; readonly writing?: () =
     search: (questions, signal) => { input.resume(); /* as the list does */ return more.search === undefined ? Promise.resolve(null) : more.search(questions, signal); }, setRaw: on => { if (on) raw += 1; },
     edit: words => { input.resume(); return Promise.resolve(more.edit === undefined ? { text: null } : more.edit(words)); }, completes: words => tab(words) !== words,
     picture: text => text === "/pictures/cat.png" ? { path: text, name: "cat.png" } : null, clipboard: () => "There is no picture in the clipboard.",
-    thoughts: () => { said.push("thoughts"); }, nextWay: () => { said.push("next way"); }, say: line => { said.push(line); } });
+    thoughts: () => { said.push("thoughts"); }, steps: () => { said.push("steps"); }, nextWay: () => { said.push("next way"); }, say: line => { said.push(line); } });
   open.push({ terminal, box });
   const sent: string[] = [];
   if (more.writing?.() === "between") terminal.on("line", line => { sent.push(line); });

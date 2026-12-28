@@ -160,7 +160,7 @@ The value stands in the signed `.amc/ops-policy.yaml` under `opsPolicy.ais.highe
 
 ### A summary of the thinking
 
-In a chat of the console AMC can ask for a few lines about what the AI thought. The setting `chat.summary` says when: as usual, always or never.
+In a chat AMC can ask for a few lines about what the AI thought, on the page Chat and in `amc chat`. The setting `chat.summary` says when: as usual, always or never. `--thinking-summary usual|always|never` says it for one start of `amc chat` or `amc agent-loop run`. Without that switch `amc agent-loop run` asks for none, and `amc ask` asks only with `--set chat.summary=always`.
 
 | AI | What AMC sends | As usual |
 | --- | --- | --- |
@@ -171,7 +171,7 @@ In a chat of the console AMC can ask for a few lines about what the AI thought. 
 
 Asking does not switch the thinking on. Anthropic and Google count the whole thinking, with or without a summary. OpenAI wants to check some organisations before it gives summaries, and refuses the whole question until then. AMC then says so and offers one button that asks again without a summary. It does not do that by itself.
 
-The company writes the summary. It says what the AI thought about, and the signed record keeps it as a part of the thinking. What the AI did stands in the steps. **What it was thinking** above an answer opens it, with Pro, or when the settings show every step. A private chat has no summary from GPT, because AMC could not delete it with the chat. The terminal and other editors get no summary from this setting. Read on the pages of the companies on 2026-12-25, not verified with a key.
+The company writes the summary. It says what the AI thought about, and the signed record keeps it as a part of the thinking. What the AI did stands in the steps. **What it was thinking** above an answer opens it, with Pro, or when the settings show every step. In `amc chat`, Ctrl+T shows it while the AI works, and `/show thinking` shows it afterwards. A chat that you open again asks as it did when it began. A private chat has no summary from GPT, because AMC could not delete it with the chat. When OpenAI refuses in the terminal, AMC names the way: `amc chat --thinking-summary never`. Other editors get no summary from this setting. Read on the pages of the companies on 2026-12-25, not verified with a key.
 
 ### Room for thinking and the answer
 

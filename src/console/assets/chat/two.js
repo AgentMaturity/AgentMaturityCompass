@@ -150,7 +150,7 @@ async function takeOne(which, _, api) {
     if (canMove(two.task) && two.task.title !== chat.task.title) await rename(two.task, chat.task.title).catch(() => undefined);
     await pinAlong(api, chat.task.taskId, two.task.taskId);
     moveList(chat.task.taskId, two.task.taskId);
-    await openChat(api, two.task.taskId, "replaceState");
+    await openChat(api, two.task.taskId, "replaceState", false, true);
     const { task } = api.state.chat;
     api.draw({ next, chats: [task, ...others.filter(({ taskId }) => taskId !== task.taskId)] });
   }

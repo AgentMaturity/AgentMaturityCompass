@@ -7,10 +7,11 @@
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import type { ChangedFile } from "../session/sessionRewindChanges.js";
 import { sha256Hex } from "../utils/hash.js";
+import { isWithin } from "../utils/pathSafety.js";
 import { isClosedPath } from "./closedPaths.js";
 import { branchOf, copyEntry, copyTop } from "./copyPlaces.js";
 import { gitIn, GitRefused, NO_GIT, SHOWN_ANYWAY, withFilter, type Git } from "./fencedGit.js";
@@ -69,11 +70,20 @@ function valuesOf(text: string): Map<string, string> {
   }));
 }
 
+/** Where a Git of the person can lie, by the real places, so a link that changes later means nothing. This folder is no such place, by name or over a link, because an agent can write a program there. */
+export function outsidePath(workspace: string, PATH = ""): string {
+  const here = [resolve(workspace), realpathSync.native(workspace)];
+  return PATH.split(":").flatMap((place) => {
+    try {
+      const real = realpathSync.native(place);
+      return isAbsolute(place) && !here.some((folder) => isWithin(folder, place) || isWithin(folder, real)) ? [real] : [];
+    } catch { return []; } // it is not there
+  }).join(":");
+}
+
 /** The person's own Git settings, four of them. Fixed arguments, started in the home folder, and nothing of Git's words goes on. */
 export function ownGitSettings(workspace: string, env: NodeJS.ProcessEnv = process.env): Promise<ReadonlyMap<string, string>> {
-  const inside = (place: string): boolean => { const way = relative(workspace, resolve(place)); return way === "" || (!way.startsWith("..") && !isAbsolute(way)); };
-  const PATH = (env.PATH ?? "").split(":").filter((place) => isAbsolute(place) && !inside(place)).join(":");
-  const { HOME = homedir(), XDG_CONFIG_HOME } = env;
+  const PATH = outsidePath(workspace, env.PATH), { HOME = homedir(), XDG_CONFIG_HOME } = env;
   return new Promise((done) => {
     execFile("git", ["config", "--global", "--includes", "-z", "--get-regexp", KEYS], { cwd: HOME, timeout: 10_000, maxBuffer: 64 * 1024,
       env: { PATH, HOME, GIT_TERMINAL_PROMPT: "0", ...(XDG_CONFIG_HOME === undefined ? {} : { XDG_CONFIG_HOME }) } },
@@ -90,12 +100,10 @@ export async function nameFromGit(workspace: string): Promise<PersonName | null>
   return name === "" || address === "" ? null : { name, address };
 }
 
-function hooksIn(workspace: string, ...places: readonly (string | undefined)[]): boolean {
-  return places.some((place) => {
-    if (place === undefined) return false;
-    const folder = resolve(workspace, place.replace(/^~(?=\/|$)/, homedir()));
-    try { return readdirSync(folder).some((name) => COMMIT_HOOKS.test(name)); } catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
-  });
+/** Whether the project has checks of its own in this folder that Git would start. */
+export function hooksIn(workspace: string, place: string, names: RegExp): boolean {
+  const folder = resolve(workspace, place.replace(/^~(?=\/|$)/, homedir()));
+  try { return readdirSync(folder).some((name) => names.test(name)); } catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
 }
 
 /** A file without lines to show, such as a picture, is told apart by its size and its time. */
@@ -125,7 +133,7 @@ export async function commitList(folder: string, { backend, first, copy }: Commi
     : name === "" || address === "" ? "NO_NAME" : yes(mine.get("commit.gpgsign") ?? own.get("commit.gpgsign")) ? "SIGNS" : null;
   const chosen = mine.get("core.hookspath") ?? own.get("core.hookspath");
   return { files: files.slice(0, MOST_FILES).map((file) => ({ path: file.path, kind: file.kind, mark: markOf(top, file), closed: isClosedPath(file.path), filtered: filtered.has(file.path) })),
-    more: more || files.length > MOST_FILES, who: name === "" || address === "" ? null : { name, address }, hooks: hooksIn(workspace, chosen ?? ".git/hooks"), problem };
+    more: more || files.length > MOST_FILES, who: name === "" || address === "" ? null : { name, address }, hooks: hooksIn(workspace, chosen ?? ".git/hooks", COMMIT_HOOKS), problem };
 }
 
 /** The words of the commit as Git gets them: the first line, the rest, and AMC's lines at the end. */

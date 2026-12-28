@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -346,4 +346,28 @@ it("residency-policy asks about the saved passphrase only when setting a region"
     }
     expect(applied).toHaveBeenCalledTimes(3);
   } finally { process.chdir(cwd); vault.lockVault(workspace); }
+}, 120_000);
+
+it.each(["agent", "provider"])("%s add asks for the passphrase first and Enter leaves the agent unchanged", async name => {
+  const workspace = lockedWorkspace(), cwd = process.cwd();
+  vi.stubEnv("AMC_HOME", join(workspace, "home"));
+  vi.stubEnv("AMC_VAULT_REMEMBER", "0");
+  for (const key of ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) vi.stubEnv(key, undefined);
+  const operator = await freshModules();
+  const program = await (await import("./helpers/cliProgram.js")).cliProgram();
+  const { getAgentPaths } = await import("../src/fleet/paths.js");
+  const path = getAgentPaths(workspace, "default").agentConfig, before = readFileSync(path);
+  setTTY(process.stdin, true);
+  prompt.mockResolvedValue({ passphrase: "" });
+  try {
+    process.chdir(workspace);
+    await expect(program.parseAsync([name, "add"], { from: "user" })).rejects.toThrow(
+      name === "agent" ? "No agent was added." : "The AI of this agent was not changed.");
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(prompt.mock.calls[0]![0]).toEqual([expect.objectContaining({
+      type: "password", mask: "*", name: "passphrase", message: expect.stringContaining("amc " + name + " add")
+    })]);
+    expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+    expect(readFileSync(path)).toEqual(before);
+  } finally { process.chdir(cwd); }
 }, 120_000);

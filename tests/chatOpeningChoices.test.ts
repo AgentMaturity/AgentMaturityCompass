@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { createChatClipboard } from "../src/setup/nativeChatClipboard.js";
 import { sessionDetailLines, whyNoAnswer } from "../src/setup/nativeChatFailure.js";
@@ -19,6 +19,7 @@ const io = vi.hoisted(() => ({
   waits: vi.fn(),
   todo: vi.fn(),
   changes: vi.fn(),
+  otherSteps: vi.fn(),
   sees: vi.fn(),
   operator: vi.fn(),
   give: vi.fn(),
@@ -78,17 +79,22 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 const root = process.env.AMC_HOME!;
 
 test("clipboard uses private numbered files on a local Mac and closes them with the chat", () => {
-  expect(createChatClipboard({}, "linux").picture()).toContain("only on a Mac");
+  expect(createChatClipboard({}, "linux").picture()).toContain("AMC finds no clipboard here.");
   expect(createChatClipboard({ SSH_TTY: "tty" }, "darwin").picture()).toContain("another computer");
   expect(io.spawn).not.toHaveBeenCalled();
   const clipboard = createChatClipboard({ OPENAI_API_KEY: "fixture" }, "darwin");
-  io.spawn.mockReturnValueOnce({ status: 1 }).mockImplementation((_: string, args: string[]) => {
+  io.spawn.mockImplementationOnce((_: string, args: string[]) => {
+    writeFileSync(args[1]!, "unfinished");
+    return { status: 1 };
+  }).mockImplementation((_: string, args: string[]) => {
     writeFileSync(args[1]!, "sample");
     return { status: 0 };
   });
   try {
     expect(clipboard.picture()).toContain("no picture");
+    expect(existsSync(io.spawn.mock.calls[0]?.[1][1])).toBe(false);
     expect(clipboard.picture()).toMatchObject({ name: "clipboard-1.png" });
+    if (process.platform !== "win32") expect(statSync(io.spawn.mock.calls[1]?.[1][1]).mode & 0o777).toBe(0o600);
     expect(clipboard.picture()).toMatchObject({ name: "clipboard-2.png" });
     expect(io.spawn.mock.calls[1]?.[2].env.OPENAI_API_KEY).toBeUndefined();
   } finally {
@@ -168,6 +174,7 @@ test("failure guidance follows the ending code and never repeats service respons
 });
 
 test("recap respects visibility and distinguishes unreadable data from zero changes", () => {
+  io.rows.mockReturnValue([]);
   io.sees.mockReturnValueOnce(false).mockReturnValue(true);
   expect(whereItStands(root, "c")).toBeNull();
   expect(io.events).not.toHaveBeenCalled();
@@ -226,10 +233,10 @@ function terminal() {
     change = vi.fn();
   const view = {
     workspace: root,
-    switches: () => [],
     servers: { now: [] },
     sessionId: "c",
     tools: "workspace",
+    switches: () => [],
     own,
     question,
     change,
@@ -273,7 +280,7 @@ test("mode gives the next stricter choice first and requires an operator for sma
   expect(io.give).toHaveBeenLastCalledWith(root, expect.objectContaining({ sessionId: "first" }), expect.anything());
   io.standing.mockReturnValue([{ record: { covers: "small-changes" } }]);
   await mode.run("usual", view);
-  expect(io.end).toHaveBeenCalledWith(root, "c", "terminal", "small-changes");
+  expect(io.end).toHaveBeenCalledWith(root, "c", "terminal", ["small-changes", "commands"]);
   own.goOnWith.mockResolvedValue(true);
   await mode.run("everything", view);
   expect(own.goOnWith).toHaveBeenCalledWith({ approvalMode: "untrusted" }, expect.any(Function));

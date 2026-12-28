@@ -25,7 +25,7 @@ export const TERMINAL_SETTINGS = {
   },
   "terminal.keys": {
     group: "keys", title: "Keys in the terminal",
-    help: "Choose other keys if your terminal uses the usual ones. Use line, search, editor, thinking or picture, one per line, as in search=ctrl+f. Type /keys in the chat to see them.",
+    help: "Choose other keys if your terminal uses the usual ones. Use line, search, editor, thinking, steps or picture, one per line, as in search=ctrl+f. Type /keys in the chat to see them.",
     find: "shortcut hotkey keybinding key binding remap tmux ctrl", pro: true, takesEffect: "now",
     control: { kind: "map", most: 10, longest: 20, default: {} }
   },

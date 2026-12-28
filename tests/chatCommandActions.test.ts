@@ -54,7 +54,7 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => ["folder", "AGENTS.md"] }));
 vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
-vi.mock("../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: io.draft }));
+vi.mock("../src/toolhub/sendBranch.js", () => ({ NOTHING_SENT: "Nothing was sent.", pullRequest: io.draft, sendBranch: vi.fn() }));
 vi.mock("../src/setup/whereItStands.js", async original => ({ ...await original<object>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
@@ -92,10 +92,10 @@ function chat(...answers: string[]) {
     workspace: process.env.AMC_HOME!,
     agentId: "a/b",
     sessionId: "c d",
+    switches: () => [],
     style: "short",
     tools: "workspace",
     summary: null,
-    switches: () => [],
     amc,
     change,
     send,
@@ -104,7 +104,7 @@ function chat(...answers: string[]) {
     error: log,
     pick: async () => null,
     question: async () => answers.shift() ?? null,
-    own: { write, free: () => true, record: () => "row", waiting: () => answers }
+    own: { write, free: () => true, record: () => "row", waiting: () => answers, openVault: () => {} }
   } as unknown as ChatCommandView;
   return { view, amc, lines, change, write, send };
 }
@@ -257,6 +257,8 @@ test("a pull request draft prints the destination or a repair without sending an
       title: "\x1b[31mfix",
       text: "first\nsecond",
       place: { host: "git.local", owner: "pat", repository: "docs" },
+      branch: "my-change",
+      send: { commit: "c", commits: 1, there: false, checks: false, problem: null },
       push: "git push",
       url: "page",
       problem: null
@@ -266,6 +268,15 @@ test("a pull request draft prints the destination or a repair without sending an
   expect(lines.join(" ")).toMatch(/no branch.*git status.*first.*second.*git.local.*pat.*docs.*git push.*page/);
   expect(lines.join("")).not.toContain("\x1b");
   expect(amc).not.toHaveBeenCalled();
+});
+
+test("a pull request describes the last local observation of the remote branch", async () => {
+  const { view, lines } = chat();
+  io.draft.mockResolvedValueOnce({ title: "Notes", text: "", branch: "topic", problem: null,
+    place: { host: "github.com", owner: "team", repository: "notes" }, push: "git push", url: "page",
+    send: { commit: "a".repeat(40), commits: 0, there: true, checks: false, problem: null } });
+  await pr.run("", view);
+  expect(lines.join(" ")).toMatch(/This computer last saw the same commit on github.com.*team.*notes.*topic.*Check the server/);
 });
 
 test("recap asks the AI only for more, receipt distinguishes no tools from usage", async () => {
@@ -426,4 +437,23 @@ test.each([true, false])("/hooks says whether personal hooks run in this folder 
   expect(lines).toContain(`Yours, in all folders. ${here ? "They are on here." : "They do not run here."} One personal hook.`);
   expect(lines).toContain("- Check files. AMC does not start it here, so it refuses everything that the hook checks. File missing.");
   expect(lines).toContain("Read, trust and switch these on the page Hooks.");
+});
+
+test.each([
+  ["active", true, null, "They are on here."],
+  ["active", false, null, "They do not run here."],
+  ["off", false, null, "Switched off"],
+  ["changed", false, null, "Changed"],
+  ["broken", false, null, "Broken"],
+  ["active", false, "Not allowed by the organisation", "Not allowed by the organisation"]
+] as const)("hooks show personal state %s, active here %s, organisation choice %s", async (state, here, leftOut, expected) => {
+  const { view, lines } = chat();
+  io.hooks.mockReturnValueOnce({ state: "changed", why: "Folder hooks changed", hooks: [], organisation: null,
+    mine: { state, here, leftOut, why: state === "off" ? "Switched off" : state === "changed" ? "Changed" : state === "broken" ? "Broken" : "Trusted",
+      hooks: [{ sentence: "Check files", stopped: "No program", mayRefuse: true }] } });
+  await hooks.run("", view);
+  expect(lines[0]).toBe("Folder hooks changed");
+  expect(lines[1]).toContain("Yours, in all folders.");
+  expect(lines[1]).toContain(expected);
+  expect(lines[2]).toContain("refuses everything that the hook checks");
 });

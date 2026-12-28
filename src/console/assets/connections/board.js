@@ -50,8 +50,8 @@ function money({ usage, by = "company", now }) {
     ${empty ? emptyMonth() : days.length > 0 && html`<div><div class="l-days" role="img" aria-label="${days.map(d => `${d.key} ${amount(d)}`).join(", ")}">
       ${days.map(d => html`<i class="${d.usd == null ? "unknown" : ""}" style="grid-column:${Number(d.key.slice(-2))};--v:${high && d.usd/high}"
         data-tip="${d.key} · ${amount(d)}"></i>`)}</div><div class="l-axis">${first}</div></div>`}
-    <p class="l-foot soft">${usage.total.estimate && "Estimates use AMC’s price list. "}${usage.total.unknownRequests > 0 && "Some prices are missing. "}
-    Web searches, pictures, test runs, work AMC only watches and questions from your own programs are left out.</p>
+    ${!empty && html`<p class="l-foot soft">${usage.total.estimate && "Estimates use AMC’s price list. "}${usage.total.unknownRequests > 0 && "Some prices are missing. "}
+    Web searches, pictures, test runs, work AMC only watches and questions from your own programs are left out.</p>`}
     <div class="pro l-by">${seg("by", by, byKind, "Show the cost by")}
     ${table([byKind.find(([k]) => k === by)[1], "Questions", "This month", "Share of known cost"], rows.map(r => [
       r.key, r.requests, amount(r), r.usd === 0 && !r.unknownRequests ? "None" : usage.total.usd > 0 && Number.isFinite(r.usd) ? `${Math.round(100*r.usd/usage.total.usd)}%` : "Unknown"]))}
@@ -149,7 +149,7 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     <div class="l-bank">${[1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${ai.length > 0 && strip(ai)}</div>
     <div class="actions">${chat && btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${chat && !s.me.thisComputer && btn("Give an agent a job", { to: "./a4?new=1" })}
     ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}
-    ${s.me.roles.includes("OWNER") && s.connect && btn("Tool programs", { to: "./integrations?view=servers" })}</div>
+    ${s.me.roles.includes("OWNER") && s.connect && html`${btn("Tool programs", { to: "./integrations?view=servers" })}${btn("Web search", { to: "./integrations?view=ais#web-search" })}`}</div>
     ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
       ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now, s.pro, s.connect)}${inventory(s,prepared)}${ways(s)}`}`;

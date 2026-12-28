@@ -29,3 +29,8 @@ export const commandsKeepNames = (list: ToolsConfig): boolean => openForCommands
 export const LOOKS = "commands that only look";
 /** Whole lines that only look too. `git diff` prints what stands in files, also in closed ones, so it is none of them. */
 export const LOOKING: readonly string[] = ["ls", "ls -la", "pwd", "git status", "git status --short", "git log --oneline -20", "git branch"];
+/** Whether a command that ran by this rule only looked. A line of several commands names the rule of each one, with commas. */
+export const onlyLookedBy = (rule: unknown): boolean => typeof rule === "string" && rule.split(", ").every((one) => one === LOOKS || LOOKING.includes(one));
+/** Git starts programs that the settings of a Git folder name, also of one inside this folder. A line that ran without a question gets these settings, which win over each file, so that it only looks. */
+const QUIET_GIT = { GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "core.hooksPath", GIT_CONFIG_VALUE_1: "/dev/null", GIT_CONFIG_KEY_2: "diff.ignoreSubmodules", GIT_CONFIG_VALUE_2: "all" };
+export const gitForLooking = (rule: string | undefined): Readonly<Record<string, string>> => onlyLookedBy(rule) ? QUIET_GIT : {};

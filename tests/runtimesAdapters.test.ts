@@ -18,10 +18,11 @@
  * valid response arrives before the budget runs out; the blocking branch is never
  * entered.
  */
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { adaptersDetectCli } from "../src/adapters/adapterCli.js";
 import {
@@ -87,6 +88,7 @@ function makeConfig(commands: Partial<Record<"claude" | "gemini" | "openclaw" | 
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   process.env.PATH = originalPath;
   for (const dir of createdDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
@@ -94,6 +96,33 @@ afterEach(() => {
 });
 
 describe("discoverCapabilities", () => {
+  it.each(["which", "--help"])("keeps PATH and leaves private settings out of the %s probe", probe => {
+    const dir = tempBin();
+    for (const key of ["BW_SESSION", "OP_SESSION", "OPENAI_API_KEY", "AMC_VAULT_PASSPHRASE", "PRIVATE_SETTING"]) {
+      vi.stubEnv(key, "probe-marker");
+    }
+    const report = join(dir, "probe.json");
+    const record = `require("node:fs").writeFileSync(${JSON.stringify(report)}, JSON.stringify({
+      args: process.argv.slice(2), path: process.env.PATH, keys: Object.keys(process.env)
+    }));`;
+    const file = writeExecutable(dir, "probe-runtime", record + 'process.stdout.write("--version")');
+    if (probe === "which") {
+      writeExecutable(dir, "which", record + 'process.stdout.write(require("node:child_process").execFileSync("/usr/bin/which", process.argv.slice(2)))');
+      expect(resolveCommand("probe-runtime")).toBe(file);
+    } else {
+      expect(discoverCapabilities("probe-runtime").knownFlags).toEqual(["--version"]);
+    }
+    const observed = JSON.parse(readFileSync(report, "utf8")) as { args: string[]; path: string; keys: string[] };
+    expect(observed.args).toEqual([probe === "which" ? "probe-runtime" : "--help"]);
+    expect(observed.path).toBe(process.env.PATH);
+    // macOS gives even a child with an empty environment __CF_USER_TEXT_ENCODING.
+    const system = JSON.parse(execFileSync(process.execPath, ["-p", "JSON.stringify(Object.keys(process.env))"],
+      { env: {}, encoding: "utf8" })) as string[];
+    expect(observed.keys.filter(key => ![...system, "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "TMP", "TEMP", "TZ",
+      "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_COLLATE", "LC_NUMERIC", "LC_TIME", "LC_MONETARY",
+      "USERPROFILE", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"].includes(key))).toEqual([]);
+  });
+
   it("extracts a de-duplicated flag set from the CLI's --help output", () => {
     const dir = tempBin();
     writeHelpCli(

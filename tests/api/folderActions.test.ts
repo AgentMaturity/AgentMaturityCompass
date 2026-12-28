@@ -31,7 +31,7 @@ vi.mock("../../src/toolhub/gitChanges.js", () => ({ openGitChanges: ops.git }));
 vi.mock("../../src/toolhub/personChecks.js", () => ({ CheckRefused: class extends Error {} }));
 vi.mock("../../src/toolhub/openInEditor.js", () => ({ OpenRefused: class extends Error {}, openInEditor: vi.fn() }));
 vi.mock("../../src/toolhub/personCommit.js", () => ({ LONGEST_MESSAGE: 100, NO_COMMIT: "Nothing committed." }));
-vi.mock("../../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: () => ({ title: "Notes" }) }));
+vi.mock("../../src/toolhub/sendBranch.js", () => ({ pullRequest: () => ({ title: "Notes" }) }));
 ownHome();
 const chat = "a".repeat(64), found = { tools: "workspace", sessionId: "s" };
 const send = (path: string, body?: object) => callRoute((p, m, req, res, workspace) => {

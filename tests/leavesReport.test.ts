@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({
   limit: vi.fn(),
   tools: vi.fn(),
   own: vi.fn(),
+  store: vi.fn(),
   close: vi.fn(),
   describe: vi.fn(),
   mcp: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock("../src/acp/client/hostsConfig.js", async importOriginal => ({
 vi.mock("../src/credentials/localCredentialsService.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/credentials/localCredentialsService.js")>(),
   LocalCredentialsService: class {
+    constructor(options: object) { io.store(options); }
     describe = io.describe;
     close = io.close;
   }
@@ -155,6 +157,7 @@ const ways = (ais: readonly string[] | null = ["openai", "cloud"], env: NodeJS.P
 
 test("connected AIs include per-agent keys and the caller's own sign-in, closing storage on error", async () => {
   expect(await connectedAis(workspace, "pat", {})).toEqual(["cloud", "openai", "chatgpt"]);
+  expect(io.store).toHaveBeenCalledWith(expect.objectContaining({ workspace, projectDir: null, includeDotenv: false }));
   expect(await connectedAis(workspace, null, {})).toEqual(["cloud", "openai"]);
   io.describe.mockImplementationOnce(() => {
     throw new Error("unavailable");
@@ -277,4 +280,12 @@ test("leaves distinguishes an empty, unreadable and refused history in text and 
   expect(await run()).toContain("cannot check");
   expect(await run()).toContain("docs.example: never, refused once");
   expect(JSON.parse(await run("--json"))).toMatchObject({ went: { known: true, places: [{ refused: 1, times: 0 }] } });
+});
+
+test("the version row distinguishes manual checks, weekly checks and a closed network", () => {
+  const version = (weekly: boolean) => waysOut({ workspace, ais: [], env: {}, weekly }, true).find(row => row.id === "version");
+  expect(version(false)).toMatchObject({ state: "asked", places: ["github.com"] });
+  expect(version(true)).toMatchObject({ state: "open", text: expect.stringContaining("Once a week") });
+  io.limit.mockReturnValue(true);
+  expect(version(true)?.state).toBe("closed");
 });

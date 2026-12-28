@@ -1,5 +1,6 @@
 import { checkEnd } from "../src/setup/nativeChatCheckEnd.js";
 import { describe, expect, it } from "vitest";
+import { whyNoAnswer } from "../src/setup/nativeChatFailure.js";
 import { parseNativeChatResult } from "../src/setup/nativeChatResult.js";
 
 const summary = (extra: Record<string, unknown> = {}) => ({ sessionId: "known-session", driverStatus: "idle",
@@ -61,6 +62,44 @@ describe("native chat closed-child result contract", () => {
     const result = parse({ sessionId: "legacy-session", driverStatus: "idle", assistantText: [] });
     expect(result).toEqual({ ok: true, summary: { sessionId: "legacy-session", driverStatus: "idle", assistantText: [], endings: [] } });
   });
+});
+
+it("the terminal names the password program only for the turn where it gave no key", () => {
+  const result = parse(summary({
+    diagnostics: [1, 2].map(turn => ({
+      turn, keyProgram: turn === 1, guidance: { code: "MISSING_CREDENTIAL", summary: "private words" }
+    }))
+  }));
+  if (!result.ok) throw new Error("The recorded diagnostics need a readable chat result.");
+  expect(whyNoAnswer(result.summary, 1, "MISSING_CREDENTIAL")).toBe(
+    "Your password program gave AMC no key for this AI, so nothing was sent. Unlock it, then ask again. amc credentials list names the program.");
+  expect(whyNoAnswer(result.summary, 2, "MISSING_CREDENTIAL")).toContain("amc agent-loop guide");
+  expect(whyNoAnswer(result.summary, 2, "MISSING_CREDENTIAL")).not.toMatch(/password program|private words/);
+});
+
+it("keeps a reported turn check beside a failed answer and omits unreadable rows", () => {
+  const check = { turn: 1, status: "changed-unchecked", changes: 2, verifyOnStop: "off", eventId: "check-1" };
+  const result = parse(summary({ driverStatus: "failed", endings: [{ reason: "error" }],
+    turnChecks: [null, { ...check, eventId: 7 }, { ...check, privateNote: "local only" }] }));
+  if (!result.ok) throw new Error("The terminal needs the check from this answer.");
+  expect(result.summary.turnChecks).toEqual([{ ...check, lastChangeEventId: null, checkEventId: null, reason: null }]);
+});
+
+it.each([
+  ["AUTH", "amc credentials set <name>"],
+  ["RATE_LIMIT", "Send it again in a minute."],
+  ["TIMEOUT", "AMC did not get the whole answer"],
+  ["REFUSAL", "The AI stopped this answer because of its own rules."],
+  ["INVALID_REQUEST", "If it has a picture or a PDF, leave it out"]
+])("a final %s chooses its own next step after an earlier key refusal", (code, words) => {
+  const result = parse(summary({ driverStatus: "failed", endings: [{ reason: "error" }], diagnostics: [
+    { turn: 1, keyProgram: true, guidance: { code: "MISSING_CREDENTIAL" } },
+    { turn: 1, guidance: { code, summary: "private company response" } }
+  ] }));
+  if (!result.ok) throw new Error("The failed answer should carry diagnostics.");
+  const message = whyNoAnswer(result.summary, 1, code);
+  expect(message).toContain(words);
+  expect(message).not.toMatch(/password program|private company response/);
 });
 
 describe("receipt endings in an answer", () => {

@@ -255,7 +255,7 @@ test("a chat command repeats the check question and y takes the proposed tests",
   expect(proposedCheck(workspace)).toMatchObject({ command: "npm run test", script: "node --test" });
   const run = vi.fn(async () => ({ stdout: "" }));
   const { asked, said } = await type("check the page", ["/exit", "y", "", "y"], { run });
-  expect(said).toContain("Chat commands do not run as checks.");
+  expect(said).toContain("AMC cannot take “/exit” as the check.");
   expect(asked.slice(0, 2)).toEqual([expect.stringContaining("Enter takes npm run test"), asked[0]]);
   expect(goalCheckPlan({ workspace })?.checks.map(one => one.command)).toEqual(["npm run test"]);
   expect(run).toHaveBeenCalledOnce();
