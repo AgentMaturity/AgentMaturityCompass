@@ -1,7 +1,7 @@
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ChatStandIn } from "./chatStandIn.js";
-import { HOURS, SHORT, clinic, firstDay, withChat } from "./clinic.js";
+import { HOURS, QWEN, SHORT, clinic, firstDay, withChat } from "./clinic.js";
 import { madeUp, type KeyStore } from "./keyStandIn.js";
 import { cutOff, faint, outOfReach, tooSmall } from "./measure.js";
 import { BUSY_MAC, pageIsThere, startBrowser } from "./standIn.js";
@@ -169,6 +169,34 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("everybody can use the
       });
     }
   }
+
+  for (const size of [27, 43]) test(`a folder with a thinking level and a ${size}-letter AI name keeps the message controls in reach`, () => {
+    const chats = clinic({ folder: true }), name = "W".repeat(size);
+    const ai = { ...QWEN, name };
+    const { view } = chats.add(["Read this.", "Done."], { provider: "ollama", model: ai.model, tools: "workspace",
+      toolsDigest: "f".repeat(64), settings: { "chat.effort": "low" } });
+    return withChat(browser, async ({ page }) => {
+      const more = page.locator(".c-tools .c-more"), who = page.locator(".c-tools .who");
+      await expect.poll(() => who.innerText()).toContain(name);
+      expect(await page.locator(".c-tools button:visible").evaluateAll(buttons => buttons.every(button =>
+        button.scrollWidth <= button.clientWidth + 1 && button.getBoundingClientRect().right <= innerWidth))).toBe(true);
+      if (size === 43) expect(await more.isVisible()).toBe(true);
+      if (!await more.isVisible()) return;
+      const actions = await page.locator('.c-tools > [data-act]:not(:visible)').evaluateAll(buttons =>
+        buttons.map(b => b.getAttribute("data-act")).filter(a => ["tune", "may", "surfaces"].includes(a ?? "")));
+      expect(actions).toContain("may");
+      for (const action of actions) {
+        await more.click();
+        await page.locator(`#pop [data-act="${action}"]`).click();
+        await expect.poll(() => more.getAttribute("data-near")).toBe("");
+        const menu = await page.locator("#pop").boundingBox(), button = await more.boundingBox();
+        expect(menu!.x).toBeLessThan(button!.x + button!.width);
+        expect(menu!.x + menu!.width).toBeGreaterThan(button!.x);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => more.evaluate(b => b === document.activeElement)).toBe(true);
+      }
+    }, { chats, knows: [ai], at: `?chat=${view.taskId}`, options: { viewport: { width: 1440, height: 900 } } });
+  });
 
   const STOPPED = { active: true, unverifiable: 0, kills: [{ signature: "signed", scope: { kind: "workspace", id: "workspace" }, issuedBy: "owner", issuedTs: Date.now(), reason: "A test", mode: "stop_all" }] };
   for (const [width, height] of [[1440, 900], [1024, 620]] as const) {
