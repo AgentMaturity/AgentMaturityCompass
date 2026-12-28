@@ -1,3 +1,4 @@
+import { typeDuringReplacement } from "./clinic.js";
 import { talk } from "../../../src/console/assets/chat/talk.js";
 import { neededPaper } from "../../../src/console/assets/chat/needed.js";
 import type { Browser, Page } from "@playwright/test";
@@ -132,3 +133,56 @@ test("a reloaded copy links to the original steps once, unless another copy noti
   expect(draw(true, "A new chat from here.")).not.toContain(line);
   expect(draw(true, "A new chat from here.").match(/c-mark/g)).toHaveLength(1);
 });
+
+import { growsLong, tellFull, wholeActs } from "../../../src/console/assets/chat/whole.js";
+import { vi } from "vitest";
+
+test("the copy reminder belongs to the writer and waits for the answer and the current rules", () => {
+  const { chats, id } = withFolder(NOW);
+  const task = { ...chats.chats.get(id)!.view, history: { long: true } };
+  const view = { task, turns: [], can: { scope: { ready: true, digest: NOW } } };
+  const draw = (patch = {}) => String(growsLong({ ...view, ...patch }));
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, text: string) => saved.set(key, text) });
+  vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null });
+  try {
+    expect(draw()).toContain("Go on in a copy");
+    expect(draw({ busy: true })).toMatch(/<button(?=[^>]*copy-long)[^>]*disabled/);
+    for (const patch of [{ readOnly: true }, { stale: true }, { task: { ...task, history: {} } },
+      { turns: [{}], task: { ...task, toolsDigest: BEFORE } }]) expect(draw(patch)).not.toContain("copy-long");
+    const drawState = vi.fn();
+    wholeActs["long-later"](null, null, { state: { chat: { task } }, draw: drawState });
+    expect(drawState).toHaveBeenCalledWith({ longLeft: id });
+    expect(draw()).not.toContain("copy-long");
+    expect(draw({ task: { ...task, taskId: "another" } })).toContain("copy-long");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("a full chat offers its successor before another copy", async () => {
+  const ask = vi.fn();
+  const buttons = async (changes = {}) => {
+    await tellFull({ ask, state: { chats: [{ taskId: "a", title: "Water", ...changes }] } }, "a");
+    return String(ask.mock.calls.at(-1)![2]);
+  };
+  expect(await buttons()).toContain("copy-full");
+  const next = await buttons({ continuedBy: "b" });
+  expect(next).toContain("Open the next chat");
+  expect(next).not.toContain("copy-full");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("one press continues a long chat in one replacement", async () => {
+  const browser = await startBrowser();
+  const { chats, id } = withFolder(NOW);
+  const chat = chats.chats.get(id)!;
+  chat.view = { ...chat.view, history: { ...chat.view.history, long: true } };
+  try {
+    await withChat(browser, async ({ page }) => {
+      await typeDuringReplacement(page, id, () => button(page, "Go on in a copy").click());
+      await page.getByText("From here the chat goes on in this copy.", { exact: true }).first().waitFor();
+      expect(chats.sent.filter(row => row.path.endsWith("/fork")).map(row => row.body)).toEqual([
+        { clientRequestId: expect.any(String), expectedRevision: 1, whole: true, replaces: true }
+      ]);
+      expect((await names(page)).filter(name => name === "The price list")).toHaveLength(1);
+    }, { chats });
+  } finally { await browser.close(); }
+}, BUSY_MAC);

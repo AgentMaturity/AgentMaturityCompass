@@ -95,3 +95,28 @@ describe("P10 committed media projection", () => {
     } finally { writer.disposeWithoutClosing(); }
   });
 });
+
+import { vi } from "vitest";
+import * as committed from "../src/acp/acpCommittedUpdates.js";
+import * as continuity from "../src/acp/acpHistoryContinuity.js";
+import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { authenticatedHistory } from "../src/studio/nativeTaskProjection.js";
+
+test("the long chat reminder starts as soon as either half limit is exceeded", () => {
+  const root = audioWorkspace(), writer = writerAt(root);
+  try {
+    const history = loadSessionEventHistory({ workspace: root, sessionId: writer.sessionId });
+    const first = history.events[0]!;
+    // Only count rows and UTF-8 bytes here. The copy tests use the full signature checks.
+    vi.spyOn(committed, "validateAcpCommittedTail").mockReturnValue(null);
+    vi.spyOn(continuity, "validateAcpOrderedHistory").mockImplementation(() => undefined);
+    const long = (events: typeof history.events) => authenticatedHistory(root, writer.sessionId, "default", { ...history, events }).long;
+    const half = 16 * 1024 * 1024;
+    for (const delta of [-1, 0, 1]) {
+      const row = { ...first, meta_json: '{"agentId":"default"}' };
+      expect(long(Array.from({ length: 50_000 + delta }, () => row))).toBe(delta > 0);
+      const text = '{"agentId":"default","name":"é"}';
+      expect(long([{ ...row, meta_json: text + " ".repeat(half + delta - Buffer.byteLength(text)) }])).toBe(delta > 0);
+    }
+  } finally { vi.restoreAllMocks(); writer.disposeWithoutClosing(); }
+});

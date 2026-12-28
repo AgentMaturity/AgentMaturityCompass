@@ -30,7 +30,7 @@ const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, stat
 
 /** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
 function copyService(from: Entry) {
-  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash"] }; }, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
+  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash", "folder_read"] }; }, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
     assertOffered: async () => ({ choices: [] }) as unknown as Awaited<ReturnType<ForkHooks["assertOffered"]>>, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
     remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
     stop: async entry => { stopped.push(entry); },
@@ -48,15 +48,15 @@ async function refused(input: Partial<ForkInput>, code: string, message: string 
   await expect(fork(input, from)).rejects.toMatchObject({ code: `NATIVE_${code}`, message: typeof message === "string" ? message : expect.stringMatching(message) });
   expect(chats()).toBe(before);
 }
-function answer(words: string, asks = false): void {
+function answer(words: string, asks: boolean | string = false): void {
   session.startTurn({ trigger: "user" });
   session.recordUserMessage("How do I water tomatoes?");
   session.startStep();
   session.recordAssistantBlock({ blockIndex: 0, blockKind: "text", stopReason: "end_turn", content: words });
   if (asks) {
-    const questions = [{ command: "pwd", question: "Check the folder" }];
+    const questions = [typeof asks === "string" ? { folder: asks, question: "Read the notes" } : { command: "pwd", question: "Check the folder" }];
     session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify({ questions }),
-      meta: { auditType: QUESTION_READY_AUDIT, v: 1, callId: "here", questionsSha256: sha256Hex(JSON.stringify(questions)), count: 1, need: "command" } });
+      meta: { auditType: QUESTION_READY_AUDIT, v: 1, callId: "here", questionsSha256: sha256Hex(JSON.stringify(questions)), count: 1, need: typeof asks === "string" ? "folder" : "command" } });
   }
   session.endStep({ stopReason: "end_turn", usage: null });
   session.endTurn({ reason: "complete" });
@@ -282,4 +282,46 @@ test("a copy with every step keeps no mark for steps left behind", async () => {
   const next = await fork({ words: undefined, whole: true });
   expect(start.mock.calls[0]![2]).toMatchObject({ forkFrom: session.sessionId, whole: true });
   expect(store.read(next.taskId)?.forkedFrom?.stepsStay).toBeUndefined();
+}, LOADED_MS);
+
+import { authenticatedHistory, ChatTooLongError } from "../../src/studio/nativeTaskProjection.js";
+import { readChatMemory } from "../../src/studio/nativeTaskMemory.js";
+
+test.each([33, 65])("a signed chat of %i MiB keeps its record when the person asks for a copy", async size => {
+  const padding = "x".repeat(256 * 1024);
+  session.startTurn({ trigger: "user" });
+  session.recordUserMessage("And tomorrow?");
+  session.startStep();
+  for (let i = 0; i < size * 4; i++) session.recordProjectedEvidence({
+    eventType: "audit", payload: "note", meta: { auditType: "TEST_NOTE", padding, i }
+  });
+  session.endStep({ stopReason: "end_turn", usage: null });
+  session.endTurn({ reason: "complete" });
+  session.sealTurn();
+  expect(() => authenticatedHistory(workspace, session.sessionId, "default")).toThrow(ChatTooLongError);
+  const input = { words: undefined, whole: true, replaces: true } as const;
+  if (size === 65) {
+    await refused(input, "CHAT_TOO_LONG", /too long for AMC to open/);
+    expect(start).not.toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+    return;
+  }
+  expect(() => readChatMemory(workspace, session.sessionId, "default", null)).toThrow(/could not check this chat/);
+  expect(await fork(input)).toMatchObject({ state: "idle" });
+  expect(start.mock.calls[0]![2]).toMatchObject({ forkFrom: session.sessionId });
+  expect(end).toHaveBeenCalledOnce();
+}, LOADED_MS);
+
+import * as folders from "../../src/toolhub/openFolders.js";
+
+test.each(["closed", "another agent"])("a copy waits for its own folder grant (%s)", async condition => {
+  const path = join(workspace, "..", "notes");
+  answer("Where are the notes?", path);
+  old.descriptor = { ...old.descriptor, tools: "workspace", toolsDigest: "c".repeat(64), toolNames: ["fs_read"] };
+  const open = vi.spyOn(folders, "openFoldersNow").mockImplementation((_, agent) => condition === "another agent" && agent === "editor" ? [path] : []);
+  try {
+    await refused({ words: undefined, whole: true, newTools: true, asked: true, replaces: true }, "STILL_CLOSED", /other folder is still closed/);
+    expect(open).toHaveBeenCalledWith(workspace, "default");
+    expect(start).not.toHaveBeenCalled();
+  } finally { open.mockRestore(); }
 }, LOADED_MS);
