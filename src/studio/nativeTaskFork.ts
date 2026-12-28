@@ -50,9 +50,9 @@ export const noCopyWords = (code: unknown): string =>
   code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds a picture, sound or an answer of an AI whose chats AMC cannot copy."
     : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
 
-/** All of a chat, read before a new one exists: with its steps, or as words when it has no steps or AMC cannot copy them. Those then stay in the old chat. */
-function wholeCopy(workspace: string, rows: readonly EvidenceEvent[]): Pick<CopyMode, "whole" | "words"> {
-  try { prepareForkConversation(workspace, selectForkPrefix(rows).rows); return { whole: true }; }
+/** All of a chat for `ai`, read before a new one exists: with its steps, or as words when it has no steps or AMC cannot copy them. Those then stay in the old chat. */
+function wholeCopy(workspace: string, rows: readonly EvidenceEvent[], ai: Pick<NativeTaskDescriptor, "provider" | "model">): Pick<CopyMode, "whole" | "words"> {
+  try { prepareForkConversation(workspace, selectForkPrefix(rows).rows, ai); return { whole: true }; }
   catch (error) {
     if (!(error instanceof SessionHistoryRefused)) throw error;
     if (error.code !== "UNSUPPORTED_FORMAT") throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
@@ -237,7 +237,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       else if (whole) {
         const rows = await recordOf(sessionId, parent.agentId);
         await assertMayRead(parent, rows, ai);
-        copy = wholeCopy(workspace, rows);
+        copy = wholeCopy(workspace, rows, ai);
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {
           // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
@@ -298,7 +298,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     if (state === "stopped") throw new NativeTaskServiceError("CHAT_CUT_OFF", 409, `Its last answer was cut off. Repair it first in the terminal: amc session recover ${sessionId}`);
     const provider = STUDIO_TRIAL_PROVIDERS.find(id => id === used?.provider);
     if (!provider) throw new NativeTaskServiceError("AI_NOT_HERE", 409, "The AI of this chat works only in the terminal.");
-    const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows);
+    const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows, { provider, model: used!.model });
     const asked = parseRequestHeaderMeta(rows.filter(row => row.event_type === "request/header").at(-1)?.meta_json ?? "{}");
     const worked = rows.some(row => row.event_type === "tool/call");
     const today = asked?.toolSchemaEventId != null || worked ? toolsToday(actor, offeredTools(workspace, rows)) : null, folder = today !== null;
