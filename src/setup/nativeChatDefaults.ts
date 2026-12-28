@@ -117,17 +117,17 @@ export function chatSummary(workspace: string, { session, forkFrom }: Pick<Nativ
 
 /**
  * Helpers of a chat with the tools of the folder, "3 5" for three at once and five minutes each: other AIs that read there
- * for its AI (`chat.helpers`). A chat that goes on keeps what it began with. `note`: the person wants helpers, and this
- * folder has no room for them. Typed for this start (`--set`), that is refused.
+ * for its AI (`chat.helpers`). A chat that goes on keeps what it began with, as long as it has the tools for them. `note`:
+ * the person wants helpers, and there is no room for them. Typed for this start (`--set`), that is refused.
  */
 export function chatHelpers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "helpers" | "onlyTools">, tools: string): { readonly helpers?: string; readonly note?: string } {
-  if (typed.helpers !== undefined) return typed.helpers === "none" ? {} : { helpers: typed.helpers };
+  if (typed.helpers === "none" || tools !== "workspace") return {};
   const before = typed.session ?? typed.forkFrom, asked = typed.session === undefined ? forOneStart(typed.set) : {}, mine = keptWith(workspace, asked);
-  if (before !== undefined && !("chat.helpers" in asked)) { const kept = loadChatSettings(workspace, before)?.helpers; return kept === undefined ? {} : { helpers: kept }; }
-  if (tools !== "workspace" || !mine.get("chat.helpers")) return {};
+  const now = "chat.helpers" in asked, kept = now ? undefined : typed.helpers ?? (before === undefined ? undefined : loadChatSettings(workspace, before)?.helpers);
+  if (kept === undefined && ((before !== undefined && !now) || !mine.get("chat.helpers"))) return {};
   const why = typed.onlyTools === undefined ? helpersRefusal(workspace, {}, []) : "This chat has its own list of tools, and helpers bring theirs.";
-  if (why === null) return { helpers: `${mine.get("chat.helpers.at-once")} ${mine.get("chat.helpers.minutes")}` };
-  if ("chat.helpers" in asked) throw new Error(why);
+  if (why === null) return { helpers: kept ?? `${mine.get("chat.helpers.at-once")} ${mine.get("chat.helpers.minutes")}` };
+  if (now) throw new Error(why);
   return { note: `This chat has no helpers. ${why}` };
 }
 
