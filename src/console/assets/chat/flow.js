@@ -253,10 +253,13 @@ export async function refresh(api) {
   api.set({ chats: all });
   await openChat(api, open, "replaceState", true).catch(async (failure) => {
     if (failure?.status !== 404) throw failure;
-    // The words of the chat were deleted. What the person writes now was not, unless it changes one of its messages.
-    const begun = api.state.change ? "" : field()?.value;
+    // The words of the chat were deleted. What the person writes now was not, unless it changes one of its messages. Words
+    // for a private chat never go into another one.
+    const begun = api.state.change || isPrivate({ task: chat?.task }) ? "" : field()?.value;
     await openChat(api, "new", "replaceState");
-    if (begun && field()?.value === "") { write(begun); keepDraft("new", begun); keepDraft(open, ""); }
+    if (api.state.open !== "new") return; // the page waits for AMC and has said so
+    keepDraft(open, "");
+    if (begun && field()?.value === "") { write(begun); keepDraft("new", begun); }
   });
 }
 
