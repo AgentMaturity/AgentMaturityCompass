@@ -1,4 +1,10 @@
 import { fence } from "./helpers/mockFence.js";
+import { checkToolsetReadiness } from "../src/agent/toolsetReadiness.js";
+import { rules as chatRules } from "../src/setup/chat-commands/rules.js";
+import { status as chatStatus } from "../src/setup/chat-commands/status.js";
+import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
+import { shortStatus } from "../src/setup/starterStatus.js";
+import type { ChatRoute } from "../src/setup/nativeChatRoute.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { defaultActionPolicy, initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { EventEmitter } from "node:events";
@@ -6,6 +12,11 @@ import type { ChildProcess } from "node:child_process";
 import { handOver } from "../src/agent/handOver.js";
 import { askUserTool, type AskUserAnswerer } from "../src/tools/builtin/askUserTool.js";
 import { createNativeInteractiveAskUser } from "../src/setup/nativeInteractiveAskUser.js";
+import * as plans from "../src/catalog/compiler/activate.js";
+import { rulesNow } from "../src/rules/commandsOn.js";
+import { ownYesRefusal, ownYesReturns } from "../src/rules/ownYes.js";
+import { ownYesWay, signNeed } from "../src/rules/alwaysHere.js";
+import { NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
 import * as rulesCli from "../src/rules/rulesCli.js";
 import * as listChanges from "../src/rules/listChange.js";
 import * as egress from "../src/residency/checkEgress.js";
@@ -204,6 +215,7 @@ test.each([
 test.each(["two people", "command", "page", "question"])("the terminal answers ask_user under the rule for %s", async kind => {
   const workspace = folder(), prompts: string[] = [], lines: string[] = [], opened = vi.fn();
   vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  if (kind === "two people") { owner(workspace); second(workspace); }
   if (kind === "command" || kind === "page") {
     const { approvalPolicy } = policyFile.defaultApprovalPolicy(), classes = approvalPolicy.actionClasses;
     const key = kind === "command" ? "WRITE_HIGH" : "NETWORK_EXTERNAL";
@@ -224,7 +236,7 @@ test.each(["two people", "command", "page", "question"])("the terminal answers a
     const result = await askUserTool({ sessionId: "ask", record: () => undefined, needs: ["command", "page"], answerer }).body(execution(workspace, args));
     if (kind === "two people") {
       expect(prompts).toEqual([]);
-      expect(result.output).toContain("Two people have to say yes");
+      expect(result.output).toContain("Two people work here, so two have to say yes.");
       expect(bashOf(workspace)).toBeUndefined();
     } else if (kind === "question") expect(result.output).toContain("notes");
     else {
@@ -257,4 +269,98 @@ test.each([false, true])("the terminal offers to add a site only when the chat h
       expect(askUser).not.toHaveBeenCalled();
     }
   } finally { tools.close(); recorder.disposeWithoutClosing(); }
+});
+
+test.each(["new", "owner", "two", "reader", "organisation", "plan", "no fence", "unverified"] as const)(
+  "the terminal checks whose yes can count for commands (%s)", kind => {
+    const dir = folder();
+    if (kind !== "new") owner(dir);
+    if (kind === "two") second(dir);
+    const here = rulesNow(dir);
+    const rules = kind === "reader" ? { ...here, people: [{ userId: "ana", username: "ana", roles: ["VIEWER" as const] }] }
+      : kind === "unverified" ? { ...here, approvals: null }
+      : kind === "organisation" ? { ...here, organisation: { state: "active", policy: { floor: { approvalQuorum: { minApprovals: { WRITE_HIGH: 2 } } } } } as unknown as typeof here.organisation }
+      : here;
+    if (kind === "plan") vi.spyOn(plans, "loadActiveCompiledPolicy").mockReturnValue({
+      runtimePolicy: { approvals: { WRITE_HIGH: { requiredApprovals: 2 } } }
+    } as ReturnType<typeof plans.loadActiveCompiledPolicy>);
+    const reason = ownYesRefusal(rules, "commands", kind !== "no fence", true);
+    const reasons = { new: null, owner: null, two: "Two people work here", reader: "Only an owner", organisation: "Your organisation asks two",
+      plan: "A signed plan asks two", "no fence": "Commands need a fence", unverified: "could not check the rules" };
+    if (reasons[kind] === null) expect(reason).toBeNull();
+    else expect(reason).toContain(reasons[kind]);
+  });
+
+test.each([true, false])("one terminal answer covers the tools and approval rules (yes %s)", async yes => {
+  const dir = folder(), confirm = vi.fn(async () => yes), before = everything(dir);
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  expect(await signNeed(dir, {}, vi.fn(), confirm)).toBe(yes);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Sign this for this folder?");
+  if (!yes) expect(everything(dir)).toEqual(before);
+  else {
+    expect((await view(dir)).commands).toMatchObject({ state: "on", ownYes: { on: true } });
+    expect(ownYesFor(dir)).toEqual(["bash"]);
+  }
+});
+
+test("the terminal keeps a signed yes when web tools return", async () => {
+  const dir = folder();
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  expect(await signNeed(dir, { page: "https://example.org" }, vi.fn(), async () => true)).toBe(true);
+  const rules = rulesNow(dir), after = rules.tools!;
+  const before = { tools: { ...after.tools, allowedTools: after.tools.allowedTools.filter(tool => !["web_fetch", "web_search"].includes(tool.name)) } };
+  expect(ownYesReturns(rules, before, after)).toEqual({ ends: [], stays: ["web"] });
+});
+
+test.each(["owner", "signed", "two", "nobody", "other tool", "no fence", "unverified"])(
+  "the terminal suggests a personal approval only to a sole owner who can enable it (%s)", async kind => {
+    const tools = startingToolsConfig().tools;
+    const dir = folder({ tools: { ...tools, allowedTools: [...tools.allowedTools, fencedCommandTool()] } });
+    vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+    if (kind !== "nobody") owner(dir);
+    if (kind === "signed") await sign(dir, { ownYes: "on" });
+    if (kind === "two") second(dir);
+    if (kind === "no fence") fence.there = false;
+    if (kind === "unverified") vi.spyOn(policyFile, "loadVerifiedApprovalPolicy").mockImplementation(() => { throw new Error("unreadable"); });
+    const suggestion = ownYesWay(dir, kind === "other tool" ? "fs.read" : "bash");
+    if (kind === "owner") expect(suggestion).toContain("Make my own yes enough");
+    else expect(suggestion).toBeNull();
+  });
+
+test.each([[1, "1 open chat began under the old rules. If it"], [2, "2 open chats began under the old rules. If one"],
+  [null, "Open chats may stop here, because the list of tools changes. If one"]] as const)(
+  "the rule preview explains how to continue affected chats (count %s)", async (count, lead) => {
+    const dir = folder(), list = vi.spyOn(NativeTaskDescriptors.prototype, "list");
+    if (count === null) list.mockImplementation(() => { throw new Error("unreadable"); });
+    else list.mockReturnValue(Array.from({ length: count }, () => ({ tools: "workspace", toolsDigest: rulesNow(dir).toolsDigest })) as ReturnType<NativeTaskDescriptors["list"]>);
+    const result = await press(dir, { commands: true, ownYes: false });
+    expect(result.data?.also).toContain(lead + " does not go on by itself, open it and press “Go on under the new rules”. When AMC cannot copy a chat, you can still read it.");
+  });
+
+async function inChat(workspace: string, command: typeof chatRules, switches: string[] = []): Promise<string> {
+  const lines: string[] = [], say = (line: string): void => { lines.push(line); };
+  const route = { provider: "stub", model: "fixture", tools: "workspace", approvalMode: "default", guide: { agentId: "default" } } as ChatRoute;
+  const status = () => shortStatus({ facts: { workspace, route, typedTools: "workspace", preset: null, delegate: false, unconfined: false,
+    extensions: [], checks: [], plan: null, sessionId: null, forkFrom: null }, toolset: checkToolsetReadiness(workspace), summary: null, context: null, commands: null });
+  await command.run("", { workspace, switches: () => switches, log: say, say, own: { status } } as unknown as ChatCommandView);
+  return lines.join("\n");
+}
+
+test.each(["off", "on", "list"])("status and rules agree when the command setting is %s", async mode => {
+  const list = startingToolsConfig(), command = fencedCommandTool();
+  const dir = mode === "off" ? folder() : folder({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools,
+    mode === "on" ? command : { ...command, allow: { ...command.allow, commands: ["git status"] } }] } });
+  const status = await inChat(dir, chatStatus), rules = await inChat(dir, chatRules);
+  expect(status).toContain(mode === "off" ? "Commands are off in this folder." : "Commands run inside a fence of your computer.");
+  expect(rules).toMatch(mode === "off" ? /Run commands +No. Commands are off in this folder/ : /Run commands +Yes/);
+  expect(rules.includes("Only what begins with this may run: git status")).toBe(mode === "list");
+});
+
+test.each(["allowed", "off", "this chat"])("rules explain helper access when the choice is %s", async mode => {
+  const list = startingToolsConfig(), dir = mode === "off" ? folder({ tools: { ...list.tools,
+    allowedTools: list.tools.allowedTools.filter(tool => tool.name !== "delegate") } }) : folder();
+  const rules = await inChat(dir, chatRules, [mode === "allowed" ? "--delegate" : "--no-delegate"]);
+  expect(rules).toMatch(mode === "allowed" ? /Ask helpers +Yes/ : mode === "off" ? /Ask helpers +No. An AI does its work alone here./
+    : /Ask helpers +No. This chat began without helpers. Only \/goal uses them here./);
+  expect(rules.includes("amc chat --tools workspace --delegate")).toBe(mode === "this chat");
 });
