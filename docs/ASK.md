@@ -73,7 +73,7 @@ and they stand in the record like the question. `--append-system-prompt`, the na
 
 `--set chat.effort=high` changes a chat setting for this one question. Repeat it for more settings. [Every setting](SETTINGS_LIST.md) has the names
 in its part "Chat". Your own settings stay as they are, and what your organisation set stays too. `amc chat --set …` does the same for a new chat.
-Two of them are only for the page Chat: `chat.private` and `chat.summary`.
+One of them is only for the page Chat: `chat.private`.
 
 `amc ask` sends nothing that AMC knows about you, and it does not use the way of answering from your settings. Choose one for this question with
 `--set chat.style=short`. Your own way of answering and `--set chat.about-me=on` work in a chat only.
@@ -90,6 +90,8 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
 - A Word, Excel, PowerPoint or OpenDocument file goes along as its words, so `--file offer.docx` and `@prices.xlsx` work too.
   Its pictures, remarks and hidden parts stay out. The size of the words counts, up to a file of 20 MB.
 - `--image picture.png` takes a picture along, and so do `@picture.png` and `--file picture.png`.
+- `--file report.pdf` and `@report.pdf` take a PDF along, up to 7 MB, when the AI is Claude, Gemini or OpenAI Responses.
+  The whole file goes out, also its author and title. A page can cost 1,500 to 3,000 tokens.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.
 

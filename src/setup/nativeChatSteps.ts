@@ -63,7 +63,7 @@ const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
   web_fetch: ["Opens", "Opened", "open"], web_search: ["Searches the web for", "Searched the web for", "search the web for"],
   todo: ["Writes its to-do list", "Wrote its to-do list", "write its to-do list"], plan: ["Writes its plan", "Wrote its plan", "write its plan"],
   plan_exit: ["Shows you its plan", "Showed you its plan", "show you its plan"],
-  delegate: ["Gives work to a helper", "Gave work to a helper", "give work to a helper"], ask_user: ["Asks you", "Asked you", "ask you"],
+  delegate: ["Asks a helper:", "Asked a helper:", "ask a helper:"], ask_user: ["Asks you", "Asked you", "ask you"],
   amc_look: ["Looks at what AMC knows", "Looked at what AMC knows", "look at what AMC knows"],
   "skill.load": ["Loads the skill", "Loaded the skill", "load the skill"], check: ["Checks with", "Checked with", "check with"]
 };
@@ -93,7 +93,8 @@ const meta = (event: EvidenceEvent): Record<string, unknown> => {
 /** The lines of a result for a person. A change shows only the change; of a new file, its words. */
 function linesOf(tool: string, text: string, call: Record<string, unknown>): string[] {
   const words = mcpResultWords(text);
-  let body = words ?? text;
+  // AMC marks for the AI where the words of a helper begin and end. A person reads the words.
+  let body = words ?? (tool === "delegate" ? text.replace(/^\[amc: reply of delegate [^\n]*\n/m, "").replace(/\n\[amc: end of reply of delegate [^\n]*$/, "") : text);
   if (words === null) try { const parsed: unknown = JSON.parse(text); body = typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2); } catch { /* plain text */ }
   if (CHANGES.has(tool)) {
     const change = body.search(/^--- a\//m);
@@ -237,8 +238,8 @@ export function failedChecks(workspace: string, sessionId: string): string[] {
   });
 }
 
-/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. A check of the folder that failed is what /show opens first. */
-export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all"): string[] {
+/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. A check of the folder that failed is what /show opens first. `most`: only so many lines of each step (the key for the steps). */
+export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all", most?: number): string[] {
   const reader = createStepReader(workspace), events = loadSessionEventHistory({ workspace, sessionId }).events.map(event => evidenceWithOpenedMetadata(workspace, event));
   const turnOf = (event: EvidenceEvent) => extractEnvelope(event.meta_json)?.turn, turns = events.filter(event => event.event_type === "turn/start").map(turnOf);
   // The screen names /show 4 behind a step, and an answer without steps can stand below it by now.
@@ -252,6 +253,14 @@ export function openSteps(workspace: string, sessionId: string, which: number | 
   const squashed = (lines: readonly string[]) => lines.join(" ").replace(/\s+/g, " ");
   // A check without a word has its reason in its line.
   const more = (step: EndedStep) => step.tool === "check" ? step.lines.length === 0 : (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said);
-  return wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: more(step) ? step.said : "" }).trimStart()}`,
-    ...step.lines.map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`)]);
+  const title = last === turns.at(-1) ? "Steps of the last answer:" : "The last answer has no steps. An earlier one has these:";
+  return [...(most === undefined ? [] : [title]), ...wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: more(step) ? step.said : "" }).trimStart()}`,
+    ...(most === undefined ? step.lines : step.lines.slice(0, most).map(line => cut(line, MAX_LINE))).map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`),
+    ...(most === undefined || step.lines.length <= most ? [] : [`    ${chalk.dim(`${step.lines.length - most} more line${step.lines.length - most === 1 ? "" : "s"}: /show ${step.at}`)}`])])];
+}
+
+/** What the key for the steps shows, also while the AI writes. */
+export function lastSteps(workspace: string, sessionId: string | null): readonly string[] {
+  if (sessionId === null) return ["There is no answer yet. Ask something first."];
+  try { return openSteps(workspace, sessionId, "all", 20); } catch { return ["AMC could not check the record of this chat, so it shows no steps."]; }
 }

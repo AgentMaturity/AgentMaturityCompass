@@ -9,6 +9,7 @@ const HERE: Partial<Record<AiCode, string>> = {
   KEY_REFUSED: "The AI company did not accept this key. amc credentials set <name> saves another one, and /model takes another AI.",
   KEY_PROGRAM: "Your password program gave AMC no key for this AI, so nothing was sent. Unlock it, then ask again. amc credentials list names the program.",
   QUOTA: "This AI has no allowance left right now. /model takes another AI.",
+  SUMMARY_REFUSED: "OpenAI gives summaries of the thinking only to organisations that it has checked. Leave this chat with /exit and start a new one without them: amc chat --thinking-summary never",
   CHAT_TOO_LONG: "This chat is too long for this AI. /compact makes it shorter, and /new starts a new one.",
   DAY_LIMIT: "This workspace reached its limit for today. amc budgets status names the limit, and an owner can change it.",
   NO_PRICE: "This workspace has a limit in dollars, and AMC has no signed price for this AI. amc budgets status names the limit, and an owner can change it."
@@ -26,7 +27,7 @@ export function whyNoAnswer(summary: NativeChatChildSummary, turn: number | unde
   if (code === "UNKNOWN" || code === "METADATA_UNAVAILABLE") return null;
   const cause = field(row, "budgetCause"), origin = field(row, "origin");
   if (typeof origin === "string" && URL.canParse(origin)) return `AMC got no whole answer from ${new URL(origin).origin}. When this AI runs on this computer, start its program. Otherwise look at your connection, and ask again.`;
-  const known = field(row, "keyProgram") === true ? "KEY_PROGRAM" : recordedAiFailure(false, code, typeof cause === "string" ? cause : "");
+  const known = field(row, "keyProgram") === true ? "KEY_PROGRAM" : field(row, "summaryRefused") === true ? "SUMMARY_REFUSED" : recordedAiFailure(false, code, typeof cause === "string" ? cause : "");
   if (known !== null) return HERE[known] ?? aiWords({ code: known }, false);
   if (code === "MODEL_UNAVAILABLE") return "The AI company does not know this AI, or this account may not use it. /model shows the others.";
   if (code === "EMPTY_RESPONSE") return "The AI sent no answer. Ask again.";

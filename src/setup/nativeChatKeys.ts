@@ -10,7 +10,9 @@ export const CHAT_KEYS = {
   search: { title: "Search your earlier questions", first: "ctrl+r", as: { name: "r", ctrl: true } },
   editor: { title: "Open your editor", first: "ctrl+g", as: { name: "g", ctrl: true } },
   thinking: { title: "Show or hide what the AI thinks", first: "ctrl+t", as: { name: "t", ctrl: true } },
-  picture: { title: "Add the picture from the clipboard (Mac)", first: "ctrl+v", as: { name: "v", ctrl: true } }
+  steps: { title: "Show the steps of the last answer", first: "ctrl+o", as: { name: "o", ctrl: true } },
+  // A terminal of Windows keeps Ctrl+V for its own pasting, and with a picture in the clipboard it sends nothing.
+  picture: { title: "Add the picture from the clipboard", first: process.platform === "win32" ? "alt+v" : "ctrl+v", as: { name: "v", ctrl: true } }
 } as const satisfies Record<string, { readonly title: string; readonly first: string; readonly as: Key }>;
 export type ChatKeyId = keyof typeof CHAT_KEYS;
 const IDS = Object.keys(CHAT_KEYS) as ChatKeyId[];
@@ -50,7 +52,7 @@ export function readChatKeys(workspace: string): ChatKeys {
 
 /** The key as the chat knows it. Null: its action has other keys now, so it does nothing. */
 export function asKnown(key: Key, now: ChatKeys): Key | null {
-  const pressed = named(key), id = IDS.find(one => now.own[one] === pressed);
+  const pressed = named(key), id = IDS.find(one => keysFor(one, now) === pressed);
   if (id !== undefined) return CHAT_KEYS[id].as;
   // Ctrl+J comes as the key "enter" without Ctrl.
   return IDS.some(one => now.own[one] !== undefined && now.own[one] !== CHAT_KEYS[one].first && pressed === named(CHAT_KEYS[one].as)) ? null : key;

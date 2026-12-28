@@ -351,6 +351,18 @@ Every helper has a signed record of its own in the evidence of the workspace, wi
 
 ## In the terminal
 
-`amc chat --tools workspace --delegate` starts a chat in which the AI may ask helpers. Without these words a chat in the terminal works alone, and only `/goal` uses helpers there. `/rules` in the chat says which of the two it is.
+A new `amc chat` follows the same switch. With **May use helpers** on, its AI can send out helpers when the chat has the tools of the folder. The first lines say how many at once, and for how long.
+
+- `amc settings set chat.helpers on` switches it on for all new chats. `amc chat --set chat.helpers=on` does it for one chat.
+- In the terminal helpers only read, and they think like the chat. The first lines say so, also when the page allows them more.
+- The chat shows a helper as a step, "Asked a helper:" with its task. `/show 1` opens what it said.
+- When the chat asks you before everything, a helper asks too, under its own name.
+- While the AI only plans (`/plan`), it reads by itself and sends out no helper.
+- A chat keeps the helpers that it began with, also after `amc chat --continue`. A copy with `--tools none` or `--only-tools` has none. A chat from the browser brings its helpers along, and in the terminal they only read.
+- When the folder did not sign `delegate`, the chat starts without helpers and says so.
+
+`/rules` in the chat says what helpers may do. `/goal` works in rounds of its own and does not need the switch.
+
+`amc chat --tools workspace --delegate` starts a chat whose helpers may do what the chat may do. `--delegate-scope READ_ONLY` lets them only read. `--no-delegate` starts a chat without helpers.
 
 `amc agent-loop run --tools workspace --delegate "<task>"` lets the AI of one run hand work to helpers. The switch on the page does not count there. [Native delegation limits](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_DELEGATION_LIMITS.md) says how to set limits.

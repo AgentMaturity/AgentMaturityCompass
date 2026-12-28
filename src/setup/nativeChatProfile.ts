@@ -15,6 +15,8 @@ export interface NativeChatProfileOptions extends NativeFirstUseOptions {
   readonly delegateScope?: string;
   /** False explicitly clears a signed preset's extra stops. Effective values are arrays. */
   readonly delegateStop?: readonly string[] | false;
+  /** Helpers that only read (`chat.helpers`): how many at once and how many minutes each, "3 5". "none": the person or a preset said what counts about `--delegate`. */
+  readonly helpers?: string;
   readonly tools?: string;
   readonly toolMode?: string;
   readonly maxTokens?: string;
@@ -139,7 +141,7 @@ export function resolveNativeChatProfile(options: NativeChatProfileOptions, expe
     ...(options.userEnvPath === undefined ? {} : { userEnvPath: options.userEnvPath })
   };
   const effectiveOptions: NativeChatProfileOptions = {
-    ...guideOptions, delegate, toolMode,
+    ...guideOptions, delegate, toolMode, ...(options.delegate !== undefined || preset !== null ? { helpers: "none" } : {}),
     ...(options.preset === undefined ? {} : { preset: options.preset }),
     ...(persona === undefined ? {} : { persona }),
     ...(tools === undefined ? {} : { tools }),
@@ -177,6 +179,13 @@ export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run"
       ...(options.delegateStop === undefined ? [] : options.delegateStop === false || options.delegateStop.length === 0
         ? ["--no-delegate-stop"] : options.delegateStop.map(condition => `--delegate-stop=${condition}`))] : ["--no-delegate"])
   ];
+}
+
+/** The switches with the `helpers` of the chat: they only read, send out none of their own, and end after their minutes. A chat keeps them itself, so only its runs name them. */
+export function withHelpers(switches: readonly string[], helpers: string | undefined, surface: "run" | "chat" = "run"): readonly string[] {
+  if (helpers === undefined) return switches;
+  const [atOnce, minutes] = helpers.split(" "), own = switches.filter(word => word !== "--no-delegate");
+  return surface === "chat" ? own : [...own, "--delegate", "--delegate-provider=in-process", "--max-delegation-depth=1", `--max-active-children=${atOnce}`, "--delegate-scope=READ_ONLY", `--delegate-stop=timeout-ms:${Number(minutes) * 60_000}`];
 }
 
 /** A later turn must not silently adopt a newly edited or unsigned composition. */
