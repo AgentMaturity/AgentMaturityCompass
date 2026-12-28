@@ -81,8 +81,10 @@ export const taskDescriptorSchema = z.object({
   forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().optional(),
   // Another AI answered this message without a question, because the person allowed it in the settings; omitted likewise.
   tookOver: z.strictObject({ provider: z.enum(STUDIO_TRIAL_PROVIDERS), message: revision }).optional(),
-  // The messages (their numbers in the chat) that waited until the AI was free and then went out by themselves; omitted likewise.
+  // The messages (their numbers in the chat) that went out by themselves, without a press; omitted likewise.
   wentByItself: z.array(revision).min(1).max(NATIVE_TASK_MAX_MESSAGES).optional(),
+  // Its person paused the chat, so nothing goes into it by itself (src/studio/nativeTaskPause.ts); omitted likewise.
+  pausedByPerson: z.literal(true).optional(),
   // The chat that goes on in place of this one (src/studio/nativeTaskFork.ts); omitted likewise.
   continuedBy: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.
@@ -126,6 +128,10 @@ export function pendingExampleStart(task: NativeTaskDescriptor): boolean {
 /** The same record with another sealed name, or with none. A name is no part of the work: no message number and no time changes with it. */
 export function withName({ name: _before, ...rest }: NativeTaskDescriptor, name: string | undefined): NativeTaskDescriptor {
   return name === undefined ? rest : { ...rest, name };
+}
+/** The same record with or without the pause of its person. Like a name, it is no part of the work. */
+export function withPause({ pausedByPerson: _before, ...rest }: NativeTaskDescriptor, paused: boolean | undefined): NativeTaskDescriptor {
+  return paused ? { ...rest, pausedByPerson: true } : rest;
 }
 /** The chat with the numbers of the messages that went out by themselves. `message`: the number of the next one, null when AMC cannot tell it. */
 export function withByItself({ wentByItself = [], ...rest }: NativeTaskDescriptor, message: number | null, byItself: boolean): NativeTaskDescriptor {

@@ -1,3 +1,4 @@
+import type { ChatEvery } from "../nativeChatEvery.js";
 import type { NativeExtensionManager } from "../../extensions/nativeExtensionRuntime.js";
 import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
@@ -31,6 +32,8 @@ export interface ChatOwn {
   readonly free: () => boolean;
   /** `all`: every detail. Without it the lines that fit how much the person wants to see. */
   readonly status: (all: boolean) => readonly StatusLine[];
+  /** The question that comes again and again. */
+  readonly every: ChatEvery;
   /** The first words of the messages that wait until the answer is there. */
   readonly waiting: () => readonly string[];
   /** The record of the answer that is being written, or of the last one. */

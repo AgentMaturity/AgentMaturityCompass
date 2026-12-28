@@ -18,7 +18,7 @@ Give a chat a folder and the AI can read the files in it. Commands are off in a 
 
 Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport and A4 stand in the chat: behind the button **AMC** in every message box and behind `/score` to `/a4`. Each opens a card beside the chat with one answer, a few facts and the next step. You can make an agent from a chat. What you wrote becomes its job, and the plan opens beside the chat.
 
-Open **About you** to tell AMC how to answer and choose which AIs may see your notes. In **Connections**, use **Bring your things** to review notes and skills from Claude Code or Codex. Keys and sign-ins stay behind. An owner can choose **Keep this as a skill** under a finished answer, read the draft and save it.
+Open **About you** to tell AMC how to answer and choose which AIs may see your notes. In **Connections**, use **Bring your things** to review notes and skills from Claude Code or Codex. Keys and sign-ins stay behind. AMC can also ask your password program for the key of an AI company each time, and then it keeps no key itself. See [A key from your password program](KEY_PROGRAM.md). An owner can choose **Keep this as a skill** under a finished answer, read the draft and save it.
 
 The new layout puts **Agents**, **Approvals** and **Evidence** beside Home, Chat and Connections. In a new workspace an agent can read ordinary files. A change can need one person and sending work can need two. Read the full request before you agree. The last approval can run the action immediately. Check the outcome. Use **Stop everything** to halt work.
 
@@ -31,6 +31,7 @@ Share a case file and send its check code separately. The recipient can check th
 - A second `amc audit request approve` exits 1. The server refuses a browser approval if the person could not see the full call. Only an owner on this computer can send a test message.
 - `POST /api/v1/policy/ai-rules` needs the owner's password to switch commands on and answers 403 without it. A paper for a web site answers 409 when its list changed after the owner read it. `amc session check <chat>` exits 0 for a sound chat while other chats of the folder are open.
 - Press Enter to continue in `amc account`. Other owners see a notice when someone creates an owner in the terminal.
+- The names that open a password store, such as `OP_SERVICE_ACCOUNT_TOKEN` and `BW_SESSION`, stay with AMC. An agent, a command or a tool program that AMC starts for an AI does not inherit them. [A key from your password program](KEY_PROGRAM.md) names them all and says how one tool program can still get one.
 - Send at most 512 telemetry records per batch and 600 per minute. ToolHub stops at the workspace action limit. Hooks need `grep` on the tool list to search file contents.
 - In an older coding workspace, confirm an unconfirmed run key before running. After restoring an older copy or repairing the record store, all agents wait. Check the change first. If you recognise it, run `amc session accept-head --reason "<why>"` yourself in a terminal.
 

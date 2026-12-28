@@ -41,7 +41,7 @@ export function createNativeAcpImageFixture(workspace: string, write: AcpSink, o
   const route = { ...configured, credentialRef: null, adapter: options.adapter ?? configured.adapter };
   const model = route.models?.[0] ?? "";
   const registry = new AdapterRegistry(); registry.register(route);
-  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(workspace, "empty-fixture-home"), includeDotenv: false, watch: false });
+  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(workspace, "empty-fixture-home"), includeDotenv: false, watch: false });
   const sent: HttpRequest[] = [], sessions = new Map<string, AgentSession>();
   const transport: HttpTransport = async request => {
     sent.push({ ...request, headers: { ...request.headers }, body: Buffer.from(request.body) });

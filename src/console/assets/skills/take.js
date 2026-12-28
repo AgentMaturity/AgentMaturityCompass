@@ -1,5 +1,6 @@
 // Skills from somewhere else: from an address in two steps (look, then take), or from a folder of this computer. And one skill as a file.
 import { apiNativeRequest } from "../api.js";
+import { day } from "../look/dates.js";
 import { quiet } from "../look/boxes.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
@@ -19,7 +20,7 @@ export const loadTake = way => ({ me }) => loadMine(me, "skills", async () => { 
 const form = ({ typed }) => html`${lede("Take a skill from an address.", "Where is it?", "AMC asks only the address that you type. It starts nothing from there, and every skill waits until you read it.")}
   <form class="p-form" data-act="t-look">
     ${field("t-address", "address", "Address", typed.address, "It begins with https://. Best is the link to the skill's folder.", true)}
-    ${field("t-version", "version", "Version", typed.version, "The whole commit, 40 letters and digits. Leave it empty when the link names it.")}
+    ${field("t-version", "version", "Version", typed.version, "Leave it empty for the newest one. Or name a branch, a tag or a whole commit.")}
     ${field("t-folder", "folder", "Folder", typed.folder, "Only if AMC should look in one part, for example skills/letter.")}
     <div class="actions"><button type="submit" class="btn go">Look at it</button></div></form>`;
 
@@ -30,7 +31,7 @@ const choice = n => html`${btn("Change the address", { act: "t-back" })}${n > 0 
 function found({ found: one, chosen }) {
   const fit = one.skills.filter(skill => !skill.why).length;
   return html`${lede(one.skills.length + one.more === 1 ? "There is one skill." : `There are ${one.skills.length + one.more} skills.`, fit === 0 ? "AMC can take none of them." : fit === 1 ? "Take it?" : "Which ones?")}
-    ${facts([["Address", one.address], ["Computer that answers", one.host], ["Version", one.version], one.folder && ["Folder", one.folder]])}
+    ${facts([["Address", one.address], ["Computer that answers", one.host], ["Version", one.version], one.date && ["Made on", day(one.date)], one.folder && ["Folder", one.folder]])}
     <ul class="t-list" id="t-list" aria-label="Skills at this address">${one.skills.map((skill, i) => row(skill, i, chosen))}</ul>
     ${one.more > 0 && html`<p class="soft">And ${one.more} more. Name a folder to see them.</p>`}
     ${fit === 0 ? html`<div class="actions">${btn("Change the address", { act: "t-back" })}</div>` : html`<section class="pane p-decide"><div><h2>Tick what you want</h2><p>AMC fetches exactly this version once more and copies that into its own folder. No AI uses it before you accept it.</p></div>
@@ -61,9 +62,9 @@ export function takeView(s) {
 }
 
 const ask = (api, box) => api.show(box, { label: "Confirm your decision", look: "ask" });
-const toTop = () => { scrollTo(0, 0); document.querySelector("#main h1")?.focus(); };
+export const toTop = () => { scrollTo(0, 0); document.querySelector("#main h1")?.focus(); };
 /** Git may need two minutes, so this waits longer than the other steps. */
-async function step(api, path, body) {
+export async function step(api, path, body) {
   api.shut();
   quiet();
   api.draw({ fetching: true });
@@ -76,9 +77,8 @@ export const takeActs = {
     const { address, version, folder } = form.elements, typed = { address: address.value.trim(), version: version.value.trim(), folder: folder.value.trim() };
     api.set({ typed });
     if (!typed.address.startsWith("https://") || !hostOf(typed.address)) return api.toast("AMC needs an address that begins with https://.", { stay: true });
-    if (!/(?:^|[/ ])[0-9a-f]{40}(?:$|[/ ?#])/i.test(`${typed.address} ${typed.version}`)) return api.toast("AMC needs the exact version, 40 letters and digits. On GitHub, open the folder and press the key y: the link then holds it.", { stay: true });
     quiet(); // what was wrong in a try before this one
-    ask(api, html`<h2 tabindex="-1">Ask ${hostOf(typed.address)}</h2>${facts([["Address", typed.address], typed.version && ["Version", typed.version], typed.folder && ["Folder", typed.folder]])}
+    ask(api, html`<h2 tabindex="-1">Ask ${hostOf(typed.address)}</h2>${facts([["Address", typed.address], ["Version", typed.version || "The newest one, or the one in the link"], typed.folder && ["Folder", typed.folder]])}
       <p>AMC writes down that you asked, then it fetches the files.</p>${secret("t-looked", "", "Fetch it")}`);
   },
   "t-back": (_, b, api) => { api.draw({ found: null }); toTop(); },
@@ -100,7 +100,7 @@ export const takeActs = {
     "t-taken": async (_, form, api) => {
       const password = takePassword(form), { found: one, chosen } = api.state;
       if (!password) return;
-      const result = await step(api, "take", { address: one.address, version: one.version, folder: one.folder, chosen, password });
+      const result = await step(api, "take", { address: one.address, version: one.version, ref: one.ref, folder: one.folder, chosen, password });
       api.draw({ fetching: false, found: null, done: result });
       toTop();
     },

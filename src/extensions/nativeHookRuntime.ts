@@ -5,6 +5,7 @@ import { admitFolderContent } from "../security/workspaceTrust.js";
 import type { NativeExtensionHookFailure } from "./nativeExtensionHooks.js";
 import type { NativeExtensionHookEvent } from "./nativeExtensionHookSchema.js";
 import { loadNativeCommandHooks, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
+import { loadPersonHooks } from "./personHooks.js";
 import { NativeCommandHooks, type NativeCommandHooksContext } from "./nativeCommandHooks.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
@@ -78,8 +79,9 @@ export function workspaceNativeHooks(workspace: string, sessionId: () => string 
   // HP-19 folder trust and the HP-22 floor switch: one gated loader for every path that runs a folder hook (HP-28).
   const load = loadRunnableCommandHooks(workspace);
   // HP-22 phase 2: the organisation floor's required hooks run first in every session, whatever folder trust says.
-  const organisation = organisationHookSetup();
+  const organisation = organisationHookSetup(), mine = loadPersonHooks(workspace);
   return composeNativeHooks([extension,
     organisation === null ? undefined : new NativeCommandHooks(organisation.load, { workspace, sessionId, ...options, organisation: organisation.organisation }),
+    mine.status === "absent" ? undefined : new NativeCommandHooks(mine, { workspace, sessionId, ...options, person: true }),
     load.status === "absent" ? undefined : new NativeCommandHooks(load, { workspace, sessionId, ...options })]);
 }

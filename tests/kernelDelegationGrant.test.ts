@@ -64,7 +64,7 @@ function turnOptions(
     routes: [stubProviderRoute()],
     transport: stubProviderTransport(),
     tools: echoToolSeam(),
-    credentials: { homeDir: s.credentialsHome, env: {}, watch: false, projectDir: null },
+    credentials: { homeDir: s.credentialsHome, env: {}, watch: false, projectDir: null, workspace: null },
     ...extra
   };
 }

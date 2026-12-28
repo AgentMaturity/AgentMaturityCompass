@@ -8,6 +8,7 @@ import { nameOf, PLAN, same, SMALL } from "../chat/ais.js";
 import { amount, buckets, count, family, when } from "./facts.js";
 import { endWarning } from "../chat/aiFacts.js";
 import { anotherAddress, best, firmServer, inMenu, left, webSearch } from "./aiMore.js";
+import { askProgram } from "./program.js";
 import { back, chat, info, lede, open, plug } from "./parts.js";
 
 const doors = [
@@ -81,7 +82,7 @@ export function shelf(s, { ai, known }) {
     <div class="block pro">${table(["AI","Exact model","Answer limit"], ai.map(c =>
       [c.name, c.model || "Choose in Chat", c.kind === PLAN ? "Set by OpenAI" : c.provider === SMALL ? "1,024 tokens" :
         s.can?.limits?.maxTokens ? `${s.can.limits.maxTokens} tokens` : "Not known"]))}
-      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>${known[0] && s.about && best(s)}${firmServer(s)}${webSearch(s)}`;
+      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>${known[0] && s.about && best(s)}${askProgram(s)}${firmServer(s)}${webSearch(s)}`;
 }
 
 function notes(s, c) {
@@ -101,9 +102,10 @@ export function aiDetails(s, c) {
   const plan = c.kind === PLAN, local = c.kind === "local", env = c.from === "env", can = s.keys && s.can && !s.can.demo;
   const pairs = plan || c.provider === SMALL || !s.usage?.known ? [] :
     buckets(s.usage.pairs?.filter(row => family(row.provider) === family(c.provider)), row => row.agentId);
+  const asks = !local && !plan && s.keys?.companies?.find(({ id }) => id === family(c.provider))?.asks;
   const text = plan ? `Your own chats only. Your words go to OpenAI. ${s.plan.renews ? "You stay signed in on this computer." :
     s.plan.expiresAt ? `It ends at ${when(s.plan.expiresAt,s.now)}.` : "It lasts at most one hour."}` :
-    local || c.host && !c.keyName ? c.text : `${c.text} ${env ? "AMC reads this key from the computer. Change it where AMC starts." :
+    local || c.host && !c.keyName ? c.text : `${c.text} ${env ? "AMC reads this key from the computer. Change it where AMC starts." : asks ? `AMC asks ${asks} for this key and keeps none.` :
       "AMC never shows the saved key again."}`;
   const ends = s.models?.models.find(({ id }) => id === c.model)?.ends;
   const buttons = html`${plan && html`<a class="btn" href="https://chatgpt.com/codex/settings/usage" target="_blank"
@@ -124,7 +126,7 @@ export function aiDetails(s, c) {
       <div class="actions">${buttons}</div>
       ${s.me?.roles?.includes("OWNER") && c.kind === "key" && c.provider !== SMALL && !c.address?.startsWith("http:") && html`<div class="pro"><p>AMC can look whether somebody opens the traffic to ${c.host || c.name} on its way. It sends no key and no words.</p>
         ${btn("Look who opens the traffic", { act: "way", val: family(c.provider) })}</div>`}</section>${left(s,c)}
-      ${inMenu(s, c, editable(s) && canChoose(c), can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id }))}${notes(s,c)}</div>${anotherAddress(s, c)}
+      ${inMenu(s, c, editable(s) && canChoose(c), can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id }))}${notes(s,c)}</div>${askProgram(s, c)}${anotherAddress(s, c)}
       <div class="pro block">${info([["Exact model", c.model || "Not chosen"], (c.variable || c.keyName) && ["Key name", c.variable || c.keyName], c.address && ["Address", c.address]])}${!local && s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>` };
 }
 

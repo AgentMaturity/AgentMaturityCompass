@@ -73,8 +73,8 @@ Open **Check output** to read the available result. AMC checks its complete byte
 | Send | Records one admission, then executes one bounded native turn. Wait for the previous answer to finish before sending another message. |
 | Stop | Requests cancellation of the currently displayed revision. Inspect the ending reason; a canceled task is not a successful result. |
 | End temporary permission | Checks and ends a permission left by an interrupted start. It does not send a prompt. |
-| Pause this chat | Releases an idle native writer while retaining an eligible session for later continuation. |
-| Go on after a break | Reopens your signed, unsealed session under the same agent and scope. It never replays an uncertain prompt automatically. |
+| Pause this chat | Releases an idle native writer while retaining an eligible session for later continuation. The signed file of the chat keeps that you paused it. Until you send a message or choose **Go on after a break**, nothing goes into it [by itself](#a-chat-that-you-paused). |
+| Go on after a break | Reopens your signed, unsealed session under the same agent and scope, and ends your pause. It never replays an uncertain prompt automatically. |
 | Close and verify | Seals an idle session and checks native evidence. A sealed session cannot resume. |
 | Verify evidence | Checks released/closed evidence without creating a new model turn. Other open ledger writers can prevent complete verification. |
 | Close for good | Removes an eligible closed task from the current list while retaining its signed descriptor, request identities and native evidence. Active, uncertain or unsealed tasks cannot be archived. |
@@ -84,9 +84,9 @@ Open **Check output** to read the available result. AMC checks its complete byte
 
 The activity view displays authenticated, committed updates. It does not show an answer word by word; an API client can, see [Live words of an answer](#live-words-of-an-answer). Task ending reasons and evidence verification are separate: a recorded answer can be wrong, and workspace-key consistency is not an external trust anchor.
 
-If a request loses its response, keep the draft and refresh status. The browser retains its request ID and does not automatically submit a replacement. A conflicting request ID or stale revision produces a conflict response. After a Studio restart, eligible tasks appear released. On the page, choose **Go on after a break** before you send the next message; for an API client the next message [starts the chat again](#a-message-starts-the-chat-again). Uncertain prior admissions are flagged rather than replayed.
+If a request loses its response, keep the draft and refresh status. The browser retains its request ID and does not automatically submit a replacement. A conflicting request ID or stale revision produces a conflict response. After a Studio restart, eligible tasks appear released. The next message [starts the chat again](#a-message-starts-the-chat-again), and **Go on after a break** does it without a message. Uncertain prior admissions are flagged rather than replayed.
 
-When a successful refresh still cannot confirm the request, **Retry original submission** becomes available. It resends the original task or follow-up, including its original choices and revision, using the same request ID. An already admitted request returns its existing task without running another turn. A request that never arrived can then be admitted normally. A later edit in the draft is never included in this retry, and remains after acknowledgement. Repeated network failures require another refresh and explicit retry; an unreadable response or server error remains unconfirmed.
+When a successful refresh still cannot confirm the request, **Retry original submission** becomes available. It resends the original task or follow-up, including its original choices and revision, using the same request ID. An already admitted request returns its existing task without running another turn. A request that never arrived can then be admitted normally. When it was a message that went out by itself and you paused the chat in the meantime, your press counts: the page sends the same words as your own message. A later edit in the draft is never included in this retry, and remains after acknowledgement. Repeated network failures require another refresh and explicit retry; an unreadable response or server error remains unconfirmed.
 
 Retry stays bound to the original agent, workspace and sign-in. It cannot move a task into another account or acquire changed grants. The pending request lives only in the current page; no prompt or credential is saved to browser storage. Keep the page open while resolving an uncertain admission. Reloading discards its in-memory request and draft; first inspect your task list before making a replacement submission.
 
@@ -119,6 +119,14 @@ An API client does not have to resume a chat. `POST /api/v1/native-tasks/:taskId
 Studio never sends an earlier message again. After an answer that was lost, the next message goes on from what the record holds. When AMC saw its own program end during an answer, it can recover that chat straight away. If another copy of AMC owned the interrupted answer, wait a minute from the last entry in the record. Then send your message again. A program that is still writing keeps the chat.
 
 When the chat cannot start again, the message is not sent, and the answer says why and what to do. The code is `NATIVE_RESUME_REFUSED` when the chat could not start again. If you stop it while it starts, AMC releases it and the message returns `NATIVE_START_CANCELLED`. A second message during startup returns `NATIVE_TURN_BUSY`. A closed chat answers `NATIVE_TASK_CLOSED`, an archived one `NATIVE_TASK_ARCHIVED`.
+
+### A chat that you paused
+
+Studio lets a chat rest by itself, for example after 15 minutes without a message or when another chat needs its place. That leaves no mark, and the next message starts the chat again. When you choose **Pause this chat**, the signed file of the chat keeps it, and the view of the chat has `pausedByPerson: true` in every window, also after a restart of Studio.
+
+Some messages go out without a press while the page is open: a question of `/every`, a message that waited for the end of an answer, the next message for a list or a research, a question that waited until its AI was free, and an answer that another AI takes over. They carry `byItself: true`. A paused chat refuses them with `NATIVE_CHAT_PAUSED` before Studio starts anything. The page then says that you paused the chat, `/every` ends, and a message that waited stays in the list. Your own message ends the pause, and so does **Go on after a break**.
+
+For an API client, `POST /api/v1/native-tasks/:taskId/release` without an `intent` is the pause of the person. Send `intent: "rest"` when the client only makes room. `turn`, `fork` and `resume` take `byItself: true` for what nobody pressed for, and a `fork` with `takeOver` counts as such.
 
 ### The name of a chat
 

@@ -1,4 +1,4 @@
-import { registerSkillCarryCommands } from "./cli-skills-carry.js";
+import { changedLines, registerSkillCarryCommands } from "./cli-skills-carry.js";
 import { houseChanged } from "./org/houseEvents.js";
 import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
@@ -10,7 +10,7 @@ import { acceptBatch, checkBatch } from "./skills/skillBatch.js";
 import { listSkillsForPage } from "./skills/skillDesk.js";
 import { planByItself, planOneByItself } from "./skills/skillByItself.js";
 import { readClaudePluginManifest } from "./skills/claudePlugins.js";
-import { checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
+import { changedSince, checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
 import { scanSkill } from "./skills/skillPrompt.js";
 import { StepRefusal } from "./studio/localOwner.js";
 import { scanSkillFiles, scanSkillTree } from "./skills/skillTreeScan.js";
@@ -191,7 +191,7 @@ async function addFrom(folder: string, opts: AddPluginOptions, person: PersonChe
 async function addPlugin(path: string | undefined, opts: AddPluginOptions, person: PersonCheck): Promise<void> {
   if (opts.git === undefined) {
     if (opts.commit !== undefined) throw new Error("--commit goes with --git.");
-    if (path === undefined) throw new Error("Give a local plugin folder, or --git <https url> --commit <40-character commit id>.");
+    if (path === undefined) throw new Error("Give a local plugin folder, or --git <https url>.");
     await addFrom(resolve(path), opts, person);
     return;
   }
@@ -199,10 +199,35 @@ async function addPlugin(path: string | undefined, opts: AddPluginOptions, perso
   const refusal = pluginDecisionRefusal(process.cwd());
   if (refusal !== null) throw new Error(refusal);
   const { host, ...source } = checkGitPluginSource(opts.git, opts.commit);
-  const refused = await person(process.cwd(), host, `fetch plugin ${clean(source.url)} at ${source.commit} from host ${clean(host)} (git runs with hooks, filters, links and submodules off; nothing is installed or run)`);
+  const refused = await person(process.cwd(), host, `fetch plugin ${clean(source.url)} ${source.commit === "" ? "in its newest version" : `at ${source.commit}`} from host ${clean(host)} (git runs with hooks, filters, links and submodules off; nothing is installed or run)`);
   if (refused !== null) throw new Error(refused);
   writeRow(fetchRow(source, "claude-plugin"));
-  await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source, check: fetched.check, place: fetched.place }));
+  await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source: { ...source, commit: fetched.commit }, check: fetched.check, place: fetched.place }));
+}
+
+/** `amc plugin update [name]`: the newest version of a plugin that came from an address, or of all of them, one after the other. */
+async function updatePlugins(name: string | undefined, person: PersonCheck): Promise<void> {
+  const workspace = process.cwd(), refusal = pluginDecisionRefusal(workspace), store = readSkillTrust();
+  if (refusal !== null) throw new Error(refusal);
+  const wanted = (store === "corrupt" ? [] : store.plugins).filter(one => one.source !== undefined && (name === undefined || one.name === name));
+  if (wanted.length === 0) throw new Error(name === undefined ? "No plugin here came from an address. See them with: amc skills plugins" : `No plugin named ${clean(name)} came from an address. See them with: amc skills plugins`);
+  const refused = await person(workspace, "look", `ask ${[...new Set(wanted.map(one => new URL(one.source!.url).host))].map(clean).join(", ")} for the newest version of ${wanted.map(one => one.name).join(", ")} (nothing from there is started)`, "amc plugin update");
+  if (refused !== null) throw new Error(refused);
+  const failed: string[] = [];
+  for (const { name: called, root, source: had } of wanted) {
+    const source = { url: had!.url, commit: "", ...(had!.ref !== undefined && { ref: had!.ref }) };
+    try {
+      writeRow(fetchRow(source, "claude-plugin"));
+      await withFetchedPlugin(source, resolveAmcHome(), workspace, async fetched => {
+        if (fetched.commit === had!.commit) { console.log(`${called}: you have the newest version.`); return; }
+        const now = readClaudePluginManifest(fetched.tree).name;
+        if (now !== called) throw new Error(`the newest version has the name ${clean(now)}. Add that one with: amc skills add-plugin --git ${clean(source.url)}`);
+        console.log([`${called}: version ${fetched.commit.slice(0, 12)}${fetched.date === "" ? "" : `, made on ${fetched.date.slice(0, 10)}`}`, ...changedLines(changedSince(root, fetched.tree) ?? [])].join("\n"));
+        await addFrom(fetched.tree, {}, person, { source: { ...source, commit: fetched.commit }, check: fetched.check, place: fetched.place });
+      });
+    } catch (error) { failed.push(`${called}: ${error instanceof Error ? error.message : "AMC could not look."}`); }
+  }
+  if (failed.length > 0) throw new Error(failed.join("\n"));
 }
 
 const PLUGIN_STATES = { on: "on", off: "switched off", changed: "changed since it was added, so AMC uses nothing of it", gone: "AMC cannot read its folder" } as const;
@@ -276,6 +301,11 @@ async function byItself(choice: string, name: string | undefined, person: Person
 }
 const GRANT_WORDS = "When it is missing there, AMC adds one tool to the signed list of this folder: reading a skill that somebody here accepted. Start open chats that use this folder again afterwards.";
 
+export function registerPluginUpdateCommand(plugin: Command, person: PersonCheck = personConfirms): void {
+  plugin.command("update [name]").description("Look for a newer version of a Claude Code plugin that came from an address, show what is different, and take it after your yes; without a name, all of them")
+    .action(async (name: string | undefined) => { await updatePlugins(name, person).catch(fail); });
+}
+
 export function registerSkillsCommands(program: Command, person: PersonCheck = personConfirms): void {
   const skills = program.command("skills").description("List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin");
   skills.command("list").description("Every skill AMC found here: loaded ones with their tier, the rest with why not").option("--json", "JSON output")
@@ -292,8 +322,8 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
   skills.command("sign <name>").description("Write SKILL.sig.json over the skill's tree digest with your signing key")
     .requiredOption("--key <file>", "private key (PEM)").requiredOption("--pubkey <file>", "the matching public key (PEM)")
     .action(async (name: string, opts: { key: string; pubkey: string }) => { await sign(name, opts, person).catch(fail); });
-  skills.command("add-plugin [path]").description("Add a Claude Code plugin from a local folder or from git at one commit; its skills need a review, its hooks and servers are not started")
-    .option("--git <url>", "fetch the plugin from this https URL (no credentials, ssh or file URLs)").option("--commit <sha>", "with --git: the full 40-character commit id to fetch")
+  skills.command("add-plugin [path]").description("Add a Claude Code plugin from a local folder or from git; its skills need a review, its hooks and servers are not started")
+    .option("--git <url>", "fetch the plugin from this https URL (no credentials, ssh or file URLs)").option("--commit <sha>", "with --git: the full 40-character commit id; without it, the newest version")
     .option("--json", "JSON output")
     .action(async (path: string | undefined, opts: AddPluginOptions) => { await addPlugin(path, opts, person).catch(fail); });
   registerSkillCarryCommands(skills, person, fail);

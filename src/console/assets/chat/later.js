@@ -32,9 +32,9 @@ export function stopWaiting() {
 
 export const wentOut = (taskId, n) => { tried = { taskId, n }; };
 
-/** What stands at the end of the card, or "". */
+/** What stands at the end of the card, or "". In a chat that its person paused nothing goes out by itself. */
 export function later({ task, fail, turns, readOnly }) {
-  if (!task || task.helperId || !fail || fail.goes || readOnly) return "";
+  if (!task || task.helperId || task.pausedByPerson || !fail || fail.goes || readOnly) return "";
   if (waits(task)) return html`<p role="status">${nameOf(fail.ai)} goes on ${moment(wait.at)}. Leave this chat open until then.</p>
     <div class="actions">${btn("Do not wait", { act: "no-wait", quiet: true })}</div>`;
   const again = tried?.taskId === task.taskId && tried.n === turns.at(-1)?.n && ["plan", "fault"].includes(fail.kind)

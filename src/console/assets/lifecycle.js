@@ -1,6 +1,7 @@
 // Lifecycle panel on agent.html (P2-23): the governed agent's state, transitions and reassessments as Studio returns them,
 // and the owner transition form. Every string from Studio goes through esc(). Studio resolves the actor from the sign-in
 // and re-checks every move (OWNER, bound approval); the form is a convenience, never the guard.
+import { pickApproval } from "./pickOne.js";
 import { exact } from "./look/dates.js";
 import { apiGet, apiPost } from "./api.js";
 import { routeTrack } from "./pageKit.js";
@@ -43,6 +44,7 @@ async function render(message) {
       <label><input id="lifecycleRequest" type="checkbox" /> Request the approval instead</label>
       <button type="submit" class="secondary">Submit</button></form>`)}`;
   if (!mayChange) return;
+  void pickApproval(document.getElementById("lifecycleApproval"), agentId, "Approval (only when this change needs one)");
   document.getElementById("lifecycleForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const approvalId = document.getElementById("lifecycleApproval").value.trim();

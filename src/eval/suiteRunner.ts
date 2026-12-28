@@ -404,7 +404,7 @@ function assertCredentialsResolve(options: RunEvalSuiteOptions): void {
   for (const selection of [options.provider, options.judgeProvider]) {
     if (selection === undefined) continue;
     const ref = resolvedTrialRoute(selection).credential;
-    if (ref === null || credentials.resolve(credentialRef(ref)) !== null) continue;
+    if (ref === null || credentials.describe(credentialRef(ref)).configured) continue;
     const guidance = nativeFailureGuidance("MISSING_CREDENTIAL");
     throw new Error(`the credential ${ref} for provider ${selection.providerId} could not be resolved, so no attempt was run. ${guidance.summary} ${guidance.nextAction}`);
   }

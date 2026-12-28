@@ -42,7 +42,7 @@ async function amc(key: string | null, ...words: string[]): Promise<{ out: strin
   return { out: out.join("\n"), err: err.join("\n"), failed };
 }
 async function stored(ref: string): Promise<string | null> {
-  const store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
+  const store = new LocalCredentialsService({ watch: false, projectDir: null, workspace: null, includeDotenv: false });
   try { return store.resolve(credentialRef(ref)); } finally { await store.close(); }
 }
 
@@ -131,7 +131,7 @@ test("the key a chat asks for in the terminal follows the same rules", async () 
 
 test("an agent key is checked before storage and changing it needs confirmation", async () => {
   const { keepAgentKey, testCompanyKey } = await import("../src/llm/companyKeys.js");
-  const store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
+  const store = new LocalCredentialsService({ watch: false, projectDir: null, workspace: folder, includeDotenv: false });
   const name = "AGENT_SHOP_OPENAI_API_KEY";
   const keep = (value: string | null, confirmed = false) => keepAgentKey(store, folder, "openai", name, value, confirmed);
   try {

@@ -70,7 +70,7 @@ function harness(script: (HttpResponse | HttpTransport)[], backend = "sqlite", o
   } else {
     writer.startTurn({ trigger: "user" }); writer.recordUserMessage("Read and report the result honestly."); writer.startStep();
   }
-  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-home"), projectDir: null, includeDotenv: false, watch: false }); stores.push(credentials);
+  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-home"), projectDir: null, workspace: null, includeDotenv: false, watch: false }); stores.push(credentials);
   const registry = new AdapterRegistry(); registry.register(createOllamaRoute({ model: MODEL }));
   const sent: HttpRequest[] = [];
   const transport: HttpTransport = async request => {

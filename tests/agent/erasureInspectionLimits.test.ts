@@ -76,7 +76,7 @@ type Change = (sent: readonly RequestHeaderMeta[]) => { header?: Partial<Request
  */
 async function recordedSession(ws: string, { extra = [], unsent = false }: { extra?: readonly Change[]; unsent?: boolean } = {}) {
   const { writer, system } = opened(ws);
-  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(ws, "no-credentials"), projectDir: null, includeDotenv: false, watch: false });
+  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(ws, "no-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
   stores.push(credentials);
   const registry = new AdapterRegistry();
   registry.register({ providerId: "fixture", adapter: anthropicAdapter, baseUrl: "https://model.invalid", credentialRef: null, models: ["fixture-model"] });

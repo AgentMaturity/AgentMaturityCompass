@@ -257,7 +257,7 @@ describe("native versioned cost projection", () => {
       session.startTurn({ trigger: "user" });
       session.startStep();
       session.recordUserMessage("Return the scripted completion.");
-      credentials = new LocalCredentialsService({ env: {}, projectDir: null,
+      credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null,
         homeDir: join(dir, "empty-credentials"), includeDotenv: false, watch: false });
       const registry = new AdapterRegistry();
       registry.register({ providerId: "openai", adapter: openaiAdapter,

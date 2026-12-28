@@ -11,7 +11,7 @@ const pinStatuses = { "tools-read": "tools read before the review", created: "pi
   "binary-pinned": "binary pinned", "entry-file-pinned": "entry file pinned; imports not pinned", "catalog-pinned": "catalog pinned; server code not pinned",
   "acknowledged-unpinned": "not pinned (acknowledged)", "reviewed-before-pinning": "reviewed before pinning",
   "signed-in": "a person signed in to it", "signed-out": "a person signed out of it",
-  "switched-on": "switched on in this folder", needed: "switched on, and a chat needs it", "switched-off": "switched off in this folder", "left-out": "a chat went on without it", "person-asked": "started because a person asked for what it offers", "page-attached": "a person added one of its pages to a message", "taken-away": "removed with its tools in this folder" } as const;
+  "switched-on": "switched on in this folder", needed: "switched on, and a chat needs it", "switched-off": "switched off in this folder", "off-everywhere": "switched off in all folders", "counts-again": "no longer off in all folders", "left-out": "a chat went on without it", "person-asked": "started because a person asked for what it offers", "page-attached": "a person added one of its pages to a message", "taken-away": "removed with its tools in this folder" } as const;
 const changeKeys = ["added", "changed", "removed"] as const;
 
 type NativeMcpPinAudit = Readonly<{

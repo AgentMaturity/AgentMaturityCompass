@@ -25,6 +25,7 @@ import { credentialRef, type CredentialRef } from "./credentials/credentialRef.j
 import type { CredentialDescription } from "./credentials/credentialSources.js";
 import { CredentialsError } from "./credentials/credentialsErrors.js";
 import type { CredentialsPathsInput } from "./credentials/credentialsPaths.js";
+import { keyProgram, PASSWORD_PROGRAMS, programName } from "./credentials/keyProgram.js";
 import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -60,6 +61,10 @@ interface DescribeRow {
   readonly configured: boolean;
   readonly source: string | null;
   readonly writable: boolean;
+  /** The password program that AMC asks for it. */
+  readonly asks?: string;
+  /** AMC keeps a value under this name and does not read it. */
+  readonly keptUnused?: boolean;
 }
 
 /**
@@ -108,31 +113,35 @@ export function openStore(options: StoreOptions): LocalCredentialsService {
   return new LocalCredentialsService(input);
 }
 
-function row(ref: CredentialRef, description: CredentialDescription): DescribeRow {
+function row(store: LocalCredentialsService, ref: CredentialRef): DescribeRow {
+  const description: CredentialDescription = store.describe(ref), program = store.program(ref);
   return {
     ref: String(ref),
     configured: description.configured,
     source: description.source,
-    writable: description.writable
+    writable: description.writable,
+    ...(program === null ? {} : { asks: programName(program) }),
+    ...(store.keepsUnused(ref) ? { keptUnused: true } : {})
   };
 }
 
 /**
  * One row, rendered.
  *
- * Every field here is derived from a source name and two booleans. There is no
- * branch that could reach a value, because no value was ever fetched.
+ * Every field here is derived from a source name, a program's name and three
+ * booleans. There is no branch that could reach a value, because no value was ever
+ * fetched.
  */
 function renderRow(entry: DescribeRow): string {
   const name = entry.ref.padEnd(28);
   if (!entry.configured) {
-    return `  ${name} ${chalk.gray("not configured")}`;
+    return `  ${name} ${entry.keptUnused ? chalk.yellow(`kept, not used: AMC does not read this name. Remove it with amc credentials unset ${entry.ref}`) : chalk.gray("not configured")}`;
   }
   const source = (entry.source ?? "?").padEnd(13);
   const writable = entry.writable
     ? chalk.green("writable")
     : chalk.yellow("read-only (env shadows every writable layer)");
-  return `  ${name} ${chalk.cyan(source)} ${writable}`;
+  return `  ${name} ${chalk.cyan(source)} ${writable}${entry.asks === undefined ? "" : `, AMC asks ${escapeTerminalControls(entry.asks)}`}`;
 }
 
 /**
@@ -272,7 +281,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       for (const ref of [...store.names(), ...extra]) seen.set(String(ref), ref);
       const rows = [...seen.values()]
         .sort((left, right) => String(left).localeCompare(String(right)))
-        .map((ref) => row(ref, store.describe(ref)));
+        .map((ref) => row(store, ref));
 
       if (opts.json) {
         // Paths and verdicts only. A `describe` cannot carry a value, so this
@@ -317,7 +326,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
     await runWithStore(io, opts, (store) => {
       const ref = parseRef(io, raw);
       if (ref === null) return;
-      const entry = row(ref, store.describe(ref));
+      const entry = row(store, ref);
       // HL-24: a .env this folder holds but AMC skipped explains a missing or user-env answer.
       const note = entry.source === null || entry.source === "user-env" ? skippedProjectEnvWords(store) : null;
       if (opts.json) {
@@ -351,7 +360,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
         throw error instanceof CompanyKeyRefused
           ? new Error(`${error.message} If the key is for another service, store it under a name of its own, for example: amc credentials set MY_SERVICE_KEY`) : error;
       });
-      const entry = row(ref, store.describe(ref));
+      const entry = row(store, ref);
       if (opts.json) {
         io.log(JSON.stringify({ ...entry, stored: true, ...tested }, null, 2));
         return;
@@ -361,6 +370,26 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       io.log(renderRow(entry));
     }, true);
   });
+
+  credentials.command("ask <ref> [words...]")
+    .description("Ask your password program for a key each time, and keep none. The words are the name of the entry there, or with --from own the program and its words")
+    .requiredOption("--from <program>", `one of: ${PASSWORD_PROGRAMS.join(", ")}`)
+    .action(async (raw: string, words: string[], opts: { from: string }) => {
+      const ref = parseRef(io, raw), from = PASSWORD_PROGRAMS.find(one => one === opts.from);
+      if (ref === null) return;
+      if (from === undefined) { io.error(chalk.red(`Choose one of: ${PASSWORD_PROGRAMS.join(", ")}.`)); io.fail(); return; }
+      if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return; // the key is tested at its company
+      await runWithStore(io, {}, async store => {
+        const workspace = process.cwd(), program = keyProgram(from, words, workspace), name = programName(program);
+        io.log(escapeTerminalControls(`AMC will start ${program.argv.join(" ")} each time it needs ${ref}, with your rights and outside the fence. It keeps the answer until that AMC ends.`));
+        const { carryOut, personConfirms } = await import("./cli-skills-commands.js"), refused = await personConfirms(workspace, "ask", `let AMC ask ${name} for ${ref}`, "amc credentials ask");
+        if (refused !== null) throw new Error(refused);
+        const { keepProgram, programRow } = await import("./llm/keyFromProgram.js");
+        const tested = await carryOut(programRow(ref, program), "KEY_PROGRAM_FAILED", () => keepProgram(store, workspace, ref, program));
+        if (tested !== null) io.log(tested.reason);
+        io.log(chalk.green(`From now on AMC asks ${escapeTerminalControls(name)} for ${ref}, and keeps no key.`));
+      }, true);
+    });
 
   withStoreOptions(
     credentials
@@ -373,7 +402,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       const ref = parseRef(io, raw);
       if (ref === null) return;
       const removed = await store.unset(ref);
-      const entry = row(ref, store.describe(ref));
+      const entry = row(store, ref);
       if (opts.json) {
         io.log(JSON.stringify({ ...entry, removed }, null, 2));
         return;

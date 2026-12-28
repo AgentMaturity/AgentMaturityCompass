@@ -118,7 +118,7 @@ describe("ordered native image input (unexecuted)", () => {
   });
   test.each(["openai", "openai-responses"] as const)("%s actual runtime preserves ordered input plus raw tool arguments and keyed errors, then reconstructs cold", async provider => {
     const root = orderedWorkspace(), writer = writerAt(root);
-    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false });
+    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false });
     let sealed = false;
     try {
       const system = writer.recordSystemPrompt("Ordered runtime fixture");

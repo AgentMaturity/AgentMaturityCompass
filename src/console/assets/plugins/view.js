@@ -18,7 +18,7 @@ function card(one, s) {
     ${one.leaves && html`<p class="soft">${one.leaves}</p>`}
     ${facts([from ? ["Folder", one.folder] : ["From", one.address], !from && ["Version", short(one.version)], ["Added", day(one.addedAt)]])}
     <div class="pro">${facts([!from && ["Whole version", one.version], !from && ["Folder", one.folder], ["Fingerprint", one.mark]])}</div>
-    ${!s.readOnly && html`<div class="actions">${!from && btn(one.state === "changed" || one.state === "gone" ? "Fetch it again" : "Take another version", { to: "./plugins?add=1&of=" + encodeURIComponent(one.name) })}
+    ${!s.readOnly && html`<div class="actions">${!from && btn(one.state === "changed" || one.state === "gone" ? "Fetch it again" : "Look for a newer version", { to: "./plugins?add=1&of=" + encodeURIComponent(one.name) })}
       ${btn("Remove it", { act: "p-remove", val: one.name })}</div>`}
     ${from && one.state === "changed" && cmd("amc skills add-plugin " + one.folder, null)}</li>`;
 }

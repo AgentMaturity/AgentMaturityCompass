@@ -39,7 +39,7 @@ function turn(dir: string, grant: NonNullable<Parameters<typeof nativeKernel.run
     systemPrompt: "Answer once.", route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: {} },
     routes: [{ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
       adapter: scriptedAdapter([textStep("root answer")]) }], transport: silentTransport,
-    credentials: { homeDir: join(dir, "fixture-credentials"), env: {}, watch: false, projectDir: null },
+    credentials: { homeDir: join(dir, "fixture-credentials"), env: {}, watch: false, projectDir: null, workspace: null },
     delegation: { maxActiveChildren: limit, grant }, ...extra });
 }
 

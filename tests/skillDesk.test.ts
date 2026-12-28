@@ -411,7 +411,7 @@ describe("taking and giving skills", () => {
   const url = "https://code.example/team/notes.git", commit = "b".repeat(40);
   const source = readAddress(url, commit);
   const entry = (path: string, mode = "100644"): git.TreeEntry => ({ path, size: 70, mode });
-  const fetched = (tree: string): git.FetchedPlugin => ({ tree, files: 2, bytes: 140, mark: "c".repeat(64), place: vi.fn(() => tree), check: vi.fn() });
+  const fetched = (tree: string): git.FetchedPlugin => ({ tree, files: 2, bytes: 140, commit, date: "2026-12-20", mark: "c".repeat(64), place: vi.fn(() => tree), check: vi.fn() });
 
   it("reads the folder of a pinned file link and requires one unambiguous version", () => {
     expect(readAddress(url + "/-/blob/" + commit.toUpperCase() + "/two%20words/SKILL.md?raw=1", "")).toEqual({ ...source, folder: "two words" });

@@ -1,5 +1,7 @@
 import type { LlmFailure } from "./llmFailure.js";
 
+/** The beginning of KEY_PROGRAM. `recordedAiFailure` finds a record by it, so it stays the same when the advice behind it changes. */
+const NO_KEY = "Your password program gave AMC no key for this AI, so nothing was sent.";
 const words = {
   PLAN_USED_UP: "Your ChatGPT plan has nothing left for this right now. OpenAI shows the details on its own page. Another AI can go on.",
   PLAN_NOT_ALLOWED: "OpenAI does not allow this account to use its plan in AMC. Use a key or another AI.",
@@ -11,6 +13,7 @@ const words = {
   CHAT_TOO_LONG: "This chat is too long for this model. Shorten it with Shorten now or /compact, choose another AI, or start a new chat.",
   AI_REFUSED: "The AI stopped this answer because of its own rules. Ask in other words or choose another AI.",
   KEY_REFUSED: "The AI company did not accept this key. Check the key in Connections.",
+  KEY_PROGRAM: `${NO_KEY} Unlock it, then send your words again, or press Test the key under Connections to see why.`,
   QUOTA: "This AI has no allowance left right now. Choose another AI.",
   DAY_LIMIT: "This workspace reached its limit for today. An owner can change it in House rules.",
   MINUTE_LIMIT: "That was too much for one minute. Send it again in a minute.",
@@ -76,6 +79,7 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT"
       : message === words.PICTURE_LIMIT ? "PICTURE_LIMIT" : limitReached(message);
     case "AUTH": return plan ? message?.endsWith(words.PLAN_NOT_ALLOWED) ? "PLAN_NOT_ALLOWED" : "SIGN_IN_AGAIN" : "KEY_REFUSED";
+    case "MISSING_CREDENTIAL": return message?.startsWith(NO_KEY) ? "KEY_PROGRAM" : null;
     case "QUOTA": return plan ? "PLAN_USED_UP" : "QUOTA";
     case "CONTEXT_WINDOW_EXCEEDED": return "CHAT_TOO_LONG";
     case "REFUSAL": return "AI_REFUSED";

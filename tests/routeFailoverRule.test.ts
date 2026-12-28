@@ -52,7 +52,7 @@ describe("the route switch replay rule", () => {
   const base = (): ComposedTurnOptions => ({
     workspace, agentId: "default", systemPrompt: "You are an AMC-governed agent.", prompt: "hello",
     route: route(STUB_PROVIDER_ID), fallbackRoutes: [route("backup-a"), route("backup-b")], routes: routes(["backup-a", "backup-b"]),
-    credentials: { homeDir: home, env: {}, watch: false, projectDir: null }
+    credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null }
   });
   /** Turn 1 answers on stub; turn 2 meets a 503 on stub and moves. `refused` hosts answer 503 too. */
   const transport = (refused: readonly string[] = []) => {

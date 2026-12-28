@@ -56,7 +56,7 @@ test("a new link cannot end the ChatGPT sign-in of an earlier one and put anothe
       return { status: response.status, ...body };
     };
     const store = signInStore(f.workspace, "session:LOCAL_USER:" + f.user.userId,
-      () => new LocalCredentialsService({ homeDir: f.workspace, path: join(f.workspace, "credentials.json"), projectDir: null, includeDotenv: false, watch: false }));
+      () => new LocalCredentialsService({ homeDir: f.workspace, path: join(f.workspace, "credentials.json"), projectDir: null, workspace: null, includeDotenv: false, watch: false }));
     const connect = async (headers: Awaited<ReturnType<typeof signIn>>) => {
       const auth = new URL((await chatgpt(headers, "begin")).data!.authorizeUrl!), back = new URL(auth.searchParams.get("redirect_uri")!);
       back.search = new URLSearchParams({ state: auth.searchParams.get("state")!, error: "access_denied" }).toString();

@@ -141,7 +141,7 @@ describe("the per-turn NATIVE_PLAN_MODE fact through the composed runner", () =>
   const base = (): ComposedTurnOptions => ({
     workspace, agentId: "default", systemPrompt: "You are an AMC-governed agent.", prompt: "plan it", planMode: { withheldTools: ["fs.write"] },
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
-    routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null }
+    routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null }
   });
   const all = (): EvidenceEvent[] => { const ledger = openLedger(workspace, { readonly: true }); try { return ledger.getAllEvents(); } finally { ledger.close(); } };
   const planRows = (rows: readonly EvidenceEvent[]) => rows.filter(row => row.event_type === "audit" && (JSON.parse(row.meta_json) as { auditType?: string }).auditType === "NATIVE_PLAN_MODE");

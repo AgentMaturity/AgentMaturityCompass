@@ -144,6 +144,7 @@ function found(s) {
     </ul><p class="soft">AMC cannot see everything. Your reading counts.</p>
     ${facts([["From", k.from], ["State", labels[k.state]], ["Files", k.files]])}
     <div class="actions">${!s.readOnly && p.edit && k.state === "ready" && btn(p.edit.own ? "Change it" : "Make my own copy", { to: editLink(k), icon: "edit" })}
+    ${!s.readOnly && p.cameFrom && k.digest && btn("Look for a newer version", { to: "./skills?newer=" + encodeURIComponent(k.name) })}
     ${k.digest && p.text != null && btn("Save it as a file", { act: "t-give", icon: "save" })}
     ${!s.readOnly && k.digest && k.from !== "AMC" && k.state !== "refused" && btn(k.state === "ready" ? "Take it out of use" : "Remove it", { act: "q-out" })}</div></aside>`;
 }

@@ -67,7 +67,7 @@ function harness(adapter: LlmAdapter = openaiAdapter, responses = [chatImageStre
   const bytes = Buffer.from(PNG);
   expect(ingestAttachment({ session, filename: "pixel.png", content: bytes })).toMatchObject({ ok: true, sha256: sha256Hex(PNG), mimeType: "image/png" });
   bytes.fill(0);
-  const store = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(root, "empty-credentials"), includeDotenv: false, watch: false });
+  const store = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(root, "empty-credentials"), includeDotenv: false, watch: false });
   credentials.push(store);
   const registry = new AdapterRegistry();
   registry.register({ providerId: "openai", adapter, baseUrl: "https://chat-image.invalid", credentialRef: null, models: ["fixture-model"] });
@@ -201,7 +201,7 @@ describe("native Chat signed-image encoder and runtime (not executed)", () => {
       images: loadNativeImageFiles([file]), route: { providerId: route.providerId, model: "fixture-model", params: paramsFor(route.providerId, 64) },
       routes: [{ ...route, credentialRef: null, baseUrl: "https://chat-composed.invalid" }],
       transport: async request => { sent.push(Buffer.from(request.body)); return chatImageStream(); },
-      credentials: { homeDir: join(root, "no-credentials"), projectDir: null, includeDotenv: false, watch: false } });
+      credentials: { homeDir: join(root, "no-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false } });
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]!.toString("utf8")).messages.find((message: { role: string }) => message.role === "user").content)
       .toEqual([{ type: "text", text: "Describe" }, imageWire()]);

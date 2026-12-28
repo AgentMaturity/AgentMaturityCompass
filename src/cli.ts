@@ -779,6 +779,7 @@ import {
   pluginWorkspaceVerifyCli
 } from "./plugins/pluginCli.js";
 import { registerRegistryRotateKey } from "./registry/registryKeyCommands.js";
+import { registerPluginUpdateCommand } from "./cli-skills-commands.js";
 import { recordSwitch, registerPluginSwitchCommands } from "./plugins/pluginSwitchCommands.js";
 import { verifyAll, verifyAllTopReasons } from "./verify/verifyAll.js";
 import { smokeCli } from "./e2e/smokeCli.js";
@@ -5038,6 +5039,7 @@ plugin
   });
 
 registerPluginSwitchCommands(plugin);
+registerPluginUpdateCommand(plugin);
 
 plugin
   .command("execute")

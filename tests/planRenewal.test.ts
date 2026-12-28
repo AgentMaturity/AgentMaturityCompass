@@ -15,7 +15,7 @@ function fixture() {
   const workspace = mkdtempSync(join(tmpdir(), "plan-"));
   const homeDir = mkdtempSync(join(tmpdir(), "plan-store-"));
   const env = { AMC_VAULT_PASSPHRASE: randomUUID() };
-  const open = () => new LocalCredentialsService({ env, homeDir, projectDir: null, includeDotenv: false, watch: false });
+  const open = () => new LocalCredentialsService({ env, homeDir, projectDir: null, workspace: null, includeDotenv: false, watch: false });
   const original = { v: 1 as const, clientId: "client", subjectHash: "a".repeat(64), refreshToken: randomUUID(), renewedAt: Date.now() };
   return { workspace, homeDir, open, original, store: signInStore(workspace, "first", open), env };
 }

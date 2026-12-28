@@ -1,5 +1,6 @@
 import { startTool } from "./look/tool.js";
 import { card, showResult, recordRows } from "./pageKit.js";
+import { pickApproval } from "./pickOne.js";
 import { apiGet, apiPost, applyRoleGates, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { benchCard } from "./components/benchCard.js";
@@ -54,6 +55,9 @@ function render(root, data) {
 
 function wirePublishHandlers() {
   const out = document.getElementById("benchPubOut");
+  const offer = () => pickApproval(document.getElementById("benchPubApproval"), document.getElementById("benchPubAgent")?.value.trim() || "default", "Approval to publish");
+  void offer();
+  document.getElementById("benchPubAgent")?.addEventListener("change", offer);
   document.getElementById("benchPubReqBtn")?.addEventListener("click", async () => {
     try {
       const payload = {

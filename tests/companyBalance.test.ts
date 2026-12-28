@@ -80,7 +80,7 @@ test("nothing is asked without a key, with a broken one, where a company does no
 });
 
 test("amc usage --left asks each company whose key is saved, and refuses what does not go with it", async () => {
-  const mine = key(), store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
+  const mine = key(), store = new LocalCredentialsService({ watch: false, projectDir: null, workspace: null, includeDotenv: false });
   await store.set(credentialRef("DEEPSEEK_API_KEY"), mine);
   await store.set(credentialRef("ANTHROPIC_API_KEY"), mine);
   await store.close();

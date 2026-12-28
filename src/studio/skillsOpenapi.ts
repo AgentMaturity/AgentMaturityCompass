@@ -29,7 +29,8 @@ const addresses = { ...full({ web: list(address), mail: list(address), more: { .
 const paper = full({ skill: card, place: { ...text, description: "Its folder or file on this computer." },
   text: orNull("Its instructions, exactly as they stand in the file."), found, limits, addresses, files: list(file),
   edit: { ...full({ own: { ...flag, description: "It stands in AMC's own folder, so its words can change there. If not, a person makes a copy." }, about: text, text, blanks: stringList, otherFiles: integer, numbered: flag }), nullable: true, description: "What its form starts from, once somebody accepted this version. Null when AMC cannot read it." },
-  top: list(full({ name: text, value: text, does: { ...text, enum: ["follows", "shows", "not", "unknown"], description: "What AMC does with this line at the top of the file." } })) });
+  top: list(full({ name: text, value: text, does: { ...text, enum: ["follows", "shows", "not", "unknown"], description: "What AMC does with this line at the top of the file." } })),
+  cameFrom: { ...full({ address: text, ref: text }), nullable: true, description: "Where a person took it from, when AMC can look there for a newer version." } });
 const words = { about: { ...text, description: "One line that says what it is for." }, text, blanks: { ...stringList, maxItems: 20, description: "Names in the text, such as `customer` for `$customer`. AMC fills them with the words after the name, in this order." } };
 
 const byItself = full({ tool: { ...text, enum: ["listed", "missing", "unverified"], description: "Whether the signed list of tools holds the tool with which an AI starts a skill, or whether AMC cannot rely on that list." },
@@ -39,7 +40,7 @@ const listed = { skills: list(card), byItself, notes: { ...stringList, descripti
 const skillList = full(listed);
 const mayStart = { ...flag, description: "True lets an AI start it by itself, and needs the password. False closes that and needs none." };
 
-const from = { address: { ...text, description: "An https address of a repository, or a link to one version, branch or folder in it." }, version: { ...text, description: "The whole commit id. May be empty when the link names it." },
+const from = { address: { ...text, description: "An https address of a repository, or a link to one version, branch or folder in it." }, version: { ...text, description: "A whole commit id, a branch or a tag. Empty for the version in the link, or for the newest one." },
   folder: { ...text, description: "Look only below this folder. Empty: the one in the link, or everything." } };
 const took = full({ taken: list(full({ name: text, digest: version, notes: { ...stringList, description: "What to know before reading it." } })), left: list(full({ name: text, why: text })), counts: text });
 const notTaken = { "409": { description: "The address or version cannot be read, it did not answer, it holds no skill, or AMC cannot take what it holds. The error says why." } };
@@ -85,10 +86,17 @@ export function skillsOperations(): Paths {
       responses: { ...refused, "409": { description: `${changed} Or it belongs to another program, nobody accepted it yet, the text holds a key or was flagged, or the name is taken.` } } },
     { method: "POST", path: "/skills/look", ...write, summary: "Look which skills an address holds",
       description: "Writes a signed row, then fetches that one version with git. Shows the SKILL.md files and keeps nothing.",
-      data: full({ address: text, host: text, version: text, folder: text, skills: list(full({ folder: text, name: text, about: text, why: orNull("Why AMC cannot take it.") })), more: { ...integer, description: "How many more there are than the 200 it lists." } }),
+      data: full({ address: text, host: text, version: text, ref: { ...text, description: "The branch or tag that was named, or empty." }, date: { ...text, description: "When this version was made, or empty." }, folder: text, skills: list(full({ folder: text, name: text, about: text, why: orNull("Why AMC cannot take it.") })), more: { ...integer, description: "How many more there are than the 200 it lists." } }),
       body: object({ ...from, password }), responses: { ...refused, ...notTaken } },
     { method: "POST", path: "/skills/take", ...write, data: took, summary: "Take chosen skills from an address", description: "Fetches the same version again and copies the chosen folders into AMC's own folder. Each copy waits for a person's reading. Nothing is replaced.",
-      body: object({ ...from, chosen: { ...stringList, minItems: 1, maxItems: 50, description: "The folders of the skills, as /skills/look names them." }, password }), responses: { ...refused, ...notTaken } },
+      body: object({ ...from, ref: { ...text, description: "The `ref` of the look." }, chosen: { ...stringList, minItems: 1, maxItems: 50, description: "The folders of the skills, as /skills/look names them." }, password }, ["address", "version", "folder", "chosen", "password"]), responses: { ...refused, ...notTaken } },
+    { method: "POST", path: "/skills/{name}/newer", ...write, summary: "Ask the address of a skill for its newest version",
+      description: "Writes a signed row, then fetches the newest version of the branch or tag that the skill came from. Keeps nothing.",
+      data: full({ name: text, address: text, host: text, version: text, date: text, digest: orNull("Null when nothing is different."), changed: list(full({ path: text, how: { ...text, enum: ["new", "changed", "gone"] } })),
+        text: { ...text, description: "What is different in SKILL.md, as a unified diff." }, notes: stringList }),
+      body: object({ password }), responses: { ...refused, ...notTaken } },
+    { method: "POST", path: "/skills/{name}/renew", ...write, data: took, summary: "Take the newer version of a skill", description: "Fetches exactly the version that `/skills/{name}/newer` showed. The one from before stands among the removed skills, and the new one waits for a person's reading.",
+      body: object({ version: text, digest: version, password }), responses: { ...refused, ...notTaken } },
     { method: "POST", path: "/skills/folder", ...write, data: took, summary: "Take one skill from a folder of this computer",
       body: object({ folder: text, files: { ...list(object({ path: { ...text, description: "Below the folder." }, content: { ...text, description: "In base64." } })), minItems: 1 }, password }), responses: { ...refused, ...notTaken } },
     { method: "POST", path: "/skills/{name}/file", ...write, summary: "Save a skill as one file, to give it to somebody",

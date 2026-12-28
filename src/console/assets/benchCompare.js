@@ -1,5 +1,6 @@
 import { startTool } from "./look/tool.js";
 import { card, showResult } from "./pageKit.js";
+import { pickOne, pickTeam } from "./pickOne.js";
 import { apiGet, apiPost, applyRoleGates, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderBenchPercentileTable } from "./components/benchPercentileTable.js";
@@ -45,7 +46,23 @@ function render(root, latest) {
   applyRoleGates(root);
 }
 
+/** Only a team or an agent needs a name. The whole workspace needs none. */
+function offerScope() {
+  const scope = document.getElementById("benchScope"), field = document.getElementById("benchScopeId");
+  const show = async () => {
+    field.value = "";
+    const own = field.closest("label");
+    own.hidden = scope.value === "workspace";
+    if (scope.value === "node") await pickTeam(field);
+    if (scope.value === "agent") await apiGet("/agents").then(({ agents }) => pickOne(field, "Agent", agents.map(({ id }) => ({ value: id, name: id })), "No agent yet"), () => undefined);
+    if (field.previousPick) field.previousPick.hidden = own.hidden;
+  };
+  scope.addEventListener("change", show);
+  void show();
+}
+
 function wireActions() {
+  offerScope();
   const out = document.getElementById("benchCompareOut");
   document.getElementById("benchCompareRun")?.addEventListener("click", async () => {
     try {

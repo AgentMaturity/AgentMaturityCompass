@@ -8,6 +8,7 @@ import { apiGet, apiPost, applyRoleGates } from "./api.js";
 import { plainCode, plainCodeHtml, plainErrorText } from "./plainError.js";
 import { notReadyWords, say as sayPlain } from "./a4Plain.js";
 import { renderControlStatusChip } from "./components/controlStatusChip.js";
+import { pickApproval, pickOne } from "./pickOne.js";
 import { createReviewTimer } from "./reviewTimer.js";
 
 const API = "/api/v1/operator";
@@ -65,10 +66,14 @@ function renderDiff(diff) {
     <h3>Evidence plan</h3>${table(["Path", "Before", "After"], leaf(diff.evidencePlan), "No change.")}`;
 }
 
+/** A plan as a person tells it from the others. Its fingerprint stands in the table and under Pro. */
+const planName = ({ compiledAt, source, status, active }, date) => `${date && compiledAt ? stamp(Date.parse(compiledAt)) + " · " : ""}${source.kind === "a4" ? `${source.agentId}, version ${source.revisionNo}` : "The plan in use"}, ${plainCode(status)}${active && source.kind === "a4" ? ", in use" : ""}`;
+const byDate = (plans) => plans.toSorted((a, b) => (Date.parse(b.compiledAt) || 0) - (Date.parse(a.compiledAt) || 0));
+
 async function planPage() {
   const data = await get("/plans");
   const plans = list(data.plans);
-  const options = plans.map((plan) => `<option value="${esc(plan.planDigest)}">${esc(plan.planDigest.slice(0, 19))}… ${esc(plan.status)} ${esc(plan.source.kind)}${plan.active ? " (active)" : ""}</option>`).join("");
+  const options = byDate(plans).map((plan) => `<option value="${esc(plan.planDigest)}">${esc(planName(plan, true))}</option>`).join("");
   root.innerHTML = `${sourcesLine(data.sources)}
     ${table(["Plan", "Status", "Source", "Signature", "Active", "Previous"], plans.map((plan) => [code(plan.planDigest), plainCodeHtml(plan.status, { small: true }),
       esc(plan.source.kind === "a4" ? `A4 ${plan.source.projectId} r${plan.source.revisionNo}` : "control journal"), esc(plan.signature), plan.active ? "yes" : "no",
@@ -92,6 +97,10 @@ async function planPage() {
       document.getElementById("diffOut").innerHTML = renderDiff(out.diff);
     } catch (error) { failure(error, document.getElementById("diffBtn")); }
   });
+  // The approvals stand under the agent of the plan.
+  const offer = () => pickApproval(document.getElementById("activateApproval"), plans.find(({ planDigest }) => planDigest === document.getElementById("activatePlan").value)?.source.agentId ?? "default");
+  document.getElementById("activatePlan").addEventListener("change", () => { document.getElementById("activateApproval").value = ""; void offer(); });
+  void offer();
   document.getElementById("activateForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
@@ -163,13 +172,16 @@ async function packetPage() {
   const day = 86_400_000;
   root.innerHTML = `<form id="packetForm" class="card" novalidate><h2>Choose what to send for review</h2>
       <p class="muted">A review packet bundles one plan and the records from a time window, for a reviewer to check on their own machine.</p>
-      <label>Plan digest (copy it from the <a href="./operator-plan">Plans</a> page; it starts with sha256:) <input id="packetPlan" required pattern="sha256:[0-9a-f]{64}" autocomplete="off" /></label>
+      <label>Fingerprint of the plan (from the page <a href="./operator-plan">Plans</a>; it starts with sha256:) <input id="packetPlan" required pattern="sha256:[0-9a-f]{64}" autocomplete="off" /></label>
       <label>From <input id="packetFrom" type="datetime-local" required value="${fieldTime(Date.now() - 30 * day)}" /></label>
       <label>To <input id="packetTo" type="datetime-local" required value="${fieldTime(Date.now() - 60_000)}" /></label>
       <p id="packetWorldTime" class="muted" role="status"></p>
       <fieldset class="check-row"><legend>Formats</legend>${["json", "oscal", "pdf"].map((format) => `<label><input type="checkbox" name="format" value="${format}" checked /> ${format.toUpperCase()}</label>`).join(" ")}</fieldset>
       <button type="submit" id="packetBuild" class="btn go" data-roles="OWNER,AUDITOR">Build packet</button></form><div id="packetArea"></div>`;
   applyRoleGates(root);
+  // Only a signed plan of a project goes into a packet.
+  void get("/plans").then(({ plans }) => pickOne(document.getElementById("packetPlan"), "Which plan?", byDate(list(plans)).filter(({ source, signature }) => source.kind === "a4" && signature === "verified")
+    .map((plan) => ({ value: plan.planDigest, at: Date.parse(plan.compiledAt) || undefined, name: planName(plan) })), "No signed plan yet"), () => undefined);
   const showWorldTime = () => {
     const [from, to] = ["packetFrom", "packetTo"].map((id) => Date.parse(document.getElementById(id).value));
     document.getElementById("packetWorldTime").textContent = Number.isFinite(from) && Number.isFinite(to)
@@ -181,7 +193,7 @@ async function packetPage() {
     event.preventDefault();
     const build = document.getElementById("packetBuild");
     if (!/^sha256:[0-9a-f]{64}$/.test(document.getElementById("packetPlan").value.trim())) {
-      failure(new Error("Paste a plan digest from the Plans page: sha256: followed by 64 letters and digits."), build);
+      failure(new Error("Choose a plan first."), build);
       return;
     }
     if (!document.querySelector("input[name=format]:checked")) {
