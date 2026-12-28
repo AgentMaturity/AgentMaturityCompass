@@ -31,6 +31,7 @@ const withUsual = (one) => { const { control, usual } = one, { values, default: 
 
 /** The faster way of an AI (src/llm/fastRules.ts). It costs more, so it is no setting that somebody could keep: it counts for one new chat. */
 const FAST = "fast";
+const SIZE = "ai.memory-size";
 const fastRow = (fast) => (fast ? [{ id: FAST, title: "Faster, for more money", pro: true, takesEffect: "At once", control: { kind: "switch", default: false }, value: false,
   help: `The same AI answers sooner. Its company takes ${fast.times} times the usual price in this chat.`, from: fast.why ? "ai" : "default", note: fast.why ?? "" }] : []);
 const fastNow = (one, task) => ({ ...one, value: task.fast === true, from: "ai",
@@ -229,6 +230,10 @@ export const tuneActs = {
   "tune-back": (id, _, api) => use(api, id, undefined),
   async "tune-keep"(_, __, api) {
     const { [FAST]: _fast, ...kept } = withoutPrivate(api.state.tune);
+    if (kept[SIZE]) { // a chat shows the size of its own AI only, and those of the others stay
+      const all = withoutAccount() ? chosenHere()[SIZE] : (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === SIZE)?.value;
+      kept[SIZE] = { ...all, ...kept[SIZE] };
+    }
     await keepChoices(kept);
     last = { of: "", rows: [] };
     api.shut();
