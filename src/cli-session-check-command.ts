@@ -78,9 +78,19 @@ function noListWords({ findings, events, rows }: NoChatList, typed: string | und
     ...faultWords(findings, events, { named: chatNames(rows), own }), ...(own === undefined ? [] : [everyDetail(own)])];
 }
 
+/** What ends the wait for other chats. A chat of the terminal waits only while an answer is being written or a question stands in it. */
+function endTheWait(others: readonly (ChatRow | undefined)[]): string[] {
+  const terminal = others.filter(row => row?.begun === "terminal");
+  return [
+    ...(terminal.length === 0 ? [] : ["In the window of that chat, answer the question or close the chat with /exit. Then check again."]),
+    ...(terminal.length === 1 ? [`Is the window gone? Then go on in the chat once and leave it with /exit: amc chat --session ${terminal[0]!.sessionId}`] : []),
+    ...(terminal.length === others.length ? [] : ["A chat on the page stays open while AMC runs. Stop AMC with amc down, then check again."])
+  ];
+}
+
 /** What the check found. `code` is the verdict of the technical check. A fault comes before everything else, also when something is locked, deleted or set aside. */
 function checkWords(chat: string, checked: Checked): CheckWords {
-  const { report, seals, code, locked, admission } = checked, id = report.sessionId;
+  const { report, seals, code, locked, admission, rows } = checked, id = report.sessionId;
   const more = everyDetail(id);
   // The newest entries can only be missed by a computer that kept where the record ended.
   const end = report.headAnchor?.checked === true && (seals.legacySeals === 0 || seals.sealDowngradeChecked) ? [] : ["AMC cannot tell whether somebody took away the newest entries."];
@@ -88,9 +98,8 @@ function checkWords(chat: string, checked: Checked): CheckWords {
   const wrong = fault(checked);
   if (wrong !== null) return { found: "fault", lines: [doNotRely(chat), ...wrong,
     ...(locked ? ["The words of the chats here are locked, so AMC could not look at all of it. Check again in a terminal, where AMC asks for the passphrase."] : []), more] };
-  const waiting = waitingSessions(report);
-  const names = (report.unfinalizedSessions ?? []).filter(other => waiting.includes(otherSessionOpen(other)))
-    .map(other => `The check of the whole folder still waits for chat ${oneLineText(other, 300)}.`);
+  const waiting = waitingSessions(report), waitingChats = (report.unfinalizedSessions ?? []).filter(other => waiting.includes(otherSessionOpen(other))), named = chatNames(rows);
+  const names = waitingChats.map(other => `The check of the whole folder still waits for ${named(other) === null ? `chat ${oneLineText(other, 300)}` : `the chat ${named(other)}`}.`);
   // Over words that are locked, a chat that was closed looks open too.
   if (!locked && report.sessionChainErrors.includes(targetSessionOpen(id))) return open(`Not checked to the end: ${chat} is still open or broke off.`);
   if (code === 0) return { found: "good", lines: [end.length === 0 ? `Checked: the record of ${chat} is whole, and it is signed with the key that you confirmed for this folder.`
@@ -102,7 +111,7 @@ function checkWords(chat: string, checked: Checked): CheckWords {
   const waits = waiting.length, sound = soundBesideOpenSessions(report);
   const aside = report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : [];
   const others = waits === 0 ? [] : [`${waits === 1 ? "Another chat in this folder is" : `${waits} other chats in this folder are`} still open, or broke off, so AMC cannot finish the check of the folder now.`,
-    ...names, "A chat on the page stays open while AMC runs. Stop AMC with amc down, then check again."];
+    ...names, ...endTheWait(waitingChats.map(other => rows.find(row => row.sessionId === other)))];
   if (sound && !report.trustRoot.anchored) {
     if (admission !== "not-pinned") return open(`Not checked to the end: the parts of the record of ${chat} fit together, but this computer does not accept the key that signed it. Look before you confirm anything: amc trust pin-monitor --status`);
     return { found: "open", lines: [`Half checked: the parts of the record of ${chat} fit together. AMC cannot say yet who signed it, because nobody confirmed the key of this folder.`,
