@@ -118,16 +118,20 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     for (const line of (command ?? page ?? "").split("\n")) options.log(`  ${escapeTerminalControls(line)}`);
     options.log(ownSentence(escapeTerminalControls(reason)));
     options.unlockVault?.();
-    const stays = staysOffHere(workspace, need);
+    const needed = page === undefined ? {} : { page }, stays = await staysOffHere(workspace, needed);
     if (stays !== null) { options.log(ownSentence(stays)); return `${about.no} ${stays}`; }
     if ((await options.question(`${about.key}, Enter goes on without it: `, signal))?.trim().toLowerCase() !== "f") return about.no;
     try {
       const confirm = async (text: string): Promise<boolean> => /^y(es)?$/i.test((await options.question(`${text} (y/N) `, signal))?.trim() ?? "");
-      if (!await signNeed(workspace, page === undefined ? {} : { page }, (line) => options.log(ownSentence(line)), confirm)) return about.no;
-    } catch (error) { options.error(error instanceof ListRefusal ? error.message : "AMC could not sign this, and nothing changed."); return about.no; }
+      if (!await signNeed(workspace, needed, (line) => options.log(ownSentence(line)), confirm)) return about.no;
+    } catch (error) {
+      options.error(error instanceof ListRefusal ? error.message : "AMC could not sign this, and nothing changed.");
+      return error instanceof ListRefusal && error.code === "CHANGE_STOPPED" ? "The change stopped half-way.\nEnd this answer now with one short sentence." : about.no;
+    }
     options.log(`${about.done} Press Enter to go on.`);
     options.opened?.(about.next);
-    return "The person opened it. It counts from the next message on. End this answer now with one short sentence.";
+    // The step line shows the person the first line. The second one is for the AI.
+    return "The person opened it.\nIt counts from the next message on. End this answer now with one short sentence.";
   };
   const ask = async (asked: Asked, signal: AbortSignal): Promise<SignedAskUserAnswer | null> => {
     const file = readSignedRecord<AskUserQuestionRecord>(workspace, join(sessionRecordDir(workspace, asked.sessionId), "ask-user", `${asked.questionId}.question.json`), "monitor");

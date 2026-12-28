@@ -39,6 +39,13 @@ export function actions(me) {
 export const lookInside = (me, typed) => me && !me.thisComputer && me.userId !== "local-demo" && (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) > 1
   ? [{ act: "amc-look-said", val: typed, id: "said", name: `Look for “${typed}” in all your chats`, text: "In what you asked and what the AI answered", icon: "search" }] : [];
 
+/** What a chat offers behind the sign /. In an open chat that list is one key away. */
+async function inChat() {
+  const { HERE } = await import("../chat/slash.js");
+  return [{ id: "in-chat-file", to: "./chat?chat=new", name: "Ask about a file or a picture", text: "In a chat: press + beside your words", words: "attach upload photo image pdf document", icon: "file" },
+    ...Object.entries(HERE).filter(([id]) => id !== "save-chat").map(([id, [icon, name, also]]) =>
+    ({ id: `in-chat-${id}`, to: "./chat?chat=new", name, text: `In a chat: type /${also.split(" ")[0]}`, also, icon }))];
+}
 async function chats() {
   const [{ tasks }, { nameOfChat }, { alive }] = await Promise.all([apiNativeRequest("/api/v1/native-tasks"), import("../chat/list.js"), import("../chat/turns.js")]);
   return tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt)
@@ -59,6 +66,6 @@ export const findActs = { "amc-look-said": async (words) => (await import("../ch
 /** Reads the other rows. add(kind, rows) runs for each list that AMC could read. */
 export function readMore(me, add) {
   if (!me) return;
-  const read = { chats, settings, ...(!me.thisComputer && { agents }) };
+  const read = { chats, settings, ...(document.body.dataset.page !== "chat" && { inChat }), ...(!me.thisComputer && { agents }) };
   for (const [kind, rows] of Object.entries(read)) void rows().then((found) => add(kind, found), () => undefined);
 }

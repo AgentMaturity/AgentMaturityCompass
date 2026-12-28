@@ -16,7 +16,7 @@ import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { qualifiedReleases, UNQUALIFIED_RELEASE_MARK } from "../adapters/hookProviders/releaseQualification.js";
 import { budgetForAgent, loadBudgetsConfig, type NearestLimit } from "../budgets/budgets.js";
 import { readDisplayEvents } from "../budgets/displayEvents.js";
-import { foldUsageReport } from "../observability/usageReport.js";
+import { foldUsageReport, knownCost } from "../observability/usageReport.js";
 import { endOfModel } from "../llm/companyModels.js";
 import { readReportedModel } from "../session/reportedModel.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
@@ -234,9 +234,10 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
 /** Per-agent cost from verified native rows: the fold `amc usage --by agent --include-eval` uses (spend, like budgets, counts case executions). */
 function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<string, FleetInventoryCost> {
   const report = foldUsageReport(rows, { since, until, by: "agent", includeEval: true }, "signed-rows (unanchored)");
-  return new Map(report.buckets.map((bucket) => [bucket.key, {
-    estimatedUsd: bucket.cost.attributedSubtotalUsd, calls: bucket.requests, unknownCalls: bucket.cost.unknownRequests + bucket.cost.partialRequests
-  }]));
+  return new Map(report.buckets.map((bucket) => {
+    const { usd, unknownRequests } = knownCost(bucket);
+    return [bucket.key, { estimatedUsd: usd, calls: bucket.requests, unknownCalls: unknownRequests }];
+  }));
 }
 
 /** Who is still being made, and nothing else about the plan: only its members, owners and auditors may read that. */
