@@ -281,6 +281,18 @@ describe("native first-use local inspection", () => {
     expect(result.code).toBe("AMC_CREDENTIAL_FILE_PERMISSIONS");
     expect(result.nextAction?.argv).toEqual(["chmod", "700", home]);
   });
+  it("refuses a key named for another company before offering a run or a setup command", async () => {
+    const guide = await inspect({ credential: "ANTHROPIC_API_KEY" });
+    expect(guide).toMatchObject({ status: "blocked", code: "CREDENTIAL_OF_ANOTHER_COMPANY", nextAction: null });
+    expect(guide.message).toContain("Leave out --credential to use OPENAI_API_KEY");
+  });
+
+  it("rejects live provider settings for the local recording demonstration", async () => {
+    const guide = await inspect({ provider: "stub", model: undefined, credential: "OPENAI_API_KEY" });
+    expect(guide).toMatchObject({ status: "blocked", code: "STUB_OPTIONS_UNUSED", nextAction: null });
+    expect(guide.message).toContain("Omit --base-url, --credential and --model");
+  });
+
   it("labels a stub recipe as a recording demonstration and still checks its store", async () => {
     workspaceMarker();
     const demo = await inspect({ provider: "stub", model: undefined });
