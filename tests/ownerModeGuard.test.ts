@@ -109,7 +109,7 @@ const GUARDS = new Set(["assertOwnerMode", "assertAuditCliOwnerMode", "assertPro
 
 /** Where the name is a variable: each name that it can hold there. A new place fails this test until somebody has read it. */
 const READ_BY_HAND: Readonly<Record<string, readonly string[]>> = {
-  "src/a4/a4Gates.ts commandPath": ["a4 hold", "a4 reopen", "a4 request-changes", "a4 resume", "a4 tune"],
+  "src/a4/a4Gates.ts commandPath": [],
   "src/a4/stages/aspire.ts command": ["agent add", "target set", "snapshot"],
   "src/adapters/adapterConfigStore.ts command": ["adapters init", "adapters configure"],
   "src/adapters/adapterConfigStore.ts input.command": ["adapters init", "adapters configure"],
@@ -145,6 +145,8 @@ function guardUses(): { names: Set<string>; variables: Set<string>; asksTheList:
       else variables.add(`${file} ${given.getText()}`);
     };
     const visit = (node: ts.Node): void => {
+      if (file === "src/a4/a4Gates.ts" && ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+        && node.expression.text === "headTransition" && node.arguments[5]) name(node.arguments[5]);
       if (ts.isIdentifier(node) && (GUARDS.has(node.text) || node.text === "assertCommandAllowed")) {
         const { parent } = node;
         if (ts.isCallExpression(parent) && parent.expression === node) {
@@ -169,4 +171,35 @@ test("every command that asks for the owner is on the list, so agent mode refuse
   expect(given.filter((name) => !listed.has(name)), "names that are no command").toEqual(NO_COMMAND);
   expect([...asksTheList], "only the hook before every command asks the list").toEqual(["src/cli.ts"]);
   expect(notCalled, "a guard that is handed on instead of called").toEqual([]);
+});
+
+test("each owner action names a registered command and any option it needs", () => {
+  const { names } = guardUses();
+  const steps = new Set([...names, ...Object.values(READ_BY_HAND).flat()]);
+  const unknown: string[] = [];
+  for (const entry of listed) {
+    const [path, option] = entry.split(" --");
+    if (!commands.has(path!) && !steps.has(entry)) unknown.push(entry);
+    if (option) expect(command(path!).options.map(row => row.long), entry).toContain("--" + option);
+  }
+  expect(unknown).toEqual([]);
+});
+
+test.each([
+  ["residency init", "--file", "sites.yaml"],
+  ["action resolve", "action1", "--effect", "applied", "--note", "confirmed"],
+  ["catalog compile", "--profile", "deployment.json"],
+  ["tenant-register", "--tenant", "one", "--workspace", "here", "--region", "eu"]
+])("agent mode refuses amc %s with its command name", async (path, ...args) => {
+  await expect(program.parseAsync([...path.split(" "), ...args], { from: "user" })).rejects.toThrow("Command '" + path + "' is blocked in agent mode");
+});
+
+test("agent mode can list residency policies and leaves a regional change to the owner", async () => {
+  await expect(program.parseAsync(["residency-policy", "--region", "eu"], { from: "user" }))
+    .rejects.toThrow("Command 'residency-policy --region' is blocked in agent mode");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await program.parseAsync(["residency-policy", "--list"], { from: "user" });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("No residency policies configured."));
+  } finally { log.mockRestore(); }
 });
