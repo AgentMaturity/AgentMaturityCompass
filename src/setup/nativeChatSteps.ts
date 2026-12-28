@@ -206,8 +206,8 @@ export function stepLines(step: StepFrame, columns: number | null): string[] {
     ...(rest !== "" && step.lines.length > 0 ? [`    ${chalk.dim(rest)}`] : [])];
 }
 
-/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. `most`: only so many lines of each step (the key for the steps). */
-export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all", most?: number): string[] {
+/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. */
+export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all"): string[] {
   const reader = createStepReader(workspace), events = loadSessionEventHistory({ workspace, sessionId }).events;
   const turnOf = (event: EvidenceEvent) => extractEnvelope(event.meta_json)?.turn, turns = events.filter(event => event.event_type === "turn/start").map(turnOf);
   // The screen names /show 4 behind a step, and an answer without steps can stand below it by now.
@@ -218,14 +218,12 @@ export function openSteps(workspace: string, sessionId: string, which: number | 
   const wanted = which === "all" ? steps : which === "last" ? steps.slice(-1) : steps.filter(step => step.at === which);
   if (wanted.length === 0) return [`${answer} had ${steps.length} step${steps.length === 1 ? "" : "s"}. Type a number from 1 to ${steps.length}.`];
   const squashed = (lines: readonly string[]) => lines.join(" ").replace(/\s+/g, " ");
-  const title = last === turns.at(-1) ? "Steps of the last answer:" : "The last answer has no steps. An earlier one has these:";
-  return [...(most === undefined ? [] : [title]), ...wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said) ? step.said : "" }).trimStart()}`,
-    ...(most === undefined ? step.lines : step.lines.slice(0, most).map(line => cut(line, MAX_LINE))).map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`),
-    ...(most === undefined || step.lines.length <= most ? [] : [`    ${chalk.dim(`${step.lines.length - most} more line${step.lines.length - most === 1 ? "" : "s"}: /show ${step.at}`)}`])])];
+  return wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said) ? step.said : "" }).trimStart()}`,
+    ...step.lines.map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`)]);
 }
 
 /** What the key for the steps shows, also while the AI writes. */
 export function lastSteps(workspace: string, sessionId: string | null): readonly string[] {
   if (sessionId === null) return ["There is no answer yet. Ask something first."];
-  try { return openSteps(workspace, sessionId, "all", 20); } catch { return ["AMC could not check the record of this chat, so it shows no steps."]; }
+  try { return openSteps(workspace, sessionId, "all"); } catch { return ["AMC could not check the record of this chat, so it shows no steps."]; }
 }
