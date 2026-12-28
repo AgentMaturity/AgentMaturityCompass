@@ -85,7 +85,9 @@ vi.mock("../src/settings/settingsStore.js", () => ({
   }
 }));
 vi.mock("../src/settings/startSettings.js", () => ({ USUAL_HERE: { id: "usual" } }));
-vi.mock("../src/settings/settingTypes.js", () => ({ inWords: (_: unknown, value: number) => String(value) }));
+vi.mock("../src/settings/settingTypes.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/settings/settingTypes.js")>(), inWords: (_: unknown, value: number) => String(value)
+}));
 vi.mock("../src/settings/handEdit.js", () => ({ settingsText: vi.fn(), settingsFromText: vi.fn() }));
 vi.mock("../src/setup/nativeChatEditor.js", () => ({ editWords: vi.fn() }));
 vi.mock("../src/settings/otherPrograms.js", () => ({
@@ -181,14 +183,18 @@ test("backup open requires a new directory and passes foreign key trust for read
 test("skill previews require a separate decision for taking only the chosen files", async () => {
   io.fetch.mockImplementation((_: unknown, _home: string, _folder: string, read: (f: unknown) => unknown) => read({}));
   const skill = { name: "one", folder: "one", why: null, about: "text" };
+  const version = "a".repeat(40);
   io.look.mockReturnValue({
+    version, date: "2026-12-22T08:30:00.000Z",
     skills: [skill, { ...skill, name: "two", folder: "two" }, { ...skill, name: "bad", why: "invalid" }],
     more: 1
   });
   io.ask.mockResolvedValueOnce("blocked");
   await expect(run("skills", "get", "source")).rejects.toThrow("blocked");
   expect(io.fetch).not.toHaveBeenCalled();
-  expect(await run("skills", "get", "source")).toContain("Say which ones");
+  const preview = await run("skills", "get", "source");
+  expect(preview).toContain(`Version ${version}, made on 2026-12-22`);
+  expect(preview).toContain("Say which ones");
   await expect(run("skills", "get", "source", "bad")).rejects.toThrow("Nothing was changed");
   expect(io.plan).not.toHaveBeenCalled();
   io.plan.mockReturnValue({
@@ -196,7 +202,7 @@ test("skill previews require a separate decision for taking only the chosen file
     left: []
   });
   expect(await run("skills", "get", "source", "one", "--path", "sub")).toContain("skills review one");
-  expect(io.plan).toHaveBeenCalledWith({}, expect.objectContaining({ folder: "sub" }), ["one"], root);
+  expect(io.plan).toHaveBeenCalledWith({}, expect.objectContaining({ folder: "sub", commit: version }), ["one"], root);
   expect(io.ask.mock.calls.at(-1)?.[1]).toBe("take");
   expect(io.audit).toHaveBeenLastCalledWith(expect.objectContaining({ auditType: "take", payload: { by: "terminal", username: null } }));
   expect(io.apply).toHaveBeenCalledOnce();
