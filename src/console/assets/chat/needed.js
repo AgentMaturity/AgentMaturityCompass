@@ -13,7 +13,7 @@ import { close } from "../self/parts.js";
 import { look, sameTurn } from "./always.js";
 import { ask } from "./ask.js";
 import { now, openChat } from "./flow.js";
-import { act } from "./server.js";
+import { act, read } from "./server.js";
 import { agent } from "./taskAddress.js";
 import { copyWhole, openNow, wanted } from "./whole.js";
 
@@ -84,9 +84,17 @@ export const neededActs = {
   }),
   "pages-open": press((page, api) => openForm(api, page)),
   "reach-open": press(async (_, api, current) => {
-    const { checked, sentence, wanted } = await readApi(`/api/v1/fence/reached?session=${encodeURIComponent(api.state.chat.task.sessionId)}`);
+    const reached = ({ sessionId }) => readApi(`/api/v1/fence/reached?session=${encodeURIComponent(sessionId)}`);
+    let { task } = api.state.chat, found = await reached(task);
+    // A copy has the steps of the chat that it comes from, and the signed rows about them stand in that chat.
+    for (let back = 0; task && found.checked && found.wanted.length === 0 && task.forkedFrom && back < 8; back++) {
+      task = task.forkedFrom === task.taskId ? null : await read(task.forkedFrom).then((chat) => chat.task, () => null);
+      if (task) found = await reached(task);
+    }
     if (!current()) return;
-    if (wanted.length === 0) return api.toast(checked ? "There is nothing to open. The site is open already, or AMC keeps addresses like it closed." : sentence, { stay: true });
+    const { checked, sentence, wanted } = found;
+    if (wanted.length === 0) return api.toast(!checked ? sentence : task ? "There is nothing to open. The site is open already, or AMC keeps addresses like it closed."
+      : "This command ran in an earlier chat. An owner opens its site under What an AI may do.", { stay: true });
     if (wanted.length === 1) return openSite(wanted[0], api);
     api.show(html`<h2 tabindex="-1">Which site do you want to open?</h2><p>A command chose these names. Open only a site that you know.</p>
       <div class="actions">${wanted.map((name) => btn(name, { act: "reach-site", val: name }))}${close("Cancel")}</div>`, { label: "Open a site for commands", look: "ask" });
