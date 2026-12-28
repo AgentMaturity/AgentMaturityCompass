@@ -40,11 +40,11 @@ describe("some lines of a file go along with a question", () => {
     expect(file(".env:1-1").refused).toEqual(["Not attached: .env:1-1: the file names an environment or credential file."]);
     expect(file("../outside.txt:1-2").refused).toEqual(["Not attached: ../outside.txt:1-2 (no such file in this folder)."]);
     writeFileSync(`${folder}-outside.txt`, "out\n");
-    try { expect(file(`${folder}-outside.txt:1`).refused[0]).toContain("outside the workspace"); } finally { rmSync(`${folder}-outside.txt`); }
+    try { expect(file(`${folder}-outside.txt:1`).refused[0]).toContain("lies outside this folder"); } finally { rmSync(`${folder}-outside.txt`); }
     // The words of a refused file are never opened, so its length does not come out either.
     expect(file(".env:99").refused[0]).toContain("environment or credential file");
     symlinkSync("/etc/hosts", join(folder, "link.txt"));
-    expect(file("link.txt:9999").refused[0]).toContain("outside the workspace");
+    expect(file("link.txt:9999").refused[0]).toContain("lies outside this folder");
     expect(file("src:1").refused).toEqual(["Not attached: src:1 is a folder; name a file."]);
     expect(file("blob.bin:1").refused).toEqual(["Not attached: blob.bin:1 (it is not a text file)."]);
   });

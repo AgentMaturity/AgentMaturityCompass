@@ -92,7 +92,6 @@ export function registerTrustPinCommand(trust: Command): void {
         // Without a person, and with a list of trusted keys that cannot be read, the step below says why it refuses.
         if (person && (status.admission !== null || status.ended !== undefined) && await askForKey(status) !== "yes")
           throw new PinDeclined(status.pinned ? "Nothing was changed. Your earlier yes still holds." : LATER);
-        if (!opts.sessionTokenFile && canConfirmLocalPin(workspace)) console.log("AMC made the passphrase of this folder itself. It stands in .amc/local-vault-passphrase.");
         sayConfirmed(await pinMonitorKey(workspace, { shown: status.fingerprint, ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
           io: { ask: askPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } }));
         console.log("To check your newest chat, type: amc session check");

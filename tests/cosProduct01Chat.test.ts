@@ -713,7 +713,7 @@ describe("P01 connected native chat behavior", () => {
       expect(option(seam.commands[0]!, "--tools")).toBe("none");
       expect(option(seam.commands[0]!, "--max-tokens")).toBe("99");
       expect(option(seam.commands[0]!, "--session")).toBe("known-session");
-      expect(logs.join("\n")).toContain("Continuing chat known-session with its original settings.");
+      expect(logs.join("\n")).toContain("Continuing “March invoice” with its original settings.");
     } finally { rmSync(workspace, { recursive: true, force: true }); }
   });
 
