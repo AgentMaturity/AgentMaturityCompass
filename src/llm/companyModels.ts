@@ -216,19 +216,23 @@ export function chatModels(list: CompanyList, listed: readonly { readonly id: st
     abilities: models.map(({ id, levels, stops, usual, maxOutput }) => ({ id, levels, stops, usual, longest: maxOutput })) };
 }
 
+/** Nothing said about the thinking of a model. */
+const UNSAID = { levels: null, stops: null, usual: null, longest: null } as const;
 /**
- * What a model server on this computer says about the thinking of one model. Ollama: `POST /api/show`, `thinking` with
- * `values` (yes, no or levels) and `default` (docs.ollama.com/api/show). llama.cpp: `GET /props`, `chat_template_caps`
- * of the model that it holds (its server README). Both read 2026-12-25.
+ * What a model server on this computer says about one model: its thinking, and whether it looks at pictures. Ollama:
+ * `POST /api/show`, `thinking` with `values` (yes, no or levels) and `default`, and "vision" in `capabilities`
+ * (docs.ollama.com/api-reference/show-model-details). llama.cpp: `GET /props`, `chat_template_caps` and `modalities` of the
+ * model that it holds (its server README). Both read 2026-12-28.
  */
 export const ONE_LOCAL_MODEL: Readonly<Record<string, { readonly path: string; readonly body?: (model: string) => Row; readonly says: (answer: Row) => ModelAbilities | null }>> = {
-  ollama: { path: "/api/show", body: (model) => ({ model }), says: ({ thinking }) => {
-    if (!isRow(thinking) || !Array.isArray(thinking.values)) return null;
+  ollama: { path: "/api/show", body: (model) => ({ model }), says: ({ thinking, capabilities }) => {
+    const pictures = has(capabilities, "vision");
+    if (!isRow(thinking) || !Array.isArray(thinking.values)) return pictures === null ? null : { ...UNSAID, pictures };
     const { values } = thinking, { levels } = levelsIn(values), thinks = values.some((value) => value !== false);
-    return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null };
+    return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null, pictures };
   } },
   llamacpp: { path: "/props", says: (answer) => {
-    const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels"));
-    return said.levels === null ? null : { ...said, usual: null, longest: null };
+    const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels")), pictures = flag(at(answer, "modalities", "vision"));
+    return said.levels === null && pictures === null ? null : { ...UNSAID, ...said, pictures };
   } }
 };
