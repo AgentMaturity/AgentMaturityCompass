@@ -17,6 +17,8 @@ const PLACE = "./integrations?view=servers";
 /** Why a saved program cannot come along. The first word of a sentence is its name. */
 const NOT_YET = { "not-here": "Nobody allowed it in this folder yet.", changed: "It changed since you allowed it.",
   "not-trusted": "This computer does not trust this folder yet, and the program belongs to the folder.", unreviewed: "Nobody has looked at its tools yet." };
+/** One of the person's own while AMC cannot read which of them are off in all folders. */
+const UNREAD = "AMC cannot read which programs are off in all your folders, so this one stays out.";
 
 /** The saved programs. null: AMC could not read them. undefined: they are not for this person, or not for this computer. */
 export async function readServers(me) {
@@ -24,7 +26,7 @@ export async function readServers(me) {
   try {
     const { servers } = (await apiGet("/api/v1/mcp/servers")).data;
     const all = servers.filter(({ use }) => use !== "nowhere").map(({ id, scope, state, use, tools, kinds = [], sha256, pages }) => ({ id: `${scope}:${id}`, scope, state, tools, kinds, sha256, pages,
-      on: state === "reviewed" && ["on", "must"].includes(use) }));
+      on: state === "reviewed" && ["on", "must"].includes(use), unread: scope === "user" && use === "unknown" }));
     // Two of one name cannot run in one chat. The one that belongs to the folder goes first.
     return all.map((one) => one.scope === "user" && all.some((other) => other.id === `project:${nameOfServer(one.id)}` && other.on) ? { ...one, on: false } : one);
   } catch {
@@ -108,9 +110,9 @@ export function programs(view) {
   if (served === null) return section(html`<p role="status">AMC could not read your tool programs. Open this box again.</p>`);
   const picked = new Set(chosen(view).map(({ id }) => id));
   return section(html`<p>${ABOUT}</p>${mine.why && html`<p role="status">${mine.why}</p>`}
-    ${served.length > 0 && html`<ul class="s-rows">${served.map(({ id, scope, state, tools }) => row({
-      id: settingOf(id), title: nameOfServer(id), control: { kind: "switch" }, value: picked.has(id), from: "default", locked: state !== "reviewed",
-      help: [some(tools), scope === "project" && "It belongs to this folder."].filter(Boolean).join(tools.length ? ". " : " "), note: NOT_YET[state] ?? ""
+    ${served.length > 0 && html`<ul class="s-rows">${served.map(({ id, scope, state, tools, unread }) => row({
+      id: settingOf(id), title: nameOfServer(id), control: { kind: "switch" }, value: picked.has(id), from: "default", locked: state !== "reviewed" || unread && !picked.has(id),
+      help: [some(tools), scope === "project" && "It belongs to this folder."].filter(Boolean).join(tools.length ? ". " : " "), note: NOT_YET[state] ?? (unread ? UNREAD : "")
     }, "server"))}</ul>`}<p>${link(served.length > 0 ? "Add or change tool programs" : "Add a tool program")}</p>`);
 }
 

@@ -27,7 +27,7 @@ const stateOf = (one, tried) => tried ? TRIED[tried.state]({ ...one, ...tried })
 
 /** On or off for new chats in this folder. */
 function onOff(one, setting = "on") {
-  const id = `server-${setting}-${one.scope}-${one.id}`, on = setting === "must" ? one.use === "must" : setting === "all" ? one.use !== "nowhere" : isOn(one);
+  const id = `server-${setting}-${one.scope}-${one.id}`, on = setting === "must" ? one.use === "must" : setting === "all" ? !["nowhere", "unknown"].includes(one.use) : isOn(one);
   return html`<button type="button" class="s-sw" role="switch" id="${id}" data-act="serverSwitch" data-val="${nameOf(one)} ${setting}" aria-checked="${String(on)}"
     aria-label="${setting === "must" ? `Do not start a chat without ${one.id}` : setting === "all" ? `${one.id} in all my folders` : `${one.id} in new chats`}"${(setting === "all" ? one.use === "unknown" : (one.state !== "reviewed" || ["unknown", "nowhere"].includes(one.use)) && !on) && html` disabled`}><i></i>${on ? "On" : "Off"}</button>`;
 }
@@ -83,7 +83,9 @@ function one(s, server) {
     <div class="actions">${wants && btn("Sign in", { act: "serverSignIn", val: name, go: true })}${allowed && btn("Try it", { act: "serverTry", val: name, go: !wants, off: Boolean(trying) })}
       ${btn(changed ? "Look at what changed" : "Look at its tools", { act: "serverLook", val: name, go: !allowed })}${btn("What it did", { act: "serverUses", val: name })}${server.signedIn && btn("Sign out", { act: "serverSignOut", val: name })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
     <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>Each new chat in this folder starts it. One chat can still leave it out.</p></div>${onOff(server)}</li>
-      ${server.scope === "user" && html`<li class="s-row"><div><h2>In my folders</h2><p>${server.use === "nowhere" ? "Off everywhere. Switch it on, and each folder counts as it was before." : "Off keeps it out of every chat in every folder, whatever a folder says."}</p></div>${onOff(server, "all")}</li>`}
+      ${server.scope === "user" && html`<li class="s-row"><div><h2>In my folders</h2><p>${server.use === "nowhere" ? "Off everywhere. No chat, no run and no editor starts it. Switch it on, and each folder counts as it was before."
+        : server.use === "unknown" ? html`AMC cannot read which programs are off in all your folders, so no chat, no run and no editor starts this one. In a terminal, <code>amc mcp list</code> says what to do.`
+        : "Off means that no chat, no run and no editor starts it, in every folder, whatever a folder says."}${allowed && ' You can still start it once with "Try it".'}</p></div>${onOff(server, "all")}</li>`}
       ${allowed && html`<li class="s-row pro"><div><h2>Needed</h2><p>A chat does not start when this program does not start.</p></div>${onOff(server, "must")}</li>`}</ul>
     <section class="block"><h2>What it may do</h2>${kinds(server).length > 0 ? info(kinds(server)) : html`<p>No tool is allowed yet.</p>`}</section>
     ${allowed && timing(server)}
