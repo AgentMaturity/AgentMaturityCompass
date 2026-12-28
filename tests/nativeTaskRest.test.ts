@@ -58,3 +58,42 @@ test("a chat with a running command gives way after a newer quiet chat", async (
   await places.takePlace(next);
   expect([...used]).toEqual([busy, next]);
 });
+
+const job = { id: "build", command: "make docs", state: "runs", startedAt: 1, output: "pages" };
+const finished = { ...job, state: "ended", ended: "done", endedAt: 4 };
+
+test("rest keeps the completed command until the next start", async () => {
+  const { startProgram } = await import("../src/studio/nativeTaskWake.js");
+  const entry = idle();
+  wait.mockReturnValue(new Promise(() => {}));
+  background.mockResolvedValue({ commands: [finished] });
+  await nativeTaskRest(vi.fn())(entry);
+  expect(entry.background).toEqual({ commands: [finished] });
+  await startProgram(entry, async () => { expect(entry.background).toBeUndefined(); });
+});
+
+test.each(["runs", "ended", "timeout", "message", "failed"])("giving another chat a place while checking a command (%s)", async scenario => {
+  vi.stubEnv("AMC_SESSION_STORE", "sqlite");
+  const previous = idle(1, scenario === "failed" ? { state: "failed" } : {});
+  const next = idle(2, { checkingStart: true, state: "starting" });
+  const used = new Set([previous, next]);
+  const descriptors = { read: () => next.descriptor, lock: (read: () => unknown) => read() } as unknown as NativeTaskDescriptors;
+  const places = nativeTaskPlaces(tmpdir(), 1, descriptors, () => [...used], () => false, async entry => { used.delete(entry); });
+  wait.mockImplementation((_ms, fallback) => scenario === "timeout" ? Promise.resolve(fallback) : new Promise(() => {}));
+  background.mockImplementation(async () => {
+    if (scenario === "timeout") return new Promise(() => {});
+    if (scenario === "message") previous.state = "running";
+    return { commands: [scenario === "ended" ? finished : job] };
+  });
+  if (scenario === "message") {
+    await expect(places.takePlace(next)).rejects.toMatchObject({ code: "NATIVE_CAPACITY" });
+    expect(used.has(previous)).toBe(true);
+    expect(previous.background).toBeUndefined();
+    return;
+  }
+  await places.takePlace(next);
+  expect([...used]).toEqual([next]);
+  if (scenario === "timeout") expect(previous.background).toBeUndefined();
+  else if (scenario === "ended") expect(previous.background).toEqual({ commands: [finished] });
+  else expect(previous.background).toMatchObject({ gaveWay: [job.command], commands: [{ state: "ended", ended: "stopped", output: "pages" }] });
+});

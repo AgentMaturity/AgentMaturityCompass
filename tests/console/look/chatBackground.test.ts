@@ -80,3 +80,17 @@ test("a hidden page reads background commands once in thirty seconds across redr
   await vi.advanceTimersByTimeAsync(1);
   expect(apiNativeRequest).toHaveBeenCalledTimes(2);
 });
+
+test.each(["done", "failed", "stopped"])("the notice names how a background command ended (%s)", async ended => {
+  const { api, place } = page("ending-" + ended), dispatch = vi.fn();
+  vi.stubGlobal("dispatchEvent", dispatch);
+  Object.assign(document, { querySelector: () => null });
+  Object.assign(api.state.chat, { turns: [{ at: 1 }], busy: false });
+  vi.mocked(apiNativeRequest).mockResolvedValueOnce({ commands: [command] })
+    .mockResolvedValueOnce({ commands: [{ ...command, state: "ended", ended, endedAt: 2 }],
+      ...(ended === "stopped" && { gaveWay: [command.command] }) });
+  followBackground(api);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(dispatch.mock.calls[0]?.[0]).toMatchObject({ type: "amc-answer-ready", detail: { command: ended, ok: ended === "done", revision: command.id } });
+  expect(place.innerHTML.includes("AMC ended this chat for another one")).toBe(ended === "stopped");
+});
