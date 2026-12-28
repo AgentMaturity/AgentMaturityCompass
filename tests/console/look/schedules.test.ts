@@ -30,7 +30,7 @@ describe("a plan in words and in the fields of the form", () => {
   test("what a person opens to change comes back unchanged", () => {
     for (const when of [{ kind: "once", at: Math.ceil(Date.now() / 60_000 + 5000) * 60_000 }, { kind: "days", days: [2], hour: 9, minute: 15 }, { kind: "days", days: [1, 3], hour: 9, minute: 15 }, { kind: "every", ms: 5 * HOUR }] satisfies PlanCard["when"][]) {
       const card = plan({ when, timeZone: when.kind === "every" ? null : "Asia/Tokyo" }), fields = fieldsOf(card), data = new FormData();
-      for (const [name, value] of Object.entries(fields)) if (value !== null && !["id", "days"].includes(name)) data.set(name, String(value));
+      for (const [name, value] of Object.entries(fields)) if (value !== null && value !== false && !["id", "days"].includes(name)) data.set(name, String(value));
       data.set("ai", "0");
       const body = planBody.parse({ ...(bodyOf(data, { fields, ais: [card], digest: DIGEST }) as object), password: "" }), draft = draftPlan(body, OWNER.userId);
       expect(draft).toMatchObject({ id: card.id, goal: card.question, dispatch: { provider: "openai", model: "gpt-made-up", maxTokens: 4096 } });

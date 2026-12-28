@@ -95,11 +95,12 @@ if (typeof window !== "undefined") {
   window.addEventListener?.("pageshow", () => { leaving = false; unloadingUntil = 0; settleDeparture(); });
   window.navigation?.addEventListener?.("navigateerror", settleDeparture);
 }
-function checkConnectivity() {
+/** `slow`: the page waited as long as it wanted to. Who asked says so, and only an AMC that has stopped gets a notice of its own. */
+function checkConnectivity(slow = false) {
   if (leaving || healthProbe !== undefined) return;
   healthProbe = setTimeout(() => {
     healthProbe = undefined;
-    if (!leaving && !departure) void reportNoAnswer();
+    if (!leaving && !departure) void reportNoAnswer(undefined, undefined, slow);
   }, Math.max(150, unloadingUntil - Date.now()));
 }
 
@@ -315,7 +316,7 @@ async function requestOnce(path, options) {
   } catch (error) {
     // No answer at all. One shared notice (C-06) says what is true: the health read tells a lost request from AMC having
     // stopped. The caller still sees the error.
-    if (error?.name !== "AbortError") checkConnectivity();
+    if (error?.name !== "AbortError") checkConnectivity(error?.name === "TimeoutError");
     throw error;
   }
   const text = await response.text();

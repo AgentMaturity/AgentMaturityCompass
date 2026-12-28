@@ -44,7 +44,7 @@
 .p-form #p-cost { margin-top: 10px; color: var(--ink-2); }
 .p-form #p-cost + .btn { margin-top: 12px; }
 .p-form .p-kinds { margin-top: 32px; }
-.p-form .p-tick { display: flex; gap: 12px; align-items: center; min-height: 32px; cursor: pointer; }
+.p-form .p-tick { display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; }
 .p-form .p-tick input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; padding: 0; }
 .p-form #p-folder-help { margin-top: 8px; color: var(--ink-2); }
 .p-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
