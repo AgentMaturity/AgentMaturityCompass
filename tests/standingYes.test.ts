@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { approvalCallField } from "../src/evidence/sessionAudit.js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import type { ApiRouteContext } from "../src/api/index.js";
@@ -52,11 +52,13 @@ vi.mock("../src/sandbox/seatbeltNativeShell.js", async original => ({
 const OWNER = { username: "ada", password: "standing-yes-fixture" };
 const TEST = { command: "npm test" };
 const originalCwd = process.cwd();
-let workspace = "", outside = "";
+let root = "", workspace = "", outside = "";
 beforeEach(() => {
   ran.length = 0; backend.ready = true;
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "standing-yes-fixture");
-  workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-standing-yes-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "amc-standing-yes-")));
+  workspace = join(root, "chat");
+  mkdirSync(workspace);
   outside = realpathSync(mkdtempSync(join(tmpdir(), "amc-standing-home-")));
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", join(outside, "checkpoints"));
   initWorkspace({ workspacePath: workspace });
@@ -68,7 +70,7 @@ afterEach(() => {
   vi.useRealTimers();
   process.chdir(originalCwd);
   try { lockVault(workspace); } catch { /* not unlocked */ }
-  for (const dir of [workspace, outside]) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [root, outside]) rmSync(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
 
@@ -198,42 +200,73 @@ describe("a yes for the whole chat", () => {
     expect(existsSync(standingDir(workspace))).toBe(false);
   }, 240_000);
 
-  it("is given at the terminal with a, which is offered only where the step can have one, and ended with /allowed", async () => {
+  function terminal() {
     for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
     const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY"), prompts: string[] = [], logs: string[] = [];
     Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    onTestFinished(() => { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; });
+    const choices: string[][] = [];
     const typing = (letter: string) => async (request: ApprovalRequestRecord) => {
       const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
       const log = (line: string) => { logs.push(line); };
       const replies = letter === "a" ? ["?", letter] : [letter];
       const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused.js", question: async () => "", log, error: log,
-        answer: async (prompt, _signal, letters) => { prompts.push(prompt); const reply = replies.shift(); return reply && letters.includes(reply) ? reply : null; } });
+        answer: async (prompt, _signal, letters) => { prompts.push(prompt); choices.push([...letters]); const reply = replies.shift(); return reply && letters.includes(reply) ? reply : null; } });
       child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: request.intentId,
         approvalRequestId: request.approvalRequestId, call: askedStep(workspace, request)!.call });
       await vi.waitFor(() => expect(logs.join("\n")).toMatch(/Allowed for this chat|Refused\. Recorded/), { timeout: 20_000 });
       await helper.close();
     };
-    try {
-      const { chat } = await step(TEST, { person: typing("a") });
-      expect(prompts).toEqual([expect.stringContaining("a (yes, in this chat), f (always, in this folder)"), prompts[0]]);
-      expect(logs.join("\n")).toContain("this same command in this folder runs without a question until this chat ends, 8 hours at most.");
-      expect((await step(TEST, { chat })).asked).toBe(0);
-      logs.length = 0;
-      await step({ command: "git push" }, { chat, person: typing("n") });
-      expect(prompts[2]).toContain("Allow this once?");
-      const said: string[] = [], say = (line: string) => { said.push(line); };
-      const view = { workspace, sessionId: chat, copyWaits: false, say, log: say } as unknown as ChatCommandView;
-      await allowed.run("", view);
-      expect(said.slice(0, 2)).toEqual(["1 step runs without a question in this chat:", "1. npm test"]);
-      await expect(allowed.run("end 2", view)).rejects.toThrow("This list has 1 line.");
-      await expect(allowed.run("stop", view)).rejects.toThrow("Type /allowed");
-      await allowed.run("end 1", view);
-      expect(said.at(-1)).toBe("AMC asks again.");
-      said.length = 0;
-      await allowed.run("", view);
-      expect(said).toEqual(["Nothing runs without a question in this chat."]);
-      expect((await step(TEST, { chat })).asked).toBe(1);
-    } finally { if (tty) Object.defineProperty(process.stdin, "isTTY", tty); else delete (process.stdin as { isTTY?: boolean }).isTTY; }
+    return { typing, prompts, logs, choices };
+  }
+
+  it.each(["here", "above"])("the page and terminal ask about git status when Git begins %s", async where => {
+    mkdirSync(join(where === "above" ? root : workspace, ".git"));
+    const { typing, prompts, logs, choices } = terminal();
+    const views: ReturnType<typeof approvalCallField>[] = [];
+    const { asked } = await step({ command: "git status" }, { person: async request => {
+      views.push(approvalCallField(workspace, request, "PENDING", { isAdmin: false, roles: ["OWNER"], userId: "ada", sessionAuthSource: "LOCAL_USER" }));
+      await typing("n")(request);
+    } });
+    expect(asked).toBe(1);
+    expect(views[0]?.call).toMatchObject({ approveHere: true });
+    const warning = "Git begins in a folder above this one.";
+    if (where === "above") {
+      expect(views[0]?.gitAbove).toBe(true);
+      expect(logs.join(" ")).toContain(warning + " The commands of an AI reach only this folder, so this step would fail. To let an AI use Git here, start AMC in that folder.");
+      expect.soft(views[0]).not.toHaveProperty("chatYes");
+      expect.soft(prompts[0]).toContain("Allow this once?");
+      expect(choices[0]).not.toContain("a");
+      expect(choices[0]).not.toContain("f");
+    } else {
+      expect(views[0]).not.toHaveProperty("gitAbove");
+      expect(logs.join(" ")).not.toContain(warning);
+      expect(views[0]?.chatYes).toBe(true);
+      expect(choices[0]).toContain("a");
+    }
+  });
+
+  it("is given at the terminal with a, which is offered only where the step can have one, and ended with /allowed", async () => {
+    const { typing, prompts, logs } = terminal();
+    const { chat } = await step(TEST, { person: typing("a") });
+    expect(prompts).toEqual([expect.stringContaining("a (yes, in this chat), f (always, in this folder)"), prompts[0]]);
+    expect(logs.join("\n")).toContain("this same command in this folder runs without a question until this chat ends, 8 hours at most.");
+    expect((await step(TEST, { chat })).asked).toBe(0);
+    logs.length = 0;
+    await step({ command: "git push" }, { chat, person: typing("n") });
+    expect(prompts[2]).toContain("Allow this once?");
+    const said: string[] = [], say = (line: string) => { said.push(line); };
+    const view = { workspace, sessionId: chat, copyWaits: false, say, log: say } as unknown as ChatCommandView;
+    await allowed.run("", view);
+    expect(said.slice(0, 2)).toEqual(["1 step runs without a question in this chat:", "1. npm test"]);
+    await expect(allowed.run("end 2", view)).rejects.toThrow("This list has 1 line.");
+    await expect(allowed.run("stop", view)).rejects.toThrow("Type /allowed");
+    await allowed.run("end 1", view);
+    expect(said.at(-1)).toBe("AMC asks again.");
+    said.length = 0;
+    await allowed.run("", view);
+    expect(said).toEqual(["Nothing runs without a question in this chat."]);
+    expect((await step(TEST, { chat })).asked).toBe(1);
   }, 180_000);
 
   it("stands in the lists of the giver and of owners only, and each of them can end it", async () => {

@@ -43,6 +43,23 @@ test("the button stands there only where AMC says that one yes may cover the who
   expect(show()).not.toContain("for this chat");
 });
 
+test("a Git step that needs the parent folder explains where to start AMC and offers one yes", () => {
+  const { p, screen } = question();
+  const task = { agentId: "default", taskId: "t", revision: 1, approvals: [p] };
+  const call = { ...screen.record.call, title: "Run git status", lines: ["Command: git status"] };
+  const show = (permission: { gitAbove: true } | { chatYes: true }) => {
+    const record = { ...screen.record, call, chatYes: undefined, ...permission };
+    return String(requests({ task, stale: false, decisions: { [screen.id]: { ...task, id: screen.id, screen: { ...screen, record } } } }));
+  };
+  const here = show({ chatYes: true }), above = show({ gitAbove: true });
+  expect(here).not.toContain("Git begins");
+  expect(here).toContain("Yes, for this chat");
+  expect(above).toContain("Git begins in a folder above this one. Commands here reach only this folder, so this step would fail. To let an AI use Git, start AMC in that folder.");
+  expect(above).toContain("Yes, once");
+  expect(above).not.toContain("Yes, for this chat");
+  expect(above).not.toContain('data-lasts="chat"');
+});
+
 test.each([["kept", { until: new Date(at(22, 2)).toISOString() }, "runs without a question in this chat until 22:02."],
   ["not kept", { until: null }, "so it asks again next time."], ["refused", null, "AMC cannot read this command whole"]])("a yes for the chat that AMC has %s", async (_, forChat, words) => {
   const { p, screen } = question();

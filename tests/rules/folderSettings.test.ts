@@ -1,3 +1,5 @@
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import YAML from "yaml";
 import { expect, test, vi } from "vitest";
 import type { ToolsConfig } from "../../src/toolhub/toolsSchema.js";
@@ -6,7 +8,7 @@ import { fenceOf } from "../../src/rules/fenceEdit.js";
 import { editFenceLimits, editKeysInFiles, fenceLimitsView } from "../../src/rules/fenceLimits.js";
 import { fenceChange, fenceExtras, fenceWeaker, keysChange } from "../../src/rules/fenceWords.js";
 import { commandServersView, editCommandServers, serversNow } from "../../src/rules/commandServers.js";
-import { aboutSites, closedSetFor, commandSitesView, editCommandSites, pickedSites, siteLines, sitesNow, wantedSites } from "../../src/rules/commandSites.js";
+import { aboutSites, closedSetFor, commandSitesView, gitBeginsAbove, editCommandSites, pickedSites, siteLines, sitesNow, wantedSites } from "../../src/rules/commandSites.js";
 import { commandsOff, staysClosed } from "../../src/rules/commandsWanted.js";
 import { editFolders, foldersView } from "../../src/rules/openFolders.js";
 import { folderChange, folderWeaker } from "../../src/rules/folderWords.js";
@@ -74,6 +76,30 @@ test("the fence describes time, process and file protections separately", () => 
   expect(fenceWeaker("maxProcesses", old, next)).toContain("17 programs");
   expect(fenceWeaker("times", old, next)).not.toContain("programs");
   expect(fenceWeaker("homeReading", next, old)).toContain("again");
+});
+
+test("Git commands need the parent repository only below its root", () => {
+  fixture.signed.mockReturnValue({ config: base, signatureValid: true });
+  const repo = join(at.project, "repo"), child = join(repo, "app"), link = join(at.project, "linked");
+  mkdirSync(child, { recursive: true });
+  mkdirSync(join(repo, ".git"));
+  symlinkSync(repo, link, "junction");
+
+  expect(gitBeginsAbove(at.project, "git status")).toBe(false);
+  expect(gitBeginsAbove(repo, "git status")).toBe(false);
+  expect(gitBeginsAbove(child, "git status")).toBe(true);
+  expect(gitBeginsAbove(join(link, "app"), "git status")).toBe(true);
+  for (const command of ["echo git status", "git init && git status", "git clone local copy && git status"]) {
+    expect(gitBeginsAbove(child, command)).toBe(false);
+  }
+  fixture.signed.mockReturnValueOnce({ config: base, signatureValid: false });
+  expect(gitBeginsAbove(child, "git status")).toBe(false);
+
+  writeFileSync(join(child, ".git"), "gitdir: ../.git/worktrees/app\n");
+  expect(gitBeginsAbove(child, "git status")).toBe(false);
+  const nested = join(child, "src");
+  mkdirSync(nested);
+  expect(gitBeginsAbove(nested, "git status")).toBe(true);
 });
 
 test("package sites are grouped and custom ports stay explicit", () => {
