@@ -6,6 +6,7 @@ import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { YAMLSeq, type Document } from "yaml";
 import { freezeNativeValidationPlan, validCheckFix } from "../agent/nativeValidation.js";
+import { filesRun } from "../agent/verifyWatch.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { pathGlobProblem } from "../skills/skillPathGlob.js";
 import { suggestChecks, tellsWhenDone, type CheckSuggestion } from "../toolhub/checkSuggestions.js";
@@ -37,20 +38,29 @@ export type CheckEdit = { readonly keep: readonly CheckInput[]; /** The check th
 export interface MyChecksView {
   readonly checks: readonly { readonly id: string; readonly title: string; readonly command: string; readonly kind: CheckKind; readonly seconds: number; readonly fix: string | null; readonly allowed: boolean; /** Compares one file, and only the list itself can change it. */ readonly byHand: boolean }[];
   readonly before: boolean;
-  /** The files whose change AMC tells. */
+  /** The files whose change AMC tells, as the list names them. */
   readonly watch: readonly string[];
+  /** The same files with where each one comes from, and those that a check runs. Empty while the list names none. No name: AMC cannot tell which files this check runs. */
+  readonly compared: readonly { readonly name: string | null; readonly from: "usual" | "owner" | "check"; readonly check: string | null }[];
   /** Why no check can run here, or null. */
   readonly refusal: string | null;
   /** One of them can say that work is done. What only tidies the files passes at any time. */
   readonly tells: boolean;
 }
+function comparedIn({ checks, watch }: AfterEdits): MyChecksView["compared"] {
+  if (watch === undefined) return [];
+  const named = [...new Set([...watch.paths ?? [], ...watch.tests ?? []])];
+  const run = checks.filter(({ command }) => !byHand(command)).flatMap(({ title, command }) => { const names = filesRun(command); return (names.length === 0 ? [null] : names).map((name) => ({ name, from: "check" as const, check: title })); });
+  return [...named.map((name) => ({ name, from: TEST_FILES.includes(name) ? "usual" as const : "owner" as const, check: null })),
+    ...run.filter(({ name }, at) => name === null || !named.includes(name) && run.findIndex((one) => one.name === name) === at)];
+}
 const byHand = (command: string): boolean => command.startsWith("amc:");
 const allowed = (list: ToolsConfig, command: string, timeoutMs = CHECK_MS): boolean => { const bash = byName(list).get("bash"); return bash !== undefined && commandVerdict(bash, { command, timeoutMs }).ok; };
 
 export function myChecksView(list: ToolsConfig): MyChecksView {
-  const { checks = [], baseline = false, watch } = list.tools.afterEdits ?? {};
+  const { afterEdits } = list.tools, { checks = [], baseline = false, watch } = afterEdits ?? {};
   return { checks: checks.map(({ id, title, command, timeoutMs = CHECK_MS, layer, fix }) => ({ id, title, command, kind: layer ?? "runtime", seconds: Math.ceil(timeoutMs / 1_000), fix: fix ?? null, allowed: byHand(command) || allowed(list, command, timeoutMs), byHand: byHand(command) })),
-    before: baseline, watch: [...watch?.paths ?? [], ...watch?.tests ?? []], refusal: byName(list).has("bash") ? null : COMMANDS_OFF, tells: tellsWhenDone(checks) };
+    before: baseline, watch: [...watch?.paths ?? [], ...watch?.tests ?? []], compared: afterEdits === undefined ? [] : comparedIn(afterEdits), refusal: byName(list).has("bash") ? null : COMMANDS_OFF, tells: tellsWhenDone(checks) };
 }
 
 export interface FoundChecks {

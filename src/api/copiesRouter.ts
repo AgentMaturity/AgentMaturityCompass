@@ -70,7 +70,7 @@ export async function handleCopiesRoute(pathname: string, method: string, req: I
     }
     if (pathname === "/api/v1/copies/work" && method === "GET") {
       ownerOf(context);
-      const place = placeOf(workspace, chatOf(req, context, question(req, asked.omit({ answer: true }))), ""), [work, only] = await Promise.all([workInCopy(place), onlyInCopy(place)]);
+      const place = placeOf(workspace, chatOf(req, context, question(req, asked.omit({ answer: true }))), ""), work = await workInCopy(place), only = await onlyInCopy(place, work);
       if (current()) apiSuccess(res, { ...work, ...only });
       return true;
     }

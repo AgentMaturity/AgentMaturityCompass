@@ -65,7 +65,7 @@ In the terminal chat, type `f` at the question. With `/add-dir ../api` you open 
 | Go back with the chat too | **Put all back**, then **The files and the chat** or **Only the chat** | `/rewind 3`, then `both` or `chat` |
 | Put back one file | **Put back** beside the file | `/rewind notes.txt`, or `/rewind 3 notes.txt` |
 | See and stop a command in the background | The line under the last answer, such as **1 command runs in the background** | The AI lists and stops them when you ask |
-| Run your tests | **Run my checks**, with **Pro** on | `/checks` |
+| Run your tests | **Run my checks** on that page. In a folder without checks, **Pro** shows it, and AMC looks for some | `/checks` |
 | Commit | **Commit these files…** | `/commit` |
 | Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
 | Send your branch to GitHub or GitLab | **Send my branch…**, with **Pro** on | `/pr send` |
@@ -78,7 +78,7 @@ AMC sends your branch when an owner presses that button. You read the server, th
 
 ## Work in a copy of the folder
 
-Let a chat try something while your own files stay as they are, or let two chats work side by side, each in a copy of its own. The folder needs Git and at least one commit. On Windows AMC does not offer this yet.
+Let a chat try something while your own files stay as they are, or let two chats work side by side, each in a copy of its own. The folder needs Git and at least one commit. If it has no Git yet, open a terminal in the folder and type `git init`. Then make a first commit. On Windows AMC does not offer this yet.
 
 | | In the browser | In the terminal chat |
 | --- | --- | --- |
@@ -89,11 +89,11 @@ Let a chat try something while your own files stay as they are, or let two chats
 
 On the page, the last three steps need the password of an owner.
 
-The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself.
+The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. **Small changes without a question** counts there too. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself. On the page you can choose a [set-up](HELPERS.md#save-a-set-up-under-a-name) for such a chat. A set-up without files takes the chat out of the copy, and AMC says so.
 
-Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
+Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. What your folder holds already, with the same words, is no change for it. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
 
-AMC removes a copy only when a commit holds every change in it. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
+AMC removes a copy only when every change in it is in a commit, or you took it over into your folder, or your folder holds the same words. Before you say yes, AMC names the files that your folder holds with other words by now. A file that Git leaves out, or that usually holds keys, keeps the copy until you move or delete it. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
 
 ## Let the AI look at a picture
 

@@ -319,6 +319,12 @@ describe("chat footer, exit summary and confinement notice", () => {
     expect(footer("recorded")).toContain("· 1,200 tokens in, 50 out ·");
   });
 
+  it("says that the numbers are without the helpers of the chat", () => {
+    const footer = (helpers: number) => renderTurnFooter({ recorded: true, turn: 2, ending: "complete", context: null, usage: { ...usage, helpers } });
+    expect(footer(2)).toContain("cost about $0.01 or more (estimated) · helpers not counted");
+    expect(footer(0)).not.toContain("helpers");
+  });
+
   it("keeps the exit summary to six lines", () => {
     const lines = renderExitSummary({ sessionId: "s-1", summary: { sessionId: "s-1", driverStatus: "idle", assistantText: [], endings: [{ reason: "complete", turn: 1 }], usage },
       resume: "amc agent-loop chat --agent default --session s-1", verify: "amc agent-loop verify s-1 --expect-monitor <monitor sha256>\n  (how to get it)" });

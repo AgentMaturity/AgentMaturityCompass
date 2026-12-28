@@ -6,7 +6,7 @@ import { checkScopedEgress } from "../../residency/checkEgress.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { SEARCH_COST } from "../../budgets/searchCost.js";
 import { defineTool } from "../toolRegistry.js";
-import type { ToolDefinition } from "../toolTypes.js";
+import type { ToolDefinition, ToolGuard } from "../toolTypes.js";
 import { admitUrl, governedGet, labelUntrusted, redactFetched, type ResolveHost } from "./nativeToolBreadth/governedFetch.js";
 import { onlyAsks, receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
 import { loadOriginPolicy, NativeToolRefusal } from "./nativeToolBreadth/originPolicy.js";
@@ -80,6 +80,11 @@ export interface WebSearchToolOptions {
 }
 
 const clip = (value: unknown): string => String(value ?? "").slice(0, MAX_FIELD_CHARS);
+const LIKE_A_KEY = "something in these words looks like a key or a password. Nothing was sent.";
+const holdsAKey = (words: readonly unknown[]): boolean => words.some(text => typeof text === "string" && redactFetched(text).text !== text);
+/** Refuses such words before a person is asked: AMC would hide them in the question, and after a yes the tool itself refuses them. */
+export const searchWordsGuard: ToolGuard = ({ name, arguments: args }) =>
+  name === "web_search" && holdsAKey([args["query"], args["queries"]].flat()) ? LIKE_A_KEY : undefined;
 
 export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
   return defineTool({
@@ -107,7 +112,7 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
         return { ok: true, output: `[amc: SIMULATE web_search via ${provider.id}; no request made]` };
       }
       // The words leave this computer, to a server or to a company. A key among them stops the whole call before its first question.
-      if (queries.some((text) => redactFetched(text).text !== text)) throw new NativeToolRefusal("web_search", "something in these words looks like a key or a password. Nothing was sent.", "secret");
+      if (holdsAKey(queries)) throw new NativeToolRefusal("web_search", LIKE_A_KEY, "secret");
       const wanted = Math.min(args.limit, provider.most ?? args.limit);
       const resource = execution.authorization?.record.resource;
       const egress = { workspace: resolvePath(execution.workspace), agentId: execution.agentId,

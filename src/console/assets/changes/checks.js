@@ -24,7 +24,7 @@ function summary({ list, running }) {
 }
 
 export const checksView = (checks) => checks && html`<section class="h-gone h-checks" aria-label="Checks"><h2>${summary(checks)}</h2>
-  <p class="soft">They ran on the files as they were at that moment, inside the fence of AMC and without the internet.</p>
+  <p class="soft">${checks.list.length === 1 ? "It" : "They"} ran on the files as they were at that moment, inside the fence of AMC and without the internet.</p>
   <ul role="list">${checks.list.map(row)}</ul>
   ${!checks.running && html`<p><a class="link" href="./ai-rules#checks">Change these checks</a></p>`}
   ${checks.running && html`<div class="actions">${btn("Stop the checks", { act: "h-checks-stop" })}</div>`}</section>`;

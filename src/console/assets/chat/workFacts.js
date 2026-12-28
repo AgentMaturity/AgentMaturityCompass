@@ -131,17 +131,21 @@ export function outputWords(output) {
   } catch { return output; }
 }
 
+/** The record calls a command failed that ended with another number than 0. For a person a search that found nothing is done (src/tools/commandEnd.ts). */
+export const stateOf = step => step.ended?.fine ? "completed" : step.status;
+
 export function stepLine(step, task) {
-  const { status } = step, program = toolOfProgram(task, step.text.split(" ")[0]), text = program ?? step.text;
+  const status = stateOf(step), program = toolOfProgram(task, step.text.split(" ")[0]), text = program ?? step.text;
   const [name, target] = /^(\S+)\s+(.+)$/.exec(text)?.slice(1) ?? [text];
   const words = !program && Object.hasOwn(toolWords, name) ? toolWords[name] : null;
   const [verb, done, fallback] = words ?? ["use", "Used", text || "a tool"];
   const object = fallback ? " " + (words && target || fallback) : "";
   if (simulated(step)) return "Preview only · " + text;
-  if (status === "completed") return done + object + (words && name === "bash" ? ". It ended without an error." : "");
+  const meant = step.ended ? `. ${step.ended.words[0].toUpperCase()}${step.ended.words.slice(1)}.` : "";
+  if (status === "completed") return done + object + (meant || (words && name === "bash" ? ". It ended without an error." : ""));
   if (status === "pending") return "Wants to " + verb + object;
   const end = { failed: stopped(step) ? "not allowed" : "failed", cancelled: "stopped", canceled: "stopped", in_progress: "in progress" };
-  return `${verb[0].toUpperCase() + verb.slice(1)}${object} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}`;
+  return `${verb[0].toUpperCase() + verb.slice(1)}${object} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}${meant}`;
 }
 
 // Use only the reviewed call. A result or an agent's description is never a command.
@@ -173,7 +177,7 @@ export function summary(steps) {
   const counts = new Map();
   for (const step of steps) {
     const name = step.text.split(" ")[0];
-    const group = simulated(step) ? "preview" : stopped(step) ? "not allowed" : step.status !== "completed" ? "unfinished or failed"
+    const group = simulated(step) ? "preview" : stopped(step) ? "not allowed" : stateOf(step) !== "completed" ? "unfinished or failed"
       : name === "fs.read" ? "read" : FILE_TOOLS.includes(name) ? "change" : "";
     if (group) counts.set(group, (counts.get(group) ?? 0) + 1);
   }

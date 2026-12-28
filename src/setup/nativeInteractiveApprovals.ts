@@ -79,7 +79,7 @@ export function chatYesMeans(workspace: string, toolName: string): string {
   return program === null ? CHAT_YES_MEANS : `the agent uses ${mcpToolWords(workspace, toolName) ?? toolName} without a question until this chat ends, 8 hours at most. What the agent asks there goes to ${program.id}. A text from the web or from another program can end this sooner.`;
 }
 const CHECK_YES_MEANS = "AMC runs this same check after each round or answer without a question until this chat or goal ends, 8 hours at most. A text from the web can end this sooner.";
-const SMALL_MEANS = "the agent changes files in this folder without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
+const SMALL_MEANS = "the agent changes files without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
 /** The second question before commands run without one. */
 export const COMMANDS_ASK = "Commands without a question for this chat?";
 export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";

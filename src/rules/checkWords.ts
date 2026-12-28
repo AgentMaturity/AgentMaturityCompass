@@ -1,4 +1,5 @@
 /** The checks of a folder in words, for the page, the signed row of a change and the points that get less strict. */
+import { filesRun } from "../agent/verifyWatch.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
 
@@ -13,7 +14,10 @@ const named = ({ title, command }: Check): string => title === command ? command
 /** Everything that the owner signs with one check. */
 const whole = (check: Check): string => `${named(check)}. It ${KIND[check.layer ?? "runtime"]} and takes at most ${minutes(check.timeoutMs ?? CHECK_MS)}.${check.fix === undefined ? "" : ` When it fails, the AI reads: ${check.fix}`}`;
 const same = (a: unknown, b: unknown): boolean => canonicalize(a ?? null) === canonicalize(b ?? null);
-const watched = (after: AfterEdits | undefined): string[] => [...after?.watch?.paths ?? [], ...after?.watch?.tests ?? []];
+const watched = ({ checks, watch }: Partial<AfterEdits> = {}): string[] => watch === undefined ? [] : [...new Set([...watch.paths ?? [], ...watch.tests ?? [], ...(checks ?? []).flatMap(({ command }) => filesRun(command))])];
+
+/** Of a name that a check runs too, or that stands on the list twice. */
+const SAME_FILES = "AMC tells you about the same files as before.";
 
 /** What one list checks that the other does not. */
 export function checkChange({ tools: { afterEdits: before } }: ToolsConfig, { tools: { afterEdits: after } }: ToolsConfig): string[] {
@@ -26,14 +30,14 @@ export function checkChange({ tools: { afterEdits: before } }: ToolsConfig, { to
     ...((before?.baseline === true) === (after?.baseline === true) ? [] : [after?.baseline === true ? "AMC also runs the checks once before the first change of an answer, so the AI knows what failed already." : "AMC no longer runs the checks before the first change of an answer."]),
     ...(more.length > 0 ? [`AMC tells you when an answer changes these files: ${more.join(", ")}.`] : []), ...(less.length > 0 ? [`AMC no longer tells you when an answer changes these files: ${less.join(", ")}.`] : [])
   ];
-  return lines.length > 0 ? lines : ["The order of the checks changes."];
+  return lines.length > 0 ? lines : [same(before?.watch, after?.watch) ? "The order of the checks changes." : SAME_FILES];
 }
 
 /** A point of `configWeakenings.tools` about the checks. Adding one is never such a point. */
 export function checkWeaker(point: string, before: ToolsConfig, after: ToolsConfig): string {
   const part = /^tools: afterEdits(?:\.(\w+))?/.exec(point)?.[1], words = checkChange(before, after).filter((line) => /no longer|changes\. From/.test(line));
   const own = part === "checks" ? words.filter((line) => /^The check |runs this check/.test(line)) : part === "baseline" ? words.filter((line) => line.includes("before the first")) : part === "watch" ? words.filter((line) => line.includes("tells you")) : words;
-  return own.length > 0 ? own.join(" ") : point;
+  return own.length > 0 ? own.join(" ") : part === "watch" ? SAME_FILES : point;
 }
 
 /** What it means to add one. The owner reads it beside the change. */

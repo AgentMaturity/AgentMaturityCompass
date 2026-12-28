@@ -112,6 +112,8 @@ export interface A4LiveFacts {
   readonly integrity: { readonly valid: boolean; readonly problems: readonly string[]; readonly report?: VerifierReportV1 | null };
   /** Slots of the head revision whose live recomputation differs; null when they could not be recomputed. */
   readonly driftedSlots: readonly string[] | null;
+  /** What the agent's chats miss now, because the file with its rules does not verify (untoldRules); null when nothing is missing, absent when not read. */
+  readonly untoldRules?: { readonly anew: boolean; readonly stops: boolean } | null;
   /** users.yaml records (any status) created since the project's CREATED transition; null when unreadable. */
   readonly usersAddedSinceCreated: number | null;
   /** WORKSPACE_ROUTER session records (any state) issued since the project's CREATED transition; null when unreadable. */

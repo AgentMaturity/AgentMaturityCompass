@@ -77,7 +77,7 @@ function options({ workspace, expertise, practice, agentId, more }) {
       [["novice", "Everything"], ["practitioner", "The main points"], ["expert", "Only what is special"]].map(([value, name]) => pill("level", value, name, expertise === value))}</div></div>
     <div class="m-choice"><p id="m-who">${FIRST_YES.ask}</p><div class="pills" role="group" aria-labelledby="m-who">${
       pill("alone", "no", alone ? FIRST_YES.risk : FIRST_YES.other, !practice)}${alone && pill("alone", "yes", FIRST_YES.alone, practice)}</div>
-      <p class="tiny">${alone ? FIRST_YES.why : facts.practiceRefusal ?? "Real work needs a second person."}</p></div>
+      <p class="tiny">${alone ? FIRST_YES.why(facts.gateRules) : facts.practiceRefusal ?? "Real work needs a second person."}</p></div>
     <label class="m-field"><span>An agent that AMC knows already (its id)</span><input type="text" id="m-agent" value="${agentId}" maxlength="128" placeholder="Empty: AMC makes a new agent" spellcheck="false" autocomplete="off"></label>
   </div></details>`;
 }

@@ -15,7 +15,9 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname, basename, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
+import { verifyGatePolicySignature } from "../ci/gatePolicyPublication.js";
 import { getAgentPaths, normalizeAgentId } from "../fleet/paths.js";
+import { verifyAgentConfigSignature } from "../fleet/registry.js";
 import {
   artifactSigPath,
   signArtifactFile,
@@ -1020,7 +1022,13 @@ export function validateEnforceResourceLifecycle(input: {
     ...verification.diff.changed.map((entry) => entry.id),
     ...verification.diff.removed.map((entry) => entry.id)
   ]);
-  const immutableChanged = expected.resources.filter((resource) => !resource.mutable && changedImmutableIds.has(resource.id));
+  // A signature that verifies now was changed together with its file by somebody who may sign here. A person reviews that like any other change.
+  const paths = getAgentPaths(input.workspace, expected.agentId);
+  const signedAnew = [
+    ...(verifyAgentConfigSignature(input.workspace, expected.agentId).valid ? [paths.agentConfigSig] : []),
+    ...(verifyGatePolicySignature({ workspace: input.workspace, policyPath: paths.gatePolicy }).valid ? [paths.gatePolicySig] : [])
+  ].map((path) => workspaceRelative(input.workspace, path));
+  const immutableChanged = expected.resources.filter((resource) => !resource.mutable && changedImmutableIds.has(resource.id) && !signedAnew.includes(resource.path));
   const missingOwner = current.resources.filter((resource) => !resource.owner);
   const unsafePaths = current.resources.filter((resource) => resource.path.startsWith("../") || resource.path.includes("/../") || resource.path.startsWith("/"));
   const snapshotFilesPath = enforceResourceSnapshotFilesPath(input.workspace, expected.agentId, expected.manifestId);
@@ -1065,7 +1073,7 @@ export function validateEnforceResourceLifecycle(input: {
       "immutable-resources-protected",
       immutableChanged.length === 0 ? "passed" : "failed",
       immutableChanged.length === 0
-        ? "Immutable signature resources were not changed or removed."
+        ? "Every signature is unchanged or verifies for the file that changed with it."
         : `${immutableChanged.length} immutable resource(s) changed or were removed.`,
       immutableChanged.map((resource) => resource.id)
     ),

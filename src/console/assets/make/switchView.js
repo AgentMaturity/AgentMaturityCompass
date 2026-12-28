@@ -38,7 +38,7 @@ export function aiPaper({ place: here, ais, practice, deviceModel, byHand, added
     <p>Every other AI is refused, for every agent here. Tools and pages on the network stay closed.</p></article>`;
 }
 function paper(s, edit) {
-  if (edit) return html`${aiPaper(edit)}${edit.ask && html`<p>Two other people say yes before this counts. Until then the present list stays.</p>`}`;
+  if (edit) return html`${aiPaper(edit)}${edit.ask && html`<p>Other people say yes before this counts. Until then the present list stays.</p>`}`;
   if (s.stage) return html`<p>The places and AIs stay as they are.</p>${aiPaper({ ...s.stored, place: s.place })}`;
   return html`${aiPaper({ place: s.place, practice: s.practice, deviceModel: s.device || s.stored?.deviceModel,
     ais: s.rows.filter(r => r.chosen).map(r => ({ ...r, place: locationOf(r, s.place), basisKind: locationOf(r, s.place) !== s.place && r.kind })) })}

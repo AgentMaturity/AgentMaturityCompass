@@ -29,15 +29,20 @@ function hinders({ can, tune }, { provider, tools, toolNames, toolsDigest }) {
   return toolNames && toolsDigest !== can.scope.digest ? "The tools of this folder changed. An owner signs it again on the page Agents." : "";
 }
 
-/** What stands in the chat from now on. A chat that begins as a private one stays private. */
-const chosen = ({ can, tune, way }, setup) => ({ setup, ai: known(setup), web: false, without: false, notice: "",
-  way: setup.tools === "workspace" && setup.asking !== "plan" && !(setup.asking === "untrusted" && ["ask-all", "small"].includes(way)) ? way : undefined, folder: setup.tools === "workspace" ? can.scope.digest : null,
-  work: setup.tools === "workspace", settings: {}, tune: isPrivate({ tune }) ? { "chat.private": true } : {} });
+/** What stands in the chat from now on. A chat that begins as a private one stays private. One in a copy of the folder stays
+ *  there when the set-up works with files, because the set-up does not say where. Without files there is no copy, and the page says so. */
+function chosen({ can, tune, way, folder, settings }, setup) {
+  const files = setup.tools === "workspace", copy = folder ? settings?.folderCopy : undefined;
+  return { setup, ai: known(setup), web: false, without: false,
+    notice: copy && !files ? `The set-up “${setup.name}” works without files, so this chat is not in the copy ${copy} any more. The copy stays as it is.` : "",
+    way: files && setup.asking !== "plan" && !(setup.asking === "untrusted" && ["ask-all", "small"].includes(way)) ? way : undefined, folder: files ? can.scope.digest : null,
+    work: files, settings: files && copy ? { folderCopy: copy } : {}, tune: isPrivate({ tune }) ? { "chat.private": true } : {} };
+}
 
 export const setupLines = (all, view) => all.length > 0 && html`<h3 class="c-group">Set-ups</h3>${all.map((one) => {
-  const why = hinders(view, one), about = one.about === one.name ? "" : `${one.about} `;
+  const why = hinders(view, one), about = one.about === one.name ? "" : `${one.about} `, place = !view.chat && view.folderCopy ? `in the copy ${view.folderCopy}` : "with the folder";
   return line("agents", one.name, { act: "take-setup", val: one.name, off: Boolean(why), on: view.setup?.name === one.name,
-    text: why || `${about}${about && /[^.!?] $/.test(about) ? "· " : ""}${modelOf(known(one))}${one.tools === "workspace" ? ", with the folder" : ""}` });
+    text: why || `${about}${about && /[^.!?] $/.test(about) ? "· " : ""}${modelOf(known(one))}${one.tools === "workspace" ? `, ${place}` : ""}` });
 })}`;
 
 /** The address names a set-up: the state for a new chat with it, or why there is none. */

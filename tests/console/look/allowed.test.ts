@@ -152,7 +152,7 @@ test("small changes: a button for everybody once an owner allowed it, and before
   expect(show("owner")).toContain('data-act="allsmall"');
   expect(show("owner")).not.toContain('data-lasts="small-changes"');
   const paper = show("owner", { saying: "small" });
-  for (const words of ["From now on the AI changes files in this folder without asking you, in this chat.", "People may do this in this folder.", "Yes, make it weaker", "the AI can change a test and run it without asking", 'required type="checkbox"', "Go back"])
+  for (const words of ["From now on the AI changes files without asking you, in this chat.", "People may do this in this folder.", "Yes, make it weaker", "the AI can change a test and run it without asking", 'required type="checkbox"', "Go back"])
     expect(paper).toContain(words);
   expect(paper).not.toContain("Yes, once");
 

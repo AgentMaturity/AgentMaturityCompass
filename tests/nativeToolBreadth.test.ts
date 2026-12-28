@@ -14,7 +14,7 @@ import type { ToolExecution } from "../src/tools/toolTypes.js";
 import type { NativeReceipt, NativeReceiptRecorder } from "../src/tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import { signRecord, writeSignedRecord } from "../src/tools/builtin/nativeToolBreadth/signedSessionRecords.js";
 import { webFetchTool } from "../src/tools/builtin/webFetchTool.js";
-import { webSearchTool } from "../src/tools/builtin/webSearchTool.js";
+import { searchWordsGuard, webSearchTool } from "../src/tools/builtin/webSearchTool.js";
 import { searxngSearchProvider } from "../src/tools/builtin/webSearchProviders.js";
 import { askUserTool, signAskUserAnswer, type AskUserAnswerer, type AskUserQuestion } from "../src/tools/builtin/askUserTool.js";
 import { readSessionTodo, renderSessionLists, todoTool } from "../src/tools/builtin/todoTool.js";
@@ -120,6 +120,14 @@ describe("web_search", () => {
     const { record, receipts } = receiptsTo(workspace);
     await expect(webSearchTool({ record }).body(exec("web_search", { query: "amc" }))).rejects.toThrow(/no search provider is configured/);
     expect(receipts.at(-1)).toMatchObject({ auditType: "NATIVE_WEB_SEARCH", decision: "deny" });
+  });
+
+  it("refuses words that look like a key before a person is asked", () => {
+    const key = `sk-ant-api03-${"a1B2".repeat(12)}`;
+    expect(searchWordsGuard(exec("web_search", { query: `why does ${key} not work` }))).toMatch(/looks like a key/);
+    expect(searchWordsGuard(exec("web_search", { queries: ["fine", key] }))).toMatch(/looks like a key/);
+    expect(searchWordsGuard(exec("web_search", { query: "how long is an API key" }))).toBeUndefined();
+    expect(searchWordsGuard(exec("web_fetch", { url: `https://example.org/?q=${key}` }))).toBeUndefined();
   });
 
   it("asks no search service for blank words, and an address in a question is an ordinary question", async () => {

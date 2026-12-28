@@ -4,12 +4,12 @@ import { fill, html } from "../look/html.js";
 import { FOLDED_WORK } from "../look/keys.js";
 import { rows } from "./server.js";
 import { tookWords } from "./turns.js";
-import { stepLine } from "./workFacts.js";
+import { stateOf, stepLine } from "./workFacts.js";
 import { steps } from "./workView.js";
 
 /** A step that needs the eye of a person stands there with every choice: it did not run, it failed, nobody knows how it ended,
  *  it was only a preview, or it asked the person something. */
-const matters = (finished) => (step) => !(finished ? ["completed"] : ["completed", "pending", "in_progress"]).includes(step.status) || /^ask_user\b/.test(step.text)
+const matters = (finished) => (step) => !(finished ? ["completed"] : ["completed", "pending", "in_progress"]).includes(stateOf(step)) || /^ask_user\b/.test(step.text)
   || stepLine(step).startsWith("Preview only");
 
 /** @param {string} id of this answer. It keeps an open line open in the next drawing

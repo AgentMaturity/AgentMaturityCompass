@@ -16,6 +16,8 @@ export interface ChatUsageTotals {
   readonly costComplete: boolean;
   /** The whole cost comes from web searches, because the AI said none. */
   readonly searchesOnly?: true;
+  /** The chat sent out helpers. What they used is in none of these numbers. */
+  readonly helpers?: true;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -41,7 +43,8 @@ export function chatUsageTotals(usage: unknown): ChatUsageTotals {
     ...(row?.status === "partial" ? { partialTokens: true as const } : {}),
     costUsd: searches === null ? asked : (asked ?? 0) + searches,
     costComplete: cost?.status === "complete",
-    ...(searches !== null && asked === null ? { searchesOnly: true as const } : {})
+    ...(searches !== null && asked === null ? { searchesOnly: true as const } : {}),
+    ...(amount(row?.helpers) ? { helpers: true as const } : {})
   };
 }
 
@@ -52,7 +55,7 @@ function renderChatUsage(totals: ChatUsageTotals, free = false): string {
   const counted = totals.inputTokens === null && totals.outputTokens === null ? "AI did not report token use"
     : `${totals.partialTokens ? "at least " : ""}${tokens(totals.inputTokens ?? 0)} tokens in, ${tokens(totals.outputTokens ?? 0)} out`;
   const cost = totals.costUsd === null ? free ? "no cost" : "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete || (free && totals.searchesOnly) ? "" : " or more"} (estimated)`;
-  return `${counted} · ${cost}`;
+  return `${counted} · ${cost}${totals.helpers ? " · helpers not counted" : ""}`;
 }
 
 /** The same phrase for the usage of an answer's summary. `free`: the AI runs on this computer. */

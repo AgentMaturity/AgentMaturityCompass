@@ -147,9 +147,9 @@ test("a reload keeps what the person chose for a new chat, and never work after 
   expect(stateFor(state, null).settings).toEqual({ maxSteps: 5, maxTokens: 900 });
   const matching = { ...can, validation: { ready: true, configSha256: validation.configSha256 } };
   expect(stateFor({ ...state, can: matching }, null).settings).toEqual({ maxSteps: 5, maxTokens: 900, validation });
-  // The rules of the folder changed meanwhile: the person chooses it again.
+  // The rules of the folder changed meanwhile: it stays the place, and the person reads that the new rules count.
   const changed = stateFor({ ...state, can: { ...can, scope: { ready: true, digest: "e".repeat(64) } } }, null);
-  expect(changed).toMatchObject({ folder: null, notice: "The rules of the folder changed. Choose the folder again." });
+  expect(changed).toMatchObject({ folder: "e".repeat(64), notice: "The rules of the folder changed since you chose it. Your chat begins with the new ones." });
   // The AI is gone, and with it the choices that were made for it.
   expect(stateFor({ ...state, can: { ...can, providers: [can.providers[0]] } }, null)).toMatchObject({ tune: {}, settings: { maxSteps: 5 } });
   keep({ ai: gpt, web: true, folder: null });

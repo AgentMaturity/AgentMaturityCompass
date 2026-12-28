@@ -6,10 +6,12 @@ import { join } from "node:path";
 import * as logs from "../src/transparency/logChain.js";
 import * as asyncLogs from "../src/transparency/asyncWorkspaceAppend.js";
 import { describe, expect, it, vi } from "vitest";
+import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import {
   initApprovalPolicy,
   approvalPolicyPath,
+  createFirstApprovalPolicySync,
   verifyApprovalPolicySignature
 } from "../src/approvals/approvalPolicyEngine.js";
 import { createApprovalForIntent, createApprovalForIntentAsync } from "../src/approvals/approvalEngine.js";
@@ -144,6 +146,18 @@ describe("approval policy verification fails closed", () => {
       // overwrote it with the default and signed that.
       expect(readFileSync(policyPath, "utf8"), "the operator's policy must survive").toBe(operatorPolicy);
       expect(existsSync(sigPath), "and must not be re-signed behind their back").toBe(false);
+    });
+  });
+
+  it("writes no first rules while the keys that sign them are locked", () => {
+    withWorkspace((workspace) => {
+      delete process.env["AMC_VAULT_PASSPHRASE"];
+      lockVault(workspace);
+      expect(() => createFirstApprovalPolicySync(workspace)).toThrow();
+      expect(existsSync(approvalPolicyPath(workspace))).toBe(false);
+      process.env["AMC_VAULT_PASSPHRASE"] = PASS;
+      createFirstApprovalPolicySync(workspace);
+      expect(verifyApprovalPolicySignature(workspace).valid).toBe(true);
     });
   });
 

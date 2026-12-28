@@ -5,7 +5,8 @@ import { STAGE_SHORT } from "../a4Plain.js";
 import { missingToolMessage } from "../a4Choices.js";
 import { isAnswered } from "./answers.js";
 import { backTo, folder, lead, pill, row, sayWhy, stuck, writing } from "./briefView.js";
-import { budgets, liveRoute, papers, partQuestions, routes } from "./partQuestions.js";
+import { budgets, liveRoute, otherAis, papers, partQuestions, routes } from "./partQuestions.js";
+import { named } from "./needs.js";
 
 const input = (id, label, value, type = "text", prefix = "") => html`<label class="m-field">${label}
   <input id="part-${id}-${prefix}" name="${id}" type="${type}" value="${value}" data-part="${id}" data-prefix="${prefix}" data-enter="next"
@@ -14,7 +15,7 @@ const more = (id, text) => html`<div class="m-more"><input id="part-${id}" name=
   aria-label="Add your own answer" placeholder="Add your own answer" data-enter="more" maxlength="${id === "modelAllowlist" ? 128 : 2000}">${btn("Add", { act: "more" })}</div>`;
 
 /** A program of which AMC knows no list: the person writes the name of the model. */
-const byName = (q, value) => q.choices.some(c => c.value === value) ? undefined : q.choices.find(c => c.value.endsWith(":") && value.startsWith(c.value));
+const byName = (q, value) => q.choices.some(c => c.value === value && !value.endsWith(":")) ? undefined : q.choices.find(c => c.value.endsWith(":") && value.startsWith(c.value));
 
 function choices(q, edit) {
   const { id } = q, v = edit[id];
@@ -40,6 +41,16 @@ export function routePills(key, text, setup) {
   return html`${[...choices].map(r => pill("route", r, (key === "stagingRoutes" ? "While you test: " : "When it is live: ") + r, lines.includes(r)))}`;
 }
 
+/** The AIs of the company or program that is chosen. Where AMC has no list, the person writes the name. */
+function oneOf(s, prefix, name) {
+  const house = named(prefix.slice(0, -1)), list = s.ais?.[prefix], others = otherAis(s, prefix);
+  if (others.some(({ id }) => id === name)) return html`<label class="m-field">Which AI of ${house}?
+    <select id="part-providers-${prefix}" name="providers" data-part="providers" data-prefix="${prefix}">${
+      others.map(ai => html`<option value="${ai.id}"${ai.id === name && html` selected`}>${ai.name || ai.id}</option>`)}</select></label>`;
+  if (list === null) return html`<p role="status">AMC asks ${house} which AIs it has.</p>`;
+  return html`${list && !others.length && html`<p>${list.why ?? `AMC found no other AI of ${house}. You can write the name of one.`}</p>`}${input("providers", "Model name", name, "text", prefix)}`;
+}
+
 function otherFields(s, q, edit) {
   const id = q.id, value = edit[id];
   if (id === "autonomy" && value) return value === "advise" ? s.saved.tools?.length && html`<p>This removes the saved tools.</p>`
@@ -50,8 +61,8 @@ function otherFields(s, q, edit) {
   if (q.optional && !q.choices.length) return html`<p>AMC could not find choices for this question. Leave it open and check the full form.</p>`;
   if (id === "providers") {
     const prefix = byName(q, value)?.value;
-    return html`${s.providers && unavailable(s)}${prefix && input(id, "Model name", value.slice(prefix.length), "text", prefix)}
-      ${!s.providers ? html`<p>AMC could not read the list of AIs.</p>` : !q.initial && !s.providers.some(p => p.credential?.configured || p.local && p.models?.length && p.id !== "ondevice") &&
+    return html`${s.providers && unavailable(s)}${prefix && oneOf(s, prefix, value.slice(prefix.length))}
+      ${!s.providers ? html`<p>AMC could not read the list of AIs.</p>` : !q.initial && !s.providers.some(p => p.credential?.configured || p.local && (p.models ?? s.ais?.[p.id + ":"]?.models)?.length && p.id !== "ondevice") &&
         html`<p>No AI is connected yet. ${btn("Connect one", { to: "./connect", quiet: true })}</p>`}`;
   }
   if (id === "modelAllowlist") return html`${s.setup.providers === "stub" && html`<p>The practice AI has no route. Enter a real model and both routes here.</p>`}

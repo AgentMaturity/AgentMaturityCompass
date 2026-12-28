@@ -43,6 +43,8 @@ export interface NativeRunUsage {
   readonly cost?: NativeCostProjection;
   /** What the searches cost that a company made with a key, beside the requests above. Missing: none did. */
   readonly searchesUsd?: number;
+  /** Helpers that this session sent out. What they used stands in records of their own and in none of these numbers. Missing: none. */
+  readonly helpers?: number;
   readonly scope: "recorded-session";
   readonly status: "recorded" | "partial" | "unavailable" | "invalid";
   readonly requests: number;
@@ -182,11 +184,12 @@ export function projectNativeRunUsage(events: readonly EvidenceEvent[], sessionI
     if (values.cacheWriteTokens !== null) cacheInput = sum(cacheInput, values.cacheWriteTokens, event.id);
   }
   const requests = headers.size, searches = searchesUsd(events, id => id === sessionId);
+  const helpers = events.filter(row => row.session_id === sessionId && row.event_type === "agent_delegation_started").length;
   const providerRequests = requests - syntheticRequests;
   const invalid = issues.length > 0;
   if (invalid) for (const key of TOKEN_FIELDS) { totals[key].observedTokens = null; totals[key].reportedRequests = 0; }
   return {
-    cost: projectNativeCost(events, sessionId, now), ...(searches === 0 ? {} : { searchesUsd: searches }),
+    cost: projectNativeCost(events, sessionId, now), ...(searches === 0 ? {} : { searchesUsd: searches }), ...(helpers === 0 ? {} : { helpers }),
     scope: "recorded-session",
     status: invalid ? "invalid" : reportedRequests === 0 ? "unavailable" : completeRequests < providerRequests ? "partial" : "recorded",
     requests, syntheticRequests, reportedRequests, completeRequests,
@@ -343,6 +346,7 @@ export function renderNativeRunUsage(value: unknown, options: NativeUsageDisplay
   else lines.push(`  Cache-read share of reported input: ${(usage.cache.readShare * 100).toFixed(2)}% (${usage.cache.readTokens}/${usage.cache.inputTokens} tokens; ${usage.cache.eligibleRequests} complete reports).`);
   if (readableCoverage) lines.push(`  Rate coverage: ${usage.cache.excludedRequests} provider requests excluded; ${usage.cache.unreportedWriteRequests} eligible reports omit cache-write counts. This is not an all-request hit probability or a cost estimate.`);
   else lines.push("  Token-rate coverage: unavailable (serialized request counts disagree); no all-request probability or cost estimate is inferred.");
+  if (count(usage.helpers)) lines.push(`  Helpers sent out: ${usage.helpers}. What they used stands in records of their own and is not counted here.`);
   if (usage.syntheticRequests > 0) lines.push(`  ${usage.syntheticRequests} local demonstration requests excluded from provider/cache measurements.`);
   lines.push(...renderRequestReports(usage, options));
   lines.push(renderNativeCost(usage.cost));

@@ -19,6 +19,7 @@ import type { NativeTaskDescriptor, NativeTaskDescriptors } from "./nativeTaskDe
 import { browserPerson } from "../you/aboutYouPerson.js";
 import type { ChatWay } from "./chatWay.js";
 import type { Entry } from "./nativeTaskEntry.js";
+import { commandsOf, keepCommands } from "./nativeTaskRest.js";
 import { assertNotPaused } from "./nativeTaskPause.js";
 import { TOO_LONG } from "./nativeTaskProjection.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskState } from "./nativeTaskTypes.js";
@@ -53,6 +54,7 @@ export function nativeTaskPlaces(workspace: string, maxActive: number, descripto
       : "Four chats are busy, and AMC runs four at a time. Wait until one is finished, or stop one, then try again.");
   }
   async function takePlace(entry: Entry, replaces?: Entry): Promise<void> {
+    let asked: { readonly client: Entry["client"]; readonly commands: Awaited<ReturnType<typeof commandsOf>> } | undefined;
     for (;;) {
       checkStart(entry);
       const idle = descriptors.lock(() => {
@@ -68,6 +70,11 @@ export function nativeTaskPlaces(workspace: string, maxActive: number, descripto
           Number(b === replaces) - Number(a === replaces) || works(a) - works(b) || other(a) - other(b) || a.touchedAt - b.touchedAt)[0];
       });
       if (!idle) return;
+      if (!idle.finishing) {
+        // Its person reads later what ran. The answer takes a moment, and a message can come meanwhile. So AMC chooses again after it.
+        if (asked === undefined || asked.client !== idle.client) { asked = { client: idle.client, commands: await commandsOf(idle) }; continue; }
+        keepCommands(idle, asked.commands);
+      }
       await stop(idle);
     }
   }
@@ -129,6 +136,7 @@ export function checkStart(entry: Entry, signal = entry.startupAbort.signal): vo
 export async function startProgram(entry: Entry, start: () => Promise<void>): Promise<void> {
   if (entry.preparation || entry.finishing) throw new NativeTaskServiceError("TURN_BUSY", 409, BUSY.starting!);
   entry.checkingStart = true;
+  entry.background = undefined;
   entry.state = "starting";
   entry.startupCancelled = false;
   entry.startupAbort = new AbortController();
