@@ -579,7 +579,7 @@ function aboutAi({ ai, address, key: named, details = false, usual, programs = [
     return here.length > 0 ? here.map(({ id, label }) => ({ name: label, value: id })) : [choice];
   });
   const pathOf = (answer: AiAnswers): string => pathFor(kept(answer)?.routePrefix ?? templateOf(answer).routePrefix);
-  const isPath = (path: string): Said => !/^(?:\/[\w-]+)+$/.test(path) ? "Write it with a / in front, for example /openai." : pathFor(path) === path || `Others use this path already. Take ${pathFor(path)}, or choose another one.`;
+  const isPath = (path: string): Said => !/^(?:\/[\w-]+)+$/.test(path) ? "Write it with a / in front, for example /openai." : pathFor(path) === path || `This path belongs to others. Take ${pathFor(path)}, or choose another one.`;
   return {
     questions: [
       { type: "select", name: "templateId", message: "Which AI does it use?", default: now ? NOW : usual ? USUAL : "openai", when: ai === undefined,

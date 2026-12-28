@@ -17,9 +17,9 @@ import { aiCalled, knownAis, saveKey, type AgentAi } from "./agentAdd.js";
 
 type Upstream = GatewayConfig["upstreams"][string];
 
-/** The first name that fits: the wished one, with the id of the agent behind it, then with a number. */
+/** The first name that fits: the wished one, with the id of the agent behind it, then with a number. A path of an agent's own never stands below another path. */
 function nameThatFits(wished: string, agentId: string, fits: (name: string) => boolean): string {
-  const own = wished.endsWith(`-${agentId}`) ? wished : `${wished}-${agentId}`;
+  const flat = wished.replace(/(?!^)\//g, "-"), own = flat.endsWith(`-${agentId}`) ? flat : `${flat}-${agentId}`;
   let name = fits(wished) ? wished : own;
   for (let next = 2; !fits(name); next += 1) name = `${own}-${next}`;
   return name;
@@ -30,12 +30,19 @@ function programsOf(workspace: string): Readonly<Record<string, AdapterAgentProf
   try { return loadAdaptersConfig(workspace).adapters.perAgent; } catch { return {}; }
 }
 
-/** The path on the gateway that this agent can have to itself: nothing of another agent names it, signed or not, and its route belongs to this agent. */
+/** The gateway takes the longest path that fits, so a path below another one takes its questions. */
+function isAtOrBelow(path: string, other: string): boolean {
+  const top = other.replace(/\/+$/, "");
+  return top !== "" && (path === top || path.startsWith(`${top}/`));
+}
+
+/** The path on the gateway that this agent can have to itself: no path of another agent, signed or not, is this one or stands above it. */
 function pathFor(workspace: string, agentId: string, { routes }: GatewayConfig): (wished: string) => string {
-  const others = new Set([...["default", ...listAgents(workspace).map(({ id }) => id)].flatMap((id) => {
+  const others = [...["default", ...listAgents(workspace).map(({ id }) => id)].flatMap((id) => {
     try { return id === agentId ? [] : [loadAgentConfig(workspace, id).provider.routePrefix]; } catch { return []; } // no file, or none that AMC can read
-  }), ...Object.entries(programsOf(workspace)).flatMap(([id, { preferredProviderRoute }]) => (id === agentId ? [] : [preferredProviderRoute]))]);
-  return (wished) => nameThatFits(wished, agentId, (path) => !others.has(path) && routes.every(({ prefix, agentId: owner = "default" }) => prefix !== path || owner === agentId));
+  }), ...Object.entries(programsOf(workspace)).flatMap(([id, { preferredProviderRoute }]) => (id === agentId ? [] : [preferredProviderRoute])),
+    ...routes.flatMap(({ prefix, agentId: owner = "default" }) => (owner === agentId ? [] : [prefix]))];
+  return (wished) => nameThatFits(wished, agentId, (path) => !others.some((other) => isAtOrBelow(path, other)));
 }
 
 /** The host that the gateway asks, with the names of the environment in its address filled in. */
@@ -47,8 +54,8 @@ function hostOf(config: GatewayConfig, upstream: Pick<Upstream, "baseUrl" | "aut
 interface NewWay { readonly config: GatewayConfig; readonly ai: AgentAi; readonly stays: readonly string[] }
 /**
  * The settings of the gateway with the AI of this agent. What anybody else uses stays as it is: with another address or key than the shared
- * upstream has, the agent gets one of its own. Every field that this command does not ask about stays, and so does every limit that counted
- * for the agent or at this AI. `stays` says those to the person.
+ * upstream has, the agent gets one of its own. Every limit that counted for the agent or at this AI stays, and the host that the agent
+ * leaves keeps the limits of its route. `stays` says those to the person.
  */
 function wayFor(config: GatewayConfig, agentId: string, now: AgentAi, ai: AgentAi): NewWay {
   const { routes, upstreams } = config, mine = ({ prefix }: { prefix: string }) => prefix === ai.routePrefix;
@@ -57,19 +64,25 @@ function wayFor(config: GatewayConfig, agentId: string, now: AgentAi, ai: AgentA
     const there = upstreams[id], users = routes.filter(({ upstream }) => upstream === id);
     return there === undefined || same(there) || (users.length > 0 && users.every(mine));
   });
-  const host = hostOf(config, ai), asked = Object.keys(upstreams).filter((id) => hostOf(config, upstreams[id]!) === host);
-  const there = upstreams[upstreamId] ?? (asked.includes(ai.upstreamId) ? upstreams[ai.upstreamId] : undefined);
+  const host = hostOf(config, ai), idsAt = (name: string) => Object.keys(upstreams).filter((id) => hostOf(config, upstreams[id]!) === name), asked = idsAt(host);
+  // What an address may lead to belongs to that host, so it comes along only when the host stays the same.
+  const there = upstreams[[upstreamId, ai.upstreamId].find((id) => asked.includes(id)) ?? ""];
   const upstream: Upstream = { ...there, ...(isThisComputer(host) && { allowLocalhost: true }), baseUrl: ai.baseUrl, auth: ai.auth, providerId: ai.templateId };
   const inside = [...(upstream.allowLocalhost && !isThisComputer(host) ? ["this computer"] : []), ...(upstream.allowNonPublicAddresses ?? [])];
   const before = [routes.find(({ prefix }) => prefix === now.routePrefix)?.upstream, ai.upstreamId, upstreamId, ...asked];
   const limits = [...new Set(routes.filter((route) => mine(route) || before.includes(route.upstream)).flatMap(({ refuseRequestFields = [] }) => refuseRequestFields))];
-  // The gateway keeps a limit for the whole host: every question that goes there is looked at.
+  // The gateway keeps a limit for the whole host: every question that goes there is looked at. So the host that the agent leaves keeps its limits too.
+  const own = routes.find(mine), left = own && upstreams[own.upstream], hostBefore = left ? hostOf(config, left) : host;
+  const stay = routes.filter((one) => !mine(one) && hostBefore !== host && idsAt(hostBefore).includes(one.upstream));
+  const lost = stay.length === 0 ? [] : (own?.refuseRequestFields ?? []).filter((limit) => stay.every(({ refuseRequestFields = [] }) => !refuseRequestFields.includes(limit)));
   const asBefore = limits.every((limit) => routes.some(({ upstream, refuseRequestFields = [] }) => asked.includes(upstream) && refuseRequestFields.includes(limit)));
-  const route = { stripPrefix: true, ...routes.find(mine), prefix: ai.routePrefix, upstream: upstreamId, openaiCompatible: ai.openaiCompatible, agentId, ...(limits.length > 0 && { refuseRequestFields: limits }) };
-  return { config: { ...config, upstreams: { ...upstreams, [upstreamId]: upstream }, routes: [...routes.filter((one) => !mine(one)), route] }, ai: { ...ai, upstreamId }, stays: [
+  const route = { stripPrefix: true, ...own, prefix: ai.routePrefix, upstream: upstreamId, openaiCompatible: ai.openaiCompatible, agentId, ...(limits.length > 0 && { refuseRequestFields: limits }) };
+  const others = routes.filter((one) => !mine(one)).map((one) => (lost.length > 0 && stay.includes(one) ? { ...one, refuseRequestFields: [...(one.refuseRequestFields ?? []), ...lost] } : one));
+  return { config: { ...config, upstreams: { ...upstreams, [upstreamId]: upstream }, routes: [...others, route] }, ai: { ...ai, upstreamId }, stays: [
     ...(limits.length === 0 ? [] : [`The gateway ${asBefore ? "refuses there, as before," : "then refuses there, for every agent,"} questions that hold: ${limits.join(", ")}`]),
+    ...(lost.length === 0 ? [] : [`For the agents that still ask ${hostBefore}, these limits stay: ${lost.join(", ")}`]),
     ...(inside.length === 0 ? [] : [`This address may lead to, as before: ${inside.join(", ")}`]),
-    ...(routes.some((one) => mine(one) && !(upstreams[one.upstream] && same(upstreams[one.upstream]!))) ? ["Every program that uses this path asks there from then on"] : [])] };
+    ...(own && !(left && same(left)) ? ["Every program that uses this path asks there from then on"] : [])] };
 }
 
 /** What gets signed, for a person to read before the yes: the address and its key in one line, and what stays as it is now. */
