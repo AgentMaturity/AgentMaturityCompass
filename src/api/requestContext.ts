@@ -63,7 +63,7 @@ function describeDetail(detail: unknown): ApiErrorLogLine['detail'] {
   const error = detail instanceof Error ? detail : undefined;
   const message = redact(error ? error.message : String(detail)).slice(0, MAX_DETAIL_MESSAGE_CHARS);
   const stack = error?.stack ? redact(error.stack).split('\n').slice(0, MAX_STACK_LINES).join('\n') : undefined;
-  return { ...(error ? { name: error.name } : {}), message, ...(stack ? { stack } : {}) };
+  return { ...(error && typeof error.name === "string" ? { name: redact(error.name).slice(0, MAX_DETAIL_MESSAGE_CHARS) } : {}), message, ...(stack ? { stack } : {}) };
 }
 
 /** One JSON line per error response: id, method, pathname and status; never headers, bodies, query strings or cookies. */

@@ -106,6 +106,18 @@ describe("internal errors never reach the response body (P1-55)", () => {
     expect(lines[0]!.detail).toBeUndefined();
   });
 
+  test("API logs redact the name, message and stack of a provider error", () => {
+    const { res, state } = responseDouble();
+    const token = "abcdef0123456789";
+    const error = Object.assign(new Error(`upstream refused Bearer ${token}`), { name: `Provider rejected Bearer ${token}` });
+    apiInternalError(res, error);
+    expect(state.status).toBe(500);
+    expect(state.body).not.toContain(token);
+    expect(lines).toHaveLength(1);
+    expect(JSON.stringify(lines)).not.toContain(token);
+    expect(lines[0]!.detail!.name).toContain("<AMC_REDACTED>");
+  });
+
   test("the log line redacts secrets and caps the detail", () => {
     const { res } = responseDouble();
     apiError(res, 500, `upstream refused Bearer abcdef0123456789 ${"y".repeat(5_000)}`);
