@@ -27,7 +27,7 @@ const MAX_LINE = 400;
 /** Letters of a command that /show writes. */
 const WHOLE_TARGET = 20_000;
 
-type Ending = "done" | "failed" | "refused" | "refused-by-person" | "simulated" | "stopped" | "unknown";
+type Ending = "done" | "failed" | "refused" | "refused-by-person" | "simulated" | "stopped" | "never-began" | "unknown";
 export interface EndedStep {
   readonly kind: "ended";
   readonly id: string;
@@ -111,7 +111,7 @@ function linesOf(tool: string, text: string, call: Record<string, unknown>): str
 /** Reads steps from checked rows, one row after the other. */
 export function createStepReader(workspace: string) {
   const calls = new Map<string, { readonly tool: string; readonly at: number; readonly event: EvidenceEvent }>();
-  const asked = new Map<string, string>(), no = new Set<string>(), open = new Set<string>(), tried = new Set<string>(), ends = commandEnds(workspace);
+  const asked = new Map<string, string>(), no = new Set<string>(), open = new Set<string>(), waits = new Set<string>(), tried = new Set<string>(), ends = commandEnds(workspace);
   let count = 0;
   return {
     /** A person said no to this call. */
@@ -120,10 +120,11 @@ export function createStepReader(workspace: string) {
     read(event: EvidenceEvent, whole = false): Exclude<StepFrame, { kind: "chat" | "list" | "lost" | "thinking" }> | null {
       const row = meta(event), id = row.toolCallId, end = ends(event);
       if (event.event_type === "turn/start") { count = 0; calls.clear(); }
-      if (event.event_type === "approval/request" && typeof row.approvalId === "string" && typeof id === "string") asked.set(row.approvalId, id);
+      if (event.event_type === "approval/request" && typeof row.approvalId === "string" && typeof id === "string") { asked.set(row.approvalId, id); waits.add(id); }
       if (event.event_type === "approval/answer") {
         const answer = readApprovalAnswerMeta(event.meta_json), call = answer === null ? undefined : asked.get(answer.approvalId);
         if (call !== undefined && answer?.answer === "deny") no.add(call);
+        if (call !== undefined && answer?.answer === "allow") waits.delete(call);
         // The person stopped, or the time ran out.
         if (call !== undefined && answer?.answer === "unavailable" && answer.approvalRequestId !== null) open.add(call);
       }
@@ -142,7 +143,7 @@ export function createStepReader(workspace: string) {
       const call = calls.get(id), tool = call?.tool ?? "tool", read = readText(workspace, event), text = "text" in read ? read.text : "";
       const simulated = row.outcome === "OK" && tried.has(id);
       const ending: Ending = simulated ? "simulated" : row.outcome === "OK" ? "done" : row.outcome === "DENIED" ? no.has(id) ? "refused-by-person" : "refused"
-        : end?.fine === true ? "done" : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? "stopped" : "unknown";
+        : end?.fine === true ? "done" : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? waits.has(id) ? "never-began" : "stopped" : "unknown";
       const lines = "problem" in read ? [] : linesOf(tool, text, callArguments(workspace, call?.event));
       const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
       const said = "problem" in read ? read.problem : ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
@@ -170,13 +171,13 @@ export function readStepLine(raw: string): StepFrame | null {
 export const stepNow = (step: { readonly tool: string; readonly target: string }): string => phrase(step.tool, step.target, 0);
 
 const SIGNS: Readonly<Record<Ending, () => string>> = { done: () => chalk.green("✓"), failed: () => chalk.red("✗"), refused: () => chalk.red("✗"), "refused-by-person": () => chalk.red("✗"),
-  simulated: () => chalk.yellow("○"), stopped: () => chalk.yellow("○"), unknown: () => chalk.yellow("?") };
+  simulated: () => chalk.yellow("○"), stopped: () => chalk.yellow("○"), "never-began": () => chalk.red("✗"), unknown: () => chalk.yellow("?") };
 
 function headOf(step: EndedStep): string {
   const did = phrase(step.tool, step.target, 1), not = `Did not ${phrase(step.tool, step.target, 2)}`, said = escapeTerminalControls(step.said);
   const words = step.ending === "done" ? `${did}${said === "" ? "" : ` · ${said}`}` : step.ending === "failed" ? `${did} · failed${said === "" ? "" : `: ${said}`}`
     : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? `${not} · refused${said === "" ? "" : `: ${said}`}`
-      : step.ending === "simulated" ? `${not} · only simulated${said === "" ? "" : `: ${said}`}` : step.ending === "stopped" ? `${did} · stopped` : `${did} · AMC does not know how it ended${said === "" ? "" : `: ${said}`}`;
+      : step.ending === "simulated" ? `${not} · only simulated${said === "" ? "" : `: ${said}`}` : step.ending === "never-began" ? `${not} · stopped` : step.ending === "stopped" ? `${did} · stopped` : `${did} · AMC does not know how it ended${said === "" ? "" : `: ${said}`}`;
   return `  ${SIGNS[step.ending]()} ${words}`;
 }
 
