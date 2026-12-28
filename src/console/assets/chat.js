@@ -69,7 +69,7 @@ import { endLine } from "./chat/aiFacts.js";
 import { isCovered } from "./look/coverRule.js";
 import { asideActs } from "./chat/aside.js";
 import { nameTab } from "./look/notices.js";
-import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
+import { forgetThoughts, readThoughts, workActs } from "./chat/workSeen.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
 import { keepTick, talk } from "./chat/talk.js";
@@ -466,7 +466,7 @@ const acts = {
   ...madeActs, ...dockActs, ...cardActs, ...makeActs, ...agentPlanActs,
   ...questionActs,
   ...readingActs,
-  ...resultActs,
+  ...resultActs, ...workActs,
   slash: (act, _, api) => act === "fork" ? acts.control(act, leaveSlash(act, api), api) : acts[act](undefined, leaveSlash(act, api), api), elsewhere,
   ...folderActs(),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */

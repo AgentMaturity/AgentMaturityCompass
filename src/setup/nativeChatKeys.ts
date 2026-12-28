@@ -10,6 +10,7 @@ export const CHAT_KEYS = {
   search: { title: "Search your earlier questions", first: "ctrl+r", as: { name: "r", ctrl: true } },
   editor: { title: "Open your editor", first: "ctrl+g", as: { name: "g", ctrl: true } },
   thinking: { title: "Show or hide what the AI thinks", first: "ctrl+t", as: { name: "t", ctrl: true } },
+  steps: { title: "Show the steps of the last answer", first: "ctrl+o", as: { name: "o", ctrl: true } },
   // A terminal of Windows keeps Ctrl+V for its own pasting, and with a picture in the clipboard it sends nothing.
   picture: { title: "Add the picture from the clipboard", first: process.platform === "win32" ? "alt+v" : "ctrl+v", as: { name: "v", ctrl: true } }
 } as const satisfies Record<string, { readonly title: string; readonly first: string; readonly as: Key }>;

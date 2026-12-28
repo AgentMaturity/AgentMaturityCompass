@@ -61,6 +61,7 @@ While an answer is being written, **Enter** keeps your message until the answer 
 | Choose how hard the AI thinks | Command+Shift+E | Ctrl+Alt+E |
 | Next way of working, in the message box | Shift+Tab | Shift+Tab |
 | Find words in this chat | Command+F in the Mac app | No key |
+| Show or hide the steps of the last answer | Control+O | Ctrl+Alt+O |
 | Next chat | Command+Shift+. | Ctrl+Shift+. |
 | Chat before | Command+Shift+, | Ctrl+Shift+, |
 | Next chat that waits for you | Command+Option+A | Ctrl+Alt+A |
