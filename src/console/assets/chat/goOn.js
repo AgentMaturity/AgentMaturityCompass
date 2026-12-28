@@ -180,9 +180,9 @@ async function checksHere({ task, settings, setup }) {
   if (task?.validationSelection) return { names: task.validationSelection.checkIds };
   const here = await apiGet("/api/v1/policy/ai-rules").then(({ data }) => data?.checks, () => null);
   if (!here) return { names: [] };
-  const { checks, refusal } = here, closed = checks.find(({ allowed }) => !allowed);
+  const { checks, refusal, watch } = here, closed = checks.find(({ allowed }) => !allowed);
   const problem = refusal || closed && `The rules here do not allow the check ${closed.title}, so AMC cannot run it.` || checks.length === 0 && "No check is on the list of this folder yet.";
-  return { names: checks.map(({ title }) => title), problem };
+  return { names: checks.map(({ title }) => title), problem, unwatched: watch.length === 0 };
 }
 
 const needsCheck = (problem, me) => html`<h2 tabindex="-1">A goal needs a check</h2>
@@ -190,19 +190,21 @@ const needsCheck = (problem, me) => html`<h2 tabindex="-1">A goal needs a check<
   <p>${problem}${!owner(me) && " An owner can change that."}</p>
   <div class="actions">${btn(owner(me) ? "Find checks for this project" : "See the checks", { to: "./ai-rules#checks", go: true })}${btn("Not now", { act: "amc-shut" })}</div>`;
 
-/** Before anything goes out: what measures the goal, what ends it, and how many rounds at most. One press starts it. */
-const howMany = (names, goal, task) => html`<h2 tabindex="-1">Work until the checks pass</h2>
+/** Before anything goes out: what measures the goal, what ends it, and how many rounds at most. One press starts it.
+ *  `unwatched`: no owner named files that AMC compares for the checks, so `touched` says nothing here. */
+const howMany = (names, goal, task, unwatched, me) => html`<h2 tabindex="-1">Work until the checks pass</h2>
   ${goal && html`<p><strong>${goal.length > 200 ? `${goal.slice(0, 200)}…` : goal}</strong></p>`}
   ${task && touched(task) && html`<p>In the last answer, the AI changed files that the checks use. AMC takes them as they are now, so look at them before you start.</p>`}
   <p>After each answer that changed files, AMC runs the checks of this folder${names.length > 0 && html`: ${names.join(", ")}`}. ${goal ? "The goal is reached" : "The work is done"} when they pass. What the AI says about it does not count.</p>
+  ${unwatched && html`<p>An AI can make a check pass by changing the test. AMC does not watch for that in this folder yet.${owner(me) && html` <a class="link" href="./ai-rules#checks">Let AMC watch the test files</a>`}</p>`}
   <p>Each round costs a question to the AI, and your limits for a chat hold over all rounds. What needs your yes still needs it. It stops when an answer changes no file and when the AI needs you. Keep this page open.</p>
   <p id="c-rounds">How many rounds at most?</p>
   <div class="actions" role="group" aria-labelledby="c-rounds">${OFTEN.map((many) => btn(`${many} rounds`, { act: "goal-start", val: JSON.stringify([many, goal]), go: many === USUAL }))}${btn("Not now", { act: "amc-shut", quiet: true })}</div>`;
 
 /** Opens the box, or says what is missing first. `goal`: the words of the person, or "" after a check that failed. */
 async function offerGoal(api, goal) {
-  const { open } = api.state, view = now(api.state), { names, problem } = await checksHere(view);
-  if (api.state.open === open) api.show(problem ? needsCheck(problem, api.me) : howMany(names, goal, view.task), { label: problem ? "A goal needs a check" : "Work until the checks pass", look: "ask" });
+  const { open } = api.state, view = now(api.state), { names, problem, unwatched } = await checksHere(view);
+  if (api.state.open === open) api.show(problem ? needsCheck(problem, api.me) : howMany(names, goal, view.task, unwatched, api.me), { label: problem ? "A goal needs a check" : "Work until the checks pass", look: "ask" });
 }
 
 const goalIn = (typed) => clean(typed).replace(/^\/goal/, "").trim();
