@@ -6,6 +6,8 @@
 import YAML from "yaml";
 import { approvalPolicyPath, captureApprovalPolicyPublication, createFirstApprovalPolicySync } from "../approvals/approvalPolicyEngine.js";
 import { approvalPolicySchema, type ApprovalClassPolicy, type ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
+import { peopleState } from "../auth/firstPerson.js";
+import type { UserRole } from "../auth/roles.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { newestSignedRows } from "../governor/newestSignedRow.js";
 import { peopleWho, type RulesInForce } from "../governor/yesOutcomes.js";
@@ -22,6 +24,7 @@ import { approvalRuleForCall, OWN_YES_TOOLS } from "./callRule.js";
 import { ListRefusal } from "./listRefusal.js";
 
 const TWO_PEOPLE = "Two people work here, so two have to say yes.";
+const WHO_IS_HERE = "AMC cannot say who works here, so two people have to say yes.";
 /** What an own yes can be enough for. Every sentence names this and nothing else. */
 export type OwnYesKind = "commands" | "web";
 const KINDS = {
@@ -45,16 +48,26 @@ const withNames = (policy: ApprovalPolicy, on: boolean, kinds: readonly OwnYesKi
 }, policy);
 export const withoutOwnYes = (policy: ApprovalPolicy, kinds: readonly OwnYesKind[]): ApprovalPolicy => withNames(policy, false, kinds);
 
-/** Why the own yes cannot count here, or null. `fenced` says whether commands run in the fence, now or after the change that comes with it. */
-export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boolean): string | null {
-  const { approvals, people, organisation, workspace } = rules, { actionClass, does, what } = KINDS[kind], call = callOf(kind);
+/**
+ * The roles of the one person whose yes it would be, or why there is none. A person at the terminal of this computer answers as an
+ * owner (approvals/approvalQuorum.ts): while nobody has made an account that is the only person here, and afterwards the one account has to be an owner's.
+ */
+function rolesHere({ people, workspace }: RulesInForce, terminal: boolean): readonly UserRole[] | string {
+  if (people === null) return WHO_IS_HERE;
+  if (people.length > 1) return TWO_PEOPLE;
+  const [person] = people;
+  if (!terminal) return person?.roles ?? "Make your account first. Then AMC knows whose yes it is.";
+  try { return peopleState(workspace) !== "owner" || person?.roles.includes("OWNER") ? ["OWNER"] : "Only an owner can say here that one yes is enough."; } catch { return WHO_IS_HERE; }
+}
+
+/** Why the own yes cannot count here, or null. `fenced` says whether commands run in the fence, now or after the change that comes with it. `terminal`: the person signs at the terminal of this computer. */
+export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boolean, terminal = false): string | null {
+  const { approvals, organisation, workspace } = rules, { actionClass, does, what } = KINDS[kind], call = callOf(kind);
   if (approvals === null || ruleOf(approvals, kind) === undefined) return "AMC could not check the rules about who has to say yes. Look at them in House rules first.";
   if (kind === "commands" && !fenced) return "Commands need a fence here, so that your own yes can be enough.";
-  if (people === null) return "AMC cannot say who works here, so two people have to say yes.";
-  if (people.length > 1) return TWO_PEOPLE;
-  const then = approvalRuleForCall(withNames(approvals, true, [kind]), call), [person] = people;
-  if (person === undefined) return "Make your account first. Then AMC knows whose yes it is.";
-  if (!person.roles.some((role) => then.rolesAllowed.includes(role))) return `The rules here do not let you say yes when an agent wants to ${does}. Look at them in House rules.`;
+  const roles = rolesHere(rules, terminal), then = approvalRuleForCall(withNames(approvals, true, [kind]), call);
+  if (typeof roles === "string") return roles;
+  if (!roles.some((role) => then.rolesAllowed.includes(role))) return `The rules here do not let you say yes when an agent wants to ${does}. Look at them in House rules.`;
   try { if (!alone(managedApprovalRule(organisation, then, call.toolName, actionClass))) return `Your organisation asks two people for ${what}.`; }
   catch { return "AMC could not check the rules of your organisation, so two people have to say yes."; }
   try {
@@ -69,11 +82,11 @@ const inUse = ({ tools }: ToolsConfig, kind: OwnYesKind): boolean => tools.allow
   context?.kind !== "mcp" && toolsOf(kind).includes(name) && (kind !== "commands" || (nativeSandbox !== undefined && nativeSandbox.remote === undefined)));
 /**
  * An own yes from before, when its tool comes back into the list. For commands it always ends: the owner signs it again,
- * with the password. For web pages it stays only while it could be signed today, and the owner reads that it does.
+ * with the password. For web pages it stays only while it could be signed today, on the page or at the terminal, and the owner reads that it does.
  */
 export function ownYesReturns(rules: RulesInForce, before: ToolsConfig, after: ToolsConfig): { readonly ends: readonly OwnYesKind[]; readonly stays: readonly OwnYesKind[] } {
   const back = OWN_YES_KINDS.filter((kind) => ownYesOn(rules.approvals, kind) && !oneIsEnough(rules.approvals, kind) && !inUse(before, kind) && inUse(after, kind));
-  const ends = back.filter((kind) => kind === "commands" || ownYesRefusal(rules, kind, true) !== null);
+  const ends = back.filter((kind) => kind === "commands" || (ownYesRefusal(rules, kind, true) !== null && ownYesRefusal(rules, kind, true, true) !== null));
   return { ends, stays: back.filter((kind) => !ends.includes(kind)) };
 }
 export const staysWords = (kind: OwnYesKind): string => `Your own yes from before is enough to ${KINDS[kind].does} in a chat.`;
@@ -87,13 +100,13 @@ export const asksForTwoAgain = (rules: RulesInForce): OwnYesKind[] => OWN_YES_KI
 });
 
 export interface OwnYesPreview { readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[] }
-interface Asked { readonly rules: RulesInForce; readonly kinds: readonly OwnYesKind[]; readonly on: boolean; readonly fenced: boolean }
+interface Asked { readonly rules: RulesInForce; readonly kinds: readonly OwnYesKind[]; readonly on: boolean; readonly fenced: boolean; readonly terminal?: boolean }
 
 /** What changes when the own yes begins or ends to be enough. Throws when AMC would not sign it. */
-export function previewOwnYes({ rules, kinds, on, fenced }: Asked): OwnYesPreview {
+export function previewOwnYes({ rules, kinds, on, fenced, terminal }: Asked): OwnYesPreview {
   const policy = rules.approvals;
   if (kinds.every((kind) => ownYesOn(policy, kind) === on)) throw new ListRefusal("NOTHING_TO_CHANGE", "There is nothing to change. The rules say this already.");
-  for (const kind of on ? kinds : []) { const refusal = ownYesRefusal(rules, kind, fenced); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); }
+  for (const kind of on ? kinds : []) { const refusal = ownYesRefusal(rules, kind, fenced, terminal); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); }
   const people = (kind: OwnYesKind): string => { const { requiredApprovals: needed } = ruleOf(policy, kind)!; return needed === 2 ? "two" : String(needed); };
   const words = kinds.map((kind) => on ? `Your own yes is enough to ${KINDS[kind].does} in a chat. A question waits 15 minutes.` : `To ${KINDS[kind].does}, an agent needs a yes from ${people(kind)} different people again.`);
   const weaker = on ? kinds.map((kind) => `One yes is enough for ${KINDS[kind].what}, and it may be yours. Until now ${people(kind)} people had to say yes.`) : [];

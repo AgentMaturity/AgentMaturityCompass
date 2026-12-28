@@ -1,14 +1,13 @@
 /** "Always, in this folder" at a question in the terminal: the same signed rule as on the page "What an AI may do", for exactly this command, or for all commands that only look when it is one of them. */
-import type { Need } from "../tools/builtin/askUserTool.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
 import { askRefusal, CLOSE_NAMES_FIRST, keepsQuestion } from "./commandQuestions.js";
 import { aboutSites, editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
-import { commandsRefusal, letCommandsRun, rulesNow } from "./commandsOn.js";
+import { commandsRefusal, FENCED, letCommandsRun, rulesNow } from "./commandsOn.js";
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
 import { LOOKING } from "./keptNames.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
-import { oneIsEnough } from "./ownYes.js";
+import { oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
 import { personRefusal } from "./rulesCli.js";
 
@@ -34,22 +33,39 @@ export const canOpenSites = (workspace: string): boolean => personRefusal(worksp
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
 
-/** Why the person at this terminal cannot open commands or a web page in this folder now, or null. Where two people have to say yes, a signature here would lead to a question that nobody can answer alone. */
-export function staysOffHere(workspace: string, need: Need): string | null {
-  const refusal = need === "command" ? commandsRefusal(workspace) : null;
-  if (refusal !== null) return refusal;
-  if (!canOpenSites(workspace)) return "An owner opens this in AMC, on the page What an AI may do.";
-  return oneIsEnough(rulesNow(workspace).approvals, need === "command" ? "commands" : "web") ? null
-    : `Two people have to say yes to ${need === "command" ? "a command" : "a web page"} here. When you work alone, your own yes can be enough: make your account with amc account, then open the page What an AI may do and ${need === "command" ? "switch commands on" : "add the site"} there.`;
+type Needed = { readonly page?: string };
+const THERE = "To get there, type amc up in another terminal window.";
+/**
+ * Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts).
+ * Where two people would have to say yes, the same paper says that the own yes of this person is enough: without it a signature here would lead
+ * to a question that nobody can answer alone. A refusal names the one thing to do next.
+ */
+const openNeed = (workspace: string, { page }: Needed) => async (more: Confirmed): Promise<ListPreview | ListSigned> => {
+  const input = { ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")), terminal: true as const };
+  const never = page === undefined ? commandsRefusal(workspace) : null;
+  if (never !== null) throw new ListRefusal("NOT_POSSIBLE", never);
+  const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true));
+  if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${refusal.includes("House rules") ? "" : "An owner opens this on the page What an AI may do. "}${THERE}`);
+  // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
+  return page === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
+};
+/** Why the person at this terminal cannot open this here now, or null. */
+export async function staysOffHere(workspace: string, need: Needed): Promise<string | null> {
+  try { await openNeed(workspace, need)({}); return null; }
+  catch (error) {
+    if (!(error instanceof ListRefusal)) throw error;
+    return error.code === "NOTHING_TO_CHANGE" ? "An owner opened it a moment ago. It counts from your next message on." : error.message;
+  }
 }
-/** Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts). True: it is open now. */
-export async function signNeed(workspace: string, { page }: { readonly page?: string }, say: Say, confirm: Confirm): Promise<boolean> {
-  const input = { workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")) };
-  return await shownAndSigned((more) => page === undefined ? letCommandsRun({ ...input, ...more, terminal: true }, []) : letPagesOpen({ ...input, ...more }, new URL(page).hostname, false), say, confirm, () => true);
+/** True: it is open now. */
+export async function signNeed(workspace: string, need: Needed, say: Say, confirm: Confirm): Promise<boolean> {
+  if (need.page === undefined) say(FENCED);
+  return await shownAndSigned(openNeed(workspace, need), say, confirm, () => true);
 }
 
 const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };
-async function shownAndSigned(change: (more: Pick<ListChangeInput, "approve" | "confirmed">) => Promise<ListPreview | ListSigned>, say: Say, confirm: Confirm, tells: (words: string) => boolean): Promise<boolean> {
+type Confirmed = Pick<ListChangeInput, "approve" | "confirmed">;
+async function shownAndSigned(change: (more: Confirmed) => Promise<ListPreview | ListSigned>, say: Say, confirm: Confirm, tells: (words: string) => boolean): Promise<boolean> {
   const seen = await change({});
   for (const line of [...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)]) say(line);
   if (!await confirm("Sign this for this folder?")) return false;
