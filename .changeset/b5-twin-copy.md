@@ -6,7 +6,7 @@ A chat can work in a copy of the folder. Your own files stay as they are, and tw
 
 - **On the page Chat**, open **What it may use** and choose **A copy of the folder**. AMC makes a linked Git copy on a branch of its own, for example `amc/new-prices`, or the chat goes on in a copy that is there. The line under the message box says where the AI works.
 - **In the terminal chat**, `/worktree` does the same, and `/worktree new-prices` takes a name of yours.
-- **Take the changes over…** on the page **What changed**, or `/worktree take`, brings them into your folder as open changes. When your folder changed in the same places, nothing changes and AMC names the files.
+- **Take the changes over…** on the page **What changed**, or `/worktree take`, brings them into your folder as open changes: exactly the files that you read, as they were then. What you staged with Git in the copy stays as it is. When your folder changed in the same places, nothing changes and AMC names the files.
 - **Commit these files…**, or `/commit`, keeps them on the branch of the copy.
 - **Remove the copy…**, or `/worktree remove`, works when a commit holds every change, or when you took it over into your folder. The branch stays.
 

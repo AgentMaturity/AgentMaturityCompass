@@ -52,6 +52,6 @@ test("Enter starts five rounds and leaves the next line for the chat", async () 
 test("a chat that runs no checks has no goal, and /help all names the command", async () => {
   const { runs, problems, said } = await chat(["/goal the page is green", "/help all"], { verifyOnStop: false });
   expect(runs).toEqual([]);
-  expect(problems[0]).toContain("A goal needs a check that says when it is reached.");
+  expect(problems[0]).toContain("This chat was started with --no-verify-on-stop, so no check runs here, and nothing could say when a goal is reached. Start a new chat without it.");
   expect(said).toContain("/goal ");
 }, 60_000);

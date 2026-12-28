@@ -50,8 +50,8 @@ export function runProcess(spec: ProcessSpec): RunningProcess {
     if (tee) (stream === "stdout" ? process.stdout : process.stderr).write(text);
     spec.onOutput?.(stream, text);
   };
-  const stdout = new OutputCollector(spec.maxCaptureBytes, spec.scrubValues, sink("stdout", spec.stdout === "tee"));
-  const stderr = new OutputCollector(spec.maxCaptureBytes, spec.scrubValues, sink("stderr", spec.stderr === "tee"));
+  const stdout = new OutputCollector(spec.maxCaptureBytes, spec.scrubValues, sink("stdout", spec.stdout === "tee"), spec.namedValues);
+  const stderr = new OutputCollector(spec.maxCaptureBytes, spec.scrubValues, sink("stderr", spec.stderr === "tee"), spec.namedValues);
   // Validate capture limits before the child can perform any effect.
   const child = spawn(program, [...spec.argv.slice(1)], {
     cwd: spec.cwd,
