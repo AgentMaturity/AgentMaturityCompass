@@ -2,7 +2,7 @@
  * What becomes of the work in a copy of the folder (./folderCopy.ts). A person takes it over into the folder, or takes the
  * copy away. A commit on the branch of the copy goes the way of every commit (./commitChange.ts). Git runs in AMC's fence.
  * Taking over never merges: when the folder changed in the same places, nothing changes and the person reads so. A copy with
- * work in it that no commit holds stays where it is. AMC signs a row before each step and one with the result.
+ * work in it that no commit holds, and that nobody took over, stays where it is. AMC signs a row before each step and one with the result.
  */
 import { randomBytes } from "node:crypto";
 import { lstatSync, realpathSync, rmSync } from "node:fs";
@@ -15,6 +15,7 @@ import { within } from "../sandbox/writeGrant.js";
 import { assertNobodyIn, SessionRewindRefused } from "../session/sessionRewind.js";
 import { rewindActor, type SignedInOwner } from "../session/sessionRewindApply.js";
 import type { ChangedFile } from "../session/sessionRewindChanges.js";
+import { regularFileStat, scanRegularFile } from "../tools/builtin/fsRegularFile.js";
 import { sha256Hex } from "../utils/hash.js";
 import { isClosedPath } from "./closedPaths.js";
 import { branchOf, COPIES, copyPlace, copyTop } from "./copyPlaces.js";
@@ -135,33 +136,61 @@ export async function takeOver(place: CopyPlace, mark: string, owner: SignedInOw
   } finally { rmSync(patch, { force: true }); }
 }
 
-/** What stands in the copy and in no commit. `leftOut`: no commit takes it, because Git leaves it out or because it usually holds keys. Both would be lost with the copy. */
-export async function onlyInCopy(place: CopyPlace): Promise<{ readonly open: readonly string[]; readonly leftOut: readonly string[] }> {
+/** What stands in the copy and in no commit. */
+export interface OnlyInCopy {
+  /** Nobody took it over yet, so it would be lost with the copy. */
+  readonly open: readonly string[];
+  /** No commit takes it, because Git leaves it out or because it usually holds keys. It would be lost too. */
+  readonly leftOut: readonly string[];
+  /** A person took it over into the folder. */
+  readonly taken: readonly string[];
+  /** Of these, what the folder holds with other words by now, or no more. */
+  readonly since: readonly string[];
+}
+
+/** Both hold the same words, or neither is there. */
+function sameFile(one: string, other: string): boolean {
+  try {
+    const first = regularFileStat(one), second = regularFileStat(other);
+    return first === null || second === null ? first === second : first.size === second.size && scanRegularFile(one).digest === scanRegularFile(other).digest;
+  } catch { return false; }
+}
+
+/** `work`: what workInCopy said a moment ago, for whoever asked already. */
+export async function onlyInCopy(place: CopyPlace, work?: CopyWork): Promise<OnlyInCopy> {
   assertPlace(place, NOT_REMOVED);
-  const git = await inPlaceOf(place, { copy: place.name });
+  const { name, backend } = place, git = await inPlaceOf(place, { copy: name });
   // Commits that lie on no branch would be lost with the copy.
-  await assertOnItsBranch(git, place.name, NOT_REMOVED);
+  await assertOnItsBranch(git, name, NOT_REMOVED);
   const { code, text, cut } = await git("status", "--porcelain", "-z", "--ignored", "--untracked-files=normal", "--no-renames");
   if (code !== 0) throw new GitRefused(`Git could not read the copy. ${NOT_REMOVED}`);
   const rows = text.split("\0").filter(Boolean), all = cut ? rows.slice(0, -1) : rows, stays = (one: string): boolean => one.startsWith("!!") || isClosedPath(one.slice(3));
-  return { open: all.filter((one) => !stays(one)).map((one) => one.slice(3)), leftOut: all.filter(stays).map((one) => one.slice(3)) };
+  const open = all.filter((one) => !stays(one)).map((one) => one.slice(3)), leftOut = all.filter(stays).map((one) => one.slice(3)), nothing = { taken: [], since: [] };
+  if (open.length === 0) return { open, leftOut, ...nothing };
+  // Git names a new folder with a stroke at its end, and not the files in it.
+  const { files, more } = work ?? await workInCopy(place), isOpen = (path: string): boolean => open.some((one) => one === path || (one.endsWith("/") && path.startsWith(one)));
+  const left = more ? open : files.map(({ path }) => path).filter(isOpen);
+  if (left.length > 0) return { open: left, leftOut, ...nothing };
+  const workspace = realpathSync(place.workspace), top = copyTop(workspace, name);
+  const taken = (await openGitChanges(workspace, { copy: name, lines: 1, ...(backend && { backend }) })).files.map(({ path }) => path).filter((path) => !isClosedPath(path));
+  return { open: [], leftOut, taken, since: taken.filter((path) => !sameFile(join(top, path), join(workspace, path))) };
 }
 
 export async function removeCopy(place: CopyPlace, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<{ readonly branch: string; readonly record: string } | null> {
   const { workspace, name } = place, row = signed(place, owner);
-  const look = async (): Promise<void> => {
+  const look = async (): Promise<readonly string[]> => {
     assertQuiet(place, NOT_REMOVED);
-    const { open, leftOut } = await onlyInCopy(place);
-    if (open.length > 0) throw new GitRefused(`No commit holds these yet: ${names(open)}. Commit them first, then remove the copy. ${NOT_REMOVED}`);
+    const { open, leftOut, taken } = await onlyInCopy(place);
+    if (open.length > 0) throw new GitRefused(`These are in no commit, and you did not take them over yet: ${names(open)}. Do one of the two, then remove the copy. ${NOT_REMOVED}`);
     if (leftOut.length > 0) throw new GitRefused(`No commit takes these: ${names(leftOut)}. Git leaves them out, or they usually hold keys. Move or delete them yourself in ${copyPlace(name)}, then remove the copy. ${NOT_REMOVED}`);
+    return taken;
   };
   await look();
   if (!await yes()) return null;
-  await look();
-  const intendedEventId = row("FOLDER_COPY_REMOVE_INTENDED");
+  const { length: takenOverBefore } = await look(), intendedEventId = row("FOLDER_COPY_REMOVE_INTENDED", { takenOverBefore });
   try {
-    // Without force, so that Git looks once more by itself. The fence keeps a part of its entry closed, so it ends with an error after the files are gone.
-    await (await inPlaceOf(place, { write: true }))(...WRITES, "worktree", "remove", "--", copyPlace(name));
+    // With force only for what a person took over. Else Git looks once more by itself. The fence keeps a part of its entry closed, so it ends with an error after the files are gone.
+    await (await inPlaceOf(place, { write: true }))(...WRITES, "worktree", "remove", ...(takenOverBefore > 0 ? ["--force"] : []), "--", copyPlace(name));
     if (lstatSync(copyTop(realpathSync(workspace), name), { throwIfNoEntry: false }) !== undefined) throw new GitRefused(`Git did not remove the copy. ${NOT_REMOVED}`);
     takeAway(realpathSync.native(workspace), name);
   } catch (error) {

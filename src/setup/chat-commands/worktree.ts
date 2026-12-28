@@ -66,13 +66,15 @@ async function take(chat: ChatCommandView): Promise<void> {
 }
 
 async function remove(chat: ChatCommandView): Promise<void> {
-  const { say, log } = chat, place = placeOf(chat, NOT_REMOVED), { open, leftOut } = await onlyInCopy(place);
+  const { say, log } = chat, place = placeOf(chat, NOT_REMOVED), { open, leftOut, since } = await onlyInCopy(place);
+  const list = (paths: readonly string[]): void => { for (const path of paths.slice(0, 20)) log(`  ${escapeTerminalControls(path)}`); };
   if (open.length > 0 || leftOut.length > 0) {
-    say(open.length > 0 ? `No commit holds these files yet, so they would be lost with the copy. /commit puts them on the branch of the copy. ${NOT_REMOVED}`
+    say(open.length > 0 ? `These files are in no commit, and you did not take them over yet, so they would be lost with the copy. /worktree take brings them into your folder, /commit puts them on the branch of the copy. ${NOT_REMOVED}`
       : `No commit takes these files: Git leaves them out, or they usually hold keys. Move or delete them yourself in .agents/copies/${place.name}. ${NOT_REMOVED}`);
-    for (const path of (open.length > 0 ? open : leftOut).slice(0, 20)) log(`  ${escapeTerminalControls(path)}`);
+    list(open.length > 0 ? open : leftOut);
     return;
   }
+  if (since.length > 0) { say("You took these files over, and your folder holds other words in them by now, or no longer has them. What the copy holds goes away with it:"); list(since); }
   const done = await removeCopy(place, undefined, () => typed(chat, "remove", `take the copy ${place.name} away`));
   if (done === null) { say(NOT_REMOVED); return; }
   chat.change({ chat: null });

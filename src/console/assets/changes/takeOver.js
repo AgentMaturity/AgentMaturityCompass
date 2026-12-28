@@ -34,12 +34,13 @@ function takeView({ files, stays, more }) {
     <form data-act="h-take-yes">${password("h-take-word")}<div class="actions"><button type="submit" class="btn go">Take ${files.length === 1 ? "it" : "them"} over</button>${NO}</div></form>`;
 }
 
-function goneView({ name, branch, open, leftOut }) {
-  if (open.length > 0) return html`<h2 tabindex="-1">The copy holds open changes</h2><p>No commit holds these files yet, so they would be lost with the copy. Commit them first. The commit stays on the branch ${branch}.</p>${names(open)}
-    <div class="actions">${btn("Commit these files…", { act: "h-commit", go: true })}${NO}</div>`;
+function goneView({ name, branch, open, leftOut, taken, since }) {
+  if (open.length > 0) return html`<h2 tabindex="-1">The copy holds open changes</h2><p>These files are in no commit, and you did not take them over yet. They would be lost with the copy. Take them over into your folder, or commit them. A commit stays on the branch ${branch}.</p>${names(open)}
+    <div class="actions">${btn("Take the changes over…", { act: "h-take", go: true })}${btn("Commit these files…", { act: "h-commit" })}${NO}</div>`;
   if (leftOut.length > 0) return html`<h2 tabindex="-1">The copy holds more files</h2><p>No commit takes these: Git leaves them out, or they usually hold keys. AMC does not delete them. Move or delete them yourself in <code>.agents/copies/${name}</code>. Then remove the copy.</p>${names(leftOut)}${CLOSE}`;
   return html`<h2 tabindex="-1">Remove the copy?</h2>
-    <p>Its folder goes away. Every change in it is in a commit, and the branch <strong>${branch}</strong> stays. You can still read this chat, but it cannot go on.</p>
+    <p>Its folder goes away. Every change in it is in a commit${taken.length > 0 && ", or you took it over into your folder"}, and the branch <strong>${branch}</strong> stays. You can still read this chat, but it cannot go on.</p>
+    ${since.length > 0 && html`<p>You took these files over, and your folder holds other words in them by now, or no longer has them. What the copy holds goes away with it.</p>${names(since)}`}
     <form data-act="h-gone-yes">${password("h-gone-word")}<div class="actions"><button type="submit" class="btn go">Remove the copy</button>${NO}</div></form>`;
 }
 
