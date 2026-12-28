@@ -22,7 +22,7 @@ export function beginsWith(api, words, turns, id) {
   const line = more ? html`${said} ${btn("Open the old chat", { act: "open", val: id, quiet: true })}` : words;
   api.draw({ next: line });
   field()?.closest(".c-talk")?.querySelector(".c-mark:last-child")?.scrollIntoView({ block: "nearest" }); // under a long answer it is out of sight
-  api.toast(said);
+  if (more) api.toast(said);
   return line;
 }
 
@@ -61,7 +61,9 @@ export async function copyWhole(api, send, { replaces = false, next: words }) {
   api.set({ chats: put(api.state.chats, copy, replaces && id) });
   await openChat(api, copy.taskId, replaces ? "replaceState" : "pushState");
   if (api.state.signedOut || api.me !== me || api.state.open !== copy.taskId || api.state.chat?.task.taskId !== copy.taskId || over(api.state.chat.task)) return;
-  return beginsWith(api, words, turns, id);
+  const line = beginsWith(api, words, turns, id);
+  if (line === words) api.toast(words);
+  return line;
 }
 
 /** "New chat from here" in the menu of a chat with a folder. */
