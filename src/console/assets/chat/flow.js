@@ -22,6 +22,7 @@ import { isPrivate } from "./private.js";
 import { along } from "./reading.js";
 import { unreadBack } from "./steer.js";
 import { alive, endsAt, joined, over, turnsOf } from "./turns.js";
+import { tellFull } from "./whole.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
@@ -167,6 +168,7 @@ export function stateFor(state, chat) {
 
 export const address = (id, how) => history[how]({ chat: id }, "", chatLocation(rawId(id)));
 
+export const TOO_LONG = "NATIVE_CHAT_TOO_LONG"; // what `read` says of a chat that AMC cannot open any more
 let opening = 0;
 let following = null; // { id, stop, look, broke }: the answer that this page follows. broke: its stream ended too early
 const poured = pour((text, more) => {
@@ -219,7 +221,9 @@ export async function openChat(api, id, how = "pushState") {
   if (api.state.pending || api.state.changing || api.state.steering || api.state.sent && !api.state.sent.there && !api.state.fail)
     return api.toast("Wait for AMC to confirm the message or refresh status.");
   const request = ++opening, original = api.state.sent;
-  const chat = id === "new" ? null : await read(id, 0, api.state.chat);
+  let chat = null;
+  try { if (id !== "new") chat = await read(id, 0, api.state.chat); }
+  catch (error) { if (error?.code !== TOO_LONG) throw error; return tellFull(api, id); }
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const next = stateFor(api.state, chat);
@@ -283,6 +287,7 @@ export function followOpen(api) {
         api.toast(programProblem(error), { stay: true });
       }
       if (error?.status === 404) return openChat(api, "new");
+      if (error?.code === TOO_LONG) return tellFull(api, open);
       if (error?.code === "NATIVE_EVIDENCE_UNAVAILABLE") api.toast(error.message, { stay: true });
       showNote("c-lost", true);
     }

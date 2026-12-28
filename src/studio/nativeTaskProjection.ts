@@ -161,13 +161,15 @@ export const MOST_EVENTS = 2_048, MOST_EVENT_BYTES = 8 * 1024 * 1024;
 const WHOLE_LOOK_MS = 60_000;
 /** About 480 steps that each read a page. One look at 18 MiB took a second and 600 MB of memory, so more is too slow today. */
 const MOST_CHAT_BYTES = 32 * 1024 * 1024, MOST_CHAT_ROWS = 100_000;
+/** One answer can take a chat past that limit. A copy of it is much shorter, so AMC reads up to this much once to make it. */
+export const MOST_COPIED_BYTES = 2 * MOST_CHAT_BYTES;
 export const TOO_LONG = "This chat has grown too long for AMC to open. Its record is whole. Go on in a new chat.";
 export class ChatTooLongError extends Error { constructor() { super(TOO_LONG); } }
 
 /** Authenticate before rendering. No summary or ACP stop code is promoted to a whole-ledger verdict. */
-export function authenticatedHistory(workspace: string, sessionId: string, agentId: string, history = loadSessionEventHistory({ workspace, sessionId, agentId })) {
+export function authenticatedHistory(workspace: string, sessionId: string, agentId: string, history = loadSessionEventHistory({ workspace, sessionId, agentId }), most = MOST_CHAT_BYTES) {
   const rows = history.events, bytes = rows.reduce((sum, row) => sum + Buffer.byteLength(row.meta_json), 0);
-  if (rows.length > MOST_CHAT_ROWS || bytes > MOST_CHAT_BYTES) throw new ChatTooLongError();
+  if (rows.length > MOST_CHAT_ROWS || bytes > most) throw new ChatTooLongError();
   if (rows.length === 0) throw new Error("Native session has no committed opening.");
   validateAcpCommittedTail(workspace, sessionId, rows, 0, null);
   const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row));

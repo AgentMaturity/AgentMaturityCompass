@@ -19,7 +19,7 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { every, everyActs, everyKeys, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { TOO_LONG, address, aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
@@ -80,7 +80,7 @@ import { wayMenuActs } from "./chat/ways.js";
 import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
-import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
+import { addTerminal, tellFull, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as besideActs, hearBeside } from "./chat/beside.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
 import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
@@ -137,6 +137,8 @@ async function load() {
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
+    // Without a number in the address nobody asked for this chat, so a new one begins. The list still has it.
+    if (error.code === TOO_LONG && open) return { ...state, ...stateFor(state, null), full: params.has("chat") && id };
     if (!open?.helperId) throw error;
     return { ...state, ...stateFor(state, null), notice: programProblem(error) };
   }
@@ -286,6 +288,7 @@ function mount(main, api) {
   void learnMore(api);
   void learnNames(api);
   void addTerminal(api);
+  if (api.state.full) { address("new", "replaceState"); void tellFull(api, api.state.full); }
   cardOfAddress(api);
   const visit = new AbortController();
   const { signal } = visit;

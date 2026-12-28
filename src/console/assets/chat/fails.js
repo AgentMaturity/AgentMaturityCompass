@@ -87,7 +87,8 @@ const FAILS = {
     `${KEPT} Ask in other words, or let another AI answer.`, CHANGE],
   overlong: ({ ai, short }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} ${short ? "Shorten the chat, or ask in a new one." : "A new chat has room for them. This one stays as it is."}`, NEW],
   empty: ({ ai }) => [`${nameOf(ai)} gave an empty answer.`, KEPT, AGAIN],
-  full: () => ["This chat is full.", `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
+  full: ({ copy }) => ["This chat is full.", ...(copy ? [`${KEPT} A copy of this chat has room for them, with all that was said. It takes the place of this one in the list.`, ["Go on in a copy", { act: "copy-full", val: copy }]]
+    : [`${KEPT} A new chat has room for them. This one stays as it is.`, NEW])],
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
   setup: ({ why }) => ["This set-up does not fit any more.", `${KEPT} ${why}`, NEW],
   nocopy: ({ why }) => ["AMC could not copy this chat for the other AI.", `${KEPT} ${why}`, NEW],
@@ -245,7 +246,7 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, copy?: string | false, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);

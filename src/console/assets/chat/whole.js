@@ -3,10 +3,10 @@
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { newNumber } from "./ask.js";
-import { field, keepDraft } from "./bar.js";
+import { draft, field, keepDraft } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { pinAlong } from "./marks.js";
-import { act, canForget, canMove, goOnHere, terminalChats } from "./server.js";
+import { act, canForget, canMove, chats, goOnHere, terminalChats } from "./server.js";
 import { agent } from "./taskAddress.js";
 import { over, stepsStay, wordsOnly } from "./turns.js";
 
@@ -26,10 +26,10 @@ export function beginsWith(api, words, turns, id) {
   return line;
 }
 
-/** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. Returns the line that
- *  the copy begins with, once it is open. */
-export async function copyWhole(api, send, { replaces = false, next: words }) {
-  const { chat, changing } = api.state, id = chat.task.taskId, me = api.me, { turns } = now(api.state);
+/** Copies the open chat, or `task` of the list, and opens the copy. `replaces`: the copy takes the place of the chat in the list.
+ *  Returns the line that the copy begins with, once it is open. */
+export async function copyWhole(api, send, { task, replaces = false, next: words }) {
+  const { chat, changing, open } = api.state, id = (task ?? chat.task).taskId, me = api.me, here = open === id, turns = here ? now(api.state).turns : [];
   if (changing) return;
   const current = () => !api.state.signedOut && api.me === me && api.state.chat === chat;
   if (!tries.has(id)) tries.set(id, newNumber());
@@ -53,13 +53,13 @@ export async function copyWhole(api, send, { replaces = false, next: words }) {
   if (!current()) return;
   if (copy.state === "failed") { noCopy(api, copy.error); return; }
   if (replaces) {
-    keepDraft(copy.taskId, field()?.value ?? ""); // what was typed before the press
+    keepDraft(copy.taskId, here && field()?.value || draft(id)); // what was typed before the press
     keepDraft(id, "");
     await pinAlong(api, id, copy.taskId);
     if (!current()) return;
   }
   api.set({ chats: put(api.state.chats, copy, replaces && id) });
-  await openChat(api, copy.taskId, replaces ? "replaceState" : "pushState");
+  await openChat(api, copy.taskId, replaces && here ? "replaceState" : "pushState");
   if (api.state.signedOut || api.me !== me || api.state.open !== copy.taskId || api.state.chat?.task.taskId !== copy.taskId || over(api.state.chat.task)) return;
   const line = beginsWith(api, words, turns, id);
   if (line === words) api.toast(words);
@@ -71,8 +71,9 @@ export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.st
   { next: "A new chat from here. The old one stays as it is." });
 
 /** The signed list of tools is another one than when this chat began. It cannot go on, but its copy takes the list of today. */
-const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && task?.tools === "workspace" && turns.length > 0
-  && canMove(task) && Boolean(task.sessionId) && !over(task) && !can.demo && can.scope.ready && task.toolsDigest !== can.scope.digest;
+const otherRules = (task, { demo, scope }) => task.tools === "workspace" && !demo && scope.ready && task.toolsDigest !== scope.digest;
+const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && Boolean(task?.sessionId) && turns.length > 0
+  && canMove(task) && !over(task) && otherRules(task, can);
 
 /** What the AI needed at the end of its last answer while it was closed in the folder (src/agent/handOver.ts): a command, or a web page. Null: nothing. */
 export const wanted = (task = {}) => {
@@ -87,6 +88,8 @@ export const openNow = ({ task, can }) => {
   return need?.kind === "command" ? Boolean(tool("bash")) : need?.kind === "page" && Boolean(tool("web_fetch")?.hosts?.includes(new URL(need.text).hostname));
 };
 
+/** This person can let the chat go on in a copy that takes its place. */
+export const canCopy = ({ task, readOnly }) => Boolean(task) && !readOnly && canMove(task) && !over(task);
 const inCopy = (view) => `It can go on in a copy with ${stepsStay(view) ? "your questions and the finished answers. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list.`;
 
 /** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
@@ -98,10 +101,18 @@ const LATER = "amc.long.";
 const later = ({ task: { taskId }, longLeft }) => { try { return longLeft === taskId || localStorage.getItem(LATER + taskId) !== null; } catch { return false; } };
 
 /** Above the field, from half of the length on that AMC can open, until the person chose. A copy for one of the reasons above helps here too, so it comes first. */
-export const growsLong = (view) => view.task?.history?.long && !view.readOnly && !view.stale && canMove(view.task) && !over(view.task)
+export const growsLong = (view) => view.task?.history?.long && !view.stale && canCopy(view)
   && !openNow(view) && !rulesChanged(view) && !later(view)
   && html`<div class="c-waiting" role="group" aria-label="This chat gets too long"><p><strong>This chat will soon be too long for AMC.</strong> <span>${inCopy(view)}</span></p>
   <div class="actions">${btn("Go on in a copy", { act: "copy-long", off: view.changing || view.busy })}${btn("Not now", { act: "long-later", quiet: true })}</div></div>`;
+
+/** AMC cannot open this chat any more (NATIVE_CHAT_TOO_LONG). Its copy is much shorter, and its row of the list has all that the request needs. */
+export async function tellFull(api, id) {
+  if (api.state.open === id) await openChat(api, "new"); // it was open while it grew
+  const { chats: all = [], readOnly } = api.state, task = all.find(({ taskId }) => taskId === id), next = task?.continuedBy, fits = canCopy({ task, readOnly });
+  api.ask("This chat is full.", `AMC cannot open it any more, but its record is whole. ${fits ? "It can go on in a copy with all that was said. The copy takes its place in the list." : ""}`,
+    next ? btn("Open the next chat", { act: "open", val: next, go: true }) : fits ? btn("Go on in a copy", { act: "copy-full", val: id, go: true }) : btn("Close", { act: "amc-shut" }));
+}
 
 /** The chats of the terminal come after the others. Only an account on this computer gets them. */
 export async function addTerminal(api) {
@@ -123,6 +134,13 @@ export const wholeActs = {
     act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." }),
   "copy-long": (_, __, api) => copyWhole(api, (clientRequestId) =>
     act(api.state.chat.task, "fork", { clientRequestId, whole: true, replaces: true }), { replaces: true, next: "From here the chat goes on in this copy." }),
+  /** Also a chat that is not open here, with the revision that AMC has now. */
+  async "copy-full"(id, _, api) {
+    const task = (await chats()).find(({ taskId }) => taskId === id);
+    if (!task) return tellFull(api, id);
+    return copyWhole(api, (clientRequestId) => act(task, "fork", { clientRequestId, whole: true, replaces: true, ...(otherRules(task, api.state.can) && { newTools: true }) }),
+      { task, replaces: true, next: "From here the chat goes on in this copy." });
+  },
   "long-later"(_, __, api) {
     const longLeft = api.state.chat.task.taskId;
     try { localStorage.setItem(LATER + longLeft, "1"); } catch { /* without a store it counts for this page */ }

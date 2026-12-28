@@ -34,7 +34,7 @@ import type { ChatAi } from "../settings/chatSettings.js";
 import { checkedPrivate } from "./nativeTaskPrivate.js";
 import { chosenSteps, settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
 import type { ChatOfAi } from "./nativeTaskTools.js";
-import { authenticatedHistory, ChatTooLongError } from "./nativeTaskProjection.js";
+import { authenticatedHistory, ChatTooLongError, MOST_COPIED_BYTES } from "./nativeTaskProjection.js";
 import { SETTLE_MS } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { assertPersonal } from "./nativePlanChat.js";
@@ -138,7 +138,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   /** The checked record of the old chat. While other work is written to the same store, a read waits for a quiet moment. */
   async function recordOf(sessionId: string, agentId: string): Promise<readonly EvidenceEvent[]> {
     for (const deadline = Date.now() + SETTLE_MS; ; await new Promise(done => { setTimeout(done, 250); })) {
-      try { return authenticatedHistory(workspace, sessionId, agentId).events; }
+      try { return authenticatedHistory(workspace, sessionId, agentId, undefined, MOST_COPIED_BYTES).events; }
       catch (error) {
         if (error instanceof ChatTooLongError) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, error.message);
         if (!(error instanceof SessionHistoryRefused && error.code === "CHANGED"))

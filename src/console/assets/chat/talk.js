@@ -31,6 +31,7 @@ import { ownPicture } from "./pictures.js";
 import { tookOver } from "./takeOver.js";
 import { canChange, clock, costOf, over, sentHelpers, tookWords } from "./turns.js";
 import { waitWords } from "./waits.js";
+import { canCopy } from "./whole.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -229,7 +230,7 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard({ ...now.fail, short: canShorten(now, now.task) }, later(now))}${last && now.card}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard({ ...now.fail, short: canShorten(now, now.task), copy: canCopy(now) && now.task.taskId }, later(now))}${last && now.card}</li>`;
 }
 
 /**
