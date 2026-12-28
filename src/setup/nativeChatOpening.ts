@@ -2,6 +2,7 @@
 import { askedBeforeAll } from "../harness/harnessRows.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { ChangesRefused, chatHistory } from "../session/sessionRewindChanges.js";
+import { helperLimits } from "../settings/chat/helpers.js";
 import { programOptions } from "../settings/chatSettings.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { isPrivate } from "../studio/nativeTaskPrivate.js";
@@ -22,11 +23,11 @@ function browserChat(workspace: string, id: string): NativeTaskDescriptor | unde
 export const isPrivateChat = (workspace: string, id: string): boolean => isPrivate(browserChat(workspace, id));
 
 function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
-  const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {});
+  const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {}), helpers = tools === "workspace" ? helperLimits(settings ?? {}) : null;
   return {
     provider, ...(provider === "stub" || model === null ? {} : { model }), tools: tools === "workspace" ? "workspace" : "none", maxSteps: String(maxSteps), maxTokens: String(maxTokens),
     ...Object.fromEntries(Object.entries(rest).flatMap(([key, value]) => value === undefined ? [] : [[key, String(value)]])),
-    ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") }),
+    ...(helpers === null ? {} : { helpers: `${helpers.atOnce} ${helpers.minutes}` }), ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") }),
     ...(mcp === undefined ? {} : { servers: mcp.map(({ id, sha256 }) => ({ name: id, sha256 })) })
   };
 }
@@ -80,5 +81,5 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
     : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing chat ${id} with its original settings.` };
   // What was chosen for the AI of one company says nothing about another's.
   const same = options.provider === undefined || options.provider === settings!.provider;
-  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };
+  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, helpers: settings!.helpers, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };
 }

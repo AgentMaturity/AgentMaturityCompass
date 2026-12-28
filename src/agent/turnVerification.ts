@@ -19,7 +19,7 @@
  * - background work (a job, terminal or child agent) still running at the end of the turn means no pass, also when checks ran.
  */
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
-import { LOOKS } from "../rules/keptNames.js";
+import { onlyLookedBy } from "../rules/keptNames.js";
 import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import type { SessionEventRef } from "../session/sessionApiTypes.js";
 import type { SessionService } from "../session/sessionService.js";
@@ -161,7 +161,7 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
     const meta = metaOf(row);
     const tool = row.event_type === "tool/call" || row.event_type === "tool/result";
     const unclear = (): void => { changes++; lastChangeAt = Infinity; lastChangeEventId = row.id; };
-    if (row.event_type === "audit" && meta.toolName === "bash" && meta.signedRule === LOOKS) looked.add(meta.callId);
+    if (row.event_type === "audit" && meta.toolName === "bash" && onlyLookedBy(meta.signedRule)) looked.add(meta.callId);
     if (meta.turn !== turn) { if (tool) unclear(); return; }
     if (row.event_type === "tool/call") {
       const id = meta.toolCallId;

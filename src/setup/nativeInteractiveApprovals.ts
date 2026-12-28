@@ -208,6 +208,12 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       options.error(refusal);
     }
   };
+  /** The question ends without a yes: its time is over, or the person stopped the AI. */
+  const endWithout = ({ createdTs, expiresTs }: ApprovalInboxItem["request"], signal: AbortSignal): void => {
+    const minutes = Math.round((expiresTs - createdTs) / 60_000);
+    say(signal.aborted ? `${minutes === 1 ? "1 minute is" : `${minutes} minutes are`} over, so AMC stopped. Nothing was allowed. Ask again when you are here.` : "Stopping this turn; nothing was allowed.");
+    cancelTurn();
+  };
   /** The yes to this step is recorded already. When AMC cannot keep it for the chat, the next question comes as always. */
   const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, covers: Covers, check: boolean, decisionId: string, account: string): Promise<string> => {
     const { agentId, approvalRequestId } = item.request;
@@ -243,7 +249,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       ["y", once ? "yes" : "yes, once", "this one step runs. AMC asks again before the next one."],
       ...(small !== null ? [["s", "yes, and all small changes in this chat", SMALL_MEANS] as const] : []),
       ...(small !== null || forChat === null ? [] : [["a", check ? "yes, each time it checks" : always !== null ? "yes, in this chat" : `yes, this ${shellStep(forChat.call) === null ? "tool" : "same command"} until the chat ends`, check ? CHECK_YES_MEANS : chatYesMeans(workspace, item.request.toolName)] as const]),
-      ...(always === null ? [] : [["f", "always, in this folder", "AMC shows you a rule for exactly this command and you sign it. Then it runs without a question in every chat of this folder. /rules shows it."] as const]),
+      ...(always === null ? [] : [["f", "always, in this folder", "AMC shows you the rule and you sign it. Then it runs without a question in every chat of this folder. /rules shows it."] as const]),
       ...(shut === null ? [] : [["w", `open the web sites for ${shut.title}`, "AMC shows you these web sites and you sign for them. Then the commands of an AI in this folder reach them, and AMC asks about this step again."] as const]),
       ...(own === null || named ? [] : [["c", "commit under your name", `all commits in your chats carry this name, and AMC asks about this step again. ${NAME_LATER}`] as const]),
       ...(commands === null ? [] : [["r", "yes, and commands without asking in this chat", `${COMMANDS_MEAN} /allowed ends it at once.`] as const]),
@@ -286,17 +292,18 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
           say(word === "f" ? `Signed for ${account}. The agent goes on, and from now on this command runs here without a question.` : `Signed for ${account}. AMC asks about the step again, because it can reach more than before.`);
           return;
         }
-        if (closed || cancelled || channelLost || signal.aborted) return;
+        if (closed || cancelled || channelLost) return;
+        if (signal.aborted) { endWithout(item.request, signal); return; }
         word = "?"; more = null;
         say("Nothing changed.");
       }
     } while ((word === "?" || (word === "c" && own !== null) || (word === "r" && commands !== null && !sure)) && !signal.aborted);
     const [lasts, covers]: readonly [AskedStep | null, Covers] = word === "s" ? [small, "small-changes"] : word === "r" ? [commands, "commands"] : [word === "a" ? forChat : null, "step"];
     const decision = word === "y" || word === "yes" || (word === "t" && tells) || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
-    if (decision === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
+    if (decision === null || signal.aborted) { endWithout(item.request, signal); return; }
     const words = decision === "DENIED" && !check ? await askWords("Why not, or what instead? The agent reads it.", signal) : word === "t" ? await askWords("What should the agent know? It reads it after the step.", signal) : "";
     if (closed || cancelled || channelLost) return;
-    if (words === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
+    if (words === null || signal.aborted) { endWithout(item.request, signal); return; }
     const current = loadPending(workspace, event);
     if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
     options.unlockVault?.();
@@ -340,14 +347,16 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       say(shown
         ? "This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`."
         : "Only a signed-in reviewer can allow a call this terminal cannot show in full: type approve (then give a sign-in file from `amc approvals login`), deny, or cancel.");
+      /** No answer counts any more. When the time is over, the person hears it. */
+      const over = (): boolean => { if (!closed && !cancelled && !channelLost && controller.signal.aborted) endWithout(request, controller.signal); return closed || cancelled || channelLost; };
       const choice = await ask("Approval: approve, deny, or cancel this turn (no default): ", controller.signal);
-      if (closed || cancelled || channelLost) return;
+      if (over()) return;
       if (choice === null || choice.trim().toLowerCase() === "cancel") { cancelTurn(); return; }
       const decision = choice.trim().toLowerCase();
       if (decision !== "approve" && decision !== "deny") { warn("No explicit approve/deny decision received; cancelling this turn."); cancelTurn(); return; }
       if (tokenFile === null) {
         const path = await ask("Path to an existing private tracked workspace session token file (not the token; blank cancels): ", controller.signal);
-        if (closed || cancelled || channelLost) return;
+        if (over()) return;
         if (!path?.trim()) { warn("An authenticated reviewer session is required. Configure workspace login before approving; no identity was invented."); cancelTurn(); return; }
         tokenFile = resolve(workspace, path.trim());
       }
@@ -355,7 +364,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       if (!actor.roles.some(role => request.rolesAllowed.includes(role))) throw new Error("Your authenticated roles are not allowed to decide this request");
       say(`Reviewer ${JSON.stringify(actor.username)}; authenticated roles ${actor.roles.join(", ")}. Required distinct-user quorum remains in force.`);
       const reason = await ask(`Reason to ${decision} this exact request (required, up to 1000 characters): `, controller.signal);
-      if (closed || cancelled || channelLost) return;
+      if (over()) return;
       if (reason === null || !reason.trim() || reason.trim().length > 1000) { warn("No valid decision reason received; cancelling this turn."); cancelTurn(); return; }
       if (closed || cancelled || controller.signal.aborted) { cancelTurn(); return; }
       const current = loadPending(workspace, event);
@@ -410,7 +419,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       catch { unfinished = true; }
     }
     if (unfinished) {
-      warn("Native approval IPC closed with an undecided or unverified request; cancelling the turn.");
+      if (!cancelled) warn("Native approval IPC closed with an undecided or unverified request; cancelling the turn.");
       promptAbort?.abort(); cancelTurn();
     } else if (decisionChild === null) promptAbort?.abort();
     // Do not kill a completed decision's delivery child merely because its

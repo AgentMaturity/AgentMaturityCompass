@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { bashTool } from "../src/tools/builtin/bashTool.js";
-import { bridgedCliChildEnv, isAmcSecretEnv, runtimeChildEnv, stripAmcSecrets, stripProviderKeys } from "../src/utils/providerKeys.js";
+import { bridgedCliChildEnv, commandEnv, isAmcSecretEnv, runtimeChildEnv, stripAmcSecrets, stripProviderKeys } from "../src/utils/providerKeys.js";
 import { initWorkspace } from "../src/workspace.js";
 import { adaptersConfigureCli } from "../src/adapters/adapterCli.js";
 import { runAdapterCommand } from "../src/adapters/adapterRunner.js";
@@ -314,4 +314,14 @@ test("a runtime child enables the shell proxy once and keeps certificate checks 
   expect(env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
   expect(env.NODE_OPTIONS).toContain("--no-warnings ");
   expect(runtimeChildEnv(env, true).NODE_OPTIONS).toBe(env.NODE_OPTIONS);
+});
+
+test("only a child inheriting the full environment receives password store sessions", () => {
+  const places = { OP_ACCOUNT: "account", OP_CONNECT_HOST: "host", BITWARDENCLI_APPDATA_DIR: "dir", PASSWORD_STORE_DIR: "store", GNUPGHOME: "home" };
+  const keys = ["BW_SESSION", "BW_PASSWORD", "BW_CLIENTID", "BW_CLIENTSECRET", "OP_SESSION", "OP_SESSION_acct", "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN"];
+  const parent = { ...places, ...Object.fromEntries(keys.flatMap(name => [[name, "value"], [name.toLowerCase(), "value"]])) };
+  for (const clean of [stripProviderKeys, stripAmcSecrets]) expect(clean(parent)).toEqual(places);
+  expect(commandEnv(parent)).toEqual({});
+  expect(runtimeChildEnv(parent, false)).toEqual({});
+  expect(runtimeChildEnv(parent, true)).toEqual(parent);
 });

@@ -34,6 +34,11 @@ const TYPES: Readonly<Record<string, NativeImageMediaType>> = {
 export function imageTypeForFilename(filename: string): NativeImageMediaType | null {
   return TYPES[extname(filename).toLowerCase()] ?? null;
 }
+/** The same for a picture or a PDF. */
+export const fileTypeForFilename = (filename: string): NativeImageMediaType | null => /\.pdf$/i.test(filename) ? PDF_MEDIA_TYPE : imageTypeForFilename(filename);
+/** Claude, Gemini and OpenAI's newer interface read a PDF. AMC sends it as it is, and never reads one itself. */
+export const readsPdf = (provider: string): boolean => ["openai-responses", "anthropic", "gemini", "gemini-audio"].includes(provider);
+export const NO_PDF = "This AI gets no PDF from AMC. Claude, Gemini and OpenAI Responses do, with a key.";
 /** Header/container checks only; no decoder, malware or prompt-injection verdict. */
 export function nativeImageMediaType(bytes: Buffer): NativeImageMediaType | null {
   if (!Buffer.isBuffer(bytes)) return null;
@@ -69,11 +74,12 @@ export function snapshotNativeImages(images: readonly NativeImageInput[] = []): 
     if (!image || typeof image.filename !== "string" || !image.filename || image.filename.length > 255
         || /[\\/\u0000-\u001f\u007f]/.test(image.filename)) throw new NativeImageInputError("An image filename must be a bounded plain filename, not a path or URL.");
     assertNativeFileBytes(image.bytes, image.mediaType);
-    if ((/\.pdf$/i.test(image.filename) ? PDF_MEDIA_TYPE : imageTypeForFilename(image.filename)) !== image.mediaType) throw new NativeImageInputError("Image filename, media type and original bytes must agree.");
+    if (fileTypeForFilename(image.filename) !== image.mediaType) throw new NativeImageInputError("Image filename, media type and original bytes must agree.");
     total += image.bytes.length;
     if (total > MAX_NATIVE_IMAGE_INPUT_BYTES) throw new NativeImageInputError("Native image input exceeds the aggregate byte limit; no input was queued.");
     const verdict = detonateAttachment(image.filename, image.bytes.toString("latin1"), image.bytes);
-    if (!verdict.safe) throw new NativeImageInputError(`Image attachment refused: ${verdict.threats.join("; ")}`);
+    if (!verdict.safe) throw new NativeImageInputError(`This ${image.mediaType === PDF_MEDIA_TYPE ? "PDF" : "picture"} ${verdict.threats.includes("Double extension detected")
+      ? "has the ending of another kind of file inside its name, such as .exe or .docm. Give it another name." : "holds a program or the words of a script, so AMC does not send it."}`);
     return Object.freeze({ filename: image.filename, mediaType: image.mediaType, data: image.bytes.toString("base64") });
   }));
 }

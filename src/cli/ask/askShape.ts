@@ -92,7 +92,7 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   if (can?.usage !== "reported-required" || can.features["tool-calls"] !== "supported") throw new AskRefusal(NO_SHAPES);
   if (input.images?.length && can.features["image-input"] !== "supported") throw new AskRefusal(NO_PICTURES);
   let images: ReturnType<typeof loadNativeImageFiles>;
-  try { images = loadNativeImageFiles(input.images); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
+  try { images = loadNativeImageFiles(input.images, route.providerId); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
 
   const credentials = new LocalCredentialsService({ projectDir: folder, watch: false, projectEnvAdmitted, needs: [route.credentialRef] });
   const { seam, state } = outputOnly(shape), record = randomUUID();

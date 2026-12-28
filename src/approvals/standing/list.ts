@@ -70,7 +70,7 @@ function ruleRows(workspace: string): OtherRow[] {
   const { skip, asks } = commandRulesView(workspace, config);
   if (asks !== null || skip.length === 0) return [];
   const more = skip.length - MOST_NAMED, named = `${skip.slice(0, MOST_NAMED).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
-  return [{ id: null, covers: "rule", until: null, words: `${skip.length === 1 ? "One command runs" : `${skip.length} commands run`} without a question in every chat here, because a signed rule says so: ${named}. An owner takes one out under What an AI may do.` }];
+  return [{ id: null, covers: "rule", until: null, words: `Runs without a question in every chat here, because a signed rule says so: ${named}. An owner takes one out under What an AI may do.` }];
 }
 
 /** Exceptions, notes and rules belong to the whole folder, so only an owner reads them here. */

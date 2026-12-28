@@ -136,3 +136,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the tool programs of 
     }, { chats, at: "?chat=new" });
   });
 });
+
+test("an unreadable list locks unpicked personal programs and leaves a project available", () => {
+  const served = [saved("user:notes", false, { unread: true }), saved("project:mail", false)];
+  const state = { can, me: OWNER, ai: CLAUDE, served, servers: [] as string[] };
+  const box = String(programs(state));
+  expect(box).toContain("AMC cannot read which programs are off in all your folders");
+  expect(box.match(/disabled/g)).toHaveLength(1);
+  const picked = { ...state, servers: ["user:notes"] };
+  expect(String(programs(picked))).not.toContain("disabled");
+  expect(switched(picked, "program.user.notes")!.servers).toEqual([]);
+  expect(switched(state, "program.project.mail")!.servers).toEqual(["project:mail"]);
+});

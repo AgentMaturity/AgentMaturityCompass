@@ -77,7 +77,7 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 const root = process.env.AMC_HOME!;
 
 test("clipboard uses private numbered files on a local Mac and closes them with the chat", () => {
-  expect(createChatClipboard({}, "linux").picture()).toContain("only on a Mac");
+  expect(createChatClipboard({}, "linux").picture()).toContain("AMC finds no clipboard here.");
   expect(createChatClipboard({ SSH_TTY: "tty" }, "darwin").picture()).toContain("another computer");
   expect(io.spawn).not.toHaveBeenCalled();
   const clipboard = createChatClipboard({ OPENAI_API_KEY: "fixture" }, "darwin");
@@ -270,7 +270,7 @@ test("mode gives the next stricter choice first and requires an operator for sma
   expect(io.give).toHaveBeenLastCalledWith(root, expect.objectContaining({ sessionId: "first" }), expect.anything());
   io.standing.mockReturnValue([{ record: { covers: "small-changes" } }]);
   await mode.run("usual", view);
-  expect(io.end).toHaveBeenCalledWith(root, "c", "terminal", "small-changes");
+  expect(io.end).toHaveBeenCalledWith(root, "c", "terminal", ["small-changes", "commands"]);
   own.goOnWith.mockResolvedValue(true);
   await mode.run("everything", view);
   expect(own.goOnWith).toHaveBeenCalledWith({ approvalMode: "untrusted" }, expect.any(Function));

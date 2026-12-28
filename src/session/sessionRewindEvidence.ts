@@ -47,7 +47,9 @@ function rewindRows(workspace: string): OpsRow[] {
 }
 const UNREADABLE = "a rewind record of this session could not be read, so it was not checked";
 
-export interface ForkRewind { readonly toTurn: number; readonly finished: EvidenceEvent; readonly parentSessionId: string; readonly notPutBack: number }
+export interface ForkRewind { readonly toTurn: number; readonly finished: EvidenceEvent; readonly parentSessionId: string; readonly notPutBack: number;
+  /** Only the chat went back. The person left every file as it was. */
+  readonly filesStay: boolean }
 
 /**
  * The finished rewind a fork of `parentSessionId` continues from: the newest one recorded against the parent's current
@@ -63,13 +65,13 @@ export function rewindForFork(workspace: string, parentSessionId: string, parent
   if (finished === undefined) return null;
   if (readSessionWriter(head)?.state === "active") assertSessionOwnerAvailable(head);
   const failed = (Array.isArray(finished.payload!.outcomes) ? finished.payload!.outcomes as Outcome[] : []).filter((outcome) => outcome.status === "failed").length;
-  return { toTurn: Number(finished.payload!.toTurn), finished: finished.row, parentSessionId, notPutBack: Number(finished.payload!.conflicts ?? 0) + failed };
+  return { toTurn: Number(finished.payload!.toTurn), finished: finished.row, parentSessionId, notPutBack: Number(finished.payload!.conflicts ?? 0) + failed, filesStay: finished.payload!.filesStay === true };
 }
 
 /** The child's first row after session/open: which rewind it continues from, and how many files it did not put back. No paths. */
 export function recordForkAfterRewind(service: Pick<SessionService, "recordProjectedEvidence">, rewind: ForkRewind): void {
   const meta = { auditType: FORK_AFTER_REWIND_AUDIT, v: 1, parentSessionId: rewind.parentSessionId, toTurn: rewind.toTurn,
-    rewindEventId: rewind.finished.id, rewindEventHash: rewind.finished.event_hash, notPutBack: rewind.notPutBack };
+    rewindEventId: rewind.finished.id, rewindEventHash: rewind.finished.event_hash, notPutBack: rewind.notPutBack, ...(rewind.filesStay && { filesStay: true }) };
   service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(meta), meta });
 }
 
@@ -139,6 +141,7 @@ function verifyRewindRows(ops: readonly OpsRow[], sessionId: string, sessionRows
     if (intended?.payload == null) { errors.push(`rewind ${finished.row.id} cites no readable recorded intention`); continue; }
     const files = Array.isArray(intended.payload.files) ? intended.payload.files as RewindFileEntry[] : [];
     const outcomes = Array.isArray(finished.payload!.outcomes) ? finished.payload!.outcomes as Outcome[] : [];
+    if (intended.payload.filesStay !== finished.payload!.filesStay || (finished.payload!.filesStay === true && files.length > 0)) errors.push(`rewind ${finished.row.id} does not agree with its intention about the files that stayed`);
     errors.push(...checkFiles(sessionRows, Number(intended.payload.toTurn), files, outcomes));
   }
   for (const intended of unfinished(ops, sessionId)) {
@@ -151,7 +154,7 @@ function verifyRewindRows(ops: readonly OpsRow[], sessionId: string, sessionRows
     const cited = ops.find((entry) => entry.row.id === meta.rewindEventId && entry.row.event_hash === meta.rewindEventHash);
     if (sessionRows.indexOf(row) !== 1) errors.push("a fork's rewind citation is not its first row after session/open");
     if (cited?.payload == null || cited.meta.auditType !== REWIND_FINISHED_AUDIT || cited.meta.subjectId !== meta.parentSessionId
-      || Number(cited.payload.toTurn) !== meta.toTurn || open?.parentSession?.sessionId !== meta.parentSessionId || open?.parentSession?.forkTurn !== meta.toTurn) {
+      || Number(cited.payload.toTurn) !== meta.toTurn || cited.payload.filesStay !== meta.filesStay || open?.parentSession?.sessionId !== meta.parentSessionId || open?.parentSession?.forkTurn !== meta.toTurn) {
       errors.push(`fork row ${row.id} cites a rewind that does not exist or does not match this session's parent and fork turn`);
     }
   }
@@ -195,12 +198,18 @@ export function describeSessionRewinds(workspace: string, sessionId: string, ses
     if (finished.payload === null) { lines.push(`A rewind of this session (record ${finished.row.id}) could not be read; unlock the vault to see it.`); continue; }
     const intended = ops.find((entry) => entry.row.id === finished.payload!.intendedEventId);
     const by = (intended?.payload?.by ?? {}) as { user?: unknown; host?: unknown; how?: unknown };
-    const chosen = finished.payload.chosen === true;
-    lines.push(`${chosen ? "Chosen files" : "Files"} rewound to turn ${String(finished.payload.toTurn)} on ${new Date(finished.row.ts).toISOString()} by ${String(by.user)} on ${String(by.host)} `
+    const chosen = finished.payload.chosen === true, where = `on ${new Date(finished.row.ts).toISOString()} by ${String(by.user)} on ${String(by.host)}`;
+    if (finished.payload.filesStay === true) {
+      lines.push(`A copy of this session was set to end with turn ${String(finished.payload.toTurn)} ${where} (at a terminal, no sign-in). Every file stayed as it was. `
+        + `This session's rows are unchanged; the copy begins with amc agent-loop chat --fork-from ${sessionId}.`);
+      continue;
+    }
+    lines.push(`${chosen ? "Chosen files" : "Files"} rewound to turn ${String(finished.payload.toTurn)} ${where} `
       + `(${by.how === "signed-in-owner" ? "signed in as an owner, with the password" : "at a terminal, no sign-in"}): ${rewindSummary(finished, intended)}. `
       + `This session's rows are unchanged; ${chosen ? "the session goes on as it is." : `continue from that turn with amc agent-loop chat --fork-from ${sessionId}.`}`);
   }
   for (const intended of unfinished(ops, sessionId)) {
+    if (intended.payload?.filesStay === true) { lines.push(`A copy that ends with turn ${String(intended.payload.toTurn)} was asked for on ${new Date(intended.row.ts).toISOString()}, and AMC stopped before that was written down (record ${intended.row.id}). No file was touched.`); continue; }
     const files = Array.isArray(intended.payload?.files) ? intended.payload!.files as RewindFileEntry[] : [];
     const paths = files.map((file) => {
       const row = sessionRows.find((entry) => entry.id === file.checkpointEventId);
@@ -215,6 +224,7 @@ export function describeSessionRewinds(workspace: string, sessionId: string, ses
     const finished = ops.find((entry) => entry.row.id === meta.rewindEventId);
     const intended = finished?.payload == null ? undefined : ops.find((entry) => entry.row.id === finished.payload!.intendedEventId);
     const notBack = Number(meta.notPutBack ?? 0);
+    if (meta.filesStay === true) { lines.push(`This session continues session ${String(meta.parentSessionId)} from turn ${String(meta.toTurn)}. The person left every file as it was then (record ${String(meta.rewindEventId)}${finished === undefined ? ", not found" : ""}).`); continue; }
     lines.push(`This session continues session ${String(meta.parentSessionId)} from turn ${String(meta.toTurn)}, after that session's files were rewound `
       + `(record ${String(meta.rewindEventId)}${finished === undefined ? ", not found" : `: ${rewindSummary(finished, intended)}`}).`
       + (notBack > 0 ? ` ${notBack} file(s) were not put back, so the folder is not entirely as it was at turn ${String(meta.toTurn)}.` : ""));

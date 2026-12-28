@@ -87,7 +87,8 @@ const FAILS = {
     `${KEPT} Ask in other words, or let another AI answer.`, CHANGE],
   overlong: ({ ai, short }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} ${short ? "Shorten the chat, or ask in a new one." : "A new chat has room for them. This one stays as it is."}`, NEW],
   empty: ({ ai }) => [`${nameOf(ai)} gave an empty answer.`, KEPT, AGAIN],
-  full: () => ["This chat is full.", `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
+  full: ({ copy }) => ["This chat is full.", ...(copy ? [`${KEPT} A copy of this chat has room for them, with all that was said. It takes the place of this one in the list.`, ["Go on in a copy", { act: "copy-full", val: copy }]]
+    : [`${KEPT} A new chat has room for them. This one stays as it is.`, NEW])],
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
   setup: ({ why }) => ["This set-up does not fit any more.", `${KEPT} ${why}`, NEW],
   nocopy: ({ why }) => ["AMC could not copy this chat for the other AI.", `${KEPT} ${why}`, NEW],
@@ -132,6 +133,7 @@ const FAILS = {
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
   copy: ({ why }) => ["AMC cannot use the copy of the folder here.", `${why ?? ""} ${KEPT}`.trim(), ["Take my words into a new chat", { act: "copy-new" }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
+  message: ({ why }) => ["AMC did not send this message.", /^(This|AMC) /.test(why ?? "") ? `${why} ${KEPT}` : `${KEPT} Check what goes along with them.`, CHANGE],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
   skill: ({ why }) => [why || "AMC could not start this skill.",
@@ -145,7 +147,7 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
-  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way", COPY_REFUSED: "copy", NATIVE_COPY_REFUSED: "copy",
+  NATIVE_INPUT_INVALID: "message", NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way", COPY_REFUSED: "copy", NATIVE_COPY_REFUSED: "copy",
   NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
   NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
@@ -251,7 +253,7 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, copy?: string | false, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);

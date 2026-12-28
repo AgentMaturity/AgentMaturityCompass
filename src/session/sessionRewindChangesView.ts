@@ -1,6 +1,6 @@
 /** The changed files as a person reads them in a terminal: one line for each file, and below it its lines with their numbers. */
 import chalk from "chalk";
-import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import type { ChangedFile, SessionChanges } from "./sessionRewindChanges.js";
 
 const KIND = { new: "new", changed: "", removed: "removed" } as const;
@@ -27,7 +27,7 @@ function lineRows(text: string): string[] {
 
 function fileLines(file: ChangedFile): string[] {
   const about = [KIND[file.kind], counted(file) ?? (file.cut ? "many lines" : "")].filter(Boolean).join(" · ");
-  return [`${chalk.bold(shown(file.path))}${about === "" ? "" : `  ${about}`}`, ...(file.why === null ? [] : [chalk.dim(`  ${file.why}`)]),
+  return [`${chalk.bold(oneLineText(file.path, 1000))}${about === "" ? "" : `  ${about}`}`, ...(file.why === null ? [] : [chalk.dim(`  ${file.why}`)]),
     ...(file.edits ? [chalk.dim("  The file changed again since. These are the single changes of the AI, one after the other.")] : []),
     ...(file.text === null ? [] : lineRows(file.text)), ...(file.cut ? [chalk.dim("  More lines changed than AMC shows here. Open the file to see them all.")] : [])];
 }

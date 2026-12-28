@@ -2,8 +2,9 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { ScopedMcpConfig } from "../../src/mcp/mcpScopes.js";
 import { serverExtras, takeServerPage, takeServerRequest } from "../../src/mcp/serverExtras.js";
 
-const io = vi.hoisted(() => ({ audit: vi.fn(), row: vi.fn(), load: vi.fn(), connect: vi.fn(), request: vi.fn(), catalog: vi.fn() }));
-vi.mock("../../src/setup/nativeMcpConfig.js", () => ({ loadNativeMcpConfiguration: io.load, resolveNativeMcpServer: async () => ({ id: "notes" }) }));
+const io = vi.hoisted(() => ({ check: vi.fn(), resolve: vi.fn(), audit: vi.fn(), row: vi.fn(), load: vi.fn(), connect: vi.fn(), request: vi.fn(), catalog: vi.fn() }));
+vi.mock("../../src/setup/nativeMcpConfig.js", () => ({ loadNativeMcpConfiguration: io.load, resolveNativeMcpServer: io.resolve }));
+vi.mock("../../src/mcp/mcpUse.js", () => ({ mcpKeptOffAt: io.check }));
 vi.mock("../../src/mcp/nativeMcpAudit.js", () => ({ recordNativeMcpPinAudit: io.audit, recordMcpRow: io.row }));
 vi.mock("../../src/mcp/nativeMcpClient.js", () => ({ withNativeMcpPromptConnection: io.connect }));
 
@@ -17,6 +18,8 @@ const entry: ScopedMcpConfig = {
 const prompt = { name: "summary", arguments: [{ name: "subject", required: true }] };
 beforeEach(() => {
   vi.resetAllMocks();
+  io.check.mockReturnValue(null);
+  io.resolve.mockResolvedValue({ id: "notes" });
   io.load.mockReturnValue(entry);
   io.catalog.mockResolvedValue({ digest: entry.config.expectedCatalogDigest, resources: [page], resourceTemplates: [] });
   io.connect.mockImplementation((_server, _workspace, _signal, use) =>
@@ -73,4 +76,30 @@ test("a prepared request uses its declared arguments and records use and refusal
   expect(io.row).toHaveBeenCalledWith("ws", expect.objectContaining({ status: "used" }), entry.sha256);
   await expect(takeServerRequest("ws", entry, "summary", {})).rejects.toThrow(/required/i);
   expect(io.row.mock.lastCall?.[1]).toMatchObject({ status: "refused", reason: "arguments" });
+});
+
+for (const [use, run] of [
+  ["offers", () => serverExtras("ws", entry)],
+  ["prepared request", () => takeServerRequest("ws", entry, "summary", { subject: "notes" })],
+  ["page", () => takeServerPage("ws", entry, uri)]
+] as const) {
+  test.each([
+    ["mcp-off-everywhere", /notes is off in all folders/],
+    ["mcp-use-unreadable", /cannot read which tool programs are off/]
+  ] as const)(`${use} checks the switch after reading the key (%s)`, async (code, reason) => {
+    io.resolve.mockImplementationOnce(async () => {
+      io.check.mockReturnValue({ code });
+      return { id: "notes" };
+    });
+    await expect(run()).rejects.toThrow(reason);
+    expect(io.audit).toHaveBeenCalledTimes(1);
+    expect(io.connect).not.toHaveBeenCalled();
+  });
+}
+
+test("a prepared request waits for a writable record before asking for the key", async () => {
+  io.audit.mockImplementationOnce(() => { throw new Error("locked"); });
+  await expect(takeServerRequest("ws", entry, "summary", {})).rejects.toThrow(/could not write its record/);
+  expect(io.resolve).not.toHaveBeenCalled();
+  expect(io.connect).not.toHaveBeenCalled();
 });

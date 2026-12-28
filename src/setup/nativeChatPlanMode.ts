@@ -10,10 +10,10 @@ import { extractEnvelope } from "../session/sessionTypes.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 
-/** Why this chat cannot plan, in words, or null. The same rules `agent-loop run --plan` applies. */
+/** Why this chat cannot plan, in words, or null. The same rules `agent-loop run --plan` applies. `delegate`: another agent of this chat could do more than read. */
 export function chatPlanRefusal(input: { readonly tools: string; readonly delegate: boolean; readonly validating: boolean }): string | null {
   if (input.tools !== "workspace") return "Plan mode narrows the workspace tools, and this chat has none. Start chat with --tools workspace to use it.";
-  if (input.delegate) return "Plan mode cannot be used with --delegate: a child agent's tools are built after plan mode narrows the agent's own, so the limit would not reach it.";
+  if (input.delegate) return "Plan mode cannot be used with --delegate: a child agent's tools are built after plan mode narrows the agent's own, so the limit would not reach it. With --delegate-scope READ_ONLY both go together.";
   if (input.validating) return "Plan mode cannot be used with --validate: the checks run through the shell, which plan mode turns off, so they could only fail.";
   return null;
 }

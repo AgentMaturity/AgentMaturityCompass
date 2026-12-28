@@ -1,11 +1,13 @@
 /** A command of the terminal chat in a file of its own (src/setup/chat-commands): it gets its words, may ask the AI, and says what went wrong. */
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
+// The answers of this file come from a stand-in, so nobody went back in a record.
+vi.mock("../src/setup/nativeChatCopies.js", async original => ({ ...await original<typeof import("../src/setup/nativeChatCopies.js")>(), endsEarlier: () => null }));
 const seen = vi.hoisted(() => [] as { readonly words: string; readonly model: string | null; readonly tools: string; readonly sessionId: string | null }[]);
 const switches = vi.hoisted(() => [] as (readonly string[])[]);
 vi.mock("../src/setup/chat-commands/index.js", async original => {
@@ -68,7 +70,7 @@ test("a command that fails says why, and the chat goes on", async () => {
 test("/help shows a short list in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind",
+  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind", "worktree", "add-dir",
     "help", "status", "copy", "browser", "export", "recap", "verify",
     "amc", "score", "shield", "enforce", "vault", "watch", "comply", "fleet", "passport", "a4", "mcp", "skills", "rules"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
@@ -140,12 +142,19 @@ test("/inspect and /verify show the colours of AMC and no other control sign", a
 }, 60_000);
 
 test("/compact shows the plan, takes three answers and records them; a plan that AMC refuses is said", async () => {
-  amcPrints(argv => argv.includes("--list") ? JSON.stringify({ ok: true, headEventHash: "head-1", entries: [{ id: "a" }] }) : argv.includes("compact") ? "receipt" : undefined);
-  const { said, problems } = await chat("One", "/compact parts", "a, b", "short.txt", "too long", "/compact parts", "");
-  expect(said).toContain("receipt Compaction recorded");
+  writeFileSync(join(at.project, "short.txt"), "What was said, in one line.");
+  const entries = ["a", "b"].map(id => ({ originEventId: id, role: "user", kind: "text", bytes: 4000 }));
+  const asked: string[][] = [];
+  amcPrints(argv => { if (argv.includes("compact")) asked.push([...argv]);
+    return argv.includes("--list") ? JSON.stringify({ ok: true, headEventHash: "head-1", entries }) : argv.includes("compact") ? JSON.stringify({ ok: true, replacedBytes: 8000, replacementBytes: 27 }) : undefined; });
+  const { said, problems } = await chat("One", "/compact parts", "2-9", "1-2", "gone.txt", "short.txt", "too long", "/compact parts", "");
+  expect(said).toContain("Type numbers from 1 to 2 that stand next to each other, such as 3-6.");
+  expect(said).toContain("There is no file at ");
+  expect(said).toContain("The AI reads it from your next question on.");
+  expect(asked.find(argv => argv.includes("--origins"))?.join(" ")).toContain("--origins a,b --summary-file - --reason too long --expect-head head-1");
   expect(problems).toEqual([]);
   amcPrints(argv => argv.includes("--list") ? "not a plan" : undefined);
-  expect((await chat("One", "/compact parts")).problems).toEqual(["Could not read a valid compaction plan. The session was not changed."]);
+  expect((await chat("One", "/compact parts")).problems).toEqual(["AMC cannot read the parts of this chat. Nothing was changed."]);
 }, 60_000);
 
 test("/extensions, /load, /unload, /sessions, /mcp, /plan, /status and /steer answer without a question to the AI", async () => {

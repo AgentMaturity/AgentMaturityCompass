@@ -90,8 +90,9 @@ names every command for the rules.
 
 Each of them first says what changes and asks for every point that makes AMC less strict. The last question signs the change. Without a
 yes nothing changes. While AMC runs for agents (`amc mode agent`), nobody changes a rule, here or on the page. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change
-stands as made "in the terminal of this computer", because a terminal does not say which account is typing. `--json` prints the answer
-as JSON. Put a command with options of its own in quotes.
+stands as made "in the terminal of this computer", because a terminal does not say which account is typing. So in a folder with more than one
+account, for regulated work, with a signed plan or with the rules of an organisation, a terminal only makes rules stricter: an owner makes
+them less strict on the page **What an AI may do**. `--json` prints the answer as JSON. Put a command with options of its own in quotes.
 
 In the terminal chat, `/rules` shows the rules and `/rules try git push` tries them. You can also change them there: `/rules never git push`,
 and `ask`, `allow`, `only` and `remove` in the same way. AMC says what changes, asks for every point that makes it less strict, and signs
@@ -268,7 +269,7 @@ lies outside the folder, also behind a link, and when it does not know an option
 that holds Git's own folder, however deep, because an address in there can carry a password. A program in this folder can
 have a name such as `cat`, for example in `node_modules/.bin`. Where a command would start that one, AMC asks. While
 **Read files** is off, AMC asks before all of them but `ls`, `ls -la`, `pwd` and the lines of Git. An answer that only looked
-is no change for AMC, so your checks after a change do not run after it.
+is no change for AMC, so your checks do not run after it.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
 another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with

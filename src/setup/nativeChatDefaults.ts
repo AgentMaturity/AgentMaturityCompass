@@ -8,6 +8,7 @@ import { versionNote } from "../computer/newerVersion.js";
 import { forOneStart } from "../cli/ask/forOneStart.js";
 import { withoutUnfit } from "../cli/fineFlags.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { canSummarise } from "../llm/thinkingSummary.js";
 import { waitingMcp } from "../mcp/mcpForChat.js";
 import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
@@ -17,6 +18,7 @@ import { chatChoices, programOptions, recordedChoices, type ChatAi, type Choices
 import { settingAt, type SettingId } from "../settings/register.js";
 import { assertOwnWay, settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
 import { inWords } from "../settings/settingTypes.js";
+import { helpersRefusal } from "../studio/helpersOfChat.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { CHAT_ABOUT_YOU_ENV, chatAboutYouEnv } from "../you/aboutYouChat.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
@@ -31,6 +33,8 @@ export interface AnswerFlags extends FineFlags {
   readonly retryMaxDelay?: string;
   readonly retryMaxProviderDelay?: string;
   readonly patience?: string;
+  /** usual, always or never (src/llm/thinkingSummary.ts). */
+  readonly thinkingSummary?: string;
   readonly fast?: boolean;
 }
 
@@ -86,6 +90,7 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   const rest: AnswerFlags = {
     cacheRetention: typed.cacheRetention ?? (value("chat.cache") === "longer" ? "long" : undefined),
     patience: typed.patience ?? value("chat.patience"),
+    thinkingSummary: typed.thinkingSummary ?? ("chat.summary" in asked ? value("chat.summary") : undefined),
     maxRetries: typed.maxRetries ?? value("chat.retries"),
     retryMaxProviderDelay: typed.retryMaxProviderDelay ?? (pause === undefined ? undefined : String(Number(pause) * 1000)),
     ...Object.fromEntries(Object.entries(FINE_IDS).map(([id, name]) => [name, typed[name] ?? value(id as keyof typeof FINE_IDS)]))
@@ -97,6 +102,37 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   const stepsAside = from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default");
   return { flags: { ...rest, ...(effort === "auto" ? {} : { effort: String(effort) }) },
     ...(note !== undefined && (from === "ai" || stepsAside) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
+}
+
+/**
+ * When a terminal chat asks for a summary of the thinking: as the person usually wants it. A chat that goes on keeps its own
+ * wish, so one that began without it stays without. With another AI it goes on in a copy, and there the person's wish counts.
+ */
+export function chatSummary(workspace: string, { session, forkFrom }: Pick<NativeChatOptions, "session" | "forkFrom">, { provider, model }: ChatAi): string | undefined {
+  if (model === null || !canSummarise(provider, model)) return undefined;
+  const before = session ?? forkFrom, kept = before === undefined ? null : loadChatSettings(workspace, before);
+  if (before !== undefined && (kept === null || (kept.provider === provider && kept.model === model))) return undefined;
+  return keptWith(workspace, {}).get("chat.summary");
+}
+
+/**
+ * Helpers of a chat with the tools of the folder, "3 5" for three at once and five minutes each: other AIs that read there
+ * for its AI (`chat.helpers`). A chat that goes on keeps what it began with, as long as it has the tools for them and the organisation allows them. `note`:
+ * the person wants helpers, and there is no room for them. Typed for this start (`--set`), that is refused.
+ */
+export function chatHelpers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "helpers" | "onlyTools">, tools: string): { readonly helpers?: string; readonly note?: string } {
+  const before = typed.session ?? typed.forkFrom, asked = typed.session === undefined ? forOneStart(typed.set) : {}, mine = keptWith(workspace, asked);
+  if (typed.helpers === "none" || tools !== "workspace") {
+    if (asked["chat.helpers"] !== true) return {};
+    throw new Error(typed.helpers === "none" ? "Say once whether the AI may use helpers: with --set chat.helpers, or with the other switch." : "Helpers read in your folder. Add --tools workspace.");
+  }
+  const now = "chat.helpers" in asked, kept = now ? undefined : typed.helpers ?? (before === undefined ? undefined : loadChatSettings(workspace, before)?.helpers);
+  if (kept === undefined && ((before !== undefined && !now) || !mine.get("chat.helpers"))) return {};
+  const why = mine.source("chat.helpers") === "organisation" && !mine.get("chat.helpers") ? "Your organisation switched them off."
+    : typed.onlyTools === undefined ? helpersRefusal(workspace, {}, []) : "This chat has its own list of tools, and helpers bring theirs.";
+  if (why === null) return { helpers: kept ?? `${mine.get("chat.helpers.at-once")} ${mine.get("chat.helpers.minutes")}` };
+  if (now) throw new Error(why);
+  return { note: `This chat has no helpers. ${why}` };
 }
 
 /**

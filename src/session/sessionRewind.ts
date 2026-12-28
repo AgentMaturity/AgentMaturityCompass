@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { READ_ONLY_TOOLS } from "../agent/turnVerification.js";
-import { LOOKS } from "../rules/keptNames.js";
+import { onlyLookedBy } from "../rules/keptNames.js";
 import { copyTop } from "../toolhub/copyPlaces.js";
 import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns, pathAllowedInCopy } from "../toolhub/toolhubValidators.js";
 import { leftByHooks } from "../extensions/hookFiles.js";
@@ -26,7 +26,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { copyOfRows } from "./chatCopyRow.js";
 import { readEventPayload } from "./eventPayload.js";
 import { prepareForkConversation, selectForkPrefix } from "./forkConversation.js";
-import { prepareForkWords } from "./forkWords.js";
+import { prepareForkWords, type ForkWords } from "./forkWords.js";
 import { loadCompleteSessionEventHistory } from "./sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "./sessionOwnership.js";
 import { extractEnvelope } from "./sessionTypes.js";
@@ -36,9 +36,9 @@ import { extractSpillRef } from "./spill/spillTypes.js";
 
 export const REWIND_INTENDED_AUDIT = "SESSION_REWIND_INTENDED";
 export const REWIND_FINISHED_AUDIT = "SESSION_REWIND_FINISHED";
-/** The calls that ran under the signed rule for commands that only look (../rules/onlyLooks.ts), so they changed nothing. The signed row that names the rule stands outside its answer. */
+/** The calls that ran under a signed rule for commands that only look (../rules/keptNames.ts), so they changed nothing. The signed row that names the rule stands outside its answer. */
 export const lookedOnly = (rows: readonly EvidenceEvent[]): ReadonlySet<unknown> =>
-  new Set(rows.map((row) => row.event_type === "audit" ? metaOf(row) : {}).filter(({ toolName, signedRule }) => toolName === "bash" && signedRule === LOOKS).map(({ callId }) => callId));
+  new Set(rows.map((row) => row.event_type === "audit" ? metaOf(row) : {}).filter(({ toolName, signedRule }) => toolName === "bash" && onlyLookedBy(signedRule)).map(({ callId }) => callId));
 export const FILE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
 const INSTRUCTION_FILES = new Set(["AGENTS.md", "AMC.md", "AMC.local.md", "CLAUDE.md"]);
 
@@ -88,6 +88,8 @@ export interface RewindPlan {
   readonly unfinishedIntendedEventId: string | null;
   /** Only the files that the person chose. The folder is then not as it was after turn N, so no copy of the chat goes on from it. */
   readonly chosen?: true;
+  /** Only the chat goes back, in a copy. Every file stays as it is now. */
+  readonly filesStay?: true;
 }
 
 export class SessionRewindRefused extends Error {
@@ -182,15 +184,33 @@ function surfaceFlags(path: string, mode: number | null, hooks: ReadonlySet<stri
   ];
 }
 
+/** The rows until the end of this turn. Refuses a turn that is not finished. */
+function rowsUntil(rows: readonly EvidenceEvent[], sessionId: string, toTurn: number): readonly EvidenceEvent[] {
+  try { return selectForkPrefix(rows, toTurn).rows; }
+  catch { throw new SessionRewindRefused("TURN", `Turn ${toTurn} is not a finished turn of this session. Pick a turn from amc session show ${sessionId}.`); }
+}
+
+/**
+ * Only the chat goes back, in a copy that ends with turn `toTurn`; 0 is what a copied chat brought along. Reads no file and
+ * moves none, so another open chat of the folder is not in the way. `all`: the checked record of this chat. `words`: the copy
+ * takes only these words along; null when it takes every part.
+ */
+export function planChatBack(workspace: string, sessionId: string, all: readonly EvidenceEvent[], toTurn: number, words: ForkWords | null): RewindPlan & { readonly filesStay: true } {
+  const rows = all.filter((row) => extractEnvelope(row.meta_json) !== null), until = rowsUntil(rows, sessionId, toTurn);
+  let parts: number;
+  try { parts = (words === null ? prepareForkConversation(workspace, until) : prepareForkWords(workspace, until, words).parts).length; }
+  catch (error) { throw new SessionRewindRefused("FORK", `This chat cannot go on from turn ${toTurn}, so it stays as it is: ${error instanceof Error ? error.message : String(error)}`); }
+  if (parts === 0) throw new SessionRewindRefused("TURN", "There is nothing in this chat before that answer.");
+  return { workspace, sessionId, toTurn, parentHeadEventHash: rows.at(-1)!.event_hash, files: [], conflicts: [], uncoveredCalls: 0, unfinishedIntendedEventId: null, filesStay: true };
+}
+
 /** Work out what a rewind to `toTurn` would do. Reads only; writes nothing. `only`: these files and no other.
  *  `written`: the person goes on with the words of the chat, and its steps stay behind. */
 export function planSessionRewind(workspace: string, sessionId: string, toTurn: number, unfinishedIntendedEventId: string | null = null, only?: readonly string[], written = false): RewindPlan {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
   const rows = events.filter((row) => row.session_id === sessionId && extractEnvelope(row.meta_json) !== null);
   if (rows.length === 0) throw new SessionRewindRefused("NOT_FOUND", `No native session ${sessionId} in this workspace.`);
-  let prefix: readonly EvidenceEvent[] = [];
-  try { if (only === undefined) prefix = selectForkPrefix(rows, toTurn).rows; }
-  catch { throw new SessionRewindRefused("TURN", `Turn ${toTurn} is not a finished turn of this session. Pick a turn from amc session show ${sessionId}.`); }
+  const prefix = only === undefined ? rowsUntil(rows, sessionId, toTurn) : [];
   // Read first: an unreadable row (a locked vault) is reported as such, before the fork preflight reads the same payloads.
   const after = rows.filter((row) => turnOf(row) > toTurn);
   const changes = changesIn(workspace, after).filter((change) => FILE_TOOLS.has(change.tool) && only?.includes(change.path) !== false);

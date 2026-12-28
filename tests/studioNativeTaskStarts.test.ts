@@ -166,3 +166,159 @@ test("cancelling a copy while its program starts leaves the old chat in the list
   expect(close).toHaveBeenCalledOnce();
   expect(service.list(me).map(task => task.taskId)).toContain(id);
 }, 60_000);
+
+const paused = { statusCode: 409, code: "NATIVE_CHAT_PAUSED", message: "You paused this chat, so AMC sends nothing into it by itself until you send a message." };
+const anotherStudio = () => createNativeTaskService({ workspace, credentialsHome: home, credentialsFile: join(home, "credentials.yaml"),
+  environment: { HOME: home, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: process.env.AMC_VAULT_PASSPHRASE } });
+
+test("a pause survives reopening and blocks every automatic entry before a program starts", async () => {
+  const id = await idle(), turn = next(), fork = { expectedRevision: 1, clientRequestId: randomUUID() };
+  expect(await service.release(me, id, 1, "pause")).toMatchObject({ pausedByPerson: true, state: "released" });
+  await service.close();
+  service = anotherStudio();
+  expect(service.poll(me, id).task.pausedByPerson).toBe(true);
+  await expect(service.turn(me, id, { ...turn, byItself: true })).rejects.toMatchObject(paused);
+  await expect(service.resume(me, id, 1, true)).rejects.toMatchObject(paused);
+  await expect(service.fork(me, id, { ...fork, byItself: true })).rejects.toMatchObject(paused);
+  await expect(service.fork(me, id, { ...fork, words: true, takeOver: true })).rejects.toMatchObject(paused);
+  expect(AMCNativeClient.start).toHaveBeenCalledTimes(1);
+  expect(service.poll(me, id).task.pausedByPerson).toBe(true);
+  const copy = await service.fork(me, id, fork);
+  expect(copy.forkedFrom).toBe(id);
+  expect((await service.fork(me, id, fork)).taskId).toBe(copy.taskId);
+}, 60000);
+
+test("a press clears the pause only on admission, and replaying that request keeps a later pause", async () => {
+  const id = await idle(), turn = next();
+  await service.release(me, id, 1, "pause");
+  await expect(service.turn(me, id, { ...turn, expectedRevision: 2 })).rejects.toMatchObject({ statusCode: 409 });
+  expect(service.poll(me, id).task.pausedByPerson).toBe(true);
+  expect((await service.turn(me, id, turn)).pausedByPerson).toBeUndefined();
+  await vi.waitFor(() => expect(service.poll(me, id).task.state).toBe("idle"));
+  await service.release(me, id, 2, "pause");
+  expect(await service.turn(me, id, turn)).toMatchObject({ revision: 2, pausedByPerson: true });
+  expect(AMCNativeClient.start).toHaveBeenCalledTimes(2);
+  expect((await service.resume(me, id, 2)).pausedByPerson).toBeUndefined();
+}, 60000);
+
+test("a second Studio sees and changes the pause without closing the first writer", async () => {
+  const id = await idle(), second = anotherStudio();
+  try {
+    await second.release(me, id, 1, "pause");
+    expect(service.poll(me, id).task).toMatchObject({ pausedByPerson: true, state: "idle" });
+    expect(closed).toEqual([false]);
+    await expect(service.turn(me, id, { ...next(), byItself: true })).rejects.toMatchObject(paused);
+    expect((await service.resume(me, id, 1)).pausedByPerson).toBeUndefined();
+    expect(second.poll(me, id).task.pausedByPerson).toBeUndefined();
+  } finally { await second.close(); }
+}, 60000);
+
+test.each(["rest", "idle", "capacity", "runtime"])("an automatic %s lets the next automatic question wake the chat", async kind => {
+  const id = await idle();
+  if (kind === "rest") await service.release(me, id, 1, "rest");
+  else if (kind === "capacity") for (let i = 0; i < 4; i++) await idle();
+  else {
+    const now = Date.now(), end = service.poll(me, id).task.runtimeStopsAt!;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(kind === "idle" ? now + 900001 : end + 1);
+    await vi.advanceTimersByTimeAsync(10000);
+    clock.mockRestore();
+  }
+  await vi.waitFor(() => expect(service.poll(me, id).task.state).toBe("released"));
+  expect(service.poll(me, id).task.pausedByPerson).toBeUndefined();
+  expect(await service.turn(me, id, { ...next(), byItself: true })).toMatchObject({ revision: 2 });
+}, 60000);
+
+test("a pause while a copy starts also pauses the copy and preserves its request number", async () => {
+  const id = await idle(), second = anotherStudio(), request = { clientRequestId: randomUUID(), expectedRevision: 1, words: true as const };
+  const start = vi.mocked(AMCNativeClient.start), original = start.getMockImplementation()!;
+  start.mockImplementationOnce(async (...args) => {
+    await second.release(me, id, 1, "pause");
+    return original(...args);
+  });
+  try {
+    await expect(service.fork(me, id, { ...request, byItself: true })).rejects.toMatchObject(paused);
+    const copy = service.list(me).find(one => one.forkedFrom === id)!;
+    expect(copy.pausedByPerson).toBe(true);
+    expect((await service.fork(me, id, request)).taskId).toBe(copy.taskId);
+    expect(start).toHaveBeenCalledTimes(2);
+  } finally { await second.close(); }
+}, 60000);
+
+test.each(["turn", "resume"])("another window can pause an automatic %s while the program starts", async action => {
+  const id = await idle(), second = anotherStudio();
+  await service.release(me, id, 1, "rest");
+  const start = vi.mocked(AMCNativeClient.start), original = start.getMockImplementation()!;
+  start.mockImplementationOnce(async (...args) => {
+    await second.release(me, id, 1, "pause");
+    return original(...args);
+  });
+  try {
+    const message = { ...next(), byItself: true as const };
+    const pending = action === "turn" ? service.turn(me, id, message) : service.resume(me, id, 1, true);
+    await expect(pending).rejects.toMatchObject(paused);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(service.poll(me, id).task).toMatchObject({ revision: 1, pausedByPerson: true });
+    await expect(service.turn(me, id, message)).rejects.toMatchObject(paused);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(await service.turn(me, id, next())).toMatchObject({ revision: 2 });
+  } finally { await second.close(); }
+}, 60_000);
+
+test("a pause during the release of an expired program stops its automatic replacement", async () => {
+  const id = await idle(), second = anotherStudio();
+  const expires = service.poll(me, id).task.runtimeStopsAt!;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(expires + 1);
+  releases[0]!.mockImplementationOnce(async () => { await second.release(me, id, 1, "pause"); });
+  try {
+    await expect(service.turn(me, id, { ...next(), byItself: true })).rejects.toMatchObject(paused);
+    expect(service.poll(me, id).task).toMatchObject({ revision: 1, pausedByPerson: true });
+    expect(closed).toEqual([true]);
+    expect(AMCNativeClient.start).toHaveBeenCalledOnce();
+  } finally { clock.mockRestore(); await second.close(); }
+}, 60_000);
+
+test("a paused plan chat names the pause before checking the account for an automatic message", async () => {
+  const signedIn = vi.fn(async () => true);
+  const actor = { ...me, plan: { signedIn, forget() {}, open: vi.fn(async () => ({ secret: randomUUID(), usableForMs: 180_000 })) } };
+  const { taskId } = await service.start(actor, { ...request(), provider: "chatgpt", model: "m" });
+  await vi.waitFor(() => expect(service.poll(actor, taskId).task.state).toBe("idle"));
+  await service.release(actor, taskId, 1, "pause");
+  signedIn.mockClear().mockResolvedValue(false);
+  const message = next();
+  await expect(service.turn(actor, taskId, { ...message, byItself: true })).rejects.toMatchObject(paused);
+  expect(signedIn).not.toHaveBeenCalled();
+  await expect(service.turn(actor, taskId, message)).rejects.toMatchObject({ code: "NATIVE_CHATGPT_SIGN_IN" });
+  expect(signedIn).toHaveBeenCalledOnce();
+  expect(service.poll(actor, taskId).task.pausedByPerson).toBe(true);
+}, 60_000);
+
+test("a reviewed example ends with one answer and cannot be paused", async () => {
+  const trial = { ...request(), maxSteps: 1, maxTokens: 1024 };
+  const { contextDigest } = trialContext(workspace, me.agentId, "stub");
+  const binding = trialReview(me, trial, { contextDigest, projectId: "a4p_" + "a".repeat(32), headDigest: "3".repeat(64),
+    headSeq: 2, answersDigest: "1".repeat(64), packDigest: null, connection: "sample" });
+  const { taskId } = await service.start(me, trial, { binding, assertCurrent() {} });
+  await expect(service.release(me, taskId, 1, "pause")).rejects.toMatchObject({ code: "NATIVE_TRIAL_COMPLETE" });
+  const record = new NativeTaskDescriptors(workspace).read(taskId);
+  expect(record?.trial).toEqual(binding);
+  expect(record?.pausedByPerson).toBeUndefined();
+}, 60_000);
+
+test("a pause stays in the record when the program cannot restart", async () => {
+  const id = await idle();
+  await service.release(me, id, 1, "pause");
+  vi.mocked(AMCNativeClient.start).mockRejectedValueOnce(new Error("Program unavailable"));
+  expect(await service.resume(me, id, 1)).toMatchObject({ state: "failed", pausedByPerson: true });
+  expect(new NativeTaskDescriptors(workspace).read(id)?.pausedByPerson).toBe(true);
+  await expect(service.turn(me, id, { ...next(), byItself: true })).rejects.toMatchObject(paused);
+  expect(AMCNativeClient.start).toHaveBeenCalledTimes(2);
+}, 60_000);
+
+test("ending a permission requires a pending permission and leaves a running chat alone", async () => {
+  const id = await idle();
+  await expect(service.release(me, id, 1, "end-permission")).rejects.toMatchObject({ statusCode: 409, code: "NATIVE_TASK_CHANGED" });
+  const view = service.poll(me, id).task;
+  expect(view.state).toBe("idle");
+  expect(view.pausedByPerson).toBeUndefined();
+  expect(closed).toEqual([false]);
+}, 60_000);

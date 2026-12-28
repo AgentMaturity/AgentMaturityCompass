@@ -192,7 +192,7 @@ const afterwards = (result, task) => result?.happened === "allowed" && !writing(
 /** The answer is there: its list of steps says what became of a plain yes or no. A yes that lasts still stands here. */
 const over = ({ result }, task) => !writing(task) && !task.queue && (result?.happened === "allowed" ? !result.lasts?.trim() : result?.step === "no");
 
-export function requests({ task, decisions = {}, stale, allowed, goOn, open }) {
+export function requests({ task, decisions = {}, stale, allowed = [], goOn = null, open = "" }) {
   if (!task || task.trial) return "";
   // AMC sends messages in this chat by itself, so nobody lets its commands run.
   const goesOn = Boolean(goOn || everyLine({ open }));
