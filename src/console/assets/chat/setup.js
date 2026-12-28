@@ -286,8 +286,8 @@ export const setupActs = {
   },
   agent(_, form, api) {
     const id = form.elements.agent.value;
-    // Changing agents starts a new chat with fresh options. A web choice never grants folder access.
-    const folder = Boolean(api.state.folder);
+    // Changing agents starts a new chat with fresh options. A web choice never grants folder access, and a copy never turns into the folder itself.
+    const folder = Boolean(api.state.folder) && !api.state.settings?.folderCopy;
     const q = id === agent() ? chatLocation("new", folder) : "?agent=" + encodeURIComponent(id) + "&chat=new" + (folder ? "&folder=1" : "");
     if (id === agent()) keepDraft("new", field().value);
     location.assign("./chat" + q);

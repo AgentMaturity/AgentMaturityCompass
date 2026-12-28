@@ -75,7 +75,7 @@ Let a chat try something while your own files stay as they are, or let two chats
 
 On the page, the last three steps need the password of an owner.
 
-The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. **Small changes without a question** counts there too. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself.
+The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. **Small changes without a question** counts there too. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself. On the page you can choose a [set-up](HELPERS.md#save-a-set-up-under-a-name) for such a chat. A set-up without files takes the chat out of the copy, and AMC says so.
 
 Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
 
