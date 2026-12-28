@@ -1,0 +1,13 @@
+---
+"agent-maturity-compass": minor
+---
+
+When a command ends, the chat says in words what that means. For a search it can say "it found nothing", and for two compared files "it found a difference". Such a step counts as done, on the page and in the terminal. For a command that failed without a word it says "it gave no output". The record keeps the number of each end.
+
+The helpers of a chat can search the web with the company that the owner chose for it. The question names the helper and the words, and a yes counts for this one search. A helper that may only read does not search.
+
+**Tell me when the AI changes my test files** also watches the files that your checks run. With the check `sh check.sh`, AMC tells you when the AI changed `check.sh`. In Pro, **Which files** says where each name comes from.
+
+AMC runs four chats at a time. When another chat needs the place of a quiet one, the page names the command that stopped with it. What a command in the background printed stays readable while its chat rests, until your next message.
+
+`GET /api/v1/native-tasks/{taskId}/background` can have `gaveWay`. `GET /api/v1/changes` and `GET /api/v1/changes/git` have `hasChecks`.
