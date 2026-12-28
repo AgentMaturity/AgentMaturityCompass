@@ -15,6 +15,7 @@ import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
 import { commandsRun, loadAllowed, smallRuns } from "./allowed.js";
 import { alwaysButton, nameLine, neverLine, pagesLine, sitesLine } from "./always.js";
+import { everyLine } from "./every.js";
 import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm, remarkButton, remarkForm } from "./no.js";
@@ -146,7 +147,7 @@ const opens = (kind, act, first) => (id, _button, api) => {
 };
 export const allsmall = opens("small", "allsmall", "c-weaker-"), allcommands = opens("commands", "allcommands", "c-commands-");
 
-function card(task, p, slot, allowed) {
+function card(task, p, slot, allowed, goesOn) {
   const id = p.approvalRequestId, s = slot?.screen, r = s?.record;
   const { facts, reason } = s ? permission(s, p, task.agentId) : {};
   const now = Date.now() + (s?.offset || 0), ended = deadline(p, task.runtimeStopsAt) <= now;
@@ -154,7 +155,7 @@ function card(task, p, slot, allowed) {
   // Work that goes on after the person left has nobody who sees what runs without a question.
   const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
   const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
-  const commands = forChat && r.chatCommands === true, smallHere = smallRuns({ task, allowed }), commandsHere = commandsRun({ task, allowed });
+  const commands = forChat && !goesOn && r.chatCommands === true, smallHere = smallRuns({ task, allowed }), commandsHere = commandsRun({ task, allowed });
   const why = slot?.error || (ended ? "Time is up, so this step did not run. “Ask me again” at the step asks once more." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call, task)}</strong>
@@ -191,8 +192,10 @@ const afterwards = (result, task) => result?.happened === "allowed" && !writing(
 /** The answer is there: its list of steps says what became of a plain yes or no. A yes that lasts still stands here. */
 const over = ({ result }, task) => !writing(task) && !task.queue && (result?.happened === "allowed" ? !result.lasts?.trim() : result?.step === "no");
 
-export function requests({ task, decisions = {}, stale, allowed }) {
+export function requests({ task, decisions = {}, stale, allowed, goOn, open }) {
   if (!task || task.trial) return "";
+  // AMC sends messages in this chat by itself, so nobody lets its commands run.
+  const goesOn = Boolean(goOn || everyLine({ open }));
   const entries = Object.values(decisions).filter(d => d.taskId === task.taskId && d.revision === task.revision);
   return html`${entries.filter(d => d.result && !over(d, task) || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
     .map(d => html`<article role="status" class="c-work"><strong>${d.result?.title || "Recording your answer…"}</strong>
@@ -200,7 +203,7 @@ export function requests({ task, decisions = {}, stale, allowed }) {
     ${task.approvalError || stale ? html`<p>AMC could not confirm pending requests. <a href="./approvals">Open Approvals</a></p>` :
     task.approvals?.map(p => {
       const d = entries.find(entry => entry.id === p.approvalRequestId);
-      return !d?.result && card(task, p, d, allowed);
+      return !d?.result && card(task, p, d, allowed, goesOn);
     })}`;
 }
 

@@ -121,7 +121,7 @@ You work alone in a folder, and an agent runs one command after another. At the 
 - A command for which a rule says **Always asks**. What a rule refuses stays refused.
 - A step of a helper, and everything that the agent does when nobody pressed: in a goal, after `/every`, and for a message that waited and went out by itself.
 
-**Who can give it.** The one owner of a folder, in a chat of their own. The button is not there when the folder has a second owner, when the rules ask two people about a command, and in a folder for regulated work. It is also not there while commands run without AMC's fence, or while they can read secret files or the rest of your home folder.
+**Who can give it.** The one owner of a folder, in a chat of their own. The button is not there when the folder has a second owner, when the rules ask two people about a command, and in a folder for regulated work. It is also not there while commands run without AMC's fence, while they can read secret files or the rest of your home folder, and while AMC goes on with the chat by itself.
 
 **See it and end it.** Above the message box, Chat says "Commands run without a question." Press **End it now**, or choose **Ask as usual** under the way of working. In the terminal chat, use `/allowed` and `/allowed end 1`, or `/mode usual`. It also ends when the folder gets a second owner, and when the rules or the version of AMC change.
 
