@@ -44,8 +44,9 @@ function one(it, at, canStop) {
     ${canStop && state === "runs" && html`<button type="button" class="c-act" id="c-bg-stop-${at}" data-act="background-stop" data-val="${id}">Stop<span class="sr"> ${command}</span></button>`}</div>
     ${shown && html`${cut && html`<p class="soft">This is the end of it. There was more.</p>`}<pre tabindex="0" aria-label="What the command printed">${output || "Nothing yet."}</pre>`}</li>`;
 }
-/** Those that ended by themselves after the last answer. What a person or the AI stopped is known, and while the AI writes, its answer comes. */
-const news = ({ task, busy }) => busy ? [] : last.list.filter(({ ended, endedAt }) => (ended === "done" || ended === "failed") && endedAt > task.updatedAt);
+/** Those that ended by themselves after the last words of the AI: an answer can still wait for its checks then. What a person or the
+ *  AI stopped is known, and while the AI writes, its answer comes. */
+const news = ({ task, turns, busy }) => busy ? [] : last.list.filter(({ ended, endedAt }) => (ended === "done" || ended === "failed") && endedAt > (turns.at(-1)?.at ?? task.updatedAt));
 const content = (view) => last.list.length > 0 && html`<details class="c-work"${last.open && html` open`}><summary id="c-background-line">${headline(last.list)}</summary>
   <ul>${last.list.map((it, at) => one(it, at, !view.readOnly))}</ul></details>${!view.readOnly && news(view).length > 0 && html`<div class="actions">${btn("Let the AI look at it", { act: "background-ask" })}</div>`}`;
 
