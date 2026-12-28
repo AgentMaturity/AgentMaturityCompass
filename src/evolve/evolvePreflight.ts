@@ -22,6 +22,7 @@ import { basename, join } from "node:path";
 import { readNativeUpdatePolicy } from "../approvals/nativeUpdatePolicyRecord.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import type { LoadedSuite } from "../eval/suiteLoader.js";
+import { loadPersonHooks } from "../extensions/personHooks.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
 import { floorComponent } from "../harness/harnessWorkspace.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -83,6 +84,7 @@ export function contextSourcesPresent(workspace: string, suites: readonly Loaded
   return [
     ...(files.length > 0 ? [`instruction or memory files (${files.slice(0, 5).join(", ")}${files.length > 5 ? ", ..." : ""})`] : []),
     ...(loadNativeCommandHooks(workspace).status !== "absent" ? ["a hooks file (.amc/hooks.json)"] : []),
+    ...(loadPersonHooks(workspace).status !== "absent" ? ["hooks that you keep for all folders"] : []),
     ...(workspaceSkillRoots(workspace, resolveAmcHome(), { ignoreFolderTrust: true }).some(nonEmpty) ? ["skills"] : []),
     ...(mcp.entries.length + mcp.problems.length > 0 ? ["MCP servers"] : [])
   ];

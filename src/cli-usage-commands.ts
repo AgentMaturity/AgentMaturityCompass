@@ -30,7 +30,7 @@ export function readWindow(opts: { readonly since?: string; readonly until?: str
 export function registerUsageCommand(program: Command): void {
   program
     .command("usage")
-    .description("Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown)")
+    .description("What the chats and runs of this folder used: requests, tokens, cost and time, from the signed records (what is not known is named)")
     .option("--since <when>", "window start: 7d, 12h, 30m or an ISO timestamp", "7d")
     .option("--until <iso>", "window end (default now)")
     .option("--by <key>", "bucket by day | session | model | provider | agent | project (your own marks)", "day")
@@ -42,7 +42,7 @@ export function registerUsageCommand(program: Command): void {
     .option("--json", "Output as JSON (schema amc.usage-report/v2)")
     .action(async (opts: UsageOptions, command: Command) => {
       if (opts.left === true) return (await import("./cli/usageLeft.js")).usageLeft(command, opts.json === true);
-      const { buildUsageReport, renderUsageReport } = await import("./observability/usageReport.js");
+      const { buildUsageReport, OtherMonitorKeyError, renderUsageReport } = await import("./observability/usageReport.js");
       try {
         const by = opts.by ?? "day";
         if (!["day", "session", "model", "provider", "agent", "project"].includes(by)) throw new Error(`--by must be day, session, model, provider, agent or project (got ${by}).`);
@@ -58,7 +58,8 @@ export function registerUsageCommand(program: Command): void {
         const month = monthLine(process.cwd(), terminalPerson(process.cwd()));
         if (month !== null) console.log(month);
       } catch (error) {
-        await reportVerifiedReadError("Usage", error);
+        await reportVerifiedReadError("Usage", error instanceof OtherMonitorKeyError
+          ? new Error("this folder does not use the key that --expect-monitor names, so AMC shows no numbers.") : error);
       }
     });
 }
@@ -68,7 +69,7 @@ export async function reportVerifiedReadError(what: string, error: unknown): Pro
   const { BudgetEvidenceIntegrityError } = await import("./budgets/nativeBudgetUsage.js");
   const message = error instanceof Error ? error.message : String(error);
   if (error instanceof BudgetEvidenceIntegrityError) {
-    console.error(chalk.red(`${what} unavailable: the evidence did not verify. ${message}`));
+    console.error(chalk.red(`${what} unavailable: the signed records did not verify, so AMC shows nothing from them. In detail: ${message}`));
     process.exitCode = 2;
     return;
   }

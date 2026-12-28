@@ -1,5 +1,5 @@
 // Messages that wait while an AI still writes. Each goes out by itself when the answer before it is complete, one after the
-// other. After a stop, a mistake or a reload nothing goes by itself: the person sends the first one with a press.
+// other. After a stop, a pause, a mistake or a reload nothing goes by itself: the person sends the first one with a press.
 //
 // The list is no part of the record: this window has the words, and sessionStorage keeps them for a reload. Files stand in
 // the memory of the window only. In a chat with a folder the words can also go into the running work (steer.js).
@@ -11,6 +11,7 @@ import { ask, clean, pack, refuse, tooLong } from "./ask.js";
 import { field, keepDraft, windowKey, write } from "./bar.js";
 import { now } from "./flow.js";
 import { questionIn } from "./forThisChat.js";
+import { moveEvery } from "./every.js";
 import { mayGo } from "./menus.js";
 import { notice } from "./remember.js";
 import { steer } from "./steer.js";
@@ -55,6 +56,7 @@ export const dropList = (open) => keep(open, { items: [], after: null });
 /** The person goes on in another chat: a new one got its number, another AI took over, or the old one is closed. The list goes
  *  along. Messages that wait there already come first, and then the person says when they go out. */
 export function moveList(from, to) {
+  moveEvery(from, to);
   const list = listOf(from), there = listOf(to).items;
   if (from === to || !list.items.length) return;
   keep(from, { items: [], after: null });

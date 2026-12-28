@@ -96,18 +96,20 @@ export const lastQuestion = () => last;
  * @param {object[]} files
  * @param {number} [upTo] how many questions of the chat go along when another AI goes on. Left out: all of them
  * @param {boolean} [wish] one of the wishes under an answer
- * @param {boolean} [byItself] the question waited until the AI was free, and nobody pressed now
+ * @param {boolean} [byItself] nobody pressed now: the question waited until the AI was free, or this page asks it for the person
  * @param {boolean} [changed] an earlier question in other words. The words before it go into a new chat, and the old chat stays
- * @returns false when nothing went out. Then the words still stand in the field.
+ * @returns false when nothing went out. Then the words still stand in the field. With byItself they stay with who sent them.
  */
 export async function ask(api, words, files = [], upTo, wish = false, byItself = false, changed = false) {
   // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
-  // A message with another way starts the program anew by itself, so it needs no start before that.
+  // A message with another way starts the program anew by itself, so it needs no start before that. For a question that nobody
+  // pressed for this page presses nothing: AMC starts the chat for it, unless its person paused it (src/studio/nativeTaskPause.ts).
   const view = now(api.state), chat = view.task, way = wayFor(view), newWay = hasWay(view) && way !== chat?.way;
-  if (clean(words) && !api.state.ai?.helperId && !(chat && newWay) && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
+  if (byItself && chat?.pausedByPerson) return staysPaused(api);
+  if (clean(words) && !byItself && !api.state.ai?.helperId && !(chat && newWay) && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
   const { state } = api, asked = clean(words), { ai, open } = state, text = ai?.helperId ? asked : withWhole(asked, clean);
   if (state.pending || state.steering || state.readOnly) return false;
-  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, chat && newWay ? "" : "AMC could not let this chat go on. Use More to check the record."));
+  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, byItself || chat && newWay ? "" : "AMC could not let this chat go on. Use More to check the record."));
   if (why) return refuse(api, why);
   if (ai?.helperId) return askProgram(api, text, clean(field().value) === text);
   const { body, no } = pack(state, text, files, ai);
@@ -115,8 +117,8 @@ export async function ask(api, words, files = [], upTo, wish = false, byItself =
   const told = turnsOf(state.chat?.events ?? [], {});
   const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, ...(changed && { beside: true }), open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, servers: state.servers, setup: state.chat ? null : state.setup, way, wayBefore: beforeOf(state, way), newWay,
     before: upTo ?? told.length };
-  // A wish under an answer can be pressed while another question is still in the field.
-  const typed = field()?.value ?? "", sending = clean(typed) === asked;
+  // A wish under an answer can be pressed while another question is still in the field. A question that nobody pressed for leaves the field alone.
+  const typed = field()?.value ?? "", sending = !byItself && clean(typed) === asked;
   if (sending) write("");
   if (text !== asked) wholeSent();
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
@@ -124,11 +126,11 @@ export async function ask(api, words, files = [], upTo, wish = false, byItself =
   api.draw({ sent, wishId: wish ? sent.id : null, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
     fresh: false, used: [], ask: null, next: "", two: null, change: null });
   api.say(`${nameOf(ai)} is writing.`);
-  await go(api, sent);
-  return true;
+  return await go(api, sent) !== false;
 }
 
-/** One try to bring the question to AMC. The same question can be tried again: it keeps its number and its tool programs. */
+/** One try to bring the question to AMC. The same question can be tried again: it keeps its number and its tool programs.
+ *  False: its person paused the chat, and nobody pressed for this question. */
 async function go(api, sent) {
   leave();
   try {
@@ -161,11 +163,24 @@ async function go(api, sent) {
       api.toast(`Your question goes out without tool programs. ${sentence(error)}`, { stay: true });
       return go(api, { ...sent, mcp: { names: [] } });
     }
+    if (error?.code === PAUSED) return takenBack(api, sent);
     await failed(api, sent, kindOf(error, sent.ai), { why: error?.message && sentence(error) });
   }
 }
 
 const stillHere = ({ state }, sent) => state.sent?.id === sent.id && state.open === sent.open;
+
+/** AMC refuses what nobody pressed for, as long as the person keeps the chat paused (src/studio/nativeTaskPause.ts). */
+const PAUSED = "NATIVE_CHAT_PAUSED";
+const staysPaused = (api) => { api.say("You paused this chat, so AMC sent nothing."); return false; };
+/** The person paused the chat elsewhere, and this page knows it from now on. The question goes back to who sent it, so nothing of it waits as a draft. */
+function takenBack(api, sent) {
+  const here = stillHere(api, sent), { chat } = api.state;
+  if (here || draft(sent.open) === sent.text) keepDraft(sent.open, here ? field()?.value ?? "" : "");
+  if (!here) return false;
+  api.draw({ sent: null, chat: { ...chat, task: { ...chat.task, pausedByPerson: true } } });
+  return staysPaused(api);
+}
 
 async function arrived(api, sent, task) {
   const stays = (sent.beside || sent.goes === "written") && task.taskId !== sent.open; // the old chat keeps its steps, so it keeps its place too
@@ -269,7 +284,7 @@ export async function again(api, ai = api.state.ai, { changed = false, byItself 
 }
 
 /** A question that never arrived. With another AI or other settings it gets a number of its own: AMC would take a known one
- *  with other facts for a mistake. */
+ *  with other facts for a mistake. The person presses for it now, also when it went out by itself before. */
 async function onceMore(api, sent, ai) {
   const { body, no } = same(ai, sent.ai) ? sent : pack(api.state, sent.text, sent.files, ai);
   if (no) return refuse(api, no);
@@ -277,7 +292,7 @@ async function onceMore(api, sent, ai) {
   if (!stillHere(api, sent)) return false;
   const { tune, servers, web } = api.state, way = wayFor(now(api.state));
   const known = same(ai, sent.ai) && tune === sent.tune && servers === sent.servers && web === sent.web && way === sent.way;
-  const next = { ...sent, stop: false, ai, body, tune, servers, web, way, wayBefore: beforeOf(api.state, way), setup: same(ai, sent.ai) ? sent.setup : null, ...(!known && { id: newNumber(), copy: newNumber(), mcp: undefined }) };
+  const next = { ...sent, stop: false, byItself: false, ai, body, tune, servers, web, way, wayBefore: beforeOf(api.state, way), setup: same(ai, sent.ai) ? sent.setup : null, ...(!known && { id: newNumber(), copy: newNumber(), mcp: undefined }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -310,6 +325,10 @@ export const admissionActs = {
     try {
       const task = await admit(api, sent, pending, true);
       if (task && stillHere(api, sent)) await arrived(api, sent, task);
+    } catch (error) {
+      if (error?.code !== PAUSED) throw error;
+      api.set({ pending: null, checking: false, notice: "" });
+      await onceMore(api, sent, sent.ai); // it went out by itself and never arrived. Now the person has pressed for it
     } finally {
       if (api.state.pending === pending) api.draw({ checking: false });
     }

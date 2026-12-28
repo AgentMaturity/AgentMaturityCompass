@@ -47,6 +47,9 @@ export class HomeShelf {
     return `AMC's own folder is full. It takes ${entries.toLocaleString("en-US")} skills and commands, or ${totalBytes / 1024 / 1024} MB of their texts.`;
   }
 
+  /** The skill of this name makes room for a newer version of itself. */
+  without(name: string): this { this.names.delete(name.toLowerCase()); return this; }
+
   add(name: string, bytes: number): void {
     this.names.add(name.toLowerCase());
     this.entries += name.includes(":") ? 2 : 1;

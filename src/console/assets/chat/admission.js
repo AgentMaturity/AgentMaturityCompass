@@ -28,7 +28,8 @@ export async function admit(api, sent, submission, retry = false) {
     if (!nativeSubmissionAcknowledged(submission, view, true)) throw new Error("This answer belongs to another message.");
     return view;
   } catch (error) {
-    if (definiteNativeSubmissionRefusal(error, retry)) throw error;
+    // AMC looks for the earlier request first, and for a pause of the chat after that. So with this refusal AMC does not have the message.
+    if (definiteNativeSubmissionRefusal(error, retry) || error?.code === "NATIVE_CHAT_PAUSED") throw error;
     if (api.state.sent?.id === sent.id) api.draw({ pending: submission, checking: false, retryReady: false,
       notice: "Submission outcome unknown. Refresh status to see whether AMC took it.", admissionError: error.message });
     return null;

@@ -32,7 +32,7 @@ export function hookArgvRefusal(event: string, argv: readonly string[], hooksDir
   return undefined;
 }
 
-function inside(root: string, path: string): boolean {
+export function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
@@ -64,12 +64,12 @@ export function resolveHookProgram(program: string, workspace: string): string {
   throw new Error(`hook interpreter ${program} was not found on PATH outside the workspace`);
 }
 
-/** Canonical absolute PATH directories outside the workspace, for lookup and for the hook child. */
+/** Canonical absolute PATH directories outside the workspace, for lookup and for the hook child. One whose name holds the PATH separator would be read as two, so it is left out. */
 export function hookChildPath(workspace: string, path: string | undefined): string {
   return (path ?? "").split(delimiter).flatMap(entry => {
     try {
       const actual = outsideHookWorkspace(workspace, entry);
-      return actual !== null && statSync(actual).isDirectory() ? [actual] : [];
+      return actual !== null && !actual.includes(delimiter) && statSync(actual).isDirectory() ? [actual] : [];
     } catch { return []; }
   }).join(delimiter);
 }

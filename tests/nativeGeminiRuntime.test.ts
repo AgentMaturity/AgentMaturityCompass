@@ -45,7 +45,7 @@ function harness(script: (HttpResponse | HttpTransport)[], backend = "sqlite") {
   const registry = new AdapterRegistry(), route = acpRouteFor({ workspace: root, agentId: "default", systemPrompt: "fixture", providerId: "gemini", model: "fixture-model" });
   if ("error" in route) throw new Error(route.error);
   registry.register({ ...route, credentialRef: null });
-  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
+  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
   const sent: HttpRequest[] = [];
   const transport: HttpTransport = async request => {
     sent.push({ ...request, body: Buffer.from(request.body), headers: { ...request.headers } });
@@ -195,7 +195,7 @@ describe("native Gemini signed lifecycle (unexecuted)", () => {
     const before = h.writer.readEvents().filter(row => row.event_type === "request/header");
     expect(() => h.runtime.prepare({ ...h.spec(null), params: { generationConfig: { maxOutputTokens: 64 }, cachedContent: "cachedContents/unsigned" } })).toThrow();
     const other = new AdapterRegistry(); other.register({ providerId: "gemini", adapter: geminiAdapter, baseUrl: "https://never.invalid", credentialRef: null, models: ["different-model"] });
-    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(h.root, "empty-other"), includeDotenv: false, watch: false }); stores.push(credentials);
+    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(h.root, "empty-other"), includeDotenv: false, watch: false }); stores.push(credentials);
     const runtime = new LlmRuntime({ session: h.writer, credentials, registry: other, transport: async () => { throw new Error("must not dispatch"); } });
     expect(() => runtime.prepare({ ...h.spec(null), model: "different-model" })).toThrow(/original|model|reconstruct/i);
     expect(h.writer.readEvents().filter(row => row.event_type === "request/header")).toEqual(before);

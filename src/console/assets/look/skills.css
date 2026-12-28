@@ -418,3 +418,9 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-none { margin-top: 20px; color: var(--ink-2); }
 @media (max-width: 860px) { .q-pickable { grid-template-columns: 44px minmax(0, 1fr); } .q-pickable > label.q-tick { place-items: start; padding-top: 20px; } }
 body[data-page=skills] [data-result]{margin-bottom:14px}
+.n-scroll { overflow: auto; max-height: 60vh; border: 1px solid var(--line); border-radius: 12px; }
+.n-beside { width: 100%; table-layout: fixed; border-collapse: collapse; font: 13px/1.6 var(--mono); }
+.n-beside :is(th, td) { padding: 2px 14px; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.n-beside th { padding-block: 10px; font-family: inherit; color: var(--ink-2); }
+.n-beside .n-new { background: color-mix(in srgb, var(--mark-2) 13%, transparent); }
+.n-beside .n-old { background: color-mix(in srgb, var(--stop) 13%, transparent); }

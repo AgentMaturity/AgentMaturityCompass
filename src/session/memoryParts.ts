@@ -87,8 +87,8 @@ export function notesOfAmc(rows: readonly EvidenceEvent[]): ReadonlySet<string> 
 export function memoryParts(workspace: string, stored: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], trust?: TrustContext): Readonly<Record<MemoryPart, number>> {
   const pdfs = new Set(opened.filter(row => row.event_type === "user/attachment" && (JSON.parse(row.meta_json) as { mimeType?: unknown }).mimeType === PDF_MEDIA_TYPE).map(row => row.id));
   const notes = notesOfAmc(opened), sum: Record<MemoryPart, number> = { told: 0, mine: 0, answers: 0, tools: 0, pictures: 0 };
-  for (const { originEventId, role, kind, bytes } of describeMeasuredLiveEntries(workspace, stored, { trust })) {
-    const part = kind === "image" ? "pictures" : role === "system" || notes.has(originEventId) ? "told" : role === "assistant" ? "answers"
+  for (const { originEventId, sourceEventId, role, kind, bytes } of describeMeasuredLiveEntries(workspace, stored, { trust })) {
+    const part = kind === "image" ? "pictures" : role === "system" || notes.has(sourceEventId) ? "told" : role === "assistant" ? "answers"
       : role === "tool" || kind === "tool_result" ? "tools" : "mine";
     sum[part] += kind !== "image" ? bytes ?? 0 : pdfs.has(originEventId) ? Math.min(bytes ?? PDF_BYTES, PDF_BYTES) : PICTURE_BYTES;
   }

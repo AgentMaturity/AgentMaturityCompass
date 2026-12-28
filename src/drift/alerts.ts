@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
 import { getSigningKey, getPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
@@ -425,14 +425,18 @@ async function postWebhook(workspace: string, agentId: string, url: string, body
 }
 
 export class NoAlertChannelError extends Error {
-  constructor() { super("No alert channel is configured. No message was sent."); }
+  constructor(reason = "No alert channel is configured.") { super(`${reason} No message was sent.`); }
 }
 
 export async function dispatchAlert(workspace: string, payload: AlertPayload): Promise<void> {
   const capturedWorkspace = workspace.trim() ? resolve(workspace) : workspace;
   const agentId = payload.agentId;
-  // Neither the file nor its signature: nobody has set this up. One of them alone is a fault and is said as one.
-  if (!pathExists(alertsPath(capturedWorkspace)) && !pathExists(alertsSigPath(capturedWorkspace))) throw new NoAlertChannelError();
+  // Neither the file nor its signature, and no signed rules before: nobody has set this up. Anything else is a fault and is said as one.
+  const missing = [alertsPath(capturedWorkspace), alertsSigPath(capturedWorkspace)].filter(path => !pathExists(path));
+  if (missing.length === 2 && firstPolicyAvailable(capturedWorkspace, alertsPath(capturedWorkspace), [signedEvent, "POLICY_PACK_APPLIED"]))
+    throw new NoAlertChannelError("No alert channel is configured: the file .amc/alerts.yaml is missing, and amc alerts init makes it.");
+  if (missing.length === 2) throw new Error("The files .amc/alerts.yaml and .amc/alerts.yaml.sig are missing, so AMC sent no message. Put them back from a copy of this folder.");
+  if (missing.length === 1) throw new Error(`The file .amc/${basename(missing[0]!)} is missing, so AMC sent no message. Put it back from a copy of this folder.`);
   const config = captureVerifiedAlertsConfig(capturedWorkspace).config;
   if (!config.alerts.channels.length) throw new NoAlertChannelError();
   const body = JSON.stringify(payload);

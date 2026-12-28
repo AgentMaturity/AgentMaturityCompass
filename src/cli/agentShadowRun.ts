@@ -3,7 +3,7 @@ import { isGated } from "../agent/approvalGate.js";
 import type { RunLimits } from "../agent/runLimits.js";
 import type { AgentToolSeam, ToolCallRequest } from "../agent/toolSeam.js";
 import type { ApprovalGateChoice } from "../cli-agent-options.js";
-import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
+import { hooksStandHere } from "../extensions/personHooks.js";
 import type { ShadowAdmission } from "../lifecycle/admitNativeUpdate.js";
 import { reserveShadowRun, type PreparedShadow, type ShadowReservation } from "../lifecycle/canaryShadow.js";
 import { containedExists } from "../utils/containedFs.js";
@@ -68,8 +68,8 @@ export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
       const values = opts as Record<string, unknown>;
       const refused = Object.keys(values).filter(key => values[key] !== undefined && values[key] !== false && !SHADOW_SAFE_OPTIONS.has(key)).map(flagOf);
       if (refused.length > 0) throw new Error(`A shadow run cannot use ${refused.join(", ")}: no tool guard can keep its effects out. Nothing was run.`);
-      if (loadNativeCommandHooks(workspace).status !== "absent") {
-        throw new Error("A shadow run cannot run in a workspace with a hooks file (.amc/hooks.json): hook commands run outside the tool guard. Nothing was run.");
+      if (hooksStandHere(workspace) !== null) {
+        throw new Error("A shadow run cannot run in a workspace with a hooks file (.amc/hooks.json), or where your hooks for all folders are on: hook commands run outside the tool guard. Nothing was run.");
       }
       // Guard denials are published to configured connectors, which sends shadow events out of the workspace.
       if (containedExists(workspace, ".amc/integrations.yaml")) {

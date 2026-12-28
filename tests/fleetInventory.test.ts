@@ -35,7 +35,7 @@ describe("fleet inventory", () => {
     const billing = inventory.agents[0]!;
     expect(billing.runtimes).toEqual([{ runtime: "claude-code", version: "1.0.0", qualified: false }, { runtime: "claude", version: null, qualified: null }]);
     expect(billing.missing).toEqual(["a qualified runtime release"]);
-    expect(inventory.agents[1]!.missing).toEqual(["an owner", "a budget", "verified control"]);
+    expect(inventory.agents[1]!.missing).toEqual(["an owner", "a budget"]);
   });
 
   test("an unpriced cost is not known, never zero, for the agent and its owner", () => {

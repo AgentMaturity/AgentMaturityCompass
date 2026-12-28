@@ -23,7 +23,7 @@ interface Row<T> { readonly name: string; readonly value: T }
 export interface StarterAsk {
   readonly workspace: string;
   readonly agentId: string;
-  readonly credentials: Pick<CredentialsService, "resolve">;
+  readonly credentials: Pick<CredentialsService, "resolve"> & Partial<Pick<CredentialsService, "describe">>;
   readonly log: (line: string) => void;
   /** One of these rows; null when the person leaves the list. */
   readonly pick: <T>(message: string, rows: readonly Row<T>[]) => Promise<T | null>;
@@ -96,7 +96,8 @@ function lastAi({ workspace, agentId }: StarterAsk): { readonly provider: string
 /** The AI of the last chat answers again without a question while it can; /model and --ai take another. `type`: AMC asks for the names, as somebody wants who knows them. Null: the person leaves. */
 export async function chooseAi(ask: StarterAsk, company?: string): Promise<ChosenAi | typeof TYPE_IT | null> {
   const known = AI_COMPANIES.find(({ id }) => id === company)?.id, program = STUDIO_LOCAL_PROVIDERS.find(id => id === company);
-  const hasKey = (id: AiCompanyId): boolean => placedKey(ask.workspace, id, name => ask.credentials.resolve(credentialRef(name))) !== null;
+  // Looked up without asking a password program: only the AI that is chosen needs its key.
+  const hasKey = (id: AiCompanyId): boolean => placedKey(ask.workspace, id, name => { const ref = credentialRef(name), here = ask.credentials.describe?.(ref); return here === undefined ? ask.credentials.resolve(ref) : here.configured ? "saved" : null; }) !== null;
   if (company !== undefined) {
     if (known !== undefined) return hasKey(known) ? ofCompany(known, ask) : TYPE_IT;
     const [found] = program === undefined ? [] : await aisHere(ask.workspace, [program]);

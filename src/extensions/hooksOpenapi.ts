@@ -8,18 +8,21 @@ const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, 
 const hidden = { ...integer, description: "How many signs that nobody can see stand in the text as their numbers, such as `[U+202E]`." };
 const card = full({
   id: { ...text, description: "The event and its number there, such as `PreToolUse:1`." }, sentence: { ...text, description: "When it runs, which program, and whether it may refuse." }, mayRefuse: flag,
-  misses: { ...full({ all: { ...flag, description: "No tool here can have any of its names, so it never runs." }, words: text }), nullable: true, description: "Names it listens to that no tool of AMC has. Null when all of them fit." }, off: { ...flag, description: "Somebody switched it off." }, program: text,
+  misses: { ...full({ all: { ...flag, description: "No tool here can have any of its names, so it never runs." }, words: text }), nullable: true, description: "Names it listens to that no tool of AMC has. Null when all of them fit." },
+  stopped: orNull("Why AMC does not start it in this folder, for a hook that the person keeps for all folders. Null for every other hook, and when it starts."), off: { ...flag, description: "Somebody switched it off." }, program: text,
   file: orNull("Its file in the folder. Null for a program that stands somewhere else."), command: stringList, matcher: { ...text, description: "The tools it listens to, as written in the file." }, seconds: integer,
   notes: list(full({ name: text, text }))
 });
-const hooks = full({
+const own = {
   state: { ...text, enum: ["none", "works", "off", "folder-not-trusted", "turned-off", "waiting", "changed", "invalid", "gone"] }, why: { ...text, description: "What this state means, and what a person can do." },
   path: text, mark: orNull("The fingerprint of exactly this version. Null when there is nothing that can be trusted."), trustedBefore: { ...flag, description: "Somebody trusted hooks of this folder on this computer." },
   hooks: list(card), allOff: { ...flag, description: "One word at the top of the file switches all of them off." }, files: list(full({ path: text, sha256: text, bytes: integer, text: orNull("Null when AMC does not show it."), hidden })),
   changed: { ...full({ kept: { ...flag, description: "AMC kept the texts of last time." }, files: list(full({ path: text, diff: orNull("The lines that are different. Null when AMC cannot tell.") })) }), nullable: true },
-  organisation: { ...full({ label: text, why: text, works: flag, hooks: list(card) }), nullable: true },
   counts: { ...text, description: "When a change of them counts." }
-});
+};
+const hooks = full({ ...own, organisation: { ...full({ label: text, why: text, works: flag, hooks: list(card) }), nullable: true },
+  mine: { ...full({ ...own, here: { ...flag, description: "They run in this folder." }, leftOut: orNull("Why none of them can run in this folder.") }), description: "The hooks that the person keeps for all folders. They stand in the AMC home." } });
+const everywhere = { ...flag, description: "The person's hooks for all folders, not the ones of this folder." };
 const tried = full({ answer: { ...text, enum: ["refused", "asks", "lets-through", "watched", "failed"] }, reason: text, milliseconds: integer, exitCode: { type: ["integer", "null"] },
   messages: { ...text, description: "The first 256 characters of what it wrote to its error output, without keys." }, tool: orNull("The made-up tool it was tried with.") });
 const formatter = full({ name: text, path: text, endings: stringList, note: orNull("What to know before choosing it.") });
@@ -49,21 +52,23 @@ export function hooksOperations(): Paths {
       description: "Only a workspace owner on this computer can read them. The answer holds the text of the hooks file and of every file beside it that AMC can show." },
     { method: "POST", path: "/hooks/decision", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Trust this version of the hooks, or take the trust back",
       description: "A trusted hook runs with the rights of the person, outside the fence. After the trust is taken back, AMC refuses every action of an AI in this folder while the file is there.",
-      body: object({ decision: { ...text, enum: ["trust", "untrust"] }, mark: version, password }, ["decision", "password"]), responses: { ...refused, "409": { description: changed } } },
+      body: object({ decision: { ...text, enum: ["trust", "untrust"] }, mark: version, password, everywhere }, ["decision", "password"]), responses: { ...refused, "409": { description: changed } } },
     { method: "POST", path: "/hooks/switch", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Switch one hook off or on, or all of them for now",
       description: "Only in a version that somebody trusts. AMC writes the word into the hooks file and trusts the new version. Without `hook` it counts for all of them.",
-      body: object({ hook: { ...text, description: "Its id, such as `PreToolUse:1`." }, off: flag, mark: version, password }, ["off", "mark", "password"]), responses: { ...refused, "409": { description: changed } } },
-    { method: "GET", path: "/hooks/form", sessionOnly: true, summary: "Read what a new hook can start from", data: full({ not: orNull("Why nobody can add a hook here now."), formatters: list(formatter) }),
+      body: object({ hook: { ...text, description: "Its id, such as `PreToolUse:1`." }, off: flag, mark: version, password, everywhere }, ["off", "mark", "password"]), responses: { ...refused, "409": { description: changed } } },
+    { method: "POST", path: "/hooks/here", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Switch the person's hooks for all folders on or off in this folder",
+      description: "In the other folders they stay as they are.", body: only({ on: flag, password }), responses: { ...refused, "409": { description: changed } } },
+    { method: "GET", path: "/hooks/form", sessionOnly: true, summary: "Read what a new hook can start from", data: full({ not: orNull("Why nobody can add a hook here now."), notEverywhere: orNull("Why nobody can add a hook for all folders now."), formatters: list(formatter) }),
       description: "The programs that put files in order and stand on this computer, outside the folder." },
     { method: "POST", path: "/hooks/form", sessionOnly: true, nativeIntent: true, data: newHook, summary: "Show the hook that a form makes",
-      description: "Writes nothing. The answer holds exactly the files that `POST /hooks/add` writes for the same form.", body: only({ form }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: "AMC cannot make this hook. The answer says why." } } },
+      description: "Writes nothing. The answer holds exactly the files that `POST /hooks/add` writes for the same form.", body: object({ form, everywhere }, ["form"]), responses: { "400": refused["400"], "403": refused["403"], "409": { description: "AMC cannot make this hook. The answer says why." } } },
     { method: "POST", path: "/hooks/add", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Write a new hook and trust exactly that version",
-      description: "AMC makes the files once more from the form. Their fingerprint has to be the one that the person read.", body: only({ form, mark: version, password }), responses: { ...refused, "409": { description: changed } } },
+      description: "AMC makes the files once more from the form. Their fingerprint has to be the one that the person read.", body: object({ form, mark: version, password, everywhere }, ["form", "mark", "password"]), responses: { ...refused, "409": { description: changed } } },
     { method: "GET", path: "/hooks/import", sessionOnly: true, summary: "Read the hooks of Claude Code and Codex and what each would do in AMC", description: "Starts nothing and writes nothing. `POST /hooks/form` and `POST /hooks/add` take the chosen ones over.",
       data: full({ hooks: list(found), closed: list(full({ place: text, why: text })), not: orNull("Why nobody can add a hook here now."), last: { ...full({ hooks: integer, at: integer }), nullable: true, description: "What can be taken back." } }) },
     { method: "POST", path: "/hooks/import/undo", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Take the last hooks from another program back",
       description: "Only while nobody changed the hooks since. AMC sets the copies aside and uses the file from before again.", body: only({ password }), responses: { ...refused, "409": { description: changed } } },
     { method: "POST", path: "/hooks/try", sessionOnly: true, nativeIntent: true, data: tried, summary: "Try one trusted hook with a made-up action",
-      description: "The program really runs. A signed row is written before it starts.", body: only({ hook: text, mark: version }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: changed } } }
+      description: "The program really runs. A signed row is written before it starts.", body: object({ hook: text, mark: version, everywhere }, ["hook", "mark"]), responses: { "400": refused["400"], "403": refused["403"], "409": { description: changed } } }
   ]);
 }

@@ -51,7 +51,7 @@ test("a key saved on the page connects its company for chats, without a restart"
 test("where the key store cannot be opened, a chat that needs no saved key still runs", async () => {
   const passphrase = join(f.root, "first-workspace-passphrase");
   writeFileSync(passphrase, "the passphrase of another workspace\n", { mode: 0o600 });
-  const first = new LocalCredentialsService({ path: process.env.AMC_CREDENTIALS_FILE!, homeDir: process.env.AMC_HOME!, projectDir: null, includeDotenv: false, watch: false,
+  const first = new LocalCredentialsService({ path: process.env.AMC_CREDENTIALS_FILE!, homeDir: process.env.AMC_HOME!, projectDir: null, workspace: null, includeDotenv: false, watch: false,
     env: { AMC_CREDENTIALS_PASSPHRASE_FILE: passphrase } });
   await first.set(credentialRef("MISTRAL_API_KEY"), randomBytes(24).toString("hex"));
   await first.close();

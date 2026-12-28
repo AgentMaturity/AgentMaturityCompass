@@ -1,3 +1,4 @@
+import { keyProgramOperations } from "./keyProgramOpenapi.js";
 import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
 import { accountOperations } from "./accountOpenapi.js";
 import { bringOperations } from "./bringOpenapi.js";
@@ -33,6 +34,7 @@ export function studioExtensionPaths() {
     ...a4Endpoints(),
     ...operatorEndpoints(),
     ...skillsOperations(),
+    ...keyProgramOperations(),
     ...hooksOperations(),
     ...addonsOperations(),
     ...helperKindsOperations(),

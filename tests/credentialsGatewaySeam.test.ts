@@ -224,7 +224,7 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     const upstream = await startUpstream(seen);
     initGatewayConfig(workspace, gatewayConfigFor(upstream.port, { type: "bearer_env", env: REF_NAME }));
     const home = newCredentialsHome({});
-    const first = new LocalCredentialsService({ homeDir: home, projectDir: null, watch: false, env: { AMC_VAULT_PASSPHRASE: "the workspace that saved the key" } });
+    const first = new LocalCredentialsService({ homeDir: home, projectDir: null, workspace: null, watch: false, env: { AMC_VAULT_PASSPHRASE: "the workspace that saved the key" } });
     await first.set(REF, TOKEN_BEFORE);
     await first.close();
     vi.stubEnv("AMC_HOME", home);
@@ -327,8 +327,8 @@ describe("upstream credential resolution rules", () => {
     const config = gatewayConfigFor(1, authBearer);
     // The config module's env-only probe would answer [REF_NAME] here — a
     // start-up report contradicted by the very next request.
-    expect(missingUpstreamAuthRefs(config, seamCredentialResolver(credentials))).toEqual([]);
-    expect(missingUpstreamAuthRefs(config, () => null)).toEqual([REF_NAME]);
+    expect(missingUpstreamAuthRefs(config, upstreamCredentials(tmpdir(), credentials).has)).toEqual([]);
+    expect(missingUpstreamAuthRefs(config, () => false)).toEqual([REF_NAME]);
   });
 
   it("closes only a store it created", async () => {

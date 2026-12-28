@@ -153,7 +153,7 @@ function nextAttempt(key: string): string {
  */
 export async function reconcile(executionId: string, opts: { readonly workspace: string;
   readonly adapters: ReadonlyMap<string, ReconcileAdapter>; readonly signal?: AbortSignal }): Promise<ReconcileResult> {
-  assertOwnerMode(opts.workspace, "action reconcile");
+  assertOwnerMode(opts.workspace, "action resolve");
   const journal = openActionJournal(opts.workspace);
   try {
     const { head, intent } = settleable(journal, executionId);

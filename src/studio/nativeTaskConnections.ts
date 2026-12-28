@@ -6,13 +6,17 @@ import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
 import { networkNames } from "../net/companyNetwork.js";
-import { runtimeChildEnv } from "../utils/providerKeys.js";
+import { opensPasswordStore, runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
+import { KeyProgramError, programName, type PasswordProgram } from "../credentials/keyProgram.js";
 import { patchCredentialsFile } from "../credentials/credentialsFileFormat.js";
 import { CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
 import { keyStoreWords, openCredentialDocument, writeCredentialDocument } from "../credentials/credentialsVault.js";
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
+import type { ChatMcp } from "../mcp/chatMcpRecord.js";
+import { mcpKeysOf } from "../mcp/mcpRemove.js";
+import { findScopedMcp, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { chatProxyEnv } from "./firmProxy.js";
 import { nativeTaskInputCapabilities } from "./nativeTaskInput.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -58,16 +62,25 @@ export function assertUsualPlace(offered: { readonly address?: string } | undefi
   if (offered?.address) throw new NativeTaskServiceError("OTHER_ADDRESS", 409, `Questions for this AI go to ${offered.address} in this workspace. An example cannot use another address yet. Nothing was sent.`);
 }
 
+/** OP_CONNECT_HOST opens nothing alone: it says where the server of OP_CONNECT_TOKEN stands. */
+const isOpener = (name: string): boolean => opensPasswordStore(name) || name === "OP_CONNECT_HOST";
+/** Which of these names a password program needs, by its kind. AMC cannot know what an own command asks, so that one gets them all. */
+const NEEDS: Readonly<Record<PasswordProgram, (opener: string) => boolean>> = {
+  "1password": opener => opener.startsWith("OP_"), bitwarden: opener => opener === "BW_SESSION", own: () => true, pass: () => false, keychain: () => false
+};
+
 /** Configuration and runtime dispatch share one credential home, provider reference and environment allowlist. */
 export function taskConnections(workspace: string, environment: NodeJS.ProcessEnv, paths: { amcHome: string; file: string }, queuedInputCap: () => number) {
   const inputCapabilities = (id: Parameters<typeof nativeTaskInputCapabilities>[0]) => ({ ...nativeTaskInputCapabilities(id),
     maxSerializedPartsBytes: Math.max(1, queuedInputCap() - 512) });
-  function childEnvironment(provider: NativeTaskDescriptor["provider"], agentId?: string): NodeJS.ProcessEnv {
+  function environmentOf(provider: NativeTaskDescriptor["provider"], agentId?: string): NodeJS.ProcessEnv {
     // Erase every ambient key before the fixed allowlist: this is also the credential store's environment, and an
     // inheritEnv SDK launch would otherwise merge them back.
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.keys(process.env).map(key => [key, undefined]));
     const permitted = ["HOME", "USERPROFILE", "SystemRoot", "WINDIR", "PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
       "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
+      // Where a password program finds the person's own store (src/credentials/keyProgram.ts). These names open nothing.
+      "BITWARDENCLI_APPDATA_DIR", "OP_ACCOUNT", "PASSWORD_STORE_DIR", "GNUPGHOME",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the AMC home below.
       TRUST_WORKSPACE_ENV];
     const ref = operatorRef(workspace, provider, agentId);
@@ -82,12 +95,34 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     const { NODE_EXTRA_CA_CERTS: _atStart, ...proxy } = chatProxyEnv(workspace, environment, provider);
     return runtimeChildEnv({ ...env, ...proxy }, true);
   }
+  /**
+   * The environment of the program of a chat. That program asks the password programs itself, so it gets the names that open
+   * their stores: for the kinds that a key of this chat comes from, and for no other. No command of an AI gets them from it.
+   * `mcp`: the tool programs in the signed record of this chat, because a key of theirs can come from a password program too.
+   */
+  function childEnvironment(provider: NativeTaskDescriptor["provider"], agentId?: string, mcp: ChatMcp = []): NodeJS.ProcessEnv {
+    const env = environmentOf(provider, agentId), openers = Object.keys(environment).filter(name => environment[name] !== undefined && isOpener(name));
+    if (openers.length === 0) return env;
+    const kinds = programsOf(env, provider, agentId, mcp);
+    return { ...env, ...Object.fromEntries(openers.filter(name => kinds.some(kind => NEEDS[kind](name))).map(name => [name, environment[name]])) };
+  }
+  /** The kinds of password program that the keys of this chat come from: the key of its AI, and those of its tool programs. Where AMC cannot look, it counts none. */
+  function programsOf(env: NodeJS.ProcessEnv, provider: NativeTaskDescriptor["provider"], agentId: string | undefined, mcp: ChatMcp): readonly PasswordProgram[] {
+    try {
+      const store = openKeyStore(env); // With the environment of the chat, where a key goes first, as it will there.
+      try {
+        const ofAi = provider === "chatgpt" ? null : operatorRef(workspace, provider, agentId), dirs = scopedMcpDirs(workspace, paths.amcHome);
+        const ofTools = mcp.flatMap(({ id, sha256 }) => { const saved = findScopedMcp(workspace, id, dirs); return saved.sha256 === sha256 && saved.here === "allowed" ? mcpKeysOf(saved) : []; });
+        return [...(ofAi === null ? [] : [ofAi]), ...ofTools].flatMap(name => store.program(credentialRef(name))?.from ?? []);
+      } finally { void store.close(); }
+    } catch { return []; }
+  }
   /** Only each company's own environment variable stands above the key store's file, and the one of a key that an agent has for itself. */
   function keyEnvironment(): NodeJS.ProcessEnv {
-    const env = childEnvironment("stub");
+    const env = environmentOf("stub");
     for (const id of STUDIO_KEY_PROVIDERS) {
       const ref = operatorRef(workspace, id);
-      if (ref !== null) env[ref] = childEnvironment(id)[ref];
+      if (ref !== null) env[ref] = environmentOf(id)[ref];
     }
     for (const { keyName } of agentKeys(workspace)) env[keyName] = environment[keyName];
     return env;
@@ -97,9 +132,9 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     try { return { ref: operatorRef(workspace, provider, agentId) }; }
     catch (error) { if (error instanceof NativeTaskServiceError && error.code === "AGENT_KEY") return { ref: "", problem: error.message }; throw error; }
   }
-  /** The encrypted key store Studio and its chats share. */
+  /** The encrypted key store Studio and its chats share. It reads no file of the folder, and knows the folder for the look before a password program starts. */
   const openKeyStore = (env = keyEnvironment()): LocalCredentialsService =>
-    new LocalCredentialsService({ homeDir: paths.amcHome, path: paths.file, env, projectDir: null, includeDotenv: false, watch: false });
+    new LocalCredentialsService({ homeDir: paths.amcHome, path: paths.file, env, projectDir: null, includeDotenv: false, watch: false, workspace });
   /** Read afresh each time, so a key saved a moment ago already counts. A store that stays closed never stops the page. */
   async function describeKeys(agentId?: string): Promise<NativeTaskKeys> {
     let store: LocalCredentialsService | null = null, closed: NativeTaskKeys["closed"] = null, env: NodeJS.ProcessEnv;
@@ -123,9 +158,14 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
         // Its own key is gone. The usual one does not take its place, so the words say which key and where it goes in.
         const gone = configured === false && agentId !== undefined && ref !== operatorRef(workspace, id)
           ? { problem: `This agent has a key of its own, ${ref}, and it is not saved any more. An owner puts it in again on the page of the agent. The usual key is not used.` } : {};
-        return { id, ref, configured, source: source === "env" || source === "file" ? source : null, ...gone, ...at };
+        return { id, ref, configured, source: source === "env" || source === "file" ? source : null, ...asked(store, ref), ...gone, ...at };
       }) };
     } finally { await store?.close(); }
+  }
+  /** Which password program holds this key, by its name. */
+  function asked(store: LocalCredentialsService | null, ref: string): { asks?: string } {
+    try { const program = store?.program(credentialRef(ref)) ?? null; return program === null ? {} : { asks: programName(program) }; }
+    catch (error) { if (error instanceof KeyProgramError) return { asks: "a password program" }; throw error; }
   }
   /** Why a chat cannot have its key: none is saved, or this workspace cannot open the store. */
   async function keyRefusal({ provider, agentId }: Pick<NativeTaskDescriptor, "provider" | "agentId">): Promise<NativeTaskServiceError> {

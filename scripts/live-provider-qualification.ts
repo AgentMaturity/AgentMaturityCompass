@@ -58,7 +58,7 @@ async function probe(route: string, settings: Settings, key: string, image: bool
   registry.register(config);
   const workspace = mkdtempSync(join(tmpdir(), "amc-live-probe-"));
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
-  const credentials = new LocalCredentialsService({ projectDir: null, homeDir: join(workspace, "empty"),
+  const credentials = new LocalCredentialsService({ projectDir: null, workspace, homeDir: join(workspace, "empty"),
     env: { CANARY_KEY: key }, includeDotenv: false, watch: false });
   const session = new SessionService(workspace);
   let closed = false;

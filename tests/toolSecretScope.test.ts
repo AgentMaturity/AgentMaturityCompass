@@ -143,7 +143,7 @@ test("a search token goes to one authorized service only after a non-secret ledg
           systemPrompt: "Local test", prompt: JSON.stringify({ tool: "web_search", arguments: { query: "fictional record" } }),
           route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
           routes: [stubProviderRoute()], transport: stubProviderTransport(), tools: toolset.seam, bindToolSession: selected => { writer = selected; },
-          credentials: { homeDir: join(workspace, "operator"), env: {}, watch: false, projectDir: null },
+          credentials: { homeDir: join(workspace, "operator"), env: {}, watch: false, projectDir: null, workspace: null },
           approvalGate: { actionClass: "NETWORK_EXTERNAL", riskTier: "high", onRaised } });
         expect(asked).toEqual(["web_search"]);
       } finally { toolset.close(); }

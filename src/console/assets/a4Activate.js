@@ -286,13 +286,16 @@ function renderRollback(ctx) {
       ${table(["Prepared command"], list(preview.preparedCommands).map((command) => [`<code>${esc(command)}</code> ${copyButton(command)}`]), "No command.")}` : ""}
     ${status(ctx, "rollback_effect")}${decideForm(ctx, request, "rollback-reason-engine")}
     <h4>Confirm with the exact ids the preview bound</h4>
-    <label>Release rolled back to (empty for none) <input name="rollback-to" maxlength="36"></label>
-    <label>Enforce manifest id (empty for none) <input name="rollback-manifest" maxlength="40"></label>
+    ${fromPreview("Release that comes back", "rollback-to", preview?.toReleaseId, preview)}${fromPreview("Rules that count then", "rollback-manifest", preview?.confirmManifestId, preview)}
     <label>Reason <textarea name="rollback-reason" rows="2" maxlength="2000"></textarea></label>
     <div class="row wrap">${view.actionButton("Roll back", "rollback", list(itemOf(ctx, "rollback_effect")?.reasonCodes).includes("ASSURANCE_REQUIRED") ? view.held(deploymentChecks(list(itemOf(ctx, "rollback_effect")?.reasonCodes), itemOf(ctx, "rollback_effect"))) : ctx.allowed.rollback, attrs)}</div>
     ${table(["Rollback", "To", "Environment", "Leases revoked", "Lifecycle"], list(release.rollbacks).map((row) => [`<code>${esc(row.rollbackId)}</code>`,
       esc(row.toReleaseId ?? "none"), esc(row.environment), codes(row.leaseIdsRevoked), esc(row.lifecycle)]), "No rollback recorded.")}`;
 }
+
+/** The person says once more what the preview showed. AMC compares both, so the list starts without a choice. */
+const fromPreview = (label, name, id, preview) => preview ? `<label>${label} <select name="${name}"><option value="">None</option>${id ? `<option value="${esc(id)}">The one from the preview: ${esc(id)}</option>` : ""}</select></label>`
+  : `<label class="pro">${label}, its ID (empty for none) <input name="${name}" maxlength="40"></label>`;
 
 const brief = (value) => {
   const text = JSON.stringify(value ?? null);

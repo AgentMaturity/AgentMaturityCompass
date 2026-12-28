@@ -10,6 +10,7 @@ import { describeUntrustedFindings, scanUntrustedText } from "../shield/injectio
 import { shownServerText } from "./mcpAddReview.js";
 import { whyMcpFailed } from "./mcpCheck.js";
 import type { ScopedMcpConfig } from "./mcpScopes.js";
+import { mcpKeptOffAt } from "./mcpUse.js";
 import { recordMcpRow, recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { compareNativeMcpCatalogPins } from "./nativeMcpCatalogPin.js";
 import { withNativeMcpPromptConnection, type NativeMcpCatalog, type NativeMcpOffers } from "./nativeMcpClient.js";
@@ -31,13 +32,27 @@ export interface ServerExtras {
 export const mayReadPages = ({ grants }: NativeMcpConfiguration): boolean => grants?.some(({ name }) => name === "resources/read") === true;
 
 interface Opened { readonly config: NativeMcpConfiguration; readonly server: Awaited<ReturnType<typeof resolveNativeMcpServer>> }
-/** The settings of the yes, and a signed row before the program starts. */
+/**
+ * The settings of the yes, and a signed row before the program starts. Every start in this file begins here. One of the
+ * person's own that is off in all folders, or any of the person's own while that list cannot be read (mcpUse.ts), gets no
+ * row and does not start. AMC asks once more when the keys are read, because a password program can wait for the person: the
+ * row is there then, and the program does not start. The sentences name no command, because the terminal chat and the page both
+ * show them.
+ */
 async function open(workspace: string, entry: ScopedMcpConfig, home: string | undefined, why: string): Promise<Opened> {
   if (entry.here !== "allowed") throw new ServerExtraRefused(`${entry.id} is not allowed in this folder${entry.here === "changed" ? " any more, because it changed" : " yet"}.`);
+  const ask = (): void => {
+    const kept = mcpKeptOffAt(entry.path, home);
+    if (kept !== null) throw new ServerExtraRefused(kept.code === "mcp-off-everywhere" ? `${entry.id} is off in all folders, so AMC did not start it. Switch it on again first.`
+      : `AMC cannot read which tool programs are off in all folders, so it did not start ${entry.id}.`);
+  };
+  ask();
   const { config } = loadNativeMcpConfiguration(entry.path, entry.sha256, { noFollow: true });
   try { recordNativeMcpPinAudit(workspace, { serverId: entry.id, configDigest: entry.sha256, status: "person-asked", reason: why }); }
   catch { throw new ServerExtraRefused(`AMC could not write its record, so it did not start ${entry.id}. Is the vault unlocked?`); }
-  return { config, server: await resolveNativeMcpServer(config, { workspace, ...(home === undefined ? {} : { credentialsHome: home }) }) };
+  const server = await resolveNativeMcpServer(config, { workspace, ...(home === undefined ? {} : { credentialsHome: home }) });
+  ask();
+  return { config, server };
 }
 
 async function sameAsAtTheYes(offers: NativeMcpOffers, config: NativeMcpConfiguration): Promise<NativeMcpCatalog> {

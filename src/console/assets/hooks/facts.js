@@ -1,13 +1,16 @@
 import { count } from "../connections/facts.js";
 
+/** Stands before the number of a hook that the person keeps for all folders. */
+export const MINE = "mine-";
+
 /** Somebody has to read the programs now, so they stand open. */
 export const toRead = state => state === "waiting" || state === "changed";
 
 /** The two short sentences on top. */
-export function heading({ state, hooks }) {
+export function heading({ state, hooks, mine }) {
   const off = hooks.filter(one => one.off).length, never = hooks.filter(one => !one.off && one.misses?.all).length, n = state === "works" ? hooks.length - off - never : hooks.length, many = count(n, "hook"), some = n => count(n, "hook").split(" ")[0];
   switch (state) {
-    case "none": return ["No hooks yet.", "Let your own program check each step."];
+    case "none": return mine?.hooks.length ? ["No hooks of its own.", mine.here ? "Yours for all folders are on here." : "Yours for all folders are off here."] : ["No hooks yet.", "Let your own program check each step."];
     case "works": return [many + (n === 1 ? " works." : " work."), never ? some(never) + (never === 1 ? " fits no tool here." : " fit no tool here.") : off ? some(off) + (off === 1 ? " is switched off." : " are switched off.") : n ? "" : "The file holds none."];
     case "off": return [many + (n === 1 ? " stands still." : " stand still."), "You switched " + (n === 1 ? "it" : "them") + " off."];
     case "folder-not-trusted": return [many + (n === 1 ? " stands still." : " stand still."), "Trust this folder first."];

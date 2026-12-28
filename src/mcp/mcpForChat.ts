@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { reviewNativeMcpConfigurations, type ReviewedNativeMcpServer } from "../setup/nativeMcpConfig.js";
 import type { ActionClass } from "../types.js";
-import { MCP_NEEDED_WORDS, type McpNeeds } from "./mcpNeeds.js";
-import { findScopedMcp, listScopedMcpConfigs, McpScopeError, resolveScopedMcpSelection, scopedMcpDirs } from "./mcpScopes.js";
+import { MCP_NEEDED_WORDS, mcpWordsInChat, type McpNeeds } from "./mcpNeeds.js";
+import { findScopedMcp, listScopedMcpConfigs, McpKeptOff, McpScopeError, resolveScopedMcpSelection, scopedMcpDirs } from "./mcpScopes.js";
 import { MCP_USE_UNREADABLE, mcpInUse, mcpUseName } from "./mcpUse.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 
@@ -99,6 +99,7 @@ export function mcpForChat(input: {
 }
 
 function whyRefused(workspace: string, name: string, id: string, dirs: ReturnType<typeof scopedMcpDirs>, error: unknown): string {
+  if (error instanceof McpKeptOff) return `${id} stays out of this chat: ${mcpWordsInChat(error.message)}`;
   try { if (findScopedMcp(workspace, name, dirs).here === "changed") return `${id} changed since your yes. It is off until you look again: amc mcp review ${name}`; }
   catch { /* the first error says it */ }
   if (error instanceof McpScopeError && error.code === "mcp-scope-missing") return `${id} is not saved any more, so it stays out of this chat. Take it off the list: amc mcp off ${name}`;

@@ -63,7 +63,7 @@ async function run({ project, owner }: Awaited<ReturnType<typeof draft>>, choice
   ].map(event => "data: " + JSON.stringify({ model, ...event }) + "\n\n").join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } })));
   const trust = loadTrustContext(), abort = new AbortController(), registry = new AdapterRegistry();
   registry.register(nativeRouteFor(provider, {}, model));
-  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, watch: false, includeDotenv: false });
+  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, watch: false, includeDotenv: false });
   const closed = { ...task, pendingTurn: false, closed: true };
   try {
     await reserveTrialCheck(workspace, task, trust, { binding, checks, assertCurrent() {} }, abort.signal);

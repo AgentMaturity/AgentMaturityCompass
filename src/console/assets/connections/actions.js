@@ -13,6 +13,7 @@ import { placeActs } from "./places.js";
 import { addActs } from "./serverAdd.js";
 import { serverActs } from "./servers.js";
 import { passActs } from "./passes.js";
+import { askActs } from "./program.js";
 
 const current = api => pick(ais(api.state), api.state.open);
 const patch = (api,body) => apiNativeRequest("/api/v1/about-you", { method:"PATCH", nativeCsrfToken:api.me.nativeCsrfToken, body });
@@ -133,7 +134,7 @@ async function nameIt(id,form,api) {
 }
 
 export const acts = {
-  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...placeActs, ...passActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
+  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...placeActs, ...passActs, ...askActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;

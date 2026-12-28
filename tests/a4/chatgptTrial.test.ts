@@ -41,7 +41,7 @@ test.each([false,true])("a reviewed ChatGPT trial sends one signed input to the 
   const registry = new AdapterRegistry();
   registry.register(selected);
   const store = new LocalCredentialsService({ env: { AMC_CHATGPT_ACCESS_TOKEN: token, OPENAI_API_KEY: "unrelated" },
-    projectDir: null, watch: false, includeDotenv: false });
+    projectDir: null, workspace: null, watch: false, includeDotenv: false });
   const requests: HttpRequest[] = [];
   const session = openAgentSession({ workspace: root, agentId: "default", tools: "none", fixedContext: true, maxSteps: 1,
     route: { providerId: "chatgpt", model, params: paramsFor("chatgpt", 1024) }, systemPrompt: instructions,
@@ -93,7 +93,7 @@ test("personal plan chat continues with the prior answer and phase, without the 
   if ("error" in route) throw new Error(route.error);
   const registry = new AdapterRegistry();
   registry.register({ ...route, adapter: chatgptAdapter });
-  const credentials = new LocalCredentialsService({ env: { AMC_CHATGPT_ACCESS_TOKEN: token }, projectDir: null, watch: false, includeDotenv: false });
+  const credentials = new LocalCredentialsService({ env: { AMC_CHATGPT_ACCESS_TOKEN: token }, projectDir: null, workspace: null, watch: false, includeDotenv: false });
   const requests: string[] = [];
   const session = openAgentSession({ workspace, agentId: "default", tools: "none", maxSteps: 2,
     route: { providerId: "chatgpt", model, params: paramsFor("chatgpt", 1024) }, systemPrompt: instructions,

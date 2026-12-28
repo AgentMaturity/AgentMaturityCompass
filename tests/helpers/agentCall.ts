@@ -118,7 +118,7 @@ export async function agentCall(input: {
       workspace, agentId, sessionId, systemPrompt: "You are an AMC-governed agent.", prompt,
       route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
       routes: [stubProviderRoute()], transport: stubProviderTransport(), tools: toolset.seam, bindToolSession: (selected) => { writer = selected; },
-      credentials: { homeDir: credentials, env: {}, watch: false, projectDir: null }, approvalMode,
+      credentials: { homeDir: credentials, env: {}, watch: false, projectDir: null, workspace: null }, approvalMode,
       approvalGate: { actionClass: "WRITE_HIGH" as ActionClass, riskTier: "high", gatesClasses: approvalModeGatedClasses(approvalMode)!,
         ...(input.signedRules ? { signedRule: (call) => signedRuleFor(workspace, call) } : {}),
         onRaised: (event) => { asked.push(event.toolName); requestIds.push(event.approvalRequestId); setTimeout(() => void answer(event.approvalRequestId), 5); } },

@@ -48,16 +48,29 @@ export function isAmcSecretEnv(name: string): boolean {
   return AMC_SECRET_ENV_PATTERN.test(name);
 }
 
-/** The environment minus AMC's own secrets: for a launched agent that legitimately holds its own provider key. */
+const PASSWORD_STORE_ENV_PATTERN = /^(?:BW_(?:SESSION|PASSWORD|CLIENTID|CLIENTSECRET)|OP_SESSION\w*|OP_SERVICE_ACCOUNT_TOKEN|OP_CONNECT_TOKEN)$/i;
+/**
+ * Names that open a person's password store: a session, a password or a token of Bitwarden or 1Password. AMC itself keeps
+ * them to ask the password program for a key (src/credentials/keyProgram.ts). No program that AMC starts for an AI gets
+ * them from AMC's own environment: the two functions below take them out, commandEnv never lists them, and AMC's key store
+ * answers for none of them (src/credentials/credentialsSnapshot.ts). A tool program gets such a name only with a value that a
+ * person gave it under another name (`envRefs`, src/setup/nativeMcpConfig.ts).
+ */
+export const opensPasswordStore = (name: string): boolean => PASSWORD_STORE_ENV_PATTERN.test(name);
+
+/**
+ * The environment minus AMC's own secrets and the names that open a person's password store: for a launched agent that
+ * legitimately holds its own provider key.
+ */
 export function stripAmcSecrets(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !isAmcSecretEnv(key) || AGENT_FACING_AMC_ENV.includes(key)));
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !opensPasswordStore(key) && (!isAmcSecretEnv(key) || AGENT_FACING_AMC_ENV.includes(key))));
 }
 
 /** The keys that an owner of a workspace names (src/llm/workspaceAis.ts): one agent's own, `AGENT_SHOP_ANTHROPIC_API_KEY`, and the one of a server of the firm, `FIRM_AI_API_KEY`. */
 export const isAiKeyName = (name: string): boolean =>
   /^FIRM_AI_(?:\w+_)?API_KEY$/.test(name) || PROVIDER_KEY_ENV_NAMES.some(known => name === known || name.endsWith(`_${known}`) || name.startsWith(`${known}_`));
 
-/** The parent environment minus the provider keys AMC holds and AMC's own secrets: for launched agents and probes. */
+/** The parent environment minus the provider keys AMC holds, AMC's own secrets and the names that open a person's password store: for launched agents and probes. */
 export function stripProviderKeys(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(stripAmcSecrets(env)).filter(([key]) => !isAiKeyName(key)));
 }
@@ -123,7 +136,11 @@ export function bridgedCliChildEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   return Object.fromEntries(Object.entries(runtimeChildEnv(parent, false)).filter(([key]) => !BRIDGED_CLI_CHILD_DROPS.includes(key)));
 }
 
-/** The SDK child changes to its workspace. Anchor inherited home settings in the caller's cwd before that change. */
+/**
+ * The SDK child changes to its workspace. Anchor inherited home settings in the caller's cwd before that change.
+ * This child is AMC itself: with `inheritAll` it keeps the names that open a person's password store, because it is the
+ * one that asks the password program. No program that it starts for an AI gets them from it.
+ */
 export function runtimeChildEnv(parent: NodeJS.ProcessEnv, inheritAll = false): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = inheritAll ? { ...parent } : commandEnv(parent);
   if (!inheritAll) {

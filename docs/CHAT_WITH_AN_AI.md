@@ -122,7 +122,7 @@ Type the names you know. On the page, `/` in an empty message opens a list, and 
 | `/compact` | Make this chat shorter | The same |
 | `/clear` | A new chat. The old one is kept | The same |
 | `/resume` | Find an earlier chat | Go on with an earlier chat. `/resume zoo` finds it by its name, or by a word that was said |
-| `/rename` | The menu of the chat | `/rename Zoo trip` gives this chat a name |
+| `/rename` | The menu of the chat | `/rename Zoo trip` gives this chat a name. `/rename ""` brings back its first words |
 | `/memory` | What this folder tells the AI | Keep a sentence for every chat |
 | `/output-style` | How the AI works in this chat | How the AI answers |
 | `/config`, `/theme` | Settings | It names the command for your shell |

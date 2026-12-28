@@ -36,7 +36,9 @@ export interface NativeTaskApiContext {
 
 export const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
 const controlSchema = z.object({ expectedRevision: messageNumber }).strict();
-const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission").optional() });
+/** Without a word it is the pause of the person. `rest`: AMC itself makes room, or opens the chat anew. */
+const releaseSchema = controlSchema.extend({ intent: z.enum(["end-permission", "rest"]).optional() });
+const resumeSchema = controlSchema.extend({ byItself: z.literal(true).optional() });
 const shortenSchema = controlSchema.extend({ message: z.number().int().min(1).max(1_000_000) });
 const goPastSchema = controlSchema.extend({ how: z.enum(["more", "none"]) });
 const steerSchema = controlSchema.extend({ text: z.string() });
@@ -364,8 +366,9 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.shorten(actor, taskId, input));
       return true;
     }
-    const { expectedRevision, intent } = action === "release" ? await bodyJsonSchema(req, releaseSchema)
-      : { ...await bodyJsonSchema(req, controlSchema), intent: undefined };
+    const { expectedRevision, intent, byItself } = action === "release" ? { ...await bodyJsonSchema(req, releaseSchema), byItself: undefined }
+      : action === "resume" ? { ...await bodyJsonSchema(req, resumeSchema), intent: undefined }
+      : { ...await bodyJsonSchema(req, controlSchema), intent: undefined, byItself: undefined };
     if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
     if (action === "resume") {
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before opening the chat again.");
@@ -373,8 +376,8 @@ export async function handleNativeTasksRoute(
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
     }
     const result = action === "cancel" ? await native.service.cancel(actor, taskId, expectedRevision)
-      : action === "release" && intent ? await native.service.release(actor, taskId, expectedRevision, intent)
-      : action === "release" ? await native.service.release(actor, taskId, expectedRevision)
+      : action === "release" ? await native.service.release(actor, taskId, expectedRevision, intent ?? "pause")
+      : action === "resume" && byItself ? await native.service.resume(actor, taskId, expectedRevision, byItself)
       : action === "resume" ? await native.service.resume(actor, taskId, expectedRevision)
       : action === "archive" ? await native.service.archive(actor, taskId, expectedRevision)
       : await native.service.verify(actor, taskId, expectedRevision);

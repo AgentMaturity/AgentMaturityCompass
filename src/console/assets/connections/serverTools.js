@@ -34,8 +34,8 @@ function row(add, tool, i) {
     ${on && !fixed && lighter(tool.says, kind) && box(`sure${i}`, add.marks[`sure${i}`], `This tool says that it ${tool.says === "deletes" ? "can delete" : "changes"} things. I treat it as ${TREAT[kind]} all the same.`)}</div></li>`;
 }
 
-export function toolsScreen(add) {
-  const { tools, kinds, fixed, already, pages, instructions, changes, sameTools, asksAi } = add.seen, chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
+export function toolsScreen(add, mcp) {
+  const { tools, kinds, fixed, already, pages, instructions, changes, sameTools, asksAi } = add.seen, staysOff = mcp?.servers.some(({ scope, id, use }) => use === "unknown" || (use === "nowhere" && `${scope}:${id}` === add.full)), chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
   const open = tools.filter(({ canAllow }) => canAllow).length, used = new Set(tools.map((tool, i) => kindOf(add, tool, i)));
   const home = `./integrations?view=servers${add.saved ? `&name=${encodeURIComponent(add.full)}` : ""}`;
   return html`<a class="l-back" href="${home}">${ico("back")} ${add.saved ? add.id : "Tool programs"}</a>
@@ -53,7 +53,7 @@ export function toolsScreen(add) {
         ${pages.warning && html`<p><b>Careful with the names of its pages.</b> AMC found: ${pages.warning}</p>`}`}
       ${kinds.some(({ kind, people, then }) => used.has(kind) && then === "asks" && people > 1) && html`<p>Some of these need a yes from more than one person in this folder. An owner can change that in the <a href="./house-rules">house rules</a>.</p>`}
       ${asksAi && html`<p>This program may also ask your AI in a terminal chat. AMC shows you each request first.</p>`}
-      ${!already && (tools.length > 0 || pages) && html`<p>After your yes, each new chat in this folder starts ${add.id}. You can switch it off on its page. Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.</p>`}
+      ${!already && (tools.length > 0 || pages) && html`<p>${staysOff ? `${add.id} stays off after your yes, and its page says why.` : `After your yes, each new chat in this folder starts ${add.id}. You can switch it off on its page.`} Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.</p>`}
       <div class="actions">${already || tools.length === 0 && !pages ? btn("See your tool programs", { to: home, go: true }) : html`<button type="submit" class="btn go">${fixed ? "Allow them here too" : "Allow these tools"}</button>
         ${btn("Leave without saving", { to: home })}`}</div></form>`;
 }

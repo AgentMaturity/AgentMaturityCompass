@@ -60,7 +60,7 @@ export function filesFolder(): FilesFolder {
         for (const [index, [tool, args]] of steps.entries()) {
           await runComposedTurn({ workspace, agentId: "default", sessionId, systemPrompt: "You are an AMC-governed agent.", prompt: JSON.stringify({ tool, arguments: args }),
             route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } }, routes: [stubProviderRoute()], transport: stubProviderTransport(),
-            tools: toolset.seam, bindToolSession: (selected) => { writer = selected; }, credentials: { homeDir: credentials, env: {}, watch: false, projectDir: null },
+            tools: toolset.seam, bindToolSession: (selected) => { writer = selected; }, credentials: { homeDir: credentials, env: {}, watch: false, projectDir: null, workspace: null },
             approvalMode: "default", approvalGate: { actionClass: "WRITE_HIGH", riskTier: "high", gatesClasses: approvalModeGatedClasses("default")!, onRaised: sayYes as never },
             ...(index > 0 ? { resume: { claimant: claimant() } } : from === undefined ? {} : { forkFrom: { parentSessionId: from, claimant: claimant() } }), keepOpen: index < steps.length - 1 });
         }

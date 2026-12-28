@@ -6,6 +6,7 @@ import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { loadNativeMcpConfiguration, MCP_ROLLBACK_WORDS, mcpBindingRollbackStatus, mcpNotYetAllowedHere, mcpNotYetWords, mcpReviewRefusalMessage, nativeMcpConfigSignatureStatus,
   nativeMcpGrantBindingStatus, NativeMcpConfigError, projectMcpRollbackStatus, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { mcpKeptOff, mcpKeptOffAt } from "./mcpUse.js";
 import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 
@@ -60,7 +61,7 @@ export interface ScopedMcpConfig {
   readonly config: NativeMcpConfiguration;
 }
 export interface ScopedMcpProblem { readonly scope: McpScope; readonly path: string; readonly reason: string }
-interface McpScopeReadOptions { readonly noFollow?: boolean }
+interface McpScopeReadOptions { readonly noFollow?: boolean; /** To show or sign it, not to start it: also one that is off in all folders. */ readonly toStart?: false }
 
 /** Owner-only regular file in a directory nobody else can write; the check is on the opened descriptor. */
 export function assertPrivateFile(path: string, uid: number | undefined = typeof process.getuid === "function" ? process.getuid() : undefined): void {
@@ -147,13 +148,27 @@ export function findScopedMcp(workspace: string, item: string, dirs: McpScopeDir
   return describe(workspace, chosen, join(dirs[chosen], `${id}.json`), snapshot ?? loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true }), uid, options);
 }
 
-/** Resolve `--mcp` ids to admitted files and their exact-bytes pins. */
+/**
+ * The person keeps this server off (mcpUse.ts), so AMC does not start it for a chat, a run or a session of an editor. The
+ * message is the sentence of the list for a terminal, and no path of this computer stands in it.
+ */
+export class McpKeptOff extends McpScopeError {}
+/** Refuses such a start when the list keeps the server off. */
+export function refuseKeptOff(kept: ReturnType<typeof mcpKeptOff>): void {
+  if (kept !== null) throw new McpKeptOff(kept.words, kept.code);
+}
+
+/**
+ * Resolve `--mcp` ids to admitted files and their exact-bytes pins. A server that is named to start is asked about by its
+ * name first ({@link refuseKeptOff}); `toStart: false` only shows or signs it. The list is the one of the home of `dirs.user`.
+ */
 export function resolveScopedMcpSelection(workspace: string, selection: readonly string[], dirs: McpScopeDirs, uid?: number,
   options?: McpScopeReadOptions): { readonly paths: string[]; readonly pins: string[]; readonly entries: ScopedMcpConfig[] } {
   const paths: string[] = [], pins: string[] = [], entries: ScopedMcpConfig[] = [];
   const snapshot = selection.length === 0 ? undefined : loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
   for (const item of selection) {
     const entry = findScopedMcp(workspace, item, dirs, snapshot, uid, options), { id } = entry;
+    if (options?.toStart !== false) refuseKeptOff(mcpKeptOff(`${entry.scope}:${id}`, dirname(dirs.user)));
     if (entry.scope === "project" && entry.signatureValid !== true) return refuse(`${entry.path} needs a valid BUNDLE signature in ${entry.path}.sig; review it, then run amc mcp sign ${id} --scope project --expect-digest ${entry.sha256}.`, "mcp-scope-unsigned");
     const message = (reason: Parameters<typeof mcpReviewRefusalMessage>[3], text: string) =>
       mcpReviewRefusalMessage(workspace, entry.id, entry.sha256, reason, text);
@@ -170,16 +185,26 @@ export function resolveScopedMcpSelection(workspace: string, selection: readonly
 
 /**
  * Glue for run, chat and ACP: append the resolved scoped files to the explicit `--mcp-config` list, pinning every
- * explicit path to its current bytes so the two lists stay paired.
+ * explicit path to its current bytes so the two lists stay paired. `amc agent-loop run`, `amc chat`, each question of that
+ * chat and `amc acp` begin here. So settings that are named by their place, for their tools (`--mcp-config`) or for a
+ * prepared request (`--mcp-prompt-config`), are asked about here, as a server that is named by its name is. Each of them is
+ * asked about once more right before it starts (mountChosenServers.ts, {@link refuseKeptOffRequest}).
  */
 export function mergeScopedMcpSelection<T extends { readonly mcp?: readonly string[]; readonly mcpConfig?: string | readonly string[];
-  readonly mcpConfigSha256?: string | readonly string[]; readonly credentialsHome?: string }>(options: T, workspace: string): T {
-  if (options.mcp === undefined || options.mcp.length === 0) return options;
+  readonly mcpConfigSha256?: string | readonly string[]; readonly mcpPromptConfig?: string; readonly credentialsHome?: string }>(options: T, workspace: string): T {
   const explicit = options.mcpConfig === undefined ? [] : typeof options.mcpConfig === "string" ? [options.mcpConfig] : [...options.mcpConfig];
+  for (const path of options.mcpPromptConfig === undefined ? explicit : [...explicit, options.mcpPromptConfig]) refuseKeptOff(mcpKeptOffAt(path, options.credentialsHome));
+  if (options.mcp === undefined || options.mcp.length === 0) return options;
   const explicitPins = options.mcpConfigSha256 === undefined ? explicit.map(path => loadNativeMcpConfiguration(path).sha256)
     : typeof options.mcpConfigSha256 === "string" ? [options.mcpConfigSha256] : [...options.mcpConfigSha256];
   const resolved = resolveScopedMcpSelection(workspace, options.mcp, scopedMcpDirs(workspace, options.credentialsHome));
   return { ...options, mcpConfig: [...explicit, ...resolved.paths], mcpConfigSha256: [...explicitPins, ...resolved.pins] };
+}
+
+/** The same question for the prepared request of a run (`--mcp-prompt mcp:<id>/<name>`), right before its server starts for it. */
+export function refuseKeptOffRequest(options: { readonly mcpPrompt?: string; readonly mcpPromptConfig?: string; readonly credentialsHome?: string }, workspace: string): void {
+  const { mcpPrompt = "", mcpPromptConfig, credentialsHome } = options, id = mcpPrompt.slice("mcp:".length, mcpPrompt.indexOf("/"));
+  refuseKeptOff(mcpKeptOffAt(mcpPromptConfig ?? findScopedMcp(workspace, id, scopedMcpDirs(workspace, credentialsHome)).path, credentialsHome));
 }
 
 /**

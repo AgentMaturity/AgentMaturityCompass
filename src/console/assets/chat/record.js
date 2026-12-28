@@ -7,7 +7,8 @@ import { evidence } from "../run/trials.js";
 import { onWeb, setupProblem, withWork } from "./setup.js";
 import { writing } from "./live.js";
 import { act, options, read } from "./server.js";
-import { leave, learnMore, put } from "./flow.js";
+import { serverWords } from "./fails.js";
+import { failFor, leave, learnMore, now, put } from "./flow.js";
 import { requests } from "./requests.js";
 import { onlyPrograms } from "./servers.js";
 import { changedFiles } from "./workFacts.js";
@@ -22,14 +23,15 @@ const verification = {
   failed: "Evidence verification failed", "not-verified": "AMC recorded this chat. Nobody has checked the whole record yet."
 };
 
-function verdict(t) {
+function verdict(t, fail) {
   const text = waitingForPin(t) ? "Recorded, not yet verified" : t.error?.startsWith("NOT EVALUATED:")
     ? "AMC could not read all the evidence." : verification[t.verification] || "Verification unavailable";
   if (waitingForPin(t)) return html`<div id="nativeTaskVerification"><p><strong>${text}</strong> The record fits together. Nobody has confirmed whose key signed it.</p>
     <details><summary>How to confirm the key</summary><p>${t.error}</p></details></div>`;
+  const { plain, recorded } = serverWords(t, fail);
   return html`<p id="nativeTaskVerification"><strong>${text}</strong>
     ${t.verification === "anchored-prefix" && html`Open records · ${t.verificationScope?.unfinalizedSessions?.join(", ")}`}
-    ${t.error}</p>${t.verification === "not-verified" && t.sessionId && html`<div class="pro">${cmd(`amc agent-loop verify ${t.sessionId}${t.agentId === "default" ? "" : ` --agent ${t.agentId}`}`, "Check it in the terminal")}</div>`}`;
+    ${plain} ${recorded && html`<span class="pro">${recorded}</span>`}</p>${t.verification === "not-verified" && t.sessionId && html`<div class="pro">${cmd(`amc agent-loop verify ${t.sessionId}${t.agentId === "default" ? "" : ` --agent ${t.agentId}`}`, "Check it in the terminal")}</div>`}`;
 }
 
 function usage(t) {
@@ -44,7 +46,7 @@ function usage(t) {
 }
 
 /** Endings of an answer that say something about the person's checks. That a step did not run stands in the list of steps. */
-const CHECKS = ["checks-failed", "checks-modified", "editable-check", "day-limit"];
+export const CHECKS = ["checks-failed", "checks-modified", "editable-check", "day-limit"];
 
 /** `quiet`: what stands above it while something needs a look. In a calm chat it waits in here. */
 function detail(t, quiet) {
@@ -112,7 +114,7 @@ export function record(view) {
   const quiet = !attention && !busy && !t.queue && !t.trial;
   const state = html`<strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>`;
   const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
-        A record does not tell you whether the answer is correct.</p>${verdict(t)}`;
+        A record does not tell you whether the answer is correct.</p>${verdict(t, view.fail)}`;
   const checked = html`${view.observed && html`<small>Status of ${stamp(view.observed)}</small>`}
       <button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`;
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
@@ -139,7 +141,8 @@ export function controls(view) {
   if (checked && t.state === "closed" && !t.archived) list.push(["archive", "Close for good"]);
   if (t.canResume && !setupProblem({ ...view, changing: false, resuming: true })) list.push(["resume", t.recovery?.state === "interrupted" ? "Recover interrupted chat" : "Go on after a break"]);
   if (t.pendingLeaseRetirement && !t.sessionId) list.push(["retire", "End temporary permission"]);
-  else if (!t.queue && t.sessionId && ["idle", "failed"].includes(t.state)) list.push(["release", "Pause this chat"]);
+  // A chat that rests can be woken by a question that AMC sends by itself, also from another window.
+  else if (!t.queue && t.sessionId && (["idle", "failed"].includes(t.state) || t.state === "released" && !t.pausedByPerson && t.wentByItself?.length)) list.push(["release", "Pause this chat"]);
   if (!t.queue && checked && !t.archived && !t.continuedBy && !setupProblem({ ...view, chat: null,
     folder: t.tools === "workspace" ? t.toolsDigest : null, settings: { validation: t.validationSelection } }))
     list.push(["fork", "New chat from here"]);
@@ -201,7 +204,8 @@ export async function recheck(_, __, api) {
     api.draw({ can, chat: next, stale: false, changing: false, observed: Date.now(), decisions: Object.fromEntries(Object.entries(api.state.decisions ?? {}).filter(([, d]) => d.result || d.sending)), notice:
       next && next.task.revision > chat.task.revision ? "Another window changed this chat. Review it before sending." : "",
       ...(next && { chats: put(api.state.chats, next.task, next.task.archived && !api.state.archived ? open : null)
-        .filter(t => api.state.archived || !t.archived && !(t.trial?.approvedPlan && !t.sessionId && !t.pendingExampleStart)), times: [], fail: null }) });
+        .filter(t => api.state.archived || !t.archived && !(t.trial?.approvedPlan && !t.sessionId && !t.pendingExampleStart)), times: [],
+        fail: now({ ...api.state, chat: next }).waits ? api.state.fail : failFor({ ...api.state, can }, next) }) }); // a question that did not arrive keeps its card
     await learnMore(api);
   } catch (error) {
     if (api.state.readingStatus === token && api.state.chat === chat && api.state.open === open)
@@ -242,7 +246,7 @@ export function observe(api, signal) {
       const next = await read(chat.task.taskId, 0, chat);
       if (!current() || next.task.revision < chat.task.revision || next.task.updatedAt < chat.task.updatedAt) return;
       if (JSON.stringify(next.task) === JSON.stringify(chat.task)) return;
-      api.draw({ chat: next, observed: Date.now(), times: [], decisions: next.task.revision === chat.task.revision ? api.state.decisions : {}, fail: null,
+      api.draw({ chat: next, observed: Date.now(), times: [], decisions: next.task.revision === chat.task.revision ? api.state.decisions : {}, fail: failFor(api.state, next),
         notice: next.task.revision !== chat.task.revision ? "Another window changed this chat. Review it before sending." : "" });
       await learnMore(api);
     } catch {

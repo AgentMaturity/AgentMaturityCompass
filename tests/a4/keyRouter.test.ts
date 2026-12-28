@@ -40,7 +40,7 @@ const madeUp = (starts = "") => `${starts}${randomBytes(24).toString("hex")}`;
 const save = (f: A4Workspace, provider: AiCompanyId, key: string) => ask(f, { action: "save", provider, key });
 /** What AMC itself reads from the encrypted store on disk, as a chat would. */
 async function stored(provider: AiCompanyId): Promise<string | null> {
-  const store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
+  const store = new LocalCredentialsService({ watch: false, projectDir: null, workspace: null, includeDotenv: false });
   try { return store.resolve(credentialRef(companyKeyName(provider))); } finally { await store.close(); }
 }
 /** The sentence for the person; every A4 error text starts with its code, which the page prints small. */

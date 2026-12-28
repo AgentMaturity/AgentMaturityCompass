@@ -11,14 +11,17 @@
  * against a freshly re-read disk, with the shadow question asked again at the
  * moment of writing rather than at the moment of asking.
  */
+import { dirname } from "node:path";
 import { assertCredentialPassphrase, CREDENTIALS_LOCK_NAME, type CredentialVaultLockedError, openCredentialDocument, writeCredentialDocument } from "./credentialsVault.js";
 import { withControlFileLock, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import { denySessionSecretPaths } from "../sandbox/shellSecretPaths.js";
+import { opensPasswordStore } from "../utils/providerKeys.js";
 import { type CredentialRef, credentialRef, credentialRefName } from "./credentialRef.js";
 import { describeCredentialLayers, resolveCredentialLayers } from "./credentialResolution.js";
 import type { CredentialDescription, CredentialSource } from "./credentialSources.js";
 import { assertSettableCredentialValue } from "./credentialValue.js";
 import { assertUnshadowedWrite } from "./credentialsErrors.js";
+import { asStored, isProgramText, keyFrom, KeyProgramError, programIn, type KeyProgram } from "./keyProgram.js";
 import { patchCredentialsFile } from "./credentialsFileFormat.js";
 import { ensureCredentialsDirectory } from "./credentialsFileWriter.js";
 import {
@@ -59,6 +62,19 @@ function lockTurn(root: string): SerialWriteQueue {
   return turn;
 }
 
+/** Refuses a name under which AMC keeps nothing. `unset` does not ask it about a name that opens a password store: an entry under such a name can always be taken out. */
+function assertKeepable(name: string): void {
+  if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
+  if (opensPasswordStore(name)) throw new KeyProgramError(`AMC saves nothing under the name ${name}, because this name opens a password store. For your password program, set it where AMC starts. For a tool program, save the value under another name, such as MY_${name}, and name that one in amc mcp add: --env-ref ${name}=MY_${name}. Or add the program on the page Connections.`);
+}
+
+/** A key that somebody pastes never names a program: `setProgram` does that. */
+function assertKey(ref: CredentialRef, value: string): string {
+  const normalized = assertSettableCredentialValue(ref, value);
+  if (isProgramText(normalized)) throw new KeyProgramError("This is not a key.");
+  return normalized;
+}
+
 /** Why the in-memory snapshot changed. Carries no values, by construction. */
 export type CredentialsUpdateCause = "boot" | "watch" | "reload" | "write";
 
@@ -69,7 +85,7 @@ export interface CredentialsUpdate {
   readonly configuredCount: number;
 }
 
-export interface LocalCredentialsOptions extends CredentialsPathsInput {
+interface LocalCredentialsSettings extends Omit<CredentialsPathsInput, "projectDir"> {
   /** Operator services may exclude both repository and user dotenv layers. Defaults true. */
   readonly includeDotenv?: boolean;
   /**
@@ -105,6 +121,18 @@ export interface LocalCredentialsOptions extends CredentialsPathsInput {
 }
 
 /**
+ * Where the AIs work, for the look before a password program starts: a program that stands in that folder is not started
+ * (./keyProgram.ts `fileToStart`). A store that reads a project directory takes that directory, unless `workspace` names
+ * another folder. A store that reads none (`projectDir: null`) says it in so many words: the folder, or `null` when there
+ * is no such folder. With `null` a program is not started when a folder above it holds `.amc`.
+ */
+type WhereAisWork =
+  | { /** Workspace root supplying the `project-env` layer. Defaults to the cwd. */ readonly projectDir?: string; readonly workspace?: string }
+  | { /** No project directory is read (./credentialsPaths.ts). */ readonly projectDir: null; readonly workspace: string | null };
+
+export type LocalCredentialsOptions = LocalCredentialsSettings & WhereAisWork;
+
+/**
  * Reads and writes credentials against the local layered store.
  *
  * Constructing it *is* booting it: the first load runs in the constructor and
@@ -126,12 +154,17 @@ export class LocalCredentialsService implements CredentialsService {
   private snapshot: CredentialsSnapshot;
   private readonly includeDotenv: boolean;
   private readonly projectEnvAdmitted: ProjectEnvAdmitted | undefined;
+  /** Where the AIs work, for the look before a password program starts. Null: this store was told no folder. */
+  private readonly workspace: string | null;
   private reloadError: unknown = null;
 
   constructor(options: LocalCredentialsOptions = {}) {
     this.includeDotenv = options.includeDotenv !== false;
     this.projectEnvAdmitted = options.projectEnvAdmitted;
     this.paths = resolveCredentialsPaths(options);
+    // The project directory unless another folder is named. A store without one that names none knows none (`null`).
+    this.workspace = options.workspace !== undefined ? options.workspace
+      : this.paths.projectEnvFile === null ? null : dirname(this.paths.projectEnvFile);
     // SH-SANDBOX-08: a store chosen by option (`--credentials-home`, `--credentials-file`, the SDK's and ACP's) is as
     // secret as one chosen by environment, and nothing in process.env names it: every confined shell denies it from now on.
     denySessionSecretPaths([this.paths.homeDir, this.paths.file]);
@@ -189,12 +222,42 @@ export class LocalCredentialsService implements CredentialsService {
     return this.reloadError;
   }
 
+  /** Throws `KeyProgramError` when the key stands in the person's password program and that program gives none, or AMC does not start it. */
   resolve(ref: CredentialRef): string | null {
+    const program = this.program(ref);
+    return program === null ? this.stored(ref) : keyFrom(program, this.workspace);
+  }
+
+  /** What stands there, without asking a password program. For looking whether something changed, never for a request. */
+  stored(ref: CredentialRef): string | null {
     return resolveCredentialLayers(this.layersFor(credentialRefName(ref))).value;
+  }
+
+  /** The password program that AMC asks for this key, or null. Only the encrypted key store can name one. */
+  program(ref: CredentialRef): KeyProgram | null {
+    const { value, source } = resolveCredentialLayers(this.layersFor(credentialRefName(ref)));
+    return value !== null && source === "file" ? programIn(value) : null;
+  }
+
+  /**
+   * From now on AMC asks this program for the key and keeps none. `check` is asked in the turn of this write, under the lock
+   * of the store, with what stands there under the name at that moment. When it throws, nothing is written.
+   */
+  async setProgram(ref: CredentialRef, program: KeyProgram, check?: (current: string | null) => void): Promise<void> {
+    const name = credentialRefName(ref);
+    assertKeepable(name);
+    assertUnshadowedWrite(ref, this.sourceOf(name));
+    await this.queue.run(() => this.writeUnderLock(ref, name, asStored(program), check));
   }
 
   describe(ref: CredentialRef): CredentialDescription {
     return describeCredentialLayers(this.layersFor(credentialRefName(ref)));
+  }
+
+  /** Does the key store hold a value under a name that opens a password store? Nothing reads it (`credentialLayersFor`), and `unset` takes it out. */
+  keepsUnused(ref: CredentialRef): boolean {
+    const name = credentialRefName(ref);
+    return opensPasswordStore(name) && this.snapshot.file.has(name);
   }
 
   /**
@@ -227,9 +290,9 @@ export class LocalCredentialsService implements CredentialsService {
   }
 
   async set(ref: CredentialRef, value: string): Promise<void> {
-    const normalized = assertSettableCredentialValue(ref, value);
+    const normalized = assertKey(ref, value);
     const name = credentialRefName(ref);
-    if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
+    assertKeepable(name);
     // Refused at the door as well as at the write, so the common case fails
     // immediately instead of after waiting behind an unrelated queue.
     assertUnshadowedWrite(ref, this.sourceOf(name));
@@ -255,7 +318,7 @@ export class LocalCredentialsService implements CredentialsService {
     options: { readonly lockTimeoutMs?: number } = {}): Promise<T> {
     const name = credentialRefName(ref);
     const plan = planSignInName(name);
-    if (!plan && reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
+    if (!plan) assertKeepable(name);
     assertUnshadowedWrite(ref, this.sourceOf(name));
     ensureCredentialsDirectory(this.paths.homeDir);
     return this.queue.run(() => lockTurn(this.paths.homeDir).run(() => withControlFileLockAsync({
@@ -265,9 +328,9 @@ export class LocalCredentialsService implements CredentialsService {
       operation: async () => {
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
-        const { value, result } = await compute(plan ? this.snapshot.file.get(name) ?? null : this.resolve(ref));
+        const { value, result } = await compute(plan ? this.snapshot.file.get(name) ?? null : this.stored(ref));
         if (value === undefined) return result;
-        const normalized = value === null ? null : assertSettableCredentialValue(ref, value);
+        const normalized = value === null ? null : assertKey(ref, value);
         // Re-judged after the awaited work, as in writeUnderLock.
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
@@ -344,7 +407,7 @@ export class LocalCredentialsService implements CredentialsService {
     }
   }
 
-  private writeUnderLock(ref: CredentialRef, name: string, value: string | null): Promise<boolean> {
+  private writeUnderLock(ref: CredentialRef, name: string, value: string | null, check?: (current: string | null) => void): Promise<boolean> {
     ensureCredentialsDirectory(this.paths.homeDir);
     return lockTurn(this.paths.homeDir).run(() => withControlFileLock({
       root: this.paths.homeDir,
@@ -360,6 +423,8 @@ export class LocalCredentialsService implements CredentialsService {
         // outranks the file, and storing the value would promise a rotation
         // that no subsequent resolve would honour.
         assertUnshadowedWrite(ref, this.sourceOf(name));
+        // The caller's last word, with the value as the disk holds it now and nothing between this and the write.
+        check?.(this.stored(ref));
 
         const current = openCredentialDocument(this.paths, this.env);
         const patched = patchCredentialsFile({

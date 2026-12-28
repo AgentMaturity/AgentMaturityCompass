@@ -91,7 +91,7 @@ describe("amc agent-loop — the operator surface", () => {
       tools: echoToolSeam(),
       // An isolated home, so the test never reads the developer's own
       // credentials file — and never fails because of its permissions.
-      credentials: { homeDir: home, env: {}, watch: false, projectDir: null },
+      credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null },
       ...extra
     };
   }

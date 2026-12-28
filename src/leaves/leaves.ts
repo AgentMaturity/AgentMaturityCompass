@@ -217,7 +217,7 @@ export function waysOut(asked: Asked, namesPlaces: boolean): readonly WayOut[] {
 /** The AIs of companies that have a key on this computer, for everybody or for one agent, and ChatGPT when this person signed in to it. Null while AMC cannot read its key store. */
 export async function connectedAis(workspace: string, principal: string | null, env: NodeJS.ProcessEnv = process.env): Promise<readonly string[] | null> {
   try {
-    const store = new LocalCredentialsService({ env, projectDir: null, includeDotenv: false, watch: false });
+    const store = new LocalCredentialsService({ env, projectDir: null, workspace, includeDotenv: false, watch: false });
     try {
       const has = (ref: string | null): boolean => ref !== null && store.describe(credentialRef(ref)).configured === true;
       const ofAgents = agentKeys(workspace);

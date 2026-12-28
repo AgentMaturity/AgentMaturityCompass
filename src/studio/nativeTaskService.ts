@@ -45,7 +45,7 @@ import { chatStart } from "./chatStart.js";
 import { folderChatMode } from "./folderChatApproval.js";
 import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
 import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js";
 import { handedKind, handedView } from "./handedOver.js";
@@ -58,6 +58,7 @@ import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { liveDoor, LiveWords } from "./nativeTaskLive.js";
 import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
 import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nativeTaskPlaces } from "./nativeTaskWake.js";
+import { assertNotPaused, endPause, markPause } from "./nativeTaskPause.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
 import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits, type NativeTaskService, type NativeTaskServiceOptions, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES, idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
@@ -68,7 +69,7 @@ const PAGE_READ_ATTEMPTS = 5;
 /** One native ACP client per task. This is a fixed AMC protocol binding, not a command bridge. */
 export function createNativeTaskService(options: NativeTaskServiceOptions): NativeTaskService {
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);
-  const { taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive,
+  const { uncleanOf, cleanupOf, taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive,
     pendingRetirement, endProvisionalLease } = nativeTaskLeases(workspace, descriptors);
   const approvals = approvalUpdates(workspace, options.onApproval), environment = { ...(options.environment ?? process.env) };
   // The credentials directory controls key-file permissions and locks. Moving
@@ -107,8 +108,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         error: restingError(d, workspace),
         projectionAt: 0, touchedAt: Date.now(), runtimeStartedAt: Date.now(), times: LONGEST_TIMES, startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords() };
       entries.set(d.taskId, entry);
-    } else if (taskBodyHash(withName(entry.descriptor, d.name)) === taskBodyHash(d)) {
-      if (entry.descriptor.name !== d.name) entry.descriptor = d; // another Studio gave it a name, which is no reason to stop its work
+    } else if (taskBodyHash(withPause(withName(entry.descriptor, d.name), d.pausedByPerson)) === taskBodyHash(d)) {
+      if (entry.descriptor.name !== d.name || entry.descriptor.pausedByPerson !== d.pausedByPerson) entry.descriptor = d; // another Studio gave it a name, or its person paused it there. Neither is a reason to stop its work
     } else {
       if (entry.client || entry.session || entry.preparation || entry.turn || entry.work || entry.finishing
         || entry.state === "starting" || entry.state === "verifying")
@@ -209,14 +210,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest === null ? null : listOfChat(workspace, d.toolsDigest),
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), ...(d.pausedByPerson ? { pausedByPerson: true as const } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest === null ? null : listOfChat(workspace, d.toolsDigest),
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
-      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(p?.stopCause ? { stop: stopOf(d, p.stopCause) } : {}), ...(entry.near ? { near: entry.near } : {}), ...(unread ? { error: entry.error, ...(d.handed ? { handed: { kind: d.handed } } : {}) } : { ...verificationNotice(entry, p?.storeHeadEventHash),
+      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(p?.stopCause ? { stop: stopOf(d, p.stopCause) } : {}), ...(entry.near ? { near: entry.near } : {}), ...(cleanupOf(entry).length ? { cleanup: cleanupOf(entry) } : {}), ...(unread ? { error: entry.error, ...(d.handed ? { handed: { kind: d.handed } } : {}) } : { ...verificationNotice(entry, p?.storeHeadEventHash),
         completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...(p ? { memory: { ...p.memory, size: p.memory.size ?? recordedSize(d) } } : {}), ...(p?.kept && !d.pendingTurn ? { kept: p.kept } : {}), ...handedView(d, p) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
@@ -294,7 +295,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
-    const childEnv = childEnvironment(d.provider, d.agentId), credential = placeForStart(workspace, entry);
+    const childEnv = childEnvironment(d.provider, d.agentId, d.mcp), credential = placeForStart(workspace, entry);
     const secret = trial?.secret ?? await personalLaunch(actor, entry);
     checkStart(entry);
     if (secret && credential) childEnv[credential] = secret;
@@ -334,12 +335,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     revokeSuperseded(previousLeases);
     if (entry.descriptor.retiringLeaseIds) persist(entry, { retiringLeaseIds: [] });
     checkStart(entry);
-    entry.state = "idle"; entry.error = null; entry.touchedAt = Date.now(); entry.projectionAt = 0;
+    entry.state = "idle"; entry.error = null; uncleanOf(entry).clear(); entry.touchedAt = Date.now(); entry.projectionAt = 0;
   }
   /** `why`: the stop in words, from what was withdrawn, kept as the task's error once the turn settles (a lifetime stop). */
   async function stop(entry: Entry, why?: (withdrawal: Withdrawal) => string): Promise<void> {
     if (entry.finishing) return entry.finishing;
-    if (entry.preparation) entry.error = null;
+    uncleanOf(entry).clear(); if (entry.preparation) entry.error = null;
     entry.startupCancelled = true; entry.startupAbort.abort();
     entry.processCleanupConfirmed = false;
     entry.finishing = (async () => {
@@ -355,8 +356,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         }
         if (entry.session && entry.client) await entry.session.release();
         entry.state = entry.descriptor.closed ? "closed" : "released";
-      } catch { entry.state = "failed"; entry.error = "The native writer did not release cleanly. Inspect signed evidence before attempting recovery."; }
-      finally { try { await entry.client?.close(); entry.processCleanupConfirmed = true; } catch { entry.state = "failed"; entry.error = "Native process cleanup did not complete cleanly."; }
+      } catch { entry.state = "failed"; entry.error = "The native writer did not release cleanly. Inspect signed evidence before attempting recovery."; uncleanOf(entry).set("writer", entry.error); }
+      finally { try { await entry.client?.close(); entry.processCleanupConfirmed = true; } catch { entry.state = "failed"; entry.error = "Native process cleanup did not complete cleanly."; uncleanOf(entry).set("process", entry.error); }
         finally { retireLease(entry); entry.client = undefined; entry.session = undefined; entry.turn = undefined; entry.finishing = undefined; entry.projectionAt = 0;
           if (why !== undefined) entry.error = stopOutcomeWords({ workspace, ...entry.descriptor }, entry.withdrawal, entry.state === "failed" ? entry.error : null, why); } }
     })();
@@ -620,18 +621,19 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertContinuable(entry.descriptor);
       assertPersonal(actor, entry.descriptor);
       requireWeb(workspace, actor, entry.descriptor);
-      if (entry.descriptor.provider === "chatgpt" && (!await actor.plan?.signedIn() || Date.now() >= runtimeEnd(entry)))
-        throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Open this chat again to check your ChatGPT sign-in.");
       assertNativeTaskData(input, NATIVE_MESSAGE_BYTES);
       const parsed = nativeTaskTurnSchema.safeParse(input);
       if (!parsed.success) throw wordsRefusal(parsed.error) ?? new NativeTaskServiceError("INPUT_INVALID", 400, "AMC did not understand this message. Load the page again.");
       input = parsed.data;
       const bodyHash = taskBodyHash(input);
       const sent = (d: NativeTaskDescriptor) => d.submissions.find(s => s.clientRequestId === input.clientRequestId);
+      if (!sent(entry.descriptor)) assertNotPaused(entry.descriptor, input.byItself);
+      if (entry.descriptor.provider === "chatgpt" && (!await actor.plan?.signedIn() || entry.client && Date.now() >= runtimeEnd(entry))) // a program that starts now gets a pass of its own
+        throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Open this chat again to check your ChatGPT sign-in.");
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false, message: number | null = null;
       if (!sent(entry.descriptor)) { // An exact retry of an admitted message starts nothing.
-        assertNextMessage(entry, entry.descriptor, input.expectedRevision); assertWay(workspace, input.way, entry.descriptor);
+        assertNextMessage(entry, entry.descriptor, input.expectedRevision, input.byItself); assertWay(workspace, input.way, entry.descriptor);
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
@@ -640,7 +642,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertChatMonth(workspace, entry.descriptor);
         // The program holds the price that it began with. The month may have more now.
         if (entry.client && entry.projection?.stopCause?.condition === "max-cost-usd") await stop(entry);
-        const signal = await wake(actor, entry, input.way);
+        const signal = await wake(actor, entry, input.way, input.byItself);
         checkStart(entry, signal);
       }
       descriptors.lock(() => {
@@ -648,13 +650,13 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         const prior = sent(d);
         if (prior) { if (prior.bodyHash !== bodyHash) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already received a different message. Open the chat again."); return; }
-        assertNextMessage(entry, d, input.expectedRevision); // other work can have come first while the chat was starting
+        assertNextMessage(entry, d, input.expectedRevision, input.byItself); // other work can have come first while the chat was starting
         if (shuttingDown || !entry.client || !entry.session || entry.turn || entry.finishing || entry.state !== "idle" || entry.wayRunning !== (input.way ?? "usual"))
           throw new NativeTaskServiceError("NOT_ACTIVE", 409, "This chat was stopped before your message was sent. Send it again.");
         assertToolPin(d);
         assertNativeTaskInputCapability(entry.client.capabilities, preparedInput!);
         if (input.byItself) recordWentByItself(workspace, d, message, input.clientRequestId);
-        entry.descriptor = { ...withWay(withByItself(d, message, input.byItself === true), input.way, input.wayBefore), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
+        entry.descriptor = { ...withWay(withByItself(withPause(d, false), message, input.byItself === true), input.way, input.wayBefore), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
           submissions: withSubmission(d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }) };
         descriptors.write(entry.descriptor); admitted = true;
       });
@@ -698,7 +700,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         entry.error = restingError(entry.descriptor, workspace);
         return view(entry);
       }
-      await stop(entry); return view(entry); },
+      try { if (intent === "pause") markPause(descriptors, entry, true); } finally { await stop(entry); } return view(entry); },
     async goPast(actor, taskId, { expectedRevision, how }) {
       const entry = control(actor, taskId, expectedRevision);
       assertPersonal(actor, entry.descriptor); assertContinuable(entry.descriptor);
@@ -723,12 +725,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       entry.projectionAt = 0;
       return view(entry);
     },
-    async resume(actor, taskId, expectedRevision) {
+    async resume(actor, taskId, expectedRevision, byItself) {
       const entry = control(actor, taskId, expectedRevision); assertPersonal(actor, entry.descriptor);
-      assertContinuable(entry.descriptor);
+      assertContinuable(entry.descriptor); assertNotPaused(entry.descriptor, byItself);
       requireWeb(workspace, actor, entry.descriptor);
       if (entry.preparation || entry.state !== "idle" || !entry.client) await startAgain(actor, entry);
-      return view(entry);
+      endPause(descriptors, entry, byItself); return view(entry);
     },
     /**
      * fork (P2-13): a new owned task whose session's signed open row names this task's verified session. It keeps the

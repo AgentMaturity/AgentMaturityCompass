@@ -40,7 +40,7 @@ function parse(value: string | null, issuer: string, resource: string): NativeMc
 }
 
 export class NativeMcpOAuthTokenStore {
-  constructor(private readonly options: Omit<LocalCredentialsOptions, "watch">) {}
+  constructor(private readonly options: LocalCredentialsOptions) {}
 
   private async with<T>(operation: (store: LocalCredentialsService) => Promise<T> | T): Promise<T> {
     const store = new LocalCredentialsService({ ...this.options, watch: false });

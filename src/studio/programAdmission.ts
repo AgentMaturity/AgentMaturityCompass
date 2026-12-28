@@ -5,7 +5,7 @@ import { acceptUnknownOption, budgetForAgent, budgetUsageSnapshot, loadVerifiedB
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { resolveAgentId } from "../fleet/paths.js";
-import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
+import { hooksStandHere } from "../extensions/personHooks.js";
 import { managedForeignChildRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { getMode } from "../mode/mode.js";
@@ -95,8 +95,8 @@ export function programPerson(req: IncomingMessage, workspace: string, native?: 
     if (managedForeignChildRefusal(loadManagedState()) !== null) return "The rules of your organisation do not allow other programs here.";
     if (workspaceTrustVerdict(workspace).state !== "trusted")
       return "Look at this folder and trust it first. In a terminal: amc trust workspace";
-    if (loadNativeCommandHooks(workspace).status !== "absent")
-      return "This folder starts commands of its own (hooks). AMC does not start a helper beside them.";
+    if (hooksStandHere(workspace) !== null)
+      return "Hooks run in this folder. AMC does not start a helper beside them.";
     const firewall = inspectRuntimeFirewallPolicy(workspace);
     if (firewall.integrity === "invalid") return "The signature of the traffic filter does not fit. An owner has to look at it.";
     if (firewall.policy?.enabled && firewall.policy.mode === "block") return "The traffic filter of this workspace does not let a helper through.";

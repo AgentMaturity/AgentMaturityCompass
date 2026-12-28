@@ -348,6 +348,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc costs show` | Show cost report for an agent | `--agent <agentId>`<br>`--window <days>`<br>`--json` | - |
 | `amc credentials` | Provider credential references — list, describe, set, unset. Never prints a value | - | - |
 | `amc credentials agent` | Show or choose a key that only one agent uses, so that its bill can be told apart | `--remove`<br>`--yes` | - |
+| `amc credentials ask` | Ask your password program for a key each time, and keep none. The words are the name of the entry there, or with --from own the program and its words | `--from <program>` | - |
 | `amc credentials bind-search` | Bind a private search bearer to one agent and search origin in this workspace vault | `--agent <id>`<br>`--origin <origin>`<br>`--revoke`<br>`--json` | - |
 | `amc credentials describe` | Report whether a reference is configured, by which layer, and whether AMC may write it | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
 | `amc credentials list` | List every reference the file-backed layers configure, plus any named explicitly | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
@@ -846,8 +847,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mcp list-tools` | List all tools exposed by the AMC MCP server | `--json` | - |
 | `amc mcp login` | Sign in to the service behind a saved MCP server, in your browser | `--credentials-home <dir>` | - |
 | `amc mcp logout` | Forget the sign-in for a saved MCP server on this computer; works without a network | `--credentials-home <dir>` | - |
-| `amc mcp off` | Stop starting a saved MCP server with each new chat in this folder; your yes to its tools stays | `--credentials-home <dir>` | - |
-| `amc mcp on` | Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it | `--must`<br>`--credentials-home <dir>` | - |
+| `amc mcp off` | Stop starting a saved MCP server with each new chat in this folder; your yes to its tools stays | `--everywhere`<br>`--credentials-home <dir>` | - |
+| `amc mcp on` | Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it | `--must`<br>`--everywhere`<br>`--credentials-home <dir>` | - |
 | `amc mcp remove` | Remove a saved MCP server with its tools in this folder and its sign-in; its saved keys stay | `--scope <scope>`<br>`--credentials-home <dir>`<br>`--json` | - |
 | `amc mcp review` | Look at the tools of a saved MCP server and allow them in this folder, also after it changed | `--tool <name>`<br>`--action-class <class>`<br>`--pages`<br>`--allow-unpinned`<br>`--credentials-home <dir>`<br>`--yes`<br>`--json` | - |
 | `amc mcp serve` | Start the AMC MCP server (stdio transport for IDE integration) | `--workspace <path>`<br>`--research`<br>`--research-agent <id>`<br>`--research-project <id>`<br>`--session-token-file <path>` | - |
@@ -1097,6 +1098,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc plugin registry-fingerprint` | Compute registry public key fingerprint | `--pubkey <path>` | - |
 | `amc plugin remove` | Request plugin removal (requires SECURITY dual-control approval) | `--agent <agentId>` | - |
 | `amc plugin search` | Search a plugin registry by id/fingerprint | `--registry <base>`<br>`--query <text>` | - |
+| `amc plugin update` | Look for a newer version of a Claude Code plugin that came from an address, show what is different, and take it after your yes; without a name, all of them | - | - |
 | `amc plugin upgrade` | Request plugin upgrade (requires SECURITY dual-control approval) | `--registry <id>`<br>`--agent <agentId>` | - |
 | `amc plugin verify` | Verify plugin package signature + artifact hashes | `--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc plugin workspace-verify` | Verify workspace plugin signatures/integrity | - | - |
@@ -1385,9 +1387,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc simulate-bridge` | Run a simulated bridge request for local testing | `--model <model>`<br>`--prompt <prompt>`<br>`--error-rate <rate>` | - |
 | `amc skills` | List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin | - | - |
 | `amc skills accept` | Accept several skills at once, only where AMC read every file and found nothing | - | - |
-| `amc skills add-plugin` | Add a Claude Code plugin from a local folder or from git at one commit; its skills need a review, its hooks and servers are not started | `--git <url>`<br>`--commit <sha>`<br>`--json` | - |
+| `amc skills add-plugin` | Add a Claude Code plugin from a local folder or from git; its skills need a review, its hooks and servers are not started | `--git <url>`<br>`--commit <sha>`<br>`--json` | - |
 | `amc skills by-itself` | Let an AI start skills by itself, or only when you type a name; for all skills, or for one | - | - |
-| `amc skills get` | Take skills from a repository at one exact version; each one waits until you read it | `--commit <version>`<br>`--path <folder>` | - |
+| `amc skills get` | Take skills from a repository, the newest version or the one that you name; each one waits until you read it | `--commit <version>`<br>`--path <folder>` | - |
 | `amc skills inbox` | Skills waiting for a person's review (new, imported, written by an agent, quarantined) | `--json` | - |
 | `amc skills list` | Every skill AMC found here: loaded ones with their tier, the rest with why not | `--json` | - |
 | `amc skills plugin` | Switch an added Claude Code plugin off or on, or remove it | - | - |
@@ -1395,6 +1397,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc skills review` | Show a skill's text and scan result; --accept or --reject records your decision for that exact version | `--accept <digest>`<br>`--reject <digest>`<br>`--json` | - |
 | `amc skills save` | Save a skill as one file in this folder, to give it to somebody; refused when it holds a key | - | - |
 | `amc skills sign` | Write SKILL.sig.json over the skill's tree digest with your signing key | `--key <file>`<br>`--pubkey <file>` | - |
+| `amc skills update` | Look for a newer version of a skill that came from an address, show what is different, and take it after your yes; without a name, all of them | - | - |
 | `amc snapshot` | Generate Unified Clarity Snapshot markdown | `--out <file>`<br>`--agent <agentId>` | - |
 | `amc spill` | Inventory, transport and deliberately erase native retained output | - | - |
 | `amc spill erase` | Plan exact local erasure read-only; apply only an unchanged reviewed plan | `--workspace <path>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--event <id>`<br>`--session <id>`<br>`--reason <text>`<br>`--apply`<br>`--expect-plan <sha256>` | - |
@@ -1542,7 +1545,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc up` | Start AMC on this computer and show where to open it. | `--demo`<br>`--read-only`<br>`--dry-run`<br>`--no-open`<br>`--no-remember`<br>`--no-baseline` | `start` |
 | `amc update` | Ask whether there is a newer AMC, and say how to get it. Installs nothing. | `--json` | - |
 | `amc upgrade` | Generate upgrade plan | `--to <destination>` | - |
-| `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) | `--since <when>`<br>`--until <iso>`<br>`--by <key>`<br>`--agent <agentId>`<br>`--utc`<br>`--expect-monitor <sha256>`<br>`--include-eval`<br>`--left`<br>`--json` | - |
+| `amc usage` | What the chats and runs of this folder used: requests, tokens, cost and time, from the signed records (what is not known is named) | `--since <when>`<br>`--until <iso>`<br>`--by <key>`<br>`--agent <agentId>`<br>`--utc`<br>`--expect-monitor <sha256>`<br>`--include-eval`<br>`--left`<br>`--json` | - |
 | `amc user` | Multi-user RBAC account management | - | - |
 | `amc user add` | Add a user with RBAC roles | `--username <name>`<br>`--role <roles>`<br>`--password-file <path>`<br>`--full-name <name>`<br>`--until <day>` | - |
 | `amc user init` | Initialize signed users.yaml with first OWNER user | `--username <name>`<br>`--password-file <path>`<br>`--force`<br>`--session-file <path>`<br>`--current-password-file <path>`<br>`--as-user <username>`<br>`--authenticator-file <path>` | - |

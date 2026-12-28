@@ -4,12 +4,13 @@ import { loadNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { earlierYes, jsonForTerminal, savedStart, shownServerText } from "./mcpAddReview.js";
 import { reviewAndAllowMcpServer, signInAtTerminal } from "./mcpAddReviewCli.js";
 import { registerMcpBringCommand } from "./mcpBringCli.js";
-import { MCP_NOT_RECORDED, mcpServiceOf, signInMcpByName, switchMcpOffByName, switchMcpOnByName } from "./mcpByName.js";
+import { MCP_NOT_RECORDED, mcpServiceOf, signInMcpByName, switchMcpEverywhereByName, switchMcpOffByName, switchMcpOnByName } from "./mcpByName.js";
 import { checkMcpServer, type McpCheck } from "./mcpCheck.js";
 import { startingKind } from "./mcpLook.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
 import { planMcpSignOut } from "./mcpSignOut.js";
+import { mcpKeptOff } from "./mcpUse.js";
 import { registerMcpUsesCommand } from "./mcpUses.js";
 
 /** The short commands for a server that is saved already. Each takes the server's name, or `project:name` and `user:name` when both places have one. */
@@ -48,18 +49,27 @@ export function registerMcpDailyCommands(mcp: Command): void {
   mcp.command("on <name>")
     .description("Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it")
     .option("--must", "end the start of a chat when this server does not start")
+    .option("--everywhere", "take back that it is off in all folders; each folder then counts as before")
     .option("--credentials-home <dir>", "AMC home for the user scope")
-    .action((name: string, opts: { must?: boolean; credentialsHome?: string }) => {
+    .action((name: string, opts: { must?: boolean; everywhere?: boolean; credentialsHome?: string }) => {
       try {
+        if (opts.everywhere) { console.log(`${switchMcpEverywhereByName(process.cwd(), name, false, opts.credentialsHome).id} is no longer off in all folders. It is on where it was on before.`); return; }
         const { id } = switchMcpOnByName(process.cwd(), name, opts.must === true, opts.credentialsHome);
         console.log(`${id} is on in this folder${opts.must ? ", and a chat does not start without it" : ""}. Start a chat: amc chat`);
       } catch (error) { fail(error, false); }
     });
   mcp.command("off <name>")
     .description("Stop starting a saved MCP server with each new chat in this folder; your yes to its tools stays")
+    .option("--everywhere", "off in all folders, whatever a folder says")
     .option("--credentials-home <dir>", "AMC home for the user scope")
-    .action((name: string, opts: { credentialsHome?: string }) => {
+    .action((name: string, opts: { everywhere?: boolean; credentialsHome?: string }) => {
       try {
+        if (opts.everywhere) {
+          const { id, recorded } = switchMcpEverywhereByName(process.cwd(), name, true, opts.credentialsHome);
+          console.log(`${id} is off in all folders. Your yes to its tools stays. Back again: amc mcp on ${id} --everywhere`);
+          if (!recorded) console.error(MCP_NOT_RECORDED);
+          return;
+        }
         const { id, saved, recorded } = switchMcpOffByName(process.cwd(), name, opts.credentialsHome);
         console.log(`${id} is off in this folder.${saved ? ` Your yes to its tools stays. On again: amc mcp on ${id}` : ""}`);
         if (!recorded) console.error(MCP_NOT_RECORDED);
@@ -102,7 +112,11 @@ export function registerMcpDailyCommands(mcp: Command): void {
         const { entries, problems } = name === undefined ? listScopedMcpConfigs(workspace, dirs) : { entries: [findScopedMcp(workspace, name, dirs)], problems: [] };
         const checks: McpCheck[] = [];
         for (const entry of entries) {
-          const check = await checkMcpServer(workspace, entry, opts.credentialsHome);
+          // Without a name, one that its person keeps off is not started. With its name, the person asked for this one.
+          const kept = name === undefined && entry.here === "allowed" ? mcpKeptOff(`${entry.scope}:${entry.id}`, opts.credentialsHome) : null;
+          const check: McpCheck = kept === null ? await checkMcpServer(workspace, entry, opts.credentialsHome) : { id: entry.id, scope: entry.scope, state: "not-allowed",
+            says: kept.code === "mcp-off-everywhere" ? `is off in all folders, so AMC did not start it. To try it anyway: amc mcp test user:${entry.id}`
+              : "was not started, because AMC cannot read which tool programs are off in all folders. What to do: amc mcp list" };
           checks.push(check);
           if (opts.json !== true) console.log(`${check.id} ${check.says}`);
         }

@@ -113,7 +113,7 @@ function sseResponse(): HttpResponse {
 async function drain(stream: AsyncIterable<unknown>) { for await (const _ of stream) { /* consume */ } }
 async function recordedSpillRequest(backend?: "sqlite" | "jsonl", attachmentCount = 1, requestBeforeLast = false) {
   const { root, writer, cap, system } = opened({ backend });
-  const store = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+  const store = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
   credentials.push(store);
   const registry = new AdapterRegistry();
   registry.register({ providerId: "spill-fixture", adapter: anthropicAdapter, baseUrl: "https://spill.invalid", credentialRef: null, models: ["fixture-model"] });
@@ -265,7 +265,7 @@ describe("user attachments above the per-event cap are retained through the sign
     const h = opened();
     const original = png(3 * h.cap + 17);
     h.writer.recordUserAttachment({ filename: "large.png", content: original, mimeType: "image/png", kind: "image" });
-    const store = new LocalCredentialsService({ env: {}, homeDir: join(h.root, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+    const store = new LocalCredentialsService({ env: {}, homeDir: join(h.root, "empty-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
     credentials.push(store);
     const registry = new AdapterRegistry();
     registry.register({ providerId: "spill-fixture", adapter: anthropicAdapter, baseUrl: "https://spill.invalid", credentialRef: null, models: ["fixture-model"] });
@@ -340,7 +340,7 @@ describe("user attachments above the per-event cap are retained through the sign
     const h = opened();
     const original = png(h.cap + 1);
     h.writer.recordUserAttachment({ filename: "large.png", content: original, mimeType: "image/png", kind: "image" });
-    const store = new LocalCredentialsService({ env: {}, homeDir: join(h.root, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+    const store = new LocalCredentialsService({ env: {}, homeDir: join(h.root, "empty-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
     credentials.push(store);
     const registry = new AdapterRegistry();
     registry.register({ providerId: "spill-fixture", adapter: anthropicAdapter, baseUrl: "https://spill.invalid", credentialRef: null, models: ["fixture-model"] });

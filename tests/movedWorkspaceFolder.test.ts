@@ -181,14 +181,14 @@ test("amc verify and amc status name the changed setting in a moved folder", () 
     return `${done.stdout}${done.stderr}`;
   };
   expect(amc("verify")).toContain("Ledger verification NOT COMPLETE");
-  expect(amc("status")).not.toMatch(/digest mismatch|signature verif/);
+  expect(amc("status")).not.toMatch(/changed after it was signed|signature does not check out/);
   appendFileSync(join(after, ".amc", "gateway.yaml"), "\n# changed by hand\n");
   const verified = amc("verify");
   expect(verified).toContain("Ledger verification FAILED — this folder was moved or renamed, and a signed setting failed its check");
   expect(verified).toContain("- Gateway config signature invalid: config digest mismatch");
   const status = amc("status");
   expect(status).toContain("This folder was moved or renamed.");
-  expect(status).toContain("Signature gateway: INVALID (config digest mismatch)");
+  expect(status).toContain("The settings for the way to the AI companies (.amc/gateway.yaml): not in order. The file was changed after it was signed");
   expect(status).not.toContain("not checked:");
 }, 600_000);
 

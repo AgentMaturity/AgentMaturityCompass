@@ -6,7 +6,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope, type HighWaterOptions } from "../keys/highWater.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { keepHookTexts, keptHookTexts, readHookTexts } from "./hookTexts.js";
-import { hookArgvRefusal, resolveHookProgram } from "./nativeCommandHookArgv.js";
+import { hookArgvRefusal } from "./nativeCommandHookArgv.js";
+import { assertHookProgram } from "./personHooks.js";
 import { controlNoteFields, type ControlNote } from "../governor/controlNote.js";
 
 /**
@@ -165,7 +166,7 @@ export function hooksTreeReferences(root: string): readonly NativeCommandHookRef
 function commandHookReferences(root: string, handlers: readonly NativeCommandHookHandler[]): readonly NativeCommandHookReference[] {
   const references = hooksTreeReferences(root);
   for (const { argv } of handlers) {
-    resolveHookProgram(argv[0]!, root);
+    assertHookProgram(root, argv[0]!);
     const script = argv[1];
     if (script !== undefined && !references.some(reference => reference.rel === script)) {
       throw new NativeCommandHookError("HOOKS_INVALID", `Hook script ${script} must be an existing regular file under ${NATIVE_COMMAND_HOOKS_DIR}/, spelled exactly as stored.`);

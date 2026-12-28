@@ -135,7 +135,7 @@ function changed(typed: string | null, kept: readonly string[] | null): { readon
 async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null): Promise<void> {
   const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before);
   say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(workspace)}`));
-  const plan = changed(await chat.question(kept === null ? "Enter starts it. Or type another number of rounds, files that must stay as they are, or no: " : "Enter starts it. Or type another number of rounds, or no: "), kept);
+  const plan = changed(await chat.question(kept === null ? "Enter starts it. Or type another number of rounds, files to keep as they are (with commas), or no: " : "Enter starts it. Or type another number of rounds, or no: "), kept);
   if (plan === null) return say("Nothing was started.");
   const { most, handsOff } = plan;
   for (const file of handsOff) {

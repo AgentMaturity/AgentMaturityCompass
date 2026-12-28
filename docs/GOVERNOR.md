@@ -87,7 +87,7 @@ The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when A
 | `amc rules bring ~/.claude/settings.json` | Asks for each rule there that would make AMC stricter |
 | `amc rules remove "git push"` | Takes every rule for this command away |
 
-Each of them first says what changes, asks for every point that makes AMC less strict, and then asks "Sign this change?". Without a
+Each of them first says what changes and asks for every point that makes AMC less strict. The last question signs the change. Without a
 yes nothing changes. While AMC runs for agents (`amc mode agent`), nobody changes a rule, here or on the page. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change
 stands as made "in the terminal of this computer", because a terminal does not say which account is typing. `--json` prints the answer
 as JSON. Put a command with options of its own in quotes.
