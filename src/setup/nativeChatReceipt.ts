@@ -97,5 +97,5 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
 /** The receipt; null without steps and questions; a sentence for a record that AMC cannot check. `leaving`: the chat is over, so its commands are not named. */
 export function receiptOf(workspace: string, sessionId: string, leaving = false): string | null {
   try { return chatReceipt(workspace, sessionId, leaving); }
-  catch { return "AMC could not check the record, so there is no receipt. See amc session verify."; }
+  catch { return "AMC could not check the record, so there is no receipt. To see why, type: amc session check"; }
 }

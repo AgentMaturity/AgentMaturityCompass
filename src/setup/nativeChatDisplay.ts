@@ -60,6 +60,8 @@ const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mo
 export const RUN_LIMIT = "RUN_LIMIT";
 /** What `failure()` says when the program began no answer, because the record of the folder does not check out. */
 export const RECORD_BROKEN = "RECORD_BROKEN";
+/** What `failure()` says when the chat broke off less than a minute ago: its program may still be at work, so AMC waits (sessionRecovery.ts). */
+export const BROKE_OFF_JUST_NOW = "BROKE_OFF_JUST_NOW";
 const BROKEN_FIRST = "Session start refused. AMC_EVIDENCE_INTEGRITY: ", BROKEN_STEP = `  Next: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").nextAction}`;
 /** Whether a program says with this text that the record does not check out. Another cause has a step of its own in it. */
 export const saysRecordBroken = (text: string): boolean => text.startsWith(BROKEN_FIRST) && text.includes(BROKEN_STEP);
@@ -234,6 +236,7 @@ export function createChatDisplay(options: {
     if (failure === RECORD_BROKEN && text.startsWith("  First failure: ")) return;
     const refused = /^(CONFIGURATION_MISMATCH|LIVE_WRITER|SEALED|MISSING|TAMPERED): /.exec(text);
     if (refused) { clear(); failure = refused[1]!; return; }
+    if (/^UNRECOVERED: .*: session is not stale /.test(text)) { clear(); failure = BROKE_OFF_JUST_NOW; return; }
     const limit = /^Run limit reached: max-(tokens|cost-usd):([\d.]+)(?: \((about)[^)]*\))?\. .*larger limit: (--session \S+ --stop \S+)$/.exec(text);
     if (limit) {
       clear(); failure = RUN_LIMIT;

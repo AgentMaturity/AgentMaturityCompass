@@ -8,7 +8,7 @@ import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import type { EvidenceEvent } from "../types.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { ownSentence } from "../utils/terminalMarkdown.js";
-import { RECORD_BROKEN } from "./nativeChatDisplay.js";
+import { BROKE_OFF_JUST_NOW, RECORD_BROKEN } from "./nativeChatDisplay.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 
 /** `words`: what was written, which every AI can read. `whole`: every part as it is, with the steps of the tools. `written`: the words of a chat whose steps and pictures stay behind. The text of an attached file is a part of the words. */
@@ -64,6 +64,7 @@ export function refusedInWords(workspace: string, sessionId: string | null, code
   if (code === "LIVE_WRITER") return `This chat is still open somewhere else: in a terminal, in the browser, or in a program that has not ended yet. Nothing was sent to an AI. Close it there and ask again.${copy}`;
   if (code === "CONFIGURATION_MISMATCH") return `This chat was begun with other settings, for example another address of the AI, another way of asking or other rules of this folder, and a chat keeps what it began with. Nothing was sent to an AI.${copy}`;
   if (code === "SEALED") return `This chat is closed for good. Nothing was sent to an AI.${copy}`;
+  if (code === BROKE_OFF_JUST_NOW) return "This chat broke off a moment ago, and its program may still be at work. AMC waits one minute. Nothing was sent to an AI. Ask again then.";
   return `AMC could not ${sessionId === null ? "begin" : "go on with"} this chat. Nothing was sent to an AI.`;
 }
 
