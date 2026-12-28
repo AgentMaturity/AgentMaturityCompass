@@ -28,7 +28,7 @@ export let waitingPrograms = { look: 0, folder: 0 };
 export async function readServers(me) {
   if (!owner(me) || me.isAdmin || !localStudio(location)) return undefined;
   try {
-    const { servers, waiting } = (await apiGet("/api/v1/mcp/servers")).data;
+    const { servers, waiting = { look: 0, folder: 0 } } = (await apiGet("/api/v1/mcp/servers")).data;
     waitingPrograms = waiting;
     const all = servers.filter(({ use }) => use !== "nowhere").map(({ id, scope, state, use, tools, kinds = [], sha256, pages }) => ({ id: `${scope}:${id}`, scope, state, tools, kinds, sha256, pages,
       on: state === "reviewed" && ["on", "must"].includes(use), unread: scope === "user" && use === "unknown" }));

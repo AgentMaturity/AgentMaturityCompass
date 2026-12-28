@@ -47,7 +47,7 @@ function list({ mcp, tried = {} }) {
     ${rows.length > 0 ? html`<ul class="s-rows l-servers">${rows.map((one) => html`<li class="s-row"><div><h2><a href="${placeOf(one)}">${one.id}</a></h2>
       <p>${stateOf(one, tried[nameOf(one)])}</p><p class="s-from"><span>${one.scope === "user" ? "Only for you" : "For this folder"}</span></p></div>${onOff(one)}</li>`)}</ul>`
       : html`<p>None yet. A tool program runs on this computer or belongs to a service, such as your calendar.</p>`}
-    ${inFolder(mcp.waiting.folder)}
+    ${mcp.waiting && inFolder(mcp.waiting.folder)}
     ${mcp.problems.map(({ id }) => html`<p role="status">AMC could not read the settings of ${id ?? "one tool program"}. It does not start.</p>`)}
     ${cmd("amc mcp list", "Tool programs")}`;
 }
