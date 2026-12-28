@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
+import { commandValues } from "./commandNames.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import { hiddenNamesFor, USUAL_TIMES } from "./fenceFields.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
@@ -61,7 +62,8 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
   });
   const sandbox = definition.nativeSandbox;
   if (sandbox?.homeReading === "closed" && within(root, home)) throw new Error("This folder is your home folder, so AMC cannot close it for commands. Work in a folder of its own.");
-  return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, scrubValues,
+  const values = commandValues(sandbox?.environmentNames), named = Object.values(values);
+  return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, ...(named.length === 0 ? { scrubValues } : { scrubValues: [...(scrubValues ?? []), ...named], toolNames: values }),
     sourcePolicySha256: snapshot.digestSha256,
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
     ...(sandbox?.homeReading === undefined ? {} : { homeReading: sandbox.homeReading }),

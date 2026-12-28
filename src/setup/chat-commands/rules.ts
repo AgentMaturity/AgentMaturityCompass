@@ -1,5 +1,7 @@
 import { aboutSites, editCommandSites, pickedSites } from "../../rules/commandSites.js";
+import { aboutNames, editFenceLimits } from "../../rules/fenceLimits.js";
 import { ListRefusal } from "../../rules/listRefusal.js";
+import { rulesView } from "../../rules/listView.js";
 import { changeFor, NOT_SIGNED, personRefusal, RULE_WORDS, shellLine, showLines, signChange, tryLines, type AskPerson } from "../../rules/rulesCli.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { isVaultLockedError, VAULT_LOCKED_MESSAGE } from "../../vault/vaultLockedError.js";
@@ -7,13 +9,23 @@ import type { ChatCommand } from "./command.js";
 
 const TRY = "/rules try git push says whether that would run.";
 const CHANGES = { never: ["git push", "it never runs"], ask: ["git push", "AMC asks each time"], allow: ["npm test", "it runs without a question"], only: ["npm", "commands that begin with this, and no other"],
-  reach: ["npm", "commands reach this site or group"], remove: ["git push", "takes the rule away"] } as const;
+  reach: ["npm", "commands reach this site or group"], value: ["DATABASE_URL", "commands get the value it has here"], remove: ["git push", "takes any of these away"] } as const;
 type Word = keyof typeof CHANGES;
-const HOW = Object.entries(CHANGES).map(([word, [example, does]]) => `  ${`/rules ${word} ${example}`.padEnd(24)} ${does}`);
+const HOW = Object.entries(CHANGES).map(([word, [example, does]]) => `  ${`/rules ${word} ${example}`.padEnd(26)} ${does}`);
 
-const changeOf = (workspace: string, word: Word, text: string): Parameters<typeof signChange>[1] =>
-  word === "reach" ? { edit: editCommandSites(workspace, { ...pickedSites(text.split(/\s+/)), on: true }), tried: aboutSites }
-    : changeFor(workspace, word === "remove" ? { remove: text } : { list: RULE_WORDS[word], text });
+type Change = Parameters<typeof signChange>[1];
+/** A rule for a command first, then a web site or a value that commands have. */
+function removal(workspace: string, text: string): Change {
+  try { return changeFor(workspace, { remove: text }); } catch (none) {
+    const { limits, reach } = rulesView(workspace);
+    if (limits?.names?.some(({ name }) => name === text)) return { edit: editFenceLimits(workspace, { name: text, on: false }) };
+    if (reach?.own.includes(text) || reach?.sets.some(({ id, on }) => on && id === text)) return { edit: editCommandSites(workspace, { ...pickedSites([text]), on: false }) };
+    throw none;
+  }
+}
+const changeOf = (workspace: string, word: Word, text: string): Change => word === "remove" ? removal(workspace, text)
+  : word === "reach" ? { edit: editCommandSites(workspace, { ...pickedSites(text.split(/\s+/)), on: true }), tried: aboutSites }
+    : word === "value" ? { edit: editFenceLimits(workspace, { name: text, on: true }), tried: aboutNames } : changeFor(workspace, { list: RULE_WORDS[word], text });
 
 /** Shows, tries and changes the rules. A change is the one of `amc rules`: the person reads it, says yes to each point that is less strict, and signs. */
 export const rules: ChatCommand = {
@@ -28,14 +40,17 @@ export const rules: ChatCommand = {
     const [first = ""] = words.split(/\s+/), text = words.slice(first.length).trim().replace(/^(["'])([^"']*)\1$/, "$2").trim(); // quotes as in a shell
     if (first === "try" && text !== "") { for (const line of tryLines(workspace, text, agentId)) say(line); return; }
     if (!Object.hasOwn(CHANGES, first)) {
-      if (words === "") for (const line of [...showLines(workspace), ""]) say(line);
+      if (words === "") {
+        const values = rulesView(workspace).limits?.names ?? [];
+        for (const line of [...showLines(workspace), ...(values.length === 0 ? [] : [`Commands get: ${values.map(({ name, set }) => set ? name : `${name} (no value here)`).join(", ")}`]), ""]) say(line);
+      }
       say(TRY); say("To change a rule here, type one of these:");
       for (const line of HOW) log(line);
       return;
     }
     const word = first as Word, refusal = personRefusal(workspace);
     if (text === "") { say(`Write it behind the word, for example /rules ${word} ${CHANGES[word][0]}.`); return; }
-    if (refusal !== null) { say(refusal); if (word !== "reach") log(shellLine(word, text)); return; }
+    if (refusal !== null) { say(refusal); if (word !== "reach" && word !== "value") log(shellLine(word, text)); return; }
     const ask: AskPerson = async (message) => {
       const end = message.lastIndexOf(". ") + 1; // the point stands before the question
       if (end > 0) say(message.slice(0, end));

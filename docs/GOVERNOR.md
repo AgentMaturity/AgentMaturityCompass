@@ -94,8 +94,9 @@ as JSON. Put a command with options of its own in quotes.
 
 In the terminal chat, `/rules` shows the rules and `/rules try git push` tries them. You can also change them there: `/rules never git push`,
 and `ask`, `allow`, `only` and `remove` in the same way. AMC says what changes, asks for every point that makes it less strict, and signs
-after your last yes. `/rules reach npm` lets commands reach a web site or a ready group. The chat follows the new rules from your next
-question on. While the AI works, `/rules` waits until the answer is there. `/permissions` does the same as `/rules`.
+after your last yes. `/rules reach npm` lets commands reach a web site or a ready group, and `/rules value DATABASE_URL` lets them have
+[a value that your tests need](SANDBOX.md#a-value-that-your-tests-need). `/rules remove` takes these away too. The chat follows the new
+rules from your next question on. While the AI works, `/rules` waits until the answer is there. `/permissions` does the same as `/rules`.
 
 ## Would this run?
 

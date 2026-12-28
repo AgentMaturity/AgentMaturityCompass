@@ -102,6 +102,7 @@ export const acts = {
     const { usual, longest, programs } = Object.fromEntries(new FormData(form));
     return read({ limits: { numbers: { usual: Number(usual), longest: Number(longest), programs: Number(programs) } } }, api);
   }),
+  addName: write((_value, form, api) => read({ limits: { name: String(new FormData(form).get("name")).trim(), on: true } }, api)),
   addWatch: write((_value, form, api) => read({ checks: { watch: { name: String(new FormData(form).get("name")), on: true } } }, api)),
   addSite: write((_value, form, api) => {
     const fields = new FormData(form), use = document.documentElement.dataset.depth === "pro" && fields.get("for") === "search" ? "search" : "pages";
@@ -131,6 +132,6 @@ export const acts = {
     }
     api.shut();
     for (const field of document.querySelectorAll(".i-add input[id]")) field.value = ""; // what was signed does not stay in its field
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.folder ? "folders" : change.reach ? "reach" : change.servers ? "servers" : change.site || change.pages !== undefined ? "sites" : change.checks ? "checks" : change.limits ? change.limits.afterWeb ? "afterWeb" : "limits" : change.keys !== undefined ? "keys" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.folder ? "folders" : change.reach ? "reach" : change.servers ? "servers" : change.site || change.pages !== undefined ? "sites" : change.checks ? "checks" : change.limits ? change.limits.afterWeb ? "afterWeb" : change.limits.name ? "names" : "limits" : change.keys !== undefined ? "keys" : "" });
   })
 };
