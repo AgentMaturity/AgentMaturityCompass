@@ -76,6 +76,7 @@ import { comesBackByItself, shortCommands, shortEnd, shortStatus, type StatusLin
 import { costsNothing, factLines, fenceMatters, keyLines, type ChatFacts } from "./starterWords.js";
 import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
+import { escapeExceptColour } from "../utils/terminalEscape.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 export type { NativeChatOptions };
@@ -103,9 +104,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
     columns: () => process.stdout.columns ?? null, spinner: !plain });
   const plainIo = io;
-  // What AMC says stands above the message box, once there is one.
+  // What AMC says stands above the message box, once there is one. The name of a file or of a program can stand in it, so a control character shows and does nothing.
   let above = (write: () => void) => { write(); };
-  io = { ...io, log: line => { above(() => { chatDisplay.aside(() => { plainIo.log(line); }); }); }, error: line => { above(() => { chatDisplay.aside(() => { plainIo.error(line); }); }); } };
+  io = { ...io, log: line => { above(() => { chatDisplay.aside(() => { plainIo.log(escapeExceptColour(line)); }); }); }, error: line => { above(() => { chatDisplay.aside(() => { plainIo.error(escapeExceptColour(line)); }); }); } };
   const trust = admitWorkspaceTrust(io, options, options.workspace);
   if (trust === undefined) return;
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
