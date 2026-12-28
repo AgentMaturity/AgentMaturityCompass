@@ -3,7 +3,7 @@
 import { planDecision, planStep } from "../a4PlanStep.js";
 import { startSwitch, switchActs } from "./switchBox.js";
 import { aiPaper } from "./switchView.js";
-import { ON_YOUR_OWN, safetyWords } from "../a4Plain.js";
+import { onYourOwn, others, safetyWords } from "../a4Plain.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { chatWith } from "../home/facts.js";
 import { html } from "../look/html.js";
@@ -123,7 +123,7 @@ function check(ctx, state) {
     : question(`Is the risk ${riskName(risk)}?`, !isStrict(risk) ? "With this risk, approvals are simple."
       : alone ? "In real work with this risk, nobody approves their own plan. You practise alone here, so you may." : ctx.agentKnown ? `In real work with this risk, nobody approves their own plan. ${KNOWN}` : "With this risk, nobody approves their own plan.", "", right(0));
   if (at === 1) return isStrict(risk) && !alone && !ctx.agentKnown ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
-    : question("Who approves?", alone ? `You are the only person here, so you may approve this plan yourself. The record shows that. ${ON_YOUR_OWN}`
+    : question("Who approves?", alone ? `You are the only person here, so you may approve this plan yourself. The record shows that. ${onYourOwn(ctx.project.gateRules)}`
       : ctx.agentKnown ? KNOWN : "Somebody else in this workspace reads each part and decides.", "", right(1));
   if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
   const known = list(ctx.options?.catalogTerms?.jurisdictions);
@@ -167,12 +167,12 @@ function editPart(ctx) {
 }
 /** The end of Setup for a person who works alone. What only other people can add stands below, quieter. */
 function setUp(ctx, move) {
-  const chat = chatWith(ctx.project.agentId);
+  const chat = chatWith(ctx.project.agentId), rules = ctx.project.gateRules, last = others(rules, ["adapt", "activate"]), here = others(rules, ["assemble"]);
   return html`${question("Give it something to do", "You ask in Chat, and AMC records what it answers and does.", "",
     html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
     <h3>What comes after that</h3>
     <p class="tiny">Rules finds the laws and limits that count for its work. Go live lets it work without you, on a server.
-      Two other people have to say yes to both, and before that to the sign-off of Setup.</p>
+      ${last.replace(/^./, (first) => first.toUpperCase())} other people have to say yes to both, and before that ${last !== here && `${here} `}to the sign-off of Setup.</p>
     ${move.people ? html`<details class="m-fold" data-a4-open="invite"><summary>Invite someone</summary><div>
       <p>With somebody else here, you can no longer say yes to your own plans. That stays so.</p>${slot("invite")}</div></details>`
       : html`<div class="actions">${btn("Invite someone", { to: "./users", quiet: true })}</div>`}`;

@@ -14,7 +14,7 @@ import { approvalPeople, moveState, projectState, releaseBlocked, releaseEvidenc
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { plainErrorText } from "./plainError.js";
-import { AUDIT_RULE, canInvite, inviteForm, knownReviewers, practiceBanner, requestApprovalLabel, savedAnswersForReview, stageBanner } from "./a4View.js";
+import { auditRule, canInvite, inviteForm, knownReviewers, practiceBanner, requestApprovalLabel, savedAnswersForReview, stageBanner } from "./a4View.js";
 import { actionButton, gateOffer, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -568,7 +568,7 @@ function introStepperHtml() {
  * The list page's introduction: a short heading, one sentence and the four steps as a route. Who approves, the Add a
  * person form (OWNER, `canAdd`), Users and the terminal commands sit one click away under "Who approves?".
  */
-export function renderIntro({ creating = true, canAdd = false } = {}) {
+export function renderIntro({ creating = true, canAdd = false, rules } = {}) {
   const steps = STAGES.map((name, index) => `<li><strong>${index + 1}. ${esc(STAGE_PLAIN[name])}</strong><small class="muted">${esc(title(name))}</small></li>`).join("");
   return `<section class="card a4-intro"><h2>Four parts, one after the other</h2>
     <p class="first-use-lead">Say the job, choose the setup and set the rules. Other people say yes before anything goes live.</p>
@@ -580,7 +580,7 @@ export function renderIntro({ creating = true, canAdd = false } = {}) {
       <p class="muted">AMC makes a first password for them and shows it here once. Give it to them yourself.</p>
       <label>What they may do <select name="roles"><option value="APPROVER">Approve steps (APPROVER)</option>
         <option value="APPROVER,AUDITOR">Approve steps and audit (APPROVER, AUDITOR)</option></select></label>
-      <p class="muted">${AUDIT_RULE}</p>
+      <p class="muted">${auditRule(rules)}</p>
       <p class="a4-form-error status-bad" role="alert" hidden></p>
       <p class="muted" role="status" data-a4-add-status></p>
       <button type="submit" class="secondary">Add this person</button></form>` : ""}

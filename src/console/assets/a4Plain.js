@@ -26,12 +26,19 @@ export function deploymentChecks(codes, item) {
   return "Run the required safety checks and a signed diagnostic for this agent.";
 }
 export const STAGE_PLAIN = { aspire: "Say what it is for", assemble: "Build it", adapt: "Fit it to your rules", activate: "Release it" };
+const COUNTED = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/** How many other people one question of these parts asks for at the most, by the signed rules. The sign-off of Setup is the first that needs others, and never fewer than two. */
+export function others(rules, parts = ["assemble", "adapt", "activate"]) {
+  const asked = (Array.isArray(rules) ? rules : []).filter(({ stage, gate }) => parts.includes(stage) && (stage !== "assemble" || gate === "completion"));
+  const most = Math.max(2, ...asked.flatMap(({ required, second }) => [required, second?.required ?? 0]));
+  return COUNTED[most - 2] ?? String(most);
+}
 /** How far a person gets who works alone. Every page says it the same way, before the first question and at the last yes of their own. */
-export const ON_YOUR_OWN = "You can set it up and use it here on your own. What comes after that needs a yes from two other people.";
+export const onYourOwn = (rules) => `You can set it up and use it here on your own. What comes after that needs a yes from ${others(rules)} other people.`;
 /** Who approves the first steps: the question of both forms that start an agent, its answers, and what follows from them. */
 export const FIRST_YES = { ask: "Who says yes to the first steps?", risk: "That depends on the risk", other: "A second person", alone: "Only me, to practise",
-  why: "While nobody else is here, you may do it yourself with a low or medium risk. With a high risk somebody else does. Practising is for learning AMC: you may do it yourself with every risk. "
-    + "For an agent that AMC knows already, its earlier risk counts too: if that was higher, somebody else says yes. Each yes that you give yourself is recorded as your own. " + ON_YOUR_OWN };
+  why: (rules) => "While nobody else is here, you may do it yourself with a low or medium risk. With a high risk somebody else does. Practising is for learning AMC: you may do it yourself with every risk. "
+    + "For an agent that AMC knows already, its earlier risk counts too: if that was higher, somebody else says yes. Each yes that you give yourself is recorded as your own. " + onYourOwn(rules) };
 /** The four parts of a plan, as every page calls them. */
 export const STAGE_SHORT = { aspire: "Job", assemble: "Setup", adapt: "Rules", activate: "Go live" };
 export const STEP_PLAIN = { asked: "Answer the questions", understood: "Check how AMC understood you", explained: "See AMC's choices explained",
