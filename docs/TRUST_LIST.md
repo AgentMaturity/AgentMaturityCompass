@@ -176,9 +176,10 @@ The commands that a person types say it in words before they ask for anything: `
 `amc init`. `amc init` then sets up no folder, and `amc doctor` names the ended list first.
 
 To renew an expired list, type `amc trust pin-monitor` in a terminal, in a folder whose key you confirm. It checks the
-signature of the old list, asks for your `yes` and the passphrase, and signs the list again for one year. The other keys
-and the distrusted keys in the list stay as they are. The command uses one root key, so a list that needs several
-signers is renewed by hand.
+signature of the old list, asks for your `yes` and the passphrase, and signs the list again for one year. It says when the
+key of this folder was not in the old list, and asks nothing for a key that the list refuses. The other keys and the
+distrusted keys in the list stay as they are. The command uses one root key, so a list that needs several signers is
+renewed by hand.
 
 `TRUST_LIST_SIGNATURE_INVALID` and `TRUST_LIST_INVALID` stop session starts in the same way. `scripts/trust-list.mjs`
 has no renew command. To renew a list by hand, edit the file: raise `list.sequence` by one, set `list.expiresAt` to a

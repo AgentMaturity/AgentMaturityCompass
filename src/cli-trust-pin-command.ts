@@ -13,11 +13,16 @@ const LATER = "Nothing was confirmed. You can do it later: amc trust pin-monitor
 const askPassphrase = (): Promise<string> => promptPassphrase("Passphrase of this folder:");
 
 /** Says what a yes means, why, and how long it holds. Then the person types it: AMC never says yes to a key by itself. */
-async function askForKey({ fingerprint, pinned, ended }: Pick<MonitorPinStatus, "fingerprint" | "pinned" | "ended">): Promise<string> {
+async function askForKey({ fingerprint, pinned, ended, atEnd }: Pick<MonitorPinStatus, "fingerprint" | "pinned" | "ended" | "atEnd">): Promise<string> {
   const until = day(Date.now() + PIN_DAYS * 86_400_000);
   console.log("AMC signs every record of this folder with one key. This long number is its fingerprint:");
   console.log(`\n  ${fingerprint}\n`);
-  for (const line of ended !== undefined ? [
+  for (const line of ended !== undefined && atEnd === "not-pinned" ? [
+    `Your yes for the keys on this computer ended on ${day(ended)}. AMC starts no chat here until you renew it.`,
+    "This key was not among them. Did you confirm another key for this folder before? Then somebody changed it. Confirm nothing.",
+    "Is this folder new, and did only you work in it? Then confirm the key now. Keep a copy of the number outside this folder.",
+    `A yes now holds until ${until}. It counts for this folder, and again for every folder that you confirmed on this computer.`
+  ] : ended !== undefined ? [
     `Your yes for the keys on this computer ended on ${day(ended)}. AMC starts no chat here until you renew it.`,
     "Compare the number with your copy. When they differ, somebody changed the key. Then confirm nothing.",
     `A yes now holds until ${until}. It counts again for every folder that you confirmed on this computer.`
@@ -79,12 +84,16 @@ export function registerTrustPinCommand(trust: Command): void {
       }
       if (opts.status) return;
       try {
+        const said = status.atEnd ?? status.admission;
+        // Taken back, distrusted, ended by itself or meant for something else: somebody decided that about this key, and a yes does not change it.
+        if (person && !status.pinned && said !== null && said !== "admitted" && said !== "not-pinned")
+          throw new Error(`This computer does not accept the key of this folder: ${status.detail ?? said}. So AMC does not ask for your yes. Nothing was changed. ${MONITOR_PIN_CHECK_LIST}`);
         if (!opts.rootKey && !opts.sessionTokenFile && await trustKeyWithYes(workspace)) return;
         // Without a person, and with a list of trusted keys that cannot be read, the step below says why it refuses.
         if (person && (status.admission !== null || status.ended !== undefined) && await askForKey(status) !== "yes")
           throw new PinDeclined(status.pinned ? "Nothing was changed. Your earlier yes still holds." : LATER);
         if (!opts.sessionTokenFile && canConfirmLocalPin(workspace)) console.log("AMC made the passphrase of this folder itself. It stands in .amc/local-vault-passphrase.");
-        sayConfirmed(await pinMonitorKey(workspace, { ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
+        sayConfirmed(await pinMonitorKey(workspace, { shown: status.fingerprint, ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
           io: { ask: askPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } }));
         console.log("To check your newest chat, type: amc session check");
       } catch (error) {
@@ -127,7 +136,7 @@ export async function offerMonitorPin(workspace: string, canPrompt: boolean, com
   if (await askForKey(status) !== "yes") { console.log(LATER); return; }
   // Init exported the passphrase it just took; the pin takes it typed at its own prompt, never from the environment.
   delete process.env.AMC_VAULT_PASSPHRASE;
-  try { sayConfirmed(await pinMonitorKey(workspace, { io: { ask: askPassphrase } })); }
+  try { sayConfirmed(await pinMonitorKey(workspace, { shown: status.fingerprint, io: { ask: askPassphrase } })); }
   catch (error) {
     console.error(chalk.red(error instanceof Error ? error.message : String(error)));
     console.log(LATER);

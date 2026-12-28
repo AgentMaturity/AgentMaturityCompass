@@ -59,19 +59,22 @@ export interface MonitorPinStatus extends MonitorKeyFact {
   detail: string | null;
   /** The list of trusted keys in the AMC home ran out at this time. */
   ended?: string;
+  /** What that list said about this key until then. */
+  atEnd?: IssuerAdmission["status"];
 }
 
 /** Whether the operator's trust context (environment pin or AMC home trust list) admits this workspace's monitor key. */
 export function monitorPinStatus(workspace: string): MonitorPinStatus {
   const key = workspaceMonitorKey(workspace);
+  const admit = (now = new Date()): IssuerAdmission => admitKey({ publicKeyPem: key.publicKeyPem, purpose: "ledger-row", signature: "ledger monitor key", context: loadTrustContext({ now }) });
   try {
-    const admission = admitKey({ publicKeyPem: key.publicKeyPem, purpose: "ledger-row", signature: "ledger monitor key", context: loadTrustContext() });
+    const admission = admit();
     const pinned = admission.status === "admitted" && admission.source !== "workspace-self";
     return { ...key, pinned, how: pinned ? `pinned (${admission.source})` : `not pinned (${admission.status})`, admission: admission.status, detail: admission.detail };
   } catch (error) {
     const ended = endOfYes(error);
     return { ...key, pinned: false, how: `the operator trust context could not be loaded: ${error instanceof Error ? error.message : String(error)}`, admission: null, detail: null,
-      ...(ended === null ? {} : { ended }) };
+      ...(ended === null ? {} : { ended, atEnd: admit(goodMoment(homeListPath(), new Date())).status }) };
   }
 }
 
@@ -143,10 +146,12 @@ async function confirmLocalPin(workspace: string, fingerprint: string, ask: (fin
 
 /**
  * Pin the workspace's monitor key for ledger-row in the AMC home trust list, after the ledger verifies under it. `factor`: Studio has
- * taken the word and the password of an owner already (src/studio/folderKey.ts), so no terminal is asked.
+ * taken the word and the password of an owner already (src/studio/folderKey.ts), so no terminal is asked. `shown` is the fingerprint
+ * that the person said yes to: another key is not confirmed.
  */
-export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: string; io?: OperatorFactorIo; now?: Date; accountConfirm?: (fingerprint: string) => Promise<string>; factor?: OperatorFactor } = {}): Promise<PinMonitorResult> {
+export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: string; io?: OperatorFactorIo; now?: Date; accountConfirm?: (fingerprint: string) => Promise<string>; factor?: OperatorFactor; shown?: string } = {}): Promise<PinMonitorResult> {
   const key = workspaceMonitorKey(workspace), home = resolveAmcHome(), trustDir = join(home, "trust"), listPath = homeListPath(), now = opts.now ?? new Date();
+  if (opts.shown !== undefined && opts.shown !== key.fingerprint) throw new Error("The key of this folder changed while AMC asked. Nothing was confirmed. Look at it first: amc trust pin-monitor --status");
   // A locked vault hides the contents of the records from the check, so the passphrase comes first there.
   const early = opts.factor ?? (!opts.accountConfirm && vaultExists(workspace) && !vaultStatus(workspace).unlocked ? await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io) : null);
   // The ledger must verify under exactly this key (pinned for this check only) before anyone vouches for it.
