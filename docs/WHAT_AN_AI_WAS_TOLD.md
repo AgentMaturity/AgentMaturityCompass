@@ -51,7 +51,7 @@ A text that looks like a key is shown with a mark in its place, on the page and 
 
 In the browser you see your own chats and nobody else's, whatever your role is. You need an account.
 
-Some words come only for an owner who signed in on the computer where AMC runs: the files of the folder, the instruction of the agent, skills, texts that somebody else wrote for every AI, and parts that AMC cannot name. Everybody else sees that these parts went to the AI, with who wrote them, how long they are and the signed row, and the sentence "An owner of this AMC can read these words." The saved file holds the same.
+Some words come only for an owner who signed in on the computer where AMC runs: the files of the folder, the instruction of the agent with its job and its rules, skills, texts that somebody else wrote for every AI, and parts that AMC cannot name. Everybody else sees that these parts went to the AI, with who wrote them, how long they are and the signed row, and the sentence "An owner of this AMC can read these words." The saved file holds the same.
 
 In the terminal it works alike. In a folder without accounts you see everything. In a folder with accounts you see everything when the vault opens for you. Otherwise the words of these parts stay away.
 

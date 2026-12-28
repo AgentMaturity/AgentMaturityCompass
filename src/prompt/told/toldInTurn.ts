@@ -142,7 +142,7 @@ const KNOWN: Readonly<Record<string, readonly [ToldKind, string, string]>> = {
   "context:operator-skill": ["skill", "A skill", "Whoever wrote the skill"],
   [WORKSPACE_INSTRUCTIONS_CONTEXT]: ["file", "The instruction files of this folder", "The files of this folder"],
   [ORGANISATION_CONTEXT]: ["rules", "The text of your organisation", "Your organisation, for every AI on this computer"],
-  [AGENT_RULES_CONTEXT]: ["rules", "The job and the rules of this agent", "The people who planned this agent"],
+  [AGENT_RULES_CONTEXT]: ["instruction", "The job and the rules of this agent", "The people who planned this agent"],
   [ABOUT_YOU_CONTEXT]: ["about-you", "What AMC keeps about you", "You"]
 };
 const nameless = (names: readonly string[]): readonly [ToldKind, string, string] =>
