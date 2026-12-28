@@ -1,6 +1,6 @@
 /**
- * What an AI company's own list, or a model server on this computer, says about its models: the levels of thinking and the
- * longest answer.
+ * What an AI company's own list, or a model server on this computer, says about its models: the levels of thinking, the
+ * longest answer, and the day on which a model ends.
  *
  * AMC asks for a list only after a person pressed something (./companyRequest.ts). What it said then stays in one small
  * file in the AMC home, so a new model works right on its first day, also after a restart. The file holds names of
@@ -30,29 +30,34 @@ const MAX_BYTES = 4_194_304, MAX_MODELS = 5000;
 // A word that AMC does not know as a level is left out, and the rest of the row counts.
 const levels = z.array(z.unknown()).transform(words => EFFORT_LEVELS.filter(level => level !== "off" && words.includes(level)));
 const abilities = z.object({ levels: levels.nullable(), stops: z.boolean().nullable(), usual: z.enum(EFFORT_LEVELS).nullable().catch(null), longest: z.number().int().positive().nullable() });
-const fileSchema = z.object({ version: z.literal(1), companies: z.record(z.string(), z.record(z.string(), abilities)) });
-type Companies = z.infer<typeof fileSchema>["companies"];
+/** The day on which a company switches a model off; true when it names no day that AMC can read. */
+const end = z.union([z.literal(true), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).catch(true);
+type End = z.infer<typeof end>;
+const fileSchema = z.object({ version: z.literal(1), companies: z.record(z.string(), z.record(z.string(), abilities)), ends: z.record(z.string(), z.record(z.string(), end)).default({}) });
+type Kept = Pick<z.infer<typeof fileSchema>, "companies" | "ends">;
+const NOTHING: Kept = { companies: {}, ends: {} };
 
 const filePath = (): string => join(resolveAmcHome(), "state", "model-abilities.json");
 /** Both ways to OpenAI reach the same models. */
 const companyOf = (provider: string): string => provider === "openai-responses" ? "openai" : provider;
 
-let last: { readonly path: string; readonly changed: number; readonly companies: Companies } | null = null;
+let last: { readonly path: string; readonly changed: number; readonly read: Kept } | null = null;
 
-function companies(): Companies {
+function kept(): Kept {
   const path = filePath();
   let changed: number;
   try {
     const { mtimeMs, size } = statSync(path);
-    if (size > MAX_BYTES) return {};
+    if (size > MAX_BYTES) return NOTHING;
     changed = mtimeMs;
-  } catch { return {}; } // no list was read yet
-  if (last?.path === path && last.changed === changed) return last.companies;
-  let read: Companies = {};
-  try { read = fileSchema.parse(JSON.parse(readFileSync(path, "utf8"))).companies; } catch { /* damaged: AMC's own tables count */ }
-  last = { path, changed, companies: read };
+  } catch { return NOTHING; } // no list was read yet
+  if (last?.path === path && last.changed === changed) return last.read;
+  let read = NOTHING;
+  try { read = fileSchema.parse(JSON.parse(readFileSync(path, "utf8"))); } catch { /* damaged: AMC's own tables count */ }
+  last = { path, changed, read };
   return read;
 }
+const companies = (): Kept["companies"] => kept().companies;
 
 /** What the company said about this model when its list was last read, or null. */
 export function abilitiesOf(provider: string, model: string): ModelAbilities | null {
@@ -74,7 +79,21 @@ export function rememberOne(provider: string, model: string, said: ModelAbilitie
   write(provider, Object.fromEntries([...others.slice(1 - MAX_MODELS), [model, said]]));
 }
 
-function write(provider: string, models: Readonly<Record<string, ModelAbilities>>): void {
-  try { writeFileAtomic(filePath(), JSON.stringify({ version: 1, companies: { ...companies(), [companyOf(provider)]: models } }), 0o600); }
+/** Every model of this company that ends, as its newest list says. */
+export function endsOf(provider: string): Readonly<Record<string, End>> {
+  const { ends } = kept(), company = companyOf(provider);
+  return Object.hasOwn(ends, company) ? ends[company]! : {};
+}
+
+/** Keeps the ends that the newest list of this company names. One that it no longer names goes. */
+export function rememberEnds(provider: string, ends: readonly (readonly [string, End])[]): void {
+  const named = Object.fromEntries(ends.slice(0, MAX_MODELS));
+  if (!isDeepStrictEqual(endsOf(provider), named)) save({ ...kept(), ends: { ...kept().ends, [companyOf(provider)]: named } });
+}
+
+const write = (provider: string, models: Readonly<Record<string, ModelAbilities>>): void => save({ ...kept(), companies: { ...companies(), [companyOf(provider)]: models } });
+
+function save(next: { readonly companies: Readonly<Record<string, Readonly<Record<string, ModelAbilities>>>>; readonly ends: Kept["ends"] }): void {
+  try { writeFileAtomic(filePath(), JSON.stringify({ version: 1, companies: next.companies, ends: next.ends }), 0o600); }
   catch { /* A home that takes no file: the list still opens, and AMC goes by its own tables. */ }
 }

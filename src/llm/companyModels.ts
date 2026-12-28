@@ -8,7 +8,7 @@
  * xAI docs.grok.com/developers/rest-api-reference/inference/models; Ollama docs.ollama.com/api/tags.
  */
 import { z } from "zod";
-import type { ModelAbilities } from "./modelAbilities.js";
+import { endsOf, rememberEnds, type ModelAbilities } from "./modelAbilities.js";
 import { EFFORT_LEVELS } from "./reasoningParams.js";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -173,17 +173,14 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
 const LISTS: ReadonlyMap<string, CompanyList> = new Map([...Object.entries(COMPANY_LISTS),
   ["openai-responses", { ...COMPANY_LISTS.openai!, protocols: ["openai-responses"] }], ...Object.entries(LOCAL_LISTS)]);
 
-/** The end that a company named when AMC last read its list. Only a press reads a list, and AMC forgets this when it stops. */
-const ENDS = new Map<string, ReadonlyMap<string, string | true>>();
-/** The two ways to OpenAI share one list. */
-const listOf = (providerId: string): string => providerId === "openai-responses" ? "openai" : providerId;
+/** The end that a company named when AMC last read its list. Only a press reads a list, and what it said stays after a restart. */
 export function keepEnds(providerId: string, models: readonly Pick<CompanyModel, "id" | "ends">[]): void {
-  ENDS.set(listOf(providerId), new Map(models.flatMap(({ id, ends }) => ends === null ? [] : [[id, ends] as const])));
+  rememberEnds(providerId, models.flatMap(({ id, ends }) => ends === null ? [] : [[id, ends] as const]));
 }
-export const endOfModel = (providerId: string, model: string): string | true | null => ENDS.get(listOf(providerId))?.get(model) ?? null;
-
-/** Every end of this company that AMC knows now, by model. */
-export const endsOf = (providerId: string): Record<string, string | true> => Object.fromEntries(ENDS.get(listOf(providerId)) ?? []);
+export function endOfModel(providerId: string, model: string): string | true | null {
+  const ends = endsOf(providerId);
+  return Object.hasOwn(ends, model) ? ends[model]! : null;
+}
 
 /** The list this company or local server publishes; null when AMC knows none (Together, Fireworks, Azure: the name is typed). */
 export const companyListFor = (providerId: string): CompanyList | null => LISTS.get(providerId) ?? null;
