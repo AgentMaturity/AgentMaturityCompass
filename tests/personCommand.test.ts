@@ -121,3 +121,40 @@ describe("a real command on a Mac", () => {
     expect(rowsNamed(at(), "PERSON_COMMAND").map(row => [row.timedOut, row.cancelled])).toEqual([[false, false], [false, false], [false, false], [true, false], [false, true]]);
   }, 90_000);
 });
+
+test("! and a check hide the value that the signed fence gives the command", async () => {
+  const { OutputCollector } = await import("../src/exec/outputCollector.js");
+  const { initToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+  const { defaultToolsConfig } = await import("../src/toolhub/toolsSchema.js");
+  const { personChecks, runPersonCheck } = await import("../src/toolhub/personChecks.js");
+  const { SessionService } = await import("../src/session/sessionService.js");
+  const { project: workspace } = at(), { tools } = defaultToolsConfig(), sessionId = "person-check";
+  vi.stubEnv("PROJECT_TEST_VALUE", "eight123");
+  const command = "printenv PROJECT_TEST_VALUE";
+  const nativeSandbox = { kind: "os-native" as const, writableDirectories: ["out"], environmentNames: ["PROJECT_TEST_VALUE"] };
+  initToolsConfig(workspace, { tools: { ...tools, version: 4, allowedTools: tools.allowedTools.map(tool => tool.name === "bash" ? { ...tool, nativeSandbox } : tool),
+    afterEdits: { checks: [{ id: "unit", command, title: "Tests", timeoutMs: 2000 }] } } });
+  const backend = madeUpFence(), run = backend.run.bind(backend);
+  const echo = { ...backend, run: async (...args: Parameters<typeof run>) => {
+    const policy = args[2], out = new OutputCollector(1024, policy.scrubValues ?? []);
+    out.push(Buffer.from(policy.toolNames?.PROJECT_TEST_VALUE ?? ""));
+    out.end();
+    return { ...await run(...args), stdout: out.snapshot().text };
+  } };
+  const said: string[] = [], print = (line: string) => { said.push(line); };
+  const commands = chatOwnCommands({ workspace, agentId: "default" }, { log: print, say: print, error: print }, () => {}, { backend: echo });
+  await commands.run("!" + command);
+  const sent = commands.goAlong("Explain");
+  expect(sent).toContain("(quoted marker)redacted]");
+  expect(sent).not.toContain("eight123");
+  expect(said.join(" ")).toContain("[amc:redacted]");
+  expect(said.join(" ")).not.toContain("eight123");
+  const session = new SessionService(workspace);
+  session.open({ sessionId, agentId: "default", harnessVersion: "fixture", compositionDigest: "fixture", policyDigest: "fixture" });
+  session.startTurn({ trigger: "user" });
+  session.endTurn({ reason: "complete" });
+  session.sealTurn();
+  session.close({ reason: "test" });
+  const checked = await runPersonCheck({ workspace, sessionId, backend: echo }, { id: "unit", rules: personChecks(workspace).rules });
+  expect(checked.text).toBe("[amc:redacted]");
+});
