@@ -12,7 +12,11 @@ import { trustFolderForTest } from "./helpers/trustFolder.js";
 // acceptance. The child is simulated; its actual emitted argv selects the real
 // filesystem skill resolver so dropping --credentials-home is observable.
 // Operational command audit has its own signed-publication regression suite.
-vi.mock("../src/setup/nativeInteractiveCommandAudit.js", () => ({
+vi.mock("../src/setup/nativeChatCopies.js", async original => ({
+  ...await original<typeof import("../src/setup/nativeChatCopies.js")>(), endsEarlier: () => null
+}));
+vi.mock("../src/setup/nativeInteractiveCommandAudit.js", async original => ({
+  ...await original<typeof import("../src/setup/nativeInteractiveCommandAudit.js")>(),
   runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run()
 }));
 
