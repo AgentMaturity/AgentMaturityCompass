@@ -12,7 +12,7 @@ import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
-import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
+import { allChats, rawId, read, recordedAt, rows, unreadHelpers, used } from "./server.js";
 import { onlyPrograms, programsOf } from "./servers.js";
 import { keepsAboutYou } from "../self/facts.js";
 import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
@@ -259,7 +259,8 @@ export async function refresh(api) {
   if (api.state.chat !== before || request !== opening) return;
   const all = [...tasks, ...(error ? api.state.chats?.filter(task => task.helperId) ?? [] : [])].filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   if (api.state.signedOut) return;
-  if (!error && api.state.listNotice) api.set({ listNotice: "" });
+  // The page said nothing when its first look took too long. When this one fails as well, it says so.
+  if (api.state.late || !error && api.state.listNotice) api.set({ late: false, listNotice: unreadHelpers(error) });
   const { open, chat, chats } = api.state, seen = all.find(({ taskId }) => taskId === open), gone = !seen && chats?.some(({ taskId }) => taskId === open);
   if (seen && chat && (seen.title ?? null) !== (chat.task.title ?? null)) api.set({ chat: { ...chat, task: { ...chat.task, title: seen.title } } });
   if (api.state.submitting || now(api.state).busy || !seen && !gone || seen && seen.revision === chat?.task.revision && seen.state === chat.task.state && seen.pausedByPerson === chat.task.pausedByPerson) return api.draw({ chats: all });

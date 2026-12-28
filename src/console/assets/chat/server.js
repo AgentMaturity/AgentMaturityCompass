@@ -87,6 +87,9 @@ export async function allChats(me, archived = false) {
     ? apiNativeRequest(PROGRAMS, { signal: AbortSignal.timeout(10000) }).catch(error => ({ error })) : { tasks: [] }]);
   return { tasks: [...native, ...(programs.tasks ?? []).map(local), ...ofTerminal], error: programs.error };
 }
+/** What the list says when AMC could not read the helper chats. A person who may not have one hears nothing. */
+export const unreadHelpers = error => error?.code === "HISTORY_UNAVAILABLE" ? programProblem(error)
+  : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "";
 
 /* ---- chats that were begun in the terminal. This page reads them. To go on, AMC copies one into a new chat ---- */
 const TERMINAL = "/api/v1/chats/terminal";

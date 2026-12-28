@@ -36,7 +36,7 @@ import { isPrivate, notPrivate, privateActs, promise, stillOpen } from "./chat/p
 import { projectActs } from "./chat/project.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
-import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
+import { allChats, canMove, checkVisit, discover, options, rawId, read, unreadHelpers } from "./chat/server.js";
 import { readServers } from "./chat/servers.js";
 import { bestOf, elsewhere, leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
@@ -121,8 +121,8 @@ async function load() {
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
   const state = { me: person, served, agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
-    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {}, late: error?.name === "TimeoutError", listNotice: error?.code === "HISTORY_UNAVAILABLE"
-    ? programProblem(error) : error && error.name !== "TimeoutError" && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
+    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {},
+    late: error?.name === "TimeoutError", listNotice: error?.name === "TimeoutError" ? "" : unreadHelpers(error) };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
     return { ...state, ...stateFor(state, null), notice: programProblem(error ?? { code: "CHAT_NOT_FOUND" }) };
   }
