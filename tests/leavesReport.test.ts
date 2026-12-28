@@ -24,8 +24,8 @@ vi.mock("../src/you/aboutYouCompanies.js", () => ({
   aiName: (ai: string) => ai,
   aiCompanies: () => [{ name: "Company", ais: ["cloud"] }]
 }));
-vi.mock("../src/llm/studioProviders.js", () => ({ STUDIO_LOCAL_PROVIDERS: ["ollama"] }));
-vi.mock("../src/llm/workspaceAis.js", () => ({
+vi.mock("../src/llm/studioProviders.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/studioProviders.js")>(), STUDIO_LOCAL_PROVIDERS: ["ollama"] }));
+vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(),
   usualBase: () => "https://usual.example",
   ownAddresses: io.own,
   agentKeys: () => [{ provider: "cloud", keyName: "SPECIAL" }],
@@ -44,7 +44,7 @@ vi.mock("../src/credentials/localCredentialsService.js", () => ({
     close = io.close;
   }
 }));
-vi.mock("../src/credentials/credentialRef.js", () => ({ credentialRef: (name: string) => name }));
+vi.mock("../src/credentials/credentialRef.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/credentials/credentialRef.js")>(), credentialRef: (name: string) => name }));
 vi.mock("../src/identity/chatgpt/keptSignIn.js", () => ({ ownerKey: () => "id" }));
 vi.mock("../src/integrations/integrationStore.js", () => ({
   integrationsConfigPath: () => import.meta.filename,
@@ -71,16 +71,16 @@ vi.mock("../src/residency/onlyAis.js", () => ({ reachesOnlyAis: io.limit }));
 vi.mock("../src/managed/managedFloor.js", () => ({ managedShellEgressHosts: (_: unknown, hosts: string[]) => hosts }));
 vi.mock("../src/managed/managedPolicy.js", () => ({ loadManagedState: () => ({}) }));
 vi.mock("../src/studio/firmProxy.js", () => ({ proxyHere: io.proxy }));
-vi.mock("../src/studio/nativeTaskTypes.js", () => ({ STUDIO_KEY_PROVIDERS: ["cloud", "openai", "other"] }));
+vi.mock("../src/studio/nativeTaskTypes.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/studio/nativeTaskTypes.js")>(), STUDIO_KEY_PROVIDERS: ["cloud", "openai", "other"] }));
 vi.mock("../src/tools/webSearchService.js", () => ({ searchState: () => ({ problem: "" }) }));
-vi.mock("../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: io.tools }));
+vi.mock("../src/toolhub/toolhubValidators.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: io.tools }));
 vi.mock("../src/trust/trustConfig.js", () => ({
   trustConfigPath: () => import.meta.filename,
   verifyTrustConfigSignature: io.trust,
   loadTrustConfig: () => ({ trust: { mode: "NOTARY", notary: { baseUrl: "https://sign.example", unixSocketPath: null } } })
 }));
 vi.mock("../src/session/chatRows.js", () => ({ assertChatPerson: vi.fn() }));
-vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
+vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "3f0c2a52-6d1f-4c0a-9a53-0f3c5f1d2b77" }));
 const workspace = process.env.AMC_HOME!;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -236,4 +236,12 @@ test("leaves distinguishes an empty, unreadable and refused history in text and 
   expect(await run()).toContain("cannot check");
   expect(await run()).toContain("docs.example: never, refused once");
   expect(JSON.parse(await run("--json"))).toMatchObject({ went: { known: true, places: [{ refused: 1, times: 0 }] } });
+});
+
+test("the version row distinguishes manual checks, weekly checks and a closed network", () => {
+  const version = (weekly: boolean) => waysOut({ workspace, ais: [], env: {}, weekly }, true).find(row => row.id === "version");
+  expect(version(false)).toMatchObject({ state: "asked", places: ["github.com"] });
+  expect(version(true)).toMatchObject({ state: "open", text: expect.stringContaining("Once a week") });
+  io.limit.mockReturnValue(true);
+  expect(version(true)?.state).toBe("closed");
 });

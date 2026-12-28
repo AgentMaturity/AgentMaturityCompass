@@ -16,7 +16,7 @@ const ops = vi.hoisted(() => ({
 }));
 vi.mock("../../src/studio/studioAudit.js", () => ({ writeStudioAuditEventAsync: ops.audit }));
 vi.mock("../../src/doctor/doctorRepairs.js", () => ({ possibleRepairs: () => [{ id: "link" }], repair: ops.repair }));
-vi.mock("../../src/computer/newerVersion.js", () => ({ newerVersion: () => ({ current: true }) }));
+vi.mock("../../src/computer/newerVersion.js", async importOriginal => ({ ...await importOriginal<typeof import("../../src/computer/newerVersion.js")>(), newerVersion: () => ({ current: true }) }));
 vi.mock("../../src/computer/leaving.js", () => ({ leaving: () => ({ files: [] }) }));
 vi.mock("../../src/doctor/helpReport.js", () => ({ helpReport: () => "checked" }));
 vi.mock("../../src/ops/backup/copyDesk.js", () => ({ copyFolder: () => "copies", listCopies: () => [], makeCopy: ops.copy, tryCopy: () => ({ valid: true }) }));
@@ -71,6 +71,7 @@ test("repairs are checked against the current list and sign-in before execution"
   expect((await send("repairs", { ids: ["link"] })).status).toBe(200);
   expect(ops.repair).toHaveBeenCalledWith(at.project, ["link"]);
   expect((await send("newer", {})).json?.data.current).toBe(true);
+  expect((await send("newer", { weekly: true })).json?.data).toBeNull();
   expect((await send("report")).json?.data.text).toBe("checked");
   expect((await send("leaving")).json?.data.files).toEqual([]);
 });
