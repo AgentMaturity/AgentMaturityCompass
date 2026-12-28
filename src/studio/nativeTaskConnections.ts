@@ -114,7 +114,7 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
    * `mcp`: the tool programs in the signed record of this chat, because a key of theirs can come from a password program too.
    */
   function childEnvironment(provider: NativeTaskDescriptor["provider"], agentId?: string, mcp: ChatMcp = []): NodeJS.ProcessEnv {
-    const { config } = loadVerifiedToolsConfigSnapshot(workspace), signed = config === null ? undefined : findToolDefinition(config, "bash")?.nativeSandbox?.environmentNames;
+    const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), signed = !signatureValid || config === null ? undefined : findToolDefinition(config, "bash")?.nativeSandbox?.environmentNames;
     // What an owner lets commands have goes along under one name of AMC, so no other program of an AI gets it.
     const env = { ...environmentOf(provider, agentId), ...valuesForChat(signed, environment) }, openers = Object.keys(environment).filter(name => environment[name] !== undefined && isOpener(name));
     if (openers.length === 0) return env;

@@ -268,7 +268,7 @@ lies outside the folder, also behind a link, and when it does not know an option
 that holds Git's own folder, however deep, because an address in there can carry a password. A program in this folder can
 have a name such as `cat`, for example in `node_modules/.bin`. Where a command would start that one, AMC asks. While
 **Read files** is off, AMC asks before all of them but `ls`, `ls -la`, `pwd` and the lines of Git. An answer that only looked
-changed nothing, so your checks after a change do not run after it.
+is no change for AMC, so your checks after a change do not run after it.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
 another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with

@@ -1,5 +1,5 @@
 ---
-"agent-maturity-compass": patch
+"agent-maturity-compass": minor
 ---
 
 Let the AI look around with one signature. After **Let it look around without asking**, commands that only look at this folder run without a question, for example `ls src`, `cat README.md` or `grep -n price src/cart.ts | head`. AMC still asks when a file is closed or lies outside the folder, and when it cannot place one word of the line. Your checks after a change do not run after an answer that only looked. The same tick stands in the form that switches commands on, so it can hold from the first chat on.
