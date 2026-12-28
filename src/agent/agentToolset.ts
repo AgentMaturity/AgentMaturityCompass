@@ -411,7 +411,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(webSearchTool({ record: recordNative, ...(webSearchProvider ? { provider: webSearchProvider } : {}) }));
   registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({
     sessionId: currentSessionId, record: recordNative,
-    ...(options.askUser ? { answerer: options.askUser, needs: [...(commandsOff(workspace) ? ["command"] as const : []), "page"] as const,
+    ...(options.askUser ? { answerer: options.askUser, needs: [...(commandsOff(workspace) && options.folderCopy === undefined ? ["command"] as const : []), "page"] as const,
       hasWeb: toolNames?.includes("web_fetch") !== false && (!compiled || compiledPolicyShows(compiled, "web_fetch")) } : {})
   }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
