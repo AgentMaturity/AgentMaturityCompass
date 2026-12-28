@@ -20,8 +20,8 @@ const briefs = () => { for (const place of document.querySelectorAll("[data-brie
 
 /** After every drawing: the marks, once AMC has said them, and the line that follows the pointer and the focus. */
 export function followDock() {
-  const row = document.querySelector(".s-row"), line = document.querySelector(".s-line");
-  if (!row) return;
+  const row = document.querySelector(".s-dock .s-row"), line = document.querySelector(".s-dock .s-line");
+  if (!row || !line) return;
   const tell = ({ target }) => {
     const id = target.closest?.(".s-tile")?.dataset.val, card = id && cardOf(id);
     line.textContent = id ? `${surfaceOf(id).asks}${card ? ` ${card.brief}.` : ""}` : QUIET;

@@ -112,13 +112,14 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
 
   test("an owner puts a file back: the quiet chat is let go first, a wrong password changes nothing, and the chat gets a sentence for the AI", { timeout: BUSY_MAC }, async () => {
     const said: string[] = [], plan = { files: [{ path: file.path, what: "back", later: [] }], stays: [], otherSteps: 0, head: "f".repeat(64) };
-    await withLook(browser, async ({ page, console: base, trouble }) => {
+    await withLook(browser, async ({ page, console: base, trouble, answers }) => {
+      answers.chat.add(["Start", "Ready", "Read it", "Done", "Change the notes", "Changed"], { taskId: state.chat, tools: "workspace" });
       const quiet = { taskId: "quiet-chat-0001", sessionId: "s-1", state: "idle", revision: 4, userId: "owner", tools: "workspace", agentId: "default" };
       await page.route(/\/api\/v1\/changes\?/, (route) => route.fulfill({ json: { ok: true, data: state.data } }));
       await page.route(/\/api\/v1\/native-tasks\?/, (route) => { said.push("chats"); return route.fulfill({ json: { ok: true, data: { tasks: [quiet, { ...quiet, taskId: "busy-chat-00001", state: "running" }] } } }); });
       await page.route(/\/api\/v1\/native-tasks\/[^/]+\/release/, (route) => { said.push(`release ${route.request().url().match(/native-tasks\/([^/]+)/)![1]}`); return route.fulfill({ json: { ok: true, data: { ...quiet, state: "released" } } }); });
       await page.route("**/api/v1/changes/put-back**", (route) => {
-        if (route.request().method() === "GET") { said.push("plan"); return route.fulfill({ json: { ok: true, data: plan } }); }
+        if (route.request().method() === "GET") { said.push(new URL(route.request().url()).searchParams.get("onward") === "1" ? "onward" : "plan"); return route.fulfill({ json: { ok: true, data: plan } }); }
         const { password, ...body } = route.request().postDataJSON();
         said.push(JSON.stringify(body));
         return password === "right" ? route.fulfill({ json: { ok: true, data: { files: [{ path: file.path, done: true }], record: "r" } } })
@@ -126,18 +127,20 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
       });
       await page.goto(`${base}/changes?chat=${state.chat}&answer=3&back=1`);
       const box = page.getByRole("dialog"), word = box.getByLabel("Your password");
-      await box.getByText("The text from before comes back.").waitFor();
+      await box.getByRole("heading", { name: "Go back to before answer 3?" }).waitFor();
+      expect(await box.getByRole("radio", { name: /^The files\s*The chat goes on here\.$/ }).isChecked()).toBe(true);
+      await box.locator('[data-of="files"]').getByText("The text from before comes back.").waitFor();
       await word.fill("wrong");
       await page.keyboard.press("Enter");
       await box.getByText("That is not your password. No file was changed.").first().waitFor();
       expect(await word.inputValue()).toBe("");
       await word.fill("right");
-      await box.getByRole("button", { name: "Put it back" }).click();
+      await box.getByRole("button", { name: "Go back", exact: true }).click();
       await page.getByText("This file is back: notes/a.txt.").waitFor();
       await page.waitForFunction(() => !document.body.textContent!.includes("That is not your password")); // no old refusal beside the success
       expect(await box.isVisible()).toBe(false);
       const sent = JSON.stringify({ chat: state.chat, answer: 3, head: plan.head, files: [file.path] });
-      expect(said).toEqual(["chats", "release quiet-chat-0001", "plan", sent, sent]);
+      expect(said).toEqual(["chats", "release quiet-chat-0001", "plan", "onward", sent, sent]);
       expect(await page.evaluate(() => Object.values(sessionStorage).join("|"))).toContain("I put this file back to the state before your answer 3: notes/a.txt.");
       expect(trouble.filter((line) => !line.includes("403"))).toEqual([]);
     });
@@ -151,9 +154,9 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
         return sent.length === 1 ? route.fulfill({ json: { ok: true, data: { opensIn: "zed" } } }) : route.fulfill({ status: 409, json: { ok: false, code: "CHANGES_OPEN_NO_PROGRAM", error: "AMC did not find this program. Choose another one in Settings." } }); });
       await page.goto(`${base}/changes?chat=${state.chat}&answer=3`);
       await page.getByRole("button", { name: "Show in folder notes/a.txt" }).click();
-      await page.getByText("Zed opens the file.").first().waitFor();
+      await page.locator("#toast").getByText("Zed opens the file.").waitFor();
       await page.getByRole("button", { name: "Show in folder notes/a.txt" }).click();
-      await page.getByText("AMC did not find this program. Choose another one in Settings.").first().waitFor();
+      await page.locator("#toast").getByText("AMC did not find this program. Choose another one in Settings.").waitFor();
       expect(sent).toEqual([1, 2].map(() => ({ chat: state.chat, path: "notes/a.txt", line: 4 })));
     });
   });

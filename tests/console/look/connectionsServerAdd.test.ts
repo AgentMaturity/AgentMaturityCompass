@@ -105,7 +105,7 @@ test("the sign-in: a tick before the name, the rights before the link, and only 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Adding", { timeout: BUSY_MAC }, () => {
   for (const [colorScheme, width] of [["dark", 1440], ["light", 390]] as const) test(`with the keyboard, from the form to the yes · ${colorScheme} ${width}`, async () => {
     const browser = await startBrowser(), sent: [string, Record<string, unknown>][] = [];
-    const saved = { id: "notes", scope: "user", transport: "stdio", state: "reviewed", use: "on", tools: ["delete_note"], kinds: ["WRITE_LOW"], sha256: "b".repeat(64), path: "/home/mcp/notes.json", runs: "/usr/bin/node", keys: ["NOTES_KEY"] };
+    const saved = { id: "notes", scope: "user", transport: "stdio", state: "reviewed", use: "on", tools: ["delete_note"], kinds: ["WRITE_LOW"], sha256: "b".repeat(64), timing: { callMs: 30000, allMs: 60000, loading: "by-itself" }, path: "/home/mcp/notes.json", runs: "/usr/bin/node", keys: ["NOTES_KEY"] };
     let looks = 0;
     const plan = { word: "p".repeat(32), notes: [], name: "user:notes", id: "notes", saved: false, runs: { program: "/usr/bin/node", args: ["/My Notes/a.js"] }, keys: [{ name: "NOTES_KEY", saved: false }] };
     try {

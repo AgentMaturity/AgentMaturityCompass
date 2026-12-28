@@ -17,7 +17,7 @@ import { filesAfter, filesBefore, StartedCalls, watchFiles, type ClosedRow } fro
 import { hookRunRow, type HookRunRecorder } from "./nativeCommandHookEvidence.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import { organisationHookSetup, type OrganisationHooks } from "./managedRequiredHooks.js";
-import { isPersonHooks, loadPersonHooks, personHooksRoot, startForAllFolders } from "./personHooks.js";
+import { isPersonHooks, loadPersonHooks, personHooksLeftOut, personHooksRoot, startForAllFolders } from "./personHooks.js";
 import {
   commandHookMatches, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
@@ -82,10 +82,6 @@ async function spawnHook(handler: NativeCommandHookHandler, input: Record<string
   let outcome: ProcessOutcome | string;
   let directory: string | undefined;
   try {
-    // A hook for all folders starts only a program that stands where no AI works, and gets only such folders as its PATH. The sentence is the reason of the refusal.
-    const everywhere = isPersonHooks(root) ? startForAllFolders(workspace, handler.argv[0]!) : undefined;
-    if (typeof everywhere === "string") return `${everywhere} ${PERSON_CAN}`;
-    const program = everywhere?.program ?? resolveHookProgram(handler.argv[0]!, workspace);
     const parent = outsideHookWorkspace(workspace, tmpdir());
     if (parent === null) return "hook temporary directory must be outside the workspace";
     directory = mkdtempSync(join(parent, "amc-command-hook-"));
@@ -94,6 +90,13 @@ async function spawnHook(handler: NativeCommandHookHandler, input: Record<string
       if (!references.some(reference => reference.rel === script)) return "hook script is not bound to the accepted trust value";
       stageHookFiles(root, directory, references);
     }
+    // A hook for all folders starts only a program that stands where no AI works, and gets only such folders as its PATH. The sentence is the reason of the refusal.
+    const personal = isPersonHooks(root);
+    const leftOut = personal ? personHooksLeftOut(workspace) : null;
+    if (leftOut !== null) return leftOut;
+    const everywhere = personal ? startForAllFolders(workspace, handler.argv[0]!) : undefined;
+    if (typeof everywhere === "string") return `${everywhere} ${PERSON_CAN}`;
+    const program = everywhere?.program ?? resolveHookProgram(handler.argv[0]!, workspace);
     const argv = script === undefined ? [program] : [program, join(directory, ...script.split("/")), ...handler.argv.slice(2)];
     const running = runProcess({ argv, cwd: directory,
       env: { PATH: everywhere?.path ?? hookChildPath(workspace, process.env.PATH), HOME: process.env.HOME ?? "", AMC_HOOK_EVENT: handler.event, AMC_WORKSPACE: workspace, [STARTED_BY_AI]: "1",

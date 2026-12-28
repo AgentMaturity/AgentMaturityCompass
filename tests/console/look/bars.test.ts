@@ -36,7 +36,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
       await press(look, "You and your settings");
       const menu = look.page.getByRole("dialog", { name: "You" });
       expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner, Local workspace", "Look", "Light", "Dark", "Auto",
-        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Help", "I am showing my screen", "Covers your names for an hour", "Stop every agent", "Sign out"]);
+        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Help", "I am showing my screen", "Covers your names for an hour", "Stop every agent", "Lock AMC", "Sign out"]);
       await still(look);
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];
@@ -107,7 +107,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
 
   test("Sign out ends the session on the server and opens the page for signing in", () => open(async (look) => {
     const sent: string[] = [];
-    look.page.on("request", (request) => { if (request.method() === "POST") { sent.push(new URL(request.url()).pathname); look.answers.me = null; } });
+    look.page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== "POST" || path === "/auth/here") return;
+      sent.push(path);
+      if (path === "/auth/logout") look.answers.me = null;
+    });
     await press(look, "You and your settings");
     await press(look, "Sign out");
     await look.page.waitForURL(/\/console\/login$/, { waitUntil: "commit" });
@@ -116,7 +121,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
 
   test("Find opens with a press and with the keys, finds a page by its plain words, and Enter opens it", () => open(async (look) => {
     const box = look.page.getByRole("dialog", { name: "Find" });
-    const field = look.page.getByRole("combobox", { name: "Find a page" });
+    const field = look.page.getByRole("combobox", { name: "Find", exact: true });
     await look.page.locator(".find").click();
     await still(look);
     await picture(look.page, "find-1440-dark");
@@ -125,13 +130,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     await expect.poll(() => look.page.evaluate(() => document.activeElement?.className)).toBe("find");
     await look.page.keyboard.press("Control+k");
     await look.page.keyboard.type("who can sign");
-    expect(await box.getByRole("option").first().innerText()).toContain("People and roles");
+    expect(await box.getByRole("option").first().innerText()).toBe("Users\nWho can sign in, and their roles.");
     await field.fill("cost");
-    expect(await box.getByRole("option").count()).toBeGreaterThan(0);
+    expect(await box.getByRole("option").filter({ hasText: "What your chats cost this month" }).getAttribute("href")).toBe("./settings#ai");
     await field.fill("nomatchword");
     const options = box.getByRole("option");
+    expect(await options.count()).toBe(1);
+    expect(await options.innerText()).toContain("Look for “nomatchword” in all your chats");
+    await field.fill("Ω");
     expect(await options.count()).toBe(0);
-    expect(await box.innerText()).toContain("No page of AMC has the words “nomatchword”.");
+    expect(await box.innerText()).toContain("Nothing in AMC has the words “Ω”. Try one word.");
     await field.fill("a");
     expect(await options.count()).toBe(8);
     const marked = async () => [await box.locator("[aria-selected=true]").getAttribute("id"), await field.getAttribute("aria-activedescendant")];

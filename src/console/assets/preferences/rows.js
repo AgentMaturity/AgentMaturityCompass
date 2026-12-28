@@ -16,7 +16,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const beganWith = (one) => one.start ?? one.control.default;
 
 /** Without an account this browser holds the changes, so they stand over what the server says. The settings of an account are not offered then. */
-export const settingsNow = ({ me, view, here }) => view.settings.filter(({ id }) => !me.thisComputer || !id.startsWith("account.")).map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
+export const settingsNow = ({ me, view, here }) => view.settings.filter(({ group }) => !me.thisComputer || group !== "account").map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
   ? one : { ...one, value: here[one.id], from: "you" });
 
 /** The settings that count for everybody here (src/settings/keptSettings.ts), each with what AMC says about its file. */
@@ -59,7 +59,8 @@ function field(one, name, does) {
     // A browser puts numbers before words, and "AMC decides" stands first.
     const choices = Object.entries(control.values).sort(([a], [b]) => (b === "auto") - (a === "auto")).filter(([key]) => !one.offered || key === control.default || key === value || one.offered.includes(key));
     if (choices.length <= 3 && !off) return seg(`${does}-choice`, id + NAMED + value, choices.map(([key, words]) => [id + NAMED + key, words]), one.title);
-    return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
+    // Keep the name on the select too when the heading scrolls out of a short settings sheet.
+    return html`<select ${what} aria-label="${one.title}">${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
     value="${fixed ? "" : value ?? ""}" placeholder="${fixed ? "Automatic" : beganWith(one) ?? emptyWords(control)}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
