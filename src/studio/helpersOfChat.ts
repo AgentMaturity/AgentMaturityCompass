@@ -9,7 +9,7 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import { NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 
 /** Why the signed tool list leaves no room for a helper, or null. */
-export function delegateNotSigned(workspace: string): string | null {
+function delegateNotSigned(workspace: string): string | null {
   const signed = loadVerifiedToolsConfigSnapshot(workspace);
   return signed.signatureValid && selectSupportedNativeTools(signed, NATIVE_DELEGATION_CAPABILITIES).some(({ name }) => name === "delegate") ? null
     : "Helpers are not in the signed tool list of this folder. An owner adds delegate to .amc/tools.yaml and runs: amc tools sign.";

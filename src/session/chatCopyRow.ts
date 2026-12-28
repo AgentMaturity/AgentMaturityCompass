@@ -6,7 +6,7 @@
 import type { EvidenceEvent } from "../types.js";
 import { extractEnvelope } from "./sessionTypes.js";
 
-export const CHAT_IN_COPY = "CHAT_WORKS_IN_COPY";
+const CHAT_IN_COPY = "CHAT_WORKS_IN_COPY";
 
 /** The copy that this chat works in, out of its own rows. Two that disagree are no name of any copy, so nothing fits them. */
 export function copyOfRows(rows: readonly EvidenceEvent[]): string | undefined {

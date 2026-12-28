@@ -2597,6 +2597,16 @@
       "reason": "Git reads four settings of the person's own global Git file (name, address, signing, hooks folder) with fixed arguments, outside the workspace. git config opens no connection, and no workspace data goes into the call."
     },
     {
+      "siteId": "src/toolhub/sendBranch.ts:runProcess:0c0223c121d10f35:1",
+      "path": "src/toolhub/sendBranch.ts",
+      "line": 149,
+      "call": "runProcess",
+      "source": "const git = (...args: readonly string[]) => runProcess({ argv: [\"git\", ...ALWAYS, ...args], cwd: own, env, stdin: \"ignore\", stdout: \"capture\", stderr: \"capture\",",
+      "status": "gated",
+      "gate": "checkEgress (through checkScopedEgress)",
+      "reason": "A person sends the branch of their own work (page Changes with the password, or /pr send with a typed word). checkScopedEgress checks the server as network-tool, with the owner and the repository in the address, before Git asks that server for the first time; a refusal ends it and nothing goes out. Git starts in an empty folder of AMC's own with fixed settings: https or ssh only, checked certificates, no redirects, no hooks. The address must be the one the person read. After the server has said which commits it holds, AMC looks at the rest once more, then one push without force sends that one commit to that one branch. Signed rows stand before and after it."
+    },
+    {
       "siteId": "src/toolhub/toolhubClient.ts:fetch:3874533ecab0708d:1",
       "path": "src/toolhub/toolhubClient.ts",
       "line": 84,
