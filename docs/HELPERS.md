@@ -282,7 +282,7 @@ One line says what AMC will do: up to 5 rounds, which checks of this folder it r
 
 - The limits of the chat in tokens and in dollars, and your limit for a month, count over all rounds of the goal.
 - With an AI whose price AMC does not know, a chat with a limit in dollars starts no goal, because AMC could not keep the limit.
-- `/goal` alone shows the last goal: its rounds, its last check and its time.
+- `/goal` alone shows the last goal: its rounds, its last check and its time. When a check failed, it also shows what that check said.
 - `/goal again` starts the last goal once more, with the same words and the same files that must stay. When one of these is not as it was at the start of that goal, AMC asks first. Nothing starts without your yes, and the new record names both fingerprints. The other files are as the last round left them.
 - **Ctrl+C** stops it.
 

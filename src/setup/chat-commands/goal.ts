@@ -24,6 +24,7 @@ import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
 import { knowsPrice } from "../../settings/chat/limits.js";
 import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
 import { tellsWhenDone } from "../../toolhub/checkSuggestions.js";
+import { failedChecks } from "../nativeChatSteps.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
@@ -106,13 +107,14 @@ function noPrice({ provider, model, switches }: ChatCommandView): string | null 
 }
 const rounds = (count: number): string => count === 1 ? "1 round" : `${count} rounds`;
 
-function show({ say }: ChatCommandView, goal: LastGoal): void {
+function show({ workspace, say, log }: ChatCommandView, goal: LastGoal): void {
   const { decision, reason } = goal.decision ?? { decision: "none", reason: null };
   const minutes = Math.round((goal.endedAt - goal.startedAt) / 60_000);
   say(escapeTerminalControls(`Last goal: ${goal.text}`));
   say(escapeTerminalControls(`${rounds(goal.rounds)} in ${minutes < 1 ? "under a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`}. ${
     decision === "complete" ? "Reached: the checks passed." : decision === "continue" ? "Not reached: the checks did not pass."
       : `Not reached: ${reason !== null ? plain(reason) : (decision === "cancelled" ? "you stopped it" : decision === "failed" ? SAME_FAILURE : "no check ran to its end")}.`}`));
+  if (decision !== "complete") for (const line of failedChecks(workspace, goal.sessionId)) log(line);
   say(`Its record: ${goal.sessionId}. /goal again starts it once more.`);
 }
 
@@ -234,6 +236,7 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
   say(escapeTerminalControls(completionVerified ? `The goal is reached after ${rounds(result.goalRounds.rounds)}. The checks passed.`
     : `The goal is not reached after ${rounds(result.goalRounds.rounds)}: ${WHY[stoppedBy] ?? plain(reason)}.`));
   say(`The goal has a record of its own: ${result.sessionId}. The AI of this chat sees the changed files, and not the talk of the rounds.${completionVerified ? "" : " /goal again goes on from here."}`);
+  if (["max-rounds", "blocked", "check-failed"].includes(stoppedBy) && failedChecks(workspace, result.sessionId).length > 0) say("/goal shows what the check said.");
 }
 
 export const goal: ChatCommand = {

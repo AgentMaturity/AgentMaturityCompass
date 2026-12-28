@@ -210,8 +210,8 @@ export function stepLines(step: StepFrame, columns: number | null): string[] {
     ...(rest !== "" && step.lines.length > 0 ? [`    ${chalk.dim(rest)}`] : [])];
 }
 
-/** The end of the checks of the folder: one row that names each of them. */
-const checksEnd = (event: EvidenceEvent): boolean => { const row = event.event_type === "audit" ? meta(event) : {}; return row.kind === "native-validation" && row.phase === "finished"; };
+/** The end of the checks of the folder: one row that names each of them. In a goal they run after each round. */
+const checksEnd = (event: EvidenceEvent): boolean => { const row = event.event_type === "audit" ? meta(event) : {}; return (row.kind === "native-validation" || row.kind === "native-goal-check") && row.phase === "finished"; };
 /** Why a check did not run to its end, in words. */
 const NOT_CHECKED: Readonly<Record<string, readonly [Ending, string]>> = {
   "execution-denied": ["refused", "a rule or a person did not allow it"], "earlier-layer-failed": ["refused", "a check before it failed"], "day-limit": ["refused", "the limit of this folder for today is reached"],
@@ -225,6 +225,15 @@ function checkSteps(workspace: string, rows: readonly EvidenceEvent[], steps: nu
     const [ending, said] = check.status === "passed" ? ["done", ""] as const : check.status === "failed" ? ["failed", `exit ${check.exitCode}`] as const
       : check.callId !== null && saidNo(check.callId) ? ["refused-by-person", ""] as const : NOT_CHECKED[check.reason ?? ""] ?? ["unknown", ""] as const;
     return { kind: "ended", id: check.id, tool: "check", target: check.title, at: steps + index + 1, ending, said: "problem" in read ? read.problem : said, lines, all: lines.length };
+  });
+}
+
+/** What the checks of the folder said that failed when they ran last in this record. A long output says most at its end. Empty when none failed. */
+export function failedChecks(workspace: string, sessionId: string): string[] {
+  const rows = loadSessionEventHistory({ workspace, sessionId }).events.map(event => evidenceWithOpenedMetadata(workspace, event));
+  return checkSteps(workspace, rows, 0, () => false).filter(({ ending }) => ending === "failed").flatMap(step => {
+    const end = step.lines.slice(-SHOWN_LINES), short = end.length < step.lines.length;
+    return [headOf({ ...step, said: end.length === 0 ? step.said : "" }), ...(short ? [`    Its last ${SHOWN_LINES} lines:`] : []), ...end.map(line => `    ${escapeTerminalControls(line)}`)];
   });
 }
 
