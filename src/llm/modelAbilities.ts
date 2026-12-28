@@ -1,6 +1,6 @@
 /**
  * What an AI company's own list, or a model server on this computer, says about its models: the levels of thinking, the
- * longest answer, and the day on which a model ends.
+ * longest answer, how much a model reads at once, and the day on which it ends.
  *
  * AMC asks for a list only after a person pressed something (./companyRequest.ts). What it said then stays in one small
  * file in the AMC home, so a new model works right on its first day, also after a restart. The file holds names of
@@ -22,6 +22,8 @@ export interface ModelAbilities {
   readonly stops: boolean | null;
   /** The level it takes when nobody chooses; null where the company says nothing. */
   readonly usual: Effort | null;
+  /** How many tokens it reads at once, where the list of its company says it. */
+  readonly reads?: number | null;
   /** The most tokens of one answer; null where the company says nothing. */
   readonly longest: number | null;
 }
@@ -29,7 +31,7 @@ export interface ModelAbilities {
 const MAX_BYTES = 4_194_304, MAX_MODELS = 5000;
 // A word that AMC does not know as a level is left out, and the rest of the row counts.
 const levels = z.array(z.unknown()).transform(words => EFFORT_LEVELS.filter(level => level !== "off" && words.includes(level)));
-const abilities = z.object({ levels: levels.nullable(), stops: z.boolean().nullable(), usual: z.enum(EFFORT_LEVELS).nullable().catch(null), longest: z.number().int().positive().nullable() });
+const abilities = z.object({ levels: levels.nullable(), stops: z.boolean().nullable(), usual: z.enum(EFFORT_LEVELS).nullable().catch(null), longest: z.number().int().positive().nullable(), reads: z.number().int().positive().nullish() });
 /** The day on which a company switches a model off; true when it names no day that AMC can read. */
 const end = z.union([z.literal(true), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).catch(true);
 type End = z.infer<typeof end>;
@@ -68,8 +70,8 @@ export function abilitiesOf(provider: string, model: string): ModelAbilities | n
 
 /** Keeps what a list said. The newest list replaces the one before of the same company. */
 export function rememberAbilities(provider: string, listed: readonly (ModelAbilities & { readonly id: string })[]): void {
-  const said = listed.filter(({ levels: named, stops, usual, longest }) => [named, stops, usual, longest].some(fact => fact !== null)).slice(0, MAX_MODELS);
-  if (said.length > 0) write(provider, Object.fromEntries(said.map(({ id, levels: named, stops, usual, longest }) => [id, { levels: named, stops, usual, longest }])));
+  const said = listed.filter(({ levels: named, stops, usual, longest, reads = null }) => [named, stops, usual, longest, reads].some(fact => fact !== null)).slice(0, MAX_MODELS);
+  if (said.length > 0) write(provider, Object.fromEntries(said.map(({ id, levels: named, stops, usual, longest, reads }) => [id, { levels: named, stops, usual, longest, ...(reads && { reads }) }])));
 }
 
 /** Keeps what a model server on this computer said about one model, beside what it said about the others. */

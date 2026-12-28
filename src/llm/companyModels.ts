@@ -210,7 +210,7 @@ export function chatModels(list: CompanyList, listed: readonly { readonly id: st
   const settled = models.filter((model) => !model.passing && model.ends === null && !PREVIEW.test(model.id));
   const suggested = list.strongest.map((line) => settled.find((model) => line.test(model.line ?? model.id))).find((model) => model !== undefined);
   return { models: models.map(({ id, name, pictures, maxOutput, reads, ends, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, reads, ends, leaves })), suggested: suggested?.id ?? null,
-    abilities: models.map(({ id, levels, stops, usual, maxOutput }) => ({ id, levels, stops, usual, longest: maxOutput })) };
+    abilities: models.map(({ id, levels, stops, usual, maxOutput, reads }) => ({ id, levels, stops, usual, longest: maxOutput, reads })) };
 }
 
 /**

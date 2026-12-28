@@ -39,7 +39,7 @@ export const LIMIT_SETTINGS = {
   },
   "ai.memory-size": {
     group: "ai", title: "How much my own AIs can hold",
-    help: "For an AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.",
+    help: "AMC takes the size from the lists of OpenRouter and Gemini. For another AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.",
     careful: "With a number that is too large, a long chat ends with an error. Ollama holds what its own setting for the length of the context says.",
     find: "context window length tokens ollama lm studio local model size memory", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "map", most: 50, longest: 8, between: [4_000, 10_000_000], default: {} }
