@@ -10,6 +10,9 @@ import { act, begin, chats, read } from "./server.js";
 export const MOVED_ON = "CHAT_MOVED_ON";
 const movedOn = () => Object.assign(new Error("Another window is using this chat."), { code: MOVED_ON });
 
+/** This page lets a chat go by itself. Without this word it is the person who pauses the chat (src/studio/nativeTaskPause.ts). */
+export const REST = { intent: "rest" };
+
 /** AMC holds four chats open at a time. For a fifth one it lets go the chat that was quiet for the longest time. The words
  *  of that chat stay, and its next question opens it again. */
 async function withRoom(work, keep) {
@@ -20,35 +23,36 @@ async function withRoom(work, keep) {
     const [quiet] = (await chats()).filter(({ state, taskId }) => (state === "idle" || state === "failed") && taskId !== keep)
       .sort((one, two) => one.updatedAt - two.updatedAt);
     if (!quiet) throw error;
-    await act(quiet, "release");
+    await act(quiet, "release", REST);
     return work();
   }
 }
 
-/** A chat that was let go, or whose last answer failed, has to be opened before it takes a question. */
-async function open(task) {
+/** A chat that was let go, or whose last answer failed, has to be opened before it takes a question. `byItself`: nobody pressed
+ *  for the question, so AMC opens a chat only when its person did not pause it. */
+async function open(task, byItself) {
   if (task.state === "idle") return task;
-  const free = task.state === "failed" ? await act(task, "release") : task;
-  return withRoom(() => act(free, "resume"), task.taskId);
+  const free = task.state === "failed" ? await act(task, "release", REST) : task;
+  return withRoom(() => act(free, "resume", byItself && { byItself }), task.taskId);
 }
 
 async function turn(task, body) {
-  const ready = await open(task);
+  const ready = await open(task, body.byItself);
   try {
     return await act(ready, "turn", body);
   } catch (error) {
     // A chat with a ChatGPT plan stands open for an hour at most. Then AMC looks at the sign-in again, and goes on.
     if (error?.code !== "NATIVE_CHATGPT_SIGN_IN") throw error;
-    return act(await open(await act(ready, "release")), "turn", body);
+    return act(await open(await act(ready, "release", REST), body.byItself), "turn", body);
   }
 }
 
 /** Another AI goes on, or the same one with other settings: AMC copies the chat for it, and the old chat leaves the list.
  *  `beside`: it stays. It stays too when it keeps the steps. `goes`: how much is copied (turns.js, `along`). */
-const copied = (task, { copy, ai, upTo, beside, tune, web, takeOver, goes }) => withRoom(() => act(task, "fork", {
+const copied = (task, { copy, ai, upTo, beside, tune, web, takeOver, byItself, goes }) => withRoom(() => act(task, "fork", {
   clientRequestId: copy, ...(goes === "whole" ? { whole: true } : { words: true, ...(upTo !== undefined && { upTo }) }), ...(goes === "written" && { stepsStay: true }),
   provider: ai.provider, ...(ai.model && { model: ai.model }), ...tuned(tune),
-  ...(webMoves(web, task) && { tools: web ? "web" : "none" }), ...(!beside && goes !== "written" && { replaces: true }), ...(takeOver && { takeOver: true })
+  ...(webMoves(web, task) && { tools: web ? "web" : "none" }), ...(!beside && goes !== "written" && { replaces: true }), ...(takeOver && { takeOver: true }), ...(byItself && { byItself: true })
 }), task.taskId);
 /** The choices for this chat (tune.js), as AMC takes them. The faster way is no setting: only a new chat gets it, never a copy. */
 export function tuned(tune) {
@@ -76,8 +80,8 @@ export function startOptions({ web = false, search = null, folder, settings = {}
  *   search: the rules under which a new chat searches with the service of the workspace
  *   goes: how much of the chat goes along then: "words", "whole" or "written" (turns.js, `along`)
  *   beside: the old chat goes on too, for two answers to one question
- *   byItself: the question waited until the AI was free, and nobody pressed now
- *   takeOver: nobody pressed, the settings of the person allow it. AMC checks that again
+ *   byItself: nobody pressed now: the question waited until the AI was free, or the page asks it for the person
+ *   takeOver: nobody pressed, the settings of the person allow it. AMC checks that again. The question then goes by itself too
  *   web: the web on or off, for a chat that runs already too
  *   tune: what the person set for this chat. A chat that runs already goes on in a copy with it, and so does one that forgets
  *   its last question (upTo)
@@ -100,7 +104,7 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder, setti
   now = ours ?? now;
   if (now.lastClientRequestId === id) return now; // it had arrived, only the answer of AMC was lost
   if (!ours && now.revision !== task.revision) throw movedOn();
-  return turn(ours || (upTo === undefined && same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver, goes }), { clientRequestId: id, ...(way && { way }), ...(wayBefore && { wayBefore }), ...(byItself && { byItself: true }), ...words });
+  return turn(ours || (upTo === undefined && same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver, byItself, goes }), { clientRequestId: id, ...(way && { way }), ...(wayBefore && { wayBefore }), ...((byItself || takeOver) && { byItself: true }), ...words });
 }
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));

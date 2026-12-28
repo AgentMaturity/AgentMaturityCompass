@@ -1,5 +1,6 @@
 // Harness record (HP-35): every part that shapes how an agent behaves, as a session started now would see it, and the
 // parts that differ between two records of the agent (each a session or a setup fingerprint; never a file). Read-only.
+import { pickOne } from "./pickOne.js";
 import { stamp } from "./home/facts.js";
 import { fill, agentFromUrl, agentPicker, bootPage, card, chartWidth, commandLine, count, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
 
@@ -50,6 +51,9 @@ async function diffCard(agentId, sessions) {
     el("input", { name, list: "harnessSessions", required: true, maxlength: "128", value: options[at]?.value ?? "", placeholder: "session id or harness digest" }));
   const form = el("form", { class: "row wrap", "aria-label": "Compare two harness records" }, pick("a", 1), pick("b", 0), el("button", { type: "submit", text: "Compare" }),
     el("datalist", { id: "harnessSessions" }, options));
+  const rows = sessions.filter((session) => !session.unreadable).map((session) => ({ value: session.sessionId, at: new Date(session.startedAt).getTime(), name: `${session.turns} ${session.turns === 1 ? "answer" : "answers"}, ${session.actions.length + session.moreActions} ${session.actions.length + session.moreActions === 1 ? "action" : "actions"}` })).sort((a, b) => b.at - a.at);
+  pickOne(form.elements.a, "First record (A)", rows, "No record yet");
+  pickOne(form.elements.b, "Second record (B)", rows, "No record yet");
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     fill(out, note("Comparing…"));
@@ -69,7 +73,7 @@ async function diffCard(agentId, sessions) {
       fill(out, problem(error));
     }
   });
-  return card("Compare two records", options.length < 2 ? note("Pick two sessions of this agent, or paste a setup fingerprint a session recorded.") : null, form, out);
+  return card("Compare two records", options.length < 2 ? note("This needs two records of this agent.") : null, form, out);
 }
 
 void bootPage(async (app) => {

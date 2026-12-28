@@ -1,8 +1,9 @@
-import { basename, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { z } from "zod";
 import { strangeTools } from "../skills/claudeToolNames.js";
 import type { StepRefusal } from "../studio/localOwner.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
+import { cleanLabel } from "../utils/untrustedFence.js";
 import { readHooks } from "./hookDesk.js";
 import { lineScript, lookForHooks, type TakenHook } from "./hookImport.js";
 import { refuse, refuseHookDecisions, type HookStep } from "./hookSteps.js";
@@ -11,8 +12,9 @@ import { hookSentence } from "./hookWords.js";
 import { keepImport, newHookRefusal, planHookFiles, type HookWrites } from "./hookWrite.js";
 import { hookArgvRefusal, outsideHookWorkspace, resolveHookProgram } from "./nativeCommandHookArgv.js";
 import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS, NATIVE_COMMAND_HOOKS_DIR, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
-import { formatHook, formattersHere, keepAwayHook } from "./readyHooks.js";
-import { HOOKS_COUNT, NEW_HOOK_STOPS, NEW_HOOK_WAITS } from "./whenItCounts.js";
+import { isPersonHooks, openPersonHooks, startForAllFolders } from "./personHooks.js";
+import { formatHook, formatterPrograms, formattersHere, keepAwayHook, type FoundFormatter, type ReadyHook } from "./readyHooks.js";
+import { HOOKS_COUNT, MY_HOOK_STOPS, NEW_HOOK_STOPS, NEW_HOOK_WAITS } from "./whenItCounts.js";
 
 /**
  * A new hook by a form (docs/NATIVE_HOOKS.md). The browser sends the choices and nothing else. AMC makes the script and the
@@ -53,8 +55,27 @@ function ownTools(event: NativeCommandHookEvent, tools: string): { matcher: stri
   const strange = ["PreToolUse", "PostToolUse", "PermissionRequest"].includes(event) ? strangeTools(names.filter(name => !name.endsWith("*"))) : [];
   return { matcher: names.join("|"), warnings: strange.length === 0 ? [] : [`AMC itself has no tool with the name ${strange.join(", ")}. The hook runs only when such a tool is there.`] };
 }
-/** The person's own program, by its whole path. The words of the hooks file itself name a line that nobody typed here. */
-function ownProgram(workspace: string, event: NativeCommandHookEvent, path: string): string {
+/**
+ * Why a hook for all folders cannot take this program, in one sentence that names it and the place, or null. Such a hook
+ * takes only programs that stand where no AI works (personHooks.ts says where that is). `word`: a whole path, or the bare
+ * name of the program that runs a script.
+ */
+function notForAllFolders(workspace: string, word: string): string | null {
+  const start = startForAllFolders(workspace, word);
+  return typeof start === "string" ? start : null;
+}
+/**
+ * The other choice of the form, for the end of a refusal. It is said only where it helps: the page offers "Only in this
+ * folder" now, and a hook of this folder can start the program. `word`: the bare name of a program that runs a script.
+ */
+function orOnlyHere(workspace: string, word?: string): string {
+  try {
+    if (word !== undefined) resolveHookProgram(word, workspace);
+    return !isPersonHooks(workspace) && newHookRefusal(workspace) === null ? ", or choose \"Only in this folder\"" : "";
+  } catch { return ""; }
+}
+/** The person's own program, by its whole path. The words of the hooks file itself name a line that nobody typed here. `mine`: for a hook that counts in all folders. */
+function ownProgram(workspace: string, event: NativeCommandHookEvent, path: string, mine: boolean): string {
   const missing = (): StepRefusal => refuse("HOOKS_FORM", "AMC did not find this program. Write its whole path, such as /usr/local/bin/my-check.");
   const program = path.trim();
   let outside: string | null;
@@ -64,25 +85,45 @@ function ownProgram(workspace: string, event: NativeCommandHookEvent, path: stri
   const refused = hookArgvRefusal(event, [program], NATIVE_COMMAND_HOOKS_DIR);
   if (refused !== undefined) throw refuse("HOOKS_FORM", `${refused} Write a script instead.`);
   try { resolveHookProgram(program, workspace); } catch { throw refuse("HOOKS_FORM", "AMC cannot start this program. Choose one that may run on its own."); }
+  const why = mine ? notForAllFolders(workspace, program) : null;
+  if (why !== null) throw refuse("HOOKS_FORM", `${why} Choose a program that stands somewhere else${orOnlyHere(workspace)}.`);
   return program;
 }
 
+const GONE = "AMC does not find this program on this computer any more. Choose another one.";
+/**
+ * The ready hook that puts files in order. One for all folders takes, of each program that its script starts (the
+ * program itself, and for Prettier also node), the first copy that serves all folders, and passes the other copies over.
+ * A copy below `node_modules` belongs to one project and is passed over too.
+ */
+function formatter(workspace: string, name: string, mine: boolean): ReadyHook & { readonly note: string | null } {
+  const named = (list: readonly FoundFormatter[]): FoundFormatter | undefined => list.find(one => one.name === name);
+  const unfit = (path: string): string | null => path.includes("/node_modules/") ? `The program ${basename(path)} stands in ${cleanLabel(dirname(path))}, so it belongs to one project.` : notForAllFolders(workspace, path);
+  const serves = mine ? (path: string): boolean => unfit(path) === null : undefined;
+  const first = named(formattersHere(workspace)), found = serves === undefined ? first : named(formattersHere(workspace, serves));
+  if (first === undefined) throw refuse("HOOKS_FORM", GONE);
+  if (found === undefined) {
+    // No copy of one program serves all folders. The sentence is about the first copy of that program, which is the one that a hook of this folder takes.
+    const copy = formatterPrograms(first, workspace)[formatterPrograms(first, workspace, serves).indexOf(null)] ?? first.path, why = unfit(copy);
+    throw refuse("HOOKS_FORM", why === null ? GONE : `${why} Install ${basename(copy)} in a place such as /opt/homebrew/bin or /usr/local/bin${orOnlyHere(workspace)}.`);
+  }
+  return { ...formatHook(found, workspace, serves), note: found.note };
+}
+
 const dashed = (event: string): string => event.replace(/(?!^)([A-Z])/g, "-$1").toLowerCase();
-function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>): Made {
+function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>, mine: boolean): Made {
   if (form.kind === "keep") {
     const { script, ...hook } = keepAwayHook(keepNames(form.names));
     // The names of the files arrive whole, however long the text is that goes into them; a command that is too long is refused by the script.
     return { ...hook, acceptTruncatedInput: true, why: hook.why.length > 500 ? `${hook.why.slice(0, 497)}...` : hook.why, script: { language: "sh", text: script }, warnings: [KEEP_LIMIT] };
   }
   if (form.kind === "format") {
-    const found = formattersHere(workspace).find(one => one.name === form.formatter);
-    if (found === undefined) throw refuse("HOOKS_FORM", "AMC does not find this program on this computer any more. Choose another one.");
-    const { script, ...hook } = formatHook(found, workspace);
-    return { ...hook, seconds: 30, script: { language: "sh", text: script }, warnings: found.note === null ? [] : [found.note] };
+    const { script, note, ...hook } = formatter(workspace, form.formatter, mine);
+    return { ...hook, seconds: 30, script: { language: "sh", text: script }, warnings: note === null ? [] : [note] };
   }
   const { event, runs, seconds } = form, { matcher, warnings } = ownTools(event, form.tools), name = dashed(event);
   if (runs.by === "script") return { event, matcher, seconds, name, script: { language: runs.language, text: runs.text.replaceAll("\r\n", "\n").replace(/\n*$/, "\n") }, warnings };
-  return { event, matcher, seconds, name, script: null, program: ownProgram(workspace, event, runs.path),
+  return { event, matcher, seconds, name, script: null, program: ownProgram(workspace, event, runs.path, mine),
     warnings: [...warnings, "If this program takes its settings from this folder and these can be a program, an AI could write them."] };
 }
 
@@ -105,8 +146,13 @@ export interface NewHook {
 /** What each form comes to: the files, what is said about them, and the row that a yes leaves. */
 interface Planned { readonly files: HookWrites; readonly sentence: string; readonly why: string | null; readonly warnings: readonly string[]; readonly atOnce: boolean; readonly row: HookStep<void>["row"]; readonly after?: () => void }
 
-function planOwn(root: string, form: Exclude<HookForm, { kind: "import" }>): Planned {
-  const { event, matcher, why, seconds, acceptTruncatedInput, name, script, program, warnings } = made(root, form);
+function planOwn(root: string, form: Exclude<HookForm, { kind: "import" }>, workspace: string, mine: boolean): Planned {
+  const { event, matcher, why, seconds, acceptTruncatedInput, name, script, program, warnings } = made(workspace, form, mine);
+  // The program that runs the script, by its bare name. AMC looks it up here exactly as it does before each start.
+  if (mine && script !== null) {
+    const { language } = script, why = notForAllFolders(workspace, language);
+    if (why !== null) throw refuse("HOOKS_FORM", `${why} Install ${language} where no AI works, and put its folder first in AMC's PATH${orOnlyHere(workspace, language)}.`);
+  }
   let command: readonly string[] = [];
   const files = planHookFiles(root, free => {
     const path = script === null ? null : free(name, `.${LANGUAGES[script.language]}`);
@@ -148,14 +194,17 @@ function planImport(root: string, ids: readonly string[]): Planned {
 }
 
 /** Reads only. The step writes, and it takes the fingerprint that the person saw. */
-export function planNewHook(workspace: string, form: HookForm): { readonly shown: NewHook; readonly step: (mark: string) => HookStep<void> } {
+export function planNewHook(workspace: string, form: HookForm, mine = false): { readonly shown: NewHook; readonly step: (mark: string) => HookStep<void> } {
   refuseHookDecisions(workspace);
-  const root = resolve(workspace), { state } = readHooks(root), before = newHookRefusal(root);
+  // A hook in the person's own place counts in all folders, also when the page that makes it stands in that place.
+  const everywhere = mine || isPersonHooks(workspace);
+  if (everywhere && form.kind === "import") throw refuse("HOOKS_FORM", "Hooks of another program can be taken over into one folder only.");
+  const root = mine ? openPersonHooks() : resolve(workspace), { state } = readHooks(root), before = newHookRefusal(root);
   if (before !== null) throw refuse("HOOKS_NOT_NOW", before);
-  const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(root, form.ids) : planOwn(root, form), { writes, beside, mark, allOff, run } = files;
+  const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(root, form.ids) : planOwn(root, form, resolve(workspace), everywhere), { writes, beside, mark, allOff, run } = files;
   return {
     shown: { sentence, why, writes: writes.map(one => toShow({ ...one, bytes: Buffer.byteLength(one.text) })), beside: beside.map(toShow), mark, warnings: [...warnings, ...(allOff ? ["All hooks are off for now, so this one runs when you switch them on again."] : [])],
-      counts: atOnce ? HOOKS_COUNT : state === "works" && writes.length > 1 ? NEW_HOOK_STOPS : NEW_HOOK_WAITS },
+      counts: atOnce ? HOOKS_COUNT : state === "works" && writes.length > 1 ? everywhere ? MY_HOOK_STOPS : NEW_HOOK_STOPS : NEW_HOOK_WAITS },
     step: read => {
       if (read !== mark) throw refuse("HOOKS_CHANGED", "Something changed since you looked. Look at it again.");
       return { row, run: () => { run(); after?.(); } };

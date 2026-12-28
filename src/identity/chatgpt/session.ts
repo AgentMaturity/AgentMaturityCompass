@@ -40,7 +40,7 @@ export type OwnerScope = { workspace: string; principalId: string; session: stri
 
 const allowed = (scope: string) => scope.split(/\s+/).includes(direct);
 const key = (scope: OwnerScope) => ownerKey(scope.workspace, scope.principalId);
-const defaultStore = () => new LocalCredentialsService({ projectDir: null, includeDotenv: false, watch: false });
+const defaultStore = (workspace: string): OpenStore => () => new LocalCredentialsService({ projectDir: null, workspace, includeDotenv: false, watch: false });
 const regulatedNotice = "This workspace does not keep sign-ins. You sign in again after one hour.";
 const closedStoreNotice = "AMC could not open its key store. An older sign-in may still be in it. Disconnect once more when the store opens.";
 const memoryNotice = "AMC could not save this sign-in. It lasts at most one hour.";
@@ -336,7 +336,7 @@ export function chatGPTAction(scope: OwnerScope, action: ConnectionAction | "pee
   let session = connections.get(id);
   if (!session) {
     if (connections.size >= 16) throw new Error("Close another connection");
-    session = new ChatGPTSession(scope.workspace, scope.principalId, id, scope.openStore ?? defaultStore);
+    session = new ChatGPTSession(scope.workspace, scope.principalId, id, scope.openStore ?? defaultStore(scope.workspace));
     connections.set(id, session);
   }
   return session.action(action, assertCurrent, keep).catch(error => {
@@ -360,7 +360,7 @@ export function chatGPTConnection(scope: OwnerScope): ChatGPTSession {
 
 const removalNotice = "AMC could not open its key store. If this person signed in to ChatGPT here, disconnect AMC in their ChatGPT settings.";
 /** Account revocation is authoritative even when this computer cannot open the encrypted store. */
-export async function removePlanSignIn(workspace: string, userId: string, openStore: OpenStore = defaultStore): Promise<string | undefined> {
+export async function removePlanSignIn(workspace: string, userId: string, openStore: OpenStore = defaultStore(workspace)): Promise<string | undefined> {
   const scope = { workspace, principalId: "session:LOCAL_USER:" + userId, session: "", openStore };
   try {
     const result = await chatGPTAction(scope, "disconnect", () => {});

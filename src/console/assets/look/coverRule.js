@@ -46,8 +46,8 @@ const START = only(...MESSAGE, "agentId", "provider", "model", "tools", "setting
 const PASS = [
   // A new chat, but not one with a folder: that carries a yes to its tools.
   ["POST", /^\/api\/v1\/native-tasks$/, (body) => ["none", "web"].includes(body?.tools) && START(body)],
-  // The next message, which may have to open the chat again, and its stop.
-  ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, only(...NEXT, "text")],
+  // The next message, which may have to open the chat again or to make room for it ("rest"), and its stop.
+  ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, (body) => [undefined, "rest"].includes(body?.intent) && only(...NEXT, "text", "intent")(body)],
   // How a person sorts their own list, which AMC also does by itself when an answer was read, and a search in the own chats.
   ["POST", /^\/api\/v1\/chats\/marks$/, only("chats")],
   ["POST", /^\/api\/v1\/chats\/search$/, only("words", "after")],

@@ -65,13 +65,15 @@ export const siteClosed = (step) => /^bash(?:\s|$)/.test(step.text) && /^amc: bl
 export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
 
 /**
- * A refusal by the hooks of the folder or of the organisation. With "#3" one hook stopped the step, and its own words follow.
- * Without it AMC did not run the hooks at all, for example because somebody changed them.
+ * A refusal by the hooks of the folder, of the person or of the organisation. With "#3" one hook stopped the step, and its own words
+ * follow. Without it AMC did not run the hooks at all, for example because somebody changed them. The hooks that the person keeps
+ * for all folders are known by the first words then (loadPersonHooks and staleFiles in src/extensions).
  */
 function byHook(reason) {
   const [, one, said] = /^\[amc: hook refusal [^\n]*\n(?:hooks\.json sha256 \S+|managed-floor: [^\n]*?)( \w+ #\d+)?: ([\s\S]*?)\n\[amc: end of hook refusal /.exec(reason) ?? [];
   if (!said) return "";
   return one ? `A hook stopped it: “${said.length > 300 ? said.slice(0, 300) + "…" : said}”`
+    : /^(?:a file of |AMC cannot use )?your hooks for all folders\b/.test(said) ? "AMC cannot use your hooks for all folders as they are now, so it stops this step. Look at them under Hooks. When they are fine there, start this chat again."
     : "AMC cannot use the hooks of this folder as they are now, so it stops every step. Look at them under Hooks.";
 }
 

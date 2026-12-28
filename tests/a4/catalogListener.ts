@@ -39,7 +39,7 @@ export async function startRecoveryFromCli(workspace: string, mode: "up" | "star
         const status = execFileSync(process.execPath, [entry, "status"], { cwd: workspace, env, encoding: "utf8", timeout: 25_000 });
         expect(status).toContain("Normal configuration checks have not run");
         expect(status).toContain(`:${port}/console/a4`);
-        expect(status).not.toMatch(/:0[\/\s]|Untrusted config: no|Readiness: READY/);
+        expect(status).not.toMatch(/:0[\/\s]|in order when AMC started|Ready for work: yes/);
         return { url: `http://127.0.0.1:${port}`, close };
       }
       if (child.exitCode !== null || child.signalCode !== null) break;

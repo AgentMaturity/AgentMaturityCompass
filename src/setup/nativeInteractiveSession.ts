@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
-import { readApprovalAnswer } from "./nativeApprovalAnswer.js";
+import { createChatQuestions } from "./nativeChatQuestion.js";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readWorkspaceAgentDefinitions } from "../agent/agentDefinitions.js";
@@ -62,6 +62,8 @@ import { lastThoughts, thoughtLines } from "./nativeChatSteps.js";
 import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
+import { createChatEvery } from "./nativeChatEvery.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions, searchQuestionsInLines } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
@@ -163,7 +165,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     completes: extras.completes, picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); },
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
-    writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
+    writing: () => !asks.waits() ? "between" : asksMessage ? "message" : null,
     shown: chatDisplay.hold, kept: () => chatDisplay.held() ? chatDisplay.flush : null,
     takeBack: () => waiting.takeBack()?.back(), stop: () => { cancelActiveCommand?.(); },
     earlier: () => {
@@ -171,6 +173,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       catch { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); return []; }
     } });
   above = box.above;
+  const repeats = createChatEvery(terminal, line => { wrapLine(line, process.stdout.columns ?? null).forEach(io.log); }, print => { above(print); });
   const thinkingKey = (): string => inWords(keysFor("thinking", readChatKeys(cwd)));
   const toggleThoughts = (): void => {
     chatDisplay.aside(() => {
@@ -188,42 +191,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let mcpView = createNativeInteractiveMcpView();
   let closed = false, child: ChildProcess | null = null;
   let cancelActiveCommand: (() => void) | null = null;
-  let pendingAnswer: ((answer: string | null) => void) | null = null;
   let notice: ChatNotice | null = null;
-  const question = (prompt: string, signal?: AbortSignal): Promise<string | null> => {
-    if (closed || signal?.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    // Words that the person had begun are no answer to this question. New text of the AI stays back first, so none comes between.
-    if (!asksMessage) { chatDisplay.hold(true, "question"); notice?.asks(); }
-    const restore = asksMessage ? () => {} : box.stash();
-    return new Promise(resolveAnswer => {
-      const controller = new AbortController();
-      let settled = false;
-      const finish = (answer: string | null) => {
-        if (settled) return;
-        settled = true;
-        signal?.removeEventListener("abort", aborted);
-        if (pendingAnswer === finish) pendingAnswer = null;
-        controller.abort();
-        chatDisplay.hold(false, "question"); notice?.answered();
-        if (!closed) restore();
-        resolveAnswer(answer);
-      };
-      const aborted = () => finish(null);
-      pendingAnswer = finish;
-      chatDisplay.clear();
-      signal?.addEventListener("abort", aborted, { once: true });
-      try { terminal.question(ownSentence(prompt), { signal: controller.signal }, finish); }
-      catch { finish(null); }
-    });
-  };
-  // An approval's letter, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
-  const answer = (prompt: string, signal: AbortSignal, letters: readonly string[]): Promise<string | null> => {
-    if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    chatDisplay.hold(true, "answer");
-    const restore = box.stash();
-    return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal, letters)
-      .finally(() => { box.listen(); chatDisplay.hold(false, "answer"); if (!closed) restore(); }); // the answer switched the codes for pasting off
-  };
+  const asks = createChatQuestions({ terminal, display: chatDisplay, box: () => box, notice: () => notice, closed: () => closed, forMessage: () => asksMessage });
+  const { question, answer } = asks;
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
     else terminal.close();
@@ -233,13 +203,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   terminal.on("SIGINT", () => {
     if (cancelActiveCommand !== null || Date.now() < leaveUntil) { cancel(); return; }
     // Out of a question of AMC, and back to the box.
-    if (pendingAnswer !== null && !asksMessage) { process.stdout.write("\n"); pendingAnswer(null); return; }
+    if (asks.waits() && !asksMessage) { process.stdout.write("\n"); asks.drop(); return; }
     leaveUntil = Date.now() + LEAVE_MS;
     wrapLine("Press Ctrl+C again to leave. AMC keeps this chat.", process.stdout.columns ?? null).forEach(io.log);
   });
   terminal.on("close", () => {
     closed = true;
-    pendingAnswer?.(null); pendingAnswer = null;
+    asks.drop();
     cancelActiveCommand?.();
   });
   process.on("SIGINT", cancel);
@@ -283,11 +253,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const requestCancel = () => {
       if (cancelRequested) return;
       cancelRequested = true; stopping = true;
-      if (pendingAnswer !== null) process.stdout.write("\n"); // the question ends its line
+      if (asks.waits()) process.stdout.write("\n"); // the question ends its line
       io.error("Stopping. A decision that is already recorded stays as it is.");
       // Abort the reviewer question synchronously, rather than waiting for close.
       // Do not force-kill the writer or automatically resubmit this task.
-      pendingAnswer?.(null);
+      asks.drop();
       if (approvals !== null) approvals.cancel();
       else running.kill("SIGINT");
     };
@@ -411,10 +381,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let before: Place | null = null;
     const copyOf = (id: string, was: Place, copy: typeof forkCopy): void => { if (before === null || forkFrom === null) before = was; forkFrom = id; forkCopy = copy; };
     const back = (): void => {
-      smallAhead = null;
+      const was = chatId(); smallAhead = null;
       if (before === null) forkFrom = null;
       else ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told } = before);
-      before = null;
+      before = null; if (chatId() !== was) repeats.otherChat(); // the chat before is another one: a question that comes again stays behind
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
     /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. */
@@ -443,7 +413,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null);
       let its = how;
       if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }); } catch (error) { ({ route, typed } = now); throw error; }
-      smallAhead = null;
+      smallAhead = null; if (chat.sessionId !== chatId()) repeats.otherChat(); // the same chat, or a copy of it, keeps its question
       selectedHistory = its === null ? chat : null; sessionId = its === null ? chat.sessionId : null; previousSummary = null; forkFrom = null; told = toldOf(chat.sessionId);
       before = was;
       if (its !== null) { forkFrom = chat.sessionId; forkCopy = its; }
@@ -486,7 +456,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (next.chat !== undefined) {
         smallAhead = null;
         choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null);
-        selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
+        repeats.otherChat(); selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
       }
       if (next.copy) goOnInCopy();
       if (next.copy === false && forkFrom !== null) back();
@@ -528,7 +498,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
-        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, every: repeats, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
         until: async (label, work) => {
           const held = cancelActiveCommand;
           if (plain) say(`${label}.`); else chatDisplay.busy(label);
@@ -656,6 +626,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const ending = freshEndings.at(-1), cancelled = outcome.cancelRequested || ending?.reason === "cancelled", plan = planMode && !cancelled ? planReady(cwd, sessionId, ending) : null;
       // Also when a question for a yes ended the answer: after a stop nothing goes out by itself.
       if (cancelled) stopping = true;
+      repeats.answered(ending?.reason === "complete" && !outcome.truncated && !noAnswer);
       // HP-04: a failed check, or one that could not run, sits right under the reply, in plain words. Without any check set up, the line under the answer says so.
       for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row) && !onlyUnchecked(row)) {
         say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
@@ -723,7 +694,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** A line that the person sent while something was running. */
     const between = (line: string): void => {
       const sent = { line, ...box.read(line) };
-      if (closed || leaving || pendingAnswer !== null || sent.typed.trim() === "") return;
+      if (closed || leaving || asks.waits() || sent.typed.trim() === "") return;
       if (typedCommands.is(sent.typed)) { wait(sent, "A command of your own cannot run while the AI works."); return; }
       if (extras.named(sent.typed)) { wait(sent, "What a tool program offers goes along with a question of its own."); return; }
       const read = readLine(sent.typed, CHAT_COMMANDS);
@@ -759,13 +730,22 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (!plain) io.log("");
       const next = waiting.next();
       if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next); continue; }
+      const again = repeats.due();
+      if (again !== null) { io.log(`you> ${escapeTerminalControls(again)}`); 
+        try { appendOpsAuditEvent({ workspace: cwd, auditType: "CHAT_MESSAGE_WENT_BY_ITSELF", agentId: guide.agentId, ...(sessionId === null ? {} : { subjectId: sessionId }), payload: { chat: sessionId, byItself: true } }); }
+        catch (error) { repeats.stop(); refuse(error); continue; } // without the row the question does not go out
+        await ask(again, false); continue;
+      }
+      const comes = repeats.line(), bell = repeats.bell();
+      if (comes !== null) say(chalk.dim(comes));
       try { const { key, start } = programFor(runArgs(), runDisplay()); nextRun.prepare(key, () => start(true)); } catch { /* the question says why */ }
       asksMessage = true;
-      const asked = question("you> ");
+      const asked = question("you> ", bell.signal);
       if (!box.open(returned)) for (const line of notSent(returned.map(words => firstWords(plainMessage(words))))) io.log(line);
       returned = [];
       const line = await asked;
       asksMessage = false;
+      if (bell.shut()) { io.log(""); continue; }
       if (line === null) break;
       await turning;
       const sent = box.read(line);

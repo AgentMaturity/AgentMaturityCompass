@@ -5,7 +5,7 @@ import type { AgentLoopCliIo } from "../cli-agent-options.js";
 import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
 import type { ComposedToolSession } from "../kernel/agentLoopRunner.js";
 import { jsonForTerminal, shownServerText } from "../mcp/mcpAddReview.js";
-import { McpScopeError, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid } from "../mcp/mcpScopes.js";
+import { McpKeptOff, McpScopeError, refuseKeptOffRequest, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid } from "../mcp/mcpScopes.js";
 import { listNativeMcpPrompts, NativeMcpPromptRefused, parseNativeMcpPromptSelection, useNativeMcpPrompt } from "../mcp/nativeMcpPrompts.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { loadNativeMcpConfiguration, NativeMcpConfigError, projectRootForMcpConfig, resolveNativeMcpServer } from "../setup/nativeMcpConfig.js";
@@ -76,7 +76,12 @@ export function prepareMcpPromptForRun(io: AgentLoopCliIo, options: PromptRunSel
         if (denied !== undefined) throw new NativeMcpPromptRefused("hook", `prompt refused by hook: ${denied}`);
         return prompt;
       },
-      resolveServer: () => resolveNativeMcpServer(config, { ...options, workspace }) });
+      resolveServer: async () => {
+        const server = await resolveNativeMcpServer(config, { ...options, workspace });
+        // A key can take its time (a password program waits for its person), so the list is asked again now.
+        try { refuseKeptOffRequest(options, workspace); return server; }
+        catch (error) { throw error instanceof McpKeptOff ? new NativeMcpPromptRefused("connection", error.message) : error; }
+      } });
   } catch (error) {
     const message = error instanceof NativeMcpConfigError || error instanceof McpScopeError || error instanceof NativeMcpPromptRefused
       ? shownServerText(error.message, 768) : "The explicit MCP prompt config could not be read.";

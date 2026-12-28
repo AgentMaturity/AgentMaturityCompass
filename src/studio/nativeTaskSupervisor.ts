@@ -474,7 +474,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       manual(actor, id, intent === "end-permission" ? "retirement" : false);
       return shown(await service.release(actor, id, rev, intent));
     },
-    async resume(actor, id, rev) { manual(actor, id); return service.resume(actor, id, rev); },
+    async resume(actor, id, rev, byItself) { manual(actor, id); return service.resume(actor, id, rev, byItself); },
     async fork(actor, id, input) { manual(actor, id); return service.fork(actor, id, input); },
     async verify(actor, id, rev) { manual(actor, id, true); return shown(await service.verify(actor, id, rev)); },
     archive(actor, id, rev) { manual(actor, id, true); return shown(service.archive(actor, id, rev)); },

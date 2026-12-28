@@ -85,7 +85,8 @@ export type NativeTaskPrompt =
   | { readonly prompt?: never; readonly input: NativeTaskStructuredInput };
 /** Keep the historical text-only NativeTaskStart type available to existing callers. */
 export type NativeTaskStartRequest = Omit<NativeTaskStart, "prompt"> & NativeTaskPrompt;
-/** `byItself`: the message waited until the AI was free, and the open page sent it without another press. */
+/** `byItself`: the open page sent the message without a press, such as one that waited until the AI was free or a question that comes again.
+ * A chat that its person paused refuses it. */
 export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly way?: NativeTaskWay; readonly wayBefore?: "ask-all"; readonly byItself?: true };
 export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
@@ -252,13 +253,19 @@ export interface NativeTaskView {
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
   readonly forkedFrom?: string; readonly continuedBy?: string;
   /** Without a question another AI answered this message, because this one did not. The settings of the person allowed it. */
-  readonly wentByItself?: readonly number[];
   readonly tookOver?: { readonly provider: NativeTaskProvider; readonly message: number };
+  /** The numbers of the messages that went out without a press. */
+  readonly wentByItself?: readonly number[];
+  /** Its person paused this chat, and nothing goes into it by itself until they go on. A chat that AMC let rest does not have it (src/studio/nativeTaskPause.ts). */
+  readonly pausedByPerson?: true;
   readonly turnEndReason: string | null; readonly error: string | null;
   /** The limit that the last answer reached. */
   readonly stop?: NativeTaskStop;
   /** A limit that is nearly used up, after an answer that ended while this AMC runs. */
   readonly near?: import("./nativeTaskNear.js").NativeTaskNear;
+  /** What did not end cleanly when the program behind the chat was stopped, each in a sentence: the writer of its record, the program itself,
+   *  or its temporary permission. `error` holds these words too, as long as nothing else is written there. */
+  readonly cleanup?: readonly string[];
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
   readonly verificationReason?: "MONITOR_PIN_REQUIRED";
@@ -296,6 +303,8 @@ type NativeTaskFork = z.infer<typeof nativeTaskForkSchema>;
 export interface NativeTaskKeys {
   readonly closed: { readonly words: string; readonly exposed?: Error } | null;
   readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null; readonly address?: string;
+    /** The password program that AMC asks for this key. AMC keeps none then. */
+    readonly asks?: string;
     /** Why the key that one agent has for itself is missing or does not count any more. */
     readonly problem?: string }[];
 }
@@ -332,11 +341,13 @@ export interface NativeTaskService {
   background(actor: NativeTaskActor, taskId: string, stop?: string): Promise<{ readonly commands: readonly BackgroundCommand[]; readonly stopped: boolean } | null>;
   stopHelper(actor: NativeTaskActor, taskId: string, expectedRevision: number, helperId: string): Promise<"stopped" | "finished">;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
-  release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "end-permission"): Promise<NativeTaskView>;
+  /** `pause`: its person lets the chat rest, and the record keeps that. `rest`, or no word: AMC does, and it leaves no mark. */
+  release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "pause" | "rest" | "end-permission"): Promise<NativeTaskView>;
   /** Puts the answer to `message`, a short form, in the place of the older part of the AI's memory. */
   goPast(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly how: "more" | "none" }): Promise<NativeTaskView>;
   shorten(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly message: number }): Promise<NativeTaskView>;
-  resume(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
+  /** `byItself`: nobody pressed for it, so a chat that its person paused stays paused. */
+  resume(actor: NativeTaskActor, taskId: string, expectedRevision: number, byItself?: true): Promise<NativeTaskView>;
   verify(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   /** fork (P2-13): the child task's own request ID, and the parent's current revision. */
   fork(actor: NativeTaskActor, taskId: string, input: NativeTaskFork): Promise<NativeTaskView>;

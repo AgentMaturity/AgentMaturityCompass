@@ -19,7 +19,7 @@ function fixture() {
   const file = join(root, ".credentials.yaml");
   const env = { AMC_VAULT_PASSPHRASE: pass, AMC_HOME: root };
   const open = (given: NodeJS.ProcessEnv = env) => new LocalCredentialsService({ homeDir: root, env: given,
-    projectDir: null, includeDotenv: false, watch: false });
+    projectDir: null, workspace: null, includeDotenv: false, watch: false });
   const raw = () => readFileSync(file, "utf8");
   return { root, file, env, open, raw };
 }
@@ -57,7 +57,7 @@ test("a process that can work without saved keys may start while the file is loc
   await first.close();
   const before = f.raw();
   const env: NodeJS.ProcessEnv = { AMC_VAULT_PASSPHRASE: otherWorkspace, GROQ_API_KEY: "from-the-environment" };
-  const open = () => new LocalCredentialsService({ homeDir: f.root, env, projectDir: null, includeDotenv: false, watch: false, allowLocked: true });
+  const open = () => new LocalCredentialsService({ homeDir: f.root, env, projectDir: null, workspace: null, includeDotenv: false, watch: false, allowLocked: true });
   const store = open();
   expect(store.locked?.words).toContain("This workspace cannot open the keys saved on this computer.");
   expect([store.resolve(key), store.resolve(other)]).toEqual([null, "from-the-environment"]);
@@ -169,7 +169,7 @@ test("a remembered operator session can reopen and update its encrypted keys wit
   const f = fixture(), project = join(f.root, "workspace");
   const { unlockVault, lockVault } = await import("../src/vault/vault.js");
   const { vi } = await import("vitest");
-  const open = () => new LocalCredentialsService({ homeDir: f.root, projectDir: null, includeDotenv: false, watch: false });
+  const open = () => new LocalCredentialsService({ homeDir: f.root, projectDir: null, workspace: null, includeDotenv: false, watch: false });
   try {
     vi.stubEnv("AMC_VAULT_PASSPHRASE", pass);
     initWorkspace({ workspacePath: project, trustBoundaryMode: "isolated" });

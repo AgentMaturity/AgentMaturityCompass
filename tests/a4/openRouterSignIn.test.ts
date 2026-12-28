@@ -65,7 +65,7 @@ function cancel(open: URL, says: Record<string, string> = { error: "access_denie
 }
 const visit = async (url: URL, init?: RequestInit) => { const reply = await companies.browser(url, init); return [reply.status, await reply.text()]; };
 async function stored(): Promise<string | null> {
-  const store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
+  const store = new LocalCredentialsService({ watch: false, projectDir: null, workspace: null, includeDotenv: false });
   try { return store.resolve(credentialRef("OPENROUTER_API_KEY")); } finally { await store.close(); }
 }
 const refused = [400, "This sign-in link is invalid or expired. Return to AMC and try again."];

@@ -32,33 +32,79 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
 };
 export interface FoundFormatter { readonly name: string; readonly path: string; readonly endings: readonly string[]; readonly note: string | null }
 
-/** Where people put such programs. An app that somebody opens with a click often knows none of these folders. */
-const usualFolders = (): readonly string[] => ["/opt/homebrew/bin", "/usr/local/bin", ...[["go", "bin"], [".local", "bin"], [".cargo", "bin"]].map(parts => join(homedir(), ...parts))];
-function find(name: string, workspace: string): string | null {
+/** Where people put such programs. An app that somebody opens with a click often knows none of these folders. `home`: the home folder by another of its names. */
+export const usualFolders = (home = homedir()): readonly string[] => ["/opt/homebrew/bin", "/usr/local/bin", ...[["go", "bin"], [".local", "bin"], [".cargo", "bin"]].map(parts => join(home, ...parts))];
+/** Whether a hook can take the copy of a program at this path. Without it every copy outside the folder serves. */
+type Serves = (path: string) => boolean;
+/** The first copy that serves, in the folders of PATH and then in the usual ones. */
+function find(name: string, workspace: string, serves?: Serves): string | null {
   for (const folder of hookChildPath(workspace, [process.env.PATH ?? "", ...usualFolders()].join(delimiter)).split(delimiter).filter(Boolean)) {
     const path = join(folder, name);
     try {
       if (outsideHookWorkspace(workspace, path) === null || !statSync(path).isFile()) continue;
       accessSync(path, constants.X_OK);
+      if (serves?.(path) === false) continue;
       return path; // the name in the folder, not what it leads to: it stays the same when the program gets newer
     } catch { /* not in this one */ }
   }
   return null;
 }
-/** The ones that stand on this computer, outside the folder. */
-export function formattersHere(workspace: string): readonly FoundFormatter[] {
-  return Object.entries(FORMATTERS).flatMap(([name, { endings, needs, note }]) => {
-    const path = needs !== undefined && find(needs, workspace) === null ? null : find(name, workspace);
-    return path === null ? [] : [{ name, path, endings, note: note ?? null }];
+/**
+ * What the ready hook for this one starts, by whole paths: the program itself, then the one that it needs to run. Null
+ * for one that has no copy here that serves.
+ */
+export function formatterPrograms({ name }: Pick<FoundFormatter, "name">, workspace: string, serves?: Serves): readonly (string | null)[] {
+  const { needs } = FORMATTERS[name]!;
+  return [name, ...(needs === undefined ? [] : [needs])].map(one => find(one, workspace, serves));
+}
+/** The ones that stand on this computer, outside the folder. `serves`: only with copies that it takes. */
+export function formattersHere(workspace: string, serves?: Serves): readonly FoundFormatter[] {
+  return Object.entries(FORMATTERS).flatMap(([name, { endings, note }]) => {
+    const [path, ...needed] = formatterPrograms({ name }, workspace, serves);
+    return path === null || path === undefined || needed.includes(null) ? [] : [{ name, path, endings, note: note ?? null }];
   });
 }
 
-/** Runs the program on each file of the call that it knows. One file that it cannot read does not stop the others. */
-export function formatHook({ name, path }: Pick<FoundFormatter, "name" | "path">, workspace: string): ReadyHook {
-  const { endings, words, needs, program } = FORMATTERS[name]!, beside = needs === undefined ? null : find(needs, workspace);
+/**
+ * The first lines of a hook that counts in all folders. Each start is in another folder, so the script itself looks where
+ * its programs stand. It goes the way to each program name by name and reads every link on it. Before each name it asks
+ * whether the folder that it came to is the folder of the chat (`-ef`: the same folder on the disk). So it finds a program
+ * inside under every spelling of that folder, such as other capitals, and also a link inside that leads out again, as
+ * `wayOf` in personHooks.ts does. Then it starts nothing: the script ends with code 2, and the line is its reason. A place
+ * that it cannot find out ends it the same way, and so does a shell that does not know `-ef`.
+ */
+const outsideTheFolder = (programs: readonly string[]): string => `# This hook counts in all folders. So its programs, and every link on the way to them, must stand outside the folder where the AI works.
+no() { printf '%s\\n' "$1" >&2; exit 2; }
+command -v readlink >/dev/null 2>&1 || no "This hook did not find the command readlink, so it started nothing. On most computers it stands in /usr/bin, and AMC's PATH has to name that folder."
+[ "$AMC_WORKSPACE" -ef "$AMC_WORKSPACE" ] || no "This hook did not find the folder where the AI works, so it started nothing."
+for program in ${programs.map(quoted).join(" ")}; do
+  at= rest=$program links=0
+  while [ -n "$rest" ]; do
+    [ "\${at:-/}" -ef "$AMC_WORKSPACE" ] && no "$program stands in the folder where the AI works or is reached through it, so an AI could change it. This hook started nothing. On the page Hooks a person can switch these hooks off here."
+    rest=\${rest#/}; name=\${rest%%/*}; rest=\${rest#"$name"}
+    case "$name" in ''|.) continue ;; ..) at=\${at%/*}; continue ;; esac
+    if [ -L "$at/$name" ]; then
+      links=$((links + 1))
+      next=$(readlink "$at/$name") && [ "$links" -le 40 ] || no "This hook could not find out where $program stands, so it started nothing. On the page Hooks a person can switch it off."
+      case "$next" in /*) at= ;; *) next=/$next ;; esac
+      rest=$next$rest
+    else
+      at=$at/$name
+    fi
+  done
+  [ -e "$at" ] || no "This hook did not find $program, so it started nothing. Install it there again, or switch this hook off on the page Hooks."
+done
+`;
+
+/**
+ * Runs the program on each file of the call that it knows. One file that it cannot read does not stop the others.
+ * `serves`: for a hook that counts in all folders, which copies of a program it takes.
+ */
+export function formatHook({ name, path }: Pick<FoundFormatter, "name" | "path">, workspace: string, serves?: Serves): ReadyHook {
+  const { endings, words, needs, program } = FORMATTERS[name]!, beside = formatterPrograms({ name }, workspace, serves)[1] ?? null, programs = beside === null ? [path] : [path, beside];
   return { name: `format-${name}`, event: "PostToolUse", matcher: "fs.write|fs.edit|apply_patch", why: `Puts each changed file in order with ${name}.`, script: `# AMC wrote this. After the AI changed files, ${name} puts them in order.
 # AMC_HOOK_FILES holds their full paths, one on each line.
-${beside === null ? "" : `PATH=${quoted(beside.slice(0, -needs!.length - 1))}:"$PATH"; export PATH\n`}${program !== undefined ? `exec node -e ${quoted(program)} ${quoted(path)} ${quoted(endings.join("|"))}\n` : `printf '%s\\n' "$AMC_HOOK_FILES" | {
+${serves === undefined ? "" : outsideTheFolder(programs)}${beside === null ? "" : `PATH=${quoted(beside.slice(0, -needs!.length - 1))}:"$PATH"; export PATH\n`}${program !== undefined ? `exec node -e ${quoted(program)} ${quoted(path)} ${quoted(endings.join("|"))}\n` : `printf '%s\\n' "$AMC_HOOK_FILES" | {
   failed=0
   while IFS= read -r file; do
     case "$file" in

@@ -1,3 +1,4 @@
+import { pickTeam } from "./pickOne.js";
 import { confirmPress, esc } from "./pageKit.js";
 import { applyRoleGates, getCurrentUser } from "./api.js";
 import { renderRequestCard } from "./components/requestCard.js";
@@ -102,6 +103,7 @@ export async function renderAuditRequestsPage(params, saved = null) {
     const id = event.target.value;
     root.querySelector("#controlChoice").textContent = id ? titles.get(id) + " · " + id : "";
   });
+  if (auditor) void pickTeam(root.querySelector("#auditReqNode"));
   root.querySelector("#auditReqScope")?.addEventListener("change", event => {
     root.querySelector("#auditAgentChoice").hidden = event.target.value !== "AGENT";
     root.querySelector("#auditNodeChoice").hidden = event.target.value !== "NODE";
@@ -136,6 +138,7 @@ export async function renderAuditRequestsPage(params, saved = null) {
           }
         } else if (action === "reject") await apiPost(path + "/reject", {});
         else if (action === "fulfill") out = await apiPost(path + "/fulfill", {});
+        window.dispatchEvent?.(new Event("amc-requests-changed")); // the number beside Approvals counts again (look/frame.js)
         await renderAuditRequestsPage(params, out?.export);
       } finally { button.disabled = false; }
     });

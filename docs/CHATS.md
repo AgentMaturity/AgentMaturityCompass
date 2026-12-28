@@ -35,7 +35,7 @@ The project names are your own marks. The signed record does not hold them.
 
 ## See which answers are new
 
-You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
+You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. **Mark all as read** beside it takes every dot away at once. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
 
 When you come back after your computer slept, or after the page was out of sight, AMC looks once at all chats and says in one line what you missed, for example "While you were away: 1 answer is ready. 1 chat waits for you." The Mac app sends its notices for that time too, if you have them on.
 
@@ -171,7 +171,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc sessions list --away` | Shows what you put away |
 | `amc session open 3f2a` | Goes on with the chat |
 | `amc session check 3f2a` | Checks the signed record of the chat and says in words what the check found. Without a chat it takes the newest one |
-| `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
+| `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words. In an open chat, type `/rename The garden` or `/rename ""` |
 | `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
 | `amc usage --by project` | Shows what your projects cost |
 | `amc session plan 3f2a` | Says which files that the chat changed stood in its plan, and which did not |

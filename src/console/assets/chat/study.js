@@ -100,11 +100,11 @@ export function studyPlan(view, turn) {
 
 let going = ""; // the question of a search that this page sent. When its answer is complete, the next one goes out
 
-async function send(api, study, words) {
+async function send(api, study, words, byItself) {
   going = clean(words);
   addEventListener("amc-session-ended", () => { going = ""; }, { once: true });
   api.say(study.next < study.parts.length ? `Part ${study.next + 1} of ${study.parts.length}.` : "AMC asks for the report.");
-  if (await ask(api, words) === false) { going = ""; api.draw({}); }
+  if (await ask(api, words, [], undefined, false, byItself) === false) { going = ""; api.draw({}); }
 }
 
 /** The addresses that the answers name, or the files that the AI opened, each once, with the words that stood there. */
@@ -123,14 +123,15 @@ function sourcesOf(study) {
   return [...found.values()];
 }
 
-function next(api, study, report = study.next >= study.parts.length) {
+/** `byItself`: the answer before it is complete, and nobody pressed now. */
+function next(api, study, report = study.next >= study.parts.length, byItself = false) {
   const view = now(api.state), where = placeOf(view);
-  if (report) return send(api, { ...study, next: study.parts.length }, reportAsk(sourcesOf(study), view.can.limits.maxPromptBytes));
+  if (report) return send(api, { ...study, next: study.parts.length }, reportAsk(sourcesOf(study), view.can.limits.maxPromptBytes), byItself);
   if (!where) return refuse(api, "The web is off in this chat. Switch it on below, then go on.");
-  return send(api, study, partAsk(study.parts, study.next, where));
+  return send(api, study, partAsk(study.parts, study.next, where), byItself);
 }
 
-/** Called after an answer that this page followed. A message that waits goes first, and after a stop or a fault the person decides. */
+/** Called after an answer that this page followed. A message that waits goes first, and after a stop, a pause or a fault the person decides. */
 export function goOnStudy(api) {
   const { fresh, fail, changing, steering, signedOut, halted, open: id } = api.state;
   if (!going || !fresh || signedOut || fail || changing || steering || waitsIn(id)) return;
@@ -138,7 +139,7 @@ export function goOnStudy(api) {
   if (view.task?.handed && !view.task.handed.answered) return; // a plan or a question of the AI waits for the person
   if (quiet(view) || last?.you !== going || view.task.turnEndReason !== "complete" || view.task.stop || halted === view.task.lastClientRequestId) return;
   going = "";
-  if (study?.parts && !study.report) void next(api, study);
+  if (study?.parts && !study.report) void next(api, study, undefined, true);
 }
 
 /** The line above the field: which part it is, and what goes on by itself. */

@@ -35,10 +35,17 @@ const ownForm = ({ typed }) => html`<section class="pro"><h2>One of your own</h2
     ${field("n-seconds", "Seconds it may take, at most 60", html`<input id="n-seconds" name="seconds" type="number" min="1" max="60" required value="${typed.seconds ?? "10"}">`)}
     ${field("n-runs", "What runs", picks("n-runs", "runs", RUNS, typed.runs ?? "sh"))}
     <div class="k-by-script">${field("n-script", "The script", html`<textarea id="n-script" name="script" rows="10" maxlength="65536" spellcheck="false" autocapitalize="off">${typed.script ?? ""}</textarea>`)}</div>
-    <div class="k-by-program">${field("n-path", "Its whole path", html`<input id="n-path" name="path" type="text" maxlength="1024" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="n-path-hint" placeholder="/usr/local/bin/my-check" value="${typed.path ?? ""}">`, "It has to stand outside this folder. An AI could change one inside.")}</div>
+    <div class="k-by-program">${field("n-path", "Its whole path", html`<input id="n-path" name="path" type="text" maxlength="1024" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="n-path-hint" placeholder="/usr/local/bin/my-check" value="${typed.path ?? ""}">`, "It has to stand outside this folder. For a hook in all your folders it has to stand outside every project. An AI could change one inside.")}</div>
     ${send}</form></section>`;
 
-/** Exactly what will stand in the folder, before the password. */
+/** One folder or all of them. A place that takes no new hook now says why. */
+function where({ start, typed }) {
+  const open = [["", "Only in this folder", start.not], ["1", "In all my folders", start.notEverywhere]];
+  return html`<div class="k-where">${field("n-where", "Where does it count?", picks("n-where", "where", open.filter(([, , not]) => !not), typed.everywhere ? "1" : ""),
+    open.find(([, , not]) => not)?.[2] ?? "Hooks for all folders stand in AMC's own folder. No project brings them along or changes them.")}</div>`;
+}
+
+/** Exactly what will stand there, before the password. */
 const words = form => form?.kind === "import" ? { title: "Take them over", yes: "Take them over", here: ["Your hooks are here.", "You trust them."] }
   : { title: "Add this hook", yes: "Add it", here: ["Your hook is here.", "You trust it."] };
 export const look = ({ shown, form }) => html`${lede("Read it first.", "This is what AMC writes.", `${shown.why ? shown.why.replace(/\.?$/, ". ") : ""}${shown.sentence}`)}
@@ -54,9 +61,10 @@ export function newHookView(s) {
   if (fallback) return fallback;
   const way = back("./hooks", "Hooks");
   if (s.added) return html`${way}${newHooksAreHere(s)}`;
-  if (s.readOnly || s.start.not) return html`${way}${notice(s)}${lede("A new hook.", "Not now.", s.start.not ?? "")}`;
+  if (s.readOnly || (s.start.not && s.start.notEverywhere)) return html`${way}${notice(s)}${lede("A new hook.", "Not now.", s.start.not ?? "")}`;
   if (s.shown) return html`${way}${look(s)}`;
-  return html`${way}${lede("A new hook.", "What should it do?", "It runs with your rights, outside the fence. While this folder has hooks, AMC does not start Claude Code or Codex as helpers here.")}
+  return html`${way}${lede("A new hook.", "What should it do?", "It runs with your rights, outside the fence. Where hooks run, AMC does not start Claude Code or Codex as helpers.")}
+    ${where(s)}
     <ul class="k-cards">${formatCard(s)}${keepCard(s)}</ul>${ownForm(s)}`;
 }
 
@@ -71,22 +79,26 @@ function formOf(kind, typed) {
 const missing = ({ kind, names, runs, ids }) => kind === "import" ? ids.length === 0 && "Tick at least one hook first." : kind === "keep" ? names.length === 0 && "Name at least one file or folder." || names.length > 20 && "Name at most 20."
   : kind === "own" && (runs.by === "program" ? !runs.path && "Write the whole path of the program." : !runs.text.trim() && "Write the script first.");
 
+const everywhere = typed => typed?.everywhere ? { everywhere: true } : {};
+
 export const newHookActs = {
   "n-back": (_, b, api) => { api.draw({ shown: null }); document.querySelector("#main h1")?.focus(); },
   "n-add": (_, b, api) => api.show(html`<h2 tabindex="-1">${words(api.state.form).title}</h2><p>${api.state.shown.sentence}</p><p>${api.state.shown.counts}</p>${secret("n-confirm", "", words(api.state.form).yes)}`, { label: "Confirm your decision", look: "ask" }),
   ...writes({
     "n-look": async (kind, control, api) => {
       const typed = { ...api.state.typed, ...Object.fromEntries(new FormData(control)), ids: new FormData(control).getAll("ids") }, form = formOf(kind, typed), empty = missing(form);
+      const place = document.getElementById("n-where");
+      if (place) typed.everywhere = place.value === "1";
       if (empty) { api.toast(empty, { stay: true }); return; }
-      const shown = await change(api, "hooks/form", { form });
+      const shown = await change(api, "hooks/form", { form, ...everywhere(typed) });
       api.draw({ typed, form, shown });
       scrollTo(0, 0);
       document.querySelector("#main h1")?.focus();
     },
     "n-confirm": async (_, control, api) => {
-      const password = takePassword(control), { form, shown } = api.state;
+      const password = takePassword(control), { form, shown, typed } = api.state;
       if (!password) return;
-      await change(api, "hooks/add", { form, mark: shown.mark, password });
+      await change(api, "hooks/add", { form, mark: shown.mark, password, ...everywhere(typed) });
       api.shut();
       api.draw({ added: shown.counts, shown: null, typed: {} });
       document.querySelector("#main h1")?.focus();

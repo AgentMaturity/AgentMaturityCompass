@@ -31,10 +31,11 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
 const reviewSchema = z.strictObject({ name: z.string().min(1).max(200), sourcePath: z.string().min(1), treeSha256: sha,
   decision: z.enum(["accepted", "rejected"]), at: z.iso.datetime(), by: z.literal("command") });
-const markSchema = z.strictObject({ origin: z.enum(["agent-authored", "imported", "plugin"]), at: z.iso.datetime(),
-  from: z.string().max(4096).optional() });
 // HP-30: a plugin fetched with `--git` keeps where it came from: an https URL (never with credentials) and the full commit.
-const gitSourceSchema = z.strictObject({ url: z.string().max(2048).regex(/^https:\/\/[a-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/), commit: z.string().regex(/^[0-9a-f]{40}$/) });
+const gitSourceSchema = z.strictObject({ url: z.string().max(2048).regex(/^https:\/\/[a-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/), commit: z.string().regex(/^[0-9a-f]{40}$/),
+  /** The branch or tag that a person named: a newer version is looked for there. */ ref: z.string().max(200).optional() });
+const markSchema = z.strictObject({ origin: z.enum(["agent-authored", "imported", "plugin"]), at: z.iso.datetime(),
+  from: z.string().max(4096).optional(), /** Where exactly an imported skill stands. */ source: gitSourceSchema.extend({ folder: z.string().max(1024) }).optional() });
 const pluginSchema = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), root: z.string().min(1), manifestSha256: sha,
   source: gitSourceSchema.optional(), addedAt: z.iso.datetime() });
 const storeSchema = z.strictObject({ type: z.literal("amc.skill-trust"), version: z.literal(1),

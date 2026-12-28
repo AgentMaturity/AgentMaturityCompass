@@ -47,7 +47,7 @@ import { isActionClass } from "../governor/actionCatalog.js";
 import { checkToolsetReadiness, matchesToolSelection } from "../agent/agentToolset.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations } from "../setup/nativeMcpConfig.js";
-import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
+import { McpKeptOff, mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { listFits } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -428,7 +428,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
   // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
   const key = keyForAgent(init.workspace, init.agentId, route);
-  if (credentials.locked !== null && key !== null && credentials.resolve(credentialRef(key)) === null) throw credentials.locked;
+  if (credentials.locked !== null && key !== null && !credentials.describe(credentialRef(key)).configured) throw credentials.locked;
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to
@@ -534,7 +534,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     onApprovalRaised: event => {
       if (approvalRaised) approvalRaised(session.sessionId, event);
       else stderr.write(`amc acp: signed approval pending: ${event.approvalRequestId}\n`);
-    } });
+    } })
+    // The person keeps one of this session's tool programs off (src/mcp/mcpUse.ts). The editor gets the sentence and the code of the list.
+    .catch((error: unknown) => { throw error instanceof McpKeptOff ? new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: error.code }) : error; });
   };
   /**
    * Both fork operations acquire the lease before opening a child. Standard fork

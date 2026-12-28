@@ -6,7 +6,7 @@ import { LocalCredentialsService } from "../src/credentials/localCredentialsServ
 
 test("a sign-in supports locked modification only, including removal", async () => {
   const env = { ...process.env, AMC_VAULT_PASSPHRASE: randomUUID() };
-  const store = new LocalCredentialsService({ env, path: process.env.AMC_HOME + "/store", projectDir: null, includeDotenv: false, watch: false });
+  const store = new LocalCredentialsService({ env, path: process.env.AMC_HOME + "/store", projectDir: null, workspace: null, includeDotenv: false, watch: false });
   const ref = credentialRef("AMC_CHATGPT_SIGN_IN_" + "a".repeat(32)), other = credentialRef("OTHER_KEY");
   const value = randomUUID(), otherValue = randomUUID();
   try {

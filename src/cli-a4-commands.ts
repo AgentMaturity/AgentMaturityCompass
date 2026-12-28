@@ -58,7 +58,8 @@ export const GUIDE_START = [
   "  Aspire (what the agent is for) → Assemble (build it) → Adapt (fit it to your context and rules) → Activate (release and deploy).",
   "Each stage runs the same steps: answer the questions, confirm what AMC understood, explain, propose, get the direction approved,",
   "  build, review, get the completion approved.",
-  "Approvals need a second person: the person who wrote or built a stage cannot approve it (separation of duties). Add one in the",
+  "Who works alone gives the first approvals themselves while the risk is low or medium: both of Aspire, and the direction of Assemble.",
+  "  All others need a second person: who wrote or built a stage cannot approve it (separation of duties). Add one in the",
   "  workspace folder with `amc user add --username <name> --role APPROVER`, then add them to the project on its Members card.",
   "  Later gates need two approvers, and Adapt's completion needs one of them to hold AUDITOR (`--role APPROVER,AUDITOR`).",
   "  A second person in the same workspace meets separation of duties; it is not an independent review."

@@ -8,7 +8,8 @@ import { onlyTools } from "../cli/onlyTools.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import type { ActionClass } from "../types.js";
 import { chatWithoutMcp, mcpForChat, type ChatServers, type McpForChat } from "../mcp/mcpForChat.js";
-import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
+import { mcpWordsInChat } from "../mcp/mcpNeeds.js";
+import { McpKeptOff, mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { chatApprovalMode, chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
@@ -71,7 +72,8 @@ export interface ChatRouteInput {
   readonly guide: NativeFirstUseGuide;
   /** The tool level of an old chat. It stands in for the default, never for the person's choice, so its approval gate stays. */
   readonly savedTools: string | undefined;
-  /** What the person typed beside a mode, before the preset's values came in: refused there, a preset's is replaced. */
+  /** What the person typed beside a mode, before the preset's values came in: refused there, a preset's is replaced. One object
+   *  for the whole chat: a later read knows by it that the chat is open. */
   readonly explicitApproval: { readonly tools: string | undefined; readonly risk: string | undefined };
   readonly validation: ReturnType<typeof resolveNativeValidationSelection>;
   /** The tool programs that this chat goes on with; undefined for a new chat, which takes those of today, null when nobody knows. */
@@ -94,6 +96,9 @@ export function stopsThisMonth(workspace: string, { options, provider, model }: 
   assertMonth(workspace, person, provider);
   return withMonth(options.stop, monthStop(workspace, person, { provider, model }, sessionId));
 }
+
+/** The chats that have a route. They are open, so there a sentence names `/mcp` and not the command of the terminal. */
+const openChats = new WeakSet<ChatRouteInput["explicitApproval"]>();
 
 /** Reads the route, or throws with the words that the person sees. */
 export function readChatRoute(input: ChatRouteInput): ChatRoute {
@@ -129,7 +134,9 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if ((approvalClass !== undefined && !isActionClass(approvalClass)) || !["low", "medium", "high", "critical"].includes(approvalRisk) || (options.approveRisk !== undefined && approvalClass === undefined)) {
     throw new Error("Choose a valid --approve-tools action class and --approve-risk low, medium, high, or critical.");
   }
-  options = { ...options, ...mergeScopedMcpSelection({ ...options, mcp: options.mcp === false ? undefined : options.mcp }, workspace), mcp: options.mcp };
+  const words = openChats.has(explicitApproval) ? mcpWordsInChat : (said: string): string => said;
+  try { options = { ...options, ...mergeScopedMcpSelection({ ...options, mcp: options.mcp === false ? undefined : options.mcp }, workspace), mcp: options.mcp }; }
+  catch (error) { throw error instanceof McpKeptOff ? new McpKeptOff(words(error.message), error.code) : error; }
   if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) throw new Error("--mcp-config-sha256 requires --mcp-config.");
   const picked = onlyTools(workspace, options.onlyTools, { toolMode: tools, preset: input.fixedTools, delegate: options.delegate === true,
     mcp: (options.mcpConfig ?? []).length > 0, code: false, checks: validation?.checks });
@@ -139,10 +146,12 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   try { if (options.mcpConfig !== undefined && options.mcpConfig.length > 0) named = namedServers(workspace, tools, asksPerson ? reviewClass : null, options.mcpConfig, options.mcpConfigSha256); }
   catch (error) { throw error instanceof NativeMcpConfigError ? error : new Error("MCP chat preflight refused before server startup."); }
   const mcpArgs = named.flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
-  const mcp = mcpForChat({ workspace, credentialsHome: options.credentialsHome, began: input.servers, approvalClass: reviewClass,
+  const chosen = mcpForChat({ workspace, credentialsHome: options.credentialsHome, began: input.servers, approvalClass: reviewClass,
     without: options.mcp === false ? "" : picked !== undefined ? "This chat has its own list of tools, so tool programs stay out." : chatWithoutMcp({ tools, toolsTyped: input.options.tools !== undefined, fixedTools: input.fixedTools, onlyPlans: mode?.mode === "plan", asks: asksPerson }),
     typed: { paths: options.mcpConfig ?? [], pins: options.mcpConfigSha256 } });
-  if (mcp.stop !== null) throw new Error(mcp.stop);
+  if (chosen.stop !== null) throw new Error(words(chosen.stop));
+  // The chat prints these lines when it is open, also the first ones.
+  const mcp: McpForChat = { ...chosen, says: chosen.says.map(mcpWordsInChat) };
   // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there. Servers
   // named by hand and delegation add tools only the run knows, so those chats are left to the run's own check.
   const readiness: ToolsetReadiness | null = tools === "workspace" && mcpArgs.length === 0 && options.delegate !== true ? checkToolsetReadiness(workspace, { additionalCapabilities: mcp.reviewed.flatMap(({ review }) => review.capabilities) }) : null;
@@ -182,5 +191,6 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined,
     servers: mcp.kept.length === 0 ? undefined : mcp.kept
   }).filter(([, value]) => value !== undefined)) as ChatSettings;
+  openChats.add(explicitApproval);
   return { options, guide, goesTo: to.baseUrl, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args: argsWith(options.stop), argsWith, validationArgs, settings };
 }

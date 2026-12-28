@@ -7,7 +7,7 @@ import { heading, triedWords } from "../../../src/console/assets/hooks/facts.js"
 test("the page Hooks starts its own program and has words for every state", () => {
   expect(readFileSync("src/console/pages/hooks.html", "utf8")).toContain("./assets/hooksPage.js");
   const states = ["none", "works", "off", "folder-not-trusted", "turned-off", "waiting", "changed", "gone", "invalid"];
-  expect(new Set(states.map(state => heading({ state, hooks: [{}] }).join(" "))).size).toBe(states.length);
+  expect(new Set(states.map(state => heading({ state, hooks: [{}], mine: null }).join(" "))).size).toBe(states.length);
   expect(triedWords({ answer: "refused", reason: "Not here.", milliseconds: 40, tool: "fs.write" })).toBe("It refused. It said: Not here. 40 ms. AMC made up an action with fs.write, and nothing was done.");
 });
 

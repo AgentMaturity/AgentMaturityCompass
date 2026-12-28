@@ -15,7 +15,7 @@ const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { ac
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
 const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
 const WITHOUT = ["Ask without tool programs", { act: "ask-plain" }];
-const HOUSE = ["Open House rules", { to: "./house-rules" }];
+const HOUSE = ["Open House rules", { to: "./house-rules" }], HOOKS = ["Open Hooks", { to: "./hooks" }];
 const NETWORK = ["Set up the company network", { to: "./settings#computer" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
@@ -38,6 +38,7 @@ const FAILS = {
     `${KEPT} An AI with a key also answers from elsewhere.`, other(at)],
   missing: ({ ai }) => [`No key from ${companyOf(ai)} is saved.`, `${KEPT} They go out when the key is there.`,
     ["Put in a key", { act: "ways", val: "key" }]],
+  keyProgram: ({ ai }) => [`Your password program gave no key for ${companyOf(ai)}.`, `Nothing was sent. ${KEPT} Unlock the program, then try again, or press Test the key under Connections to see why.`, AGAIN],
   nameless: ({ ai }) => [`AMC does not know which AI of ${companyOf(ai)} should answer.`,
     `${KEPT} They go out when you have chosen one.`, ["Choose one", { act: "who" }]],
   refused: ({ ai }) => [`${companyOf(ai)} refused the key.`, `${KEPT} Somebody may have changed or removed the key.`,
@@ -101,6 +102,8 @@ const FAILS = {
     html`Run <code>amc verify all</code>. If you restored the store on purpose or accepted a repair, run
       <code>amc session accept-head --reason "&lt;why&gt;"</code> yourself in a terminal with the vault passphrase or an owner sign-in.
       If the agent is still refused, an owner must check and save its rules again.`, HOUSE],
+  hook: () => ["One of your hooks refused this question.", "Look at it on the page Hooks. Nothing was sent.", HOOKS],
+  hooksWait: () => ["AMC cannot use the hooks here as they are now.", "Look at them on the page Hooks. Nothing was sent.", HOOKS],
   rule: () => ["A rule of this workspace stopped the answer.", "The record says which rule it was.",
     ["Open the record", { to: "./evidence?agent=default" }]],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
@@ -160,7 +163,7 @@ const KINDS = {
   AIS_UNTRUSTED: "untrusted", NATIVE_AIS_UNTRUSTED: "untrusted", AIS_BROKEN: "addresses", AIS_UNREADABLE: "addresses", NATIVE_AIS_UNREADABLE: "addresses", OTHER_ADDRESS: "moved", NATIVE_OTHER_ADDRESS: "moved",
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
-  AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
+  AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", KEY_PROGRAM: "keyProgram", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
   DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced", PICTURE_LIMIT: "pictureLimit",
   DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking", SUMMARY_REFUSED: "summary",
   AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong",
@@ -185,6 +188,18 @@ const NEVER_BEGAN = [
 const noAddresses = (words) => typeof words === "string" && words.includes("cannot check the file .amc/ais.yaml");
 
 const neverClosed = (words) => typeof words === "string" && words.includes("has a part that was never closed");
+
+/** The cards of a bad end that do not know the reason, and the words of AMC that say the same as one of them. */
+export const NO_REASON = ["unknown", "unstarted", "restarted"];
+const SAME = ["AMC could not start this chat. Check your settings and try again.",
+  "AMC stopped before the last answer was finished. It did not send your message a second time. Read the chat, then go on with your next message."];
+const RECORDED = /The signed native turn ended with \w+; no successful task is claimed\./;
+/** The words of AMC about a chat, without the facts that stand on their own (cleanup) and without what the card says already.
+ *  `recorded` is the sentence for a person who reads the record. */
+export function serverWords({ error, cleanup = [] }, fail) {
+  const words = [...cleanup, ...(NO_REASON.includes(fail?.kind) ? SAME : [])].reduce((rest, said) => rest.replaceAll(said, ""), error ?? "");
+  return { plain: words.replace(RECORDED, "").trim(), recorded: words.match(RECORDED)?.[0] };
+}
 
 /** What a refused request means. AMC gave no answer at all when there is no status. */
 export function kindOf(error, ai) {
@@ -211,6 +226,9 @@ export function endedBadly(task, turn) {
   }
   if (task.stop) return null; // the line under the answer says it (stopAt.js)
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
+  // The fixed words of AMC for a question that a hook refused, and for hooks that it cannot use (src/agent/nativeFailureGuidance.ts).
+  if (state === "failed" && /^A prompt hook in this workspace refused /.test(error)) return "hook";
+  if (state === "failed" && /^The hooks that count in this workspace /.test(error)) return "hooksWait";
   if (end === "blocked") return task.handed && !task.handed.answered ? null : "rule"; // an answer that hands something over ends in the same way
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
   if (state === "failed" && history?.status === "not-started") {
@@ -229,6 +247,8 @@ export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);
+  // No record holds a question that a hook refused, so only the window that asked still has its words for a second press.
+  const second = fail.text && (fail.live || fail.why) && { hook: CHANGE, hooksWait: AGAIN }[fail.kind];
   const next = fail.kind !== "aiRules" && fail.next, shorter = fail.kind === "overlong" && fail.short && btn("Shorten now", { act: "shorten", quiet: Boolean(next) });
   if (next && fail.goes) return html`<p class="c-note" role="status">${ico("retry", 18)}<span>${takingOver(fail)}</span></p>`;
   if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
@@ -236,5 +256,5 @@ export function failCard(fail, more = "") {
       ${btn(CHOOSE[0], { act: "who", quiet: true })}${shorter}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${shorter}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${shorter}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}${second && btn(...second)}</div>${more}</div></div>`;
 }

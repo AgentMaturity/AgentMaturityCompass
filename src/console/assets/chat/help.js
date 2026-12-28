@@ -9,7 +9,7 @@ import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { pinAlong } from "./marks.js";
 import { leavesNow, plainChat, take } from "./menus.js";
-import { searchRules, setupProblem, webAccess } from "./setup.js";
+import { RESTS, searchRules, setupProblem, webAccess } from "./setup.js";
 import { takesOver } from "./takeOver.js";
 import { keepsSettings } from "./tune.js";
 import { moveList } from "./waiting.js";
@@ -97,12 +97,13 @@ async function goNext(api, takeOver) {
   } finally { api.set({ changing: false }); }
 }
 
-/** The time has come. Only for the question that the person chose: when the chat went on, or another one is open, nothing goes out. */
+/** The time has come. Only for the question that the person chose: when the chat went on, or another one is open, nothing goes out.
+ *  A chat that AMC let rest starts again for it. When its person paused the chat, nothing goes out, and the card stays for a press. */
 async function goOn(api, { taskId, revision }) {
   const { state } = api, { chat, open, fail } = state;
-  if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly || setupProblem(state)) return;
+  if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly || setupProblem(state).replace(RESTS, "")) return;
   wentOut(taskId, now(state).turns.at(-1).n + 1);
-  await again(api, known(chat.task), { byItself: true });
+  if (await again(api, known(chat.task), { byItself: true }) === false && api.state.open === taskId) api.draw({ fail });
 }
 
 export const acts = {

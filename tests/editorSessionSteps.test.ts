@@ -43,7 +43,7 @@ vi.mock("../src/mcp/mountChosenServers.js", () => ({
     signal,
     start
   }: Parameters<typeof import("../src/mcp/mountChosenServers.js").mountChosenServers>[0]) {
-    return { mounted: [{ mount: await start(servers[0]!, signal, true) }], leftOut: [] };
+    return { mounted: [{ mount: await start({ ...servers[0]!, review: { ...servers[0]!.review, mayStart: () => undefined } }, signal, true) }], leftOut: [] };
   }
 }));
 vi.mock("../src/mcp/nativeMcpAudit.js", () => ({}));

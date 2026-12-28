@@ -1,8 +1,11 @@
 import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { handoffDraftRun, writeHandoffDraft } from "../../session/handoffDraft.js";
 import { handoffFlags } from "../../session/handoffNote.js";
+import { notesOfAmc } from "../../session/memoryParts.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
+import { loadSessionEventHistory } from "../../session/sessionEventHistory.js";
 import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
@@ -11,6 +14,7 @@ import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { attachMentionedFiles } from "../nativeChatInput.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
+import { size } from "./context.js";
 
 /** Below this a short form in six parts saves nothing. */
 const LITTLE = 4000;
@@ -18,8 +22,27 @@ const DRAFTS = join(".amc", "handoff");
 const NOTHING = "Nothing was changed.";
 const byHand = "Write it yourself and use /compact @file.md.";
 
+/** The ids of AMC's own notes to the AI. Null when the rows of this chat cannot be opened. */
+function notesIn(workspace: string, sessionId: string): ReadonlySet<unknown> | null {
+  try { return notesOfAmc(loadSessionEventHistory({ workspace, sessionId }).events.map(row => evidenceWithOpenedMetadata(workspace, row))); }
+  catch { return null; }
+}
+
+/**
+ * One part of the chat as a line: what it is, how large it is, and its id, which the next question takes. A part that a
+ * person shortened keeps its id and holds the words of that person. Its source is another row, so it is no note of AMC.
+ */
+function partLine(part: unknown, notes: ReadonlySet<unknown> | null): string {
+  const { originEventId: id, sourceEventId: source, role, kind, bytes } = (part ?? {}) as Record<string, unknown>;
+  const written = notes === null ? "Message to the AI" : notes.has(source) ? "Note from AMC" : "Your message";
+  const what = kind === "image" ? "Picture" : kind === "audio" ? "Sound" : kind === "tool_use" ? "Step" : kind === "tool_result" ? "Result of a step"
+    : kind === "thinking" ? "Thinking" : role === "system" ? "Instructions" : role === "user" ? written : role === "assistant" ? "Answer" : "Part";
+  const large = typeof bytes === "number" ? size(bytes) : bytes === null ? "not kept any more" : "";
+  return `  ${what.padEnd(18)}${large.padEnd(19)}${typeof id === "string" ? escapeTerminalControls(id) : ""}`.trimEnd();
+}
+
 /** Shortens single parts of the chat in place, chosen by their ids. */
-async function parts({ workspace, amc, question, log, error }: ChatCommandView, sessionId: string): Promise<void> {
+async function parts({ workspace, amc, question, say, log, error }: ChatCommandView, sessionId: string): Promise<void> {
   const listed = await amc(["session", "compact", sessionId, "--list", "--json"]);
   let head: string;
   try {
@@ -27,19 +50,21 @@ async function parts({ workspace, amc, question, log, error }: ChatCommandView, 
     if (listed.code !== 0 && !listed.truncated && plan.ok === false && typeof plan.error === "string") { error(escapeTerminalControls(plan.error)); return; }
     if (listed.code !== 0 || listed.truncated || plan.ok !== true || typeof plan.headEventHash !== "string" || !Array.isArray(plan.entries)) throw new Error("Invalid compaction listing");
     head = plan.headEventHash;
-    log(JSON.stringify(plan.entries, null, 2));
+    say("The parts of this chat in their order. Each line says what a part is, how large it is, and its id.");
+    const notes = notesIn(workspace, sessionId);
+    plan.entries.map(part => partLine(part, notes)).forEach(log);
   } catch { error("Could not read a valid compaction plan. The session was not changed."); return; }
-  const origins = await question("Ordered origin event IDs to summarize (comma separated; blank cancels): ");
+  const origins = await question("Ids of the parts to shorten, next to each other and in this order (with commas; Enter cancels): ");
   if (!origins?.trim()) return;
   const summary = await question("UTF-8 summary file path (blank cancels): ");
   if (!summary?.trim()) return;
   const reason = await question("Reason for this compaction (blank cancels): ");
   if (!reason?.trim()) return;
   const compacted = await amc(["session", "compact", sessionId, "--origins", origins.trim(),
-    "--summary-file", resolve(workspace, summary.trim()), "--reason", reason.trim(), "--expect-head", head, "--json"]);
+    "--summary-file", resolve(workspace, summary.trim()), "--reason", reason.trim(), "--expect-head", head]);
   if (compacted.stdout.trim()) log(compacted.stdout.trimEnd());
   if (compacted.code !== 0 || compacted.truncated) error("Compaction refused or did not return a complete receipt. Inspect the session before continuing.");
-  else log("Compaction recorded; original evidence is retained. /verify checks reconstruction separately.");
+  else log("Compaction recorded. /verify checks the record.");
 }
 
 /** The next question goes on from this short form. */

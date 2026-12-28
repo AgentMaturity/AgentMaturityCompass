@@ -36,7 +36,7 @@ describe("the two lines at the top", () => {
     expect(headline(waiting({ me: lena, allowed: { decide: { allowed: false, reasonCodes: ["A4_DUPLICATE_DECISION"] } } }), {})[0]).toBe("You have answered.");
     expect(headline(waiting({ me: { userId: "u-ben", username: "ben" } }), {})[1]).toBe("You do not have to do anything.");
   });
-  test.each([["DENIED", "Somebody said no."], ["CHANGES_REQUESTED", "Somebody wants a change."], ["EXPIRED", "The time to answer is over."], ["STALE", "The plan has changed."]])("a question that ended as %s", (status, words) => {
+  test.each([["DENIED", "The answer was no."], ["CHANGES_REQUESTED", "A change was asked for."], ["EXPIRED", "The time to answer is over."], ["STALE", "The plan has changed."]])("a question that ended as %s", (status, words) => {
     const ctx = base({ step: "proposed" }, { gates: [gate(status)] });
     expect(lastClosed(ctx)?.status).toBe(status);
     expect(headline(ctx, {})[0]).toBe(words);

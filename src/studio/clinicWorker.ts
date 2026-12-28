@@ -59,7 +59,7 @@ async function tidied(): Promise<void> {
 function attempt(id: string, ownerId: string, raised: (requestId: string) => void) {
   const registry = new AdapterRegistry();
   registry.register(stubProviderRoute());
-  const credentials = new LocalCredentialsService({ projectDir: null, includeDotenv: false, watch: false, env: {},
+  const credentials = new LocalCredentialsService({ projectDir: null, workspace, includeDotenv: false, watch: false, env: {},
     homeDir: process.env.AMC_HOME, path: process.env.AMC_CREDENTIALS_FILE });
   const approval = composeApprovalMode({ approvalMode: "default" }), tools = loadVerifiedToolsConfigSnapshot(workspace);
   if (!tools.signatureValid || !tools.digestSha256) throw new Error("tools");

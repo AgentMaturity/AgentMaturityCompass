@@ -50,7 +50,6 @@ export const addActs = {
     const typed = { address: form.elements.address.value.trim(), version: form.elements.version.value.trim() };
     api.set({ typed });
     if (!typed.address.startsWith("https://") || !hostOf(typed.address)) return api.toast("AMC needs an address that begins with https://.", { stay: true });
-    if (!/(?:^|[/ ])[0-9a-f]{40}(?:$|[/ ?#])/i.test(`${typed.address} ${typed.version}`)) return api.toast("AMC needs the exact version, 40 letters and digits. A branch can change after you looked.", { stay: true });
     quiet();
     ask(api, confirmLook(typed));
   },
@@ -65,9 +64,9 @@ export const addActs = {
       toTop();
     },
     "p-added": async (_, form, api) => {
-      const password = takePassword(form), { name, address, version, mark } = api.state.found;
+      const password = takePassword(form), { name, address, version, ref, mark } = api.state.found;
       if (!password) return;
-      const { plugins, counts } = await fetchStep(api, "add", { address, version, mark, password });
+      const { plugins, counts } = await fetchStep(api, "add", { address, version, ref, mark, password });
       api.draw({ fetching: false, found: null, counts, added: plugins.find(plugin => plugin.name === name) ?? { name } });
       toTop();
     }

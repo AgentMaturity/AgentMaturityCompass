@@ -67,7 +67,7 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/gateway/gatewayAgentRules.ts", why: "The gateway refused a request under the rules that an owner saved for the agent. That is a control of AMC, not a skill of the agent." },
   { module: "src/governor/agentDailyLimit.ts", why: "AMC counted an action or refused one over the daily limit. That is a control of AMC, not a skill of the agent." },
   { module: "src/a4/reviewedChange.ts", why: "A reviewed connection change records the operator’s configuration decision." },
-  { module: "src/studio/nativeTaskDescriptors.ts", why: "A message of a person waited until the AI was free and went out by itself. That does not measure the agent." },
+  { module: "src/studio/nativeTaskDescriptors.ts", why: "A message went out by itself, without a press. That does not measure the agent." },
   { module: "src/settings/kept/ais.ts", why: "An owner changed where questions for an AI go, or a key, a search service or a limit. That does not measure the agent." },
   { module: "src/studio/openPage.ts", why: "A person let AMC open a page for a message. That does not measure the agent." },
   { module: "src/tools/webSearchService.ts", why: "An owner tried whether the search service answers. That does not measure the agent." },

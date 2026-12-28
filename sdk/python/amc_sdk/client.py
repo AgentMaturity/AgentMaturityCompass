@@ -85,8 +85,8 @@ class AmcStartupRefusedError(AmcRefusedError):
     mounted. ``reason`` is the runtime's stable code (mcp-config-tampered,
     mcp-config-unreviewed, mcp-config-duplicate, mcp-config-unpaired,
     mcp-grant-class-mismatch, mcp-config-invalid, mcp-credential-unavailable,
-    mcp-oauth-refused, or startup-refused for any other failure); the message is its fixed,
-    secret-free text.
+    mcp-oauth-refused, mcp-off-everywhere, mcp-use-unreadable, or startup-refused for any
+    other failure); the message is its fixed, secret-free text.
     """
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(_STARTUP_REFUSED, message, {"reason": reason})

@@ -17,8 +17,8 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ow
  * Before each fetch the password is checked and a signed row says the address, the version and who asked.
  */
 const password = z.string().min(1).max(1_024), mark = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().min(1).max(64);
-const from = { address: z.string().min(1).max(2_200), version: z.string().max(100) };
-const lookBody = z.strictObject({ ...from, password }), addBody = z.strictObject({ ...from, mark, password });
+const from = { address: z.string().min(1).max(2_200), version: z.string().max(200) };
+const lookBody = z.strictObject({ ...from, password }), addBody = z.strictObject({ ...from, ref: z.string().max(200).optional(), mark, password });
 const switchBody = z.strictObject({ decision: z.enum(["on", "off"]), id: z.string().min(1).max(200), version: z.string().min(1).max(100), password });
 const decisionBody = z.strictObject({ decision: z.enum(["on", "off", "remove"]), name, mark, password });
 
@@ -92,7 +92,7 @@ export async function handleAddonsRoute(pathname: string, method: string, req: I
       const input = await ownerInput(req, context, addBody, NOTHING);
       try {
         refuseAddonDecisions(workspace);
-        const source = readAddress(input.address, input.version);
+        const source = readAddress(input.address, input.version, input.ref);
         await confirm(input.password);
         if (await withCopy<boolean>(source, "claude-plugin", fetched => carryOut(planPluginKeeping(fetched, source, input.mark, workspace))) === true) await answer();
       } finally { input.password = ""; }

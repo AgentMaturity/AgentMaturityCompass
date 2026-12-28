@@ -4,6 +4,7 @@ import { apiNativeRequest } from "../api.js";
 import { draft, keepDraft } from "../chat/bar.js";
 import { newNumber } from "../chat/ask.js";
 import { writing } from "../chat/live.js";
+import { REST } from "../chat/send.js";
 import { act, canMove, chats, read as readChat } from "../chat/server.js";
 import { turnsOf } from "../chat/turns.js";
 import { html } from "../look/html.js";
@@ -78,7 +79,7 @@ function follow(form) {
  *  go, such as an example or one that another window uses. They stop nothing here: AMC looks for an open chat again before a change. */
 async function letGo() {
   for (const task of await chats()) if (task.sessionId && ["idle", "failed"].includes(task.state)) {
-    try { await act(task, "release"); } catch (error) { if (error.status === 401) throw error; }
+    try { await act(task, "release", REST); } catch (error) { if (error.status === 401) throw error; }
   }
 }
 

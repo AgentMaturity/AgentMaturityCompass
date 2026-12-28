@@ -57,7 +57,7 @@ test("a tool in a composed turn keeps a whole output through the turn's writer: 
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 32, stream: true } },
     routes: [stubProviderRoute()], transport: stubProviderTransport(), tools,
     bindToolSession: selected => { writer = selected; }, onReady: ready => { handle = ready; },
-    credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null }, keepOpen: false });
+    credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null, workspace: null }, keepOpen: false });
 
   expect(kept?.locator).toMatch(/^amc-spill:v2:/);
   const commitment = { subject: "tool/full-capture", callId: kept!.callId, spilled: { locator: kept!.locator, bytes: whole.length, contentSha256: sha256Hex(whole) } };

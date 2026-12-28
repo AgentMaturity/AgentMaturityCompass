@@ -1,5 +1,6 @@
 import { STORE_RECOVERY } from "../session/acceptHeadCommand.js";
 import { DataFlowRefused } from "../dataflow/purposePolicy.js";
+import { recordedAiFailure } from "../llm/aiFailures.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
@@ -34,8 +35,9 @@ const GUIDANCE = {
   KILL_SWITCH_ACTIVE: ["An owner stopped AMC or this agent, so AMC sent no question to an AI.", "An owner can look at the stop and end it in AMC under Agents."],
   AMC_RESIDENCY_EGRESS_BLOCKED: ["AMC's residency check refused the model request before sending it.", "Run amc residency status in the workspace folder to see what the registry declares; an owner declares the destination, with its region, and signs the registry with amc residency init --file <registry.yaml> (docs/OPS_HARDENING.md, Residency routing). Do not remove the registry to bypass the check."],
   AMC_EVIDENCE_INTEGRITY: ["Workspace evidence failed verification before a session start or budget admission.", "Run amc verify in the workspace folder: it lists every finding and the row that failed. Rows written with AMC_NO_SIGN=1, or edited rows, fail verification; restore the original evidence. Do not delete or rewrite evidence to bypass this."],
-  AMC_PROMPT_HOOK_UNTRUSTED: ["This workspace's prompt hooks (.amc/hooks.json) are not trusted on this machine, so AMC refused the prompt before it was queued. Nothing was sent to the model.", "In the workspace folder run amc native-extension hooks inspect to review the hooks and the files they run, then trust them with the amc native-extension hooks trust command it prints."],
-  AMC_PROMPT_HOOK_REFUSED: ["A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model.", "Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or review the hooks with amc native-extension hooks inspect."],
+  // Both count for the hooks of the workspace and for the person's own for all folders, the second also for those of the organisation. A chat on the page knows them by their first words (console/assets/chat/fails.js).
+  AMC_PROMPT_HOOK_UNTRUSTED: ["The hooks that count in this workspace are not trusted on this machine as they are now, or AMC cannot use them, so AMC refused the prompt before it was queued. Nothing was sent to the model.", "The page Hooks in the console shows the hooks of this workspace and your own for all folders, and says what a person has to do. For the hooks of this workspace alone, run amc native-extension hooks inspect in its folder to review them and the files they run, then trust them with the amc native-extension hooks trust command it prints."],
+  AMC_PROMPT_HOOK_REFUSED: ["A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model.", "Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or look at the hooks on the page Hooks in the console: the ones of this workspace, your own for all folders and the ones that your organisation requires."],
   AMC_ABOUT_YOU_REFUSED: ["This chat holds lines about you that one of its AIs may not get now, so AMC sent nothing.", "Start a new chat. In the terminal, type /clear. A copy leaves the lines out, but earlier answers can still repeat them."],
   AMC_NO_CHANGE_TO_SHOW: ["There is no change to look at, so AMC asked the AI nothing.", "Write the name of the task alone for this whole chat, with 3 behind it for answer 3, or with git for all open changes of a Git folder. The page Changes shows what there is."],
   AMC_CHANGE_NOT_READ: ["AMC could not look at this change, so it asked the AI nothing.", "The page Changes says why. All open changes of a Git folder go only to a chat that works in the folder."],
@@ -59,6 +61,8 @@ export interface NativeRunDiagnostic {
   readonly origin?: string;
   /** For AMC_NATIVE_BUDGET_REFUSED: AMC's own refusal text, which names the limit and the next step. */
   readonly budgetCause?: string;
+  /** For MISSING_CREDENTIAL: this key comes from the person's password program, and it gave none. */
+  readonly keyProgram?: true;
   /** For DATA_FLOW_REFUSED: the recorded refusal's reason and registry identifiers, never the refused content. */
   readonly dataFlow?: { readonly reason: string; readonly processorId: string | null; readonly purposeId: string | null };
   /** For AMC_RESIDENCY_EGRESS_BLOCKED: the refusal's fixed reason and detail codes and the channel it was checked on. */
@@ -163,7 +167,8 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     const residency = valid && code === "AMC_RESIDENCY_EGRESS_BLOCKED" ? safeResidency(own(meta, "residency")) : null;
     rows.push({ eventId: event.id, source: "request-failure", turn, step,
       guidance: nativeFailureGuidance(valid ? code : "METADATA_UNAVAILABLE", valid ? own(failure, "status") : undefined),
-      ...(origin === null ? {} : { origin }), ...(budgetCause === null ? {} : { budgetCause }), ...(residency === null ? {} : { residency }) });
+      ...(origin === null ? {} : { origin }), ...(budgetCause === null ? {} : { budgetCause }),
+      ...(valid && recordedAiFailure(false, code, String(own(failure, "message"))) === "KEY_PROGRAM" ? { keyProgram: true as const } : {}), ...(residency === null ? {} : { residency }) });
     if (turn !== null) failureTurns.add(turn);
   }
   for (const event of events) {
@@ -200,6 +205,7 @@ export function renderNativeRunDiagnostics(value: unknown): string {
     const origin = safeOrigin(own(raw, "origin")), cause = safeBudgetCause(own(raw, "budgetCause"));
     if (origin !== null) lines.push(`  address: ${origin}`);
     if (cause !== null) lines.push(`  why: ${cause}`);
+    if (own(raw, "keyProgram") === true) lines.push("  why: the password program gave AMC no key");
     // Re-validated from the projection, so only a known reason and registry-shaped identifiers reach the terminal.
     const flow = own(raw, "dataFlow"), refusal = flow === undefined ? null
       : DataFlowRefused.from({ reason: own(flow, "reason"), processorId: own(flow, "processorId"), purposeId: own(flow, "purposeId") });

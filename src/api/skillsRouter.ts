@@ -4,6 +4,7 @@ import { listSkillsForPage, showSkill, type SkillCard } from "../skills/skillDes
 import { acceptBatch, checkBatch } from "../skills/skillBatch.js";
 import { planByItself, planOneByItself, type ByItselfStep } from "../skills/skillByItself.js";
 import { checkSkillWords, planChangedSkill, showForEdit } from "../skills/skillEdit.js";
+import { cameFrom } from "../skills/skillNewer.js";
 import { planKeptSkill, planSkillDecision, type SkillStep } from "../skills/skillSteps.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
@@ -152,7 +153,7 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
     if (one && method === "GET") {
       const paper = showSkill(workspace, nameIn(one.name!), versionIn(req));
       if (paper === null) throw new StepRefusal(404, "SKILL_UNKNOWN", "AMC has no skill with this name. Open the list again.");
-      apiSuccess(res, { ...paper, ...showForEdit(workspace, paper.skill.name, paper.skill.digest) });
+      apiSuccess(res, { ...paper, ...showForEdit(workspace, paper.skill.name, paper.skill.digest), cameFrom: cameFrom(paper.place) });
       return true;
     }
     const decided = pathParam(pathname, "/api/v1/skills/:name/decision");

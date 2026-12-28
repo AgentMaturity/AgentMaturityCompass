@@ -65,7 +65,7 @@ function harness(surface: "cli" | "acp", reply: HttpResponse) {
   writer.open({ agentId: "default", harnessVersion: "batch1-unexecuted", compositionDigest: "batch1-fixture", policyDigest: "batch1-fixture" });
   const system = writer.recordSystemPrompt("Use the selected native route. Report only observed facts.");
   writer.startTurn({ trigger: "user" }); writer.recordUserMessage("A scripted native request."); writer.startStep();
-  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-home"), projectDir: null, includeDotenv: false, watch: false });
+  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(root, "empty-home"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
   stores.push(credentials);
   const registry = new AdapterRegistry(); registry.register(route);
   const sent: HttpRequest[] = [];

@@ -2,10 +2,10 @@ import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { isEgressRefusal } from "../residency/checkEgress.js";
 import { noWayOut } from "../net/networkFailure.js";
 import { StepRefusal } from "../studio/localOwner.js";
-import { checkGitPluginSource, withFetchedPlugin, type FetchedPlugin, type GitPluginSource, type PickedFiles } from "./pluginGitFetch.js";
+import { checkGitPluginSource, isGitRef, withFetchedPlugin, type FetchedPlugin, type GitPluginSource, type PickedFiles } from "./pluginGitFetch.js";
 
 /**
- * An address and an exact version, as a person types or pastes them on a page, and one fetch from there. The rules of the
+ * An address and a version, as a person types or pastes them on a page, and one fetch from there. Without a version it is the newest one. The rules of the
  * fetch are those of pluginGitFetch.ts. This file says them in words for a page. What git or the other computer answered
  * never gets into these words. The caller has asked for the password and written the signed row before it fetches.
  */
@@ -17,8 +17,8 @@ const refuse = (code: string, words: string): StepRefusal => new StepRefusal(409
 
 /** A link to one version, or to a folder or file in it, as GitHub, GitLab, Bitbucket and Gitea write it. */
 const LINK = /^(https:\/\/[^/?#]+\/[^?#]+?)(?:\/-|\/src)?\/(?:commits?|tree|blob|src)\/([0-9a-fA-F]{40})(?:\/([^?#]*))?(?:[?#].*)?$/;
-/** The same with the name of a branch in it. The version then has to come from the person. */
-const BRANCH_LINK = /^(https:\/\/[^/?#]+\/[^/?#]+\/[^?#]+?)(?:\/-)?\/(?:tree|blob)\/[^/?#]+(?:\/([^?#]*))?(?:[?#].*)?$/;
+/** The same with the name of a branch or a tag in it. AMC then takes the newest version of that one. */
+const BRANCH_LINK = /^(https:\/\/[^/?#]+\/[^/?#]+\/[^?#]+?)(?:\/-)?\/(?:tree|blob)\/([^/?#]+)(?:\/([^?#]*))?(?:[?#].*)?$/;
 
 /** The folder in a link. A link to a SKILL.md means the folder that it stands in. */
 function folderIn(rest: string): string {
@@ -27,14 +27,16 @@ function folderIn(rest: string): string {
   return plain.replace(/\/+$/, "").replace(/(?:^|\/)SKILL\.md$/, "");
 }
 
-export function readAddress(typedUrl: string, typedVersion: string): GitAddress {
+/** `kept`: the branch or tag that stands beside an exact version, to look there for a newer one later. */
+export function readAddress(typedUrl: string, typedVersion: string, kept = ""): GitAddress {
   const link = LINK.exec(typedUrl.trim()), version = typedVersion.trim().toLowerCase();
-  const branch = link === null ? BRANCH_LINK.exec(typedUrl.trim()) : null, folder = folderIn(link?.[3] ?? branch?.[2] ?? "");
-  const url = (link?.[1] ?? branch?.[1] ?? typedUrl).trim(), commit = version || link?.[2]!.toLowerCase() || "";
-  if (link !== null && commit !== link[2]!.toLowerCase()) throw refuse("ADDON_ADDRESS", "The link and the version name two different versions. Take one of them out.");
+  const branch = link === null ? BRANCH_LINK.exec(typedUrl.trim()) : null, folder = folderIn(link?.[3] ?? branch?.[3] ?? "");
+  const url = (link?.[1] ?? branch?.[1] ?? typedUrl).trim(), isCommit = /^[0-9a-f]{40}$/.test(version);
+  const commit = isCommit ? version : link?.[2]!.toLowerCase() ?? "", ref = (isCommit ? kept : typedVersion.trim()) || branch?.[2];
+  if (link !== null && version !== "" && version !== link[2]!.toLowerCase()) throw refuse("ADDON_ADDRESS", "The link and the version name two different versions. Take one of them out.");
   if (!url.startsWith("https://")) throw refuse("ADDON_ADDRESS", "AMC needs an address that begins with https://.");
-  if (!/^[0-9a-f]{40}$/.test(commit)) throw refuse("ADDON_VERSION", "AMC needs the exact version, 40 letters and digits. A branch can change after you looked.");
-  try { return { ...checkGitPluginSource(url, commit), folder }; }
+  if (ref !== undefined && (!isGitRef(ref) || /^[0-9a-f]{7,39}$/.test(ref))) throw refuse("ADDON_VERSION", "AMC cannot read this version. Leave it empty for the newest one, or give the name of a branch or a tag, or the whole commit with 40 letters and digits.");
+  try { return { ...checkGitPluginSource(url, commit, ref), folder }; }
   catch (error) {
     throw refuse("ADDON_ADDRESS", error instanceof Error && error.message.includes("credentials")
       ? "This address holds a name or a password. Take that out first." : "AMC cannot read this address. Copy it once more from the page of the repository.");

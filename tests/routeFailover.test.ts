@@ -84,7 +84,7 @@ describe("signed fallback routes on the composed loop", () => {
         if (dead.some(id => host === `${id}.invalid`)) return failing("503");
         return echo(request);
       },
-      credentials: { homeDir: home, env: {}, watch: false, projectDir: null }
+      credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null }
     };
   }
   const rows = (sessionId: string): EvidenceEvent[] => {

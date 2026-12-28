@@ -20,6 +20,7 @@ import { CredentialVaultLockedError, openCredentialDocument } from "./credential
 import type { CredentialsPaths } from "./credentialsPaths.js";
 import { readDotenvLayer } from "./dotenvLayer.js";
 import type { CredentialLayer } from "./credentialResolution.js";
+import { opensPasswordStore } from "../utils/providerKeys.js";
 
 /**
  * HL-24: why a project `.env` that exists was left out of a reading. `not-admitted`: the caller's folder-trust check said
@@ -111,13 +112,17 @@ function admits(check: ProjectEnvAdmitted, projectDir: string): boolean {
  * declared precedence rather than trusting this array — but it is written
  * highest-first anyway so a reader of this function and a reader of
  * `CREDENTIAL_SOURCE_PRECEDENCE` see the same story.
+ *
+ * No layer answers for a name that unlocks AMC, nor for one that opens a
+ * person's password store: what a program of an AI asks for as its key comes
+ * from here.
  */
 export function credentialLayersFor(input: {
   readonly snapshot: CredentialsSnapshot;
   readonly env: NodeJS.ProcessEnv;
   readonly name: string;
 }): readonly CredentialLayer[] {
-  if (reservedCredentialName(input.name)) return [];
+  if (reservedCredentialName(input.name) || opensPasswordStore(input.name)) return [];
   return [
     { source: "env", raw: input.env[input.name] },
     { source: "file", raw: input.snapshot.file.get(input.name) },

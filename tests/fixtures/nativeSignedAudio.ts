@@ -71,7 +71,7 @@ export function audioHarness(workspace: string, options: { provider?: string; tr
   const configured = acpRouteFor({ workspace, agentId: "default", providerId: options.provider ?? "gemini-audio", model: "fixture-model", systemPrompt: "Audio fixture" });
   if ("error" in configured) throw new Error(configured.error);
   const route = { ...configured, credentialRef: null }, registry = new AdapterRegistry(); registry.register(route);
-  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(workspace, "empty-home"), includeDotenv: false, watch: false });
+  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(workspace, "empty-home"), includeDotenv: false, watch: false });
   const sessions = new Map<string, AgentSession>(), sent: HttpRequest[] = [], frames: Frame[] = [];
   const pending = new Map<number, (frame: Frame) => void>(); let serial = 0, response = 0;
   const transport: HttpTransport = async request => {

@@ -8,7 +8,7 @@ const refused = {
   "400": { description: "AMC did not understand the request." },
   "403": { description: "Not the owner at the computer where AMC runs, a wrong password, or records that do not verify." },
   "404": { description: "There is no saved program with this name." },
-  "409": { description: "The settings changed meanwhile, the vault is locked, or this folder has not allowed the program." }
+  "409": { description: "The settings changed meanwhile, the vault is locked, this folder has not allowed the program, the program is off in all folders, or AMC cannot read which programs are off in all folders." }
 };
 
 const word = { ...text, description: "The random word of the step before. It is good for ten minutes and for one use." };
@@ -63,8 +63,8 @@ export function mcpServersOperations(): Paths {
         pages: { type: "array", items: object({ uri: text, name: text }, ["uri", "name"]) }, closed: { ...flag, description: "It has pages, and nobody allowed them." } }, ["requests", "pages", "closed"]) },
     { method: "POST", path: "/mcp/servers/{name}/take", ...write, summary: "Take the text of one prepared request or one page for a message", description: "Give `request` with `given`, or `page`. The text comes back between marks, as the words of the program.",
       body: { oneOf: [only({ sha256, request: text, given: { type: "object", additionalProperties: text } }), only({ sha256, page: text })] }, responses: refused, data: object({ text }, ["text"]) },
-    { method: "POST", path: "/mcp/servers/{name}/switch", ...write, summary: "Say whether each new chat in this folder starts a saved tool program", body: only({ sha256, to: { ...text, enum: ["on", "off", "must"] } }),
-      responses: refused, data: object({ use: { ...text, enum: ["on", "off", "must"] } }, ["use"]) },
+    { method: "POST", path: "/mcp/servers/{name}/switch", ...write, summary: "Say whether each new chat in this folder starts a saved tool program", body: only({ sha256, to: { ...text, enum: ["on", "off", "must", "off-everywhere", "back"] } }),
+      responses: refused, data: object({ use: { ...text, enum: ["on", "off", "must", "nowhere", "unknown"] } }, ["use"]) },
     { method: "POST", path: "/mcp/servers/{name}/timing", ...write, summary: "Change how long a saved tool program may take and when an AI gets its tools", description: "Signs the settings again. The program is not started, and its allowed tools stay the same.",
       body: only({ sha256, password, callSeconds: { type: "number", minimum: 1, maximum: 300 }, allSeconds: { type: "number", minimum: 1, maximum: 3_600, description: "Never below callSeconds." }, loading: { ...text, enum: ["always", "when-needed", "by-itself"] } }),
       responses: { ...refused, "429": { description: "Too many wrong passwords. Retry-After says how many seconds to wait." } }, data: object({ state: { ...text, enum: ["saved", "same"] }, sha256 }, ["state"]) },
