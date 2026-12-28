@@ -65,7 +65,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 14px;
   border: 0;
@@ -376,6 +376,7 @@ main[data-drop]::after {
   }
 
   .c-pill {
+    justify-content: center;
     padding: 0 10px;
   }
 
@@ -397,7 +398,7 @@ main[data-drop]::after {
 }
 
 /* 400 percent on a small window: the name of the AI stays whole and takes a line of its own. */
-@media (max-width: 380px) {
+@media (max-width: 400px) {
   .c-tools {
     flex-wrap: wrap;
     justify-content: flex-end;
