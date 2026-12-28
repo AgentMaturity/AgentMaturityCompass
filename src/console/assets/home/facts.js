@@ -106,11 +106,20 @@ export function carry(row) {
 export const worksHere = row => row?.worksHere === true && !row.hold;
 export const chatWith = id => `./chat?agent=${encodeURIComponent(id)}&chat=new`;
 
+/** Does the plan need a new version, because a rule or a file is another one now? Switching any rules on in the workspace moves the journal's
+ *  head: an agent that works here goes on under the rules that count now. While a part still asks, the next answer makes the new version. */
+export function outdated(row) {
+  const moved = row?.blockers?.find(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))?.reasonCodes;
+  return Boolean(moved) && !(worksHere(row) ? moved.every(c => c === "RESOURCE_DRIFTED" || c === "plan.journalEntrySha256")
+    : row.step === "asked" && row.blockers.some(b => b.id === "ask_complete"));
+}
+
 /** What an agent on its way needs from the person who makes it. Empty: other people go on, or AMC cannot tell. */
 export function nextFor(row, project, me) {
   const makes = project?.members?.some(m => m.authSource === "LOCAL_USER" && m.username === me?.username &&
     m.roles?.some(role => role === "owner" || role === "builder"));
   if (!makes || !row || row.hold || worksHere(row)) return "";
+  if (outdated(row)) return "Make a new version";
   const gate = row.gates?.completion ?? row.gates?.direction;
   if (gate?.status === "DENIED" || gate?.status === "CHANGES_REQUESTED") return "Read why somebody said no";
   if (gate?.status === "EXPIRED") return "Ask again. Nobody answered in time";

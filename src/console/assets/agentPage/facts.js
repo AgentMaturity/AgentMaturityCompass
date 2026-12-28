@@ -64,7 +64,7 @@ export function nextStep(a, s) {
   if (a.stopped) return ["Check what happened", a.stop?.reason || "Check the stop before letting it work again.", "See what it did last", runs];
   if (a.project?.hold) return ["On hold", a.project.holdReason, "Open the plan", planUrl(a.project)];
   if (a.limit?.ok === false) return ["Check its limit", "AMC checks the available allowance before a call.", "Open the limits", "./budgets"];
-  if (a.next === "Make a new version" && !a.live) return [a.next, "A rule or resource changed.", "Open the plan", planUrl(a.project)];
+  if (a.next === "Make a new version" && !a.live) return [a.next, "A rule or a file has changed.", "Open the plan", planUrl(a.project)];
   if (a.here) return ["It works here", "It knows its job. Give it something to do in Chat. Work without you needs a server.", "Open a chat with it", chatWith(a.agentId)];
   const gate = latestGate(s, a);
   if (gate) return [gate, "Open this version to see the review and decide what to change.", "Open the plan", planUrl(a.project)];

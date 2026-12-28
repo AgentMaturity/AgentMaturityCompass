@@ -99,10 +99,10 @@ function rawMove(ctx) {
     const first = label.split(/[:.]/)[0].trim();
     return { now: `${first}.`, how: label, stop: true };
   }
-  // Files AMC recorded changed underneath (another AMC process rewrote one): a new revision records them again. At Ask the
-  // answers the step asks for are that revision, so the step itself is the way on.
+  // Files AMC recorded changed underneath (another AMC process rewrote one): a new revision records them again. At Ask an
+  // answer that is still open is that revision, so the step itself is the way on until every question has its answer.
   const blocked = list(readiness?.items).find((item) => item.mandatory && item.status === "BLOCKED" && !["gate.direction", "gate.completion"].includes(item.id)
-    && !(item.id === "resources.current" && project.step === "asked"));
+    && !(item.id === "resources.current" && project.step === "asked" && codesOf(readiness, "ask_complete").length));
   if (blocked?.id === "resources.current") return { now: "Some of the agent's files changed after this step was recorded (listed under Missing requirements). "
     + "To go on, change any answer under Ask and press Save answers: AMC records a new revision with the files as they are now, and you run the steps again from there.",
   act: { label: "Change an answer", focus: "form[data-a4-answers] textarea" } };

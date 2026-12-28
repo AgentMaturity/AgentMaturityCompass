@@ -1,6 +1,6 @@
 import { chosen } from "../choices.js";
 import { QUARTERS } from "../look/parts/dial.js";
-import { carry, clock, connected, cost, hasWork, nextFor, number, projects, records, request, worksHere, workspaceStop } from "../home/facts.js";
+import { carry, clock, connected, cost, hasWork, nextFor, number, outdated, projects, records, request, worksHere, workspaceStop } from "../home/facts.js";
 
 const stages = ["aspire", "assemble", "adapt", "activate"];
 const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
@@ -16,11 +16,7 @@ export function progress(project, inbox) {
 function nextStep(p, inbox, me) {
   if (!p) return "";
   const blockers = inbox?.blockers ?? [];
-  const moved = blockers.find(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))?.reasonCodes;
-  // Switching any rules on in the workspace moves the journal's head. An agent that works here goes on under the rules that count now,
-  // and the first answers of a part write that head down again.
-  const onlyRules = moved?.every(c => c === "RESOURCE_DRIFTED" || c === "plan.journalEntrySha256");
-  if (moved && !(onlyRules && (worksHere(inbox) || p.step === "asked"))) return "Make a new version";
+  if (outdated(inbox)) return "Make a new version";
   if (worksHere(inbox)) return "Give it a job";
   const mine = nextFor(inbox, p, me);
   if (mine) return mine;

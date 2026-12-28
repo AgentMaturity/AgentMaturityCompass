@@ -250,7 +250,7 @@ const quarters = ({ project, stage }) => {
     id === stage && html` aria-current="page"`}>${index < at || project.stage === "retired" ? ico("check", 16) : html`<b>${index + 1}</b>`}<span>${name}</span>${index < at && html`<span class="sr"> done</span>`}</a></li>`)}</ol></nav>`;
 };
 function planTop(ctx, pieces) {
-  const state = checksOf(ctx), asking = checksOpen(ctx), now = asking ? openCheck(state) : null;
+  const state = checksOf(ctx), asking = checksOpen(ctx) && !outOfDate(ctx, pieces.move), now = asking ? openCheck(state) : null;
   const top = asking && now === null ? ["AMC understood you.", whoReads(ctx)] : headline(ctx, pieces.move);
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./fleet", "Your agents")}${lead(top[0], top[1])}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
