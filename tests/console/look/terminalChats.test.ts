@@ -85,6 +85,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("chats of the terminal
     await picture(page, "terminal-away-1440-dark");
   }, { chats: withTerminal(), at: `?chat=${BUSY}` }));
 
+  test("a refused terminal list shows the record check and keeps a new chat available", () => withChat(browser, async ({ page }) => {
+    const error = "AMC cannot read the chats of the terminal, because the record of this folder does not check out. In a terminal, amc session check shows what is wrong and what you can do.";
+    await page.route("**/api/v1/chats/terminal?*", route => route.fulfill({ status: 409,
+      json: { ok: false, code: "NATIVE_TAMPERED", error } }));
+    await page.reload();
+    await page.locator(".c-list").getByText(error, { exact: true }).waitFor();
+    expect(await row(page, "Why does the build fail?").count()).toBe(0);
+    expect(await page.locator("#c-in").isEditable()).toBe(true);
+  }, { chats: withTerminal(), at: "?chat=new" }));
+
   test("with several accounts Pro says why there are none, and without an account the page does not ask", async () => {
     const note = "The record of a terminal chat does not say who wrote it. With several accounts these chats stand only in the terminal.";
     await withChat(browser, async ({ page }) => {

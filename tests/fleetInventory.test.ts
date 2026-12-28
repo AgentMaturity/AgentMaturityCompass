@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { addObservedAgent, describeTimeOverlap, fleetWindowMs, TIME_OVERLAP_NOTE } from "../src/fleet/fleetActions.js";
-import { assembleFleetInventory, type InventoryFacts } from "../src/fleet/inventory.js";
+import { fleetInventoryHtml } from "../src/console/assets/fleetInventory.js";
+import { removeWorkspace, runPlainStubSession, stubWorkspace } from "./observability/helpers/stubSessionWorkspace.js";
+import { assembleFleetInventory, buildFleetInventory, type InventoryFacts } from "../src/fleet/inventory.js";
 import { costWords, csvCell, fleetInventoryCsv, renderFleetInventoryText } from "../src/fleet/inventoryRender.js";
 
 const meta = (value: Record<string, unknown>): string => JSON.stringify(value);
@@ -108,6 +110,20 @@ describe("adding an observed agent and lifting a freeze", () => {
     expect(text).not.toMatch(/Last seen: +never/);
   });
 });
+
+test("a local call costs zero for the agent and owner on the page and at the terminal", async () => {
+  const workspace = stubWorkspace("free-inventory-");
+  try {
+    await runPlainStubSession(workspace, "free");
+    const inventory = await buildFleetInventory(workspace, { now: Date.now() + 1 });
+    const agent = inventory.agents.find(row => row.agentId === "default")!;
+    expect(agent.cost).toEqual({ estimatedUsd: 0, calls: 1, unknownCalls: 0 });
+    expect(inventory.costByOwner.find(row => row.owner === agent.owner)?.cost).toEqual(agent.cost);
+    expect(costWords(agent.cost)).toBe("no cost");
+    const page = fleetInventoryHtml(inventory, { card: (_title: string, body: string) => body, metric: () => "" });
+    expect(page.match(/>no cost</g)).toHaveLength(2);
+  } finally { removeWorkspace(workspace); }
+}, 60_000);
 
 test.each([
   [null, false, false], ["codex", false, false], ["gemini-cli", false, false],

@@ -50,7 +50,7 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
         const list = { in: query.get("in") ?? "", more: false, left: 0, entries: query.has("in") || query.has("find") ? [entry("notes/my menu.md")] : files.list.entries };
         return route.fulfill({ json: { ok: true, data: text ? { path: "notes/my menu.md", size: 9, text: "<i>soup</i>", why: null } : list } });
       });
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`${base}/changes?chat=${chat}&view=files`);
       await page.getByRole("heading", { name: /The files of this folder/ }).waitFor();
       await page.locator('[data-act="h-in"][data-val="notes"]').focus();
@@ -62,6 +62,10 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
       await page.getByRole("searchbox", { name: "Look for a file by its name" }).last().fill("menu");
       await page.keyboard.press("Enter");
       await page.getByRole("button", { name: /notes\/my menu\.md/ }).click();
+      // A document stands there as it looks, and what looks like code in it stays text.
+      expect(await page.locator(".h-one article").innerText()).toBe("<i>soup</i>");
+      expect(await page.locator(".h-one article i").count()).toBe(0);
+      await page.getByRole("button", { name: "As text" }).click();
       expect(await page.locator(".h-one pre").textContent()).toBe("<i>soup</i>");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(asked).toEqual(["", "in=notes", "", "find=menu", "text path=notes%2Fmy+menu.md"]);

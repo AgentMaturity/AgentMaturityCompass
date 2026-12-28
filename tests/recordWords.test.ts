@@ -72,3 +72,23 @@ test("the words follow what the row holds", () => {
     .toBe("An agent asked to use Bash. Another program reported this. AMC did not see it itself.");
   expect(sentenceFor("audit", { source: "unreadable" }, null, "told")).toBe("AMC cannot open the details of this record.");
 });
+
+test.each([
+  ["KEY_PROGRAM_CHOSEN", "An owner chose a password program that AMC asks for a key."],
+  ["KEY_PROGRAM_FAILED", "AMC did not begin to ask a password program for a key."]
+])("the record describes %s and shows the name only to an owner", (type, sentence) => {
+  expect(sentenceFor(type, {}, null, "seen")).toBe(sentence);
+  expect(whoOf(type, { username: "Ana" }, true)).toBe("Ana");
+  expect(whoOf(type, { username: "Ana" }, false)).toBeNull();
+});
+
+test.each([
+  [{ action: "ends-never" }, "Ana took the end day off Pat."],
+  [{ action: "lent-end" }, "Ana ended the lent rights of Pat."],
+  [{ action: "roles", lentEnded: true }, "Ana changed the account for Pat. The lent rights of Pat ended with it."],
+  [{ action: "name-corrected", formerName: "P", fullName: "Pat" }, "Ana corrected the name for signatures of Pat from “P” to “Pat”."],
+  [{ action: "signed-out" }, "Ana ended all sign-ins of Pat in the terminal."],
+  [{ action: "sign-in-rules" }, "Ana changed the rules for signing in."]
+] as const)("the record distinguishes account decisions for %j", (meta, words) => {
+  expect(sentenceFor("USER_CHANGE", { ...meta, username: "Pat" }, "Ana", "seen")).toBe(words);
+});

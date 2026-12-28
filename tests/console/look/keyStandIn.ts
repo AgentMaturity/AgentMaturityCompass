@@ -40,6 +40,8 @@ export const keyStore = (patch: Partial<KeyStore> = {}): KeyStore => ({ saved: [
 
 const ok = (data: unknown): [number, unknown] => [200, { ok: true, data }];
 const no = (status: number, code: string, words: string): [number, unknown] => [status, { ok: false, error: `${code}: ${words}`, code }];
+/** The AIs that a company or a program names. */
+const listOf = (id: string) => MODELS[id] ?? (MODEL_SERVERS[id] ? [{ id: `${id}-chat`, name: `${MODEL_SERVERS[id]} Chat`, pictures: false, leaves: false, maxOutput: 4096 }] : []);
 const nameOf = (id: string) => MODEL_SERVERS[id] ?? AI_COMPANIES.find((company) => company.id === id)?.name ?? id;
 
 function status(store: KeyStore) {
@@ -76,8 +78,7 @@ function models(store: KeyStore, id: string): [number, unknown] {
   }
   if (!MODEL_SERVERS[id] && !store.saved.includes(id)) return no(409, "A4_KEY_MISSING", `No key from ${nameOf(id)} is saved yet. Paste one first.`);
   if (UNTESTED.includes(id)) return no(409, "A4_MODELS_UNAVAILABLE", `AMC has no list of models for ${nameOf(id)}. Type the name of the model as ${nameOf(id)} writes it.`);
-  const local = MODEL_SERVERS[id];
-  const listed = MODELS[id] ?? (local ? [{ id: `${id}-chat`, name: `${local} Chat`, pictures: false, leaves: false, maxOutput: 4096 }] : []);
+  const listed = listOf(id);
   return ok({ models: listed, suggested: listed[0]?.id ?? null, complete: true });
 }
 
@@ -112,7 +113,7 @@ export function answerKeys(store: KeyStore, body: Body, role: string): [number, 
   if (body.action === "status") return ok(status(store));
   if (body.action === "left") return ok({ provider: body.provider, name: nameOf(body.provider!), known: true, words: "The limit of this key leaves $7.50 of $10.00 each month.",
     page: AI_COMPANIES.find(({ id }) => id === body.provider)!.usagePage, askedAt: new Date().toISOString() });
-  if (body.action === "programs") return ok({ programs: Object.keys(MODEL_SERVERS).map((provider) => ({ provider, models: store.running.includes(provider) ? MODELS[provider] ?? [] : null, suggested: MODELS[provider]?.[0]?.id ?? null })) });
+  if (body.action === "programs") return ok({ programs: Object.keys(MODEL_SERVERS).map((provider) => ({ provider, models: store.running.includes(provider) ? listOf(provider) : null, suggested: listOf(provider)[0]?.id ?? null })) });
   const id = body.provider ?? "";
   if (store.locked && !MODEL_SERVERS[id]) return no(423, "A4_KEY_STORE_LOCKED", LOCKED);
   const kept = ["save", "begin"].includes(body.action) && replaces(store, id, body, role === "OWNER");
