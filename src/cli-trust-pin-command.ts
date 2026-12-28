@@ -2,9 +2,44 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import { monitorPinStep } from "./ledger/ledgerIssuanceVerdict.js";
-import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_MONITOR_VOUCHING, PinDeclined, pinMonitorKey } from "./trust/monitorPin.js";
-import { unlockSavedForReading } from "./vault/operatorContext.js";
+import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_DAYS, PIN_MONITOR_VOUCHING, PinDeclined, pinMonitorKey, type MonitorPinStatus, type PinMonitorResult } from "./trust/monitorPin.js";
+import { ownSentence } from "./utils/terminalMarkdown.js";
+import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { promptPassphrase } from "./vault/vaultCli.js";
+
+const LATER = "Nothing was confirmed. You can do it later: amc trust pin-monitor";
+const day = (at: number | string): string => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+/** Says what a yes means, why, and how long it holds. Then the person types it: AMC never says yes to a key by itself. */
+async function askForKey({ fingerprint, pinned, ended }: Pick<MonitorPinStatus, "fingerprint" | "pinned" | "ended">): Promise<string> {
+  const until = day(Date.now() + PIN_DAYS * 86_400_000);
+  console.log("AMC signs every record of this folder with one key. This long number is its fingerprint:");
+  console.log(`\n  ${fingerprint}\n`);
+  for (const line of ended !== undefined ? [
+    `Your yes for the keys on this computer ended on ${day(ended)}. AMC starts no chat here until you renew it.`,
+    "Compare the number with your copy. When they differ, somebody changed the key. Then confirm nothing.",
+    `A yes now holds until ${until}. It counts again for every folder that you confirmed on this computer.`
+  ] : pinned ? [
+    "You confirmed this key on this computer before. Compare the number with your copy. When they differ, confirm nothing.",
+    `A yes now holds for one more year, until ${until}. After that day AMC starts no chat on this computer.`
+  ] : [
+    "Your yes means: in this folder AMC accepts only records that are signed with this key. It then notices when somebody puts other records here.",
+    "Is this folder new, and did only you work in it? Then confirm the key now. Keep a copy of the number outside this folder.",
+    "Do you have a copy already? Compare the two numbers. When they differ, somebody changed the key. Then confirm nothing.",
+    `Your yes holds for one year, until ${until}. Confirm the key again before that day, or AMC starts no chat on this computer.`
+  ]) console.log(ownSentence(line));
+  const { default: inquirer } = await import("inquirer");
+  return (await inquirer.prompt<{ answer: string }>([{ type: "input", name: "answer",
+    message: "Type yes to confirm this key on this computer. Press Enter to do it later." }])).answer.trim().toLowerCase();
+}
+
+function sayConfirmed({ expiresAt, createdRootKey }: Pick<PinMonitorResult, "expiresAt" | "createdRootKey">): void {
+  console.log(chalk.green(ownSentence(`Confirmed. This computer accepts the key of this folder until ${day(expiresAt)}. Type amc trust pin-monitor again before that day.`)));
+  if (createdRootKey === null) return;
+  console.log("Copy this file to a safe place away from this computer:");
+  console.log(`  ${createdRootKey}`);
+  console.log(ownSentence("You need it to confirm the key again. Whoever has it can change what this computer trusts."));
+}
 
 /**
  * For a folder whose vault passphrase AMC made itself: nobody ever saw it, so a typed yes at the terminal takes its place.
@@ -14,19 +49,10 @@ export async function trustKeyWithYes(workspace: string): Promise<boolean> {
   if (!canConfirmLocalPin(workspace) || monitorPinStatus(workspace).admission !== "not-pinned") return false;
   await unlockSavedForReading(workspace); // the check of the records reads their contents too
   try {
-    const pinned = await pinMonitorKey(workspace, { accountConfirm: async (fingerprint) => {
-      console.log("One key signs all records of this folder. This is its fingerprint:");
-      console.log(fingerprint);
-      console.log("Keep a copy of it outside this folder. If the fingerprint is another one some day, the key was changed.");
-      const { default: inquirer } = await import("inquirer");
-      return (await inquirer.prompt<{ answer: string }>([{ type: "input", name: "answer",
-        message: "Type yes to trust this key on this computer. Press Enter to do it later." }])).answer;
-    } });
-    console.log("This computer trusts the key for one year. To renew it, type amc trust pin-monitor.");
-    if (pinned.createdRootKey) console.log(`Copy this file to a safe place away from this computer. You need it to renew the trust: ${pinned.createdRootKey}`);
+    sayConfirmed(await pinMonitorKey(workspace, { accountConfirm: fingerprint => askForKey({ fingerprint, pinned: false }) }));
   } catch (error) {
     if (!(error instanceof PinDeclined)) throw error;
-    console.log("You can trust the key later. Type amc account again.");
+    console.log(LATER);
   }
   return true;
 }
@@ -34,32 +60,30 @@ export async function trustKeyWithYes(workspace: string): Promise<boolean> {
 export function registerTrustPinCommand(trust: Command): void {
   trust
     .command("pin-monitor")
-    .description("Pin this workspace's monitor key for ledger-row in the AMC home trust list (needed before any verified artefact is issued)")
-    .option("--root-key <path>", "the trust-list root private key that signs the AMC home trust list (default <AMC home>/trust/root.key, created on first use)")
+    .description("Confirm the key that signs the records of this folder. AMC shows it, explains it and asks for your yes. It holds for one year.")
+    .option("--root-key <path>", "the file that signs the list of keys this computer trusts (default <AMC home>/trust/root.key, created on first use)")
     .option("--session-token-file <path>", "an owner sign-in (amc approvals login) instead of typing the vault passphrase")
-    .option("--status", "only show the fingerprint, where it came from and whether it is pinned")
+    .option("--status", "only show the fingerprint, where it came from and whether it is confirmed")
     .action(async (opts: { rootKey?: string; sessionTokenFile?: string; status?: boolean }) => {
-      const workspace = process.cwd();
-      const status = monitorPinStatus(workspace);
-      console.log(`Monitor key fingerprint: ${status.fingerprint}`);
-      console.log(`Read from: ${status.source}`);
-      console.log(`Status: ${status.how}`);
+      const workspace = process.cwd(), status = monitorPinStatus(workspace), person = interactiveOperator({ workspace }).ok;
+      if (opts.status || !person) {
+        console.log(`Monitor key fingerprint: ${status.fingerprint}`);
+        console.log(`Read from: ${status.source}`);
+        console.log(`Status: ${status.how}`);
+      }
       if (opts.status) return;
       try {
         if (!opts.rootKey && !opts.sessionTokenFile && await trustKeyWithYes(workspace)) return;
-        console.log(chalk.yellow(PIN_MONITOR_VOUCHING));
+        // Without a person, and with a list of trusted keys that cannot be read, the step below says why it refuses.
+        if (person && (status.admission !== null || status.ended !== undefined) && await askForKey(status) !== "yes")
+          throw new PinDeclined(status.pinned ? "Nothing was changed. Your earlier yes still holds." : LATER);
         if (!opts.sessionTokenFile && canConfirmLocalPin(workspace)) console.log("AMC made the passphrase of this folder itself. It stands in .amc/local-vault-passphrase.");
-        const pinned = await pinMonitorKey(workspace, { ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
-          io: { ask: promptPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } });
-        console.log(chalk.green(pinned.alreadyPinned ? `Already pinned; the AMC home trust list was re-signed (sequence ${pinned.sequence}), renewing its expiry.`
-          : `Pinned ${pinned.fingerprint} for ledger-row in ${pinned.listPath} (list ${pinned.listId}, sequence ${pinned.sequence}).`));
-        if (pinned.createdRootKey) {
-          console.log(`Created a trust-list root key at ${pinned.createdRootKey} and pinned it in trust-roots.json. Keep a copy offline; whoever holds it can change what this machine trusts.`);
-        }
-        console.log("Rerun this command before the list expires (one year); every session start on this machine stops while it is expired.");
+        sayConfirmed(await pinMonitorKey(workspace, { ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
+          io: { ask: () => promptPassphrase("Passphrase of this folder:"), ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } }));
+        console.log("To check your newest chat, type: amc session check");
       } catch (error) {
-        const message = error instanceof PinDeclined ? "Nothing was changed." : error instanceof Error ? error.message : String(error);
-        console.error(chalk.red(message));
+        const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof PinDeclined) console.log(message); else console.error(chalk.red(message));
         // Refused only for want of a person at a terminal (confirmOperatorFactor's refusal): name the unattended route.
         if (status.admission === "not-pinned" && message.includes("must be run at an interactive terminal")) console.log(chalk.yellow(monitorPinStep(status.fingerprint)));
         process.exitCode = 1;

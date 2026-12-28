@@ -27,7 +27,7 @@ import { interactiveOperator, confirmOperatorFactor, type OperatorFactor, type O
 import { readPinnedTrustRoots } from "./rootRotation.js";
 import { admitKey, type IssuerAdmission } from "./admission.js";
 import { loadTrustContext } from "./trustContext.js";
-import { readSignedTrustListFile, signTrustList, trustListSchema, verifySignedTrustList, type TrustList } from "./trustList.js";
+import { parseTrustValue, readSignedTrustListFile, signedTrustListSchema, signTrustList, TrustListError, trustListSchema, verifySignedTrustList, type TrustList } from "./trustList.js";
 
 const PIN_MONITOR_COMMAND = "amc trust pin-monitor";
 export const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on this machine that this is the key this workspace signs its evidence "
@@ -35,7 +35,8 @@ export const PIN_MONITOR_VOUCHING = "Pinning is you, the operator, vouching on t
   + "only that the workspace is consistent with itself.";
 /** For a key the trust context refuses for any reason other than "nothing pins it": look before pinning anything. */
 export const MONITOR_PIN_CHECK_LIST = "Check the AMC home trust list (docs/TRUST_LIST.md) and run amc trust pin-monitor --status before pinning anything.";
-const LIST_DAYS = 365;
+/** How long a confirmation holds. */
+export const PIN_DAYS = 365;
 
 export interface MonitorKeyFact { fingerprint: string; publicKeyPem: string; source: string }
 
@@ -55,7 +56,12 @@ export interface MonitorPinStatus extends MonitorKeyFact {
   /** The admission status; null when the trust context could not be loaded. Callers branch on this, never on `how`. */
   admission: IssuerAdmission["status"] | null;
   detail: string | null;
+  /** The list of trusted keys in the AMC home ran out at this time. */
+  ended?: string;
 }
+
+const homeListPath = (): string => join(resolveAmcHome(), "trust", "amc-trust-list.json");
+const listEnd = (path: string): string => parseTrustValue(signedTrustListSchema, readSignedTrustListFile(path), path).list.expiresAt;
 
 /** Whether the operator's trust context (environment pin or AMC home trust list) admits this workspace's monitor key. */
 export function monitorPinStatus(workspace: string): MonitorPinStatus {
@@ -65,11 +71,12 @@ export function monitorPinStatus(workspace: string): MonitorPinStatus {
     const pinned = admission.status === "admitted" && admission.source !== "workspace-self";
     return { ...key, pinned, how: pinned ? `pinned (${admission.source})` : `not pinned (${admission.status})`, admission: admission.status, detail: admission.detail };
   } catch (error) {
-    return { ...key, pinned: false, how: `the operator trust context could not be loaded: ${error instanceof Error ? error.message : String(error)}`, admission: null, detail: null };
+    return { ...key, pinned: false, how: `the operator trust context could not be loaded: ${error instanceof Error ? error.message : String(error)}`, admission: null, detail: null,
+      ...(error instanceof TrustListError && error.code === "TRUST_LIST_EXPIRED" ? { ended: listEnd(homeListPath()) } : {}) };
   }
 }
 
-export interface PinMonitorResult extends MonitorKeyFact { listPath: string; listId: string; sequence: number; rootKeyId: string; createdRootKey: string | null; alreadyPinned: boolean }
+export interface PinMonitorResult extends MonitorKeyFact { listPath: string; listId: string; sequence: number; expiresAt: string; rootKeyId: string; createdRootKey: string | null; alreadyPinned: boolean }
 
 function rootKey(trustDir: string, explicit: string | undefined, listExists: boolean): { pem: string; createdAt: string | null } {
   const path = explicit ?? join(trustDir, "root.key");
@@ -93,12 +100,18 @@ function pinnedRoots(home: string, trustDir: string, rootKeyId: string): void {
   if ((policy.threshold ?? 1) > 1) throw new Error(`the trust-list root policy needs ${policy.threshold} signers; add the entry with node scripts/trust-list.mjs add and have each root holder sign it`);
 }
 
+/** A list that ran out is judged as of its last good moment, with the same signature, roots and distrust, so that a person can renew it. */
+function goodMoment(listPath: string, now: Date): Date {
+  const end = existsSync(listPath) ? Date.parse(listEnd(listPath)) : Infinity;
+  return now.getTime() < end ? now : new Date(end - 1);
+}
+
 function nextList(listPath: string, rootKeyId: string, now: Date): TrustList {
-  const expiresAt = new Date(now.getTime() + LIST_DAYS * 86_400_000).toISOString();
+  const expiresAt = new Date(now.getTime() + PIN_DAYS * 86_400_000).toISOString();
   if (!existsSync(listPath)) {
     return trustListSchema.parse({ type: "amc.trust-list", version: 1, listId: "amc-home", sequence: 1, issuedAt: now.toISOString(), expiresAt, entries: [], distrust: [] });
   }
-  const current = verifySignedTrustList(readSignedTrustListFile(listPath), { pinnedRootKeyIds: [rootKeyId], now });
+  const current = verifySignedTrustList(readSignedTrustListFile(listPath), { pinnedRootKeyIds: [rootKeyId], now: goodMoment(listPath, now) });
   // The verifier refuses other content at an accepted sequence, so every re-signing raises it; it also renews the expiry.
   return { ...current, sequence: current.sequence + 1, issuedAt: now.toISOString(), expiresAt: current.expiresAt > expiresAt ? current.expiresAt : expiresAt };
 }
@@ -134,20 +147,18 @@ async function confirmLocalPin(workspace: string, fingerprint: string, ask: (fin
  * taken the word and the password of an owner already (src/studio/folderKey.ts), so no terminal is asked.
  */
 export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: string; io?: OperatorFactorIo; now?: Date; accountConfirm?: (fingerprint: string) => Promise<string>; factor?: OperatorFactor } = {}): Promise<PinMonitorResult> {
-  const key = workspaceMonitorKey(workspace);
+  const key = workspaceMonitorKey(workspace), home = resolveAmcHome(), trustDir = join(home, "trust"), listPath = homeListPath(), now = opts.now ?? new Date();
   // A locked vault hides the contents of the records from the check, so the passphrase comes first there.
   const early = opts.factor ?? (!opts.accountConfirm && vaultExists(workspace) && !vaultStatus(workspace).unlocked ? await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io) : null);
   // The ledger must verify under exactly this key (pinned for this check only) before anyone vouches for it.
-  const verdict = verifyLedgerForIssuance(workspace, { trust: loadTrustContext({ expectMonitor: key.fingerprint }), checks: issuanceChecks(workspace) });
+  const verdict = verifyLedgerForIssuance(workspace, { trust: loadTrustContext({ expectMonitor: key.fingerprint, now: goodMoment(listPath, now) }), checks: issuanceChecks(workspace) });
   if (!verdict.ok) throw new Error(`the evidence ledger does not verify under this monitor key, so it is not pinned: ${verdict.errors.slice(0, 5).join("; ")}`);
   const factor = opts.accountConfirm ? await confirmLocalPin(workspace, key.fingerprint, opts.accountConfirm) : early ?? await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io);
-  const home = resolveAmcHome(), trustDir = join(home, "trust"), listPath = join(trustDir, "amc-trust-list.json");
   mkdirSync(trustDir, { recursive: true, mode: 0o700 });
   const root = rootKey(trustDir, opts.rootKeyPath, existsSync(listPath));
   const rootKeyId = signingKeyId(publicKeyFromPrivate(root.pem));
   if (rootKeyId === null) throw new Error("the trust-list root key is not an Ed25519 or P-256 private key");
   pinnedRoots(home, trustDir, rootKeyId);
-  const now = opts.now ?? new Date();
   const list = nextList(listPath, rootKeyId, now);
   const alreadyPinned = list.entries.some(entry => entry.keyId === key.fingerprint && entry.purposes.includes("ledger-row") && entry.validTo === null);
   const entries = alreadyPinned ? list.entries : [...list.entries, {
@@ -159,5 +170,5 @@ export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: str
   writeFileAtomic(listPath, `${JSON.stringify(signed, null, 2)}\n`, 0o600);
   appendOpsAuditEvent({ workspace, auditType: "MONITOR_KEY_PINNED", severity: "LOW", payload: { fingerprint: key.fingerprint, source: key.source,
     listPath, listId: list.listId, sequence: list.sequence, rootKeyId, factor: factor.how, checked: factor.checked, alreadyPinned } });
-  return { ...key, listPath, listId: list.listId, sequence: list.sequence, rootKeyId, createdRootKey: root.createdAt, alreadyPinned };
+  return { ...key, listPath, listId: list.listId, sequence: list.sequence, expiresAt: list.expiresAt, rootKeyId, createdRootKey: root.createdAt, alreadyPinned };
 }

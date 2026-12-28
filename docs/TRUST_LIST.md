@@ -172,8 +172,13 @@ until it is fixed. The refusal names the list:
 TRUST_LIST_EXPIRED: list "<listId>" expired at <expiresAt>
 ```
 
+To renew an expired list, type `amc trust pin-monitor` in a terminal, in a folder whose key you confirm. It checks the
+signature of the old list, asks for your `yes` and the passphrase, and signs the list again for one year. The other keys
+and the distrusted keys in the list stay as they are. The command uses one root key, so a list that needs several
+signers is renewed by hand.
+
 `TRUST_LIST_SIGNATURE_INVALID` and `TRUST_LIST_INVALID` stop session starts in the same way. `scripts/trust-list.mjs`
-has no renew command. To fix an expired list, edit the file: raise `list.sequence` by one, set `list.expiresAt` to a
+has no renew command. To renew a list by hand, edit the file: raise `list.sequence` by one, set `list.expiresAt` to a
 later UTC time, and empty `signatures`. Then sign it again with the root key, as in the two-minute path above:
 
 ```bash

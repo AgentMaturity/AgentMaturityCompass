@@ -10,6 +10,10 @@ amc verify                # check the whole folder
 
 Type them in the folder whose records you want to check. `amc session check` says **Checked**, **Half checked** or that the record does not check out, and what to do next. For another chat, take its number from `amc sessions list`. For one chat that somebody sent you as a file, use `amc session verify-export` ([Save a chat](CHATS.md#save-a-chat)). To check without AMC, use the [standalone verifier](STANDALONE_VERIFIER.md).
 
+AMC signs every record of a folder with one key. `amc trust pin-monitor` shows its fingerprint, a long number, and asks you to type `yes`. After your yes, AMC accepts only records that are signed with this key. It then notices when somebody puts other records in the folder. In a new folder in which only you worked, confirm the key at once and keep a copy of the number somewhere else. When you have a copy already, compare the two numbers. When they differ, somebody changed the key, so confirm nothing.
+
+Your yes holds for one year, and the command names the last day. Type it again before that day. After it, AMC starts no chat on this computer until you type the command and say yes again.
+
 On the page, an owner opens the menu under the initials, chooses **Folders** and presses **Confirm the key**. The same button stands on **Schedules**. It does the same as the first command. Keep a copy of the fingerprint outside the folder.
 
 ## What the answers mean
