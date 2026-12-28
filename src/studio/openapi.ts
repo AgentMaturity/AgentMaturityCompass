@@ -1964,6 +1964,7 @@ function studioSchemas(): Record<string, unknown> {
         executionReady: { type: "boolean" },
         earlierNo: { type: "object", properties: { by: { type: "string" }, at: { type: "integer" } }, required: ["by", "at"], description: "Present when somebody said no to this same step earlier in this chat." },
         chatYes: { type: "boolean", const: true, description: "Present when one yes may cover this step for the whole chat." },
+        chatCommands: { type: "boolean", const: true, description: "Present beside chatYes when one yes of yours may cover the commands of this chat." },
         needsName: { type: "boolean", const: true, description: "Present when the command makes a commit in your own chat and Git would not know your name. GET /settings/commit-name reads the name to offer." },
         gitAbove: { type: "boolean", const: true, description: "Present when Git begins in a folder above this one, so this step of Git would fail in the fence." },
         needsSites: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"], additionalProperties: false, description: "Present when the command needs a group of web sites that the fence closes." },

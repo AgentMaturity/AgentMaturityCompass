@@ -3868,6 +3868,9 @@ components:
                   page:
                     type: string
                     description: The AI needs this web page, and its site was closed in the folder. question says why.
+                  folder:
+                    type: string
+                    description: The AI needs to read in this folder outside this one, which was closed. question says why.
             unconfirmed:
               type: boolean
               description: The answer was asked to plan, and its record does not say that it only read.
@@ -4411,6 +4414,9 @@ components:
         tooLong:
           type: boolean
           description: The record is whole, and it is longer than AMC can open.
+        long:
+          type: boolean
+          description: The record has more than half of the length that AMC can open. Go on in a copy before it is full.
       description: Actual selected-backend session metadata status; never a private payload access grant or JSONL
         writer-resume capability. When unavailable, withhold previous transcript/validation/verifier displays.
         eventCount zero then means unknown, not verified empty history.
@@ -5105,6 +5111,11 @@ components:
                     type: integer
                     minimum: 0
                 nullable: true
+              folders:
+                type: array
+                items:
+                  type: string
+                description: "Only for folder_read: the folders outside this one that are open for this agent."
         message:
           type: string
         ways:

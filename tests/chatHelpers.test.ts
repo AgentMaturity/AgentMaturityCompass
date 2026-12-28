@@ -157,3 +157,20 @@ describe("the message to the program of the chat", () => {
     await expect(stopChatHelper(client, "the-chat", "child-1")).rejects.toThrow("gave no answer about a helper");
   });
 });
+
+test.each([
+  ["its own level", "high", { reasoning_effort: "low" }, "A little"],
+  ["the level of the chat", "high", undefined, "Hard"],
+  ["thinking off", "high", { think: false }, "No thinking"],
+  ["the choice of the AI", undefined, undefined, undefined],
+  ["a token budget", undefined, { thinking: { type: "enabled", budget_tokens: 64 } }, undefined]
+] as const)("the helper record describes %s", async (_name, effort, params, expected) => {
+  const workspace = folder();
+  const { session } = await chat(workspace, [[toolStepMulti([ask("Read the file.")]), textStep("Done.")], [textStep("Read.")]],
+    { ...(effort && { effort }), helpers: helpers(params ? { params } : {}) });
+  try { await session.prompt("Read."); } finally { await session.close(); }
+  const found = helpersOfChat(chatOf(workspace, false));
+  expect(found).toMatchObject([{ state: "done" }]);
+  if (expected === undefined) expect(found[0]).not.toHaveProperty("thinks");
+  else expect(found[0]).toHaveProperty("thinks", expected);
+});

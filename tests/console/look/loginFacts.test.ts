@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { lockedProblem } from "../../../src/console/assets/login/locked.js";
 import { loginState, problem, remaining, accountName, setupCommand } from "../../../src/console/assets/login/facts.js";
 
 const limited = { username: "<b>", thisComputer: true, account: false };
@@ -38,4 +39,10 @@ test("password length and failures give the next step without echoing credential
   expect(problem("link", { status: 401 })).toContain("code did not work");
   expect(problem("recovery", { status: 401 })).toContain("code did not work");
   expect(problem("code", { status: 401 })).toContain("next code");
+});
+
+test("sign-in and unlock explain how to restart AMC when it holds no passphrase", () => {
+  const error = { status: 423, code: "VAULT_LOCKED" };
+  expect(problem("password", error)).toMatch(/AMC holds no passphrase.*amc up/);
+  expect(lockedProblem(error)).toBe(problem("password", error));
 });

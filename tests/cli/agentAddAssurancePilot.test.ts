@@ -171,3 +171,26 @@ test("agent add binds approval to a conversation target and pilot sends only the
     rmSync(root, { recursive: true, force: true });
   }
 }, LOADED_MS);
+
+test.each(["short", "details", "script"])("agent add takes the job, name and AI in the %s form", async mode => {
+  const workspace = mkdtempSync(join(tmpdir(), "agent-add-"));
+  try {
+    vi.stubEnv("AMC_HOME", join(workspace, "home"));
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    const answers = { agentName: "Notes", primaryTasks: "Draft notes", templateId: "openai" };
+    const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue(mode === "script" ? {} : answers);
+    const flags = mode === "details" ? ["--details"] : mode === "script" ? ["--name", "Notes", "--job", "Draft notes", "--ai", "openai"] : [];
+    const out = await command("add", ...flags);
+    expect(out).toContain("Agent added: notes");
+    expect(out).toContain("What it does: Draft notes");
+    expect(out.includes("Config signature:")).toBe(mode === "details");
+    const questions = prompt.mock.calls.at(-1)?.[0] as unknown as { name: string; when: boolean | ((a: typeof answers) => boolean) }[];
+    const asked = questions.filter(q => typeof q.when === "function" ? q.when(answers) : q.when).map(q => q.name);
+    if (mode === "details") expect(asked).toEqual(expect.arrayContaining(["baseUrl", "agentId", "role", "domain", "riskTier"]));
+    else expect(asked).toEqual(mode === "script" ? [] : ["primaryTasks", "agentName", "templateId"]);
+  } finally {
+    lockVault(workspace);
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});

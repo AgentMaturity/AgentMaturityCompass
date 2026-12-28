@@ -34,7 +34,7 @@ vi.mock("../../src/llm/companyKeys.js", () => ({
     await save(key, name); return { name };
   }
 }));
-vi.mock("../../src/studio/nativeWeb.js", () => ({ throughService: () => ({ available: false, message: "Closed" }), searchOption: () => ({ available: false, message: "Closed" }), webRefusal: f.stopped }));
+vi.mock("../../src/studio/nativeWeb.js", async importOriginal => ({ ...await importOriginal<typeof import("../../src/studio/nativeWeb.js")>(), throughService: () => ({ available: false, message: "Closed" }), searchOption: () => ({ available: false, message: "Closed" }), webRefusal: f.stopped }));
 vi.mock("../../src/tools/webSearchService.js", () => ({ searchState: () => ({ address: "", problem: "" }) }));
 vi.mock("../../src/identity/openRouterSignIn.js", () => ({ KEY_DAYS: [90], KEY_LIMITS_USD: [10], openRouterSignIn: () => null, beginOpenRouterSignIn: f.begin }));
 vi.mock("../../src/a4/modelChoices.js", () => ({ modelsOf: () => ["local"] }));

@@ -13,12 +13,14 @@ import { number } from "../home/facts.js";
 import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
-import { loadAllowed } from "./allowed.js";
+import { commandsRun, loadAllowed, smallRuns } from "./allowed.js";
 import { alwaysButton, nameLine, neverLine, pagesLine, sitesLine } from "./always.js";
+import { everyLine } from "./every.js";
 import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm, remarkButton, remarkForm } from "./no.js";
 import { writing } from "./live.js";
+import { programOfTool, toolOfProgram } from "./serverNames.js";
 import { requestTitle } from "./workFacts.js";
 
 export function permission(s, pointer, agent) {
@@ -114,28 +116,46 @@ function afterYes({ record: r, q, me, alone }, facts, ended) {
 
 const SMALL = "Yes, and all small changes in this chat";
 
-/** The first time in a folder: an owner reads what it means and allows it for everybody together with this yes. */
-function smallForm(id, binding) {
-  return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="small-changes" data-request="${id}" data-binding="${binding}">
-    ${ownerWords("c-weaker-" + id, true)}
-    <div class="actions"><button type="submit" class="btn">Allow small changes</button><button type="button" class="btn quiet" data-act="allsmall" data-val="${id}">Go back</button></div></form>`;
-}
-/** Opens that form, or closes it again. */
-export function allsmall(id, _button, api) {
-  const slot = api.state.decisions?.[id];
-  if (!slot?.screen || slot.sending || slot.result) return;
-  api.draw({ decisions: { ...api.state.decisions, [id]: { ...slot, saying: slot.saying ? false : "small", note: "" } } });
-  (document.getElementById("c-weaker-" + id) ?? document.querySelector(`[data-act="allsmall"][data-val="${CSS.escape(id)}"]`))?.focus();
+/** What still asks after a yes for small changes. */
+const smallAsks = commands => commands ? STILL_ASKS.replace("Commands, sending", "Sending") : STILL_ASKS;
+const RUNS_ITS_OWN = "The AI can then also run a program that it changed itself.";
+
+/** The one owner of a folder reads what it means before it counts. */
+function commandsForm(id, binding, small) {
+  return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="commands" data-request="${id}" data-binding="${binding}">
+    <p id="c-commands-${id}" tabindex="-1">From now on the AI runs commands in this folder without asking you, until this chat ends, 8 hours at most.
+      AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. ${small && RUNS_ITS_OWN}</p>
+    <p>A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read.
+      A text from the web or from another program ends this sooner.</p>
+    <div class="actions"><button type="submit" class="btn">Let commands run</button><button type="button" class="btn quiet" data-act="allcommands" data-val="${id}">Go back</button></div></form>`;
 }
 
-function card(task, p, slot) {
+/** The first time in a folder: an owner reads what it means and allows it for everybody together with this yes. */
+function smallForm(id, binding, commands) {
+  return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="small-changes" data-request="${id}" data-binding="${binding}">
+    ${ownerWords("c-weaker-" + id, true, smallAsks(commands))}
+    <div class="actions"><button type="submit" class="btn">Allow small changes</button><button type="button" class="btn quiet" data-act="allsmall" data-val="${id}">Go back</button></div></form>`;
+}
+/** Opens such a form, or closes it again. */
+const opens = (kind, act, first) => (id, _button, api) => {
+  const slot = api.state.decisions?.[id];
+  if (!slot?.screen || slot.sending || slot.result) return;
+  api.draw({ decisions: { ...api.state.decisions, [id]: { ...slot, saying: slot.saying ? false : kind, note: "" } } });
+  const one = document.getElementById(first + id) ?? document.querySelector(`[data-act="${act}"][data-val="${CSS.escape(id)}"]`);
+  one?.focus();
+  one?.closest("form")?.scrollIntoView({ block: "nearest" }); // the buttons below the words too
+};
+export const allsmall = opens("small", "allsmall", "c-weaker-"), allcommands = opens("commands", "allcommands", "c-commands-");
+
+function card(task, p, slot, allowed, goesOn) {
   const id = p.approvalRequestId, s = slot?.screen, r = s?.record;
   const { facts, reason } = s ? permission(s, p, task.agentId) : {};
   const now = Date.now() + (s?.offset || 0), ended = deadline(p, task.runtimeStopsAt) <= now;
-  const call = facts && namedCall(r.call);
+  const call = facts && namedCall(r.call), program = programOfTool(task, p.toolName);
   // Work that goes on after the person left has nobody who sees what runs without a question.
   const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
   const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
+  const commands = forChat && !goesOn && r.chatCommands === true, smallHere = smallRuns({ task, allowed }), commandsHere = commandsRun({ task, allowed });
   const why = slot?.error || (ended ? "Time is up, so this step did not run. “Ask me again” at the step asks once more." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call, task)}</strong>
@@ -146,16 +166,18 @@ function card(task, p, slot) {
     <p class="pro">${id} · ${p.actionClass} · ${p.riskTier} · ${p.requestDigestSha256}</p>
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
       ? html`<p role="status">Recording your answer…</p>`
-      : small === "owner" && slot.saying === "small" ? smallForm(id, r.requestBindingDigestSha256)
+      : small === "owner" && slot.saying === "small" ? smallForm(id, r.requestBindingDigestSha256, commandsHere)
+      : commands && slot.saying === "commands" ? commandsForm(id, r.requestBindingDigestSha256, smallHere)
       : slot.saying === "yes" ? html`<div class="c-vote glass">${remarkForm(id, r.requestBindingDigestSha256, slot)}</div>`
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
-      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner.</p>`}
-        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${STILL_ASKS}</p>`}
+      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, ${program ? html`the AI uses ${toolOfProgram(task, p.toolName)}` : "this same command in this folder runs"} without a question until this chat ends, 8 hours at most.
+          ${program && html`What the AI asks there goes to ${program}.`} A text from the web ${program && "or from another program "}can end this sooner.</p>`}
+        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${smallAsks(commandsHere)} ${commandsHere && RUNS_ITS_OWN}</p>`}
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}${!task.queue && !p.helper && (nameLine(s) || sitesLine(s) || pagesLine(s))}<div class="actions">${
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
           lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
           data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`).toSpliced(forChat ? 2 : 1, 0, r.chatYes === true && !task.queue && !p.helper && alwaysButton(s) || "")}</div>
-          <div class="actions">${remarkButton(id)}${noButton(id)}</div>
+          <div class="actions">${remarkButton(id)}${commands && html`<button type="button" class="btn quiet" data-act="allcommands" data-val="${id}">Yes, and commands without asking in this chat</button>`}${noButton(id)}</div>
           <p class="small" id="c-means-${id}">“Yes, once” counts for this step only. After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>
         ${!task.queue && !p.helper && neverLine(s)}`}
     <p>${link(task.agentId, id)}</p></article>`;
@@ -170,8 +192,10 @@ const afterwards = (result, task) => result?.happened === "allowed" && !writing(
 /** The answer is there: its list of steps says what became of a plain yes or no. A yes that lasts still stands here. */
 const over = ({ result }, task) => !writing(task) && !task.queue && (result?.happened === "allowed" ? !result.lasts?.trim() : result?.step === "no");
 
-export function requests({ task, decisions = {}, stale }) {
+export function requests({ task, decisions = {}, stale, allowed = [], goOn = null, open = "" }) {
   if (!task || task.trial) return "";
+  // AMC sends messages in this chat by itself, so nobody lets its commands run.
+  const goesOn = Boolean(goOn || everyLine({ open }));
   const entries = Object.values(decisions).filter(d => d.taskId === task.taskId && d.revision === task.revision);
   return html`${entries.filter(d => d.result && !over(d, task) || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
     .map(d => html`<article role="status" class="c-work"><strong>${d.result?.title || "Recording your answer…"}</strong>
@@ -179,7 +203,7 @@ export function requests({ task, decisions = {}, stale }) {
     ${task.approvalError || stale ? html`<p>AMC could not confirm pending requests. <a href="./approvals">Open Approvals</a></p>` :
     task.approvals?.map(p => {
       const d = entries.find(entry => entry.id === p.approvalRequestId);
-      return !d?.result && card(task, p, d);
+      return !d?.result && card(task, p, d, allowed, goesOn);
     })}`;
 }
 
@@ -243,8 +267,8 @@ export async function decide(step, button, api) {
     || api.state.stale || task.approvalError || !button.isConnected || !["yes", "no"].includes(step)
     || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason || mustUncover()) return;
   // Keep Approvals' transient form and queue updates separate from the conversation and the person's draft.
-  const wanted = step === "yes" && button.dataset.lasts, { chatYes, smallChanges } = slot.screen.record;
-  const lasts = (wanted === "chat" && chatYes === true) || (wanted === "small-changes" && smallChanges) ? wanted : "";
+  const wanted = step === "yes" && button.dataset.lasts, { chatYes, chatCommands, smallChanges } = slot.screen.record;
+  const lasts = (wanted === "chat" && chatYes === true) || (wanted === "small-changes" && smallChanges) || (wanted === "commands" && chatCommands === true) ? wanted : "";
   const weaker = lasts === "small-changes" && smallChanges === "owner" && button.elements?.weaker?.checked === true;
   if (lasts === "small-changes" && smallChanges === "owner" && !weaker) return;
   const pane = { me: api.me, state: { ...slot.screen, step, lasts, weaker },

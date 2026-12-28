@@ -155,7 +155,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
     await answered(page);
   }));
 
-  test("an AI on this computer: found, chosen by name, and the words stay here", () => firstDay({ running: ["ollama"] }, async ({ page, chats }) => {
+  test("an AI on this computer: found, chosen by name, and the words stay here", () => firstDay({ running: ["ollama"] }, async ({ page, chats, keys }) => {
     await asks(page);
     await press(page, /^Another AI on this computer/);
     await sheet(page).getByRole("heading", { name: "AMC looked and found Ollama." }).waitFor();
@@ -166,8 +166,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
     await sheet(page).getByRole("combobox", { name: "Which AI?" }).selectOption("large:cloud");
     expect(await sheet(page).locator(".u-row").innerText()).toContain("Go to the cloud of Ollama");
     await sheet(page).getByRole("combobox", { name: "Which AI?" }).selectOption("qwen3:4b");
+    const before = keys.asked.length;
     await press(page, "Use Ollama");
     await answered(page);
+    expect(keys.asked.slice(before).filter(one => one.action === "models")).toEqual([{ action: "models", provider: "ollama" }]);
     expect(starts(chats)).toEqual([{ provider: "ollama", model: "qwen3:4b", prompt: QUESTION }]);
     expect(await page.locator(".c-goes").innerText()).toBe("Your words stay on this computer.");
   }));

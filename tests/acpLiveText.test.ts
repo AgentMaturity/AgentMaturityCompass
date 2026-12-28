@@ -5,6 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { admitLiveText, liveTextNotifier, type LiveTextNotice } from "../src/acp/acpLiveText.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { credentialRef } from "../src/credentials/credentialRef.js";
+import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
+import * as searches from "../src/tools/companySearch.js";
 import { startAcpStdio } from "../src/acp/acpStdioMain.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { NativeTaskDescriptors, nativeTaskId, taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
@@ -99,4 +104,32 @@ describe("the notice", () => {
     for (const bad of [null, "text", {}, { sessionId: "s1", headerEventId: "h1" }, { sessionId: "s1", headerEventId: "h1", text: 1 },
       { sessionId: "", headerEventId: "h1", text: "a" }, { sessionId: "s1", headerEventId: "h1", text: "a", end: { truncated: false } }]) expect(admitLiveText(bad)).toBeNull();
   });
+});
+
+it("opens the saved keys anew for each search while the store stays locked", async () => {
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  const config = loadToolsConfig(workspace);
+  initToolsConfig(workspace, { ...config, tools: { ...config.tools, allowedTools: [{ name: "tool_search", actionClass: "READ_ONLY" }] } });
+  const file = join(home, ".credentials.yaml");
+  vi.stubEnv("AMC_CREDENTIALS_STORE_KEY", undefined);
+  vi.stubEnv("AMC_CREDENTIALS_PASSPHRASE_FILE", undefined);
+  const writer = new LocalCredentialsService({ projectDir: null, workspace: null, homeDir: home, path: file,
+    env: { AMC_VAULT_PASSPHRASE: "another-folder-passphrase" }, watch: false, includeDotenv: false });
+  try { await writer.set(credentialRef("TEST_SEARCH_KEY"), "sentinel"); } finally { await writer.close(); }
+  const choose = vi.spyOn(searches, "companySearch").mockReturnValue(undefined);
+  try {
+    const handle = startAcpStdio({ workspace, agentId: "default", providerId: "stub", systemPrompt: "s", tools: "workspace",
+      credentialsMode: "operator-only", credentialsHome: home, credentialsFile: file, stdin: new EventEmitter(),
+      stderr: { write: () => true }, stdout: { write: () => true } });
+    try {
+      expect(choose).toHaveBeenCalledWith(workspace, "default", expect.any(Function));
+      const open = choose.mock.calls[0]![2];
+      const first = open(), next = open();
+      expect(first).not.toBe(next);
+      for (const keys of [first, next]) {
+        expect(keys.locked).not.toBeNull();
+        if (keys instanceof LocalCredentialsService) await keys.close();
+      }
+    } finally { await handle.close(); }
+  } finally { choose.mockRestore(); }
 });

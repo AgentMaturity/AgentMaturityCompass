@@ -87,6 +87,28 @@ describe("the route by itself", () => {
     expect(existsSync(file())).toBe(false);
   });
 
+  test("the settings page offers the allowed sign-in times only to password accounts", async () => {
+    const id = "account.sign-in-hours";
+    const mine = await send("GET");
+    expect(mine.data?.settings.find(row => row.id === id)).toMatchObject({ offered: ["1", "4", "8"], note: expect.stringContaining("8 hours at most") });
+    const local = await send("GET", "", undefined, ME, true);
+    expect(local.data?.settings.map(row => row.id)).not.toContain(id);
+    expect(await refused("PATCH", "", { values: { [id]: "720" } })).toEqual([409, "ABOVE_RULE", expect.stringContaining("8 hours at most")]);
+    expect(existsSync(file())).toBe(false);
+  });
+
+  test("a seven-day rule offers a week and recommends a lock for idle windows", async () => {
+    const accounts = await import("../../src/auth/authApi.js");
+    const rule = vi.spyOn(accounts, "signInRule").mockReturnValue({ hours: 168 });
+    try {
+      const mine = await send("GET");
+      expect(mine.data?.settings.find(row => row.id === "account.sign-in-hours")).toMatchObject({
+        offered: ["1", "4", "8", "24", "168"], note: expect.stringContaining("7 days at most")
+      });
+      expect(mine.data?.settings.find(row => row.id === "account.sign-in-hours")).toMatchObject({ note: expect.stringContaining("choose Lock after") });
+    } finally { rule.mockRestore(); }
+  });
+
   test("a body that is not a change changes nothing", async () => {
     for (const body of [undefined, {}, { values: {} }, { values: [] }, { values: { "look.theme": "dark" }, more: 1 }, { values: { "Look.theme": "dark" } }, { values: { "look.theme": { a: 1 } } }, { "look.theme": "dark" }])
       expect(await refused("PATCH", "", body), JSON.stringify(body)).toEqual(NOT_UNDERSTOOD);

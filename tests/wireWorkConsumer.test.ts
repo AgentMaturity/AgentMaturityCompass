@@ -2,6 +2,8 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { contextPluginDraft, writeContextPlugin } from "../src/a4/adaptContextPlugin.js";
+import * as profile from "../src/leases/regulatedProfile.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { getPublicKeyHistory } from "../src/crypto/keys.js";
@@ -21,7 +23,7 @@ import { admitSessionEnvelope } from "../src/session/sessionTypes.js";
 import { setMode } from "../src/mode/mode.js";
 
 const dirs: string[] = [];
-afterEach(() => { vi.unstubAllEnvs(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 function fixture(thinkMs = 0) {
   process.env["AMC_VAULT_PASSPHRASE"] = "wire-consumer-pass";
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-wire-consumer-"))); dirs.push(workspace);
@@ -45,6 +47,31 @@ function fixture(thinkMs = 0) {
 }
 
 describe("accepted wire work", () => {
+  it("includes the signed rules once in the accepted session", async () => {
+    const f = fixture();
+    const draft = contextPluginDraft({ workspace: f.workspace, agentId: "default", projectId: "wire", revisionNo: 3, answers: [], clocks: [] });
+    writeContextPlugin(f.workspace, draft);
+    const text = (JSON.parse(draft.bytes) as { text: string }).text;
+    const seen: string[] = [];
+    const { receipt } = f.accept();
+    const outcome = await consumeAcceptedWork({ workspace: f.workspace, ledger: f.ledger, intakeSessionId: "intake", monitorPublicKeys: f.monitorPublicKeys,
+      receipt, leaseToken: f.token, execution: { ...f.execution, onComposed: ({ systemPrompt }) => { seen.push(systemPrompt); } } });
+    expect(outcome.ok, outcome.reason).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain(f.execution.systemPrompt);
+    expect(seen[0]!.split(text)).toHaveLength(2);
+  });
+
+  it("refuses accepted work before dispatch when a regulated folder cannot read the signed rules", async () => {
+    const f = fixture(), accepted = f.accept();
+    const draft = contextPluginDraft({ workspace: f.workspace, agentId: "default", projectId: "wire", revisionNo: 3, answers: [], clocks: [] });
+    writeContextPlugin(f.workspace, draft);
+    writeFileSync(draft.path, "{}");
+    vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, maxLeaseTtlMs: null, verified: true });
+    expect(await f.consume(accepted.receipt)).toMatchObject({ ok: false, state: "refused", reason: expect.stringContaining("AMC cannot read the rules") });
+    expect(f.ledger.getAllEvents().some(row => row.session_id === accepted.workSessionId)).toBe(false);
+  });
+
   it("executes once in its promised native session and cites acceptance in its first event", async () => {
     const f = fixture(); const accepted = f.accept();
     const outcome = await f.consume(accepted.receipt);

@@ -50,7 +50,7 @@ import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
-import { allsmall, decide, readRequests } from "./chat/requests.js";
+import { allcommands, allsmall, decide, readRequests } from "./chat/requests.js";
 import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
 import { planEditActs } from "./chat/planEdit.js";
 import { neededActs, neededPaper } from "./chat/needed.js";
@@ -433,7 +433,7 @@ const acts = {
   },
   whynot,
   tellit,
-  allsmall,
+  allsmall, allcommands,
   "allowed-end": endHere, "ask-again": again,
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,

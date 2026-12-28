@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 /** The presses of the pages Agents and Plan without a browser: what each one sends, and what the page says after a refusal. */
 const kept = new Map<string, string>();
@@ -218,4 +218,23 @@ test("a private chat brief saves only reviewed words and retries only the failed
   expect(sent.map(r => r.path)).toEqual(["/projects", "/projects/p/stages/aspire/answers", "/projects/p/stages/aspire/answers"]);
   expect(sent[2]?.body).toEqual(sent[1]?.body);
   expect(went.at(-1)).toContain("project=p");
+});
+
+test.each([
+  ["one local AI", [{ id: "ollama", local: true }], [{ provider: "ollama", model: "letters" }], "letters"],
+  ["no AI", [], [], null],
+  ["only made-up answers", [{ id: "stub" }], [{ provider: "stub", model: "example" }], null],
+  ["an AI refused by the workspace", [{ id: "ollama", local: true, refused: "rules" }], [{ provider: "ollama", model: "letters" }], null]
+] as const)("Job explains the usual AI with %s", async (_name, providers, ais, expected) => {
+  const api = whole();
+  api.set({ workspace: {}, me: { roles: ["VIEWER"] } });
+  reply = path => path.includes("/native-tasks/options") ? ok({ providers, start: { ais } }) : ok({ starters: [] });
+  brief.readLater(api);
+  await vi.waitFor(() => expect(api.state.ais).toEqual(providers.filter(p => p.id !== "stub")));
+  const view = String(brief.renderBrief(api.state));
+  if (expected) expect(view).toContain("Your usual AI is " + expected + ".");
+  else {
+    expect(view).not.toContain("Your usual AI");
+    expect(view).toContain("Choose an AI");
+  }
 });

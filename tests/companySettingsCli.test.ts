@@ -133,3 +133,23 @@ test("removing the agent assignment leaves the saved key alone", async () => {
   expect((await agent("anthropic", { remove: true, yes: true }))[0]).toContain("still saved");
   expect(io.change).toHaveBeenCalledWith(expect.objectContaining({ values: { "ai.agent-keys": { "art.openai": "kept" } } }));
 });
+
+test.each([undefined, "anthropic"])("credentials agent names the list for an unknown agent with company %s", async company => {
+  io.exists.mockReturnValue(false);
+  await expect(agent(company)).rejects.toThrow("AMC does not know an agent shop here. See them: amc agent list");
+  expect(io.change).not.toHaveBeenCalled();
+});
+
+test("the default agent can name a key for a company", async () => {
+  expect(await agentKeyAction("folder", store, "default", undefined, undefined, {})).toEqual([
+    "The agent default uses the usual key of each AI company.", "Name one: amc credentials agent default anthropic PROPOSED_KEY"
+  ]);
+});
+
+test("a key assignment can be read and removed after the agent leaves", async () => {
+  io.exists.mockReturnValue(false);
+  io.agents.mockReturnValue([{ agentId: "shop", provider: "anthropic", keyName: "SHOP_KEY" }]);
+  expect((await agent("anthropic"))[0]).toContain("SHOP_KEY");
+  await expect(agent("anthropic", { yes: true }, "NEW_KEY")).rejects.toThrow("agent list");
+  expect((await agent("anthropic", { remove: true, yes: true }))[0]).toContain("SHOP_KEY is still saved");
+});

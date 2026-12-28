@@ -6,6 +6,12 @@ import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { expect, test, vi } from "vitest";
 import { startAcpStdio } from "../src/acp/acpStdioMain.js";
+import { setMode } from "../src/mode/mode.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { bridgedCliChildEnv, commandEnv, runtimeChildEnv, stripProviderKeys } from "../src/utils/providerKeys.js";
+import { relockKeyStore, storeKeyForStudio } from "../src/credentials/credentialsVault.js";
+import { rememberedStoreKey, rememberStoreKey, rememberVaultPassphrase } from "../src/vault/passphraseStore.js";
+import { operatorStoreKey } from "../src/vault/vaultCrypto.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
 import { CredentialsFilePermissionsError } from "../src/credentials/credentialsStoreErrors.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
@@ -239,6 +245,125 @@ test("an unlock source that changes during read-back leaves the original plainte
   envelope.cipher.authTagB64 = Buffer.alloc(16).toString("base64");
   writeFileSync(f.file, sealed[0] + "\n" + JSON.stringify(envelope) + "\n");
   expect(() => f.open({ AMC_CREDENTIALS_PASSPHRASE_FILE: first })).toThrow(/key store|cannot open the keys/);
+});
+
+test("changing the vault passphrase renews the remembered key of its own store", async () => {
+  const f = fixture(), next = "another-test-passphrase-2026", env = { ...f.env, AMC_VAULT_REMEMBER_FILE: join(f.root, "remember.json") };
+  const first = f.open(env);
+  await first.set(key, fixtureValue);
+  await first.close();
+  rememberStoreKey(f.file, operatorStoreKey(pass)!, "file", env);
+  const before = f.raw();
+  expect(relockKeyStore(otherWorkspace, next, env)).toBe(false);
+  expect(f.raw()).toBe(before);
+  expect(relockKeyStore(pass, next, env)).toBe(true);
+  expect(rememberedStoreKey(f.file, env)).toBe(operatorStoreKey(next));
+  expect(() => f.open(env)).toThrow(/cannot open the keys/);
+  const opened = f.open({ ...env, AMC_VAULT_PASSPHRASE: next });
+  expect(opened.resolve(key)).toBe(fixtureValue);
+  await opened.close();
+});
+
+test("a second folder can save with the shared store key and the first passphrase still opens both keys", async () => {
+  const f = fixture(), other = credentialRef("GROQ_API_KEY"), first = f.open();
+  await first.set(key, fixtureValue);
+  await first.close();
+  const second = f.open({ ...f.env, AMC_VAULT_PASSPHRASE: otherWorkspace, AMC_CREDENTIALS_STORE_KEY: operatorStoreKey(pass)! });
+  expect(second.resolve(key)).toBe(fixtureValue);
+  await second.set(other, "fixture-second");
+  await second.close();
+  const reopened = f.open();
+  expect([reopened.resolve(key), reopened.resolve(other)]).toEqual([fixtureValue, "fixture-second"]);
+  await reopened.close();
+  expect(() => f.open({ AMC_VAULT_PASSPHRASE: otherWorkspace })).toThrow(/cannot open the keys/);
+});
+
+test.each(["missing", "named", "different"])("a closed key store explains the %s passphrase in the terminal and on the page", async reason => {
+  const f = fixture(), first = f.open();
+  await first.set(key, fixtureValue);
+  await first.close();
+  const file = join(f.root, "named");
+  writeFileSync(file, otherWorkspace, { mode: 0o600 });
+  const env: NodeJS.ProcessEnv = reason === "named" ? { AMC_CREDENTIALS_PASSPHRASE_FILE: file } : reason === "different" ? { AMC_VAULT_PASSPHRASE: otherWorkspace } : {};
+  const store = new LocalCredentialsService({ homeDir: f.root, env, projectDir: null, workspace: null, includeDotenv: false, watch: false, allowLocked: true });
+  expect(store.locked?.passphrase).toBe(reason);
+  const advice = reason === "named" ? "AMC_CREDENTIALS_PASSPHRASE_FILE" : "where the first key was saved";
+  expect(store.locked?.words).toContain(reason === "missing" ? "amc up" : advice);
+  expect(store.locked?.message).toContain(reason === "missing" ? "own terminal" : advice);
+  await store.close();
+});
+
+test.each(["allowed", "no kept passphrase", "agent marker", "agent mode", "remember off", "named file", "stale key", "damaged file"])(
+  "the key shared with Studio respects the folder and the person (%s)", async kind => {
+    const f = fixture(), workspace = join(f.root, "project"), credentials = join(f.root, "remember.json");
+    const fileEnv = { ...f.env, AMC_VAULT_REMEMBER_FILE: credentials, AMC_VAULT_REMEMBER: "1" };
+    const first = f.open(fileEnv);
+    await first.set(key, fixtureValue);
+    await first.close();
+    try {
+      clearAgentMarkersForTest();
+      for (const [name, value] of Object.entries(fileEnv)) vi.stubEnv(name, value);
+      for (const name of ["AMC_CREDENTIALS_STORE_KEY", "AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE"]) vi.stubEnv(name, undefined);
+      initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+      if (kind !== "no kept passphrase") rememberVaultPassphrase(workspace, pass);
+      if (kind === "agent marker") vi.stubEnv("AMC_STARTED_BY_AI", "1");
+      if (kind === "agent mode") setMode(workspace, "agent");
+      if (kind === "remember off") vi.stubEnv("AMC_VAULT_REMEMBER", "0");
+      if (kind === "named file") {
+        const named = join(f.root, "named");
+        writeFileSync(named, pass, { mode: 0o600 });
+        vi.stubEnv("AMC_CREDENTIALS_PASSPHRASE_FILE", named);
+      }
+      if (kind === "stale key") {
+        rememberStoreKey(f.file, operatorStoreKey(otherWorkspace)!, "file");
+        vi.stubEnv("AMC_VAULT_PASSPHRASE", otherWorkspace);
+      }
+      if (kind === "damaged file") {
+        rememberStoreKey(f.file, operatorStoreKey(pass)!, "file");
+        const damaged = "AMC-CREDENTIALS-VAULT/1\n{";
+        writeFileSync(f.file, damaged);
+        expect(() => f.open(fileEnv)).toThrow(/damaged/);
+        expect(relockKeyStore(pass, otherWorkspace, fileEnv)).toBe(false);
+        expect(f.raw()).toBe(damaged);
+        expect(rememberedStoreKey(f.file)).toBe(operatorStoreKey(pass));
+        return;
+      }
+      expect(storeKeyForStudio(workspace)).toEqual(kind === "allowed" ? { beside: "file" } : {});
+      expect(rememberedStoreKey(f.file, fileEnv)).toBe(kind === "allowed" ? operatorStoreKey(pass) : null);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+test("a program started for an AI receives no key to the credential store", () => {
+  const parent = { AMC_CREDENTIALS_STORE_KEY: "made-up-store-key", PATH: "/bin" };
+  for (const child of [stripProviderKeys(parent), commandEnv(parent), stripProviderKeys(runtimeChildEnv(parent, true)), bridgedCliChildEnv(parent)]) {
+    expect(child).not.toHaveProperty("AMC_CREDENTIALS_STORE_KEY");
+    expect(child.PATH).toBe(parent.PATH);
+  }
+});
+
+test("vault lock closes the saved keys that this folder's open vault supplied", async () => {
+  const f = fixture(), folder = join(f.root, "project"), cwd = process.cwd();
+  const { lockVaultNow } = await import("../src/vault/vaultCli.js");
+  const { unlockVault } = await import("../src/vault/vault.js");
+  try {
+    for (const name of ["AMC_CREDENTIALS_STORE_KEY", "AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE"]) vi.stubEnv(name, undefined);
+    vi.stubEnv("AMC_HOME", f.root);
+    vi.stubEnv("AMC_VAULT_REMEMBER", "0");
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", pass);
+    initWorkspace({ workspacePath: folder, trustBoundaryMode: "isolated" });
+    process.chdir(folder);
+    const writer = f.open();
+    try { await writer.set(key, fixtureValue); } finally { await writer.close(); }
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    unlockVault(process.cwd(), pass);
+    const reader = f.open(process.env);
+    try { expect(reader.resolve(key)).toBe(fixtureValue); } finally { await reader.close(); }
+    lockVaultNow(process.cwd());
+    expect(() => f.open(process.env)).toThrow("This command has no passphrase");
+  } finally {
+    process.chdir(cwd);
+    vi.unstubAllEnvs();
+  }
 });
 
 test("a passphrase change renews the shared store key beside the folder passphrase", async () => {

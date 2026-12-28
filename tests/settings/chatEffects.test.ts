@@ -103,3 +103,22 @@ test("a name in the Git folder takes precedence over the personal setting", () =
 
 test.each(["git -c user.name=Ada -c user.email=ada@example.org commit", "GIT_AUTHOR_NAME=Ada GIT_AUTHOR_EMAIL=ada@example.org git commit"])(
   "the command names its author with %s", command => expect(commitWithoutName(at.project, THIS_COMPUTER, command)).toBe(false));
+
+test("a catalog window comes first, then a typed size, then the size the company lists", async () => {
+  const { rememberOne } = await import("../../src/llm/modelAbilities.js");
+  const choose = (provider: string, model: string, typed?: string) => {
+    const values = { "ai.memory-size": { other: "48000", ...(typed ? { [model]: typed } : {}) } };
+    const choices = chatChoices({ ...ai, provider, model }, settingsFrom(values, {}));
+    const own = recordedChoices(choices);
+    expect(own["ai.memory-size"] ?? {}).not.toHaveProperty("other");
+    return programOptions(provider, own).contextWindow;
+  };
+  const listed = { levels: null, usual: null, stops: null, longest: 8192, reads: 24000 };
+  const known = "claude-sonnet-4-20250514", newModel = "gemini-9-flash";
+  rememberOne("anthropic", known, listed);
+  rememberOne("gemini", newModel, listed);
+  expect(choose("anthropic", known, "32000")).toBeUndefined();
+  expect(choose("gemini", newModel, "32000")).toBe(32000);
+  expect(choose("gemini", newModel)).toBe(24000);
+  expect(choose("gemini", "gemini-unlisted")).toBeUndefined();
+});
