@@ -18,7 +18,7 @@ const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${b
 /** Shows the line that an open copy begins with: `words`, and what stayed behind when it has only the words. `turns`: what was to be copied from the chat `id`. */
 export function beginsWith(api, words, turns, id) {
   const more = wordsOnly(now(api.state).turns) && ["steps", "pictures"].filter((what) => turns.some((turn) => turn[what].length > 0)).join(" and ");
-  const said = more ? `${words} It has every word. The ${more} stayed in the old chat.` : words;
+  const said = more ? `${words} This chat has every word. The ${more} stayed in the old chat.` : words;
   const line = more ? html`${said} ${btn("Open the old chat", { act: "open", val: id, quiet: true })}` : words;
   api.draw({ next: line });
   field()?.closest(".c-talk")?.querySelector(".c-mark:last-child")?.scrollIntoView({ block: "nearest" }); // under a long answer it is out of sight
