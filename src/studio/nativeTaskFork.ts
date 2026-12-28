@@ -47,7 +47,7 @@ export interface CopyMode { readonly forkFrom: string; readonly words?: ForkWord
 
 /** Why AMC cannot copy all of a chat, by the code of `prepareForkConversation`. */
 export const noCopyWords = (code: unknown): string =>
-  code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds a picture, sound or an answer of an AI whose chats AMC cannot copy."
+  code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds sound, a picture without an answer, or an answer of an AI whose chats AMC cannot copy."
     : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
 
 /** All of a chat for `ai`, read before a new one exists: with its steps, or as words when it has no steps or AMC cannot copy them. Those then stay in the old chat. */
