@@ -43,12 +43,16 @@ export function screen(path: string, ready: string, setup: () => Partial<Answers
       page.on("request", request => asked.push(new URL(request.url()).pathname));
       await page.goto(`${look.console}/${path}`);
       const selectors: Record<string, string> = {
-        users: ".y-foot", "house-rules": ".y-text", settings: ".s-rows", profile: ".y-badge", toolbox: "#yFind"
+        "ai-rules": ".i-rows", users: ".y-foot", "house-rules": ".y-text", settings: ".s-rows", profile: ".y-badge", toolbox: "#yFind"
       };
       await page.locator(selectors[path]!).first().waitFor();
       expect(asked.filter(route => ["/users", "/budgets", "/ops/backup/status"].includes(route))).toEqual([]);
       for (const act of ["invite", "add", "roles", "reset", "revoke", "limit", "setup", "measure"])
         expect(await page.locator(`main [data-act="${act}"]`).count()).toBe(0);
+      if (path === "ai-rules") {
+        await page.getByText("Only an owner can change them.").waitFor();
+        expect(await page.locator('main [data-act="switch"]').count()).toBe(0);
+      }
       if (path === "users") await page.getByText("An owner can see who is here.").waitFor();
       if (path === "house-rules") await page.locator('.y-pill[data-val="asks"]').waitFor();
     }, {}, { ...setup(), me: { userId: "reader", username: "reader", roles: ["APPROVER"] } }));

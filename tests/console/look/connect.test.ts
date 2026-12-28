@@ -78,9 +78,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", {
         expect(await page.locator(".u-code").innerText()).toContain("node agent.js");
         await page.goto(base + "/connect?what=tool");
         await page.getByText("AMC cannot ask first for this place yet.").waitFor();
+        const places: unknown[] = [];
+        await page.route("**/api/v1/mcp/servers/place**", route => {
+          const request = route.request();
+          expect(new URL(request.url()).pathname).toBe("/api/v1/mcp/servers/place");
+          expect(request.headers()["x-amc-native-csrf"]).toBe("stand-in");
+          places.push(request.postDataJSON());
+          return route.fulfill({ json: { ok: true, data: { state: "change", digest: "a".repeat(64), diff: "+ ./Letters/**",
+            tools: ["fs.read"], gone: [], still: false, tried: false } } });
+        });
         await page.getByRole("textbox", { name: /Folder inside/ }).fill("Letters");
         await page.keyboard.press("Enter");
-        await page.getByText(/Letters\/\*\*/).waitFor();
+        const reviewBox = page.getByRole("dialog", { name: "Sign a change" });
+        await reviewBox.getByText("Agents may read files in Letters?", { exact: true }).waitFor();
+        await reviewBox.getByText("+ ./Letters/**", { exact: true }).waitFor();
+        expect(places).toEqual([{ step: { give: "folder", place: "Letters", save: false } }]);
         for (const width of [1920,1366,1024,720]) {
           await page.setViewportSize({ width, height: 768 });
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -93,11 +105,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", {
   for (const provider of ["stub","anthropic","chatgpt"]) test("a computer without an account gets an answer via " + provider, async () => {
     const browser = await startBrowser();
     const me = { userId: "this-computer", username: "this-computer", roles: ["OPERATOR"], thisComputer: true, account: false };
-    const chat = new ChatStandIn({ role: "FIRST", say: () => ({ text: SHORT }) });
+    const chat = new ChatStandIn({ role: "FIRST", about: { used: [], ask: null }, order: [], say: () => ({ text: SHORT }) });
     try {
       await withLook(browser, async ({ page, console: base }) => {
-        const forbidden: string[] = [];
-        page.on("request", r => { const path = new URL(r.url()).pathname; if (/\/api\/v1\/(skills|about-you)/.test(path)) forbidden.push(path); });
+        const personal: string[] = [];
+        page.on("request", r => { const path = new URL(r.url()).pathname; if (/\/api\/v1\/(skills|about-you)/.test(path)) personal.push(`${r.method()} ${path}`); });
         await page.goto(base + "/connect?what=ai" + (provider === "anthropic" ? "&way=key" : ""));
         const sheet = page.getByRole("dialog", { name: "Which AI should answer?" });
         const press = (name: RegExp) => sheet.getByRole("button", { name }).click();
@@ -113,9 +125,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", {
         await page.getByRole("textbox", { name: "Your message" }).fill("When can I come?");
         await page.keyboard.press("Enter");
         await expect.poll(() => page.locator(".c-turn.is-last .c-text").innerText(), { timeout: 20_000 }).toBe(SHORT);
-        expect(chat.sent.find(r => r.path.endsWith("/native-tasks") && r.body.provider)?.body.provider).toBe(provider);
-        expect(forbidden).toEqual([]);
-      }, {}, { me, chat });
+        const started = chat.sent.find(r => r.path.endsWith("/native-tasks") && r.body.provider)?.body;
+        expect(started?.provider).toBe(provider);
+        expect(personal).toEqual(provider === "stub" ? ["GET /api/v1/about-you"] : ["GET /api/v1/about-you", "PATCH /api/v1/about-you"]);
+        expect(chat.order).toEqual(provider === "stub" ? [] : [{ provider, model: started?.model }]);
+      }, {}, { me, chat, instead: (path, method) => path === "/api/v1/about-you" && method === "GET" && answer(path, method) });
     } finally { await browser.close(); }
   });
 

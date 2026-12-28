@@ -16,7 +16,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const beganWith = (one) => one.start ?? one.control.default;
 
 /** Without an account this browser holds the changes, so they stand over what the server says. The settings of an account are not offered then. */
-export const settingsNow = ({ me, view, here }) => view.settings.filter(({ id }) => !me.thisComputer || !id.startsWith("account.")).map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
+export const settingsNow = ({ me, view, here }) => view.settings.filter(({ group }) => !me.thisComputer || group !== "account").map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
   ? one : { ...one, value: here[one.id], from: "you" });
 
 /** The settings that count for everybody here (src/settings/keptSettings.ts), each with what AMC says about its file. */

@@ -447,3 +447,9 @@
   font: inherit;
   resize: vertical;
 }
+
+/* Keep the white paper behind both answers, even at the edges of the conversation. */
+.c-talk > .c-scroll:has(.c-two) { -webkit-mask: none; mask: none; }
+
+/* Leave room for “To the newest line” when scrolling to an earlier answer. */
+.c-talk > .c-scroll:has(.is-busy) { scroll-padding-bottom: 64px; }

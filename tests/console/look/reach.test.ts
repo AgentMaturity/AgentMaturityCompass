@@ -111,8 +111,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
         const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
         const top = document.elementFromPoint(x, y);
         const { outlineStyle, outlineWidth } = getComputedStyle(element);
+        // A tile also announces a changing status after its name and question.
+        const label = element.matches(".s-tile") ? Array.from(element.querySelectorAll(":scope > span:not(.s-state)"), span => span.textContent).join(" ") : element.textContent!;
         return {
-          name: element.getAttribute("aria-label") ?? (element.textContent!.trim().split("\n")[0] || element.id),
+          name: element.getAttribute("aria-label") ?? (label.trim().split("\n")[0] || element.id),
           ring: element.id === "c-in" || (outlineStyle !== "none" && Number.parseFloat(outlineWidth) >= 2), // the bar around the field gets the brighter edge
           free: x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight && Boolean(top && (element.contains(top) || top.contains(element))),
           y: Math.round(y + scrollY)
@@ -134,9 +136,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
       const bar = viewport.width > 860 ? ["Home", "Chat", "Agents", "Approvals, 2 waiting", "Evidence", "Connections"] : [];
       const below = viewport.width > 860 ? [] : ["Home", "Chat", "Agents", "Approvals, 2 waiting", "More"];
       const column = viewport.width > 980 ? ["New chat", "New private chat"] : [];
-      expect(names).toEqual(["Skip to main content", "AMC, home", ...bar, "Find", "You and your settings", ...column, "c-in",
-        "Add a file, a picture or a skill", "What it may use: only this chat", "How the AI works in this chat", "Which AI answers: none yet", "Send",
-        "Explain what an AI agent is", "Write a short mail", "Plan my week", ...below]);
+      expect(names).toEqual(["Skip to main content", "AMC, home", ...bar, "Find", "You and your settings", ...column,
+        "Two requests wait for your answer", "c-in", "Add a file, a picture or a skill", "AMC’s own tools", "What it may use: only this chat",
+        "How the AI works in this chat", "Which AI answers: none yet", "Send", "Set AMC up in four steps",
+        "Explain what an AI agent is", "Write a short mail", "Plan my week",
+        "Score How far is this agent?", "Shield Does it hold when somebody tries to trick it?",
+        "Enforce What may it do, and what does it ask first?", "Vault Where are the keys, and what stays closed?",
+        "Watch What did it do?", "Comply Which rules of the law are answered?", "Fleet What are all my agents doing?",
+        "Passport What can I show to somebody else?", "A4 Can AMC build an agent for this job?", ...below]);
       expect(stops.filter((stop) => !stop.ring || !stop.free), `${viewport.width}`).toEqual([]);
       await picture(page, `keyboard-${viewport.width}-dark`);
     }, { viewport });

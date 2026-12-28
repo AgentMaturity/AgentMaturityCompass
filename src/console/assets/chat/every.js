@@ -12,7 +12,7 @@ import { RESTS, setupProblem } from "./setup.js";
 import { moment } from "./turns.js";
 import { waitsIn } from "./waiting.js";
 
-let run = null; // { open, words, every, until, left, at, timer }: at most one in a window
+let run = null; // { id, open, words, every, until, left, at, timer }: at most one in a window
 
 export const isEvery = (text) => /^\/every(?:\s|$)/.test(text.trim());
 
@@ -42,15 +42,16 @@ const plan = (api, at) => {
 };
 
 async function send(api, byItself) {
-  const { open, words } = run, before = closer();
+  const { id, open, words } = run, before = closer();
   run = { ...run, left: run.left - 1, sending: true };
   const went = await ask(api, words, [], undefined, false, byItself);
-  if (!run || run.words !== words) return;
+  if (run?.id !== id) return;
   run = { ...run, sending: false };
   if (!went && byItself && api.state.chat?.task.pausedByPerson) return end(api, PAUSED);
-  if (!went) return end(api, "AMC could not send the question, so it does not ask again.", true);
+  if (!went) { end(api, "AMC could not send the question, so it does not ask again.", true); return false; }
   const note = closer();
   if (run.left < 1) return end(api, "That was the last time, so AMC does not ask again.", note !== null && note !== before);
+  if (run.at > run.until || Date.now() > run.until) return end(api, "There is no time for another question.");
   if (run.open === open || open === "new") api.draw({});
 }
 
@@ -87,10 +88,10 @@ export async function every(api, typed) {
   if (now(api.state).busy) return refuse(api, "Wait until this answer is complete.");
   stopEvery();
   empty();
-  run = { open, words: read.words, every: read.every, left: read.times, until: Date.now() + read.length };
+  run = { id: Symbol(), open, words: read.words, every: read.every, left: read.times, until: Date.now() + read.length };
   plan(api, Date.now() + read.every);
-  await send(api, false);
-  if (!run && !field()?.value) { write(typed); keepDraft(api.state.open, typed); } // it did not go out
+  const sent = await send(api, false);
+  if (sent === false && api.state.open === open && !field()?.value) { write(typed); keepDraft(api.state.open, typed); } // it did not go out
   return undefined;
 }
 

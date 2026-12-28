@@ -16,10 +16,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat", { timeout: B
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(() => browser.close());
 
-  test("a finished answer links to a private brief", () => withChat(browser, async ({ page }) => {
+  test("a finished answer opens an agent plan with only the person’s questions", () => withChat(browser, async ({ page, chats }) => {
     await last(page).locator("[data-act=more]").click();
-    expect(await page.getByRole("link", { name: "Let an agent do this" }).getAttribute("href"))
-      .toMatch(/^\.\/a4\?new=1#chat=[a-f0-9]{64}&agent=default$/);
+    await page.getByRole("dialog").getByRole("button", { name: /^Let an agent do this/ }).click();
+    const plan = page.getByRole("dialog", { name: "Make an agent" });
+    expect(await plan.getByRole("textbox", { name: "Its job" }).inputValue()).toBe(
+      "Write a short text for our patients. We are closed on 25 and 26 December and on 1 January.\n\nAdd when they can fetch their medicine, as a small table.");
+    expect(await plan.innerText()).toContain("No AI gets it, and no agent starts.");
+    expect(chats.sent).toEqual([]);
   }));
 
   for (const colorScheme of ["dark", "light"] as const) {
@@ -47,7 +51,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat", { timeout: B
       expect(await field(page).inputValue()).toBe("");
       await expect.poll(() => page.locator("#c-live").innerText()).toBe(SHORT.slice(0, 48).trim());
       expect(await last(page).locator(".c-you").innerText()).toContain("Make it shorter, for the door.");
-      expect(await last(page).locator(".c-who").innerText()).toMatch(/Claude\s*is writing/);
+      await expect.poll(() => last(page).locator(".c-who").innerText()).toMatch(/Claude\s*is writing/);
       await page.waitForTimeout(700);
       await picture(page, "writing-1440-dark");
       [...chats.chats.values()].at(-1)!.goOn!();
@@ -84,11 +88,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat", { timeout: B
     await field(page).evaluate((box, text) => { (box as HTMLTextAreaElement).value = text; box.dispatchEvent(new Event("input", { bubbles: true })); }, long);
     await field(page).press("Enter");
     await expect.poll(() => chats.sent.filter(({ path }) => path.endsWith("/turn")).map(({ body }) => body.prompt === long)).toEqual([true]);
-    const you = last(page).locator(".c-you"), rest = you.getByText("Show the rest of this message (200 KB)");
+    const you = last(page).locator(".c-you"), rest = you.getByText("Show all of it", { exact: true });
     await rest.waitFor();
     expect((await you.boundingBox())!.height).toBeLessThan(600);
     await rest.click();
-    expect((await you.locator("p").allTextContents()).join("").replace("You wrote: ", "")).toBe(long);
+    expect(await you.locator("details[open] p").textContent()).toBe(long);
+    await you.getByText("Show less", { exact: true }).click();
+    await rest.waitFor();
   }));
 
   test("a first question makes a chat: it stands in the list and in the address, and a reload shows it again", () => {

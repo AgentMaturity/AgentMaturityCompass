@@ -163,7 +163,7 @@ test("a changed signing statement never reaches the password step", async () => 
     await withLook(browser, async ({ page, console: base, answers }) => {
       const seen: string[] = [];
       answers.instead = (path, method) => {
-        if (method === "POST") seen.push(path);
+        if (method === "POST" && path !== "/auth/here") seen.push(path);
         if (path.endsWith("/waiting")) return ok({ ...waiting, items: [{ ...q, needsSignature: true }] });
         if (path.endsWith("/signing-statement")) return { status: 200, body: { statement: "Another request",
           statementSha256: "2".repeat(64), requestBindingDigest: "3".repeat(64) } };
