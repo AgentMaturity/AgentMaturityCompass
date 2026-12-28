@@ -253,7 +253,7 @@ Verification checks the recorded evidence and its trust anchor. It does not judg
 
 ## Compact context without erasing evidence
 
-Between turns, use `/compact parts` in chat. Review the listed origin event IDs, choose a contiguous range, write the replacement summary to a local UTF-8 file, and provide its path and your reason when prompted. This manual path does not send the conversation to any summarizer. The next native turn reads the compacted surface; original signed rows remain available for reconstruction and verification.
+Between turns, use `/compact parts` in chat. It lists the parts of the chat in their order, each with its size and its id, and names AMC's own notes to the AI apart from your messages. Choose what to shorten and write the replacement summary to a local UTF-8 file. The chat asks for the ids of the parts to shorten, next to each other and in this order (with commas), then for the path of the file and for your reason. This manual path does not send the conversation to any summarizer. The next native turn reads the compacted surface; original signed rows remain available for reconstruction and verification.
 
 Outside chat, `amc session compact SESSION_ID --list --json` returns stable origin IDs and `headEventHash`. Apply a reviewed change with `session compact` using `--origins` for the ordered comma-separated IDs, `--summary-file` for your file, `--reason` for the rationale, and `--expect-head` for that exact listed hash. The command must acquire and release an eligible existing writer. A changed head, live owner, closed or interrupted session, reordered/foreign origins or a growing summary refuses the edit.
 
