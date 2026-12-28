@@ -13,7 +13,7 @@ export const pr: ChatCommand = {
   group: "files",
   words: "[send]",
   description: "Prepare a pull request or send the branch",
-  run: async (words, { workspace, sessionId, say, log, question }) => {
+  run: async (words, { workspace, sessionId, own, say, log, question }) => {
     const sends = words.trim().toLowerCase() === "send";
     if (words.trim() !== "" && !sends) { say("Type /pr to prepare a pull request, or /pr send to send your branch."); return; }
     if (sends) {
@@ -21,6 +21,7 @@ export const pr: ChatCommand = {
       if (!operator.ok) throw new Error(`Only a person at a terminal can send a branch, and ${operatorRefusalText(operator)}. ${NOTHING_SENT}`);
     }
     if (sessionId === null) { say("Nothing changed in this chat yet."); return; }
+    own.openVault();
     const { title, text, branch, place, url, push, problem, send } = await pullRequest(workspace, sessionId);
     const command = (one: string): void => log(`  ${escapeTerminalControls(one)}`);
     if (!sends) {

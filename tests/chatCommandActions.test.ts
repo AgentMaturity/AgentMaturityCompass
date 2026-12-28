@@ -99,7 +99,7 @@ function chat(...answers: string[]) {
     error: log,
     pick: async () => null,
     question: async () => answers.shift() ?? null,
-    own: { write, free: () => true, record: () => "row", waiting: () => answers }
+    own: { write, free: () => true, record: () => "row", waiting: () => answers, openVault: () => {} }
   } as unknown as ChatCommandView;
   return { view, amc, lines, change, write, send };
 }
