@@ -8,7 +8,7 @@ import { relative, resolve } from "node:path";
 import { z } from "zod";
 import { closedIn } from "../../rules/keptNames.js";
 import { isClosedPath } from "../../toolhub/closedPaths.js";
-import { FOLDER_TOOL } from "../../toolhub/folderFields.js";
+import { FOLDER_TOOL, UNREADABLE } from "../../toolhub/folderFields.js";
 import { closedFolder, foldersFor } from "../../toolhub/openFolders.js";
 import { pathPatterns } from "../../toolhub/pathPatterns.js";
 import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
@@ -44,25 +44,25 @@ async function body(execution: ToolExecution): Promise<ToolBodyResult> {
   if (folders.length === 0) return refused("No other folder is open for this agent. An owner opens one on the page What an AI may do.");
   const root = folder === undefined ? folders.length === 1 ? folders[0] : undefined : folders.find((one) => one === resolve(folder));
   if (root === undefined) return refused(`Name one of these as folder: ${folders.join(", ")}`);
-  const problem = closedFolder(execution.workspace, root);
-  if (problem !== null) return refused(problem);
+  const unavailable = (): ToolBodyResult => refused("There is no such file here, or AMC keeps it closed.");
+  if (closedFolder(execution.workspace, root) !== null || UNREADABLE.test(file)) return unavailable();
   let full: string, name: string, isFolder: boolean;
   try {
     ({ full, rel: name } = insideWorkspace(root, file));
     isFolder = statSync(full).isDirectory();
-  } catch (error) {
-    return refused((error as NodeJS.ErrnoException).code === "ENOENT" ? "There is no such file in this folder." : "AMC does not open this. It leads out of the open folder, or AMC keeps it closed.");
-  }
+  } catch { return unavailable(); }
   const denied = pathPatterns([], closed);
-  // Asked for a folder with a name behind it too, so that a closed folder is not listed either.
-  if (name !== "" && [name, ...(isFolder ? [`${name}/a`] : [])].some((one) => isClosedPath(one) || denied(one) !== null)) return refused("This file is closed. Files like it usually hold keys, or an owner closed it.");
+  const visible = (path: string, directory: boolean): boolean => !UNREADABLE.test(path) &&
+    (directory ? [path, `${path}/a`] : [path]).every((one) => !isClosedPath(one) && denied(one) === null);
+  if (name !== "" && !visible(name, isFolder)) return unavailable();
   if (search !== undefined) {
     if (!isFolder) return refused("Leave out file to search in the whole folder, or name a folder in it.");
-    return await searchInWorker({ kind: "grep", workspace: root, args: { pattern: search, ...(name === "" ? {} : { path: name }), includeIgnored: false, caseInsensitive: false, fixedStrings: false, multiline: false,
+    return await searchInWorker({ kind: "grep", workspace: root, args: { outsideFolder: true, pattern: search, ...(name === "" ? {} : { path: name }), includeIgnored: false, caseInsensitive: false, fixedStrings: false, multiline: false,
       context: 0, mode: "content", offset: offset === undefined ? 0 : offset - 1, timeoutMs: 10_000, maxScannedBytes: 20_000_000, maxResults: Math.min(limit ?? 100, 2_000), maxBytes: 100_000, rules: [{ allow: [], deny: closed }] } }, execution.signal);
   }
   if (isFolder) {
-    const { entries, dropped } = listDirectory(root, full, { includeIgnored: true, maxEntries: MAX_ENTRIES });
+    const { entries, dropped } = listDirectory(root, full, { includeIgnored: true, maxEntries: MAX_ENTRIES,
+      show: (entry, kind) => (kind === "file" || kind === "directory") && visible(name === "" ? entry : `${name}/${entry}`, kind === "directory") });
     const output = [...entries.map(listedEntry), ...(entries.length === 0 ? ["[amc: nothing to show here]"] : []), ...(dropped > 0 ? [`[amc: ${dropped} more entries not shown; name a folder further inside]`] : [])].join("\n");
     return { ok: true, output, bytes: Buffer.byteLength(output, "utf8") };
   }

@@ -321,7 +321,7 @@ export interface DirectoryListing {
  * ponytail: one `readdirSync` sorted in memory, so a directory of a million entries costs a million names before the
  * cap applies; move it to the search worker with a deadline if that ever matters.
  */
-export function listDirectory(workspace: string, directory: string, limits: { readonly includeIgnored?: boolean; readonly maxEntries: number }): DirectoryListing {
+export function listDirectory(workspace: string, directory: string, limits: { readonly includeIgnored?: boolean; readonly maxEntries: number; readonly show?: (name: string, kind: DirectoryEntry["kind"]) => boolean }): DirectoryListing {
   const root = realpathSync.native(workspace);
   const protectedIds = protectedDirectoryIdentities(root);
   const relativeDir = relative(root, directory);
@@ -348,6 +348,7 @@ export function listDirectory(workspace: string, directory: string, limits: { re
     if (isDirectory && protectedIds.size > 0 && protectedIds.has(fileIdentity(full) ?? "")) continue;
     if (ignored(forMatching(relative(root, full)), isDirectory, rules)) { ignoredCount++; continue; }
     const kind = entry.isSymbolicLink() ? "symlink" : isDirectory ? "directory" : entry.isFile() ? "file" : "other";
+    if (limits.show?.(entry.name, kind) === false) continue;
     let size: number | null = null;
     if (kind === "file") {
       try { size = lstatSync(full).size; } catch { size = null; }
