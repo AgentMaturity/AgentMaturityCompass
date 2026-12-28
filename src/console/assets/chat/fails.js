@@ -217,6 +217,7 @@ export function kindOf(error, ai) {
 /** How the last answer of a chat ended badly, or null when it did not. */
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
+  if (task.continuedBy) return null; // it goes on in the next chat, so there is nothing to try again here
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
   if (neverClosed(error)) return "neverClosed";
@@ -236,7 +237,8 @@ export function endedBadly(task, turn) {
   }
   if (state === "failed") return end ? "unknown" : "restarted";
   if (end === "error") return "unknown";
-  return end === "complete" && turn && !turn.say && turn.steps.length === 0 ? "empty" : null;
+  if (end !== "complete" || !turn || turn.say || turn.steps.length > 0) return null;
+  return error ? "restarted" : "empty"; // an error: AMC stopped in the middle, and the end is the one of the answer before
 }
 
 /** The one sentence that says what happened. */

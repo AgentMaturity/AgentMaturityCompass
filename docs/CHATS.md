@@ -8,7 +8,7 @@ Open the menu of a chat (the three dots) and choose **Put it away**. A chat with
 
 **Put away** at the end of the list shows these chats. **Bring it back** puts one into its old place.
 
-**Close for good** ends a chat. Nobody can write in it again. You can still read it: it stands under **Put away**, below **Closed for good**. A finished chat that holds only words has the button **Go on in a new chat**. AMC then copies the words into a new chat, and the old one stays as it is.
+**Close for good** ends a chat. Nobody can write in it again. You can still read it: it stands under **Put away**, below **Closed for good**. Under a finished chat stands **Go on in a new chat**. AMC then copies it into a new chat, and the old one stays as it is. The steps and pictures go along as under [Copy a whole chat](#copy-a-whole-chat). From a chat that was closed for good, the new one gets the words.
 
 AMC takes 2,000 chats that are not closed, and 1,000 messages in one chat. A chat that you put away counts among the 2,000. To make room, close chats for good.
 
@@ -69,15 +69,25 @@ In the terminal `amc session away --older-than 90d` puts away what nobody used f
 
 ## Copy a whole chat
 
-A chat that worked with a folder can go on in a copy that has everything: your words, the answers, and each step with its result. The old chat stays as it is.
+A chat can go on in a copy that has everything: your words, your pictures, the answers, and each step with its result. The old chat stays as it is.
 
 - On the page: open the menu of the chat and choose **New chat from here**.
+- When you change how the AI works in this chat, your next question goes on in a copy.
+- When you allow commands or a web page that the AI asked for, the chat goes on by itself in a copy. The copy takes its place in the list.
 - When an owner changed which tools an AI may use in this folder, a chat that began before cannot go on. **Go on under the new rules** stands in its message bar then. The copy keeps the tools that the old chat had and that the rules still allow, and takes its place in the list. To use a new tool, start a new chat. The signed record of the copy names both lists of tools.
 - In the terminal: `/fork` in a chat, `amc chat --fork-from <number>`, or `amc session open <number>` for a chat of the browser. `amc session open` alone shows a list, and so does `amc -r`.
 
 When a step had a very long result, the AI saw its beginning and its end. The copy holds the same. The whole text stays in the old chat. When the AI of the copy asks for it, AMC says so. When you delete the words of the old chat, the whole text goes too.
 
-A chat that holds only words goes on as words with every AI. Two kinds of chats cannot be copied with everything: those with pictures or sound that you sent on the page, and those in which Gemini or Ollama used tools. Another AI can go on with them all the same. AMC asks you first. Then it copies what you both wrote, with the text of the files that you added. The steps, the pictures and the sound stay in the old chat, and that chat stays in the list. The same happens when a chat with steps goes on with Ollama. In the terminal, `/model` does it and asks in the same way.
+What goes along depends on the AI that goes on:
+
+- The same AI gets everything, except a picture that it opened itself with a tool. It can open that picture again.
+- Another AI gets the words and the steps when the chat holds no picture. A picture goes only to the AI that answered after it.
+- An AI in Ollama takes over no steps of another AI, and another AI takes over none of its steps. Two models in Ollama count as two AIs.
+- Sound, the steps of Gemini, and a picture that got no answer stay in the old chat with every AI.
+- When AMC stopped in the middle of the last answer, the steps stay as well. Send a message in the old chat first, and a copy takes them along. When the old chat is closed, **New chat from here** in its menu takes them along at once.
+
+When something has to stay, the new chat gets your questions and the finished answers, with the text of the files that you added. The old chat then keeps all steps and pictures, and also an answer that you stopped or that broke off. One line in the new chat says so, and **Open the old chat** stands beside it. When you choose another AI, AMC tells you before and asks. In the terminal, `/model` and `/fork` ask in the same way.
 
 ## Save a chat
 
@@ -148,11 +158,11 @@ A search looks for about three seconds. When there are more chats, press **Go on
 
 The list on the page also shows the chats that you began in the terminal, with **Terminal** in the second line. They come a moment after the others, because AMC reads and checks the whole record for them. Press one to read it, with its steps.
 
-**Go on here** copies the chat with all its steps into a new chat of the page, for the same AI. The one in the terminal stays as it is and leaves the list, and the pin goes along. **Copy the command for the terminal** gives you `amc session open` with the number, to go on there.
+**Go on here** copies the chat into a new chat of the page, for the same AI. Steps and pictures go along as in every [copy](#copy-a-whole-chat). The one in the terminal stays as it is and leaves the list, and the pin goes along. **Copy the command for the terminal** gives you `amc session open` with the number, to go on there.
 
 A chat that used tools goes on as a chat with a folder. It keeps the tools that it had in the terminal and that the rules of the folder allow on the page today, and asks before it changes something.
 
-AMC copies nothing, and says why, when the chat is still open in a terminal, when its last answer was cut off, when its AI works only in the terminal, or when it holds something that does not fit into a [copy](#copy-a-whole-chat).
+AMC copies nothing, and says why, when the chat is still open in a terminal, when its last answer was cut off, or when its AI works only in the terminal.
 
 When you delete the words of the copy, the chat of the terminal comes back into the list: it holds the same words. Delete it with `amc session delete`.
 

@@ -4,6 +4,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { ask, refuse } from "./ask.js";
+import { over } from "./turns.js";
 
 const ownId = (index) => `c-own-${index}`;
 const picked = ({ picks }, turn, index) => (picks?.turn === turn ? picks.of[index] : undefined) ?? [];
@@ -25,7 +26,7 @@ export function questionCard(view) {
   if (asked?.kind !== "question" || asked.answered || busy || fail || stale) return "";
   const { questions } = asked;
   if (!questions) return html`<p class="c-note" role="alert">${ico("alert", 18)}<span>AMC could not read the question from the record. Ask the AI to say it again.</span></p>`;
-  if (readOnly) return html`<section class="pane c-handed" aria-label="Questions of the AI">${questions.map(({ question }) => html`<p><bdi>${question}</bdi></p>`)}</section>`;
+  if (readOnly || over(task)) return html`<section class="pane c-handed" aria-label="Questions of the AI">${questions.map(({ question }) => html`<p><bdi>${question}</bdi></p>`)}</section>`;
   return html`<form class="pane c-handed c-asks" data-act="question-answer" aria-label="Questions of the AI">${questions.map((question, index) => one(question, index, view, questions))}
     <div class="actions"><button class="btn go"><span>Answer</span></button>${btn("You decide", { act: "question-leave", quiet: true })}</div>
     <p class="small">The AI asks this, not AMC. Do not write passwords or keys here.</p>
