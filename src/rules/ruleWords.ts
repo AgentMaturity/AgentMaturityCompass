@@ -127,6 +127,12 @@ function toolChange(before: ToolDefinition, after: ToolDefinition, files: readon
     if (side === "deny" && key === "paths" && closesFiles(after) && files.every((tool) => more.every((glob) => listed(tool, side, key).includes(glob)) && !less.some((glob) => listed(tool, side, key).includes(glob)))) {
       return [...(more.length > 0 ? [`Closed from now on: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`No longer closed: ${shown(key, less)}.`] : [])];
     }
+    // The first command on one of these two lists closes every other command, and without the last one every command may run again.
+    if (key === "commands" || key === "exactCommands") {
+      const [none, all] = [before, after].map(({ allow }) => allow?.commands === undefined && allow?.exactCommands === undefined), these = key === "commands" ? "what begins with" : "exactly";
+      return [...(more.length > 0 ? [`${name}: from now on it may ${none ? "run only" : "also run"} ${these} ${shown(key, more)}.`] : []),
+        ...(less.length > 0 ? [all ? `${name}: from now on it may run every command again, not only ${these} ${shown(key, less)}.` : `${name}: it may no longer run ${these} ${shown(key, less)}.`] : [])];
+    }
     return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [key === "argvRegexDenylist" ? `${name}: Never no longer holds for ${shown(key, less)}.` : `${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
   });
   return [...(fence ? [fenceWords(after.nativeSandbox!)] : [...fenceChange(before, after), ...serverChange(before, after)]), ...lines, ...folderChange(before, after), ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
