@@ -29,6 +29,7 @@ import { keyProgram, PASSWORD_PROGRAMS, programName } from "./credentials/keyPro
 import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { wrapLine } from "./utils/terminalMarkdown.js";
 import { vaultExists, vaultStatus } from "./vault/vault.js";
 import { isVaultLockedError } from "./vault/vaultLockedError.js";
 import { LocalCredentialsService } from "./credentials/localCredentialsService.js";
@@ -159,7 +160,7 @@ function reportError(io: CredentialsCliIo, error: unknown): void {
   if (error instanceof CredentialsError) {
     io.error(chalk.red(`${error.code}: ${error.message}`));
   } else {
-    io.error(chalk.red(error instanceof Error ? error.message : String(error)));
+    for (const line of wrapLine(error instanceof Error ? error.message : String(error), process.stderr.columns ?? null)) io.error(chalk.red(line));
   }
   io.fail();
 }

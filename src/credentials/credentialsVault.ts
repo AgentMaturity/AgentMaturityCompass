@@ -18,20 +18,25 @@ import { folderPassphrasePlace, keepStoreKey, personsStoreKey, STORE_KEY_ENV } f
 export const CREDENTIALS_LOCK_NAME = "credentials";
 const header = "AMC-CREDENTIALS-VAULT/1\n";
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+const LOCKED = {
+  missing: "AMC's key store is closed, because AMC was started without its passphrase. Stop AMC and start it again with: amc up",
+  different: "This workspace cannot open the keys saved on this computer. They are locked with the passphrase of the workspace where the first key was saved. "
+    + "Open AMC in that workspace. Type amc credentials list there, then start AMC here again. If the keys stay closed, follow \"One key store, several workspaces\" "
+    + "(https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VAULT.md#one-key-store-several-workspaces).",
+  named: "The key store stays closed. The passphrase in the file that AMC_CREDENTIALS_PASSPHRASE_FILE names does not open it. Put the right one into that file, then try again."
+} as const;
+/** `missing` for a person at a terminal, where no AMC runs that they could stop. */
+const NO_PASSPHRASE_HERE = "AMC has no passphrase in this folder, so its key store stays closed. Type amc in this folder first, then try again. "
+  + "A script names a private file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
+
+/** What happened and what to do, for a person: the message in the terminal, `words` on the page. */
 export class CredentialVaultLockedError extends Error {
-  /** `missing`: AMC holds no passphrase. `different`: the one it holds, usually this workspace's own, does not open the file. */
-  constructor(readonly passphrase: "missing" | "different") {
-    super("Cannot open the credential vault. Check the original passphrase or set AMC_CREDENTIALS_PASSPHRASE_FILE to a private passphrase file.");
-  }
-  /** The same for a person on the page: what happened and what to do. */
-  get words(): string {
-    return this.passphrase === "missing"
-      ? "AMC's key store is closed, because AMC was started without its passphrase. Stop AMC and start it again with: amc up"
-      : "This workspace cannot open the keys saved on this computer. They are locked with the passphrase of the workspace where the first key was saved. "
-        + "Open AMC in that workspace. Type amc credentials list there, then start AMC here again. "
-        + "If the keys stay closed, follow \"One key store, several workspaces\" "
-        + "(https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VAULT.md#one-key-store-several-workspaces).";
-  }
+  /**
+   * `missing`: AMC holds no passphrase. `different`: the one it holds, usually this workspace's own, does not open the file.
+   * `named`: nor does the one that the operator put into AMC_CREDENTIALS_PASSPHRASE_FILE.
+   */
+  constructor(readonly passphrase: keyof typeof LOCKED) { super(passphrase === "missing" ? NO_PASSPHRASE_HERE : LOCKED[passphrase]); }
+  get words(): string { return LOCKED[this.passphrase]; }
 }
 
 /** The passphrase file cannot be used. The message keeps the exact reason for the terminal and the log, and it stops every caller. */
@@ -131,7 +136,7 @@ function unseal(raw: string, paths: CredentialsPaths, env: NodeJS.ProcessEnv, re
     opened = fits(kept);
     if (opened === null && kept !== null) forgetStoreKey(paths.file);
   }
-  if (opened === null) throw new CredentialVaultLockedError(own === null ? "missing" : "different");
+  if (opened === null) throw new CredentialVaultLockedError(own === null ? "missing" : named ? "named" : "different");
   if (ambient) lastOpened.set(paths.file, { key: opened.key, own: opened.own });
   if (opened.own && !named) keepStoreKey(paths.file, opened.key, env);
   return opened;

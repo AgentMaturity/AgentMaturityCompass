@@ -240,7 +240,7 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
       action("chmod", error.kind === "file" ? "600" : "700", error.path));
     if (error instanceof CredentialsFileParseError) return finish("blocked", error.code,
       `Repair the credentials file ${JSON.stringify(error.path)}${error.position ? ` at line ${error.position.line}, column ${error.position.column}` : ""}, then rerun the guide. File content is withheld.`);
-    if (error instanceof CredentialVaultLockedError) return finish("blocked", "CREDENTIAL_LOCKED", error.words);
+    if (error instanceof CredentialVaultLockedError) return finish("blocked", "CREDENTIAL_LOCKED", error.message);
     return finish("blocked", "LOCAL_INSPECTION_FAILED", "Could not read local setup. Check workspace and credential-file access, then rerun the guide.");
   } finally {
     if (store !== undefined) await store.close();

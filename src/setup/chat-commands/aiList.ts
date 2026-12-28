@@ -19,7 +19,7 @@ async function everyAi({ workspace, amc, own: { credentialsHome: home, credentia
     return { lists: code === 0 ? JSON.parse(stdout) as readonly MyAis[] : [] }; // it said itself why there is no list
   }
   const store = openStore({ ...(home === undefined ? {} : { home }), ...(file === undefined ? {} : { file }), allowLocked: true });
-  try { return { lists: await myAis({ workspace, credentials: store }), closed: store.locked?.words }; } finally { await store.close(); }
+  try { return { lists: await myAis({ workspace, credentials: store }), closed: store.locked?.message }; } finally { await store.close(); }
 }
 
 /** `problems`: why a company with a key gave no list, or why the saved keys stay closed. A program that does not run here is no problem. */

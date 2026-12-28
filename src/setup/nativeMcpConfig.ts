@@ -564,7 +564,7 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
     return server.transport === "streamable-http" ? { ...server, headers: values } : { ...server, env: values };
   } catch (error) {
     if (error instanceof NativeMcpConfigError) throw error;
-    if (error instanceof CredentialVaultLockedError) return refuse(error.words, "mcp-credential-unavailable");
+    if (error instanceof CredentialVaultLockedError) return refuse(error.message, "mcp-credential-unavailable");
     return refuse("Could not resolve the MCP credential references. Inspect credential metadata separately; values and file content are withheld.", "mcp-credential-unavailable");
   } finally { await store?.close(); }
 }
