@@ -350,7 +350,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       told = toldOf(sessionId ?? forkFrom);
       await learnLocalModel(cwd, guide.provider!, guide.model);
       route = readChatRoute({ workspace: cwd, options: typed, guide, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && !opening.copy ? undefined : saved?.servers ?? null });
-      if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, tools: route.tools }, "Go on with it in the browser.");
+      if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, model: route.model, tools: route.tools }, "Go on with it in the browser.");
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
@@ -438,10 +438,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (browser) say(BROWSER_COPY);
       const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), stop: own.stop }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }), ...(options.approvalMode === undefined && options.approveTools === undefined ? asks : {}) };
       const found = await guideFor(choices);
-      const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }) : null;
+      const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, model: found.model, tools }) : null;
       choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null);
       let its = how;
-      if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }); } catch (error) { ({ route, typed } = now); throw error; }
+      if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, model: found.model, tools }); } catch (error) { ({ route, typed } = now); throw error; }
       smallAhead = null;
       selectedHistory = its === null ? chat : null; sessionId = its === null ? chat.sessionId : null; previousSummary = null; forkFrom = null; told = toldOf(chat.sessionId);
       before = was;
@@ -459,7 +459,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // The limits and the thinking of one company's AI say nothing about another's. With tools, DeepSeek reads earlier steps only with its own thoughts beside them.
       const fresh = { ...withoutChatSettings(typed), tools: typed.tools, onlyTools: typed.onlyTools, maxSteps: typed.maxSteps, stop: typed.stop, commandMinutes: route.options.commandMinutes, commandOutputKb: route.options.commandOutputKb, ...placeOf(provider), ...(provider === "deepseek" && id !== null && route.tools !== "none" ? { effort: "off" } : {}) };
       const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
-      const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, tools: route.tools, ...(agree && { written: true }) });
+      const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, model: found.model, tools: route.tools, ...(agree && { written: true }) });
       if (agree !== undefined && !await agree(copy === "written")) return false;
       choose(choices, found, route.tools, route.servers);
       // With another way of asking the tool programs can stay out, or come back.
