@@ -23,7 +23,7 @@ import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { plainWords } from "../approvals/plain/commandWords.js";
 import { EDITOR_NAMES } from "../approvals/editorYes.js";
 import { closedSetFor, gitBeginsAbove } from "../rules/commandSites.js";
-import { LOOKING } from "../rules/keptNames.js";
+import { onlyLooks } from "../rules/onlyLooks.js";
 import { chatYesRefusal, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, lstatSync } from "node:fs";
@@ -625,7 +625,7 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   if (request.toolName === "bash") {
     const command = shellStep(step.call)?.command ?? "", closed = closedSetFor(workspace, command), above = gitBeginsAbove(workspace, command);
     const own = !above && viewer.userId !== null && browserPerson(request.initiator) === viewer.userId && commitWithoutName(workspace, viewer.userId, command);
-    return { call, ...told, ...(own ? { needsName: true as const } : {}), ...(above ? { gitAbove: true as const } : {}), ...(closed === null ? {} : { needsSites: closed }), ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const, ...(LOOKING.includes(command) ? { looks: true as const } : {}) } : {}) };
+    return { call, ...told, ...(own ? { needsName: true as const } : {}), ...(above ? { gitAbove: true as const } : {}), ...(closed === null ? {} : { needsSites: closed }), ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const, ...(onlyLooks(workspace, command) ? { looks: true as const } : {}) } : {}) };
   }
   const giver = { userId: viewer.userId, authentication: "authenticated" as const };
   if (smallChangesRefusal(workspace, request, step, giver, roles.includes("OWNER")) !== null) return { call, ...told };

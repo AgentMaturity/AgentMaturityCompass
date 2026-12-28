@@ -233,7 +233,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       ["y", once ? "yes" : "yes, once", "this one step runs. AMC asks again before the next one."],
       ...(small !== null ? [["s", "yes, and all small changes in this chat", SMALL_MEANS] as const] : []),
       ...(small !== null || forChat === null ? [] : [["a", check ? "yes, each time it checks" : always === null ? "yes, this same command until the chat ends" : "yes, in this chat", check ? CHECK_YES_MEANS : CHAT_YES_MEANS] as const]),
-      ...(always === null ? [] : [["f", "always, in this folder", "AMC shows you a rule for exactly this command and you sign it. Then it runs without a question in every chat of this folder. /rules shows it."] as const]),
+      ...(always === null ? [] : [["f", "always, in this folder", "AMC shows you the rule and you sign it. Then it runs without a question in every chat of this folder. /rules shows it."] as const]),
       ...(shut === null ? [] : [["w", `open the web sites for ${shut.title}`, "AMC shows you these web sites and you sign for them. Then the commands of an AI in this folder reach them, and AMC asks about this step again."] as const]),
       ...(own === null || named ? [] : [["c", "commit under your name", `all commits in your chats carry this name, and AMC asks about this step again. ${NAME_LATER}`] as const]),
       ...(tells ? [["t", "yes, and tell the agent something", "it is a yes to this one step, and you write a sentence that the agent reads after it."] as const] : []),

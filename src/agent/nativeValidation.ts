@@ -113,7 +113,7 @@ export function validationAggregate(checks: readonly NativeValidationCheckResult
 
 interface ValidationTurnInput {
   readonly session: SessionService;
-  readonly tools: Pick<AgentToolSeam, "execute">;
+  readonly tools: Pick<AgentToolSeam, "execute" | "supportsEffectGuard">;
   readonly plan: NativeValidationPlan;
   readonly turn: number;
   readonly signal: AbortSignal;
@@ -213,9 +213,12 @@ export class NativeValidationTurn {
   }
 }
 
-/** Bound approval+execution and cancellation waiting without claiming an unobserved outcome. */
+/**
+ * Bound execution and cancellation waiting without claiming an unobserved outcome. The time of a check begins with its
+ * start. A person who thinks about the yes for longer than that still gets the whole check.
+ */
 async function boundedCheck(input: ValidationTurnInput, callId: string, toolName: string, rawArguments: string, step: number, timeoutMs: number): Promise<ToolCallOutcome> {
-  const expires = performance.now() + timeoutMs;
+  let expires = Infinity;
   const abort = new AbortController();
   let timeout = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -227,15 +230,23 @@ async function boundedCheck(input: ValidationTurnInput, callId: string, toolName
     abort.abort(input.signal.reason ?? new Error("Native validation deadline exceeded."));
     grace = setTimeout(() => abandon({ outcome: "TOOL_OUTCOME_UNKNOWN", content: "Validation stopped waiting; execution outcome is unknown.", exitCode: null, timedOut: timeout, denied: false }), Math.max(0, input.abandonGraceMs));
   };
+  const begin = (): null => {
+    if (deadline === undefined && !abort.signal.aborted) {
+      expires = performance.now() + timeoutMs;
+      deadline = setTimeout(() => { timeout = true; stop(); }, timeoutMs);
+    }
+    return null;
+  };
   input.signal.addEventListener("abort", stop, { once: true });
-  if (input.signal.aborted) stop();
-  else deadline = setTimeout(() => { timeout = true; stop(); }, timeoutMs);
+  // Only a seam with the effect guard says when a call really starts, after every wait for a person.
+  const saysStart = input.tools.supportsEffectGuard === true;
+  if (input.signal.aborted) stop(); else if (!saysStart) begin();
   try {
     const execution = Promise.resolve().then(() => {
       if (performance.now() >= expires) { timeout = true; stop(); }
       if (abort.signal.aborted) return { outcome: "CANCELLED", content: "Validation was cancelled before dispatch.", exitCode: null, timedOut: timeout, denied: false } as const;
       return input.tools.execute({ callId, toolName, rawArguments, sessionId: input.session.sessionId,
-        turn: input.turn, step, parentToken: null, dispatch: "native", signal: abort.signal });
+        turn: input.turn, step, parentToken: null, dispatch: "native", signal: abort.signal, ...(saysStart ? { beforeEffect: begin } : {}) });
     }).catch((): ToolCallOutcome => ({ outcome: "TOOL_OUTCOME_UNKNOWN", content: "The validation execution seam failed; no outcome can be established.", exitCode: null, timedOut: timeout, denied: false }));
     const result = await Promise.race([execution, abandoned]);
     // Synchronous file work can finish its promise before the timer has a chance to run.

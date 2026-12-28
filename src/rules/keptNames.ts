@@ -25,5 +25,10 @@ export function openForCommands(list: ToolsConfig): readonly string[] | null {
 /** Whether a command can open none of the files that are closed for the file tools. */
 export const commandsKeepNames = (list: ToolsConfig): boolean => openForCommands(list)?.length === 0;
 
-/** Commands that only look at this folder, for "Let agents look around without a question". `git diff` prints what stands in files, so it is none of them. */
+/** What stands for all commands that only look (onlyLooks.ts) wherever AMC names a rule: on the page, in a terminal and in the record. */
+export const LOOKS = "commands that only look";
+/** Whole lines that only look too. `git diff` prints what stands in files, also in closed ones, so it is none of them. */
 export const LOOKING: readonly string[] = ["ls", "ls -la", "pwd", "git status", "git status --short", "git log --oneline -20", "git branch"];
+/** Git starts programs that the settings of a Git folder name, also of one inside this folder. A line that ran without a question gets these settings, which win over each file, so that it only looks. */
+const QUIET_GIT = { GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "core.hooksPath", GIT_CONFIG_VALUE_1: "/dev/null", GIT_CONFIG_KEY_2: "diff.ignoreSubmodules", GIT_CONFIG_VALUE_2: "all" };
+export const gitForLooking = (rule: string | undefined): Readonly<Record<string, string>> => rule !== undefined && (rule === LOOKS || LOOKING.includes(rule)) ? QUIET_GIT : {};

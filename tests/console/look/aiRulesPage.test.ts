@@ -9,7 +9,7 @@ import { rules as part } from "../../../src/console/assets/preferences/parts/rul
 import { data, screen } from "./selfBrowser.js";
 
 const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
-const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], ownYes: { on: false, refusal: null as string | null, ask: false } };
+const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], oneYes: false, ownYes: { on: false, refusal: null as string | null, ask: false } };
 const rules = { problem: null, digest, privateChats: true, commands: off, closed: null as object | null,
   rows: names.map((title, i) => ({ id: String(i), title, on: i < 2, sentence: i === 5 ? "No. No tool program is connected." : `Sentence ${i}.`,
     action: i === 5 ? { page: "integrations", label: "Connections" } : i === 2 ? null : { names: [`tool-${i}`], on: i > 1 } })),
@@ -45,8 +45,10 @@ test("commands have a form of their own: what they reach, and a tick for the own
   const form = String(commandsForm(off));
   for (const words of ["Commands run inside a fence.", "These never run: sudo.", "My own yes is enough to run a command", 'data-act="askCommands"']) expect(form).toContain(words);
   expect(form).not.toMatch(/checked/);
-  const two = String(commandsForm({ ...off, ownYes: { refusal: "Two people work here, so two have to say yes." } }));
+  expect(form).toContain("Let it look around without asking");
+  const refused = { ...off, ownYes: { refusal: "Two people work here, so two have to say yes." } }, two = String(commandsForm(refused));
   expect([two.includes('type="checkbox"'), two.includes("Two people work here, so two have to say yes.")]).toEqual([false, true]);
+  expect(String(commandsForm({ ...refused, oneYes: true })), "one yes is enough here already, so only the looking around is left to choose").toMatch(/name="looking"/);
   const later = (own: object) => draw({ rules: { ...rules, rows: [{ ...row, on: true }], commands: { ...off, state: "on", ownYes: { ...off.ownYes, ...own } } } });
   expect(later({ on: true })).toContain("Ask two people again");
   expect(later({})).toContain("Make my own yes enough");
@@ -57,7 +59,7 @@ test("which commands: Never stands in the simple view, only these commands and p
   const lists = { never: [{ entry: "^git\\s+push(\\s|$)", words: "git push" }], byHand: ["^<b>"], always: ["npm run <i>x</i>"], skip: ["npm test"], asks: null as string | null, looking: ["ls", "pwd"], starts: ["npm test"], exact: ["git status"], notes: ["These rules do not hold in an open terminal."] };
   const page = (role: string, more: object = {}) => draw({ me: me(role), rules: { ...rules, rows: [{ id: "commands", title: "Run commands", on: true, sentence: "Yes.", action: null }], commands: { ...off, state: "on", rules: { ...lists, ...more } } } });
   const owner = page("OWNER"), which = owner.slice(owner.indexOf('id="which-commands"')), simple = which.slice(0, which.indexOf('<div class="pro">'));
-  for (const words of ["Never runs", ">git push</code>", "<h3>Always asks</h3>", "npm run &lt;i&gt;x&lt;/i&gt;</code>", "<h3>Runs without a question</h3>", "Agents may look around without a question: ls, pwd.", "data-val='{\"looking\":true}'", "1 more rule was written by hand.", "Only 2 kinds of commands may run here.", "It does not see what a script does inside.", "open terminal"]) expect(simple).toContain(words);
+  for (const words of ["Never runs", ">git push</code>", "<h3>Always asks</h3>", "npm run &lt;i&gt;x&lt;/i&gt;</code>", "<h3>Runs without a question</h3>", "Agents may look around without a question, for example with ls, pwd.", "data-val='{\"looking\":true}'", "1 more rule was written by hand.", "Only 2 kinds of commands may run here.", "It does not see what a script does inside.", "open terminal"]) expect(simple).toContain(words);
   expect(simple).not.toContain("^&lt;b&gt;");
   for (const words of ["^&lt;b&gt;", ">npm test</code>", "git status (exactly)"]) expect(which).toContain(words);
   expect(which.match(/>Remove</g)).toHaveLength(6);
@@ -173,7 +175,7 @@ test("would this run: the answer of AMC reaches the page together with the words
 });
 
 test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "addRule", "sentences", "askSentences", "bring", "readBring", "askBring",
-    "tryIt", "closeName", "addReach", "addFolder", "addPort", "checkForm", "askCheck", "findChecks", "askFound", "setNumbers", "addWatch", "addSite", "week", "sign"]); });
+    "tryIt", "closeName", "addReach", "addFolder", "addPort", "checkForm", "askCheck", "findChecks", "askFound", "setNumbers", "addName", "addWatch", "addSite", "week", "sign"]); });
 
 test("secret files: which names are closed, one more, and whether commands keep to them", () => {
   const files = { usual: [".env", "*.key"], open: 2, own: ["<i>a</i>.csv"], byHand: ["./b/**"], differ: true, commands: "open", notes: ["Commands can still read them."] };

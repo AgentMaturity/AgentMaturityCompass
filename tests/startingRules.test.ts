@@ -46,9 +46,9 @@ describe("amc init --coding and --regulated sign what they always signed", () =>
   // The coding tool list has ls, glob and grep since; tests/workingRules.test.ts holds the list before that, row by row. Both lists close
   // nine more usual names of secret files since (src/toolhub/closedPaths.ts) and hold skill.load.
   // AMC refuses to write a key into a file, and the coding list has commands in the background, the to-do list, the plan and the questions of the AI.
-  // Commands open none of the secret files, and in a coding folder the ones that only look run without a question.
+  // Commands open none of the secret files, and in a coding folder the ones that only look run without a question. A coding folder begins with helpers too.
   it.each([
-    ["coding", { "tools.yaml": "17a74b9db8a02b35208ad2e5d10d34dc9a2183f2a4cda3f541addbf32fd15309",
+    ["coding", { "tools.yaml": "d27b877eac4487639578967f084d108cfba59926a31163522b0abdc6655008e3",
       "action-policy.yaml": "65ad938c8614d1e6a0ed21cc5bc5bac7f4ecc3557d83f55532c724755d7ff80d",
       "approval-policy.yaml": "c0dc1c25be964d9726e1887ffa8522ea135f62b5abc163e816c85f6a57c98134" }],
     ["regulated", { "tools.yaml": "65bb8498698a7d1d30c3f433e483a14b7623571c80ad7529e4baada9d06b4814",

@@ -94,7 +94,6 @@ function chat(...answers: string[]) {
     style: "short",
     tools: "workspace",
     summary: null,
-    switches: () => [],
     amc,
     change,
     send,
@@ -349,12 +348,12 @@ test("research requires folder tools and confirmation before a file question", a
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-test("rules offer a shell command for changes and run trials as the current agent", async () => {
+test("rules show how to change one here and run trials as the current agent", async () => {
   const { view, lines, amc } = chat();
   io.trial.mockReturnValue(["denied"]);
-  for (const words of ["", "try git push", "never git push", "oops"]) await rules.run(words, view);
+  for (const words of ["", "try git push", "never", "oops"]) await rules.run(words, view);
   expect(io.trial).toHaveBeenCalledWith(view.workspace, "git push", "a/b");
-  expect(lines.join(" ")).toMatch(/rule one.*denied.*sign it.*never git push.*rules try/);
+  expect(lines.join(" ")).toMatch(/rule one.*To change a rule here.*never git push.*it never runs.*denied.*Write it behind the word, for example \/rules never git push\..*rules try/);
   expect(amc).not.toHaveBeenCalled();
 });
 
