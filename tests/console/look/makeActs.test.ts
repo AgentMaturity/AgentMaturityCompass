@@ -91,7 +91,7 @@ describe("a new agent", () => {
 });
 
 describe("the three checks", () => {
-  const context = (risk: string, markets: string[]) => ({ me: { userId: "u", username: "nina" }, stage: "aspire", gates: [], options: { catalogTerms: { jurisdictions: ["US", "EU"] } }, understandingCurrent: true, allowed: { understand: { allowed: true } },
+  const context = (risk: string, markets: string[]) => ({ me: { userId: "u", username: "nina", roles: ["OWNER"] }, stage: "aspire", gates: [], options: { catalogTerms: { jurisdictions: ["US", "EU"] } }, understandingCurrent: true, allowed: { understand: { allowed: true } },
     readiness: { items: [], gates: {} }, revisions: [], stageRevision: { revisionNo: 2 }, project: { projectId: "p", name: "Visit Helper", stage: "aspire", step: "asked", members: [], revisionNo: 2 },
     answers: [["riskTier", risk], ["governance", "regulated"], ["stations", ["health"]], ["markets", markets]].map(([questionId, value]) => ({ questionId, value })) });
   test("Talk to it opens a new chat as soon as the job is written", () => {
@@ -102,6 +102,8 @@ describe("the three checks", () => {
     expect(page("built")).toContain("Talk to it");
     expect(page("built")).toContain("./chat?agent=reader&amp;chat=new");
     expect(page("built", true)).not.toContain("Talk to it");
+    ctx.me.roles = ["APPROVER"]; // they decide on the plan, and Chat is closed for them
+    expect(page("built")).not.toContain("Talk to it");
   });
 
   const draw = (risk = "high", markets: string[] = []) => String(plan.dress(context(risk, markets), { move: { act: { press: "confirm" } }, state: "todo", plain: "", html: {} }));
