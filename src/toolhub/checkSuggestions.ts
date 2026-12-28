@@ -137,15 +137,22 @@ export function suggestChecks(workspace: string): ChecksSuggestReport {
 /** Why `--write` wrote nothing; the message is AMC's own text. */
 export class ChecksWriteRefused extends Error { constructor(message: string) { super(message); this.name = "ChecksWriteRefused"; } }
 
-/** The verified bytes with `chosen` appended to `tools.afterEdits.checks`; every other node, comment and key is kept. */
-function withChecks(verified: Buffer, chosen: readonly Pick<CheckSuggestion, "id" | "title" | "command" | "timeoutMs">[]): Buffer {
+type NewCheck = Pick<CheckSuggestion, "id" | "title" | "command" | "timeoutMs">;
+/** What tidies the files runs before every other check, so a test reads the tidy files. The rest goes to the end. */
+const placed = <T>(chosen: readonly NewCheck[], there: readonly T[], as: (check: NewCheck) => T): T[] =>
+  [...chosen.filter(({ id }) => WRITES.has(id)).map(as), ...there, ...chosen.filter(({ id }) => !WRITES.has(id)).map(as)];
+
+/** The verified bytes with `chosen` added to `tools.afterEdits.checks`; every other node, comment and key is kept. */
+function withChecks(verified: Buffer, chosen: readonly NewCheck[]): Buffer {
   const doc = YAML.parseDocument(verified.toString("utf8"));
   if (doc.errors.length > 0) throw new ChecksWriteRefused("The tools policy did not parse as YAML.");
   const at = ["tools", "afterEdits", "checks"];
-  const rows = chosen.map(({ id, title, command, timeoutMs }) => ({ id, title, command, timeoutMs }));
+  // The kind "static" is the first in line. AMC refuses a list in which a later kind comes first.
+  const row = ({ id, title, command, timeoutMs }: NewCheck) => ({ id, title, command, timeoutMs, ...(WRITES.has(id) ? { layer: "static" } : {}) });
   try {
-    if (doc.hasIn(at)) for (const row of rows) doc.addIn(at, doc.createNode(row));
-    else doc.setIn(at, doc.createNode(rows));
+    const list = doc.getIn(at);
+    if (YAML.isSeq(list)) list.items = placed<unknown>(chosen, list.items, check => doc.createNode(row(check)));
+    else doc.setIn(at, doc.createNode(placed(chosen, [], row)));
   } catch (error) { throw new ChecksWriteRefused(`The tools policy could not be edited: ${oneLineText(error instanceof Error ? error.message : String(error), 200)}.`); }
   return Buffer.from(doc.toString(), "utf8");
 }
@@ -154,7 +161,7 @@ function withChecks(verified: Buffer, chosen: readonly Pick<CheckSuggestion, "id
  * HL-07 `--write`: adds `chosen` to the signed checks and signs. Refused when the file is missing, does not verify, an id
  * exists, the list would pass 8, or the merged list fails the freezer the runtime uses.
  */
-export async function writeSuggestedChecks(workspace: string, chosen: readonly Pick<CheckSuggestion, "id" | "title" | "command" | "timeoutMs">[]): Promise<{ configPath: string; checks: readonly string[] }> {
+export async function writeSuggestedChecks(workspace: string, chosen: readonly NewCheck[]): Promise<{ configPath: string; checks: readonly string[] }> {
   const path = toolsConfigPath(workspace);
   if (!existsSync(path)) throw new ChecksWriteRefused("This folder has no AMC tool policy (.amc/tools.yaml); run amc init --coding first.");
   const snapshot = loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
@@ -167,7 +174,7 @@ export async function writeSuggestedChecks(workspace: string, chosen: readonly P
   if (clash !== undefined) throw new ChecksWriteRefused(`A check with id ${clash.id} exists already.`);
   if (existing.length + chosen.length > MAX_CHECKS) throw new ChecksWriteRefused(`The list would hold ${existing.length + chosen.length} checks; at most ${MAX_CHECKS} are allowed.`);
   const bytes = withChecks(verified, chosen);
-  const expected = [...existing.map(row => row.id), ...chosen.map(row => row.id)];
+  const expected = placed(chosen, existing.map(row => row.id), row => row.id);
   const readBack = (YAML.parse(bytes.toString("utf8")) as { tools?: { afterEdits?: { checks?: { id?: unknown }[] } } } | null)?.tools?.afterEdits?.checks;
   if (!Array.isArray(readBack) || readBack.map(row => row?.id).join("\n") !== expected.join("\n"))
     throw new ChecksWriteRefused("The edited tools policy does not read back with the new checks.");
