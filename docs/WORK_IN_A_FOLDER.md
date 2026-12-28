@@ -56,7 +56,7 @@ A question can say “AMC only tries this out here, so the page would not open.�
 | Put the files back | **Put back** or **Put all back** on that page | `/rewind` |
 | Go back with the chat too | **Put all back**, then **The files and the chat** or **Only the chat** | `/rewind 3`, then `both` |
 | See and stop a command in the background | The line under the last answer, such as **1 command runs in the background** | The AI lists and stops them when you ask |
-| Run your tests | **Run my checks**, with **Pro** on | `/checks` |
+| Run your tests | **Run my checks** on that page. In a folder without checks, **Pro** shows it, and AMC looks for some | `/checks` |
 | Commit | **Commit these files…** | `/commit` |
 | Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
 

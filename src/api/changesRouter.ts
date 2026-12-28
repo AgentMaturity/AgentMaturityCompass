@@ -8,7 +8,7 @@ import { ChangesRefused } from "../session/sessionRewindChanges.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { directChatPerson, personalChat } from "../studio/chatDraft.js";
 import { chatChanges, filesToPutBack, forPage, stillWorking } from "../studio/chatChanges.js";
-import { addChecks, folderChecks, runCheck } from "../studio/folderChecks.js";
+import { addChecks, folderChecks, hasChecks, runCheck } from "../studio/folderChecks.js";
 import { findFiles, folderFile, folderList } from "../studio/folderFiles.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
@@ -99,7 +99,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/changes" && method === "GET") {
       const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which, true);
       const changes = chatChanges(context.workspace, chat, answer);
-      apiSuccess(res, { ...changes, files: changes.files.map(here(chat)), git: existsSync(join(context.workspace, ".git")), copyOf: chat.forkedFrom?.taskId ?? null, folderCopy: chat.folderCopy ?? null, copyGone: chat.folderCopy !== undefined && !copyStands(context.workspace, chat.folderCopy) });
+      apiSuccess(res, { ...changes, files: changes.files.map(here(chat)), git: existsSync(join(context.workspace, ".git")), hasChecks: hasChecks(context.workspace), copyOf: chat.forkedFrom?.taskId ?? null, folderCopy: chat.folderCopy ?? null, copyGone: chat.folderCopy !== undefined && !copyStands(context.workspace, chat.folderCopy) });
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {
@@ -108,7 +108,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       // The Git folder holds more than this chat: a file that the signed rules close to the AI keeps its text here too.
       const { folderCopy: copy } = chat, denied = pathsDeniedByPolicy(context.workspace, copy), closed = (path: string): boolean => denied("fs.read", join(topOf(context.workspace, chat), path));
       const open = await (async () => openGitChanges(context.workspace, { lines: 5_000, closed, copy, ...(copy !== undefined && { base: baseOf(context.workspace, copy) }) }))().catch((error: unknown) => { throw new StepRefusal(409, "CHANGES_NO_GIT", error instanceof GitRefused ? error.message.replace(SHOWN_ANYWAY, "Press Whole chat to see what this chat changed.") : "AMC could not read the Git folder."); });
-      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { files: forPage(open.files), more: open.more, folderCopy: copy ?? null });
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { files: forPage(open.files), more: open.more, hasChecks: hasChecks(context.workspace), folderCopy: copy ?? null });
       return true;
     }
     if (pathname === "/api/v1/changes/files" && method === "GET") {
