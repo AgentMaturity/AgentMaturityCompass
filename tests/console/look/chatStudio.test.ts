@@ -43,10 +43,10 @@ const NOT_RUNNING = /^409 \/api\/v1\/a4\/connections\/keys$|status of 409 \(Conf
 const other = (trouble: string[]) => trouble.filter((one) => !/\b404\b/.test(one) && !NOT_RUNNING.test(one));
 /** Takes the AI of this test, also on a computer where Ollama or LM Studio runs beside it. */
 async function takeLocal(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /^Use an AI on this computer/ }).click();
+  await page.getByRole("button", { name: /^(?:Use an|Another) AI on this computer/ }).click();
   const use = page.getByRole("button", { name: "Use llama.cpp" }), one = page.getByRole("button", { name: /^llama\.cpp/ });
   await use.or(one).first().waitFor();
-  if (await one.isVisible()) await one.click();
+  if (!await use.isVisible()) await one.click();
   await page.getByRole("heading", { name: "AMC looked and found llama.cpp." }).waitFor();
   await picture(page, "studio-ways-1440-dark");
   await use.click();
@@ -174,7 +174,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     };
     const ask = async (words: string): Promise<void> => { await field(page).fill(words); await field(page).press("Enter"); };
     await aboutYou("/lines", { method: "POST", body: { kind: "answers", text: "Answer in short sentences." } });
-    await answer(() => ask("Explain gloves.")); // a new browser goes on with the AI of the newest chat
+    await answer(async () => {
+      const choose = await page.getByRole("button", { name: "Which AI answers: none yet" }).isVisible();
+      await ask("Explain gloves.");
+      if (choose) await takeLocal(page);
+    });
     await page.getByRole("button", { name: "Used: how you like answers" }).click();
     const box = page.getByRole("dialog", { name: "What the AI knew about you" });
     expect(await box.innerText()).toContain("Answer in short sentences.");

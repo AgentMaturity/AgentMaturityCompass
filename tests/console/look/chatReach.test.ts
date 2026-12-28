@@ -102,7 +102,7 @@ const WAYS: Record<string, State> = {
   "the name of an AI": { show: key("together", "good", async (page) => { await press(page, "Together"); await lock(page); await heading("Which AI of Together?")(page); }), keys: {} },
   "AMC cannot open its keys": { show: way(/^Paste a key/, heading("AMC cannot open your keys.")), keys: { locked: true } },
   "where a key comes from": { show: way(/^Paste a key/, (page) => press(page, "Where do I get one?")), keys: {} },
-  "an AI on this computer": { show: way(/^Use an AI on this computer/, heading("AMC looked and found Ollama.")), keys: { running: ["ollama", "llamacpp"] } },
+  "an AI on this computer": { show: way(/^Another AI on this computer/, heading("AMC looked and found Ollama.")), keys: { running: ["ollama", "llamacpp"] } },
   "no AI on this computer": { show: way(/^Use an AI on this computer/, heading("Nothing found.")), keys: {} },
   "OpenRouter": { show: way(/^Connect OpenRouter/), keys: {} },
   "OpenRouter, AMC waits": { show: way(/^Connect OpenRouter/, async (page) => { await press(page, "Connect OpenRouter"); await heading("AMC waits for you.")(page); }), keys: { signIn: { state: "waiting", asks: 99, ends: "connected" } } },

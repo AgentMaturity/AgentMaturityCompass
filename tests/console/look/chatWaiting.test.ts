@@ -51,6 +51,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("messages that wait", 
       await complete(page);
       await page.waitForTimeout(300);
       expect(asked(chats).map((words) => String(words).slice(0, 5))).toEqual(["One", "Two", "Three"]);
+      expect(chats.sent.filter(({ path }) => path.endsWith("/turn")).map(({ body }) => body.byItself)).toEqual([undefined, true, true]);
       expect(await list(page).count()).toBe(0);
       expect(await field(page).inputValue()).toBe("I am still typing");
       expect(await page.locator(".c-you").last().innerText()).toContain("Three");
@@ -218,11 +219,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("messages that wait", 
     const usual = folder(null), other = folder({ "keys.while-busy": "now" });
     return chat(usual.chats, async ({ page }) => {
       await steer(page);
-      expect(await page.locator(".c-goes").first().innerText()).toContain("Cmd or Ctrl with Enter sends it into the running work.");
+      const apple = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
+      expect(await page.locator(".c-goes").first().innerText()).toBe(`Enter keeps your message until this answer is complete. ${apple ? "Cmd" : "Ctrl"}+Enter sends it into the running work.`);
       await write(page, "Later");
       await list(page).waitFor();
       expect(steered).toEqual([]);
-      await write(page, "At once", "Control+Enter");
+      await write(page, "At once", apple ? "Meta+Enter" : "Control+Enter");
       await page.getByText("The AI took your words into this answer.").waitFor();
       await field(page).fill("With the button");
       await picture(page, "waiting-folder-1440-dark");

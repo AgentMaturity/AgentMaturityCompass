@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { SettingControl } from "../../../src/settings/settingTypes.js";
+import { settingsNow } from "../../../src/console/assets/preferences/rows.js";
 import { ChatStandIn } from "./chatStandIn.js";
 import { cutOff, faint, outOfReach, tooSmall } from "./measure.js";
 import { data, ok, press, screen } from "./selfBrowser.js";
@@ -18,6 +19,7 @@ const COMPUTER: Record<string, ReturnType<typeof ok>> = {
   "/ops/maintenance/stats": ok({ dbSizeBytes: 700, blobs: { bytes: 200 }, archive: { bytes: 90 }, logsBytes: 10 }),
   "/ops/backup/status": ok({ lastBackupTs: null, backupAgeDays: null, warning: true, warningThresholdDays: 7 }),
   "/api/v1/config/status": data({ workspace: "clinic", vault: { unlocked: true }, fleet: { initialized: false } }),
+  "/api/v1/computer/repairs": data({ repairs: [] }),
   "/api/v1/config/doctor": data({ ok: true, checks: [{ id: "a", status: "WARN", message: "Check again" }], text: "Check again" })
 };
 const instead = (path: string) => COMPUTER[path] ?? false;
@@ -36,9 +38,16 @@ screen("settings", ".y-win", () => ({ instead }), async ({ page }) => {
   await page.reload();
   await page.locator("html[data-solid][data-calm][data-depth=pro] .y-win").waitFor();
   await part(page, "Records and copies");
-  await page.getByText(/last 500 seals/).waitFor();
+  await page.locator("#set-part").getByText("There is no copy yet.").waitFor();
+  await press(page, "Make a copy");
+  const copy = page.getByRole("dialog", { name: "Make a copy" });
+  await copy.getByLabel("Password for this copy").waitFor();
+  await copy.getByLabel("The same password again").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#set-over summary").click();
+  await page.locator("#set-over").getByText(/last 500 seals/).waitFor();
   await press(page, "How to make a copy");
-  await page.getByRole("dialog").getByText(/export AMC_BACKUP/).waitFor();
+  await page.getByRole("dialog").getByText("amc backup create", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await part(page, "This computer");
   await page.getByText("clinic", { exact: true }).waitFor();
@@ -46,7 +55,7 @@ screen("settings", ".y-win", () => ({ instead }), async ({ page }) => {
   await page.getByText("One check needs a look.").waitFor();
   await part(page, "The workspace");
   await page.getByRole("heading", { name: "The workspace" }).waitFor();
-  expect(await page.locator(".y-lines a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))))
+  expect(await page.locator("#set-part .y-lines a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))))
     .toEqual(["./house-rules", "./fleet", "./users", "./integrations", "./budgets", "./leases", "./trust", "./ops"]);
 }, async (page) => {
   // A real AMC keeps the change in the account, so a browser that knows nothing about it shows it too.
@@ -71,6 +80,13 @@ screen("settings", ".y-win", () => ({ instead }), async ({ page }) => {
 const APPROVER = { userId: "reader", username: "reader", roles: ["APPROVER"] };
 /** The person at this computer before there is an account. */
 const NOBODY = { userId: "this-computer", username: "this-computer", roles: ["OPERATOR"], thisComputer: true, account: false };
+test("only a person with an account can set when AMC locks", () => {
+  const settings = new SettingsStandIn();
+  const ids = (me: { thisComputer: boolean }) => settingsNow({ me, view: settings.view(!me.thisComputer), here: {} }).map(({ id }: Row) => id);
+  expect(ids(NOBODY)).not.toContain("privacy.lock-after");
+  expect(ids({ thisComputer: false })).toContain("privacy.lock-after");
+});
+
 /** A row that AMC does not have yet. */
 const row = (id: string, control: SettingControl, more: Partial<Row> = {}): Row => ({
   id, group: "chat", title: id, help: `What ${id} does.`, takesEffect: "At once", control, value: control.default, from: "default", ...more
@@ -147,10 +163,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
 
   test("a word finds a setting by its name, its help, its choices and what other programs call it", () => open(async ({ page }) => {
     const field = page.getByRole("searchbox", { name: "Look for a setting" });
-    for (const [words, ...found] of [["thinks", "How hard the AI thinks"], ["reasoning", "How hard the AI thinks"], ["blur", "See-through panels"], ["simple", "How much you see"]]) {
+    for (const [words, ...found] of [
+      ["thinks", "How hard the AI thinks", "Thorough"],
+      ["reasoning", "How hard the AI thinks", "Ask for a summary of the thinking", "Highest level of thinking", "How hard helpers think", "How much of the work you see"],
+      ["blur", "See-through panels"], ["simple", "How much you see"]
+    ]) {
       await field.fill(words!);
-      await expect.poll(() => rows(page)).toEqual(found);
-      expect([await current(page), await page.locator("#set-part [role=status]").innerText()]).toEqual([[], "1 found"]);
+      await expect.poll(() => page.locator("#set-part h3:visible").allInnerTexts()).toEqual(found);
+      expect([await current(page), await page.locator("#set-part [role=status]").innerText()]).toEqual([[], `${found.length} found`]);
     }
     expect(await focused(page)).toBe("set-find");
     await field.fill("the");
@@ -180,6 +200,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     // Every way to change something counts: the picture of both looks, a switch and a pick list.
     await press(page, "Light");
     await expect.poll(() => count(page)).toBe("1");
+    await page.getByRole("searchbox", { name: "Look for a setting" }).fill("blur");
     await page.getByRole("switch", { name: "See-through panels" }).click();
     await expect.poll(() => count(page)).toBe("2");
     await expect.poll(() => said(page)).toBe("See-through panels: Off. Saved.");
@@ -248,7 +269,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     await picture(page, "settings-chat-1440-dark");
     // Who looks for it finds it, and its address opens it.
     await page.getByRole("searchbox").fill("count the tokens");
-    await expect.poll(() => rows(page)).toEqual(["Count the tokens"]);
+    await expect.poll(() => rows(page)).toEqual(["Count the tokens", "Stop a chat at a number of tokens", "How long one answer may get", "How much my own AIs can hold"]);
     await part(page, "Chat");
     await expect.poll(() => rows(page)).toEqual(simple);
     await press(page, "Show Pro");
@@ -325,14 +346,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     expect([await page.getByRole("switch", { name: "Pictures may move" }).getAttribute("aria-checked"), await page.locator("html[data-calm]").count()]).toEqual(["true", 0]);
   }, { at: "#chat", settings: { more: MORE } }));
 
-  test("without an account this browser keeps the settings, and of AMC's own parts only the way to the AIs is there", () => open(async ({ page, settings, trouble }) => {
-    expect(await page.locator(".s-parts a").allInnerTexts()).toEqual(["Look and reading", "Chat", "AIs and thinking", "Keyboard"]);
+  test("without an account this browser keeps personal settings and leaves account and workspace controls out", () => open(async ({ page, settings, trouble }) => {
+    expect(await page.locator(".s-parts a").allInnerTexts()).toEqual([
+      "Look and reading", "Chat", "AIs and thinking", "What every AI is told", "Keyboard", "Sounds and messages",
+      "Privacy and history", "What an AI may do", "Tools and connections", "Helpers and schedules", "This computer", "Sets and moving"
+    ]);
     expect(await page.locator(".s-where").innerText()).toContain("This browser keeps your settings until you have an account.");
     await page.getByRole("button", { name: "Keep my work" }).waitFor();
     await part(page, "AIs and thinking");
     await page.locator("#set-part").getByRole("heading", { name: "Your AIs, keys and plans" }).waitFor();
     await picture(page, "guest-ais");
     await part(page, "Look and reading");
+    await expect.poll(() => heading(page)).toEqual(["Look and reading"]);
+    await page.getByRole("searchbox", { name: "Look for a setting" }).fill("blur");
     await page.getByRole("switch", { name: "See-through panels" }).click();
     await part(page, "Chat");
     await page.locator("#set-chat-effort").selectOption("A little");
@@ -464,7 +490,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
       for (const name of ["Look and reading", "Chat", "Records and copies", "This computer", "The workspace"]) {
         await part(page, name);
         await expect.poll(() => heading(page)).toContain(name);
-        if (name === "Records and copies") await page.getByText(/last 500 seals/).waitFor(); // the page draws again when AMC has answered
+        if (name === "Records and copies") await page.locator("#set-part").getByText("There is no copy yet.").waitFor(); // the page draws again when AMC has answered
         if (name === "This computer") await page.getByText("AMC 2.0.").waitFor();
         await page.mouse.move(3, 3);
         await page.waitForTimeout(300);

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
 import { ChatStandIn } from "./chatStandIn.js";
 import { CLAUDE, SHORT, firstDay as onTheFirstDay, withChat, type Chatting } from "./clinic.js";
-import { keyStore, madeUp, type KeyStore } from "./keyStandIn.js";
+import { MODEL_SERVERS, keyStore, madeUp, type KeyStore } from "./keyStandIn.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 /** From the first key press to the answer: a person who has no AI yet asks something, and gets it answered. */
@@ -54,11 +54,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
       else await page.waitForURL("**/chat?chat=new");
     }, from === "Chat" ? {} : { role: "FIRST" }));
 
-  for (const colorScheme of ["dark", "light"] as const) test(`a pasted key answers the words that waited, and stands nowhere afterwards: ${colorScheme}`, () => firstDay({}, async ({ page, chats, trouble }) => {
+  for (const colorScheme of ["dark", "light"] as const) test(`a pasted key answers the words that waited, and stands nowhere afterwards: ${colorScheme}`, () => firstDay({ running: Object.keys(MODEL_SERVERS) }, async ({ page, chats, trouble }) => {
     const key = madeUp("anthropic", "good");
     await asks(page);
     expect(await sheet(page).locator(".u-kept q").innerText()).toBe(QUESTION);
-    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["Continue with ChatGPT", "Paste a key", "Use an AI on this computer", "Connect OpenRouter", "Look first, with made-up answers"]);
+    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual([
+      "qwen3:4b", "small-one", "vLLM Chat", "llama.cpp Chat", "Continue with ChatGPT", "Paste a key", "Another AI on this computer", "Connect OpenRouter", "Look first, with made-up answers"
+    ]);
     await picture(page, `ways-1440-${colorScheme}`);
     await press(page, /^Paste a key/);
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("u-key");
@@ -155,7 +157,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
 
   test("an AI on this computer: found, chosen by name, and the words stay here", () => firstDay({ running: ["ollama"] }, async ({ page, chats }) => {
     await asks(page);
-    await press(page, /^Use an AI on this computer/);
+    await press(page, /^Another AI on this computer/);
     await sheet(page).getByRole("heading", { name: "AMC looked and found Ollama." }).waitFor();
     expect(await sheet(page).locator(".u-tile strong").allInnerTexts()).toEqual(["LM Studio", "Ollama", "vLLM"]);
     expect(await sheet(page).locator(".u-row").innerText()).toContain("Stay on this computer");
@@ -293,11 +295,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
   test("another person without any AI can use one on this computer, and hears whom to ask for the others", () => firstDay({ running: ["ollama"] }, async ({ page, chats }) => {
     await asks(page);
     expect(await sheet(page).innerText()).toContain("An owner of this workspace can connect Claude, GPT and others. Ask one of them.");
-    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["Use an AI on this computer", "Look first, with made-up answers"]);
-    await press(page, /^Use an AI on this computer/);
-    await press(page, "Use Ollama");
+    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["qwen3:4b", "Another AI on this computer", "Look first, with made-up answers"]);
+    await press(page, /^qwen3:4b/);
     await answered(page);
-    expect(starts(chats)).toMatchObject([{ provider: "ollama", prompt: QUESTION }]);
+    expect(starts(chats)).toEqual([{ provider: "ollama", model: "qwen3:4b", prompt: QUESTION }]);
   }, { role: "OPERATOR" }));
 
   test("a new key for a company that has one: AMC asks before it replaces the old one", () => {

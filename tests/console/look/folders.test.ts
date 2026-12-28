@@ -66,7 +66,10 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
       await page.keyboard.press("Enter");
       await page.getByLabel("Your password").fill("one");
       await page.keyboard.press("Enter");
-      await page.getByText("That is not your password. Nothing was changed.").first().waitFor();
+      const alert = page.getByRole("dialog", { name: "Trust this folder" }).getByRole("alert");
+      await alert.waitFor();
+      expect(await alert.innerText()).toBe("That is not your password. Nothing was changed.");
+      expect(await page.getByLabel("Your password").inputValue()).toBe("");
       expect(await page.evaluate(() => document.activeElement?.id)).toBe("fo-word");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.getByLabel("Your password").fill("two");

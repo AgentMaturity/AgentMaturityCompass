@@ -281,12 +281,15 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
     }
     expect(await tick.isChecked()).toBe(true);
     await page.getByRole("button", { name: "Allow small changes" }).press("Enter");
-    const line = page.getByText("Small changes run without a question."), asks = page.getByText("and asks before it changes something");
+    const line = page.getByText("Small changes run without a question."), asks = page.getByRole("button", { name: "Way of working: Ask as usual" });
     await line.waitFor();
+    await page.getByRole("button", { name: "Way of working: Small changes without a question" }).waitFor();
     expect(await asks.count()).toBe(0);
     expect(body).toMatchObject({ lasts: "small-changes", weaker: true });
     await page.getByRole("button", { name: "Ask me again" }).click();
     await line.waitFor({ state: "detached" });
+    await page.locator("#toast").getByText("AMC asks again.", { exact: true }).waitFor();
     await asks.waitFor();
+    expect(held).toEqual([]);
   }));
 });

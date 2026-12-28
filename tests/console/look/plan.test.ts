@@ -2,7 +2,7 @@ import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { no } from "./makeAnswers.js";
-import { inWorld, kept, planWorlds, type Worlds } from "./planWorld.js";
+import { inWorld, kept, planPost, planWorlds, type Worlds } from "./planWorld.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
 
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -25,9 +25,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
 
   /** What the page sends, and the answer it gets. Everything it sends is refused, so nothing moves on. */
   const refusing = (sent: { path: string; body: Record<string, unknown> }[], page: Page) => page.on("request", (request) => {
-    if (request.method() === "POST" && !request.url().endsWith("/presence")) sent.push({ path: new URL(request.url()).pathname.replace(/^.*\/projects\/[^/]+/, ""), body: request.postDataJSON() });
+    if (planPost(new URL(request.url()).pathname, request.method())) sent.push({ path: new URL(request.url()).pathname.replace(/^.*\/projects\/[^/]+/, ""), body: request.postDataJSON() });
   });
-  const refuse: NonNullable<Answers["instead"]> = (path, method) => method === "POST" && !path.endsWith("/presence") && no(403, "PRINCIPAL_NOT_AUTHORIZED");
+  const refuse: NonNullable<Answers["instead"]> = (path, method) => planPost(path, method) && no(403, "PRINCIPAL_NOT_AUTHORIZED");
   const box = (page: Page) => page.locator(".m-q");
   const title = (page: Page, name: string) => box(page).getByRole("heading", { name }).waitFor();
   const press = (page: Page, name: string) => box(page).getByRole("button", { name, exact: true }).click();
