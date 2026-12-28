@@ -106,6 +106,8 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
       if (execution.effectiveMode === "SIMULATE") {
         return { ok: true, output: `[amc: SIMULATE web_search via ${provider.id}; no request made]` };
       }
+      // The words leave this computer, to a server or to a company. A key among them stops the whole call before its first question.
+      if (queries.some((text) => redactFetched(text).text !== text)) throw new NativeToolRefusal("web_search", "something in these words looks like a key or a password. Nothing was sent.", "secret");
       const wanted = Math.min(args.limit, provider.most ?? args.limit);
       const resource = execution.authorization?.record.resource;
       const egress = { workspace: resolvePath(execution.workspace), agentId: execution.agentId,
