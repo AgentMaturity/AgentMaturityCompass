@@ -62,24 +62,26 @@ test("a finished run waits for another open session, and the report says which o
   expect(renderVerifyReport(verified)).not.toContain("amc session recover");
 }, LOADED_MS);
 
-test("a run beside a quarantined session never reads as plainly verified", async () => {
-  const { workspace, sessionId, trust, fingerprint } = finishedSession();
+async function setAsideChat(workspace: string, fingerprint: string): Promise<void> {
   const store = openSessionEventStore(workspace);
   try { store.appendSessionEvent({ sessionId: "orphan-fixture", runtime: "unknown", eventType: "audit", meta: {} }); } finally { store.close(); }
   await quarantineAtTerminal(workspace, "orphan-fixture", "quarantine", { expectedMonitorFingerprint: fingerprint });
+}
+
+test("a run beside a quarantined session never reads as plainly verified", async () => {
+  const { workspace, sessionId, trust, fingerprint } = finishedSession();
+  await setAsideChat(workspace, fingerprint);
   expect((await verifyAgentRun(workspace, sessionId, trust)).ok).toBe(false);
   const report = await verifyAgentRun(workspace, sessionId, trust, { allowQuarantinedSessions: true });
   expect(report).toMatchObject({ ok: false, integrityOk: true, scope: "ledger-with-quarantined-sessions", quarantinedSessions: ["orphan-fixture"] });
+  expect(soundBesideOpenSessions(report)).toBe(true);
+  expect(soundBesideOpenSessions({ ...report, sessionId: "orphan-fixture" })).toBe(false);
   const lines = renderVerifyReport(report).split("\n");
   expect(lines[0]).toBe(`session ${sessionId}: VERIFIED WITH QUARANTINED SESSIONS`);
   expect(lines).toContain("  quarantined         orphan-fixture. Run amc session verify --orphans for details.");
 }, LOADED_MS);
 
-test.each([true, false])("session check names the waiting chats and only passes with a confirmed key (confirmed %s)", async confirmed => {
-  const { workspace, open, sessionId } = finishedSession();
-  clearAgentMarkersForTest();
-  if (confirmed) pinWorkspaceMonitor(workspace);
-  const others = [open(), open()];
+async function checkChat(workspace: string, sessionId: string) {
   const cwd = process.cwd(), previous = process.exitCode;
   const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
   try {
@@ -87,17 +89,43 @@ test.each([true, false])("session check names the waiting chats and only passes 
     const cli = new Command().exitOverride();
     registerSessionCheckCommand(cli.command("session"));
     await cli.parseAsync(["session", "check", sessionId], { from: "user" });
-    const words = output.mock.calls.flat().join("\n");
-    expect(words).toContain(confirmed ? "Checked:" : "Half checked:");
-    for (const other of others) expect(words).toContain(`still waits for chat ${other.sessionId}`);
-    if (confirmed) expect(process.exitCode).toBe(0);
-    else expect(process.exitCode).not.toBe(0);
+    return { words: output.mock.calls.flat().join("\n"), code: process.exitCode };
   } finally {
     output.mockRestore();
     process.chdir(cwd);
     process.exitCode = previous;
+  }
+}
+
+test.each([true, false])("session check names the waiting chats and only passes with a confirmed key (confirmed %s)", async confirmed => {
+  const { workspace, open, sessionId } = finishedSession();
+  clearAgentMarkersForTest();
+  if (confirmed) pinWorkspaceMonitor(workspace);
+  const others = [open(), open()];
+  try {
+    const { words, code } = await checkChat(workspace, sessionId);
+    expect(words).toContain(confirmed ? "Checked:" : "Half checked:");
+    for (const other of others) expect(words).toContain(`still waits for chat ${other.sessionId}`);
+    if (confirmed) expect(code).toBe(0);
+    else expect(code).not.toBe(0);
+  } finally {
     for (const other of others) other.close({ reason: "completed" });
   }
+}, LOADED_MS);
+
+test.each([true, false])("session check distinguishes a sound chat from open and set-aside neighbours (confirmed %s)", async confirmed => {
+  const { workspace, open, sessionId, fingerprint } = finishedSession();
+  await setAsideChat(workspace, fingerprint);
+  if (confirmed) pinWorkspaceMonitor(workspace);
+  const other = open();
+  try {
+    const { words, code } = await checkChat(workspace, sessionId);
+    expect(words).toContain(confirmed ? "Not checked to the end: AMC found no fault" : "Half checked:");
+    expect(words).toContain("somebody set them aside");
+    expect(words).toContain(`still waits for chat ${other.sessionId}`);
+    expect(words).not.toContain("This record does not check out");
+    expect(code).not.toBe(0);
+  } finally { other.close({ reason: "completed" }); }
 }, LOADED_MS);
 
 test("another open chat never excuses a fault in the checked record", async () => {
@@ -111,5 +139,34 @@ test("another open chat never excuses a fault in the checked record", async () =
       { sessionChainErrors: [...run.sessionChainErrors, "broken chain"] }, { requests: [{ headerEventId: "r", detail: "unreadable", status: "unreconstructable" as const }] }]) {
       expect(soundBesideOpenSessions({ ...run, ...fault })).toBe(false);
     }
+  } finally { other.close({ reason: "completed" }); }
+}, LOADED_MS);
+
+test("session checks require a finished target even beside another open chat", async () => {
+  const { workspace, open, trust } = finishedSession();
+  const target = open(), other = open();
+  try {
+    const report = await verifyAgentRun(workspace, target.sessionId, trust);
+    expect(soundBesideOpenSessions(report)).toBe(false);
+    expect(waitingSessions(report)).toEqual([otherSessionOpen(other.sessionId)]);
+  } finally {
+    other.close({ reason: "completed" });
+    target.close({ reason: "completed" });
+  }
+}, LOADED_MS);
+
+test("a sound session has readable evidence and each wait names a distinct other session", async () => {
+  const { workspace, open, sessionId, trust } = finishedSession();
+  const other = open();
+  try {
+    const report = await verifyAgentRun(workspace, sessionId, trust);
+    const wait = otherSessionOpen(other.sessionId);
+    for (const detail of [
+      { payloadsNotEvaluated: ["locked"] },
+      { quarantinedSessions: [sessionId] },
+      { requests: [{ headerEventId: "header", status: "payload-erased" as const, detail: null }] },
+      { unfinalizedSessions: [sessionId], sessionChainErrors: [otherSessionOpen(sessionId)] },
+      { unfinalizedSessions: [other.sessionId, other.sessionId], sessionChainErrors: [wait, "broken chain"] }
+    ]) expect.soft(soundBesideOpenSessions({ ...report, ...detail }), JSON.stringify(detail)).toBe(false);
   } finally { other.close({ reason: "completed" }); }
 }, LOADED_MS);
