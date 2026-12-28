@@ -8,6 +8,7 @@
  */
 import { loadAgentConfig } from "../../fleet/registry.js";
 import { regulatedLeaseProfile } from "../../leases/regulatedProfile.js";
+import { cleanLabel } from "../../utils/untrustedFence.js";
 import { AGENT_CONTEXT_PLUGIN_ORDER, readSignedAgentContextPlugin } from "../agentContextPluginFile.js";
 import { AGENT_RULES_CONTEXT, type ContextPlugin } from "./contextTypes.js";
 
@@ -27,5 +28,5 @@ export function agentRulesNote(workspace: string, agentId: string): readonly str
   if (readSignedAgentContextPlugin(workspace, agentId).status !== "unverified" || regulatedLeaseProfile(workspace).regulated) return [];
   let name = agentId;
   try { name = loadAgentConfig(workspace, agentId).agentName; } catch { /* The settings of the agent are not readable either: its id names it. */ }
-  return [`This chat works without the rules of ${name}, because AMC cannot read them. Look at the agent in AMC under Agents.`];
+  return [`This chat works without the rules of ${cleanLabel(name)}, because AMC cannot read them. Look at the agent in AMC under Agents.`];
 }
