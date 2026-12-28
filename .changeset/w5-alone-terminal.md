@@ -12,4 +12,4 @@ The line under a question in the terminal names every key that works for this st
 
 Questions in the terminal say more in plain words. In a goal, a yes to a change of a file that must stay ends the goal, and the question says so. A question for a command says when AMC stops it, for example after 2 minutes. Where AMC cannot read a command whole, or cannot see what a script does, the question also says that the rules for commands cannot stop every part of it. Why it cannot read a command stands there with `look.depth` on Pro.
 
-Before an owner signs a change of the tools, the paper says how many open chats stop and how each one goes on.
+Before an owner signs a change of the tools, the paper says how many open chats began under the old rules and how each one goes on.
