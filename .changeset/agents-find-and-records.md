@@ -13,3 +13,4 @@
 - When you stop an AI at a question, the terminal says "Did not …": the step never ran.
 - "The same in the terminal" names the AI of the chat when it is not the usual one.
 - When AMC cannot read the plan of one agent, the page **Agents** still says everything it knows about the others.
+- `amc mirofish list` names the six built-in scenarios, and `amc mirofish run --scenario <name>` finds them.
