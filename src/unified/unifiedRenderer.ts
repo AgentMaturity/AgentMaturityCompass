@@ -8,17 +8,17 @@ import { referenceCeilingLine } from "./gradeReach.js";
 import { GRADE_MINIMUM } from "./grades.js";
 import type { UnifiedRunResult, LetterGrade, ModuleResult } from "./unifiedRun.js";
 
-/* ── Color helpers (ANSI) ───────────────────────────────────── */
+/* ── Color helpers (ANSI): the colours of the person's own terminal, which also stand out on a light ground ── */
 
 const RESET = "\x1b[0m";
 const BOLD = "\x1b[1m";
 const DIM = "\x1b[2m";
-const GREEN = "\x1b[38;2;74;239;121m";
-const RED = "\x1b[38;2;248;113;113m";
-const AMBER = "\x1b[38;2;245;158;11m";
-const CYAN = "\x1b[38;2;103;232;249m";
-const WHITE = "\x1b[38;2;244;244;245m";
-const GRAY = "\x1b[38;2;120;120;130m";
+const GREEN = "\x1b[32m";
+const RED = "\x1b[31m";
+const AMBER = "\x1b[33m";
+const CYAN = "\x1b[36m";
+/** Names, headings and commands to type have the usual colour of the window. */
+const WHITE = "";
 
 function gradeColor(grade: LetterGrade): string {
   if (grade.startsWith("A")) return GREEN;

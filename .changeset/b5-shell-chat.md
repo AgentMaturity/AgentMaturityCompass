@@ -11,3 +11,5 @@ With "May use helpers" on, the AI of a new `amc chat` can send out helpers that 
 You can give a PDF to Claude, Gemini and OpenAI Responses in the terminal: write `@report.pdf`, drop the file into the window, or type `amc ask --file report.pdf`. AMC sends the file as it is, and another AI gets nothing: AMC says first which ones read a PDF. A picture of your screen goes along under the name that your computer gave it.
 
 A picture that you copied goes into the terminal chat with Ctrl+V on Linux too, and with Alt+V on Windows. On Linux AMC uses `wl-paste` or `xclip`, and it names the program when it is missing. Over ssh it says that the clipboard is on your own computer.
+
+The report of `amc run`, the one of the first start and `amc mirofish` use the colours of your own terminal. Names, headings and the commands to type next have the usual colour of the window, so you can read them on a light ground too.
