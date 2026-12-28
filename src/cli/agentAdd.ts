@@ -6,6 +6,7 @@ import { agentAddFromObserved } from "../fleet/fleetCli.js";
 import { loadGatewayConfig, resolveGatewayConfigEnv } from "../gateway/config.js";
 import { reviewPresetProposal } from "../presets/presetProposals.js";
 import { listProviderTemplates, providerTemplateChoices } from "../providers/providerTemplates.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { canonicalize } from "../utils/json.js";
 import { unlockBeforeQuestions } from "../vault/operatorContext.js";
 
@@ -153,10 +154,10 @@ export function registerAgentAdd(agent: Command): void {
       if (missing !== "") throw new Error(`No agent was added. AMC cannot ask you here, because this is not a terminal. ${missing}`);
       const { agentId, config, ...files } = await addAgentInteractive(workspace, given);
       console.log(chalk.green(`Agent added: ${agentId}`));
-      console.log(`Its name: ${config.agentName}`);
-      console.log(`What it does: ${config.primaryTasks.join(", ")}`);
-      for (const line of [...aiLines(config.provider), ...wayToAi(workspace, agentId, config.provider)]) console.log(line);
-      if (details) for (const [what, path] of [["Config", files.configPath], ["Config signature", files.configSigPath], ["Target", files.targetPath]]) console.log(`${what}: ${path}`);
+      console.log(escapeTerminalControls(`Its name: ${config.agentName}`));
+      console.log(escapeTerminalControls(`What it does: ${config.primaryTasks.join(", ")}`));
+      for (const line of [...aiLines(config.provider), ...wayToAi(workspace, agentId, config.provider)]) console.log(escapeTerminalControls(line));
+      if (details) for (const [what, path] of [["Config", files.configPath], ["Config signature", files.configSigPath], ["Target", files.targetPath]]) console.log(escapeTerminalControls(`${what}: ${path}`));
       else console.log("AMC filled in the rest. To choose it yourself: amc agent add --details");
       console.log("Commands in this folder now work for this agent. To go back: amc agent use default");
     });

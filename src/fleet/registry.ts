@@ -10,6 +10,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { createSignedTargetProfile, defaultTargetMapping, saveTargetProfile } from "../targets/targetProfile.js";
 import type { RiskTier, TrustTier } from "../types.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { assertStartingFile } from "../utils/startingFile.js";
@@ -92,7 +93,7 @@ const signatureSchema = z.object({
   signer: z.literal("auditor")
 });
 
-function verifySignedFile(workspace: string, filePath: string): {
+function verifySignedFile(workspace: string, filePath: string, seen?: OrgPairsSnapshot): {
   valid: boolean;
   signatureExists: boolean;
   reason: string | null;
@@ -106,7 +107,7 @@ function verifySignedFile(workspace: string, filePath: string): {
     return { valid: false, signatureExists: false, reason: "signature missing", sigPath };
   }
   try {
-    const pair = captureOrgPairs([filePath]), body = orgPairBytes(pair, filePath), sidecar = orgPairBytes(pair, sigPath);
+    const pair = seen ?? captureOrgPairs([filePath]), body = orgPairBytes(pair, filePath), sidecar = orgPairBytes(pair, sigPath);
     if (body === null || sidecar === null) throw new Error("config pair changed while reading");
     const value: unknown = JSON.parse(sidecar.toString("utf8"));
     if (value !== null && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "envelope")) throw new Error("raw config signature does not carry an envelope");
@@ -351,7 +352,7 @@ export const signFirst = (workspace: string, file: string, agentId: string): str
 export function signedAgentConfig(workspace: string, agentId: string): { readonly config: AgentConfig; readonly seen: OrgPairsSnapshot } {
   const { agentConfig: file } = getAgentPaths(workspace, agentId), seen = captureOrgPairs([file]), text = orgPairBytes(seen, file);
   if (text === null) throw new Error(`Agent config not found: ${file}`);
-  if (!verifyAgentConfigSignature(workspace, agentId).valid) throw new Error(signFirst(workspace, file, agentId));
+  if (!verifySignedFile(workspace, file, seen).valid) throw new Error(signFirst(workspace, file, agentId));
   return { seen, config: agentConfigSchema.parse(YAML.parse(text.toString("utf8"))) };
 }
 
@@ -584,7 +585,7 @@ function aboutAi({ ai, address, key: named, details = false, usual, programs = [
   return {
     questions: [
       { type: "select", name: "templateId", message: "Which AI does it use?", default: now ? NOW : usual ? USUAL : "openai", when: ai === undefined,
-        choices: [...(now ? [{ name: `The one it has now: ${nameOf(now.templateId)}, at ${now.baseUrl}`, value: NOW }] : []), ...(usual ? [{ name: `Your usual AI: ${usual.label}`, value: USUAL }] : []), ...offered] },
+        choices: [...(now ? [{ name: escapeTerminalControls(`The one it has now: ${nameOf(now.templateId)}, at ${now.baseUrl}`), value: NOW }] : []), ...(usual ? [{ name: escapeTerminalControls(`Your usual AI: ${usual.label}`), value: USUAL }] : []), ...offered] },
       { type: "input", name: "baseUrl", message: "The web address of this AI:", validate: (text: string, answer: AiAnswers = {}) => text === placesOf(answer)[0]?.baseUrl || isAddress(text),
         default: (answer: AiAnswers) => placesOf(answer)[0]?.baseUrl, when: (answer: AiAnswers) => address === undefined && (details || kept(answer) !== undefined || placesOf(answer).length === 0) },
       { type: "input", name: "routePrefix", message: "Its path on the AMC gateway:", validate: isPath, default: pathOf, when: details },
