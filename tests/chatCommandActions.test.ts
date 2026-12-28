@@ -268,6 +268,15 @@ test("a pull request draft prints the destination or a repair without sending an
   expect(amc).not.toHaveBeenCalled();
 });
 
+test("a pull request describes the last local observation of the remote branch", async () => {
+  const { view, lines } = chat();
+  io.draft.mockResolvedValueOnce({ title: "Notes", text: "", branch: "topic", problem: null,
+    place: { host: "github.com", owner: "team", repository: "notes" }, push: "git push", url: "page",
+    send: { commit: "a".repeat(40), commits: 0, there: true, checks: false, problem: null } });
+  await pr.run("", view);
+  expect(lines.join(" ")).toMatch(/This computer last saw the same commit on github.com.*team.*notes.*topic.*Check the server/);
+});
+
 test("recap asks the AI only for more, receipt distinguishes no tools from usage", async () => {
   const { view, lines } = chat();
   expect(await recap.run("", view)).toBeUndefined();
