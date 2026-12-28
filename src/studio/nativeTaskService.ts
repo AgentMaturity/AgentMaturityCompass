@@ -20,7 +20,7 @@ import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { whyNotFast } from "../llm/fastRules.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
-import { listOfChat } from "../toolhub/listFits.js";
+import { listFits, listOfChat } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { CAREFUL_STEPS, MOST_STEPS, USUAL_STEPS } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
@@ -42,7 +42,7 @@ import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { proxyHere, proxyProblem } from "./firmProxy.js";
 import { chatStart } from "./chatStart.js";
-import { folderChatMode } from "./folderChatApproval.js";
+import { folderChatMode, planMode } from "./folderChatApproval.js";
 import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -493,7 +493,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (existing) { assertOwner(actor, existing); if (existing.submissions[0]!.bodyHash !== bodyHash || existing.trial?.reviewDigest !== trial?.binding.reviewDigest) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again."); return existing; }
         const setup = startWithSetup(workspace, actor, input);
         if (setup) input = setup.input;
-        const mode = !trial && !source && !input.detached && input.tools === "workspace" ? { ...folderChatMode(workspace, actor), ...setup?.record } : {};
+        const mode = !trial && !source && !input.detached && input.tools === "workspace" ? { ...folderChatMode(workspace, actor), ...setup?.record } : source?.scheduleId && input.tools === "workspace" ? planMode : {};
         assertWay(workspace, input.way, { ...input, ...mode }); assertSmallChanges(workspace, actor, input.smallChanges);
         // An exact lost-ack retry returns its signed admission even if current attachment policy changed. Only genuinely new work is re-admitted.
         requireWeb(workspace, actor, input);
@@ -506,15 +506,15 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (input.tools === "workspace" || input.validation) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
           const available = offeredTools(tools).map(tool => tool.name);
-          const pinned = tools.signatureValid && !!input.toolsDigest && tools.digestSha256 === input.toolsDigest;
-          const forChat = namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached);
+          const pinned = tools.signatureValid && !!input.toolsDigest && (tools.digestSha256 === input.toolsDigest || (!!source?.scheduleId && listFits(workspace, input.toolsDigest, tools)));
+          const forChat = namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached, !!source?.scheduleId);
           if (input.toolNames && (!pinned || input.toolNames.some(name => !available.includes(name) && !forChat.includes(name))))
             throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Choose them again.");
           if (input.validation && (actor.demo || input.tools !== "workspace" || !pinned
             || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && available.includes(name))))
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
-          if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
+          if (!available.length || (!input.toolNames && !forChat.length)) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
           admittedNames = input.toolNames ? [...new Set([...input.toolNames.filter(name => trial || shownInChat({ name })), ...(input.mcp ? ["tool_search"] : [])])] : forChat; // without the search the AI could not find a tool of a program
         }
         const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);

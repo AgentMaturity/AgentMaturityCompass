@@ -211,7 +211,7 @@ function change(turns, index) {
 
 /** Under the last question: the page Schedules takes its words from this chat, so the address names the chat and never the words. */
 const atSetTimes = ({ can, task, readOnly }, { n, you, files, pictures }) => can?.owner && !readOnly && you && Number.isSafeInteger(n) && files.length + pictures.length === 0
-  && task?.tools === "none" && !isPrivate({ task }) && !task.helperId && !task.trial && !task.queue && !madeUp(task)
+  && ["none", "workspace"].includes(task?.tools) && !isPrivate({ task }) && !task.helperId && !task.trial && !task.queue && !madeUp(task)
   && html`<a class="c-act c-later" href="./schedules?${new URLSearchParams({ new: "1", chat: task.taskId, turn: String(n), agent: task.agentId })}">${ico("retry", 18)}Ask this at a set time</a>`;
 
 function turnOf(turn, index, now) {

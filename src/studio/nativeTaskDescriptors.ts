@@ -52,7 +52,8 @@ export const taskDescriptorSchema = z.object({
   fast: z.literal(true).optional(),
   // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
   stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
-  approvalMode: z.enum(["default", "untrusted", "plan"]).optional(),
+  /** `refuse`: a plan by the clock that reads the folder. Nobody sits beside it, so nobody is asked, and only reading runs. */
+  approvalMode: z.enum(["default", "untrusted", "plan", "refuse"]).optional(),
   // The set-up the chat started with (src/studio/chatSetup.ts): its name and its fingerprint, never its words.
   setup: setupPin.optional(),
   trial: trialBinding.optional(),
@@ -105,7 +106,7 @@ export const taskDescriptorSchema = z.object({
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
     // A background task cannot request individual tools. Studio itself pins its offered list at admission.
     || (value.tools === "web" && (value.detached || value.leaseId || !["anthropic", "openai-responses"].includes(value.provider)))
-    || (value.approvalMode && (value.tools !== "workspace" || value.detached || value.trial || value.demo))
+    || (value.approvalMode && (value.tools !== "workspace" || (value.approvalMode === "refuse") !== (value.detached === true) || value.trial || value.demo))
     || (value.toolNames && value.tools !== "workspace")
     || (value.wayBefore && value.way !== "plan")
     || (value.way && (value.tools !== "workspace" || value.detached || value.validation))

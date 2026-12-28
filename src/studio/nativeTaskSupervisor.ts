@@ -130,7 +130,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     if (actor.thisComputer || actor.demo || trial || input.input || isPersonOnlyProvider(input.provider)) no("Use a text task with an operator connection.");
     if (plan) {
       const why = closing ? "AMC is closing." : planRefusal(workspace, !!service.shellOptIn,
-        { ownerUserId: actor.principalId.startsWith(operator) ? actor.principalId.slice(operator.length) : "", agentId: actor.agentId, provider: input.provider });
+        { ownerUserId: actor.principalId.startsWith(operator) ? actor.principalId.slice(operator.length) : "", agentId: actor.agentId, provider: input.provider, toolsDigest: input.toolsDigest });
       if (why) no(why);
       assertNativeStorageAdmission(workspace);
     } else authority(actor.principalId);

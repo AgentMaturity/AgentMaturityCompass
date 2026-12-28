@@ -127,14 +127,25 @@ AMC does not copy a file that holds what looks like a key, and it follows no lin
 
 An owner opens **Settings**, **Helpers and schedules**, **Open Schedules**. **Plan a question** asks for:
 
-1. The question. The AI sees only these words. It cannot open files or your other chats.
+1. The question. The AI sees these words and not your other chats.
 2. The AI that answers. It must be able to answer while nobody is there: an AI with a key, or one on this computer.
-3. When: once, every day, on working days, on one day of the week, or every few hours.
-4. The last day, and how many times at most. 32 is the most. Then you decide whether it goes on.
+3. Whether it **May read the files of this folder**. [A plan that reads files](#a-plan-that-reads-files) says more.
+4. When: once, every day, on working days, on one day of the week, or every few hours.
+5. The last day, and how many times at most. 32 is the most. Then you decide whether it goes on.
 
-Pro also sets the longest answer, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
+Pro also sets the longest answer, the steps for one answer that reads files, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
 
-There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words.
+There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too.
+
+### A plan that reads files
+
+With the tick, you can ask: "Look at this folder and tell me what is new." The AI then lists, searches and opens the files of this folder. It changes none of them. It runs no command, opens no web page and starts no helper. Files that a chat may not read stay closed for a plan too.
+
+Nobody is asked while it reads, because nobody sits beside it. Your password allows this once, for the whole plan. What the AI reads goes to the company of the AI, the same way as your words.
+
+One answer then takes several requests, 24 at most. In Pro you choose from 2 to 64.
+
+The plan counts for the tools that this folder has when you sign. If an owner changes them later, the plan does not ask and says so. Press **Change** and sign again. New rules for commands alone do not stop it, because a plan runs no commands.
 
 ### The list
 
@@ -156,6 +167,9 @@ Each run sends the question to the company of the AI and can cost money. An AI o
 | AMC cannot check the record of an answer yet. | Type `amc trust pin-monitor` in a terminal in this folder. You do this once. |
 | This AI answers only while you are here. | Choose an AI with a key, or one on this computer. |
 | It got no answer three times in a row. | Open the last chat to see why, then press **Try again**. |
+| The tools of this folder changed after an owner signed this plan. | Press **Change**, look at the plan and sign it again. |
+| The rules of this folder do not let an AI read files. | An owner changes that on the page **What an AI may do**. Or take the tick away. |
+| Here each step of an AI needs a yes, also when it only reads. | Press **Change** and take the tick away. |
 | AMC was updated since you signed this plan. | The new version knows other time zones. Look at the times and sign again. |
 | Work is stopped here. | An owner stopped every agent. It goes on when the owner opens the work again. |
 | Work under this name is stopped. | An owner opens the agent again on the page **Agents**. |
