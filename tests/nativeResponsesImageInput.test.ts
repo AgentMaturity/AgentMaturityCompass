@@ -322,3 +322,11 @@ test("two tool steps replay only this turn's signed reasoning, in order", async 
   } finally { db.close(); }
   expect(publicLlm.deriveSessionRequests({ workspace: h.root, sessionId: h.session.sessionId })[2]?.status).toBe("digest-mismatch");
 }, 90_000);
+
+test("Responses keeps original PDF bytes and labels them as a file", () => {
+  const bytes = Buffer.from("%PDF-1.7\n%%EOF");
+  const request = { ...input(), messages: [{ role: "user" as const, parts: [imagePart(bytes, "application/pdf")] }] };
+  expect(JSON.parse(openaiResponsesEncoderV3.encode(request).toString()).input).toEqual([
+    { role: "user", content: [{ type: "input_file", filename: "document.pdf", file_data: "data:application/pdf;base64," + bytes.toString("base64") }] }
+  ]);
+});

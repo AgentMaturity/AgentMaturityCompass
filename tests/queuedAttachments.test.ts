@@ -1,0 +1,37 @@
+import { expect, test } from "vitest";
+import { decodeNativeImageInput, encodeNativeImageInput, materializeNativeImages, MAX_NATIVE_PDF_BYTES, snapshotNativeImages } from "../src/attachments/nativeImageInput.js";
+import { detonateAttachment } from "../src/shield/attachmentDetonation.js";
+
+test("queued PDF bytes round trip and the declared format, filename and size must agree", () => {
+  const pdf = { mediaType: "application/pdf" as const, filename: "notes.PDF", bytes: Buffer.from("%PDF-1.7\n%%EOF") };
+  const images = snapshotNativeImages([pdf]);
+  const input = Buffer.from(encodeNativeImageInput("read", images));
+  expect(materializeNativeImages(decodeNativeImageInput(input).images)).toEqual([pdf]);
+  expect(() => snapshotNativeImages([{ ...pdf, filename: "notes.png" }])).toThrow(/must agree/);
+  expect(() => snapshotNativeImages([{ ...pdf, filename: "../notes.PDF" }])).toThrow(/plain filename/);
+  expect(() => snapshotNativeImages([{ ...pdf, bytes: Buffer.from("other") }])).toThrow(/not a PDF/);
+  const big = Buffer.alloc(MAX_NATIVE_PDF_BYTES + 1);
+  pdf.bytes.copy(big);
+  expect(() => snapshotNativeImages([{ ...pdf, bytes: big }])).toThrow(/larger/);
+  expect(() => snapshotNativeImages([{ ...pdf, bytes: Buffer.from("%PDF-1.7\n#!/bin/sh") }])).toThrow(/Script content/);
+  expect(() => encodeNativeImageInput("read", [])).toThrow(/at least one/);
+  expect(() => decodeNativeImageInput(Buffer.from("{"))).toThrow(/not JSON/);
+  expect(() => decodeNativeImageInput(Buffer.from("{}"))).toThrow(/unsupported/);
+  expect(() => decodeNativeImageInput(Buffer.concat([input, Buffer.from(" ")]))).toThrow(/canonical/);
+  expect(() => materializeNativeImages([{ ...images[0]!, data: "AB==" }])).toThrow(/canonical/);
+});
+
+test("picture checks distinguish short incidental bytes from a program header", () => {
+  const check = (bytes: Buffer) => detonateAttachment("photo", bytes.toString("latin1"), bytes);
+  expect(check(Buffer.from("MZ"))).toMatchObject({ safe: true, quarantined: false });
+  const bytes = Buffer.alloc(80);
+  bytes.write("MZ");
+  bytes.writeUInt32LE(68, 60);
+  expect(check(bytes).safe).toBe(true);
+  bytes.write("PE", 68);
+  expect(check(bytes)).toMatchObject({ quarantined: true, threats: ["PE executable signature"] });
+  expect(detonateAttachment("file.py", "").safe).toBe(false);
+  expect(detonateAttachment("file.xlsm", "").safe).toBe(false);
+  expect(detonateAttachment("file.exe", "").safe).toBe(false);
+  expect(detonateAttachment("file.txt", "MZ\x00").safe).toBe(false);
+});
