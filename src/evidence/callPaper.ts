@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NOT_READ } from "../setup/nativeApprovalPreview.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 
@@ -47,7 +48,7 @@ function one(tool: string, row: Record<string, unknown>, shown: Preview): Paper 
     if (result.success) return { kind: "message", ...result.data, text: text(result.data.text) };
   }
   // A warning in the lines has no place on this paper, and neither has the time of a command that runs on.
-  if (["bash", "shell", "run_command"].includes(tool) && !shown.lines.some(line => line.startsWith("AMC could not read this command") || line.startsWith("Runs on in the background"))) {
+  if (["bash", "shell", "run_command"].includes(tool) && !shown.lines.some(line => line.startsWith(NOT_READ) || line.startsWith("Runs on in the background"))) {
     const result = command.safeParse(aliases(row, { line: "command", cwd: "workdir", folder: "workdir" }));
     if (result.success && (result.data.workdir || tool === "bash")) {
       const { command: line, workdir, description: said, timeoutMs } = result.data;

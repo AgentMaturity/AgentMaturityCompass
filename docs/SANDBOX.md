@@ -472,7 +472,8 @@ amc rules folders remove ~/projects/api
 `--agent <name>` names another agent than the one of this folder. The agent then has the
 tool `folder_read`: it lists that folder, reads a file in it and searches the text of its
 files. It changes nothing there. The change is signed and asks for a tick, because what an agent
-reads goes to the AI it works with. An open chat stops then, and a new one follows the new rules.
+reads goes to the AI it works with. An open chat stops then. Press **Go on under the new rules** in
+it, or start a new one.
 
 AMC looks at each call where the name really leads. A link that leads out of the open folder
 does not open, and `.git`, `.amc`, the files that usually hold keys and the names that an

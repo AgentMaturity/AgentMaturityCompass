@@ -80,6 +80,8 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
     ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null) };
 }
 
+/** What a person reads first about commands, on the page and at the terminal. */
+export const FENCED = "Commands run inside a fence. They can change files in this folder, and they reach no web site that you do not open. AMC asks before each one.";
 const CLOSED_FOR_COMMANDS = "A command cannot open secret files such as .env. Programs that read .env when they start, for example tests, then fail.";
 /** `git show` reads an old .env out of Git's own store, and no name closes that. */
 export const KEPT_IN_GIT = "What Git has kept can still be read, for example an older .env.";
@@ -88,7 +90,7 @@ function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): strin
   const never = (tool.deny?.argvRegexDenylist ?? []).map(patternWords);
   let perDay: number | undefined;
   try { perDay = budgetForAgent(loadVerifiedBudgetsConfig(workspace), "default")?.daily.maxToolExecutes.WRITE_HIGH; } catch { perDay = 0; }
-  return ["Commands run inside a fence. They can change files in this folder, and they reach no web site that you do not open. AMC asks before each one.",
+  return [FENCED,
     `${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${readsOutside("it", tool)}`,
     ...(never.length > 0 ? [`These never run: ${never.join(", ")}.`] : []),
     ...(perDay === undefined ? [] : [perDay === 1 ? "1 command may run here in a day." : `${perDay} commands may run here in a day.`])];
@@ -100,7 +102,7 @@ function rulesAfterwards(workspace: string): RulesInForce {
   const rules = rulesNow(workspace), { approvals } = rules;
   return approvals !== null && ownYesOn(approvals, "commands") && !oneIsEnough(approvals, "commands") ? { ...rules, approvals: withoutOwnYes(approvals, ["commands"]) } : rules;
 }
-/** `confirmOwner` asks for the password of the owner once more, and throws without the right one. The local terminal has its own confirmation and cannot change the number of approvals. */
+/** `confirmOwner` asks for the password of the owner once more, and throws without the right one. A person at the local terminal (`terminal`) confirms there, so nobody asks for a password. */
 type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Promise<void> };
 
 /** Where the own yes is not enough, or a yes opens no page: the owner reads it before signing. */
@@ -115,7 +117,7 @@ export async function letCommandsRun(input: Change & { readonly terminal?: true 
     const running = edit(workspace)(document, now) as ToolsConfig;
     return sets.length === 0 ? running : editCommandSites(workspace, { sets, on: true })(document, running);
   }, tried: (before, after) => [limitsUnknown(workspace, before, after), sets.some((id) => id !== "github") ? PACKAGES_RUN : null].filter(Boolean).join(" ") || null, signsNext: kinds, outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
-  const again = () => ({ rules: rulesAfterwards(workspace), kinds, on: true, fenced: true });
+  const again = () => ({ rules: rulesAfterwards(workspace), kinds, on: true, fenced: true, terminal: input.terminal });
   let seen: ListPreview;
   const own = kinds.length > 0 ? previewOwnYes(again()) : null;
   try { seen = await list() as ListPreview; }
@@ -124,7 +126,7 @@ export async function letCommandsRun(input: Change & { readonly terminal?: true 
     if (approve !== undefined && error instanceof ListRefusal && error.code === "NOTHING_TO_CHANGE") throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.", error);
     throw error;
   }
-  const both: ListPreview = own === null ? { ...seen, ...(!input.terminal && { password: true }) } : { ...seen, password: true, also: [...seen.also, ...ownYesNotes(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
+  const both: ListPreview = { ...seen, ...(!input.terminal && { password: true }), ...(own !== null && { also: [...seen.also, ...ownYesNotes(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) }) };
   if (approve === undefined) return both;
   if (approve !== both.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   const open = both.weaker.filter((point) => input.confirmed?.includes(point) !== true);
