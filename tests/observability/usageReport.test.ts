@@ -3,7 +3,7 @@ import Database from "better-sqlite3";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildUsageReport, carriesCaseExecution, foldUsageReport, renderUsageReport } from "../../src/observability/usageReport.js";
+import { buildUsageReport, carriesCaseExecution, foldUsageReport, knownCost, renderUsageReport } from "../../src/observability/usageReport.js";
 import { readBudgetEvents } from "../../src/budgets/nativeBudgetUsage.js";
 import { parseSince, registerUsageCommand } from "../../src/cli-usage-commands.js";
 import type { EvidenceEvent } from "../../src/types.js";
@@ -20,17 +20,17 @@ beforeEach(() => { ws = stubWorkspace("amc-usage-"); });
 afterEach(() => { process.chdir(cwd); process.exitCode = undefined; vi.restoreAllMocks(); removeWorkspace(ws); });
 
 /** Rewrite one stub request pair as a provider request with reported usage, for the pure fold (signatures are not re-checked there). */
-function withReportedUsage(rows: readonly EvidenceEvent[], headerId: string, ts: number, model: string): EvidenceEvent[] {
+function withReportedUsage(rows: readonly EvidenceEvent[], headerId: string, ts: number, model: string, providerId = "anthropic"): EvidenceEvent[] {
   return rows.map((row) => {
     const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
     if (row.id === headerId) {
       // The route identity fields (physical route, model metadata snapshot, identity digest) are signed over their own
       // provider and model; a fixture cannot recompute them, and the header parser accepts their absence.
       const { physicalRoute: _route, routingDecision: _decision, modelMetadata: _snapshot, requestIdentityDigest: _identity, ...rest } = meta;
-      return { ...row, ts, meta_json: JSON.stringify({ ...rest, providerId: "anthropic", model }) };
+      return { ...row, ts, meta_json: JSON.stringify({ ...rest, providerId, model }) };
     }
     if ((row.event_type === "request/response") && meta.headerEventId === headerId) {
-      return { ...row, meta_json: JSON.stringify({ ...meta, providerId: "anthropic", dispatchAttempted: true, durationMs: 120,
+      return { ...row, meta_json: JSON.stringify({ ...meta, providerId, dispatchAttempted: true, durationMs: 120,
         usage: { reported: true, complete: true, inputTokens: 10, outputTokens: 5, cacheReadTokens: null, cacheWriteTokens: null, reasoningTokens: null } }) };
     }
     return row;
@@ -202,7 +202,57 @@ describe("HL-17: case-execution sessions out of usage", () => {
     // A test attempt alone is no work of the agent, so a chat puts it on the page first.
     await runPlainStubSession(ws, "a chat");
     const fleet = await buildFleetInventory(ws);
-    expect(fleet.agents.find((agent) => agent.agentId === "default")?.cost?.calls).toBe(2);
+    expect(fleet.agents.find((agent) => agent.agentId === "default")?.cost).toMatchObject({ calls: 2, estimatedUsd: 0, unknownCalls: 0 });
+    expect(renderFleetInventoryText(fleet)).toContain("no cost");
+    const { fleetInventoryHtml } = await import("../../src/console/assets/fleetInventory.js");
+    expect(fleetInventoryHtml(fleet, { card: (_title: string, body: string) => body, metric: () => "" })).toContain("<td>no cost</td>");
     expect(renderFleetInventoryText(fleet)).toContain("Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.");
   });
+});
+
+it("each grouping counts local and plan requests as costing nothing", async () => {
+  await runPlainStubSession(ws, "one");
+  const rows = readBudgetEvents(ws), header = rows.find(row => row.event_type === "request/header")!;
+  for (const provider of ["ollama", "lmstudio", "vllm", "llamacpp", "ondevice", "codex", "chatgpt"]) {
+    const changed = withReportedUsage(rows, header.id, header.ts, "fixture", provider);
+    for (const by of ["day", "session", "model", "provider", "agent", "project"] as const) {
+      const projects = { bySession: new Map([[header.session_id, "Notes"]]), notes: [] };
+      const report = foldUsageReport(changed, { since: 0, until: Date.now() + 1000, by, projects }, "signed-rows (unanchored)");
+      if (by === "project") expect(report.buckets.map(bucket => bucket.key)).toEqual(["Notes"]);
+      expect(report.buckets).toHaveLength(1);
+      for (const bucket of [report.totals, report.buckets[0]!]) {
+        expect(bucket.unpaidRequests, provider + " " + by).toBe(1);
+        expect(knownCost(bucket)).toEqual({ usd: 0, unknownRequests: 0 });
+      }
+      expect(renderUsageReport(report)).toContain("Cost: none. The AI runs on this computer, or a plan covers it.");
+    }
+  }
+});
+
+it("cloud and unpriced calls keep their unknown cost beside local calls", async () => {
+  await runPlainStubSession(ws, "one");
+  await runPlainStubSession(ws, "two");
+  const rows = readBudgetEvents(ws), [one, two] = rows.filter(row => row.event_type === "request/header");
+  const local = withReportedUsage(rows, one!.id, one!.ts, "fixture", "ollama");
+  for (const [provider, model] of [["ollama", "big:cloud"], ["ollama", "big-cloud"], ["anthropic", "unpriced"], ["unknown", "fixture"]] as const) {
+    const report = foldUsageReport(withReportedUsage(local, two!.id, two!.ts, model, provider),
+      { since: 0, until: Date.now() + 1000, by: "model" }, "signed-rows (unanchored)");
+    const other = report.buckets.find(row => row.key === provider + "/" + model)!;
+    expect(other.unpaidRequests).toBe(0);
+    expect(knownCost(other)).toEqual({ usd: null, unknownRequests: 1 });
+    expect(report.totals.unpaidRequests).toBe(1);
+    expect(knownCost(report.totals)).toEqual({ usd: null, unknownRequests: 1 });
+    expect(renderUsageReport(report)).toContain("Cost: not known. 1 request cost nothing.");
+  }
+});
+
+it("an empty time window ends with the no-request sentence", async () => {
+  process.chdir(ws);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const command = new Command();
+  registerUsageCommand(command);
+  await command.parseAsync(["usage"], { from: "user" });
+  const text = log.mock.calls.flat().join("\n").trim();
+  expect(text.endsWith("No request of AMC's own chats and tasks falls in this time.")).toBe(true);
+  expect(text).not.toMatch(/Cost:|Not reported does not mean zero/);
 });
