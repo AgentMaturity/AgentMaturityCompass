@@ -75,7 +75,7 @@ export function shortStatus({ facts, toolset, summary, context, commands }: Shor
   return [
     { say: `AI: ${aiInWords(route)}. ${whoGetsWords(facts)}` },
     { say: `Folder: ${workspace}` },
-    ...(facts.folderCopy === undefined ? [] : [{ say: inCopyWords(facts.folderCopy) }]),
+    ...(facts.folderCopy === undefined ? [] : [{ say: inCopyWords(workspace, facts.folderCopy) }]),
     { say: `Your yes: ${plan ?? whoSaysYes(route)}` },
     ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
     { say: `How full: ${filled(context)}` },

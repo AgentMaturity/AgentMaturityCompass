@@ -9,6 +9,7 @@ import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { IN_ITS_CLOUD, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { hostOf, ownPlace, usualBase } from "../llm/workspaceAis.js";
 import { monthLine } from "../studio/personMonth.js";
+import { copyStands } from "../toolhub/folderCopy.js";
 import { companyName } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { ChatRoute } from "./nativeChatRoute.js";
@@ -105,8 +106,10 @@ const proLines = (facts: ChatFacts): string[] => {
   return [...chatScope({ route, options: { tools: facts.typedTools, delegate: facts.delegate }, goesTo: whoGetsWords(facts), presetId: preset, extensions, checks, plan, month: monthLine(workspace, terminalPerson(workspace), route), sessionId, forkFrom }), ...helperLines(route)];
 };
 
-/** Where a chat works that has a copy of the folder. */
-export const inCopyWords = (name: string): string => `This chat works in ${name}, a copy of this folder. It runs no commands there.`;
+/** Where a chat works that has a copy of the folder, also when somebody took that copy away. */
+export const inCopyWords = (workspace: string, name: string): string => copyStands(workspace, name)
+  ? `This chat works in ${name}, a copy of this folder. It runs no commands there.`
+  : `The copy ${name} is gone, so this chat cannot go on. You can still read it. /clear starts a new one.`;
 const SOON_MS = 60 * 86_400_000;
 /** One line when the company of this AI switches it off within 60 days, or already did. The page Chat says it too (chat/aiFacts.js). */
 function endLine({ provider, model }: Pick<ChatRoute, "provider" | "model">): string[] {
@@ -118,7 +121,7 @@ function endLine({ provider, model }: Pick<ChatRoute, "provider" | "model">): st
 }
 
 export const factLines = (facts: ChatFacts, pro: boolean): string[] => [...(pro ? proLines(facts) : simpleLines(facts)), ...endLine(facts.route),
-  ...(facts.folderCopy === undefined ? [] : [inCopyWords(facts.folderCopy)])];
+  ...(facts.folderCopy === undefined ? [] : [inCopyWords(facts.workspace, facts.folderCopy)])];
 
 /** How to type. `newLine`: the key of this person that starts a new line, or null in a terminal that cannot redraw a line. That one has fewer keys. */
 export function keyLines(pro: boolean, newLine: string | null): string[] {
