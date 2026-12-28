@@ -58,7 +58,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("chats of the terminal
       expect(asked).toHaveLength(1);
 
       await button(page, "Go on here").click();
-      await page.getByText("From here the chat goes on on this page.").first().waitFor();
+      await page.locator(".c-scroll").getByText("From here the chat goes on on this page.").waitFor();
       expect(chats.sent.find(({ path }) => path.endsWith("/go-on"))).toEqual({ path: `/api/v1/chats/terminal/${OPEN}/go-on`, body: { clientRequestId: expect.any(String) } });
       await said(page, "A file is missing.").waitFor();
       await page.locator("#c-in").waitFor();

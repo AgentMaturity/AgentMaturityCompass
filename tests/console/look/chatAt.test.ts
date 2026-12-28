@@ -21,7 +21,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
 
   for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`an @ behind a space opens the list, and Enter takes the first file: ${width}`, () => chat(folder(), async ({ page, trouble }) => {
     await field(page).pressSequentially("Read @");
-    await page.getByText("74 files. The first 50 stand here. Type more of the name.").first().waitFor();
+    await page.locator("#c-names").getByText("74 files. The first 50 stand here. Type more of the name.").waitFor();
     await picture(page, `files-${width}-${colorScheme}`);
     expect(await page.locator('#pop [data-act="at-take"]').count()).toBe(50);
     await expect.poll(() => page.locator("#live").innerText()).toContain("74 files.");
@@ -31,7 +31,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     expect(await words(page)).toBe("Read @src/app.ts ");
     await page.keyboard.type("and @");
     await search(page).waitFor();
-    await page.getByText("74 files.").first().waitFor();
+    await page.locator("#c-names").getByText("74 files.").waitFor();
     await page.keyboard.type("notes");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
@@ -65,9 +65,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     await field(page).fill("Compare");
     await page.getByRole("button", { name: "Add a file, a picture or a skill" }).click();
     await page.getByRole("button", { name: /^A file of the folder/ }).click();
-    await page.getByText("AMC did not list every file of this folder.").first().waitFor();
+    await page.locator("#c-names").getByText("AMC did not list every file of this folder.").waitFor();
     await search(page).fill("nothing like it");
-    await page.locator("#pop").getByText("No file with this name. AMC leaves out files with keys or passwords").first().waitFor();
+    await page.locator("#c-names").getByText("No file with this name. AMC leaves out files with keys or passwords").waitFor();
     await search(page).fill("plan");
     const one = page.locator('#pop [data-act="at-take"]');
     expect(await one.locator("strong").innerText()).toBe("b>.txt");
@@ -81,10 +81,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     chats.instead = (action) => action.endsWith("/files") && fail ? { status: 503, body: { ok: false, error: "words of the server", code: "FILES_UNREADABLE" } } : undefined;
     return chat(chats, async ({ page }) => {
       await field(page).pressSequentially("@");
-      await page.locator("#pop").getByText("AMC could not read the names of the files.").first().waitFor();
+      await page.locator("#c-names").getByText("AMC could not read the names of the files.").waitFor();
       fail = false;
       await page.getByRole("button", { name: "Try again" }).click();
-      await page.getByText("74 files.").first().waitFor();
+      await page.locator("#c-names").getByText("74 files.").waitFor();
     }, inFolder);
   });
 
@@ -99,6 +99,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     await page.getByRole("button", { name: /^A folder/ }).click();
     await field(page).press("End");
     await field(page).pressSequentially(" @");
-    await page.getByText("74 files.").first().waitFor();
+    await page.locator("#c-names").getByText("74 files.").waitFor();
   }, { at: "?chat=new" }));
 });
