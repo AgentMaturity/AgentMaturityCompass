@@ -113,7 +113,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/inspect` | Shows the current chat's transcript (what the model saw), usage and diagnostics. It is not a verification verdict. |
 | `/verify` | Checks the signed record of this chat and says in words what the check found, as `amc session check` does. `/verify all` shows the whole report of the verifier. |
 | `/context` | Shows what fills this chat: instructions and notes of AMC, your messages, answers, steps and pictures in percent, and the three largest results. |
-| `/compact` | Makes a long chat short. The AI of the chat writes a short form, you read it, and after your y the next question goes on from it in a new chat. `/compact keep the numbers` says what has to stay, `/compact @short.md` takes a short form that you wrote, `/compact parts` shortens single parts by their ids. |
+| `/compact` | Makes a long chat short. The AI of the chat writes a short form, you read it, and after your y the next question goes on from it in a new chat. `/compact keep the numbers` says what has to stay, `/compact @short.md` takes a short form that you wrote, `/compact parts` shortens single parts by their numbers. |
 | `/extensions`, `/load`, `/unload` | List the add-ons of this chat, add an already signed one by its file, or take one out. This changes future answers; existing history remains. |
 | `/exit`, `/quit` | Leaves the chat; a successfully released, unsealed chat can be resumed later. |
 | Esc | Stops the AI while it works. |
@@ -254,7 +254,7 @@ Verification checks the recorded evidence and its trust anchor. It does not judg
 
 ## Compact context without erasing evidence
 
-Between turns, use `/compact parts` in chat. It lists the parts of the chat in their order, each with its size and its id, and names AMC's own notes to the AI apart from your messages. Choose what to shorten and write the replacement summary to a local UTF-8 file. The chat asks for the ids of the parts to shorten, next to each other and in this order (with commas), then for the path of the file and for your reason. This manual path does not send the conversation to any summarizer. The next native turn reads the compacted surface; original signed rows remain available for reconstruction and verification.
+Between turns, use `/compact parts` in chat. It lists the parts of the chat in their order, each with a number and its size, and names AMC's own notes to the AI apart from your messages. Write your own short form of the parts that you want to shorten into a text file. The chat asks for the numbers, such as `3-6`, then for the file and for your reason. The numbers have to stand next to each other, and a step and its result go together. When AMC refuses, it says why, and the chat is as it was. This manual path does not send the conversation to any summarizer. The next native turn reads the compacted surface; original signed rows remain available for reconstruction and verification.
 
 Outside chat, `amc session compact SESSION_ID --list --json` returns stable origin IDs and `headEventHash`. Apply a reviewed change with `session compact` using `--origins` for the ordered comma-separated IDs, `--summary-file` for your file, `--reason` for the rationale, and `--expect-head` for that exact listed hash. The command must acquire and release an eligible existing writer. A changed head, live owner, closed or interrupted session, reordered/foreign origins or a growing summary refuses the edit.
 
