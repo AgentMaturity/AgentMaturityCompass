@@ -152,7 +152,7 @@ describe("approval policy verification fails closed", () => {
       initApprovalPolicy(workspace);
       unlinkSync(`${approvalPolicyPath(workspace)}.sig`);
       // An operator hitting this at 3am needs the command, not a diagnosis.
-      expect(() => createApprovalForIntent(intent(workspace))).toThrow(/amc approvals policy sign/);
+      expect(() => createApprovalForIntent(intent(workspace))).toThrow(/amc policy approval verify/);
     });
   });
 });
