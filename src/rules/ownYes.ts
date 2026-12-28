@@ -10,13 +10,13 @@ import { peopleState } from "../auth/firstPerson.js";
 import type { UserRole } from "../auth/roles.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { newestSignedRows } from "../governor/newestSignedRow.js";
-import { peopleWho, type RulesInForce } from "../governor/yesOutcomes.js";
+import { peopleWho, rulesInForce, type RulesInForce } from "../governor/yesOutcomes.js";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { houseChanged } from "../org/houseEvents.js";
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
-import { regulatedWorkspace } from "../studio/regulatedWorkspace.js";
+import { ordinaryWorkspace } from "../studio/regulatedWorkspace.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -75,10 +75,16 @@ export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boo
     const planned = loadActiveCompiledPolicy(workspace)?.runtimePolicy.approvals[actionClass];
     if (planned !== undefined && !alone(planned)) return `A signed plan asks two people for ${what}. That stays until the plan itself asks for one.`;
   } catch { return "AMC could not check the signed plan, so two people have to say yes."; }
-  return terminal ? namedOwnerRefusal(workspace) : null;
+  return terminal ? namedOwnerRefusal(workspace, rules) : null;
 }
-/** Regulated work needs the name of the owner, and only the page asks for that. */
-export const namedOwnerRefusal = (workspace: string): string | null => regulatedWorkspace(workspace) ? "This workspace needs a named owner for that." : null;
+/** Only a personal workspace can have its rules loosened at the terminal. */
+export function namedOwnerRefusal(workspace: string, rules: RulesInForce = rulesInForce(workspace)): string | null {
+  const stop = "The terminal cannot make these rules less strict. Ask a named owner.";
+  try {
+    if (!ordinaryWorkspace(workspace) || rules.organisation.state !== "none" || loadActiveCompiledPolicy(workspace) != null) return stop;
+    return typeof rolesHere(rules, true) === "string" ? stop : null;
+  } catch { return stop; }
+}
 
 /** Whether this list has a tool of the kind that asks for the own yes. */
 const inUse = ({ tools }: ToolsConfig, kind: OwnYesKind): boolean => tools.allowedTools.some(({ name, context, nativeSandbox }) =>

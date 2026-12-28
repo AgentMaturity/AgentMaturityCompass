@@ -53,7 +53,7 @@ const openNeed = (workspace: string, need: Needed) => async (more: Confirmed): P
   const { page, goal } = need, commands = switchesCommands(workspace, need), never = commands ? commandsRefusal(workspace) : null;
   if (never !== null) throw new ListRefusal("NOT_POSSIBLE", never);
   // A goal in a folder where commands run already leaves the number of people as it is.
-  const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = (goal !== undefined && !commands) || oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true)) ?? namedOwnerRefusal(workspace);
+  const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = (goal !== undefined && !commands) || oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true)) ?? namedOwnerRefusal(workspace, rules);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`);
   if (rules.firewall === "untrusted") throw new ListRefusal("NOT_POSSIBLE", "AMC could not check the rules of this folder, so it refuses every step here. Look at them first: amc firewall status");
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
@@ -87,7 +87,7 @@ export async function signNeed(workspace: string, need: Needed, say: Say, confir
   return await shownAndSigned(openNeed(workspace, need), say, confirm, () => true, need.goal !== undefined);
 }
 
-const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };
+const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace) ?? namedOwnerRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };
 type Confirmed = Pick<ListChangeInput, "approve" | "confirmed">;
 /** The line that says that the person has to trust this folder once more, before an AI works here again. */
 const trustsAgain = (words: string): boolean => words.includes("amc trust workspace");
