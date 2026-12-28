@@ -116,7 +116,7 @@ If `~/AMC` holds other work, AMC uses `~/AMC-workspace` when you start from home
 
 `amc up` prints a private link for chat. It works once for ten minutes. Opening it leaves an existing full sign-in in place. A chat session lasts up to eight hours. A new chat link or restarting Studio ends the previous chat session. Before you create an account you can connect an AI. Only the same session can replace or remove a key it saved. For other saved keys, sign in as an owner.
 
-To keep your work under your name, run `amc account`. Use this separate link within ten minutes. Choose a username and a password of at least 12 characters and select **Go on**. Pair your authenticator and save your recovery codes. If interrupted after making the account, run `amc account` again to finish pairing. Keep both links private.
+To keep your work under your name, run `amc account`. When AMC does not run in the folder, it asks whether it should start. Use this separate link within ten minutes. Choose a username and a password of at least 12 characters and select **Go on**. Pair your authenticator and save your recovery codes. If interrupted after making the account, run `amc account` again to finish pairing. Keep both links private.
 
 This setup works only on the direct loopback listener. It is unavailable in a hosted workspace, demo, LAN mode or through a configured proxy. A named account closes first setup. Regulated workspaces require named sign-in. For manual setup, leave Studio running and run `amc user init --username owner` from another terminal in the workspace. Use the pairing instructions below. Ask an existing owner to add other people.
 

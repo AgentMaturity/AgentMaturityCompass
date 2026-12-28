@@ -25,9 +25,9 @@ it("agrees with the CLI fold, leaves trials out and shares one verified read", a
   const reads = vi.spyOn(usage, "readVerifiedNativeRows");
   const first = await read();
   expect(first).toMatchObject({ status: 200, data: {
-    known: true, leftOut: 1, total: { requests: cli.totals.requests, unknownRequests: 1, usd: null, estimate: false },
+    known: true, leftOut: 1, total: { requests: cli.totals.requests, unknownRequests: 0, usd: 0, estimate: false },
     company: [{ key: "stub" }], model: [{ key: "stub/amc-stub-1" }], agent: [{ key: "default" }],
-    pairs: [{ agentId: "default", provider: "stub", requests: 1, usd: null, unknownRequests: 1, estimate: false }], day: [{ key: cli.buckets[0]!.key }]
+    pairs: [{ agentId: "default", provider: "stub", requests: 1, usd: 0, unknownRequests: 0, estimate: false }], day: [{ key: cli.buckets[0]!.key }]
   } });
   expect(await read()).toEqual(first);
   expect(reads).toHaveBeenCalledTimes(1);

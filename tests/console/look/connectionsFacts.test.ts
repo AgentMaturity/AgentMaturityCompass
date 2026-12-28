@@ -44,7 +44,7 @@ test("show partial prices, never charge zero for unknown requests", () => {
   expect(amount(rows[0])).toBe("About $2.10 (partial)");
   expect(amount({ requests: 1, usd: null })).toBe("Cost unknown");
   expect(amount({ requests: 0 })).toBe("No questions");
-  expect(amount({ requests: 1, usd: 0 })).toBe("$0.00");
+  expect(amount({ requests: 1, usd: 0 })).toBe("No cost");
 });
 
 test("one folder for two tools, closed for changes during a partial stop", () => {

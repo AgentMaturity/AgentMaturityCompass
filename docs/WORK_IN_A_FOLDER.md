@@ -23,11 +23,13 @@ In the browser, press **Way of working** below the box.
 
 In the terminal chat, `/mode` changes the way.
 
-When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends. **Always, in this folder** makes a rule for it, and **Yes, and tell it …** gives the AI a sentence with your yes. [More about approvals](APPROVALS.md).
+When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends. **Always, in this folder** makes a rule for it, and **Yes, and tell it …** gives the AI a sentence with your yes. In the terminal chat, the line under the question names every key that works, and `?` explains each one. [More about approvals](APPROVALS.md).
 
 ## Commands
 
-In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. On the page, AMC asks for the owner's password each time. The chat goes on, and AMC asks you before the command runs. In the terminal chat, `f` does the same where one yes is enough.
+In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. On the page, AMC asks for the owner's password each time. The chat goes on, and AMC asks you before the command runs.
+
+In the terminal chat, type `f`. If you work alone, one paper says what changes, also that your own yes is enough from then on. You sign it with `y` and need no account. AMC asks you once more before the command runs. Where more people work, and in a workspace from `amc init --regulated`, an owner opens commands on the page.
 
 You can also switch commands on before you begin:
 
@@ -36,13 +38,13 @@ You can also switch commands on before you begin:
 
 AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
 
-The first time the AI wants to make a commit and Git does not know your name in the folder, the question says so. **Commit under your name…** shows the name and the address from your own Git settings. Press **Use this name**, and commits in your chats carry it. In the terminal chat, type `c`. You change the name in **Settings**, under **Your name in commits of an AI**.
+The first time the AI wants to make a commit and Git does not know your name in the folder, the question says so. **Commit under your name…** shows the name and the address from your own Git settings. Press **Use this name**, and commits in your chats carry it. In the terminal chat, type `c`. You change the name in **Settings**, under **Your name in commits of an AI**. `amc settings reset code.chat-name` takes it back.
 
 ## Web pages
 
 In a new folder, all web sites are closed. When the AI needs a page, it shows you the address in the chat. An owner presses **Open this site here…**, reads what changes and signs. The chat goes on. AMC asks you before each page and shows its whole address, because an address can carry words out of your folder. All other sites stay closed.
 
-If you work alone, tick **My own yes is enough to open web pages**. Without it, two people have to say yes.
+If you work alone, tick **My own yes is enough to open web pages**. Without it, two people have to say yes. In the terminal chat, `f` opens the site, and the paper says that your own yes is enough. A yes that you signed on the page counts in the terminal too.
 
 A question can say “AMC only tries this out here, so the page would not open.” Then a yes would not reach the internet. **Open web pages here…** changes that, once an owner signs. AMC then asks about the page again.
 
