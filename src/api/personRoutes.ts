@@ -9,6 +9,7 @@ import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleAccountRoute } from './accountRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleChangesRoute } from './changesRouter.js';
+import { handleCopiesRoute } from './copiesRouter.js';
 import { handleComputerRoute } from './computerRouter.js';
 import { handleEvidenceSummaryRoute } from './evidenceSummaryRouter.js';
 import { handleFenceRoute } from './fenceRouter.js';
@@ -63,6 +64,11 @@ export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
     id: 'changes', description: "What a chat changed in the files of this folder, for the person of the chat, and putting them back for an owner (docs/AGENT_LOOP_CONTINUITY.md)",
     prefixes: ['/api/v1/changes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleChangesRoute
+  },
+  {
+    id: 'copies', description: "Copies of this folder for chats that work side by side: the list and a new one for whoever may start a chat here, and for an owner taking the work over and removing a copy (docs/WORK_IN_A_FOLDER.md)",
+    prefixes: ['/api/v1/copies'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleCopiesRoute
   },
   {
     id: 'folders', description: 'The folders that this computer trusts: what the open one brings along, and the decision of an owner (docs/WORKSPACE_TRUST.md)',

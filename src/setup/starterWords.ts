@@ -30,6 +30,8 @@ export interface ChatFacts {
   readonly plan: string | null;
   readonly sessionId: string | null;
   readonly forkFrom: string | null;
+  /** The copy of the folder that the chat works in, if in any. */
+  readonly folderCopy: string | undefined;
 }
 
 const isLocal = (provider: string): boolean => STUDIO_LOCAL_PROVIDERS.some(id => id === provider);
@@ -96,6 +98,8 @@ const proLines = (facts: ChatFacts): string[] => {
   return chatScope({ route, options: { tools: facts.typedTools, delegate: facts.delegate }, goesTo: whoGetsWords(facts), presetId: preset, extensions, checks, plan, month: monthLine(workspace, terminalPerson(workspace), route), sessionId, forkFrom });
 };
 
+/** Where a chat works that has a copy of the folder. */
+export const inCopyWords = (name: string): string => `This chat works in ${name}, a copy of this folder. It runs no commands there.`;
 const SOON_MS = 60 * 86_400_000;
 /** One line when the company of this AI switches it off within 60 days, or already did. The page Chat says it too (chat/aiFacts.js). */
 function endLine({ provider, model }: Pick<ChatRoute, "provider" | "model">): string[] {
@@ -106,7 +110,8 @@ function endLine({ provider, model }: Pick<ChatRoute, "provider" | "model">): st
   return [`${company} ${ends < new Date().toISOString().slice(0, 10) ? "switched" : "switches"} ${model} off on ${day}. /model takes another AI.`];
 }
 
-export const factLines = (facts: ChatFacts, pro: boolean): string[] => [...(pro ? proLines(facts) : simpleLines(facts)), ...endLine(facts.route)];
+export const factLines = (facts: ChatFacts, pro: boolean): string[] => [...(pro ? proLines(facts) : simpleLines(facts)), ...endLine(facts.route),
+  ...(facts.folderCopy === undefined ? [] : [inCopyWords(facts.folderCopy)])];
 
 /** How to type. `newLine`: the key of this person that starts a new line, or null in a terminal that cannot redraw a line. That one has fewer keys. */
 export function keyLines(pro: boolean, newLine: string | null): string[] {

@@ -44,7 +44,7 @@ function fileText({ path, size, text, why, closed }, opens, plain) {
 
 export function filesView({ files: { folder, find, hidden, plain, list, file, failure }, opens }) {
   const entries = list?.entries ?? [];
-  return html`${lede("The files of this folder.", file ? "One file." : !list ? "AMC cannot show them." : find ? entries.length ? `${many(entries.length, "file")} found.` : "Nothing found." : entries.length ? "Choose one to read it." : "Nothing here.")}
+  return html`${lede(list?.folderCopy ? `The files of ${list.folderCopy}.` : "The files of this folder.", file ? "One file." : !list ? "AMC cannot show them." : find ? entries.length ? `${many(entries.length, "file")} found.` : "Nothing found." : entries.length ? "Choose one to read it." : "Nothing here.")}
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-in", val: "" })}</div>`}
     ${file ? fileText(file, opens, plain) : list && html`
       <form class="h-find" data-act="h-find" role="search"><label class="sr" for="h-find-words">Look for a file by its name</label>

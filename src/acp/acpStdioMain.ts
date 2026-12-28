@@ -178,6 +178,8 @@ export interface AcpStdioInit {
   readonly askUser?: boolean;
   /** How the answers of this program work. In no digest: the next program of the same session may work as usual. */
   readonly way?: NativeTaskWay;
+  /** The copy of the folder that the chat works in. It is part of the identity of the chat, so no other program goes on with it. */
+  readonly folderCopy?: string;
   /** `--web-search-searxng`: the opt-in web_search provider origin (WP40). Workspace tools only. */
   readonly webSearchSearxng?: string;
   readonly expectedToolsDigest?: string;
@@ -330,10 +332,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (tools !== "none" && tools !== "workspace") throw new Error("ACP --tools must be none or workspace.");
   if (init.expectedToolsDigest !== undefined && (tools !== "workspace" || !/^[a-f0-9]{64}$/.test(init.expectedToolsDigest))) throw new Error("A tool policy pin requires workspace tools and an exact SHA-256 digest.");
   const toolNames = init.toolNames === undefined ? undefined : toolNamesSchema.parse(init.toolNames);
+  if (init.folderCopy !== undefined && init.expectedToolsDigest === undefined) throw new Error("A chat in a copy of the folder requires the signed workspace policy.");
   if (toolNames && !init.expectedToolsDigest) throw new Error("Choose the signed workspace policy before selecting individual tools.");
   // Include the exact reviewed names in both identities. Omitting them preserves existing session digests.
   const toolScope = init.expectedToolsDigest === undefined ? {} :
-    { expectedToolsDigest: init.expectedToolsDigest, ...(toolNames ? { toolNames } : {}) };
+    { expectedToolsDigest: init.expectedToolsDigest, ...(toolNames ? { toolNames } : {}), ...(init.folderCopy === undefined ? {} : { folderCopy: init.folderCopy }) };
   const maxTokens = init.maxTokens ?? 512;
   const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : USUAL_STEPS);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
@@ -370,7 +373,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
-  if (mode && (tools !== "workspace" || init.detachedTask || init.trialReview))
+  if (mode && (tools !== "workspace" || (init.detachedTask && mode.mode !== "refuse") || init.trialReview)) // nobody sits beside work in the background
     throw new Error("--approval-mode needs an interactive chat with workspace tools.");
   const actionClass = init.approveTools?.trim().toUpperCase();
   const riskTier = (init.approveRisk ?? "high").trim().toLowerCase();

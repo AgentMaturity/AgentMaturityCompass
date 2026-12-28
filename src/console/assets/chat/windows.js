@@ -3,7 +3,7 @@
 import { withBase } from "../api.js";
 
 const TOGETHER = 200; // milliseconds: a message and the marks that come with it are read once
-const others = typeof BroadcastChannel === "undefined" || typeof document === "undefined" ? null : new BroadcastChannel(`amc-chats ${withBase("/")}`);
+const others = typeof BroadcastChannel === "undefined" || typeof window === "undefined" ? null : new BroadcastChannel(`amc-chats ${withBase("/")}`);
 
 /** This window changed a chat. */
 export const tellWindows = () => others?.postMessage("changed");

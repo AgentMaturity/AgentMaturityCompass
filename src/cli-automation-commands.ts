@@ -2,7 +2,7 @@
 import { Option, type Command } from "commander";
 import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
-import { asAmcCalls } from "./cli/otherNames.js";
+import { asAmcCalls, showsListAlone } from "./cli/otherNames.js";
 import type { MakeOptions } from "./cli/passCommand.js";
 import type { ReviewOptions } from "./review/reviewCommand.js";
 import { opensChat } from "./setup/frontDoor.js";
@@ -120,7 +120,9 @@ function registerPass(program: Command): void {
 }
 
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
+  const typed = process.argv.slice(2);
   process.argv = withShortForm(process.argv);
+  if (showsListAlone(typed)) program.hook("postAction", () => { if (!process.exitCode) console.log(`\nMore: amc ${typed[0]} --help`); });
   if (opensChat(process.argv.slice(2))) process.argv = [...process.argv, "chat"];
   registerAsk(program, setUp);
   registerReview(program, setUp);

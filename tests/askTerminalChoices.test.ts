@@ -19,9 +19,12 @@ const io = vi.hoisted(() => ({
   place: vi.fn(),
   keys: vi.fn()
 }));
-vi.mock("inquirer", () => ({ default: { createPromptModule: () => io.prompt } }));
-vi.mock("../src/fleet/paths.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/fleet/paths.js")>(), resolveAgentId: () => "shop" }));
-vi.mock("../src/setup/nativeChatDefaults.js", () => ({
+vi.mock("inquirer", async original => {
+  const real = await original<typeof import("inquirer")>();
+  return { ...real, default: { ...real.default, createPromptModule: () => io.prompt } };
+});
+vi.mock("../src/fleet/paths.js", async original => ({ ...await original<object>(), resolveAgentId: () => "shop" }));
+vi.mock("../src/setup/nativeChatDefaults.js", async original => ({ ...await original<object>(),
   chatCommandLimits: () => ({}),
   chatDefaults: () => ({ tools: "workspace" }),
   chatRoom: () => "500",
@@ -29,31 +32,31 @@ vi.mock("../src/setup/nativeChatDefaults.js", () => ({
   usualSteps: () => 4,
   usualThinking: () => ({ flags: {} })
 }));
-vi.mock("../src/setup/nativeChatInput.js", () => ({
+vi.mock("../src/setup/nativeChatInput.js", async original => ({ ...await original<object>(),
   attachMentionedFiles: (_: string, text: string) => ({ prompt: text, notes: [], refused: [], pictures: [] })
 }));
-vi.mock("../src/setup/nativeChatVault.js", () => ({
+vi.mock("../src/setup/nativeChatVault.js", async original => ({ ...await original<object>(),
   defaultChatVaultDeps: () => ({}),
   chatVaultPassphrase: (folder: string, deps: { ask: (folder: string, opens: (s: string) => boolean) => Promise<string> }) =>
     deps.ask(folder, (s) => s === "fixture")
 }));
-vi.mock("../src/prompt/answerStyles.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/prompt/answerStyles.js")>(), styleWords: () => null }));
-vi.mock("../src/prompt/ownInstruction.js", () => ({ keepsOwnInstruction: () => false }));
-vi.mock("../src/you/ownWay.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/you/ownWay.js")>(), OWN_WAY: "own" }));
-vi.mock("../src/setup/homeFolder.js", () => ({ homeFolder: () => null }));
-vi.mock("../src/studio/nativeTaskNames.js", () => ({ WHOLE_CHAT: "\nInstructions: " }));
-vi.mock("../src/studio/personMonth.js", () => ({ monthStop: () => null, withMonth: () => [] }));
-vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
-vi.mock("../src/vault/keptFolder.js", () => ({
+vi.mock("../src/prompt/answerStyles.js", async original => ({ ...await original<object>(), styleWords: () => null }));
+vi.mock("../src/prompt/ownInstruction.js", async original => ({ ...await original<object>(), keepsOwnInstruction: () => false }));
+vi.mock("../src/you/ownWay.js", async original => ({ ...await original<object>(), OWN_WAY: "own" }));
+vi.mock("../src/setup/homeFolder.js", async original => ({ ...await original<object>(), homeFolder: () => null }));
+vi.mock("../src/studio/nativeTaskNames.js", async original => ({ ...await original<object>(), WHOLE_CHAT: "\nInstructions: " }));
+vi.mock("../src/studio/personMonth.js", async original => ({ ...await original<object>(), monthStop: () => null, withMonth: () => [] }));
+vi.mock("../src/you/aboutYouPerson.js", async original => ({ ...await original<object>(), terminalPerson: () => "pat" }));
+vi.mock("../src/vault/keptFolder.js", async original => ({ ...await original<object>(),
   KEPT_FOLDER_WORDS: { unanchored: "unconfirmed" },
   openKeptFolder: () => ({ opened: false, reason: "unanchored" })
 }));
-vi.mock("../src/vault/nobodyHere.js", () => ({ rememberNobodyHere: vi.fn() }));
-vi.mock("../src/vault/operatorContext.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/vault/operatorContext.js")>(), interactiveOperator: io.operator, agentMarker: () => null }));
-vi.mock("../src/vault/passphraseFile.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/vault/passphraseFile.js")>(), unlockWithPassphraseFile: vi.fn() }));
-vi.mock("../src/vault/vault.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/vault/vault.js")>(), vaultExists: () => true, vaultStatus: io.vault, unlockVault: io.unlock }));
-vi.mock("../src/llm/companyRequest.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/companyRequest.js")>(), learnLocalModel: vi.fn() }));
-vi.mock("../src/cli-agent-commands.js", () => ({
+vi.mock("../src/vault/nobodyHere.js", async original => ({ ...await original<object>(), rememberNobodyHere: vi.fn() }));
+vi.mock("../src/vault/operatorContext.js", async original => ({ ...await original<object>(), interactiveOperator: io.operator, agentMarker: () => null }));
+vi.mock("../src/vault/passphraseFile.js", async original => ({ ...await original<object>(), unlockWithPassphraseFile: vi.fn() }));
+vi.mock("../src/vault/vault.js", async original => ({ ...await original<object>(), vaultExists: () => true, vaultStatus: io.vault, unlockVault: io.unlock }));
+vi.mock("../src/llm/companyRequest.js", async original => ({ ...await original<object>(), learnLocalModel: vi.fn() }));
+vi.mock("../src/cli-agent-commands.js", async original => ({ ...await original<object>(),
   registerAgentCommands: (p: Command, stream: AgentLoopCliIo) =>
     p
       .command("agent-loop")
@@ -61,29 +64,29 @@ vi.mock("../src/cli-agent-commands.js", () => ({
       .allowUnknownOption()
       .action(() => io.loop(stream))
 }));
-vi.mock("../src/cli/agentLoopOutputOptions.js", () => ({
+vi.mock("../src/cli/agentLoopOutputOptions.js", async original => ({ ...await original<object>(),
   readHeadlessPrompt: io.input,
   readProcessStdin: vi.fn(),
   RUN_EXIT_CODES: { ok: 0, failed: 1 },
   fencedText: (s: string) => "[" + s + "]"
 }));
-vi.mock("../src/cli/ask/askAi.js", () => ({ assertWayOut: vi.fn(), findAi: io.find, aiAsTyped: () => "local/model" }));
-vi.mock("../src/llm/aiCompanies.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiCompanies.js")>(), splitAi: () => ({ provider: "local", model: "model" }) }));
-vi.mock("../src/cli/ask/askShape.js", () => ({ askForShape: io.shape }));
-vi.mock("../src/cli/ask/askSetup.js", () => ({ setupDeps: () => ({}) }));
-vi.mock("../src/session/sessionResume.js", () => ({ SessionResumeRefused: class extends Error {} }));
-vi.mock("../src/settings/settingsStore.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/settings/settingsStore.js")>(), SettingsError: class extends Error {} }));
-vi.mock("../src/cli/ask/forOneStart.js", () => ({ forOneStart: () => ({}), assertForOneStart: vi.fn(), asSwitches: () => [] }));
-vi.mock("../src/cli/ask/shapeFile.js", () => ({ readShape: () => ({}) }));
-vi.mock("../src/cli/ask/tellReady.js", () => ({
+vi.mock("../src/cli/ask/askAi.js", async original => ({ ...await original<object>(), assertWayOut: vi.fn(), findAi: io.find, aiAsTyped: () => "local/model" }));
+vi.mock("../src/llm/aiCompanies.js", async original => ({ ...await original<object>(), splitAi: () => ({ provider: "local", model: "model" }) }));
+vi.mock("../src/cli/ask/askShape.js", async original => ({ ...await original<object>(), askForShape: io.shape }));
+vi.mock("../src/cli/ask/askSetup.js", async original => ({ ...await original<object>(), setupDeps: () => ({}) }));
+vi.mock("../src/session/sessionResume.js", async original => ({ ...await original<object>(), SessionResumeRefused: class extends Error {} }));
+vi.mock("../src/settings/settingsStore.js", async original => ({ ...await original<object>(), SettingsError: class extends Error {} }));
+vi.mock("../src/cli/ask/forOneStart.js", async original => ({ ...await original<object>(), forOneStart: () => ({}), assertForOneStart: vi.fn(), asSwitches: () => [] }));
+vi.mock("../src/cli/ask/shapeFile.js", async original => ({ ...await original<object>(), readShape: () => ({}) }));
+vi.mock("../src/cli/ask/tellReady.js", async original => ({ ...await original<object>(),
   tellReady: () => io.tell,
   tellOrQuestion: (tell: string, words: string[]) => ({ tell, words })
 }));
-vi.mock("../src/agent/stubProvider.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/agent/stubProvider.js")>(), STUB_PROVIDER_ID: "stub", STUB_PROVIDER_MODEL: "stub" }));
-vi.mock("../src/llm/aiFailures.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiFailures.js")>(), aiWords: () => "busy" }));
-vi.mock("../src/llm/providers/ollamaContract.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/providers/ollamaContract.js")>(), OLLAMA_DEFAULT_BASE_URL: "http://localhost" }));
-vi.mock("../src/llm/providers/openaiCompatibleRoutes.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/providers/openaiCompatibleRoutes.js")>(), OPENAI_COMPATIBLE_ROUTES: [], openaiCompatibleRouteFor: () => null }));
-vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(),
+vi.mock("../src/agent/stubProvider.js", async original => ({ ...await original<object>(), STUB_PROVIDER_ID: "stub", STUB_PROVIDER_MODEL: "stub" }));
+vi.mock("../src/llm/aiFailures.js", async original => ({ ...await original<object>(), aiWords: () => "busy" }));
+vi.mock("../src/llm/providers/ollamaContract.js", async original => ({ ...await original<object>(), OLLAMA_DEFAULT_BASE_URL: "http://localhost" }));
+vi.mock("../src/llm/providers/openaiCompatibleRoutes.js", async original => ({ ...await original<object>(), OPENAI_COMPATIBLE_ROUTES: [], openaiCompatibleRouteFor: () => null }));
+vi.mock("../src/llm/workspaceAis.js", async original => ({ ...await original<object>(),
   ownPlace: io.place,
   agentKeys: io.keys,
   keyForAgent: io.keyForAgent,

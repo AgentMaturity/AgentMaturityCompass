@@ -33,10 +33,12 @@ vi.mock("../src/harness/harnessRows.js", () => ({ askedBeforeAll: () => true }))
 vi.mock("../src/session/requestHeaderMeta.js", () => ({
   parseRequestHeaderMeta: () => ({ providerId: "ollama", model: "small", toolSchemaEventId: null })
 }));
-vi.mock("../src/session/sessionRewindChanges.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/session/sessionRewindChanges.js")>(),
-  chatHistory: io.rows,
+vi.mock("../src/session/sessionRewindChanges.js", async original => ({
+  ...await original<object>(),
   filesTouched: io.changes,
-  otherStepsIn: io.otherSteps
+  otherStepsIn: vi.fn().mockReturnValueOnce(1).mockReturnValue(0),
+  chatHistory: io.rows,
+
 }));
 vi.mock("../src/settings/chatSettings.js", () => ({ programOptions: (_: unknown, settings: unknown) => settings }));
 vi.mock("../src/studio/nativeTaskDescriptors.js", () => ({
@@ -171,14 +173,14 @@ test("recap respects visibility and distinguishes unreadable data from zero chan
   expect(whereItStands(root, "c")).toBeNull();
   expect(io.events).not.toHaveBeenCalled();
   io.events.mockReturnValue({ events: [{ ts: 0, text: "last" }, { ts: 5 }] });
-  const change = { beforeSha256: "a".repeat(64), afterSha256: "b".repeat(64) };
-  io.changes.mockReturnValue(new Map([["one.txt", [change]], ["two.txt", [change]]]));
-  io.otherSteps.mockReturnValue(1);
+  io.rows.mockReturnValue([]);
+  const written = [{ beforeSha256: "a", afterSha256: "b" }];
+  io.changes.mockReturnValue(new Map([["one", written], ["two", written], ["three", [...written, { beforeSha256: "b", afterSha256: "a" }]]]));
   io.todo.mockReturnValue({ items: [{ status: "completed" }, { status: "open" }] });
   io.waits.mockReturnValue("plan");
   expect(whereItStands(root, "c", 14400000)).toMatchObject({
     away: true,
-    line: expect.stringMatching(/last.*2 files changed \(not counting commands and helpers\).*1 of 2 steps is left.*plan waits/)
+    line: expect.stringMatching(/last.*2 files changed, 1 file is as it was before this chat.*not counting commands and helpers.*1 of 2 steps is left.*plan waits/)
   });
   io.changes.mockImplementationOnce(() => {
     throw new Error();
@@ -188,7 +190,6 @@ test("recap respects visibility and distinguishes unreadable data from zero chan
   });
   expect(whereItStands(root, "c", 1)?.line).toMatch(/cannot say.*cannot check/);
   io.changes.mockReturnValue(new Map());
-  io.otherSteps.mockReturnValue(0);
   io.todo.mockReturnValue(null);
   expect(whereItStands(root, "c", 1)?.line).toContain("No file changed");
 });

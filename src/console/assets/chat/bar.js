@@ -86,12 +86,13 @@ const round = (busy, stopping, blocked) => (busy
 /** What stands under the field: where the next words go, and what the AI may use. */
 function line(view) {
   if (!view.ai) return "Write first. Then you choose which AI answers.";
-  const may = [view.folder && "the folder of this workspace", view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
+  const may = [view.folder && (view.folderCopy ? `${view.folderCopy}, a copy of the folder` : "the folder of this workspace"), view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
   const whose = view.agent && agentName(view.agent, view.agents);
-  return [whose && !view.task?.rulesOut && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
+  return [whose && !view.task?.rulesOut && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.folderCopy && "It runs no commands, tool programs or helpers there.", view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
 }
-/** What it may use, on the button and in "More": a folder, the web, tool programs, or only this chat. */
-export function allowed({ folder, web, mcp }) {
+/** What it may use, on the button and in "More": a folder, a copy of it, the web, tool programs, or only this chat. */
+export function allowed({ folder, folderCopy, web, mcp }) {
+  if (folderCopy) return { icon: "copy", name: "A copy", says: `${folderCopy}, a copy of the folder` };
   if (folder) return { icon: "folder", name: "A folder", says: "a folder" };
   if (web) return { icon: "globe", name: "The web", says: "the web" };
   if (!mcp?.names.length) return { icon: "chat", name: "Only this chat", says: "only this chat" };
@@ -154,7 +155,7 @@ export const bar = (view, big) => {
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", who, `Which AI answers: ${ai ? who : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, !ready || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || ready && !busy && task?.pausedByPerson && html`<p class="c-goes">You paused this chat. It goes on when you send a message.</p>` || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && !ai?.helperId && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || ready && !busy && task?.pausedByPerson && html`<p class="c-goes">You paused this chat. It goes on when you send a message.</p>` || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

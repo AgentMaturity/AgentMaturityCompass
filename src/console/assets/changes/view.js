@@ -10,6 +10,7 @@ import { pairsOf, rowsOf } from "./lines.js";
 import { filesView } from "./files.js";
 import { firstLine, openButtons } from "./open.js";
 import { placeOf } from "./remarks.js";
+import { copyPart } from "./takeOver.js";
 
 const OPEN_AT_ONCE = 8;
 const many = (number, one, more = `${one}s`) => `${number} ${number === 1 ? one : more}`;
@@ -55,7 +56,7 @@ export function behind(file, facts) {
 const isBack = (time) => html`<p class="soft">Back since ${moment(time).slice(3)}.</p>`;
 const KIND = { new: "New file", removed: "Removed", changed: "" };
 function fileView(file, at, { data, side, scope, owner, opens }) {
-  const goesBack = owner && scope !== "git" && data.files.length > 1, there = file.back ? file.kind !== "new" : file.kind !== "removed";
+  const goesBack = owner && scope !== "git" && data.files.length > 1 && !data.copyGone, there = !data.copyGone && (file.back ? file.kind !== "new" : file.kind !== "removed");
   const words = behind(file, data.facts ?? []);
   return html`<li><details class="h-file" id="h-file-${at}"${data.files.length <= OPEN_AT_ONCE && html` open`}>
     <summary><h2><bdi>${file.path}</bdi></h2>${KIND[file.kind] && html`<span class="h-kind">${KIND[file.kind]}</span>`}${counts(file)}</summary>
@@ -71,9 +72,9 @@ function fileView(file, at, { data, side, scope, owner, opens }) {
 const total = (files, key) => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
 
 function headline({ scope, answer, data }) {
-  const files = data?.files ?? [], what = scope === "git" ? "All open changes in the Git folder." : scope === "chat" ? "What this chat changed." : `What answer ${answer} changed.`;
+  const files = data?.files ?? [], what = scope === "git" ? data?.folderCopy ? "Everything new in the copy." : "All open changes in the Git folder." : scope === "chat" ? "What this chat changed." : `What answer ${answer} changed.`;
   if (!data) return lede(what, "AMC cannot show it.");
-  if (!files.length) return lede(what, scope === "git" ? "Every change is in a commit." : "No file.",
+  if (!files.length) return lede(what, scope !== "git" ? "No file." : data.folderCopy ? "Your folder has it all." : "Every change is in a commit.",
     scope === "git" ? "" : "AMC lists what its own file tools changed.");
   const sum = { added: total(files, "added"), removed: total(files, "removed") };
   return html`${lede(what, `${many(files.length, "file")}${data.more ? " and more" : ""}.`)}<p class="h-sum">${counts(sum)}</p>`;
@@ -88,18 +89,18 @@ const before = ({ scope, data, agent }) => scope !== "git" && data?.copyOf && ht
 
 const quoted = (path) => `'${path.replaceAll("'", "'\\''")}'`;
 /** For an owner in a terminal: the same files, back to the same point. */
-const command = ({ back, files }) => `amc session rewind ${back.session} --to-turn ${back.toTurn}${files.map(({ path }) => ` --file ${quoted(path)}`).join("")}`;
+const command = ({ back, files, folderCopy }) => `amc session rewind ${back.session} --to-turn ${back.toTurn}${files.map(({ path }) => ` --file ${quoted(folderCopy ? `.agents/copies/${folderCopy}/${path}` : path)}`).join("")}`;
 
 /** What to do with these files. The review is a normal question: `/review` with the number of the answer, or with the word git.
  *  Who may put files back sees that button too. Everybody else reads whom to ask. */
 function doing({ scope, data, owner, done }) {
   if (!data?.files.length) return "";
-  const canGoBack = scope !== "git" && data.back, left = data.files.filter(({ back: since }) => !since), since = Math.max(...data.files.map((file) => file.back ?? 0));
+  const canGoBack = scope !== "git" && data.back && !data.copyGone, left = data.files.filter(({ back: since }) => !since), since = Math.max(...data.files.map((file) => file.back ?? 0));
   return html`${done && canGoBack && html`<p class="h-note" data-result role="status">${done.back.length > 0 && html`${done.back.length === 1 ? "This file is" : "These files are"} back: ${done.back.join(", ")}. The message field of your chat holds a sentence that tells the AI. `}${
     done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
     <div class="h-all">${!left.length ? isBack(since) : html`${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
       canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : left.length < data.files.length ? "Put the rest back" : "Put all back", { act: "h-back", val: "" })}`}${
-      !data.working && owner && html`<span class="pro">${btn("Run my checks", { act: "h-checks" })}</span>${left.length > 0 && html`<span class="${data.git ? "" : "pro"}">${btn("Commit these files…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}`}</div>
+      !data.working && !data.copyGone && owner && html`${!data.folderCopy && html`<span class="pro">${btn("Run my checks", { act: "h-checks" })}</span>`}${left.length > 0 && html`<span class="${data.git ? "" : "pro"}">${btn("Commit these files…", { act: "h-commit" })}</span>${!data.folderCopy && html`<span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}`}`}</div>
     ${!data.working && left.length > 0 && html`<p class="soft h-hint">“Let an AI review this” sends these changes to the AI of this chat as your next question.</p>`}
     ${left.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
     ${canGoBack && !owner && left.length > 0 && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command in the folder of this chat.</p><div class="cmd"><code>${command(data)}</code><button type="button" class="icon-btn"
@@ -116,7 +117,7 @@ export function changesView(state) {
 
 function changesPart(state) {
   const { answer, scope, side, data, failure, made } = state;
-  const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", "All open changes"]].filter(Boolean);
+  const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", data?.folderCopy ? "Whole copy" : "All open changes"]].filter(Boolean);
   return html`${headline(state)}
     <div class="h-tools">${answer && html`<div class="${data?.files.length || scope !== "answer" ? "pro" : ""}">${seg("h-scope", scope, scopes, "What to show")}</div>`}
       ${!answer && html`<div class="pro">${seg("h-scope", scope, scopes, "What to show")}</div>`}
@@ -124,8 +125,9 @@ function changesPart(state) {
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
     ${made && html`<p class="h-note" data-result role="status">${made.commit ? `Commit ${made.commit.slice(0, 10)}` : "The commit"} is made. Nothing was sent anywhere.${made.record === null && " AMC could not write the last row of its record about it."}</p>
-      ${!data?.files.length && html`<p class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</p>`}`}
+      ${!data?.files.length && !data?.folderCopy && html`<p class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</p>`}`}
     <div id="h-gone"></div>
+    ${copyPart(state)}
     ${data && others(data)}
     ${before(state)}
     ${doing(state)}

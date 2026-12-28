@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { search } from "../../../src/console/assets/look/find.js";
 import { PLACES, sections, workspaceName } from "../../../src/console/assets/look/places.js";
 
@@ -60,4 +60,34 @@ test.each(["search the web", "internet", "google", "web-search"])("Find and the 
   const index = OTHER_NAMES.findIndex(row => row.to === address);
   const offered = { textContent: OTHER_NAMES[index]!.name, dataset: { act: "elsewhere", val: String(index) } };
   expect(wordsOf(offered).split(" ")).toContain(words.replaceAll(" ", "-"));
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+test("Find ignores little words around a subject", () => {
+  expect(names("how do I find the budgets")).toEqual(names("find budgets"));
+  expect(names("how do I check the approvals")).toEqual(names("check approvals"));
+  expect(names("how do I the approvals")).toEqual(["Approvals", "Signatures"]);
+});
+
+test("Find uses all the words when every word is little", () => {
+  const how = { name: "How do I" }, where = { name: "Where do I" };
+  expect(search("how do I", [where, how])).toEqual([how]);
+});
+
+test("Find offers chat commands by their labels and everyday words", async () => {
+  const { readMore } = await import("../../../src/console/assets/look/findMore.js");
+  const { HERE } = await import("../../../src/console/assets/chat/slash.js");
+  vi.stubGlobal("document", { body: { dataset: { page: "home" } } });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  const add = vi.fn();
+  readMore({ thisComputer: true }, add);
+  await vi.waitFor(() => expect(add).toHaveBeenCalledWith("inChat", expect.any(Array)));
+  const rows = add.mock.calls.find(([kind]) => kind === "inChat")![1] as { id: string; name: string }[];
+  for (const [id, [, label, terms]] of Object.entries(HERE)) {
+    if (id === "save-chat") continue;
+    for (const phrase of [label, ...terms.split(" ")]) {
+      expect(search(phrase, rows, rows.length).map(row => row.id), phrase).toContain("in-chat-" + id);
+    }
+  }
 });

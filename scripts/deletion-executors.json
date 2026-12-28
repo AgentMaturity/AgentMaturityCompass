@@ -214,7 +214,7 @@
     {
       "siteId": "src/acp/client/acpDelegateClient.ts:rmSync:dc2f306e7e1dcd39:1",
       "path": "src/acp/client/acpDelegateClient.ts",
-      "line": 135,
+      "line": 136,
       "call": "rmSync",
       "source": "finally { if (folder.scratch) rmSync(folder.path, { recursive: true, force: true }); }",
       "status": "blocked-pending",
@@ -643,7 +643,7 @@
     {
       "siteId": "src/autonomy/scheduleStore.ts:unlinkSync:2b9407c2488c4d44:1",
       "path": "src/autonomy/scheduleStore.ts",
-      "line": 153,
+      "line": 158,
       "call": "unlinkSync",
       "source": "finally { try { closeSync(fd); } finally { unlinkSync(scheduleLockPath(workspace)); } }",
       "status": "non-data-exempt",
@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1509,
+      "line": 1513,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1515,
+      "line": 1519,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2304,
+      "line": 2309,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1332,7 +1332,7 @@
     {
       "siteId": "src/eval/suiteRunner.ts:rmSync:77b196622a581fad:1",
       "path": "src/eval/suiteRunner.ts",
-      "line": 516,
+      "line": 518,
       "call": "rmSync",
       "source": "}, () => { if (!options.keepDirs) rmSync(runRoot, { recursive: true, force: true }); });",
       "status": "blocked-pending",
@@ -1372,7 +1372,7 @@
     {
       "siteId": "src/extensions/nativeCommandHooks.ts:rmSync:723674ad24c1e4d9:1",
       "path": "src/extensions/nativeCommandHooks.ts",
-      "line": 101,
+      "line": 113,
       "call": "rmSync",
       "source": "try { rmSync(directory, { recursive: true, force: true, maxRetries: 2 }); }",
       "status": "blocked-pending",
@@ -1711,7 +1711,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:e1b0b731614d02c3:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 94,
+      "line": 99,
       "call": "unlinkSync",
       "source": "unlinkSync(lockPath);",
       "status": "non-data-exempt",
@@ -1720,7 +1720,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:564d69757ee56347:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 101,
+      "line": 106,
       "call": "unlinkSync",
       "source": "try { unlinkSync(claimPath); } catch { /* The common lock is gone; this is only an orphan. */ }",
       "status": "non-data-exempt",
@@ -1729,7 +1729,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:e23db0d94761551e:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 140,
+      "line": 145,
       "call": "unlinkSync",
       "source": "try { unlinkSync(ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1738,7 +1738,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 169,
+      "line": 174,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1747,7 +1747,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:2",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 174,
+      "line": 179,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* Nothing to clean up. */ }",
       "status": "non-data-exempt",
@@ -1756,7 +1756,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:da05d92815260dc0:1",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 183,
+      "line": 188,
       "call": "unlinkSync",
       "source": "if (lockOwner(attempt.lockPath)?.token === attempt.token) unlinkSync(attempt.lockPath);",
       "status": "non-data-exempt",
@@ -1765,7 +1765,7 @@
     {
       "siteId": "src/lifecycle/controlFileLock.ts:unlinkSync:a2aca73c35464f29:3",
       "path": "src/lifecycle/controlFileLock.ts",
-      "line": 187,
+      "line": 192,
       "call": "unlinkSync",
       "source": "try { unlinkSync(attempt.ownContenderPath); } catch { /* A stale-lock reaper may have claimed it. */ }",
       "status": "non-data-exempt",
@@ -1821,7 +1821,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:bc562751faae2cd3:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 208,
+      "line": 233,
       "call": "unlinkSync",
       "source": "catch (error) { try { unlinkSync(pending); } catch { /* already gone */ } throw error; }",
       "status": "blocked-pending",
@@ -1831,7 +1831,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:bc562751faae2cd3:2",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 210,
+      "line": 235,
       "call": "unlinkSync",
       "source": "if (checkOnly) { unlinkSync(pending); return { path, sha256: sha256Hex(Buffer.from(bytes)) }; }",
       "status": "blocked-pending",
@@ -1841,7 +1841,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:062f6f1485055a30:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 222,
+      "line": 247,
       "call": "unlinkSync",
       "source": "for (const name of readdirSync(dirname(path))) if (own.test(name)) unlinkSync(join(dirname(path), name));",
       "status": "non-data-exempt",
@@ -1850,7 +1850,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 230,
+      "line": 255,
       "call": "unlinkSync",
       "source": "unlinkSync(path);",
       "status": "blocked-pending",
@@ -1860,7 +1860,7 @@
     {
       "siteId": "src/mcp/mcpScopes.ts:rmSync:c1cee5db081e7d85:1",
       "path": "src/mcp/mcpScopes.ts",
-      "line": 231,
+      "line": 256,
       "call": "rmSync",
       "source": "rmSync(mcpWordsPath(path), { force: true });",
       "status": "non-data-exempt",
@@ -2236,7 +2236,7 @@
     {
       "siteId": "src/prompt/context/instructionSwitches.ts:rmSync:673a5eb99624bead:1",
       "path": "src/prompt/context/instructionSwitches.ts",
-      "line": 43,
+      "line": 55,
       "call": "rmSync",
       "source": "if (before === null) rmSync(path); else writeContained(root, FILE, before, 0o644);",
       "status": "non-data-exempt",
@@ -2391,7 +2391,7 @@
     {
       "siteId": "src/sandbox/seatbeltNativeShell.ts:rmSync:046a6218d4127c76:1",
       "path": "src/sandbox/seatbeltNativeShell.ts",
-      "line": 258,
+      "line": 260,
       "call": "rmSync",
       "source": "if (launcher) rmSync(launcher, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2588,7 +2588,7 @@
     {
       "siteId": "src/setup/starterProfiles.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/setup/starterProfiles.ts",
-      "line": 343,
+      "line": 346,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2598,7 +2598,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 155,
+      "line": 194,
       "call": "rmSync",
       "source": "const interrupted = (): void => { rmSync(temp, { recursive: true, force: true }); process.exit(130); };",
       "status": "blocked-pending",
@@ -2608,7 +2608,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:5dc6f8ffa41ab291:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 167,
+      "line": 207,
       "call": "rmSync",
       "source": "rmSync(join(repo, \".git\"), { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2618,7 +2618,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:2",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 180,
+      "line": 220,
       "call": "rmSync",
       "source": "rmSync(temp, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2763,7 +2763,7 @@
     {
       "siteId": "src/studio/studioSupervisor.ts:unlinkSync:0bf9036c70f4fbce:1",
       "path": "src/studio/studioSupervisor.ts",
-      "line": 106,
+      "line": 110,
       "call": "unlinkSync",
       "source": "unlinkSync(filePath);",
       "status": "blocked-pending",
@@ -2782,7 +2782,7 @@
     {
       "siteId": "src/surfaces/surfaceCards.ts:rmSync:7375bc7746ffabd5:1",
       "path": "src/surfaces/surfaceCards.ts",
-      "line": 51,
+      "line": 53,
       "call": "rmSync",
       "source": "try { return await withEphemeralHighWater(copy, work); } finally { rmSync(copy, { recursive: true, force: true }); }",
       "status": "non-data-exempt",
@@ -2797,6 +2797,33 @@
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
+    },
+    {
+      "siteId": "src/toolhub/copyResult.ts:rmSync:ed0e88cf1a819dbe:1",
+      "path": "src/toolhub/copyResult.ts",
+      "line": 135,
+      "call": "rmSync",
+      "source": "} finally { rmSync(patch, { force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Takes away AMC's own patch file with a random name after the taking over; it holds nothing that the copy does not hold."
+    },
+    {
+      "siteId": "src/toolhub/folderCopy.ts:rmSync:4c3fa13f3e1915e1:1",
+      "path": "src/toolhub/folderCopy.ts",
+      "line": 148,
+      "call": "rmSync",
+      "source": "if (isRealFolder(top) && realpathSync.native(top) === top) rmSync(top, { recursive: true });",
+      "status": "non-data-exempt",
+      "reason": "Takes away the folder and the entry of a copy that a person removes after every change in it stands in a commit, or that AMC could not finish; its branch stays."
+    },
+    {
+      "siteId": "src/toolhub/folderCopy.ts:rmSync:45d8a11f0f659a4c:1",
+      "path": "src/toolhub/folderCopy.ts",
+      "line": 149,
+      "call": "rmSync",
+      "source": "if (entry !== null) rmSync(entry, { recursive: true });",
+      "status": "non-data-exempt",
+      "reason": "Takes away the folder and the entry of a copy that a person removes after every change in it stands in a commit, or that AMC could not finish; its branch stays."
     },
     {
       "siteId": "src/toolhub/toolhubExecutors/windowsWrite.ts:unlinkSync:f77d99eaa109a82a:1",
@@ -2991,7 +3018,7 @@
     {
       "siteId": "src/vault/passphraseFileStore.ts:rmSync:f508aa26f2cdfbb4:1",
       "path": "src/vault/passphraseFileStore.ts",
-      "line": 84,
+      "line": 85,
       "call": "rmSync",
       "source": "if (Object.keys(store).length === 0) rmSync(legacy, { force: true });",
       "status": "blocked-pending",
@@ -3050,7 +3077,7 @@
     {
       "siteId": "src/vault/vaultCli.ts:rmSync:01d59ac1a7b16897:1",
       "path": "src/vault/vaultCli.ts",
-      "line": 104,
+      "line": 112,
       "call": "rmSync",
       "source": "if (localPassphraseRemoved) rmSync(local, { force: true });",
       "status": "blocked-pending",
@@ -3160,7 +3187,7 @@
     {
       "siteId": "src/you/aboutYouStore.ts:removeContained:21eeb117c96cf34a:1",
       "path": "src/you/aboutYouStore.ts",
-      "line": 139,
+      "line": 142,
       "call": "removeContained",
       "source": "if (closed === null) { removeContained(home, path); return NOTHING_KEPT; }",
       "status": "blocked-pending",

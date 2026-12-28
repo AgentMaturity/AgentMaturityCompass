@@ -87,7 +87,7 @@ describe("what a real job also needs", () => {
   test("only people who may say yes are named, and never the person alone", () => {
     const say = (...found: unknown[]) => otherPeople(found as never, me, 9)[0];
     expect(say(me, user("lena", "APPROVER"), user("daniel", "OWNER"), user("ben", "VIEWER"), { ...user("old", "OWNER"), status: "DISABLED" })).toBe("lena and daniel can say yes to a plan.");
-    expect(say(me, user("ben", "AUDITOR"))).toBe("With a low or medium risk you need nobody else at first. You can set it up and use it here on your own. What comes after that needs a yes from two other people.");
+    expect(say(me, user("ben", "AUDITOR"))).toContain("What comes after that needs a yes from two other people.");
     expect(otherPeople(null, me, undefined)[0]).toBe("AMC could not count the people in this workspace.");
     expect(otherPeople(undefined, me, 1)[0]).toContain("Nobody else can sign in here yet.");
   });

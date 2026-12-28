@@ -15,8 +15,8 @@
   background: var(--hover);
 }
 
-/* The button belongs to an answer in the chat, and not to a copy of it. */
-:is(.c-two, .c-sheet, .c-made) .w-show {
+/* The button belongs to an answer in the chat, and not to a copy of it or to an answer beside the chat. */
+:is(.c-two, .c-sheet, .c-made, .c-asidebox) .w-show {
   display: none;
 }
 

@@ -20,7 +20,7 @@ import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { whyNotFast } from "../llm/fastRules.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
-import { listOfChat } from "../toolhub/listFits.js";
+import { listFits, listOfChat } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { CAREFUL_STEPS, MOST_STEPS, USUAL_STEPS } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
@@ -42,12 +42,12 @@ import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { proxyHere, proxyProblem } from "./firmProxy.js";
 import { chatStart } from "./chatStart.js";
-import { folderChatMode } from "./folderChatApproval.js";
+import { folderChatMode, planMode } from "./folderChatApproval.js";
 import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
-import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js";
+import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js"; import { assertFolderCopy, namesInCopy } from "./chatCopyFolder.js";
 import { handedKind, handedView } from "./handedOver.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
@@ -57,6 +57,7 @@ import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { liveDoor, LiveWords } from "./nativeTaskLive.js";
 import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
+import { nativeTaskRest } from "./nativeTaskRest.js";
 import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nativeTaskPlaces } from "./nativeTaskWake.js";
 import { assertNotPaused, endPause, markPause } from "./nativeTaskPause.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
@@ -211,7 +212,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
     const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(entry.rulesOut ? { rulesOut: true as const } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId, ...(d.forkedFrom.stepsStay ? { stepsStayed: true as const } : {}) } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), ...(d.pausedByPerson ? { pausedByPerson: true as const } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest === null ? null : listOfChat(workspace, d.toolsDigest),
-      ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
+      ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}), ...(d.folderCopy ? { folderCopy: d.folderCopy } : {}),
       ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -436,13 +437,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     })();
   }
   const { startAgain, wake } = nativeTaskWake({ workspace, capacity, settledRefresh, persist, stop,
-    timeLeft: entry => entry.runtimeStartedAt + entry.times.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") });
+    timeLeft: entry => entry.runtimeStartedAt + entry.times.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") }), rest = nativeTaskRest(stop);
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
-    for (const entry of entries.values()) if (entry.client && !entry.finishing
-      && (Date.now() >= runtimeEnd(entry) - SWEEP_MS || (!entry.turn && entry.state !== "running" && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? entry.planStopsAt ? planPassStopWords : lifetimeStopWords(entry.times) : undefined);
-  }, SWEEP_MS);
-  sweep.unref();
+    for (const entry of entries.values()) if (entry.client && !entry.finishing) if (Date.now() >= runtimeEnd(entry) - SWEEP_MS) void stop(entry, entry.turn ? entry.planStopsAt ? planPassStopWords : lifetimeStopWords(entry.times) : undefined);
+      else if (!entry.turn && entry.state !== "running" && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs) void rest(entry);
+  }, SWEEP_MS).unref();
   const service: InternalTaskService = {
     async trialManifest(actor, taskId, sessionId, projectId) {
       const { signedTrial } = await import("./nativeTrialManifest.js");
@@ -493,8 +493,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (existing) { assertOwner(actor, existing); if (existing.submissions[0]!.bodyHash !== bodyHash || existing.trial?.reviewDigest !== trial?.binding.reviewDigest) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again."); return existing; }
         const setup = startWithSetup(workspace, actor, input);
         if (setup) input = setup.input;
-        const mode = !trial && !source && !input.detached && input.tools === "workspace" ? { ...folderChatMode(workspace, actor), ...setup?.record } : {};
-        assertWay(workspace, input.way, { ...input, ...mode }); assertSmallChanges(workspace, actor, input.smallChanges);
+        const mode = !trial && !source && !input.detached && input.tools === "workspace" ? { ...folderChatMode(workspace, actor), ...setup?.record } : source?.scheduleId && input.tools === "workspace" ? planMode : {};
+        assertWay(workspace, input.way, { ...input, ...mode }); assertSmallChanges(workspace, actor, input.smallChanges); assertFolderCopy(workspace, input, !!trial || actor.demo);
         // An exact lost-ack retry returns its signed admission even if current attachment policy changed. Only genuinely new work is re-admitted.
         requireWeb(workspace, actor, input);
         preparedInput = prepareNativeTaskInput(input, input.provider);
@@ -506,16 +506,16 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (input.tools === "workspace" || input.validation) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
           const available = offeredTools(tools).map(tool => tool.name);
-          const pinned = tools.signatureValid && !!input.toolsDigest && tools.digestSha256 === input.toolsDigest;
-          const forChat = namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached);
+          const pinned = tools.signatureValid && !!input.toolsDigest && (tools.digestSha256 === input.toolsDigest || (!!source?.scheduleId && listFits(workspace, input.toolsDigest, tools)));
+          const forChat = namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached, !!source?.scheduleId);
           if (input.toolNames && (!pinned || input.toolNames.some(name => !available.includes(name) && !forChat.includes(name))))
             throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Choose them again.");
           if (input.validation && (actor.demo || input.tools !== "workspace" || !pinned
             || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && available.includes(name))))
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
-          if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? [...new Set([...input.toolNames.filter(name => trial || shownInChat({ name })), ...(input.mcp ? ["tool_search"] : [])])] : forChat; // without the search the AI could not find a tool of a program
+          if (!available.length || (!input.toolNames && !forChat.length)) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
+          admittedNames = namesInCopy(input.folderCopy, input.toolNames ? [...new Set([...input.toolNames.filter(name => trial || shownInChat({ name })), ...(input.mcp ? ["tool_search"] : [])])] : forChat); // without the search the AI could not find a tool of a program
         }
         const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);
         assertNativeStorageAdmission(workspace); capacity(1, true);
@@ -532,7 +532,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...mode, ...setup?.record,
-          ...(admittedNames ? { toolNames: admittedNames } : {}), ...(mcp ? { mcp } : {}),
+          ...(admittedNames ? { toolNames: admittedNames } : {}), ...(input.folderCopy ? { folderCopy: input.folderCopy } : {}), ...(mcp ? { mcp } : {}),
           ...chosen, ...(input.fast ? { fast: true as const } : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}), ...(input.way ? { way: input.way } : {}), ...(input.way === "plan" && input.wayBefore ? { wayBefore: input.wayBefore } : {}),
@@ -633,7 +633,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false, message: number | null = null;
       if (!sent(entry.descriptor)) { // An exact retry of an admitted message starts nothing.
-        assertNextMessage(entry, entry.descriptor, input.expectedRevision, input.byItself); assertWay(workspace, input.way, entry.descriptor);
+        assertNextMessage(entry, entry.descriptor, input.expectedRevision, input.byItself); assertWay(workspace, input.way, entry.descriptor); assertFolderCopy(workspace, entry.descriptor);
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);

@@ -162,6 +162,37 @@ describe("amc ask", () => {
     expect(lines.at(-1)!.type).toBe("result");
   }, 60_000);
 
+  it.each([false, true])("a changed record stops a question before it reaches the AI with json %s", async json => {
+    here.ai.replies = ["First answer."];
+    const first = await here.ask("One?");
+    expect(first.code).toBe(0);
+    const ledger = openLedger(here.folder);
+    try {
+      for (const trigger of ["protect_evidence_immutable", "no_update_evidence"]) ledger.db.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
+      expect(ledger.db.prepare("UPDATE evidence_events SET writer_sig = 'changed' WHERE id = (SELECT id FROM evidence_events WHERE session_id = ? AND event_type = 'user/message' ORDER BY rowid DESC LIMIT 1)").run(first.record).changes).toBe(1);
+    } finally { ledger.close(); }
+    const next = await here.ask("Two?", { json });
+    const refusal = "The record of this folder does not check out. AMC sends nothing to an AI until that is solved. To see what is wrong and what you can do, type: amc session check";
+    expect(next.code).toBe(1);
+    expect(next.errors).toBe(refusal);
+    if (json) expect(JSON.parse(next.out)).toMatchObject({ answer: null, record: null, exitCode: 1, refusal });
+    else expect(next.out).toBe("");
+    expect(here.ai.sent).toHaveLength(1);
+  }, 60_000);
+
+  it.each([
+    ["AMC sent nothing to an AI.", false], ["AMC sends nothing to an AI.", false],
+    ["The rule means it sent nothing.", false], ["The AI closed the connection.", true]
+  ] as const)("the closing words explain %s", async (summary, unfinished) => {
+    run.ends = io => {
+      for (const line of [{ type: "system", sessionId: "1" }, { type: "error", summary }, { type: "result", exitCode: 1 }]) io.log(JSON.stringify(line));
+      io.exit!(1);
+    };
+    const { errors, code } = await here.ask("Hello");
+    expect(code).toBe(1);
+    expect(errors.split("\n")[0]).toBe((unfinished ? "The AI did not finish this answer. " : "") + summary);
+  }, 60_000);
+
   it("refuses at once when it knows no AI, and records nothing", async () => {
     const { errors, code } = await here.ask("Hello", { ai: "" });
     expect(errors).toBe("AMC does not know which AI to ask. See the ones you can use with: amc models list. Then name one, for example: amc ask --ai ollama/llama3.2 \"Your question\". Or open AMC, go to Connections and put the AI that you use most in first place.");

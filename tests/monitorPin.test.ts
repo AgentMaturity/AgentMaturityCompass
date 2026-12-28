@@ -1,8 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { doctorNeeds } from "../src/doctor/doctorWords.js";
 import { verifyLedgerForIssuance } from "../src/ledger/issuanceVerification.js";
 import { monitorPinStep } from "../src/ledger/ledgerIssuanceVerdict.js";
 import { SessionService } from "../src/session/sessionService.js";
@@ -13,6 +15,7 @@ import { readPinnedTrustRoots } from "../src/trust/rootRotation.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { runDoctorRules } from "../src/doctor/doctorRules.js";
 import { monitorPinStatus, pinMonitorKey, workspaceMonitorKey } from "../src/trust/monitorPin.js";
+import { assertYesHolds, day } from "../src/trust/yesEnded.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
@@ -34,6 +37,7 @@ beforeEach(() => {
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
 });
 afterEach(() => {
+  vi.useRealTimers();
   if (isTty) Object.defineProperty(process.stdin, "isTTY", isTty); else delete (process.stdin as { isTTY?: boolean }).isTTY;
   lockVault(workspace);
   vi.unstubAllEnvs();
@@ -167,4 +171,66 @@ describe("amc trust pin-monitor", () => {
     expect(ask).not.toHaveBeenCalled();
     expect(existsSync(join(root, "home", "trust", "amc-trust-list.json"))).toBe(false);
   });
+});
+
+it("keeps a revocation when the list ends and gives only the renewal check in doctor", async () => {
+  const pinned = await pinAtTerminal();
+  revokePinnedEntry();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse(pinned.expiresAt) + 60_000);
+  expect(monitorPinStatus(workspace)).toMatchObject({ pinned: false, admission: null, ended: pinned.expiresAt, atEnd: "revoked" });
+  expect(() => assertYesHolds(workspace)).toThrow(/Your yes .* ended on .*amc trust pin-monitor/);
+  const doctor = await runDoctorRules(workspace);
+  expect(doctor.checks.find(check => check.id === "monitor-key-ended")).toMatchObject({ status: "FAIL" });
+  expect(doctor.checks.some(check => check.id === "sig-trust")).toBe(false);
+  expect(doctorNeeds(doctor.checks)).toContainEqual(expect.objectContaining({ id: "monitor-key-ended", serious: true, run: "amc trust pin-monitor",
+    says: "Your yes for the keys on this computer ended after one year. AMC starts no chat until you renew it." }));
+  vi.stubEnv("AMC_NO_SIGN", "1");
+  expect(() => assertYesHolds(workspace)).not.toThrow();
+});
+
+it("a changed fingerprint stops confirmation before a passphrase or a trust list", async () => {
+  const ask = vi.fn(async () => PASS);
+  await expect(pinMonitorKey(workspace, { shown: "ff".repeat(32), io: { ask } })).rejects.toThrow("The key of this folder changed while AMC asked.");
+  expect(ask).not.toHaveBeenCalled();
+  expect(existsSync(join(root, "home", "trust", "amc-trust-list.json"))).toBe(false);
+});
+
+it("a damaged list is not described as an ended confirmation", async () => {
+  const pinned = await pinAtTerminal();
+  writeFileSync(pinned.listPath, "{");
+  expect(monitorPinStatus(workspace).ended).toBeUndefined();
+  expect(() => assertYesHolds(workspace)).not.toThrow();
+});
+
+it("the terminal entry points stop before asking for a passphrase once confirmation ends", async () => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  const pinned = await pinMonitorKey(workspace, { now: new Date(Date.now() - 370 * 86_400_000), io: { ask: async () => PASS } });
+  lockVault(workspace);
+  writeFileSync(join(workspace, "sample.diff"), "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n");
+  const words = `Your yes for the keys on this computer ended on ${day(pinned.expiresAt)}. To renew it, type: amc trust pin-monitor`;
+  const terminal = spawnSync("python3", ["tests/front/terminal.py", process.execPath, join(process.cwd(), "dist/cli.js")], {
+    encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, AMC_HOME: join(root, "home"), TMPDIR: tmpdir(), NO_COLOR: "1",
+      AMC_VAULT_REMEMBER_FILE: join(root, "empty-store"), AMC_NO_AUTO_REBUILD: "1", AMC_BIND: "127.0.0.1", SSH_TTY: "test",
+      CHECK_ENDED_IN: workspace, ENDED_WORDS: words }
+  });
+  expect(terminal.status, terminal.error?.message ?? terminal.stderr).toBe(0);
+}, 180_000);
+
+it("doctor lists signing failures before warnings and gives only a command the person can run", () => {
+  const checks = [
+    { id: "hook-release-1", status: "WARN", message: "updated", fixHint: "Run: amc doctor" },
+    { id: "sig-amc-config", status: "FAIL", message: "changed" },
+    { id: "sig-tools", status: "FAIL", message: "changed" },
+    { id: "key-history-1", status: "FAIL", message: "older key" },
+    { id: "agent-rules-main", status: "FAIL", message: "changed" },
+    { id: "route-/desk", status: "WARN", message: "offline" },
+    { id: "unknown", status: "WARN", message: "read the report", fixHint: "Run: amc doctor; amc up" }
+  ] as const;
+  const needs = doctorNeeds(checks);
+  expect(needs.map(({ id, run }) => [id, run])).toEqual([
+    ["sig-amc-config", "amc verify --sign-config"], ["sig-tools", "amc fix-signatures"], ["key-history-1", null],
+    ["agent-rules-main", null], ["hook-release-1", "amc doctor"], ["route-/desk", null], ["unknown", null]
+  ]);
+  expect(needs.at(-1)).toMatchObject({ says: "read the report", more: "read the report. Run: amc doctor; amc up" });
 });

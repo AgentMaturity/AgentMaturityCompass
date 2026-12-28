@@ -51,6 +51,7 @@ import type { LlmRouteConfig } from "../llm/adapter/adapterRegistry.js";
 import { bodyFromChunks, readBodyText } from "../llm/adapter/transport.js";
 import type { HttpResponse, HttpTransport } from "../llm/adapter/transport.js";
 import { toolCallId } from "../llm/streamChunk.js";
+import { argumentSchemaError } from "../tools/toolArguments.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import type { StreamChunk } from "../llm/streamChunk.js";
 
@@ -228,14 +229,11 @@ function pendingDirective(request: EchoedRequest): boolean {
 /** Zero, and true: no model ran, so nothing was consumed. See the module header. */
 const STUB_USAGE = Object.freeze({ inputTokens: 0, outputTokens: 0 });
 
-/**
- * True when `{text}` can satisfy the tool's published schema: no schema was sent, or it knows `text` and requires nothing else.
- * fs.read needs a path; calling it with the sentence as `text` fails its schema, which reads as a product failure (UX-28).
- */
-function takesText(tool: EchoedRequest["tools"][number]): boolean {
-  const schema = tool.input_schema as { required?: unknown; properties?: object; additionalProperties?: unknown } | undefined;
-  if (schema?.additionalProperties === false && !Object.hasOwn(schema.properties ?? {}, "text")) return false;
-  return !Array.isArray(schema?.required) || schema.required.every((name) => name === "text");
+/** A plain sentence can call a tool only when its published schema accepts these exact arguments. */
+function takesText({ input_schema: schema }: EchoedRequest["tools"][number], text: string): boolean {
+  if (schema === undefined) return true;
+  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return false;
+  return argumentSchemaError(schema as Record<string, unknown>, { text }) === null;
 }
 
 /** Said when tools are offered but none takes a sentence: the stand-in cannot choose arguments, so it says how to ask. */
@@ -276,7 +274,7 @@ function sampleEcho(asked: string): string {
 function* stubChunks(request: EchoedRequest, studioSample: boolean): Generator<StreamChunk> {
   const asked = lastUserText(request);
   const directed = directedCall(request);
-  const tool = request.tools.find(takesText);
+  const tool = directed === null && !hasToolResult(request) ? request.tools.find(candidate => takesText(candidate, asked)) : undefined;
   if ((directed !== null || tool !== undefined) && (!hasToolResult(request) || pendingDirective(request))) {
     const id = toolCallId(`stub-call-${request.messages.length}`);
     const { name, args } = directed ?? { name: tool!.name, args: JSON.stringify({ text: asked }) };

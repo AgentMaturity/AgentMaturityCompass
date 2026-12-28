@@ -17,6 +17,8 @@ interface GlobWorkerInput {
     readonly path?: string;
     readonly includeIgnored: boolean;
     readonly sortBy: "name" | "mtime";
+    /** For an AI: beside each name, when the file last changed. Without it the lines are names alone, for AMC itself. */
+    readonly times?: boolean;
     readonly timeoutMs: number;
     readonly maxResults: number;
   };
@@ -40,6 +42,9 @@ export type SearchWorkerInput = GrepWorkerInput | GlobWorkerInput | TextWorkerIn
 
 export type SearchResult = ScanResult;
 
+/** Day and time on the clock of this computer, such as 2026-01-31 08:05. A file that vanished meanwhile has none. */
+const clock = (ms: number): string => ms < 0 ? "unknown" : new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace("T", " ");
+
 export function scanGlob({ workspace, args }: GlobWorkerInput, io: SearchIo = WORKSPACE_IO): SearchResult {
   const matcher = globToRegExp(args.pattern);
   const walked = io.walk(workspace, {
@@ -49,13 +54,12 @@ export function scanGlob({ workspace, args }: GlobWorkerInput, io: SearchIo = WO
     path: args.path
   });
   const matches = walked.files.filter(path => matcher.test(forMatching(path)));
-  if (args.sortBy === "mtime") {
-    // Newest first, as Claude Code and Gemini CLI list; ties keep the deterministic walk order.
-    const times = io.modified(workspace, matches);
-    matches.sort((a, b) => (times.get(b) ?? -1) - (times.get(a) ?? -1));
-  }
-  const shown = matches.slice(0, args.maxResults);
-  const lines = [...shown];
+  // Newest first, as Claude Code and Gemini CLI list; ties keep the deterministic walk order.
+  const times = args.sortBy === "mtime" ? io.modified(workspace, matches) : null;
+  if (times) matches.sort((a, b) => (times.get(b) ?? -1) - (times.get(a) ?? -1));
+  const shown = matches.slice(0, args.maxResults), dated = args.times && times && shown.length > 0;
+  const lines = dated ? [...shown.map(path => `${path}  ${clock(times.get(path) ?? -1)}`),
+    `[amc: beside each name stands when the file last changed, by the clock of this computer; it is ${clock(Date.now())} there now]`] : [...shown];
   if (matches.length > shown.length) lines.push(`[amc: ${matches.length - shown.length} more matches not shown; narrow the pattern]`);
   if (walked.truncated) lines.push(`[amc: the walk stopped at ${MAX_FILES_WALKED} files; results are incomplete]`);
   lines.push(...refusedNotice(walked.refused));
