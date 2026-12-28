@@ -15,3 +15,6 @@
 - When AMC cannot read the plan of one agent, the page **Agents** still says everything it knows about the others.
 - After a goal in the terminal AMC names the files that you asked it to watch and that changed meanwhile, for example your tests.
 - `amc mirofish list` names the six built-in scenarios, and `amc mirofish run --scenario <name>` finds them.
+- "Talk to it" stands on the pages of an agent only for people who may use Chat.
+- When a command found nothing, the page **Approvals** no longer calls it an error only. It says that the step in the chat tells the two apart.
+- The list of files after `@` works in a copy of a folder that you opened through a link.

@@ -40,7 +40,8 @@ function readable(workspace: string, top: string): ((name: string) => boolean) |
  */
 export async function folderFiles(workspace: string,
   search: (input: SearchWorkerInput) => SearchResult | Promise<SearchResult> = searchInWorker, copy?: string): Promise<FolderFiles | null> {
-  const top = copy === undefined ? workspace : copyTop(realpathSync.native(workspace), copy), mayRead = readable(workspace, top);
+  // A copy is named by its real place, so the folder is too: it can be open through a link.
+  const here = copy === undefined ? workspace : realpathSync.native(workspace), top = copy === undefined ? here : copyTop(here, copy), mayRead = readable(here, top);
   if (!mayRead) return null;
   const found = await search({ kind: "glob", workspace: top,
     args: { pattern: "**", includeIgnored: false, sortBy: "mtime", timeoutMs: 10_000, maxResults: MOST_FILES } });

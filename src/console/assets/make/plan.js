@@ -11,6 +11,7 @@ import { ico } from "../look/icons.js";
 import { show } from "../look/boxes.js";
 import { btn, cmd, face } from "../look/kit.js";
 import { slip } from "../people/forms.js";
+import { chatRole } from "../self/facts.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
 import { originOf } from "./chatBrief.js";
 import { backTo, briefAddress, lead } from "./briefView.js";
@@ -259,10 +260,10 @@ function planTop(ctx, pieces) {
 }
 /** Why the chats of this agent miss its rules now, and what writes them anew, or "". No plan of an agent that has ended is carried out any more. */
 const untold = ({ project, readiness }) => project.stage !== "retired" && list(readiness?.items).find(({ id }) => id === "chats_told_rules")?.nextAction?.label || "";
-/** The agent is written with the first part of its plan, so a person can try it long before it goes live. */
+/** The agent is written with the first part of its plan, so a person who may chat can try it long before it goes live. */
 const WRITTEN = ["built", "reviewed", "completion_approved"];
-function talkNow({ project, stage }) {
-  if (project.hold || stage !== project.stage || !(["assemble", "adapt"].includes(stage) || stage === "aspire" && WRITTEN.includes(project.step))) return "";
+function talkNow({ project, stage, me }) {
+  if (chatRole(me) || project.hold || stage !== project.stage || !(["assemble", "adapt"].includes(stage) || stage === "aspire" && WRITTEN.includes(project.step))) return "";
   return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.</p>
     <div class="actions">${btn("Talk to it", { to: chatWith(project.agentId), icon: "chat" })}</div>`;
 }

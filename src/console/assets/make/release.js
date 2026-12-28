@@ -6,6 +6,7 @@ import { chatWith, worksHere } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, face } from "../look/kit.js";
+import { chatRole } from "../self/facts.js";
 import { inBox } from "./box.js";
 import { originOf } from "./chatBrief.js";
 import { backTo, lead } from "./briefView.js";
@@ -118,8 +119,8 @@ function releaseStep(ctx, pieces, at, slot, votePlace) {
   const { project, stage, readiness, allowed } = ctx, agreed = openGate(ctx)?.status === "QUORUM_MET";
   if (stage !== "activate" || project.hold || codesOf(readiness, "release_effect").includes("ASSURANCE_REQUIRED")) return null;
   if (at === 3 && project.step === "completion_approved") return html`<h2 id="a4StartTitle" tabindex="-1">It runs for real</h2>
-    <p class="a4-now">A person wrote down when it started. AMC cannot see which version runs. In Chat you talk to it here, with its rules.</p>
-    <div class="actions">${btn("Talk to it", { to: `./chat?agent=${encodeURIComponent(project.agentId)}&chat=new`, go: true, icon: "chat" })}
+    <p class="a4-now">A person wrote down when it started. AMC cannot see which version runs.${!chatRole(ctx.me) && " In Chat you talk to it here, with its rules."}</p>
+    <div class="actions">${!chatRole(ctx.me) && btn("Talk to it", { to: chatWith(project.agentId), go: true, icon: "chat" })}
       <button type="button" class="btn a4-primary" data-a4-go="${RECORDS}" data-a4-press><span>See its records</span></button></div>`;
   if (project.step === "completion_approved" || project.step === "built" && at === 1) {
     const live = project.step === "completion_approved";
