@@ -5,7 +5,7 @@ import { givenName, note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
-import { COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
+import { COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, recall, same, takeNext } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
@@ -80,7 +80,7 @@ export const inMenu = (can, without, now = without) => {
 /** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
 export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);
 
-/** The AI that the Setup of this agent names. A person without an account gets no list of agents, so for them there is none. */
+/** The AI that the finished Setup of this agent names. A person without an account gets no list of agents, so for them there is none. */
 export const setupAi = ({ can, agent, agents }) => {
   const ai = agents?.find(({ agentId }) => agentId === agent)?.setupAi;
   return ai && !can.demo ? forNew(can, known(ai)) : undefined;
@@ -105,6 +105,14 @@ export function whyNot(can, ai, setup, agent) {
     : offer?.credential?.configured === false ? "AMC has no key for it now" : "It is not available here now";
   const name = ai && nameOf(ai) === nameOf(usual) ? modelOf : nameOf; // two AIs of one company
   return `${name(usual)} is ${setup ? `the AI of ${agent}` : "your usual AI"}. ${reason}, so ${ai ? `${name(ai)} answers` : "choose another one"}.`;
+}
+
+/** Which AI answers for this agent and why, when a chat without the agent would begin with another one. */
+export function whySetup(can, ai, setup, agent, newest) {
+  if (!setup || !ai || !same(ai, setup)) return "";
+  const other = aiFor(can, newest), name = other && nameOf(ai) === nameOf(other) ? modelOf : nameOf, away = (one) => !onThisComputer(one) || one.leaves;
+  return other && same(ai, other) ? "" : `${name(ai)} answers here, because the Setup of ${agent} names it.${
+    other && away(ai) && !away(other) ? ` With ${name(other)} your words would stay here.` : ""}`;
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */

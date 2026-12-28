@@ -19,7 +19,7 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, setupAi, stateFor, whyNot } from "./chat/flow.js";
+import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, setupAi, stateFor, whyNot, whySetup } from "./chat/flow.js";
 import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
@@ -176,7 +176,7 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
 const firstNote = view => {
-  const setup = setupAi(view), text = whyNot(view.can, view.ai, setup, agentName(view.agent, view.agents));
+  const setup = setupAi(view), name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, view.chats[0]);
   return text && html`<p class="small" role="status">${text}${!setup && view.can.start?.damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 };
 
