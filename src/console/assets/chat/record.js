@@ -168,26 +168,33 @@ const warning = {
 export function confirmControl(name, _, api) {
   const task = api.state.chat.task, item = controls({ ...api.state, task }).find(([key]) => key === name);
   if (!item) return;
-  api.set({ controlFor: task });
+  api.set({ controlFor: task.taskId });
   if (!warning[name]) return control(name, _, api);
   api.ask(item[1], warning[name], html`<button type="button" class="btn" data-act="confirmed" data-val="${name}">${item[1]}</button>`);
 }
 
+/** The page can read a chat again at any time, for example because another window paused it. It is the same chat by its number. */
+const stillOpen = (api, { taskId }) => api.state.chat?.task.taskId === taskId;
+
 async function control(name, _, api) {
   const { chat, controlFor } = api.state, task = chat?.task;
-  if (!task || task !== controlFor || !controls({ ...api.state, task, busy: writing(task) }).some(([key]) => key === name)) return;
+  if (!task || task.taskId !== controlFor) return;
+  if (!controls({ ...api.state, task, busy: writing(task) }).some(([key]) => key === name)) {
+    api.shut();
+    return api.toast("This chat changed meanwhile, so nothing was done. Open its menu again.", { stay: true });
+  }
   if (name === "fork") return forkWhole(api);
   api.shut();
   api.draw({ changing: true, controlFor: null });
   try {
     if (name === "retire") await act(task, "release", { intent: "end-permission" });
     else await act(task, name, {});
-    if (api.state.chat !== chat) return;
+    if (!stillOpen(api, task)) return;
     await recheck("", null, api);
   } catch (err) {
-    if (api.state.chat === chat) api.draw({ stale: true, notice: `${err.message} Refresh status before trying again.` });
+    if (stillOpen(api, task)) api.draw({ stale: true, notice: `${err.message} Refresh status before trying again.` });
   } finally {
-    if (api.state.chat === chat) api.draw({ changing: false });
+    if (stillOpen(api, task)) api.draw({ changing: false });
   }
 }
 
@@ -220,9 +227,9 @@ export const recordActs = {
     api.draw({ changing: true });
     try {
       await act(chat.task, "cancel");
-      if (api.state.chat === chat) await recheck("", null, api);
+      if (stillOpen(api, chat.task)) await recheck("", null, api);
     } finally {
-      if (api.state.chat === chat) api.draw({ changing: false });
+      if (stillOpen(api, chat.task)) api.draw({ changing: false });
     }
   },
   control: confirmControl, confirmed: control, recheck,
