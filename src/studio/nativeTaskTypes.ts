@@ -195,6 +195,8 @@ export interface NativeTaskHistory {
   readonly retryable?: boolean;
   /** The record is whole, and it is longer than AMC can open. */
   readonly tooLong?: true;
+  /** More than half of what AMC can open. It can still go on in a copy. */
+  readonly long?: true;
   /** "not-read" only in a row of the list: open the chat to have its record checked. */
   readonly status: "not-started" | "authenticated" | "unavailable" | "not-read";
   readonly backend: "sqlite" | "jsonl" | "postgres" | null;

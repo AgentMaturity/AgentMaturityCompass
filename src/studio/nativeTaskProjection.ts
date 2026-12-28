@@ -160,20 +160,20 @@ export const MOST_EVENTS = 2_048, MOST_EVENT_BYTES = 8 * 1024 * 1024;
 /** The words of a chat stand in files beside the rows. They are opened again after this time, also when no row is new. */
 const WHOLE_LOOK_MS = 60_000;
 /** About 480 steps that each read a page. One look at 18 MiB took a second and 600 MB of memory, so more is too slow today. */
-const MOST_CHAT_BYTES = 32 * 1024 * 1024;
+const MOST_CHAT_BYTES = 32 * 1024 * 1024, MOST_CHAT_ROWS = 100_000;
 export const TOO_LONG = "This chat has grown too long for AMC to open. Its record is whole. Go on in a new chat.";
 export class ChatTooLongError extends Error { constructor() { super(TOO_LONG); } }
 
 /** Authenticate before rendering. No summary or ACP stop code is promoted to a whole-ledger verdict. */
 export function authenticatedHistory(workspace: string, sessionId: string, agentId: string, history = loadSessionEventHistory({ workspace, sessionId, agentId })) {
-  const rows = history.events;
-  if (rows.length > 100_000 || rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.meta_json), 0) > MOST_CHAT_BYTES) throw new ChatTooLongError();
+  const rows = history.events, bytes = rows.reduce((sum, row) => sum + Buffer.byteLength(row.meta_json), 0);
+  if (rows.length > MOST_CHAT_ROWS || bytes > MOST_CHAT_BYTES) throw new ChatTooLongError();
   if (rows.length === 0) throw new Error("Native session has no committed opening.");
   validateAcpCommittedTail(workspace, sessionId, rows, 0, null);
   const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row));
   if (opened[0]?.event_type !== "session/open" || JSON.parse(opened[0].meta_json).agentId !== agentId) throw new Error("Native session belongs to a different agent.");
   validateAcpOrderedHistory(workspace, rows);
-  return { ...history, events: opened, stored: rows };
+  return { ...history, events: opened, stored: rows, long: rows.length * 2 > MOST_CHAT_ROWS || bytes * 2 > MOST_CHAT_BYTES };
 }
 
 const timelineTypes = new Set(["session/open", "turn/start", "request/header", "request/response", "request/failure",
@@ -299,7 +299,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   return { writer: readSessionWriter(newest), ...(interrupted ? { interruptedAt: newest.ts } : {}),
     ...(requests.size || open.helpers.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
-      eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
+      eventCount: rows.length, ...(history.long ? { long: true as const } : {}), message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
     memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), ...(waiting ? { waiting } : {}), hosts: askedHosts(rows), ...(handed ? { handed } : {}), ...(kept ? { kept } : {}), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };

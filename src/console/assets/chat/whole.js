@@ -87,10 +87,21 @@ export const openNow = ({ task, can }) => {
   return need?.kind === "command" ? Boolean(tool("bash")) : need?.kind === "page" && Boolean(tool("web_fetch")?.hosts?.includes(new URL(need.text).hostname));
 };
 
+const inCopy = (view) => `It can go on in a copy with ${stepsStay(view) ? "your questions and the finished answers. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list.`;
+
 /** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
 export const newRules = (view) => !openNow(view) && rulesChanged(view) && html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
-  It can go on in a copy with ${stepsStay(view) ? "your questions and the finished answers. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list. It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
+  ${inCopy(view)} It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
   <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`;
+
+const LATER = "amc.long.";
+const later = ({ task: { taskId }, longLeft }) => { try { return longLeft === taskId || localStorage.getItem(LATER + taskId) !== null; } catch { return false; } };
+
+/** Above the field, from half of the length on that AMC can open, until the person chose. A copy for one of the reasons above helps here too, so it comes first. */
+export const growsLong = (view) => view.task?.history?.long && !view.readOnly && !view.stale && canMove(view.task) && !over(view.task)
+  && !openNow(view) && !rulesChanged(view) && !later(view)
+  && html`<div class="c-waiting" role="group" aria-label="This chat gets too long"><p><strong>This chat will soon be too long for AMC.</strong> <span>${inCopy(view)}</span></p>
+  <div class="actions">${btn("Go on in a copy", { act: "copy-long", off: view.changing || view.busy })}${btn("Not now", { act: "long-later", quiet: true })}</div></div>`;
 
 /** The chats of the terminal come after the others. Only an account on this computer gets them. */
 export async function addTerminal(api) {
@@ -109,5 +120,13 @@ export const wholeActs = {
   "go-on-here": (_, __, api) => copyWhole(api, (clientRequestId) => goOnHere(api.state.chat.task.taskId, clientRequestId),
     { replaces: true, next: "From here the chat goes on on this page." }),
   "new-rules": (_, __, api) => rulesChanged(now(api.state)) && copyWhole(api, (clientRequestId) =>
-    act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." })
+    act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." }),
+  "copy-long": (_, __, api) => copyWhole(api, (clientRequestId) =>
+    act(api.state.chat.task, "fork", { clientRequestId, whole: true, replaces: true }), { replaces: true, next: "From here the chat goes on in this copy." }),
+  "long-later"(_, __, api) {
+    const longLeft = api.state.chat.task.taskId;
+    try { localStorage.setItem(LATER + longLeft, "1"); } catch { /* without a store it counts for this page */ }
+    api.draw({ longLeft });
+    field()?.focus();
+  }
 };
