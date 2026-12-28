@@ -56,7 +56,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       expect(await box(page).innerText()).toContain(lamp.text);
       await picture(page, "used-1440-dark");
       await box(page).getByRole("button", { name: "Forget" }).click();
-      await page.getByText("Forgotten. This chat keeps the words it was given.").waitFor();
+      await page.locator("#toast").getByText("Forgotten. This chat keeps the words it was given.").waitFor();
       expect(await page.locator(".c-used").count()).toBe(0);
       expect(chats.sent.map(({ path }) => path.split("/v1/")[1])).toEqual([`about-you/lines/${lamp.id}`]);
     }, { chats });

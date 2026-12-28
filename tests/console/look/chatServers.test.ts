@@ -131,7 +131,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the tool programs of 
       await page.locator("#c-in").fill("When do we close?");
       await page.locator("#c-in").press("Enter");
       await expect.poll(() => page.locator(".c-turn.is-last .c-text").innerText()).toBe(SHORT);
-      await page.getByText("Your question goes out without tool programs. notes changed since somebody allowed it.").waitFor();
+      await page.locator("#toast").getByText("Your question goes out without tool programs. notes changed since somebody allowed it.").waitFor();
       expect(chats.sent.map(({ body }) => [body.tools, body.mcp])).toEqual([["workspace", ["user:notes"]], ["none", undefined]]);
     }, { chats, at: "?chat=new" });
   });

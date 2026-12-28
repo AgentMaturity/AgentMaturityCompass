@@ -302,7 +302,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Evidence", { timeout:
         await page.getByRole("img", { name: "Whole seal: AMC checked it now" }).waitFor();
         given = { status: 200, body: { ok: true, data: { ok: false, checkedAt: Date.now(), seal: "broken", text: "fits", before: "fits", after: "last", keyPinned: true } } };
         await page.reload();
-        await page.getByText("The seal does not fit this record.").waitFor();
+        await page.locator("#main").getByText("The seal does not fit this record.").waitFor();
         await page.getByRole("img", { name: /Broken seal/ }).waitFor();
       }, {}, {}, "?record=ev_0");
     });
@@ -324,7 +324,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Evidence", { timeout:
       data.instead = (path) => (path.endsWith("/check") ? { status: 409, body: { ok: false, error: "AMC is checking already. Try again in a moment." } } : undefined);
       return open(data, async ({ page }) => {
         await page.getByRole("button", { name: "Check it again" }).click();
-        await page.getByText("AMC is checking already. Try again in a moment.").first().waitFor();
+        await page.locator("#toast").getByText("AMC is checking already. Try again in a moment.").waitFor();
         await page.getByRole("heading", { name: "What it says" }).waitFor();
       }, {}, {}, "?record=ev_0");
     });

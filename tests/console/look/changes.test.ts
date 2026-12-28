@@ -154,9 +154,9 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
         return sent.length === 1 ? route.fulfill({ json: { ok: true, data: { opensIn: "zed" } } }) : route.fulfill({ status: 409, json: { ok: false, code: "CHANGES_OPEN_NO_PROGRAM", error: "AMC did not find this program. Choose another one in Settings." } }); });
       await page.goto(`${base}/changes?chat=${state.chat}&answer=3`);
       await page.getByRole("button", { name: "Show in folder notes/a.txt" }).click();
-      await page.getByText("Zed opens the file.").first().waitFor();
+      await page.locator("#toast").getByText("Zed opens the file.").waitFor();
       await page.getByRole("button", { name: "Show in folder notes/a.txt" }).click();
-      await page.getByText("AMC did not find this program. Choose another one in Settings.").first().waitFor();
+      await page.locator("#toast").getByText("AMC did not find this program. Choose another one in Settings.").waitFor();
       expect(sent).toEqual([1, 2].map(() => ({ chat: state.chat, path: "notes/a.txt", line: 4 })));
     });
   });
