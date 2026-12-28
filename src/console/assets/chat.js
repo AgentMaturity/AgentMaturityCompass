@@ -381,7 +381,7 @@ function typed(box, api, event) {
   pageTyped(event, api);
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="offers"], [data-act="at-take"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="offers"], [data-act="at-take"], [data-act="at-helper"]')];
 
 /** Up and Down go from the search field of a box through the lines below it, and back. */
 function stepThrough(event) {

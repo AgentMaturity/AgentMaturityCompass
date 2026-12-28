@@ -56,6 +56,8 @@ A kind of helper is a name, a sentence that says when to use it, and your words 
 - **Switch off** keeps the file and adds `.off` to its name. Nothing is deleted.
 - **Copy the words that call it** gives you "Use the helper reviewer for this:". Put it into a chat with helpers and write the task behind it. The AI can also choose a kind by itself.
 
+In a chat with a folder and with helpers, type `@` in your message. Above the files the list shows **Your helpers**. A press writes the same words for you. Only an owner sees this part.
+
 Pro also sets the tools, the most steps, the most minutes, when the helper asks a person, and the skills that it may load.
 
 Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. A kind that would ask less than its chat does not start, so **Asks before everything but files** works only for `amc agent-loop run`. A kind that **Asks before every step, also before reading** asks for each file that it reads, and each question needs the same yes as a bigger change. In a new workspace two other people have to say it, so this choice fits a team and not one person alone. In a chat, tools in the list that do more than read count only when **Helpers may** lets them, and for `amc agent-loop run`.
