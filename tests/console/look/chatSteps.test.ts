@@ -15,7 +15,7 @@ const STEPS: [string, string, string?][] = [["fs.read notes.md", "completed", "1
 /** The answer to one question, with work before it. */
 function worked(chat: Chat, steps = STEPS): Chat {
   const [question, answer] = chat.events as [NativeTaskEvent, NativeTaskEvent];
-  const work = steps.flatMap(([text, status, output], at): Partial<NativeTaskEvent>[] => [{ kind: "tool", text, toolCallId: `c${at}`, status: "pending" }, { kind: "tool-update", text: output ?? "", toolCallId: `c${at}`, status }]);
+  const work = steps.flatMap(([text, status, output], at): Partial<NativeTaskEvent>[] => [{ kind: "tool", text, toolCallId: `c${at}`, status: "pending" }, { kind: "tool-update", text: output ?? "", toolCallId: `c${at}`, status, ...(output === REFUSED && { refused: { by: "rule" as const } }) }]);
   chat.events = [question, ...work, answer].map((event, at) => ({ evidence: "committed", ...event, cursor: at + 1 }) as NativeTaskEvent);
   chat.view = { ...chat.view, nextCursor: chat.events.length };
   Object.assign(chat.ends[0]!, { thinking: THOUGHT, hash: "e".repeat(64) });
@@ -35,16 +35,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the work above an ans
   const seen = (page: Page) => page.locator(".c-say summary bdi").evaluateAll(all => all.filter(one => one.checkVisibility()).map(one => one.textContent));
   const thinking = (page: Page) => page.getByText("What it was thinking", { exact: true });
 
-  test("as AMC came: one line for all steps, and no thinking for a beginner", () => chat(null, async ({ page }) => {
+  test("by default the steps and thinking start folded", () => chat(null, async ({ page }) => {
     await page.locator(".c-took").waitFor();
     await page.getByText(/^7 steps · /).waitFor();
     expect(await seen(page)).toEqual([]);
-    expect(await thinking(page).isVisible()).toBe(false);
+    await thinking(page).waitFor();
+    expect(await page.locator("details[data-thought]").evaluate(line => line.hasAttribute("open"))).toBe(false);
   }));
 
   for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`only the answer still shows what did not go well, and the rest after a press: ${width} ${colorScheme}`, () => chat("answer", async ({ page }) => {
     const left = ["Open a web page · not allowed", "Preview only · fs.write a.md", "Asked a question"];
     await expect.poll(() => seen(page)).toEqual(left);
+    expect(await thinking(page).count()).toBe(0);
     await picture(page, `steps-answer-${width}-${colorScheme}`);
     const line = page.locator(".c-unseen > summary");
     expect(await line.innerText()).toBe("4 steps are not shown. Show them");
@@ -67,13 +69,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the work above an ans
     expect(asked).toEqual([`?agentId=default&answer=${"e".repeat(64)}`]);
     await picture(page, "steps-every-1440-dark");
     // A new drawing leaves it open and does not ask again.
-    chats.say = () => ({ text: "Thirteen.", waitAt: 3 });
+    chats.say = () => ({ text: "Thirteen.", piece: 3, waitAt: 3 });
     await page.locator("#c-in").fill("And one more?");
     await page.keyboard.press("Enter");
     await page.locator("#c-live").getByText("Thi").waitFor();
     expect(await words.isVisible()).toBe(true);
     expect(await thinking(page).count()).toBe(1); // none beside the answer that is being written
-    [...chats.chats.values()].find(({ goOn }) => goOn)!.goOn!();
+    const writing = () => [...chats.chats.values()].find(({ goOn }) => goOn);
+    await expect.poll(() => typeof writing()?.goOn).toBe("function");
+    writing()!.goOn!();
     await page.locator(".is-busy").waitFor({ state: "detached" });
     expect(await words.isVisible()).toBe(true);
     expect(asked).toHaveLength(1);
