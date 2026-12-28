@@ -49,3 +49,17 @@ test("a body that is not a change changes nothing", async () => {
   expect((await studio.send("GET", "/elsewhere")).status).toBe(404);
   expect((await studio.send("GET", "/marks")).data.marks).toEqual({});
 });
+
+test("imported chats stay private and deletion needs a confirmation", async () => {
+  const chat = { program: "codex", title: "Trip", folder: "Maps", source: "one", at: 100, cut: false, turns: [{ who: "you", text: "Where is Lima?" }] };
+  expect(await studio.send("POST", "/brought", { chats: [chat] })).toMatchObject({ status: 200, data: { brought: 1 } });
+  const listed = await studio.send("GET", "/brought");
+  const [{ id }] = listed.data.chats;
+  expect((await studio.send("GET", "/brought/" + id)).data.turns).toEqual(chat.turns);
+  expect((await studio.send("POST", "/brought/search", { words: "Lima" })).data.hits).toMatchObject([{ id }]);
+  studio.who = someone(SOMEBODY);
+  expect((await studio.send("GET", "/brought")).data.chats).toEqual([]);
+  studio.who = someone(PERSON);
+  expect((await studio.send("POST", "/brought/delete", { chats: [id] })).status).toBe(400);
+  expect((await studio.send("POST", "/brought/delete", { chats: [id], confirmed: true })).data.deleted).toBe(1);
+});

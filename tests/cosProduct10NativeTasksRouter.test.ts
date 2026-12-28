@@ -30,7 +30,10 @@ const configuration: NativeTaskConfiguration = { schemaVersion: "2026-09-08", ag
   limits: { maxActive: 4, maxMessages: 100, maxSteps: 256, steps: 64, maxTokens: 1024, turnTimeoutMs: 120000, idleTimeoutMs: 900000, lifetimeMs: 3600000,
     maxEvents: 512, maxEventBytes: 2097152, maxPromptBytes: 16384 }, boundary: "No model contacted in routing fixture." };
 const cleanups: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
 function fakeService() {
   return {
     configuration: vi.fn<NativeTaskService["configuration"]>(async () => configuration), list: vi.fn<NativeTaskService["list"]>(() => [view]),
@@ -277,4 +280,92 @@ describe("P10 native media HTTP admission", () => {
     expect(schemas.NativeTaskEvent).toMatchObject({ properties: { attachment: { properties: { sha256: expect.anything(), byteLength: expect.anything() } } } });
     expect(f.service.start).not.toHaveBeenCalled(); expect(f.service.turn).not.toHaveBeenCalled();
   });
+});
+
+test("continuing past a limit and shortening a chat both require a revision and writable records", async () => {
+  const f = await fixture(), path = "/api/v1/native-tasks/" + taskId;
+  const more = { expectedRevision: 1, how: "more" }, short = { expectedRevision: 1, message: 4 };
+  expect((await f.post(path + "/go-past", { how: "more" })).status).toBe(400);
+  expect((await f.post(path + "/shorten", { ...short, message: 0 })).status).toBe(400);
+  expect((await f.post(path + "/go-past", more)).status).toBe(200);
+  expect((await f.post(path + "/shorten", short)).status).toBe(200);
+  expect(f.service.goPast).toHaveBeenCalledWith(expect.objectContaining({ agentId: "default" }), taskId, more);
+  expect(f.service.shorten).toHaveBeenCalledWith(expect.objectContaining({ agentId: "default" }), taskId, short);
+  f.readOnly();
+  expect((await f.post(path + "/go-past", more)).status).toBe(403);
+  expect((await f.post(path + "/shorten", short)).status).toBe(403);
+  expect(f.service.goPast).toHaveBeenCalledOnce();
+  expect(f.service.shorten).toHaveBeenCalledOnce();
+});
+
+test("history cursors are exclusive and earlier messages use a positive position", async () => {
+  const f = await fixture(), path = f.origin + "/api/v1/native-tasks/" + taskId;
+  for (const query of ["before=0", "before=2&cursor=1", "limit=257", "pageCursor=", "pageCursor=a&cursor=2", "cursor=-1"]) {
+    expect((await fetch(path + "?" + query)).status).toBe(400);
+  }
+  expect(f.service.poll).not.toHaveBeenCalled();
+  expect((await fetch(path + "?before=4")).status).toBe(200);
+  expect(f.service.poll).toHaveBeenLastCalledWith(expect.anything(), taskId, { before: 4 });
+  expect((await fetch(path + "?pageCursor=abc&limit=12")).status).toBe(200);
+  expect(f.service.poll).toHaveBeenLastCalledWith(expect.anything(), taskId, { cursor: "abc", limit: 12 });
+});
+
+test("memory and tool results use the chat's session and reject unrelated selectors", async () => {
+  const f = await fixture(), path = f.origin + "/api/v1/native-tasks/" + taskId;
+  const get = (action: string) => fetch(path + "/" + action);
+  expect((await get("memory?sessionId=other")).status).toBe(400);
+  expect((await get("memory?short=x")).status).toBe(400);
+  f.service.poll.mockReturnValueOnce({ task: { ...view, sessionId: null }, events: [], truncated: false });
+  expect((await get("memory")).status).toBe(409);
+  expect((await get("memory?short=missing-row")).status).toBe(409);
+  expect((await get("output?locator=unknown")).status).toBe(400);
+  const locator = "amc-spill:v1:" + "a".repeat(64) + ":" + "b".repeat(32) + "-result";
+  f.service.poll.mockReturnValueOnce({ task: { ...view, sessionId: null }, events: [], truncated: false });
+  expect((await get("output?locator=" + locator)).status).toBe(404);
+  const read = vi.spyOn(await import("../src/studio/chatReads.js"), "restOfResult");
+  const output = () => get("output?locator=" + locator);
+  for (const [status, code] of [["gone", 410], ["large", 413], ["binary", 415]] as const) {
+    read.mockReturnValueOnce({ status });
+    expect((await output()).status).toBe(code);
+  }
+  read.mockImplementationOnce(() => { throw new Error("private reason"); });
+  const refused = await output();
+  expect(refused.status).toBe(409);
+  expect(await refused.text()).not.toContain("private reason");
+  read.mockReturnValueOnce({ status: "ok", text: "Whole result", bytes: 12 });
+  expect(await (await output()).json()).toMatchObject({ data: { text: "Whole result", bytes: 12 } });
+  expect(read).toHaveBeenLastCalledWith(expect.any(String), view.sessionId, locator);
+  expect((await get("background")).status).toBe(200);
+  expect((await f.post("/api/v1/native-tasks/" + taskId + "/background/stop", { command: "finished" })).status).toBe(409);
+  expect(f.service.background).toHaveBeenLastCalledWith(expect.anything(), taskId, "finished");
+});
+
+test("files and saved drafts need a direct sign-in and name only the person's chat", async () => {
+  const f = await fixture(), path = f.origin + "/api/v1/native-tasks";
+  const draft = await import("../src/studio/chatDraft.js");
+  const here = vi.spyOn(draft, "directChatPerson").mockReturnValue(false);
+  const files = vi.spyOn(await import("../src/studio/chatReads.js"), "folderFiles").mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ files: ["guide.md"], more: false });
+  for (const address of ["/files", "/" + taskId + "/draft", "/" + taskId + "/next"])
+    expect((await fetch(path + address)).status).toBe(403);
+  expect(files).not.toHaveBeenCalled();
+  here.mockReturnValue(true);
+  expect((await fetch(path + "/files")).status).toBe(503);
+  expect(await (await fetch(path + "/files")).json()).toMatchObject({ data: { files: ["guide.md"], more: false } });
+  const mine = vi.spyOn(draft, "personalChat").mockReturnValue(null);
+  expect((await fetch(path + "/" + taskId + "/draft")).status).toBe(404);
+  expect(mine).toHaveBeenCalledWith(expect.any(String), taskId, expect.objectContaining({ agentId: "default" }));
+  expect((await fetch(path + "/" + taskId + "/next")).status).toBe(404);
+});
+
+test("a read-only workspace refuses page reads and steering while keeping the timeline available", async () => {
+  const f = await fixture(), prefix = "/api/v1/native-tasks", path = prefix + "/" + taskId;
+  f.readOnly();
+  expect((await f.post(prefix + "/open-page", { address: "https://example.invalid" })).status).toBe(403);
+  expect((await f.post(path + "/steer", { expectedRevision: 1, text: "Pause" })).status).toBe(403);
+  expect(f.service.steer).not.toHaveBeenCalled();
+  const timeline = f.origin + path + "/timeline";
+  expect((await fetch(timeline + "?answer=other")).status).toBe(400);
+  f.service.poll.mockReturnValueOnce({ task: { ...view, sessionId: null }, events: [], truncated: false });
+  expect(await (await fetch(timeline)).json()).toMatchObject({ data: { review: "not-started", events: [] } });
 });

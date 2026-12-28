@@ -42,6 +42,18 @@ describe("the route by itself", () => {
   const refused = async (...request: Parameters<typeof send>) => { const { status, code, error } = await send(...request); return [status, code, error]; };
   const NOT_UNDERSTOOD = [400, "INPUT_INVALID", "AMC did not understand this request. Nothing changed. Open the page again."];
 
+  test("settings files and named sets belong to the signed-in person", async () => {
+    leave({ "look.theme": "dark" });
+    expect((await send("POST", "/sets", { name: "Night" })).status).toBe(200);
+    expect((await send("DELETE", "/sets", { name: "Night" })).status).toBe(200);
+    expect((await send("GET", "/file?aboutMe=no")).status).toBe(400);
+    expect((await send("GET", "/file?aboutMe=yes")).status).toBe(200);
+    expect((await send("GET", "/file", undefined, NOBODY[0])).status).toBe(403);
+    expect((await send("POST", "/file", { text: "{}" }, NOBODY[0])).status).toBe(403);
+    expect((await send("POST", "/file", { text: "{" })).status).toBe(400);
+    expect(stored()).toEqual({ "look.theme": "dark" });
+  });
+
   test("a person reads, changes and puts back their own settings, and no store keeps the answer", async () => {
     const first = await send("GET");
     expect([first.status, first.headers["cache-control"], first.data!.keeps, valueIn(first.data, "look.theme")]).toEqual([200, "no-store", true, ["auto", "default"]]);

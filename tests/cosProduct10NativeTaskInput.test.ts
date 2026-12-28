@@ -1,9 +1,10 @@
 import { MAX_NATIVE_AUDIO_BYTES } from "../src/attachments/nativeAudioInput.js";
 import { describe, expect, test, vi } from "vitest";
-import { assertNativeTaskData, assertNativeTaskInputCapability, dispatchNativeTaskInput, nativeTaskInputCapabilities,
+import { assertQueuedInputWithinCap, assertNativeTaskData, assertNativeTaskInputCapability, dispatchNativeTaskInput, nativeTaskInputCapabilities,
   nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, wordsRefusal, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES,
   NATIVE_TASK_MAX_PARTS_BYTES } from "../src/studio/nativeTaskInput.js";
-import { taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
+import { recordWentByItself, taskBodyHash, withByItself, type NativeTaskDescriptor } from "../src/studio/nativeTaskDescriptors.js";
+import * as audit from "../src/ops/audit.js";
 import type { NativeTaskInputPart, NativeTaskPrompt, NativeTaskProvider } from "../src/studio/nativeTaskTypes.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
@@ -157,4 +158,78 @@ describe("P10 exact original input admission", () => {
     expect(taskBodyHash(nativeTaskTurnSchema.parse(changed))).not.toBe(taskBodyHash(parsed));
     expect(taskBodyHash(nativeTaskTurnSchema.parse({ ...original, expectedRevision: 2 }))).not.toBe(taskBodyHash(parsed));
   });
+});
+
+test("the queue limit uses UTF-8 bytes and includes structured media", () => {
+  const text = prepareNativeTaskInput({ prompt: "é" }, "stub");
+  expect(() => assertQueuedInputWithinCap(text, 2)).not.toThrow();
+  expect(() => assertQueuedInputWithinCap(text, 1)).toThrow(/2 bytes/);
+  for (const input of [
+    prepareNativeTaskInput({ input: { format: "amc-image-input@2", parts: [image()] } }, "openai"),
+    prepareNativeTaskInput({ input: { format: "amc-audio-input@1", parts: [audio()] } }, "gemini-audio")
+  ]) expect(() => assertQueuedInputWithinCap(input, 1)).toThrow(/Nothing was admitted/);
+});
+
+test("a manual message replaces later automatic marks without changing earlier ones", () => {
+  const prior = { wentByItself: [1, 3, 5] } as NativeTaskDescriptor;
+  expect(withByItself(prior, 3, false).wentByItself).toEqual([1]);
+  expect(withByItself(prior, 2, true).wentByItself).toEqual([1, 2]);
+  expect(withByItself(prior, 1, false).wentByItself).toBeUndefined();
+  expect(withByItself(prior, null, false).wentByItself).toEqual([1, 3, 5]);
+});
+
+test("the automatic message audit identifies the submission without including chat contents", () => {
+  const append = vi.spyOn(audit, "appendOpsAuditEvent").mockReturnValue({ eventId: "event", eventHash: "hash" });
+  try {
+    const task = { taskId: "task", sessionId: "s", agentId: "desk", name: "private" } as NativeTaskDescriptor;
+    recordWentByItself("folder", task, 3, "request");
+    expect(append).toHaveBeenCalledWith({
+      workspace: "folder", auditType: "CHAT_MESSAGE_WENT_BY_ITSELF", subjectId: "s", agentId: "desk",
+      payload: { chat: "task", message: 3, clientRequestId: "request", byItself: true }
+    });
+    recordWentByItself("folder", { ...task, sessionId: null }, null, "next");
+    expect(append.mock.calls[1]?.[0]).not.toHaveProperty("subjectId");
+  } finally { append.mockRestore(); }
+});
+
+test("picture and PDF limits count all decoded bytes together and give the size in the refusal", () => {
+  const data = Buffer.alloc(4 * 1024 * 1024).toString("base64");
+  const picture = { type: "image", mimeType: "image/png", data } as const;
+  for (const [mimeType, label] of [["image/png", "pictures"], ["application/pdf", "files"]] as const) {
+    const parsed = nativeTaskTurnSchema.safeParse({ clientRequestId: requestId, expectedRevision: 1,
+      ...ordered([picture, { ...picture, mimeType }]) });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(wordsRefusal(parsed.error)).toMatchObject({
+      message: expect.stringContaining(`These ${label} have 8 MB together. 7 MB fit`)
+    });
+  }
+});
+
+test("a PDF must match the chosen AI and cannot share a message with sound", () => {
+  const pdf = { type: "image", mimeType: "application/pdf", data: IMAGE_PNG_BASE64 } as const;
+  expect(() => prepareNativeTaskInput(ordered([pdf]), "openai")).toThrow(/gets no PDF/);
+  expect(() => prepareNativeTaskInput(mixed([pdf, audio()]), "gemini-audio")).toThrow(/PDF and a sound/);
+  expect(() => prepareNativeTaskInput(ordered([pdf]), "anthropic")).toThrow(/not a PDF/);
+});
+
+test("the on-device AI refuses reserved signs without changing the person's words for other AIs", () => {
+  const prompt = "Explain the symbol <|";
+  expect(() => prepareNativeTaskInput({ prompt }, "ondevice")).toThrow(/small AI cannot read/);
+  expect(prepareNativeTaskInput({ prompt }, "stub")).toEqual({ kind: "text", text: prompt });
+});
+
+test("a detached task takes one signed set of checks and no interactive choices", () => {
+  const base = { clientRequestId: requestId, agentId: "default", provider: "stub", prompt: "Review my notes." };
+  const folder = { ...base, tools: "workspace", toolsDigest: "a".repeat(64) };
+  const validation = { configSha256: "b".repeat(64), checkIds: ["review"] };
+  const detached = { ...folder, detached: true, acceptanceChecks: validation };
+  expect(nativeTaskStartSchema.parse(detached)).toEqual({ ...folder, detached: true, validation });
+  const schema = nativeTaskStartSchema;
+  expect(() => schema.parse({ ...detached, validation })).toThrow(/one signed set/);
+  expect(() => schema.parse({ ...detached, toolNames: ["fs_read"] })).toThrow(/interactive workspace/);
+  expect(() => schema.parse({ ...detached, smallChanges: true })).toThrow(/Small changes/);
+  expect(() => schema.parse({ ...detached, fast: true })).toThrow(/faster way/);
+  expect(() => schema.parse({ ...detached, prompt: undefined, ...ordered() })).toThrow(/require text/);
+  expect(() => schema.parse({ ...base, tools: "web", fast: true })).toThrow(/faster way/);
+  expect(() => schema.parse({ ...base, tools: "none", validation })).toThrow(/signed workspace tools/);
 });

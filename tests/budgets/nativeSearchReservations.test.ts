@@ -106,3 +106,18 @@ test("a signed row cannot skip a step of the session chain, nor can an edited ro
     expect(() => readBudgetEvents(workspace, ledger)).toThrow("signature or hash is invalid");
   } finally { ledger.close(); }
 }, LOADED_MS);
+
+test("Gemini thinking with no stated size reserves an estimated answer above the output cap", () => {
+  const session = new SessionService(workspace);
+  session.open({ agentId, harnessVersion: "thinking", compositionDigest: "fixture", policyDigest: "fixture" });
+  const systemPromptEventId = session.recordSystemPrompt("Read notes").eventId;
+  const requestBytes = JSON.stringify({ contents: [], generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: "HIGH" } } });
+  try {
+    const { headerEventId } = session.recordRequestHeader({ providerId: "gemini", model: "fixture", encoderId: "gemini", encoderVersion: 1,
+      params: {}, systemPromptEventId, toolSchema: null, projectionCutoffEventId: systemPromptEventId, projectionDigest: "projection", sourceEventIds: [systemPromptEventId], requestBytes });
+    reserveNativeModelBudget(session, headerEventId, { body: Buffer.from(requestBytes), url: "https://example.org/model" });
+    const reservation = readBudgetEvents(workspace).map(row => JSON.parse(row.meta_json)).find(meta => meta.headerEventId === headerEventId && meta.reservationKey);
+    expect(reservation.tokenCeilingAssumed).toBe(true);
+    expect(reservation.tokenCeiling).toBeGreaterThan(50_256);
+  } finally { session.close({ reason: "finished" }); }
+});

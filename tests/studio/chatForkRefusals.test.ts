@@ -1,5 +1,6 @@
 /** A chat that goes on in a new one: what is refused before anything is copied, and what stays when the new one does not start. */
 import { randomUUID } from "node:crypto";
+import { appendFileSync, copyFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -27,15 +28,18 @@ const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, stat
   startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords(), times: LONGEST_TIMES });
 
 /** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
-function fork(input: Partial<ForkInput> = {}, from = old): Promise<NativeTaskView> {
+function copyService(from: Entry) {
   const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash"] }; }, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
     assertOffered: async () => ({ choices: [] }) as unknown as Awaited<ReturnType<ForkHooks["assertOffered"]>>, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
     remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
     stop: async entry => { stopped.push(entry); },
     view: ({ descriptor: { taskId, provider, model, maxTokens }, state, error }) => ({ taskId, provider, model, maxTokens, state, error }) as NativeTaskView };
+  return nativeTaskFork(hooks);
+}
+function fork(input: Partial<ForkInput> = {}, from = old): Promise<NativeTaskView> {
   // `words: undefined` asks for an exact copy, and the request then has no such field at all.
   const request = Object.fromEntries(Object.entries({ clientRequestId: randomUUID(), expectedRevision: 1, words: true, ...input }).filter(([, value]) => value !== undefined));
-  return nativeTaskFork(hooks).fork(actor, from.descriptor.taskId, request as ForkInput);
+  return copyService(from).fork(actor, from.descriptor.taskId, request as ForkInput);
 }
 const chats = () => store.list(true).length;
 async function refused(input: Partial<ForkInput>, code: string, message: string | RegExp, from = old): Promise<void> {
@@ -166,4 +170,70 @@ test("a copy takes a requested tool only while that question is the last turn", 
   answer("Check the folder now?", true);
   const next = await fork(copy);
   expect(store.read(next.taskId)?.toolNames).toContain("bash");
+}, LOADED_MS);
+
+test("a terminal chat must be idle, complete and use an available AI before a copy starts", async () => {
+  const { fromTerminal } = copyService(old), admit = vi.fn(), count = chats();
+  const attempt = (state: "busy" | "stopped" | "closed") => fromTerminal(actor, session.sessionId, randomUUID(), { chat: () => ({ state, ai: null }), admit });
+  await expect(attempt("busy")).rejects.toMatchObject({ code: "NATIVE_CHAT_IN_TERMINAL" });
+  await expect(attempt("stopped")).rejects.toMatchObject({ code: "NATIVE_CHAT_CUT_OFF" });
+  await expect(attempt("closed")).rejects.toMatchObject({ code: "NATIVE_AI_NOT_HERE" });
+  expect(admit).not.toHaveBeenCalled();
+  expect(chats()).toBe(count);
+}, LOADED_MS);
+
+test("retrying a terminal copy reuses the new chat and rejects a different source", async () => {
+  const { fromTerminal } = copyService(old), requestId = randomUUID();
+  const chat = vi.fn(() => ({ state: "open" as const, ai: { provider: "stub", model: null } })), admit = vi.fn();
+  const take = (source: string) => fromTerminal(actor, source, requestId, { chat, admit });
+  const copy = await take(session.sessionId);
+  expect(copy.provider).toBe("stub");
+  expect((await take(session.sessionId)).taskId).toBe(copy.taskId);
+  await expect(take("different")).rejects.toMatchObject({ code: "NATIVE_REQUEST_CONFLICT" });
+  expect(chat).toHaveBeenCalledOnce();
+  expect(admit).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledOnce();
+}, LOADED_MS);
+
+test("a successful answer never authorizes another AI to take over by itself", async () => {
+  await refused({ takeOver: true, upTo: 0 }, "FORK_TAKE_OVER", /may not take over without a question/);
+  expect(start).not.toHaveBeenCalled();
+}, LOADED_MS);
+
+test("a copy only carries automatic marks for the questions it keeps", async () => {
+  old.descriptor = { ...old.descriptor, wentByItself: [1] };
+  const copy = await fork({ upTo: 1 });
+  expect(store.read(copy.taskId)?.wentByItself).toEqual([1]);
+  const empty = await fork({ upTo: 0 });
+  expect(store.read(empty.taskId)).not.toBeNull();
+  expect(store.read(empty.taskId)?.wentByItself).toBeUndefined();
+}, LOADED_MS);
+
+test("a signed chat can only continue under its own number and within the record size limit", () => {
+  const { taskId } = old.descriptor, other = "e".repeat(64);
+  const original = join(store.directory, taskId + ".json");
+  copyFileSync(original, join(store.directory, other + ".json"));
+  expect(() => store.read(other)).toThrow(/did not verify/);
+  expect(store.read(taskId)).toEqual(old.descriptor);
+  appendFileSync(original, " ".repeat(32 * 1024));
+  expect(() => store.read(taskId)).toThrow(/did not verify/);
+}, LOADED_MS);
+
+test("a link to the signed chat store cannot stand in for the folder itself", () => {
+  const moved = join(workspace, "moved-chats");
+  renameSync(store.directory, moved);
+  symlinkSync(moved, store.directory, "junction");
+  expect(() => store.read(old.descriptor.taskId)).toThrow(/directory is not usable/);
+  expect(() => store.list()).toThrow(/directory is not usable/);
+}, LOADED_MS);
+
+test("a copy made after planning returns to asking before each step and keeps the folder tools", async () => {
+  const plan: NativeTaskDescriptor = { ...old.descriptor, tools: "workspace", toolsDigest: "a".repeat(64),
+    toolNames: ["fs_read"], way: "plan", wayBefore: "ask-all" };
+  store.lock(() => store.write(plan));
+  const copy = await fork({}, entryOf(store.read(plan.taskId)!));
+  const saved = store.read(copy.taskId);
+  expect(saved).toMatchObject({ way: "ask-all", tools: "workspace", toolsDigest: plan.toolsDigest, toolNames: ["fs_read"] });
+  expect(saved).not.toHaveProperty("wayBefore");
+  expect(store.read(plan.taskId)).toEqual(plan);
 }, LOADED_MS);
