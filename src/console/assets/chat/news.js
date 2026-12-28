@@ -15,7 +15,7 @@ import { chats, checkVisit, keepMarks } from "./server.js";
 
 const LOOK_AGAIN = 5000, AWAY = 60_000; // milliseconds
 const seenIn = ({ sorted }, { taskId }) => sorted?.marks[taskId]?.seen;
-/** `unread` in the state is the open chat when the person marked it, until another one is opened. */
+/** `unread` in the state is the open chat when the person marked it, until another one is opened or its next answer begins. */
 export const isNew = (task, state) => seenIn(state, task) < task.revision && !writing(task) && !waitingLine(task)
   && (task.taskId !== state.open || state.unread === task.taskId);
 export const dot = html`<span class="c-dot"></span><span class="sr">Not read yet: </span>`;
@@ -34,8 +34,10 @@ export function noteNews(api) {
   const { state } = api, task = state.chat?.task;
   if (!task || task.archived || !state.sorted || state.readOnly || state.signedOut) return;
   const seen = seenIn(state, task);
-  if (writing(task)) { if (seen !== task.revision - 1) note(api, { [task.taskId]: { seen: task.revision - 1 } }); }
-  else if (seen !== undefined && !document.hidden && state.unread !== task.taskId && !waitingLine(task)) note(api, { [task.taskId]: { seen: null } });
+  if (writing(task)) {
+    if (state.unread) api.set({ unread: null });
+    if (seen !== task.revision - 1) note(api, { [task.taskId]: { seen: task.revision - 1 } });
+  } else if (seen !== undefined && !document.hidden && state.unread !== task.taskId && !waitingLine(task)) note(api, { [task.taskId]: { seen: null } });
 }
 
 const waits = (task) => Boolean(waitingLine(task) || asksLine(task));
