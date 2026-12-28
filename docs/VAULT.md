@@ -52,7 +52,7 @@ The vault is only as private as its passphrase. AMC can keep it in these places:
 
 The trade-off is plain: any process running as the same OS user can read the remembered file, the Keychain item and `.amc/local-vault-passphrase`.
 
-Opt-outs: `amc up --no-remember` (prompt each time), `AMC_VAULT_REMEMBER=0` (no store is read or written; `amc up`, `amc setup` and `amc init --skip-vault` then need `AMC_VAULT_PASSPHRASE`), `amc vault forget` (removes this workspace's entry, from the old path too), and `AMC_VAULT_REMEMBER_FILE=<path>` (forces the file store at that path).
+Opt-outs: `amc up --no-remember` (prompt each time), `AMC_VAULT_REMEMBER=0` (no store is read or written; `amc up`, `amc setup` and `amc init --skip-vault` then need `AMC_VAULT_PASSPHRASE`), `amc vault forget` (removes this workspace's entry, from the old path too, and the remembered key of the [key store](#one-key-store-several-workspaces)), and `AMC_VAULT_REMEMBER_FILE=<path>` (forces the file store at that path).
 
 ## Who the remembered passphrase unlocks for
 
