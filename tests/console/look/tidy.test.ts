@@ -51,7 +51,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("tidying many chats", 
 
   test("deleting asks with the number, leaves out folder work, and one that AMC keeps stays open and does not stop the others", () => {
     const chats = clinic({ folder: true });
-    chats.add(["Read the prices", "Gloves cost 4."], { title: "The price list", tools: "workspace", toolsDigest: "f".repeat(64), at: Date.now() - DAY });
+    chats.add(["Read the prices", "Gloves cost 4."], { title: "The price list", tools: "workspace", toolsDigest: "f".repeat(64), at: Date.now() - DAY - 60_000 });
     let asked = 0;
     chats.instead = (name) => name.endsWith("/delete-words") && (asked += 1) === 3 ? { status: 409, body: { ok: false, code: "NATIVE_DELETE_HELD", error: "A legal hold keeps this chat." } } : undefined;
     return withChat(browser, async ({ page }) => {

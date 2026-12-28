@@ -16,6 +16,7 @@ import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { chatWaySchema } from "./chatWay.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
+import { isCopyName } from "../toolhub/copyPlaces.js";
 import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
@@ -24,6 +25,8 @@ const runtimeLeaseId = z.string().regex(/^lease_[a-f0-9]{32}$/);
 const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
 /** A whole set-up under one name (src/presets/agentPresets.ts), exactly as the person saw it. */
 export const setupPin = z.strictObject({ name: z.string().min(1).max(200), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
+/** A copy of the folder (src/toolhub/folderCopy.ts). */
+export const folderCopyName = z.string().refine(isCopyName);
 const MAX_RECORD_BYTES = 32 * 1024;
 const submission = z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision }).strict();
 type Submission = z.infer<typeof submission>;
@@ -52,7 +55,8 @@ export const taskDescriptorSchema = z.object({
   fast: z.literal(true).optional(),
   // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
   stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
-  approvalMode: z.enum(["default", "untrusted", "plan"]).optional(),
+  /** `refuse`: a plan by the clock that reads the folder. Nobody sits beside it, so nobody is asked, and only reading runs. */
+  approvalMode: z.enum(["default", "untrusted", "plan", "refuse"]).optional(),
   // The set-up the chat started with (src/studio/chatSetup.ts): its name and its fingerprint, never its words.
   setup: setupPin.optional(),
   trial: trialBinding.optional(),
@@ -63,6 +67,8 @@ export const taskDescriptorSchema = z.object({
   way: chatWaySchema.optional(),
   // Only beside the way "plan": the chat asked before every step until then. Omitted likewise.
   wayBefore: z.literal("ask-all").optional(),
+  // The copy of the folder that the chat works in for good (src/studio/chatCopyFolder.ts); omitted likewise.
+  folderCopy: folderCopyName.optional(),
   // What the last answer put in front of the person, for the list of chats; gone with the next message. Never its words.
   handed: z.enum(["plan", "question"]).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
@@ -106,9 +112,10 @@ export const taskDescriptorSchema = z.object({
     || (value.tools === "workspace") !== (value.toolsDigest !== null)
     // A background task cannot request individual tools. Studio itself pins its offered list at admission.
     || (value.tools === "web" && (value.detached || value.leaseId || !["anthropic", "openai-responses"].includes(value.provider)))
-    || (value.approvalMode && (value.tools !== "workspace" || value.detached || value.trial || value.demo))
+    || (value.approvalMode && (value.tools !== "workspace" || (value.approvalMode === "refuse") !== (value.detached === true) || value.trial || value.demo))
     || (value.toolNames && value.tools !== "workspace")
     || (value.wayBefore && value.way !== "plan")
+    || (value.folderCopy !== undefined && (value.tools !== "workspace" || value.demo || value.trial || value.detached || value.validation || value.mcp))
     || (value.way && (value.tools !== "workspace" || value.detached || value.validation))
     || (value.mcp && (value.tools !== "workspace" || value.demo || value.trial || value.detached))
     || (value.dispatchSession && !value.trial?.approvedPlan)

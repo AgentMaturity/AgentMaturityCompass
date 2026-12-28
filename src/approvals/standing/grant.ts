@@ -96,19 +96,27 @@ function toolRefusal(workspace: string, request: ApprovalRequestRecord, asked: A
   return holdsAKey(asked.call) ? HOLDS_A_KEY : null;
 }
 
-/** Why this step gets no yes for the whole chat, in words for the person, or null when it can have one. */
-export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean): string | null {
-  const step = shellStep(asked.call);
-  if (step === null && reviewedProgram(workspace, request.toolName) === null) return NO_SUCH_STEP;
-  if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
-    || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
-  if (!asked.mayStand || (step !== null && alwaysAsks(workspace, step))) return RULE;
-  if (step === null) return toolRefusal(workspace, request, asked);
+/** Why AMC asks each time before this command, whoever says yes, in words for the person. Null: one yes can cover it for a whole chat, or for a goal. */
+export function commandAsksEachTime(workspace: string, call: ReportedCall): string | null {
+  const step = shellStep(call);
+  if (step === null) return NO_SUCH_STEP;
+  if (alwaysAsks(workspace, step)) return RULE;
   const reading = readShellCommand(step.command);
-  if (reading.unread !== null || stepFingerprint(workspace, request, asked) === null || !describeReportedCall(workspace, asked.call)?.complete) return UNREAD;
+  if (reading.unread !== null || !describeReportedCall(workspace, call)?.complete) return UNREAD;
   if (reading.commands.some(({ words }) => deletesOrSends(words))) return SENDS;
   if (gitBeginsAbove(workspace, step.command)) return GIT_ABOVE;
   return nativeShellReadiness(workspace).decision === "confined" ? null : NO_FENCE;
+}
+
+/** Why this step gets no yes for the whole chat, in words for the person, or null when it can have one. */
+export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean): string | null {
+  const command = shellStep(asked.call) !== null;
+  if (!command && reviewedProgram(workspace, request.toolName) === null) return NO_SUCH_STEP;
+  if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
+    || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
+  if (!asked.mayStand) return RULE;
+  if (!command) return toolRefusal(workspace, request, asked);
+  return commandAsksEachTime(workspace, asked.call) ?? (stepFingerprint(workspace, request, asked) === null ? UNREAD : null);
 }
 
 /** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */

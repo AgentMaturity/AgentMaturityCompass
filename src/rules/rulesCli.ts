@@ -4,6 +4,7 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
 import { commandRulesView, editCommandRule, type CommandList } from "./commandRules.js";
+import { LOOKS } from "./keptNames.js";
 import { changeList, type ListChangeInput, type ListEdit, type ListSigned } from "./listChange.js";
 import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { rulesView } from "./listView.js";
@@ -49,7 +50,8 @@ function removal(workspace: string, text: string): ListEdit {
 export function changeFor(workspace: string, change: RuleChange): Pick<ListChangeInput, "edit" | "tried"> {
   if ("remove" in change) return { edit: removal(workspace, change.remove) };
   const text = change.text.trim();
-  return { edit: editCommandRule(workspace, { ...change, on: true }), tried: (before, after) => changeTried(workspace, "command", text, before, after) };
+  const edit = editCommandRule(workspace, { ...change, on: true });
+  return text === LOOKS ? { edit } : { edit, tried: (before, after) => changeTried(workspace, "command", text, before, after) }; // the first stands for many commands
 }
 
 /** Asks one yes or no. No answer is a no. */

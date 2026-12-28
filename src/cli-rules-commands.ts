@@ -137,7 +137,7 @@ export function registerRulesCommands(program: Command): void {
   const rules = program.command("rules").description("Show, try and change what an AI may do in this folder");
   registerRuleChanges(rules);
   rules.command("propose [dir]")
-    .description("Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written)")
+    .description("Find commands that a file such as AGENTS.md forbids and that still run here, and print rules against them. It changes nothing")
     .option("--json", "print JSON (amc.rules-propose/v1)")
     .action((dir: string | undefined, opts: { json?: boolean }) => {
       let proposal: RulesProposal;

@@ -39,7 +39,7 @@ export const LIMIT_SETTINGS = {
   },
   "ai.memory-size": {
     group: "ai", title: "How much my own AIs can hold",
-    help: "For an AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.",
+    help: "AMC takes the size from the lists of OpenRouter and Gemini. For another AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.",
     careful: "With a number that is too large, a long chat ends with an error. Ollama holds what its own setting for the length of the context says.",
     find: "context window length tokens ollama lm studio local model size memory", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "map", most: 50, longest: 8, between: [4_000, 10_000_000], default: {} }
@@ -58,8 +58,8 @@ export const LIMIT_SETTINGS = {
   },
   "limit.month-usd": {
     group: "ai", title: "My limit for a month",
-    help: "AMC estimates what your chats and pictures in this workspace cost each month using the prices it knows. At this amount it stops new requests. Answers already running can finish.",
-    careful: "It is an estimate and not a bill. It counts for your own chats and pictures. The limits of the workspace stay.",
+    help: "AMC estimates what your chats, your pictures and the searches with a key cost in this workspace each month using the prices it knows. At this amount it stops new requests. Answers already running can finish.",
+    careful: "It is an estimate and not a bill. It counts for your own chats, pictures and searches. The limits of the workspace stay.",
     find: "budget dollars money cost limit month monthly price spend", page: true, takesEffect: "now",
     control: { kind: "number", min: 1, max: 100_000, step: 0.01, unit: "dollars", default: null }
   },

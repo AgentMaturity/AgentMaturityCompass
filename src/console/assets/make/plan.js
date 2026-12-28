@@ -3,8 +3,9 @@
 import { planDecision, planStep } from "../a4PlanStep.js";
 import { startSwitch, switchActs } from "./switchBox.js";
 import { aiPaper } from "./switchView.js";
-import { safetyWords } from "../a4Plain.js";
+import { ON_YOUR_OWN, safetyWords } from "../a4Plain.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
+import { chatWith } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { show } from "../look/boxes.js";
@@ -48,7 +49,7 @@ function marked(ctx, at, words, { live, ok, now }) {
 }
 const works = (ctx, look) => {
   const [risk, strict, land] = marks(ctx), high = isStrict(answerOf(ctx, "riskTier"));
-  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${!high ? "so a person who is alone here may approve it"
+  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${!high ? "so a person who is alone here may approve this part"
     : mayAlone(ctx) || ctx.agentKnown ? "but you practise alone here, so you may approve it" : "so nobody approves their own plan"}${ctx.agentKnown && ", unless the agent had a higher risk before"}. It works in ${marked(ctx, 2, land, look)}.`;
 };
 /** Setup, Rules and Go live: every answer of the quarter, in the words of its question. */
@@ -122,7 +123,7 @@ function check(ctx, state) {
     : question(`Is the risk ${riskName(risk)}?`, !isStrict(risk) ? "With this risk, approvals are simple."
       : alone ? "In real work with this risk, nobody approves their own plan. You practise alone here, so you may." : ctx.agentKnown ? `In real work with this risk, nobody approves their own plan. ${KNOWN}` : "With this risk, nobody approves their own plan.", "", right(0));
   if (at === 1) return isStrict(risk) && !alone && !ctx.agentKnown ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
-    : question("Who approves?", alone ? "You are the only person here, so you may approve this plan yourself. The record shows that. The later parts need other people."
+    : question("Who approves?", alone ? `You are the only person here, so you may approve this plan yourself. The record shows that. ${ON_YOUR_OWN}`
       : ctx.agentKnown ? KNOWN : "Somebody else in this workspace reads each part and decides.", "", right(1));
   if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
   const known = list(ctx.options?.catalogTerms?.jurisdictions);
@@ -157,14 +158,28 @@ function questionBox(move) {
     ${move.acknowledge && html`<details class="m-fold" data-a4-open="open-rules"><summary>Go on without the answer</summary>
       <p>The rules stay marked as open in the record.</p>${votePlace()}</details>`}`;
 }
+/** The way back to the answers of the part on this page: the job has a page of its own for them, the other parts share one. */
 function editPart(ctx) {
-  const { project, stage, allowed } = ctx;
-  if (!partOf(stage) || project.hold || project.stage === "retired" || !ctx.stageRevision ||
+  const { project, stage, allowed } = ctx, to = stage === "aspire" ? briefOf(ctx) : partOf(stage) && partAddress(project.projectId, stage);
+  if (!to || project.hold || project.stage === "retired" || !ctx.stageRevision ||
       allowed?.[stage === project.stage ? "ask" : "reopen"]?.allowed !== true) return "";
-  return btn("Change my answers", { to: partAddress(project.projectId, stage), quiet: true });
+  return btn("Change my answers", { to, quiet: true });
+}
+/** The end of Setup for a person who works alone. What only other people can add stands below, quieter. */
+function setUp(ctx, move) {
+  const chat = chatWith(ctx.project.agentId);
+  return html`${question("Give it something to do", "You ask in Chat, and AMC records what it answers and does.", "",
+    html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
+    <h3>What comes after that</h3>
+    <p class="tiny">Rules finds the laws and limits that count for its work. Go live lets it work without you, on a server.
+      Two other people have to say yes to both, and before that to the sign-off of Setup.</p>
+    ${move.people ? html`<details class="m-fold" data-a4-open="invite"><summary>Invite someone</summary><div>
+      <p>With somebody else here, you can no longer say yes to your own plans. That stays so.</p>${slot("invite")}</div></details>`
+      : html`<div class="actions">${btn("Invite someone", { to: "./users", quiet: true })}</div>`}`;
 }
 /** Everything that is not one of the three checks: what the next step is, who decides, and the press. */
 function step(ctx, { move, plain }) {
+  if (move.end) return setUp(ctx, move);
   if (move.questions) return questionBox(move);
   if (tryAgain(ctx)) return html`<h2 id="a4StartTitle" tabindex="-1">Switch the rules on</h2><p class="a4-now">${move.now}</p>${slot("people")}<div class="actions">${slot("buttons")}</div>${slot("folds")}`;
   if (ctx.stage !== ctx.project.stage && ctx.project.stage !== "retired") return question(`Viewing ${QUARTERS[ctx.stage]}`, `The agent itself stands at ${QUARTERS[ctx.project.stage]}.`, "",
@@ -204,8 +219,8 @@ function step(ctx, { move, plain }) {
     ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
     ${move.people && slot("invite")}
     ${second === "vote" && plan?.current && aiPaper({ ...storage, place: storage.jurisdiction })}
-    ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
-      : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}</div>`}
+    ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : html`${press && here ? chainButton(press)
+      : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}`}</div>`}
     ${move.people && rules}${!own && slot("folds")}`;
 }
 
@@ -239,15 +254,16 @@ function planTop(ctx, pieces) {
   const top = asking && now === null ? ["AMC understood you.", whoReads(ctx)] : headline(ctx, pieces.move);
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./fleet", "Your agents")}${lead(top[0], top[1])}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
-      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${talkNow(ctx)}</section></div>
+      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${!pieces.move.end && talkNow(ctx)}</section></div>
     ${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
 }
 /** The agent is written with the first part of its plan, so a person can try it long before it goes live. */
 const WRITTEN = ["built", "reviewed", "completion_approved"];
-function talkNow({ project, stage }) {
+function talkNow({ project, stage, readiness }) {
   if (project.hold || stage !== project.stage || !(["assemble", "adapt"].includes(stage) || stage === "aspire" && WRITTEN.includes(project.step))) return "";
-  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.</p>
-    <div class="actions">${btn("Talk to it", { to: `./chat?agent=${encodeURIComponent(project.agentId)}&chat=new`, icon: "chat" })}</div>`;
+  const untold = list(readiness?.items).find(({ id }) => id === "chats_told_rules");
+  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.${untold && ` ${untold.nextAction.label}`}</p>
+    <div class="actions">${btn("Talk to it", { to: chatWith(project.agentId), icon: "chat" })}</div>`;
 }
 const planNumber = row => Number.isSafeInteger(row?.planNo) && row.planNo > 0 ? `Plan ${row.planNo}` : "";
 

@@ -28,6 +28,17 @@ export function commandLimits(s, one, may) {
         <button class="btn" type="submit">Change</button><p>The usual time counts when the AI names none. What needs longer runs in the background, for up to 2 hours. Checks have their own time.</p></form>`
         : html`<p>A command runs for ${longest === 1 ? "1 minute" : `${longest} minutes`} at most and starts up to ${programs} programs at once.</p>`}</div></details>`;
 }
+/** Names of the environment that commands get, such as DATABASE_URL. AMC never shows a value. */
+export function commandNames(s, one, may) {
+  const { limits, commands } = s.rules, names = limits?.names;
+  if (one.id !== "commands" || commands?.state !== "on" || !names) return "";
+  return html`<details class="i-which pro" id="which-names"${s.which === "names" && html` open`}><summary>Values for commands</summary>
+    <p>Some programs need a value from the environment, such as DATABASE_URL for a test. A command gets no such value unless an owner names it here. The rules hold only the name.</p>
+    ${names.length > 0 && html`<ul class="i-list">${names.map(({ name, set }) => html`<li><span><code>${name}</code> ${set ? "has a value here" : "has no value here"}</span>${may && html`<button type="button" class="btn quiet" data-act="switch" data-val="${JSON.stringify({ limits: { name, on: false } })}" aria-label="Take away: ${name}">Take away</button>`}</li>`)}</ul>`}
+    ${names.some(({ set }) => !set) && html`<p>AMC looks where it was started. Set the value there, then start AMC again.</p>`}
+    ${may && html`<form data-act="addName" class="i-add"><label class="i-wide" for="env-name">Name<input id="env-name" name="name" required maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="DATABASE_URL" aria-describedby="env-hint"></label>
+      <button class="btn" type="submit">Let commands have it</button><p id="env-hint">Write the name and not the value. Keys of AI companies stay closed.</p></form>`}</details>`;
+}
 /** What happens to commands after a chat read something from the web, from another program or from another folder. */
 export function afterWeb(s, one, may) {
   const { limits, commands } = s.rules, care = limits?.afterWeb;

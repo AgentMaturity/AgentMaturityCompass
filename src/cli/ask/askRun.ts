@@ -12,6 +12,7 @@ import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
+import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
 import { keepsOwnInstruction } from "../../prompt/ownInstruction.js";
 import { OWN_WAY } from "../../you/ownWay.js";
 import { homeFolder } from "../../setup/homeFolder.js";
@@ -214,6 +215,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const address: { readonly baseUrl?: string; readonly credential?: string } = { ...wanted, ...(ai.baseUrl === undefined ? {} : { baseUrl: ai.baseUrl }) };
     assertWayOut(folder, ai);
     host.chosen?.(ai);
+    for (const note of agentRulesNote(folder, agentId)) host.error(note);
     await learnLocalModel(folder, ai.provider, ai.model);
     const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }) };
     assertForOneStart(opts.set, { thinking: false }, which);

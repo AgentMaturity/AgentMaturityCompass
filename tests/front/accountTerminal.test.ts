@@ -66,7 +66,11 @@ test("only the verified listener receives a local chat or account link, each for
     await expect(account()).rejects.toThrow("your own terminal");
     expect(await chatAtTerminal(workspace)).toBe(false);
     vi.stubEnv("CI", undefined);
-    await expect(account()).rejects.toThrow("Start AMC in this folder");
+    const start = vi.spyOn(inquirer, "prompt").mockResolvedValueOnce({ start: false });
+    await account();
+    expect(start).toHaveBeenCalledWith([expect.objectContaining({ name: "start", default: true })]);
+    expect(lines.join(" ")).toContain("Nothing was started, and you have no account here yet.");
+    start.mockRestore();
     expect(await chatAtTerminal(workspace)).toBe(false);
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();

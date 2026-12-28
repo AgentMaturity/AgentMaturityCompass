@@ -57,7 +57,7 @@ describe.skipIf(process.platform === "win32")("amc down signals only the AMC Stu
     const { workspace, stateFile } = workspaceNaming(daemon.pid!);
     const exit = new Promise<NodeJS.Signals | null>((done) => daemon.once("exit", (_code, signal) => done(signal)));
 
-    expect(stopStudioDaemon(workspace)).toEqual({ stopped: true, message: `Sent SIGTERM to studio pid ${daemon.pid}` });
+    expect(stopStudioDaemon(workspace)).toEqual({ stopped: true, message: "AMC closes now. To open it again, type: amc up" });
     expect(await exit).toBe("SIGTERM");
     expect(existsSync(stateFile)).toBe(false);
   });

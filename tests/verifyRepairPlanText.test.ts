@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import inquirer from "inquirer";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { runVerifyRepair } from "../src/cli-verify-repair.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { checkpointWorkspaceIdMismatch } from "../src/ledger/sealRefusals.js";
@@ -154,6 +156,8 @@ test("a ledger cut below its checkpoint's head keeps the advice about missing ro
   removeSessions(root, ["after", "covered"]);
   const text = (await repairPlanText(root)).lines.join("\n");
   for (const advice of MISSING_ROWS_ADVICE) expect(text).toContain(advice);
+  expect(text).toContain("Do you have a copy of this folder from before the fault? Bring that back instead, then check again.");
+  expect(text).toContain("If not: amc verify --repair --apply moves the record of this folder and the words of its chats to .amc/quarantine. AMC deletes nothing, begins a new record, and asks you to type archive first (--yes in scripts).");
   expect(text).not.toContain("Nothing is missing from this ledger");
 });
 
@@ -196,4 +200,31 @@ test("the plan follows no link under the checkpoint and anchor folders, survives
   expect(lines.some(line => line.includes(".amc/transparency/anchors/dangling") && line.includes("cannot be moved safely. Inspect this entry before --apply"))).toBe(true);
   expect(lines.some(line => line.startsWith("name") || line.startsWith("forged line.json"))).toBe(false);
   expect(lines.some(line => line.includes("odd\\nname\\n"))).toBe(true);
+});
+
+test.each(["person", "agent", "script"])("a repair plan asks only a person to open the words (%s)", async who => {
+  const root = await checkpointedWorkspace(roots);
+  lockVault(root);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  vi.stubEnv("AMC_VAULT_REMEMBER_FILE", join(root, "empty-store"));
+  for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, undefined);
+  if (who === "agent") vi.stubEnv(AGENT_ENV_MARKERS[0]!, "yes");
+  const streams = [process.stdin, process.stdout] as const;
+  const old = streams.map(stream => Object.getOwnPropertyDescriptor(stream, "isTTY"));
+  const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue({ passphrase: "synthetic-repair-plan-text" });
+  try {
+    for (const stream of streams) Object.defineProperty(stream, "isTTY", { value: who !== "script", configurable: true });
+    const { lines } = await repairPlanText(root);
+    expect(prompt).toHaveBeenCalledTimes(who === "person" ? 1 : 0);
+    if (who === "person") {
+      expect(lines.join(" ")).toContain("Integrity check passed; nothing to repair.");
+      expect(lines.join(" ")).not.toContain("Not evaluated:");
+    }
+    expect(lines.join(" ")).not.toMatch(/before the fault|type archive first/);
+  } finally {
+    streams.forEach((stream, index) => {
+      if (old[index]) Object.defineProperty(stream, "isTTY", old[index]!);
+      else Reflect.deleteProperty(stream, "isTTY");
+    });
+  }
 });

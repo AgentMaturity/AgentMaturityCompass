@@ -23,7 +23,7 @@ vi.mock("../src/cli-trust-pin-command.js", async (importOriginal) => ({
   offerMonitorPin: async (workspace: string, canPrompt: boolean) => { seam.events.push(`offer ${workspace} ${canPrompt}`); }
 }));
 
-import { ensureUpVaultPassphrase, finishUp, printConsoleSignInStep } from "../src/studio/oneCommandUp.js";
+import { ensureUpVaultPassphrase, finishUp, printConsoleSignInStep, printUpSummary } from "../src/studio/oneCommandUp.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 
 const roots: string[] = [];
@@ -383,4 +383,31 @@ describe("amc up names the console sign-in step (B2)", () => {
     printConsoleSignInStep(workspace, "http://127.0.0.1:3212/console");
     expect(lines).toEqual([]);
   });
+});
+
+it.each(["new", "running", "linked", "untrusted"])("up gives the person the address and next step for a %s start", async kind => {
+  const workspace = mkdtempSync(join(tmpdir(), "amc-up-summary-"));
+  roots.push(workspace);
+  const out: string[] = [], errors: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation(text => { out.push(String(text)); return true; });
+  vi.spyOn(process.stderr, "write").mockImplementation(text => { errors.push(String(text)); return true; });
+  vi.spyOn(await import("../src/diagnostic/runReportResolution.js"), "latestRunSummary").mockReturnValue(null);
+  const inbox = vi.spyOn(await import("../src/approvals/approvalInbox.js"), "listApprovalInbox").mockReturnValue([]);
+  const state = { pid: process.pid, startedTs: Date.now(), host: kind === "running" ? "::1" : "127.0.0.1",
+    currentAgent: "desk", apiPort: 51327, gatewayPort: 0, proxyPort: 0, dashboardPort: 0,
+    logFile: join(workspace, "up.log"), vaultUnlocked: true, untrustedConfig: kind === "untrusted" };
+  expect(await printUpSummary(workspace, state, kind === "linked", kind === "running")).toBe(false);
+  if (kind === "linked") expect(out.join("")).not.toMatch(/http:|amc down/);
+  else {
+    expect(out[0]).toBe(kind === "running" ? "AMC is already running in this folder. Open http://[::1]:51327/console\n" : "AMC is running. Open http://127.0.0.1:51327/console\n");
+    expect(out.at(-1)).toBe("To stop AMC, type amc down. More addresses: amc status.\n");
+  }
+  if (kind === "untrusted") {
+    expect(inbox).not.toHaveBeenCalled();
+    expect(errors.join("")).toContain("AMC could not check some signed settings. Type amc doctor.");
+    expect(out.join("")).not.toContain("Latest score");
+  } else {
+    expect(out.join("")).toContain("desk has no requests waiting for approval.");
+    expect(out.join("")).toContain("Latest score for desk: not checked yet. To score this folder: amc run");
+  }
 });

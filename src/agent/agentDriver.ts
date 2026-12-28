@@ -39,7 +39,7 @@ import { runStep, type LoopLlm, type LoopRoute, type StepRunnerInit } from "./st
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
 import { ToolPictures } from "./toolPictures.js";
 import { firstStop, sentByPerson, TurnGuards, turnPolicies, type TurnPolicy } from "./turnGuards.js";
-import { aboutCost, lastStepTokens, requestsOf } from "../budgets/aboutUsage.js";
+import { aboutCost, lastStepTokens, requestsOf } from "../budgets/aboutUsage.js"; import { withSearches } from "../budgets/searchCost.js";
 import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
 import { freezeNativeValidationPlan, NativeValidationTurn, type NativeValidationPlan } from "./nativeValidation.js";
 import { NativeValidationRepair, NativeValidationRepairStop } from "./nativeValidationRepair.js";
@@ -192,7 +192,7 @@ export class AgentDriver {
       : new RunLimitTracker(init.runLimits.limits, init.runLimits.priorTokens ?? 0, init.runLimits.priorUnmeasured === true,
         () => {
           const { workspace, sessionId } = this.session, rows = sentRequests(this.session.readEvents()), cost = projectNativeCost(rows, sessionId);
-          return init.runLimits?.limits.about ? aboutCost(workspace, requestsOf(rows), cost) : cost;
+          return withSearches(rows, sessionId, init.runLimits?.limits.about ? aboutCost(workspace, requestsOf(rows), cost) : cost);
         }, init.runLimits.family, () => lastStepTokens(this.session.workspace, this.session.readEvents(), init.runLimits?.limits.about === true), init.runLimits.priorAbout);
     this.policies = turnPolicies(this.limits, this.guards);
     if (this.limits?.deadlineMs !== undefined) {

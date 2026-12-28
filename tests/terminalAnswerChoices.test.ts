@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { beforeEach, expect, test, vi } from "vitest";
-import { createNativeInteractiveAskUser, ipcFrame, parseAskUserInput } from "../src/setup/nativeInteractiveAskUser.js";
+import { createNativeInteractiveAskUser, ipcAskUserAnswerer, ipcFrame, parseAskUserInput } from "../src/setup/nativeInteractiveAskUser.js";
 const io = vi.hoisted(() => ({
   read: vi.fn(),
   need: vi.fn(),
@@ -119,4 +119,33 @@ test("a site opens for the next message only after review and confirmation", asy
   expect(io.opened).toHaveBeenCalledWith(expect.stringContaining("open this page now"));
   expect(io.sign.mock.calls[0]![2][0][0]).toContain("next message");
   prompt.close();
+});
+
+test.each(["cancel", "delivery", "closed"])("a terminal question cannot become a yes after %s", async kind => {
+  const send = Object.getOwnPropertyDescriptor(process, "send"), connected = Object.getOwnPropertyDescriptor(process, "connected");
+  const frames: unknown[] = [];
+  const relay = (value: unknown, done?: (error: Error | null) => void) => {
+    frames.push(value);
+    done?.(kind === "delivery" ? new Error("unreachable") : null);
+    return true;
+  };
+  Object.defineProperty(process, "send", { configurable: true, value: relay });
+  Object.defineProperty(process, "connected", { configurable: true, value: kind !== "closed" });
+  const before = process.listenerCount("message"), controller = new AbortController();
+  try {
+    const reply = ipcAskUserAnswerer()({ ...record, kind: "amc.native.ask_user.question", schemaVersion: "2026-10-29",
+      agentId: "default", callId: "one", askedAt: Date.now(), questionSha256: "d".repeat(64) }, controller.signal);
+    if (kind === "cancel") {
+      controller.abort();
+      await expect(reply).resolves.toBeNull();
+      expect(frames).toEqual([asked, { type: "amc/native-ask-user-cancel", v: 1, questionId: record.questionId }]);
+    } else {
+      await expect(reply).rejects.toThrow(kind === "closed" ? "not connected" : "could not deliver the question");
+      expect(frames).toEqual(kind === "closed" ? [] : [asked]);
+    }
+    expect(process.listenerCount("message")).toBe(before);
+  } finally {
+    if (send) Object.defineProperty(process, "send", send); else Reflect.deleteProperty(process, "send");
+    if (connected) Object.defineProperty(process, "connected", connected); else Reflect.deleteProperty(process, "connected");
+  }
 });

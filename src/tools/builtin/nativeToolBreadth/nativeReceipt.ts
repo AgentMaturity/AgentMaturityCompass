@@ -30,6 +30,20 @@ export const onlySimulated = (execution: Pick<ToolExecution, "name" | "requested
   (RECORD_ONLY_TOOLS.some((name) => name === execution.name) ? execution.requestedMode : execution.effectiveMode) === "SIMULATE";
 
 /**
+ * A body that only asks: it opens a page or searches. That changes nothing where it is asked, and the rows before it say
+ * what went out and what it may cost. So when it fails, nobody has to settle how it ended before the agent goes on.
+ */
+export function onlyAsks(body: ToolBody): ToolBody {
+  return async (execution) => {
+    try {
+      return await body(execution);
+    } catch (error: unknown) {
+      throw error instanceof DefiniteFailureError ? error : new DefiniteFailureError(error instanceof Error ? error.message : String(error), { cause: error });
+    }
+  };
+}
+
+/**
  * Every EXECUTE call leaves exactly one call receipt of `auditType`. The body
  * writes its own `allow` row at the point it chooses (before the effect it
  * describes, or before returning content). A body that throws before that

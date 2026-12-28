@@ -262,6 +262,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await last(page).getByRole("button", { name: /^More for answer/ }).click();
       expect(await box(page).getByRole("button", { name: /^Start a new chat from here/ }).innerText())
         .toContain("It gets the words up to here, with the text of attached files. Steps and pictures stay in this one");
+      chats.instead = (action, body) => {
+        if (action !== "fork") return;
+        const copy = chats.add(["Compare the files", "Done.", "And now?", "Nothing."], { title: "Copy of Work" });
+        Object.assign(copy.view, { stepsStayed: true, forkedFrom: work.view.taskId, clientRequestId: body.clientRequestId });
+        return { status: 202, body: { ok: true, data: copy.view } };
+      };
+      await box(page).getByRole("button", { name: /^Start a new chat from here/ }).click();
+      const transcript = page.locator("#nativeTaskTranscript");
+      await transcript.getByRole("button", { name: "Open the old chat" }).waitFor();
+      expect(await transcript.getByRole("button", { name: "Open the old chat" }).count()).toBe(1);
+      expect(await transcript.innerText()).toContain("The steps stayed in the old chat.");
     }, { chats, at: `?chat=${work.view.taskId}` });
   });
 

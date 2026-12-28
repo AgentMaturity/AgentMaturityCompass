@@ -99,6 +99,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/studio/folderChecks.ts", why: "A person added checks to the rules of a folder. The record does not measure the agent." },
   { module: "src/toolhub/personChecks.ts", why: "A person started a check of the folder. The record does not measure the agent." },
   { module: "src/toolhub/commitChange.ts", why: "A person made a commit of chosen files. The record does not measure the agent." },
+  { module: "src/toolhub/folderCopy.ts", why: "AMC made a copy of the folder for a chat. The record does not measure the agent." },
+  { module: "src/toolhub/copyResult.ts", why: "A person took over the work of a copy, or removed the copy. The record does not measure the agent." },
   { module: "src/skills/skillEvidence.ts", why: "Skill loads and tool limits describe chat context, not an agent capability." },
   { module: "src/api/houseApproval.ts", why: "An owner changed an approval rule. The record says nothing about how an agent followed it." },
   { module: "src/auth/firstPerson.ts", why: "Naming the first account records a human identity change." },

@@ -4,6 +4,7 @@ import { apiNativeRequest } from "../../api.js";
 import { html } from "../../look/html.js";
 import { btn } from "../../look/kit.js";
 import { ico } from "../../look/icons.js";
+import { chatWith } from "../../home/facts.js";
 import { besideNow, showBeside } from "../made.js";
 import { answersFromPlan, riskName } from "../../make/answers.js";
 import { askAgain, askBox, focusQuestion, nextQuestion, openQuestions, putOff, saveAnswer, writePlan } from "./questions.js";
@@ -30,6 +31,9 @@ function nextStep(known, open) {
   const { project, readiness } = known, id = project.projectId, understood = list(readiness?.items).find((item) => item.id === "ask_complete")?.status === "READY";
   if (project.stage === "retired") return ["This agent has ended. Its records stay.", "Open the plan", page(id)];
   if (project.hold) return ["This agent is paused. An owner can start it again.", "Open the plan", page(id)];
+  // Its run is closed, and only other people can add to it: the same end as on the page of the project (a4Start.js).
+  if (project.stage === "assemble" && project.worksHere && readiness?.allowed?.review?.reasonCodes?.some((code) => /^(BUILD|SESSION|NATIVE)_/.test(code)) !== true)
+    return ["It is set up. You can use it here.", "Talk to it", chatWith(project.agentId)];
   if (open > 0 && isAsked(known)) return [`${open === 1 ? "One question is" : `${open} questions are`} still open. Nobody can say yes to the plan before that.`, "Ask me again", null, "agent-ask-again"];
   if (isAsked(known) && !understood) return ["Everything is said. AMC puts it together as a plan, without an AI, and you check it.", "Write the plan", null, "agent-write"];
   const [kind, given] = { proposed: ["direction", "direction_approved"], reviewed: ["completion", "completion_approved"] }[project.step] ?? [];
@@ -58,9 +62,9 @@ async function draw(api, id, from) {
     inside: html`<div class="c-forge"><ol class="c-forge-way" aria-label="The four parts of a plan">${PARTS.map(([, name], index) =>
       html`<li${index === at && html` aria-current="step"`}${index < at && html` class="is-done"`}>${index < at && ico("check", 16)}${name}${index < at && html`<span class="sr"> done</span>`}</li>`)}</ol>
       ${row("edit", "Its job", answers.job || not, !answers.job)}${row("folder", "What it may use", answers.read.join(", ") || not, answers.read.length === 0)}${
-      row("lock", "Its rules", rules || not, !rules)}${row("check", "Its tests", html`${answers.good && `A good answer: ${answers.good}. `}${project.safetyTest ? safetyWords(project.safetyTest) : "No test has run yet."}`, !project.safetyTest)}
-      ${!project.deployedReleaseId && html`<p class="tiny">It does not work yet. Nothing starts before the plan has its yes.</p>`}</div>`,
-    foot: asks ? askBox(asks, id, open) : html`<p class="c-forge-next">${says}</p><div class="actions">${btn(does, to ? { to, go: true } : { act, val: id, go: true })}${!to && btn("Open the plan", { to: page(id), quiet: true })}</div>` });
+      row("lock", "Its rules", rules || not, !rules)}${row("check", "Its tests", html`${answers.good && `A good answer: ${answers.good.replace(/[.\s]+$/, "")}. `}${project.safetyTest ? safetyWords(project.safetyTest) : "No test has run yet."}`, !project.safetyTest)}
+      ${!project.deployedReleaseId && !project.worksHere && html`<p class="tiny">It does not work yet. Nothing starts before the plan has its yes.</p>`}</div>`,
+    foot: asks ? askBox(asks, id, open) : html`<p class="c-forge-next">${says}</p><div class="actions">${btn(does, to ? { to, go: true } : { act, val: id, go: true })}${to !== page(id) && btn("Open the plan", { to: page(id), quiet: true })}</div>` });
   return project.headSeq;
 }
 

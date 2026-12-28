@@ -55,3 +55,52 @@ test("a signature name does not become a terminal username and all sessions can 
   expect(empty).toContain("No saved lines");
   expect(String(view({ me, sessions: null, about: null, used: null }))).toContain("cannot read your sign-ins");
 });
+
+import { afterEach, vi } from "vitest";
+import { start } from "../../../src/console/assets/look/frame.js";
+import * as requests from "../../../src/console/assets/api.js";
+import "../../../src/console/assets/profile.js";
+
+vi.mock("../../../src/console/assets/look/frame.js", () => ({ start: vi.fn() }));
+vi.mock("../../../src/console/assets/look/places.js", () => ({ workspaceName: () => "Local" }));
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+function profile() {
+  const { load } = vi.mocked(start).mock.calls[0]![0] as unknown as { load: (api: object) => Promise<Record<string, unknown>> };
+  const api = { me: person, state: {} as Record<string, unknown>, draw: vi.fn((patch: object) => Object.assign(api.state, patch)) };
+  const pending = new Map<string, { resolve: (data: object) => void; reject: (error: Error) => void }>();
+  const read = (path: string) => new Promise<object>((resolve, reject) => { pending.set(path, { resolve, reject }); });
+  vi.spyOn(requests, "apiGet").mockImplementation(read);
+  vi.spyOn(requests, "apiNativeRequest").mockImplementation(read);
+  vi.stubGlobal("location", { hostname: "localhost" });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, removeItem: vi.fn() });
+  return { api, pending, open: async () => { api.state = await load(api); } };
+}
+
+test("Profile appears before all four replies and a failure stays in its own section", async () => {
+  const { open, pending, api } = profile();
+  await open();
+  expect(pending.size).toBe(4);
+  expect(String(view(api.state))).toContain("&lt;b&gt;Jo");
+  pending.get("/api/v1/about-you")!.resolve({ lines: [{}] });
+  await vi.waitFor(() => expect(String(view(api.state))).toContain("1 line"));
+  expect(api.state).not.toHaveProperty("sessions");
+  pending.get("/auth/sessions")!.reject(new Error("unavailable"));
+  pending.get("/api/v1/native-tasks/options")!.resolve({ providers: [{ id: "chatgpt", plan: true }] });
+  pending.get("/api/v1/about-you/used")!.resolve({ chats: [{ chat: "one", at: 100, kinds: ["work"] }] });
+  await vi.waitFor(() => expect(api.draw).toHaveBeenCalledTimes(4));
+  const page = String(view(api.state));
+  for (const text of ["AMC cannot read your sign-ins now.", "ChatGPT plan", "./chat?chat=one", "1 line"]) expect(page).toContain(text);
+});
+
+test.each(["reload", "sign out"])("Profile discards a late reply after %s", async operation => {
+  const { open, pending, api } = profile();
+  vi.spyOn(Date, "now").mockReturnValue(10);
+  await open();
+  const old = pending.get("/auth/sessions")!;
+  if (operation === "reload") { vi.mocked(Date.now).mockReturnValue(20); await open(); }
+  else api.state = { signedOut: true };
+  old.resolve([{ id: "old" }]);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(api.draw).not.toHaveBeenCalled();
+});

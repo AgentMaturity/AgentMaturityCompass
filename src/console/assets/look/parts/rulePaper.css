@@ -14,3 +14,4 @@
 .y-pick + .y-pick { margin-top: 8px; }
 .y-pick:has(:checked) { border-color: var(--ink); background: var(--hover); }
 .y-pick input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ink); }
+.c-rule .y-warning + .field-in { margin-top: 24px; }

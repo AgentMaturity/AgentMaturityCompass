@@ -56,6 +56,8 @@ A kind of helper is a name, a sentence that says when to use it, and your words 
 - **Switch off** keeps the file and adds `.off` to its name. Nothing is deleted.
 - **Copy the words that call it** gives you "Use the helper reviewer for this:". Put it into a chat with helpers and write the task behind it. The AI can also choose a kind by itself.
 
+In a chat with a folder and with helpers, type `@` in your message. Above the files the list shows **Your helpers**. A press writes the same words for you. Only an owner sees this part.
+
 Pro also sets the tools, the most steps, the most minutes, when the helper asks a person, and the skills that it may load.
 
 Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. A kind that would ask less than its chat does not start, so **Asks before everything but files** works only for `amc agent-loop run`. A kind that **Asks before every step, also before reading** asks for each file that it reads, and each question needs the same yes as a bigger change. In a new workspace two other people have to say it, so this choice fits a team and not one person alone. In a chat, tools in the list that do more than read count only when **Helpers may** lets them, and for `amc agent-loop run`.
@@ -125,14 +127,25 @@ AMC does not copy a file that holds what looks like a key, and it follows no lin
 
 An owner opens **Settings**, **Helpers and schedules**, **Open Schedules**. **Plan a question** asks for:
 
-1. The question. The AI sees only these words. It cannot open files or your other chats.
+1. The question. The AI sees these words and not your other chats.
 2. The AI that answers. It must be able to answer while nobody is there: an AI with a key, or one on this computer.
-3. When: once, every day, on working days, on one day of the week, or every few hours.
-4. The last day, and how many times at most. 32 is the most. Then you decide whether it goes on.
+3. Whether it **May read the files of this folder**. [A plan that reads files](#a-plan-that-reads-files) says more.
+4. When: once, every day, on working days, on one day of the week, or every few hours.
+5. The last day, and how many times at most. 32 is the most. Then you decide whether it goes on.
 
-Pro also sets the longest answer, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
+Pro also sets the longest answer, the steps for one answer that reads files, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
 
-There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words.
+There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too.
+
+### A plan that reads files
+
+With the tick, you can ask: "Look at this folder and tell me what is new." The AI then lists, searches and opens the files of this folder. It can see when each file last changed. It changes none of them. It runs no command, opens no web page and starts no helper. Files that a chat may not read stay closed for a plan too.
+
+Nobody is asked while it reads, because nobody sits beside it. Your password allows this once, for the whole plan. What the AI reads goes to the company of the AI, the same way as your words.
+
+One answer then takes several requests, 24 at most. In Pro you choose from 2 to 64.
+
+The plan counts for the tools that this folder has when you sign. If an owner changes them later, the plan does not ask and says so. Press **Change** and sign again. New rules for commands alone do not stop it, because a plan runs no commands.
 
 ### The list
 
@@ -154,6 +167,9 @@ Each run sends the question to the company of the AI and can cost money. An AI o
 | AMC cannot check the record of an answer yet. | Type `amc trust pin-monitor` in a terminal in this folder. You do this once. |
 | This AI answers only while you are here. | Choose an AI with a key, or one on this computer. |
 | It got no answer three times in a row. | Open the last chat to see why, then press **Try again**. |
+| The tools of this folder changed after an owner signed this plan. | Press **Change**, look at the plan and sign it again. |
+| The rules of this folder do not let an AI read files. | An owner changes that on the page **What an AI may do**. Or take the tick away. |
+| Here each step of an AI needs a yes, also when it only reads. | Press **Change** and take the tick away. |
 | AMC was updated since you signed this plan. | The new version knows other time zones. Look at the times and sign again. |
 | Work is stopped here. | An owner stopped every agent. It goes on when the owner opens the work again. |
 | Work under this name is stopped. | An owner opens the agent again on the page **Agents**. |
@@ -270,6 +286,24 @@ An owner opens the page of an agent, for example from **Agents**, and presses **
 
 Pro also sets how long the notes of this agent last. Notes are the lessons that AMC keeps from its runs. Usually a note ends after 90 days, and a person looks at it again after 30. Other numbers count for new notes only.
 
+## Work towards a goal in a chat
+
+Open a chat on the page **Chat** and choose **A folder** under **What it may use**. Type `/goal` and what should be true at the end, for example `/goal all tests pass`. A box names the checks of this folder and asks how many rounds are allowed: 3, 5, 10 or 20. Your press starts the first round.
+
+AMC sends your goal to the AI. After each answer that changed files, AMC itself runs the checks. When one fails, AMC sends the next message for you, and the message says so. The goal is reached only when the checks passed. What the AI says about it does not count. A check can use files that the AI changed, so read **What changed** before you rely on the work.
+
+- After an answer whose checks failed, **Let the AI repair it until the checks pass** starts the same work without a goal of your own.
+- The line above the message box shows the round. **Stop going on** or `/goal off` ends it.
+- It ends by itself when the rounds are used, when an answer changes no file, when a check cannot run, and when the AI needs you. The line then says why.
+- It ends at once when the AI changed a file that AMC watches for the checks, such as a test. An owner [names these files](AGENT_LOOP_CONTINUITY.md#checks-after-a-turn-that-changed-files) in the signed list. Such a goal never counts as reached. When nobody named a file, the box says so before you start.
+- No round starts while a command runs in the background, because AMC does not count checks beside it. Stop the command first.
+- Your limits for the chat in tokens and in dollars count over all rounds. What needs your yes still needs it.
+- `/goal` alone says how the last goal of this open chat ended. `/goal again` starts it once more.
+- Leave the page open. A reload or another chat ends the rounds. Your files and the chat stay.
+- A question that comes again with `/every` and a goal do not run at the same time.
+
+Without a check there is no goal. AMC then offers **Find checks for this project**, where an owner chooses and signs them.
+
 ## Work towards a goal in the terminal
 
 In `amc chat`, type `/goal` and what should be true at the end:
@@ -278,17 +312,24 @@ In `amc chat`, type `/goal` and what should be true at the end:
 /goal all tests in src/a pass
 ```
 
-One line says what AMC will do: up to 5 rounds, which checks of this folder it runs after each, and your limits. **Enter** starts it. Before that you can type another number of rounds (at most 50), the files that must stay as they are, or both with a comma between them, for example `3, package.json`. `no` starts nothing. Then AMC works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
+One line says what AMC will do: up to 5 rounds, which checks of this folder it runs after each, and your limits. **Enter** starts it. Before that you can type another number of rounds (at most 50), the files that must stay as they are, or both with a comma between them, for example `3, package.json`. `no` starts nothing. After any other word, and after a file that is not there, AMC says what it does not understand and asks again. Then AMC works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
 
 - The limits of the chat in tokens and in dollars, and your limit for a month, count over all rounds of the goal.
 - With an AI whose price AMC does not know, a chat with a limit in dollars starts no goal, because AMC could not keep the limit.
-- `/goal` alone shows the last goal: its rounds, its last check and its time.
+- `/goal` alone shows the last goal: its rounds, its last check and its time. When a check failed, it also shows what that check said.
 - `/goal again` starts the last goal once more, with the same words and the same files that must stay. When one of these is not as it was at the start of that goal, AMC asks first. Nothing starts without your yes, and the new record names both fingerprints. The other files are as the last round left them.
 - **Ctrl+C** stops it.
 
-AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. Where your own yes is enough, type `a` at the first question: that check then runs after every round without a question, until the goal ends. A check that AMC cannot read whole, for example `sh check.sh`, gets no `a`, so AMC asks each time. Where the signed approval rules ask other people before a command, each check waits for them, and AMC says so before the first round. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay. When the AI asks to change such a file, the question in the terminal says that a yes ends the goal.
+AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. Where your own yes is enough, type `a` at the first question: that check then runs after every round without a question, until the goal ends. A check that AMC cannot read whole, for example `sh check.sh`, gets no `a`, so AMC asks each time. A check that a rule of the folder lets run without a question does not ask at all. The line before the start says which of the checks ask. Where the signed approval rules ask other people before a command, each check waits for them, and AMC says so before the first round. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay. When the AI asks to change such a file, the question in the terminal says that a yes ends the goal.
 
-A goal needs a check. `amc tools checks suggest --write` finds the ones of the project, and an owner chooses and signs them. `/checks` runs them once. You can also start the chat with `--validation-config` and `--validate`, or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
+A goal needs three things in the signed list of the folder: commands, a check, and helpers, because one works in each round. When one of them is missing, `/goal` says so and brings all of it in one paper:
+
+1. AMC proposes the tests of the project as the check. It knows the usual ones of `package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml` and a `Makefile`. A command that only tidies the files, such as `npm run format`, passes at any time. So it does not count as the check of a goal. AMC knows such a command only by its usual name, so do not name another one yourself. **Enter** takes the proposal, or you type another command. When AMC finds none, it asks which command shows that the goal is reached, for example `sh check.sh`.
+2. The paper names everything that changes, and what gets less strict. You sign it with `y`, and the goal starts. Without your `y` nothing changes and nothing starts.
+
+From then on the check also runs after every answer that changed files. Where two people have to say yes, or where AMC cannot check the rules, it names the one thing to do and starts nothing. In a workspace for regulated work the named owner adds what is missing on the page **What an AI may do**. A folder that you trusted by hand has new rules after the signature, so trust it again with `amc trust workspace` before the goal starts.
+
+You can also add checks before that: on the page **What an AI may do**, under **Checks after a change**, or with `amc tools checks suggest --write`. A chat that was started with `--validation-config` and `--validate` takes those checks. Or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
 
 ```yaml
 tools:
@@ -299,7 +340,7 @@ tools:
         command: npm test
 ```
 
-`bash` (`actionClass: WRITE_HIGH`) and `delegate` must be in the signed list too: a check is a command, and each round is a helper. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
+In that file, commands are `bash` (`actionClass: WRITE_HIGH`) and helpers are `delegate`. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
 
 A round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. In `amc sessions list` it stands as "Goal:" and your words. The AI of the chat sees the changed files, and not the talk of the rounds.
 

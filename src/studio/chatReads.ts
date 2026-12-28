@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { UNSIGNED } from "../agent/runReport.js";
 import { projectNativeCost } from "../budgets/nativeCostProjection.js";
+import { searchesUsd } from "../budgets/searchCost.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { LIVE_TEXT_COMMITTED_AUDIT } from "../session/liveTextCommitRule.js";
@@ -65,19 +66,22 @@ export function costsOf(rows: readonly EvidenceEvent[], sessionId: string): { an
   const cost = projectNativeCost(rows, sessionId);
   const prices = new Map(cost.requests.map(request => [request.headerEventId, request]));
   const answers = new Map<string, ReadCost>(), estimated = (basis: string) => basis === "catalog-estimate";
-  let open: typeof cost.requests[number][] | null = null;
-  for (const { id, event_type: type, session_id: session } of rows) {
+  let open: typeof cost.requests[number][] | null = null, from = 0;
+  // A search by an AI company costs as well (src/tools/companySearch.ts). Its price is an estimate of AMC.
+  const mine = (id: string): boolean => id === sessionId, searches = searchesUsd(rows, mine);
+  for (const [at, { id, event_type: type, session_id: session }] of rows.entries()) {
     if (session !== sessionId) continue;
     const price = type === "request/header" ? prices.get(id) : undefined;
-    if (type === "turn/start") open = [];
+    if (type === "turn/start") { open = []; from = at; }
     else if (price) open?.push(price);
     else if (type === "turn/end") {
+      const looked = searches === 0 ? 0 : searchesUsd(rows.slice(from, at), mine);
       if (open?.length && open.every(({ attributedCostUsd }) => attributedCostUsd !== null))
-        answers.set(id, { usd: open.reduce((sum, { attributedCostUsd }) => sum + attributedCostUsd!, 0), estimate: open.some(({ costBasis }) => estimated(costBasis)) });
+        answers.set(id, { usd: open.reduce((sum, { attributedCostUsd }) => sum + attributedCostUsd!, looked), estimate: looked > 0 || open.some(({ costBasis }) => estimated(costBasis)) });
       open = null;
     }
   }
-  return { answers, chat: { usd: cost.attributedSubtotalUsd, estimate: cost.requests.some(({ costBasis }) => estimated(costBasis)),
+  return { answers, chat: { usd: searches === 0 ? cost.attributedSubtotalUsd : (cost.attributedSubtotalUsd ?? 0) + searches, estimate: searches > 0 || cost.requests.some(({ costBasis }) => estimated(costBasis)),
     unpriced: cost.requests.filter(({ attributedCostUsd }) => attributedCostUsd === null).length } };
 }
 

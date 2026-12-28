@@ -2,14 +2,15 @@
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { regulatedWorkspace } from "../studio/regulatedWorkspace.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
-import { askRefusal, CLOSE_NAMES_FIRST, keepsQuestion } from "./commandQuestions.js";
+import { askRefusal, CLOSE_NAMES_FIRST } from "./commandQuestions.js";
 import { aboutSites, editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { commandsFenced, OWN_YES_TOOLS } from "./callRule.js";
 import { commandsRefusal, FENCED, letCommandsRun, ownYesView, rulesNow } from "./commandsOn.js";
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
-import { LOOKING } from "./keptNames.js";
+import { goalNeeds, letGoalsRun } from "./goalNeeds.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
-import { oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
+import { onlyLooks } from "./onlyLooks.js";
+import { namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
 import { personRefusal } from "./rulesCli.js";
 
@@ -18,9 +19,9 @@ type Confirm = (question: string) => Promise<boolean>;
 
 /** Whether the person at this terminal can sign such a rule for this command now. In doubt the terminal does not offer it. */
 export function canAlways(workspace: string, { command, workdir }: { readonly command: string; readonly workdir: string }): boolean {
-  if (workdir !== "." || keepsQuestion(command) !== null || personRefusal(workspace) !== null) return false;
+  if (workdir !== "." || personRefusal(workspace) !== null) return false;
   try {
-    entryFor("skip", command);
+    if (!onlyLooks(workspace, command)) entryFor("skip", command);
     const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
     return signatureValid && config !== null && [null, CLOSE_NAMES_FIRST].includes(askRefusal(workspace, config)) && !planFixesList(workspace);
   } catch { return false; }
@@ -28,14 +29,16 @@ export function canAlways(workspace: string, { command, workdir }: { readonly co
 
 /** Shows the rule, what it makes less strict and what the person has to do afterwards, and signs it after one yes. False: the person did not say yes, and nothing changed. */
 export const signAlways = (workspace: string, command: string, say: Say, confirm: Confirm): Promise<boolean> =>
-  signHere(workspace, closingFirst(workspace, LOOKING.includes(command) ? letLookAround(workspace) : editCommandRule(workspace, { list: "skip", text: command, on: true })), say, confirm);
+  signHere(workspace, closingFirst(workspace, onlyLooks(workspace, command) ? letLookAround(workspace) : editCommandRule(workspace, { list: "skip", text: command, on: true })), say, confirm);
 
 /** Whether the person at this terminal can open web sites for commands now. */
 export const canOpenSites = (workspace: string): boolean => personRefusal(workspace) === null && !planFixesList(workspace);
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
 
-type Needed = { readonly page?: string };
+/** The site of a page, or everything that a goal still needs (./goalNeeds.ts), with the check that goes on the list. Without one of them it is commands alone. */
+type Needed = { readonly page?: string; readonly goal?: { readonly check?: string } };
+const switchesCommands = (workspace: string, { page, goal }: Needed): boolean => page === undefined && (goal === undefined || goalNeeds(workspace).includes("commands"));
 const THERE = "To get there, type amc up in another terminal window.";
 /** The one thing to do after a refusal. Agent mode keeps amc up from starting too, so there the mode comes first. */
 const wayFrom = (refusal: string): string => refusal.includes("agent mode") ? "An owner can change that at a terminal: amc mode owner."
@@ -45,14 +48,16 @@ const wayFrom = (refusal: string): string => refusal.includes("agent mode") ? "A
  * Where two people would have to say yes, the same paper says that the own yes of this person is enough: without it a signature here would lead
  * to a question that nobody can answer alone. A refusal names the one thing to do next.
  */
-const openNeed = (workspace: string, { page }: Needed) => async (more: Confirmed): Promise<ListPreview | ListSigned> => {
+const openNeed = (workspace: string, need: Needed) => async (more: Confirmed): Promise<ListPreview | ListSigned> => {
   const input = { ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")), terminal: true as const };
-  const never = page === undefined ? commandsRefusal(workspace) : null;
+  const { page, goal } = need, commands = switchesCommands(workspace, need), never = commands ? commandsRefusal(workspace) : null;
   if (never !== null) throw new ListRefusal("NOT_POSSIBLE", never);
-  const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true));
+  // A goal in a folder where commands run already leaves the number of people as it is.
+  const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = (goal !== undefined && !commands) || oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true)) ?? namedOwnerRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`);
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
-  return page === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
+  if (page !== undefined) return await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
+  return goal === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letGoalsRun(input, one ? [] : ["commands"], goal.check);
 };
 /**
  * A step waits for two people and an owner works here alone: where the own yes becomes enough. Null: it is so already, or it cannot be. In doubt AMC
@@ -70,27 +75,30 @@ export async function staysOffHere(workspace: string, need: Needed): Promise<str
   try { await openNeed(workspace, need)({}); return null; }
   catch (error) {
     if (!(error instanceof ListRefusal)) throw error;
-    if (error.code === "NOTHING_TO_CHANGE") return "An owner opened it a moment ago. It counts from your next message on.";
+    // Only the check of the goal is missing, and nobody has named it yet.
+    if (error.code === "NOTHING_TO_CHANGE") return need.goal !== undefined && need.goal.check === undefined ? null : "An owner opened it a moment ago. It counts from your next message on.";
     return error.code === "RULES_NOT_TRUSTED" ? `${error.message} To see what is wrong with them, type amc policy action verify in another terminal window.` : error.message;
   }
 }
 /** True: it is open now. */
 export async function signNeed(workspace: string, need: Needed, say: Say, confirm: Confirm): Promise<boolean> {
-  if (need.page === undefined) say(FENCED);
-  return await shownAndSigned(openNeed(workspace, need), say, confirm, () => true);
+  if (switchesCommands(workspace, need)) say(FENCED);
+  return await shownAndSigned(openNeed(workspace, need), say, confirm, () => true, need.goal !== undefined);
 }
 
 const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };
 type Confirmed = Pick<ListChangeInput, "approve" | "confirmed">;
-async function shownAndSigned(change: (more: Confirmed) => Promise<ListPreview | ListSigned>, say: Say, confirm: Confirm, tells: (words: string) => boolean): Promise<boolean> {
+/** The line that says that the person has to trust this folder once more, before an AI works here again. */
+const trustsAgain = (words: string): boolean => words.includes("amc trust workspace");
+async function shownAndSigned(change: (more: Confirmed) => Promise<ListPreview | ListSigned>, say: Say, confirm: Confirm, tells: (words: string) => boolean, goal = false): Promise<boolean> {
   const seen = await change({});
   for (const line of [...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)]) say(line);
-  if (!await confirm("Sign this for this folder?")) return false;
+  if (!await confirm(goal && !seen.also.some(trustsAgain) ? "Sign this for this folder and start the goal?" : "Sign this for this folder?")) return false;
   await change({ approve: seen.digest, confirmed: seen.weaker });
   return true;
 }
 
 async function signHere(workspace: string, edit: ListEdit, say: Say, confirm: Confirm, tried?: ListChangeInput["tried"]): Promise<boolean> {
   const input: ListChangeInput = { edit, tried, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace) };
-  return await shownAndSigned((more) => changeList({ ...input, ...more }), say, confirm, (words) => words === PACKAGES_RUN || words.includes("amc trust workspace"));
+  return await shownAndSigned((more) => changeList({ ...input, ...more }), say, confirm, (words) => words === PACKAGES_RUN || trustsAgain(words));
 }

@@ -18,13 +18,15 @@ export function plan(schedule: Schedule) {
   const actor: NativeTaskActor = { principalId: `session:LOCAL_USER:${d.ownerUserId}`, agentId: schedule.runAs, demo: false };
   // Pausing, resuming or editing a human-readable title must not reset a spending limit.
   const definition = taskBodyHash({ id: schedule.id, goal: schedule.goal, runAs: schedule.runAs,
-    ...(schedule.calendar ? { calendar: schedule.calendar } : { everyMs: schedule.everyMs }), dispatch: d });
+    ...(schedule.calendar ? { calendar: schedule.calendar } : { everyMs: schedule.everyMs }), dispatch: d, ...(schedule.scope ? { scope: schedule.scope } : {}) });
+  // Only a plan that an owner let read this folder has the two. Studio gives it the tools that read and no other (chatToolNames.ts).
+  const files = d.toolsDigest === undefined ? { tools: "none" as const, maxSteps: 1 } : { tools: "workspace" as const, toolsDigest: d.toolsDigest, maxSteps: d.maxSteps ?? refuse() };
   function request(ordinal: number): NativeTaskStartRequest & { prompt: string } {
     // A deterministic UUIDv8 identifies this occurrence even if the unsigned scheduler state is lost.
     const h = taskBodyHash(["amc/scheduled-task/v1", definition, ordinal]);
     const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
     return { clientRequestId: id, agentId: schedule.runAs, provider: d.provider, ...(d.model ? { model: d.model } : {}),
-      tools: "none", maxTokens: d.maxTokens, maxSteps: 1, prompt: schedule.goal, detached: true };
+      ...files, maxTokens: d.maxTokens, prompt: schedule.goal, detached: true };
   }
   function validate(head: QueueHead, ordinal: number) {
     const a = head.admission;

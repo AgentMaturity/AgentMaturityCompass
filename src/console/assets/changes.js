@@ -11,6 +11,7 @@ import { openActs } from "./changes/open.js";
 import { pullRequestActs } from "./changes/pullRequest.js";
 import { putBackActs, wordsOf } from "./changes/putBack.js";
 import { remarks } from "./changes/remarks.js";
+import { copyActs } from "./changes/takeOver.js";
 import { changesView } from "./changes/view.js";
 import { chosen } from "./choices.js";
 import { start } from "./look/frame.js";
@@ -102,6 +103,7 @@ void start({
     ...back,
     ...checkActs(steps),
     ...commitActs(steps),
+    ...copyActs(steps),
     ...pullRequestActs(steps),
     ...openActs(steps),
     ...folder.acts

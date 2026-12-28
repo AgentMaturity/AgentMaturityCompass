@@ -8,7 +8,7 @@ import { btn } from "./look/kit.js";
 import { openWays, wayActs } from "./look/parts/ways.js";
 import { change, get, loadMine, problem, writes } from "./mine/common.js";
 import { onReturn } from "./self/reads.js";
-import { bodyOf, choices, costWords, fieldsOf, promise, whenWords } from "./schedules/facts.js";
+import { bodyOf, choices, costWords, fieldsOf, filesWords, promise, whenWords } from "./schedules/facts.js";
 import { aiOptions, formView, listView, password } from "./schedules/view.js";
 
 const query = new URLSearchParams(location.search), changing = query.get("change"), planning = query.get("new") === "1" || changing;
@@ -16,7 +16,7 @@ const query = new URLSearchParams(location.search), changing = query.get("change
 /** One question of the person's own chat with the AI that answered it, or null when AMC cannot read it. */
 async function questionOf(id, turn) {
   const { task, events } = await read(id), found = turnsOf(events, task).find(({ n }) => String(n) === turn);
-  return found?.you ? { words: found.you, ai: { provider: found.provider ?? task.provider, model: found.model ?? task.model } } : null;
+  return found?.you ? { words: found.you, folder: task.tools === "workspace", ai: { provider: found.provider ?? task.provider, model: found.model ?? task.model } } : null;
 }
 
 /** The questions, and beside them everything else that AMC does by itself. The second list never keeps the first one away. */
@@ -32,7 +32,9 @@ const load = ({ me }) => loadMine(me, "schedules", async () => {
   if (changing && !plan) return { ...data, result: "This plan is not here any more." };
   // A plan keeps its own AI at the head, also when AMC has no key for it now. The server says so when it is chosen.
   const ais = choices(data.ais, plan || null, question?.ai);
-  return { ...data, form: { fields: fieldsOf(plan || null, question?.words ?? "", agent), ais, digest: data.digest, missing: !!chat && !question, from: chat && "./chat?" + new URLSearchParams({ chat, agent }) } };
+  const fields = fieldsOf(plan || null, question?.words ?? "", agent);
+  // A question from a chat with this folder keeps its files. The tick stands there, and the password signs what it says.
+  return { ...data, form: { fields: { ...fields, folder: fields.folder || Boolean(question?.folder) }, ais, digest: data.digest, missing: !!chat && !question, from: chat && "./chat?" + new URLSearchParams({ chat, agent }) } };
 });
 
 const planAt = (api, id) => api.state.plans.find(plan => plan.id === id);
@@ -59,13 +61,14 @@ const acts = writes({
     const data = new FormData(form), body = bodyOf(data, api.state.form), ai = api.state.form.ais[Number(data.get("ai"))];
     if (!await ready(word => change(api, "schedules", { ...body, password: word }), "p-problem")) return;
     api.set({ pending: { path: "schedules", body, done: "AMC signed the plan and switched it on." } });
-    api.show(password("Sign this plan", [promise(body), costWords(ai), "It then asks without you, for as long as AMC runs. You can pause it at any time."], "save", "Sign and switch on"), { label: "Sign this plan", look: "ask" });
+    const { folder, usualSteps } = api.state.files, files = body.readsFolder && filesWords(folder, body.maxSteps ?? usualSteps);
+    api.show(password("Sign this plan", [promise(body), costWords(ai), ...files ? [files] : [], "It then asks without you, for as long as AMC runs. You can pause it at any time."], "save", "Sign and switch on"), { label: "Sign this plan", look: "ask" });
   },
   async "p-go"(id, _, api) {
     const body = { id, what: "go-on", digest: api.state.digest }, plan = planAt(api, id);
     if (!await ready(() => change(api, "schedules/step", body))) return;
     api.set({ pending: { path: "schedules/step", body, done: "The plan goes on." } });
-    api.show(password("Let it go on", [`${whenWords(plan)}.`, costWords(plan)], "go-on", "Sign and go on"), { label: "Let it go on", look: "ask" });
+    api.show(password("Let it go on", [`${whenWords(plan)}.`, costWords(plan), ...plan.reads ? [filesWords(api.state.files.folder, plan.reads.maxSteps)] : []], "go-on", "Sign and go on"), { label: "Let it go on", look: "ask" });
   },
   async "p-sign"(_, form, api) {
     const field = form.elements.password, word = field.value, { path, body, done } = api.state.pending;
@@ -116,7 +119,9 @@ function followForm(form, api) {
     const kind = new FormData(form).get("kind");
     for (const part of form.querySelectorAll("[data-for]")) part.hidden = part.disabled = !part.dataset.for.split(" ").includes(kind);
     const data = new FormData(form);
+    const { files } = api.state, help = form.querySelector("#p-folder-help");
     fill(form.querySelector("#p-cost"), html`${costWords(api.state.form.ais[Number(data.get("ai"))])}`);
+    if (help) fill(help, html`${filesWords(files.folder, data.get("maxSteps") || files.usualSteps)}`);
     fill(form.querySelector("#p-sum"), html`${promise(bodyOf(data, api.state.form))}`);
   };
   follow();

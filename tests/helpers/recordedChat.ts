@@ -1,4 +1,9 @@
 /** Real records of chats, as the engine leaves them. It only writes; the test makes the folder and removes it. */
+import { writeFileSync } from "node:fs";
+import { encryptExistingLedger } from "../../src/ledger/encryption/encryptMigration.js";
+import YAML from "yaml";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../../src/ops/policy.js";
+import { recordDeliveredContext } from "../../src/prompt/context/nativeCompositionContext.js";
 import { LoopInbox } from "../../src/agent/inbox.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { saveChatSettings, type ChatSettings } from "../../src/setup/nativeChatInput.js";
@@ -11,6 +16,7 @@ export interface RecordedChat {
   readonly end?: "released" | "active" | "sealed";
   /** The AI thought before it answered. */
   readonly thought?: string;
+  readonly contextNote?: string;
   /** The chat that this one is a copy of. */
   readonly parent?: string;
   /** What one tool gave back. */
@@ -25,6 +31,7 @@ export function seedChat(project: string, sessionId: string, question: string, a
   new LoopInbox(session, () => {}).insert("next-turn", question, "followup", { wake: true, demotedFrom: null });
   session.startTurn({ trigger: "user" }); session.startStep();
   session.recordUserMessage(question);
+  if (more.contextNote) recordDeliveredContext(session, session.recordUserMessage(more.contextNote), { turn: 1, step: 1 });
   session.recordRequestHeader({ providerId: more.provider ?? "anthropic", model: more.model ?? "claude-opus-5", params: {}, encoderId: "anthropic-messages", encoderVersion: 1, systemPromptEventId: "prompt", toolSchema: null,
     projectionCutoffEventId: "cutoff", projectionDigest: "projection", sourceEventIds: [], requestBytes: "bytes" });
   if (more.thought !== undefined) session.recordAssistantBlock({ blockIndex: 0, blockKind: "thinking", stopReason: null, content: more.thought });
@@ -38,4 +45,12 @@ export function seedChat(project: string, sessionId: string, question: string, a
   if (more.end === "sealed") { session.close({ reason: "completed" }); session.disposeWithoutClosing(); }
   else if (more.end !== "active") session.releaseWithoutClosing();
   return session;
+}
+
+export async function protectChatRecords(project: string): Promise<void> {
+  const { opsPolicy } = loadOpsPolicy(project);
+  writeFileSync(opsPolicyPath(project), YAML.stringify({ opsPolicy: { ...opsPolicy,
+    encryption: { ...opsPolicy.encryption, protectedLedger: true }, backups: { ...opsPolicy.backups, requireEncryptedBackups: false } } }));
+  signOpsPolicy(project);
+  await encryptExistingLedger(project);
 }

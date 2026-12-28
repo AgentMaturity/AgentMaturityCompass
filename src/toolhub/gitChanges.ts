@@ -6,6 +6,7 @@ import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile
 import { hideKeyLines, utf8 } from "../tools/builtin/fsWritePrimitives.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
 import { isClosedPath } from "./closedPaths.js";
+import { copyTop } from "./copyPlaces.js";
 import { gitIn, GitRefused, NO_GIT, withFilter, type Git } from "./fencedGit.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 
@@ -89,15 +90,16 @@ const nextTurn = (): Promise<void> => new Promise((next) => { setImmediate(next)
 
 /**
  * `closed` names further files whose text stays out of the list. `first` are files that matter most, such as those of the
- * chat: they come first and are there also when the folder holds more than the list. `backend` is for tests.
+ * chat: they come first and are there also when the folder holds more than the list. `copy` looks into this copy of the
+ * folder, and `base` compares with this state of the project and not with the last commit. `backend` is for tests.
  */
 export async function openGitChanges(folder: string, wanted: { readonly path?: string | undefined; readonly lines?: number | undefined; readonly closed?: (path: string) => boolean;
-  readonly first?: ReadonlySet<string>; readonly backend?: SandboxBackend } = {}): Promise<GitChanges> {
-  const workspace = realpathSync(folder), lines = wanted.lines ?? 400, first = wanted.first ?? new Set<string>();
-  const git = await gitIn(workspace, wanted.backend === undefined ? {} : { backend: wanted.backend });
+  readonly first?: ReadonlySet<string>; readonly copy?: string | undefined; readonly base?: string; readonly backend?: SandboxBackend } = {}): Promise<GitChanges> {
+  const main = realpathSync(folder), workspace = wanted.copy === undefined ? main : copyTop(main, wanted.copy), lines = wanted.lines ?? 400, first = wanted.first ?? new Set<string>();
+  const git = await gitIn(main, { copy: wanted.copy, ...(wanted.backend && { backend: wanted.backend }) });
   const [head, newest] = await Promise.all([git("rev-parse", "--is-inside-work-tree"), git("rev-parse", "--verify", "-q", "HEAD")]);
   if (head.code !== 0 || head.text.trim() !== "true") throw new GitRefused(NO_GIT);
-  const base = newest.code === 0 ? "HEAD" : NO_FILES;
+  const base = wanted.base ?? (newest.code === 0 ? "HEAD" : NO_FILES);
   const only = wanted.path === undefined ? [] : ["--", wanted.path];
   const namesOf = async (which: readonly string[]) => {
     const [list, added] = await Promise.all([git(...DIFF, "--raw", "--numstat", "-z", base, ...which), git("ls-files", "-z", "--others", "--exclude-standard", ...which)]);

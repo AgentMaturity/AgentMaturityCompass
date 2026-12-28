@@ -1,5 +1,6 @@
 /** What the signed line of the fence can say since version 4 of the list. An AMC from before refuses such a list as a whole. */
 import { z } from "zod";
+import { nameRefusal } from "./commandNames.js";
 
 /** `**` counts only around a name. In the middle of one the fence could not keep to it. */
 const inTheMiddle = /[^*/]\/?\*\*\/?[^*/]/;
@@ -17,6 +18,8 @@ export const fenceFields = {
   times: z.strictObject({ usual: minutes, longest: minutes }).refine(({ usual, longest }) => usual <= longest, "the usual time must not be higher than the longest").optional(),
   /** Files that a command may neither read nor change, wherever they lie here, written as in `deny.paths` of the file tools. */
   hiddenNames: z.array(z.string().min(1).max(256).refine((name) => !inTheMiddle.test(name), "hiddenNames: write the name of a file or a folder, for example **/.env or **/keys/**")).min(1).max(512).optional(),
+  /** Names of the environment that AMC runs in, such as DATABASE_URL. A command gets them with their values, which never stand here (commandNames.ts). */
+  environmentNames: z.array(z.string().superRefine((name, ctx) => { const message = nameRefusal(name); if (message !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `environmentNames: ${message}` }); })).min(1).max(32).optional(),
   /** On a Mac: a command may start a server on this computer. `reach`: ports of other programs that it may use too (localPorts.ts). */
   localServers: z.strictObject({ reach: z.array(z.number().int().min(1).max(65_535)).max(32) }).optional()
 };

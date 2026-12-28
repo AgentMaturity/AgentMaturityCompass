@@ -13,13 +13,18 @@ import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 const QUESTION = "ask_user", HAND_OVER = ["plan_exit", QUESTION];
 /** What another program asks a person for. Its question carries no step that the page could show, so a chat of the page has no such tool, and AMC tells the program no. */
 export const shownInChat = ({ name }: { readonly name: string }): boolean => name !== "acp_delegate_permission";
+/** What a plan by the clock may use of the signed list. Nobody sits beside it, so it looks at files of this folder and does nothing else:
+ *  no commands, no web, no helpers, no tool program, and no folder outside. */
+const PLAN_READS: readonly string[] = ["fs.read", "glob", "grep", "ls"];
+export const namesForPlan = (offered: readonly string[]): string[] => PLAN_READS.filter((name) => offered.includes(name));
 type Named = readonly { readonly name: string }[];
 const handOver = (signed: Named): string[] => signed.map(({ name }) => name).filter((name) => HAND_OVER.includes(name));
 
 /** The person's own choice, for new chats: "The AI may ask me questions". */
 const mayAsk = (actor: NativeTaskActor): boolean => settingsOf(browserPerson(actor.principalId)).get("chat.questions");
 
-export function namesForNewChat(workspace: string, actor: NativeTaskActor, all: readonly string[], signed: Named, inBackground: boolean): string[] {
+export function namesForNewChat(workspace: string, actor: NativeTaskActor, all: readonly string[], signed: Named, inBackground: boolean, planned = false): string[] {
+  if (planned) return namesForPlan(all);
   const offered = all.filter((name) => shownInChat({ name }));
   if (!ordinaryWorkspace(workspace)) return offered.filter((name) => !RECORD_TOOL_NAMES.includes(name)).sort();
   return [...offered, ...(actor.pageChat && !actor.demo && !inBackground ? handOver(signed).filter((name) => name !== QUESTION || mayAsk(actor)) : [])].sort();

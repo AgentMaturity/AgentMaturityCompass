@@ -49,11 +49,15 @@ import { calendarIsCurrent, calendarScheduleSchema, nextCalendarOccurrence } fro
 export const MAX_CONSECUTIVE_FAILURES = 3;
 const SCHEDULE_SCHEMA_VERSION = 2;
 type Runner = "foreground" | "timer" | "event";
+/** A plan that reads files takes several requests for one answer. Nobody sits beside it, so it gets fewer steps than a chat. */
+export const MOST_PLAN_STEPS = 64;
 const dispatchSchema = z.strictObject({
   kind: z.enum(["timer", "event"]), ownerUserId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   provider: z.enum(STUDIO_NATIVE_PROVIDERS), model: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f*]+$/).optional(),
   maxTokens: z.number().int().positive().max(CHAT_MAX_TOKENS), maxRuns: z.number().int().positive().max(32),
   expiresTs: z.number().int().positive().safe(),
+  /** Both stand beside `scope: ["READ_ONLY"]`: the signed list of tools that counted then, and the most steps of one answer. */
+  toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(), maxSteps: z.number().int().min(2).max(MOST_PLAN_STEPS).optional(),
   followUp: z.strictObject({
     afterMs: z.number().int().min(60_000).max(12 * 3600_000),
     prompt: nativeTaskText.refine(t => !!t.trim())
@@ -90,9 +94,10 @@ const scheduleSchema = z.object({
 }).strict().refine(schedule => (schedule.everyMs === undefined) !== (schedule.calendar === undefined),
   "exactly one of everyMs or calendar is required").refine(schedule => schedule.scope === undefined || parseDelegationScope(schedule.scope).ok,
   "scope must name a nonempty set of valid action classes").refine(s => !s.dispatch ||
-    (s.maxRounds === 1 && !s.scope && !s.objective && (s.everyMs !== undefined || (s.dispatch.kind === "timer" && !s.dispatch.followUp)) && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.id)
+    (s.maxRounds === 1 && (s.scope === undefined ? s.dispatch.toolsDigest === undefined && s.dispatch.maxSteps === undefined
+      : s.scope.length === 1 && s.scope[0] === "READ_ONLY" && s.dispatch.toolsDigest !== undefined && s.dispatch.maxSteps !== undefined && s.dispatch.kind === "timer" && !s.dispatch.followUp) && !s.objective && (s.everyMs !== undefined || (s.dispatch.kind === "timer" && !s.dispatch.followUp)) && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.id)
       && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.runAs) && s.goal.trim() && nativeTaskText.safeParse(s.goal).success),
-    "Studio workflows require a plain task and agent ID, one text turn, an interval or a timer's calendar, and no tools or file objective.");
+    "Studio workflows require a plain task and agent ID, one text turn, an interval or a timer's calendar, and no file objective. Only a timer without a follow-up may read files: scope [READ_ONLY] with toolsDigest and maxSteps in dispatch.");
 
 const schedulesSchema = z.array(scheduleSchema).max(256).refine(
   schedules => new Set(schedules.map(schedule => schedule.id)).size === schedules.length,

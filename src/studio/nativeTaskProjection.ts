@@ -32,7 +32,7 @@ import type { EvidenceEvent } from "../types.js";
 import { listApprovalRequests } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
-import type { NativeTaskApproval, NativeTaskEvent, NativeTaskValidationOutput, NativeTaskHistory, NativeTaskPlan, NativeTaskUsage } from "./nativeTaskTypes.js";
+import type { NativeTaskApproval, NativeTaskEvent, NativeTaskValidationOutput, NativeTaskHistory, NativeTaskPlan, NativeTaskUsage, NativeTaskView } from "./nativeTaskTypes.js";
 import { stepAnswers, type StepAnswer } from "./refusedSteps.js";
 import { opendirSync, lstatSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -313,8 +313,11 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
 }
 
 
+/** `check` holds what the checks said after the last answer, also when a refused step keeps the answer itself unsettled (docs/CONSOLE.md, `/goal`). */
 export function completionForTask(history: NativeTaskProjection | null | undefined, execution: ExecutionStatus | null,
-  validation: NativeValidationResult, requested: boolean, interrupted: boolean) {
-  return taskCompletion({ turn: history?.endingTurn ?? null, check: history?.lastCheck, execution,
+  validation: NativeValidationResult, requested: boolean, interrupted: boolean): NonNullable<NativeTaskView["completion"]> {
+  const check = history?.lastCheck, completion = taskCompletion({ turn: history?.endingTurn ?? null, check, execution,
     requested, validation: requested ? validation : history?.validation ?? validation, interrupted });
+  return interrupted || !check || check.turn !== completion.turn ? completion : { ...completion,
+    check: { status: check.status, reason: check.reason, ...(check.verificationChanged ? { testsChanged: true as const } : {}) } };
 }

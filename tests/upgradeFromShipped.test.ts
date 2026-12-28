@@ -182,7 +182,7 @@ describe("a start refused for a reason other than damaged evidence names the ste
   it("an expired AMC home trust list: renew the list, not restore evidence", () => {
     const { text, nextAction } = refuse('TRUST_LIST_EXPIRED: list "acme-prod" expired at 2026-11-02T00:00:00.000Z');
     expect(nextAction).toBe(TRUST_LIST_NEXT_STEP);
-    expect(text).toContain("raise list.sequence, move list.expiresAt forward, empty signatures and sign it again with your root key");
+    expect(text).toContain("When the list ran out, type amc trust pin-monitor yourself in a terminal. It asks for your yes and renews the list for one year.");
     expect(text).not.toContain("restore the original evidence");
   });
 

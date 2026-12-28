@@ -10,6 +10,7 @@ import { credentialRef } from "../src/credentials/credentialRef.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import { AI_COMPANIES, companyKeyName } from "../src/llm/aiCompanies.js";
 import { companyLeft } from "../src/llm/companyBalance.js";
+import { networkNames } from "../src/net/companyNetwork.js";
 import { activateKillSwitch } from "../src/runtime/killSwitch.js";
 import { a4Workspace } from "./a4/a4Harness.js";
 import { companyStandIn, type CompanyStandIn } from "./a4/companyStandIn.js";
@@ -80,6 +81,8 @@ test("nothing is asked without a key, with a broken one, where a company does no
 });
 
 test("amc usage --left asks each company whose key is saved, and refuses what does not go with it", async () => {
+  // Start with the network settings of amc so the command shares the test's local company server.
+  for (const [name, value] of Object.entries(networkNames(process.env))) vi.stubEnv(name, value);
   const mine = key(), store = new LocalCredentialsService({ watch: false, projectDir: null, workspace: null, includeDotenv: false });
   await store.set(credentialRef("DEEPSEEK_API_KEY"), mine);
   await store.set(credentialRef("ANTHROPIC_API_KEY"), mine);

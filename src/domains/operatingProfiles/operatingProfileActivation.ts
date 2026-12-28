@@ -93,7 +93,7 @@ export type Rule =
   | { kind: "ignore" }
   | { kind: "floor"; absent: number }
   | { kind: "ceiling"; absent: number }
-  | { kind: "trueIsWeaker" | "falseIsWeaker" | "addedIsWeaker" | "removedIsWeaker" }
+  | { kind: "trueIsWeaker" | "falseIsWeaker" | "addedIsWeaker" | "removedIsWeaker"; /** A missing list lets nothing through. Without it a missing list counts as one without a limit. */ absentIsEmpty?: true }
   | { kind: "order"; weakestFirst: readonly string[]; /** Without it a missing value counts as the strictest. */ absentIsWeakest?: true };
 export type Rules = ReadonlyArray<readonly [RegExp, Rule]>;
 
@@ -131,8 +131,10 @@ const TOOLS_RULES: Rules = [
   [/\]\.nativeSandbox\.hiddenNames$/, REMOVED_WEAKER],
   [/\]\.nativeSandbox\.egress(\.allowHosts)?$/, ADDED_WEAKER],
   [/\]\.nativeSandbox\.localServers(\.reach)?$/, ADDED_WEAKER],
+  [/\]\.nativeSandbox\.environmentNames$/, { kind: "addedIsWeaker", absentIsEmpty: true }],
   [/\]\.folders$/, ADDED_WEAKER],
   [/\]\.questions\.skip$/, ADDED_WEAKER],
+  [/\]\.questions\.looking$/, TRUE_WEAKER],
   [/\]\.questions\.always$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
@@ -221,7 +223,7 @@ export function weakenings(config: string, rules: Rules, before: unknown, after:
     case "addedIsWeaker":
     case "removedIsWeaker": {
       // HL-09: a list or block that was absent and is now set added entries only, which this rule never calls weaker.
-      if (rule.kind === "removedIsWeaker" && before === undefined) return [];
+      if (rule.kind === "removedIsWeaker" && before === undefined || rule.absentIsEmpty && after === undefined) return [];
       if (Array.isArray(before) || Array.isArray(after)) {
         if (!Array.isArray(before) || !Array.isArray(after)) return weaker;
         const [from, to] = rule.kind === "addedIsWeaker" ? [before, after] : [after, before];

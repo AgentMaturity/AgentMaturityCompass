@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setMode } from "../src/mode/mode.js";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault, vaultStatus } from "../src/vault/vault.js";
-import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+import { AGENT_ENV_MARKERS, confirmOperatorFactor } from "../src/vault/operatorContext.js";
 import { rememberedUnlockLocation, rememberVaultPassphrase, unlockWithRememberedPassphrase } from "../src/vault/passphraseStore.js";
 import { unlockVaultInteractive } from "../src/vault/vaultCli.js";
 
@@ -98,4 +98,18 @@ describe("remembered vault passphrase in later commands", () => {
     expect(vaultStatus(workspace).unlocked).toBe(true);
     expect(process.env.AMC_VAULT_PASSPHRASE).toBeUndefined();
   });
+});
+
+it.each([true, false])("the confirmation hint names the store only after it unlocked the folder (%s)", async remembered => {
+  const { workspace, env, file } = lockedWorkspace();
+  rememberVaultPassphrase(workspace, PASS, env);
+  if (remembered) unlockWithRememberedPassphrase(workspace, env);
+  const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const ask = vi.fn(async () => PASS);
+  expect(await confirmOperatorFactor(workspace, "amc trust pin-monitor", { ask })).toMatchObject({ how: "typed-passphrase" });
+  expect(ask).toHaveBeenCalledOnce();
+  const hint = write.mock.calls.map(call => String(call[0])).join("");
+  expect(hint.includes("AMC remembers the passphrase of this folder in " + file)).toBe(remembered);
+  expect(hint.includes("amc vault passphrase")).toBe(remembered);
+  expect(hint).not.toContain(PASS);
 });
