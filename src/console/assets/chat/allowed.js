@@ -31,6 +31,13 @@ export function allowedSteps(steps, here = false) {
       ${id && html`<button type="button" class="btn" data-act="allowed-end" data-val="${id}">End the exception</button>`}${covers === "rule" && html`<a class="btn" href="./ai-rules#which-commands">Open the rules</a>`}</div>`)}`;
 }
 
+/** The list as AMC gave it now. Where a yes is gone from it, no answer in this chat says any more until when that yes lasts. */
+function withList({ allowed, decisions = {} }, steps) {
+  const gone = allowed.steps?.some(({ id }) => !steps.some(step => step.id === id));
+  return { allowed: { ...allowed, steps }, ...(gone && { decisions: Object.fromEntries(Object.entries(decisions).map(([key, one]) => [key, one.result?.lasts
+    ? { ...one, result: { ...one.result, detail: one.result.detail.replace(one.result.lasts, ""), lasts: "" } } : one])) }) };
+}
+
 /**
  * Above the message bar. Read again when another chat is open, when the work of this one began or stopped, and when it asks
  * something new: a question can mean that somebody ended a yes elsewhere. After a failed read the last list stays, and the
@@ -46,7 +53,7 @@ export function loadAllowed(api, again = false) {
     const { allowed } = api.state;
     if (api.state.signedOut || allowed?.key !== key) return;
     if (steps === null) api.set({ allowed: { ...allowed, key: "" } });
-    else if (JSON.stringify(allowed.steps) !== JSON.stringify(steps)) api.draw({ allowed: { ...allowed, steps } });
+    else if (JSON.stringify(allowed.steps) !== JSON.stringify(steps)) api.draw(withList(api.state, steps));
   });
 }
 
@@ -89,6 +96,8 @@ async function end(id, button, api, reread) {
 /** The press in the chat, and the one on Approvals. */
 export const endHere = (id, button, api) => end(id, button, api, async () => {
   const { allowed } = api.state;
-  if (allowed) api.draw({ allowed: { ...allowed, steps: await read(allowed.sessionId).catch(() => without(id, allowed.steps)) } });
+  if (!allowed) return;
+  const steps = await read(allowed.sessionId).catch(() => without(id, allowed.steps));
+  api.draw(withList({ ...api.state, allowed }, steps));
 });
 export const endAnywhere = (id, button, api) => end(id, button, api, async () => api.draw({ allowed: await read().catch(() => without(id, api.state.allowed)) }));
