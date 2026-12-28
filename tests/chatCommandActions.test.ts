@@ -70,7 +70,7 @@ vi.mock("../src/settings/register.js", () => ({
   settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
 }));
 vi.mock("../src/setup/terminalChoices.js", () => ({ seesAll: () => false }));
-vi.mock("../src/extensions/hookDesk.js", () => ({ readHooksHere: io.hooks }));
+vi.mock("../src/extensions/hookDesk.js", () => ({ readHooks: io.hooks, readHooksHere: io.hooks }));
 vi.mock("../src/extensions/whenItCounts.js", () => ({ HOOKS_COUNT: "Trust first" }));
 vi.mock("../src/tools/builtin/askUserTool.js", async () => import("../src/utils/terminalEscape.js"));
 
