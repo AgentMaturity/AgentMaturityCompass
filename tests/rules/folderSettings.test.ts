@@ -18,7 +18,7 @@ import { at, ownHome } from "../settings/home.js";
 
 const fixture = vi.hoisted(() => ({ signed: vi.fn(), refused: vi.fn(), plan: vi.fn(), allowed: vi.fn() }));
 vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: fixture.signed, commandVerdict: () => ({ ok: true }) }));
-vi.mock("../../src/toolhub/checkSuggestions.js", () => ({ suggestChecks: () => ({ suggestions: [
+vi.mock("../../src/toolhub/checkSuggestions.js", async original => ({ ...await original<typeof import("../../src/toolhub/checkSuggestions.js")>(), suggestChecks: () => ({ suggestions: [
   { id: "test", command: "npm test", source: "package", shownScript: "vitest", preflight: { ok: true } }, { command: "build" }
 ] }) }));
 vi.mock("../../src/rules/listChange.js", async () => ({ ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: fixture.plan }));
@@ -66,7 +66,7 @@ test("the fence describes time, process and file protections separately", () => 
   const closed = apply(timed, editFenceLimits(root, { home: "closed" }, "darwin"));
   const web = apply(closed, editFenceLimits(root, { afterWeb: { asks: false, closes: true } }));
   const guarded = apply(web, editKeysInFiles(true));
-  expect(fenceLimitsView(guarded, "darwin")).toEqual({ numbers, home: "closed", afterWeb: { asks: false, closes: true }, keys: "refused" });
+  expect(fenceLimitsView(guarded, "darwin")).toEqual({ numbers, home: "closed", names: [], afterWeb: { asks: false, closes: true }, keys: "refused" });
   expect(fenceLimitsView(off).numbers).toBeNull();
   expect(keysChange(web, guarded)[0]).toContain("refuses");
   expect(keysChange(guarded, apply(guarded, editKeysInFiles(false)))[0]).toContain("password");
@@ -120,6 +120,10 @@ test("package sites are grouped and custom ports stay explicit", () => {
   const block = { site: "elsewhere.org", port: 443, stopped: 1, by: "command" as const, letThrough: 0, firstAt: 1, lastAt: 2, what: "fetch" };
   const wanted = wantedSites(root, [block, block, { ...block, site: "example.org" }, { ...block, site: "page.org", by: "web-tool" }]);
   expect(wanted).toEqual(["elsewhere.org"]);
+  const refused = [".example.org", "*.example.org", "intranet.local", "127.0.0.1", "other.example:8443", "elsewhere.org\n", ""];
+  expect(wantedSites(root, refused.map(site => ({ ...block, site })))).toEqual([]);
+  expect(wantedSites(root, [0, 1.5, 65536].map(port => ({ ...block, port })))).toEqual([]);
+  expect(wantedSites(root, [{ ...block, port: 8443 }])).toEqual(["elsewhere.org:8443"]);
   expect(siteLines({ ...sitesNow(root), wanted }).join(" ")).toMatch(/registry.npmjs.org.*example.org.*elsewhere.org/);
   expect(fenceOf(apply(list, editCommandSites(root, { on: false, ...sites }))).fence.egress).toBeUndefined();
   for (const name of ["*", ".com", "closed.org", "example.org:0"]) expect(() => apply(base, editCommandSites(root, { on: true, names: [name] }))).toThrow();
