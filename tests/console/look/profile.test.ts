@@ -50,10 +50,10 @@ screen("profile", ".y-badge", () => {
   const [one] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/auth/logout")),
     page.getByRole("button", { name: "End it" }).last().click()]);
   expect(one.postDataJSON()).toEqual({ id: "2".repeat(64) });
-  await page.getByText("This sign-in has ended.").waitFor();
+  await page.locator("#main").getByText("This sign-in has ended.").waitFor();
   const [others] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/auth/logout")), press(page, "End all the others")]);
   expect(others.postDataJSON()).toEqual({ everywhere: true });
-  await page.getByText("All other sign-ins have ended.").waitFor();
+  await page.locator("#main").getByText("All other sign-ins have ended.").waitFor();
   await page.getByText("Anthropic", { exact: true }).waitFor();
   await press(page, "Change it");
   const password = page.getByRole("dialog", { name: "Change your password" });

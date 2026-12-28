@@ -37,7 +37,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
       await page.locator("#c-in").fill("And masks?");
       await picture(page, "new-rules-1440-dark");
       await button(page, "Go on under the new rules").click();
-      await page.getByText("From here the new rules count.").first().waitFor();
+      await page.locator(".c-scroll").getByText("From here the new rules count.").waitFor();
       expect(chats.sent.find(({ path }) => path.endsWith("/fork"))!.body).toEqual({ clientRequestId: expect.any(String), expectedRevision: 1, whole: true, newTools: true, replaces: true });
       await words(page, "Gloves cost 4.").waitFor();
       expect(await page.locator(".c-scroll").innerText()).toContain("1 step");
@@ -59,7 +59,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
       await button(page, "New chat from here").click();
       await page.getByText("its words and its steps").waitFor();
       await button(page, "New chat from here").click();
-      await page.getByText("A new chat from here.").first().waitFor();
+      await page.locator(".c-scroll").getByText("A new chat from here.").waitFor();
       expect(chats.sent.at(-1)!.body).toEqual({ clientRequestId: expect.any(String), expectedRevision: 1, whole: true });
       await words(page, "Gloves cost 4.").waitFor();
     }, { chats });

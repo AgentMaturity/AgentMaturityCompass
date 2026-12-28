@@ -56,7 +56,7 @@ screen("users", "#userRows tr", () => {
   await page.fill("#phoneCode", "123456");
   const [reset] = await Promise.all([page.waitForRequest(req => req.url().endsWith("/users/password")), press(page, "Save the new password")]);
   expect(reset.postDataJSON()).toEqual({ username: "rosa.lind", password: chosen, oneTimeCode: "123456" });
-  await page.getByText(/New password saved for rosa.lind/).waitFor();
+  await page.locator("#main").getByText(/New password saved for rosa.lind/).waitFor();
   await page.locator(".y-bar").getByText("Take rosa.lind out").click();
   await page.getByRole("dialog").getByText("Take rosa.lind out", { exact: true }).click();
   await page.getByText("Taken out").waitFor();

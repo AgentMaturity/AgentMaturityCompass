@@ -68,7 +68,7 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
       await page.getByRole("link", { name: "Back to the chat" }).click();
       await expect.poll(() => asked).toEqual(["beforeunload"]);
       await page.getByRole("button", { name: "Let an AI review this" }).click();
-      await page.getByText("Put your remarks into the chat first, or remove them.").first().waitFor();
+      await page.locator("#toast").getByText("Put your remarks into the chat first, or remove them.").waitFor();
 
       now = { ...data, files: [file, { ...file, path: "z.txt", text: "@@ -3,3 +3,3 @@\n a\n-other\n+B\n c" }] };
       await put.click();

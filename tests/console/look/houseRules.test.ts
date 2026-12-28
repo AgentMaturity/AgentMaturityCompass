@@ -53,7 +53,7 @@ screen("house-rules", ".y-pill", () => {
   expect(request.postDataJSON().config.budgets.perAgent.default.daily.maxLlmRequests).toBe(1000);
   expect(request.postDataJSON().expectedDigest).toBe("a".repeat(64));
   await press(page, "Put it back");
-  await page.getByText("It is 500 again.").waitFor();
+  await page.locator("#main").getByText("It is 500 again.").waitFor();
   await page.locator('[data-val="sets"]').first().click();
   await press(page, "Compare Code Agent");
   const box = page.getByRole("dialog");
@@ -74,7 +74,7 @@ screen("house-rules", ".y-pill", () => {
   const [save] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/approval/edit")), press(page, "Save this rule")]);
   expect(save.postDataJSON()).toEqual({ expectedDigest: "b".repeat(64), actionClass: "WRITE_HIGH", requiredApprovals: 2, ttlMinutes: 30, requireDistinctUsers: true,
     rolesAllowed: ["OWNER","APPROVER","AUDITOR"], confirmWeaker: true, confirmDigest: "d".repeat(64) });
-  await page.getByText("waits 30 minutes").waitFor();
+  await page.locator("#main").getByText("waits 30 minutes").waitFor();
   await page.locator("#allowed-ais").getByRole("button", { name: "Change" }).click();
   await page.uncheck("#sw-ollama");
   await press(page, "Next");

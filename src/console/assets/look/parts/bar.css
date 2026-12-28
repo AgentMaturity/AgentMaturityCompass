@@ -228,6 +228,11 @@
   scrollbar-width: thin;
 }
 
+/* Keep space for the conversation and its newest-line button in a short window. */
+@media (max-height: 700px) {
+  .c-talk .c-waiting { max-height: 18vh; }
+}
+
 .c-waiting > p {
   display: flex;
   flex-wrap: wrap;
