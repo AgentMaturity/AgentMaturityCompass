@@ -72,6 +72,10 @@ function tell(view, before) {
 }
 
 const address = (task, stop = "") => `/api/v1/native-tasks/${task.taskId}/background${stop}?agentId=${encodeURIComponent(agent())}`;
+/** Whether a command of this chat runs on now, or waits for a yes. AMC says it at this moment, for a goal (goOn.js). */
+export const runsBeside = async ({ task }) => Boolean(task)
+  && (await apiNativeRequest(address(task), { signal: AbortSignal.timeout(15_000) })).commands.some(({ state }) => state !== "ended");
+
 async function look(api) {
   clearTimeout(timer);
   const { task } = now(api.state), mine = last, before = mine.list;

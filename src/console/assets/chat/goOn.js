@@ -10,6 +10,7 @@ import { owner } from "../self/facts.js";
 import { same } from "./ais.js";
 import { ask, clean, refuse } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
+import { runsBeside } from "./background.js";
 import { everyLine } from "./every.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
@@ -28,16 +29,21 @@ export function count(task) {
 const asked = ({ sent, chat }) => sent?.id ?? chat?.task.lastClientRequestId;
 const rounds = (many) => many === 1 ? "1 round" : `${many} rounds`;
 
+const TOUCHED = "the AI changed files that the checks use. Look at what changed";
+const BESIDE = "a command still runs in the background, and AMC does not count checks beside it. Stop it first";
 /** Why the checks gave no result, by what the record says (src/agent/turnVerification.ts). */
 const NO_RESULT = {
   "check-approval-not-given": "a check did not get a yes", "check-timed-out": "a check took too long", "check-cancelled": "a check was stopped",
   "check-refused-before-run": "the rules here or the limit for today did not let a check run",
   "check-before-last-change": "a file changed after the checks ran",
-  "background-work-running": "a command still runs in the background, and AMC does not count checks beside it. Stop it first"
+  "background-work-running": BESIDE
 };
+/** Whether the last answer changed files that an owner lets AMC watch for the checks, such as tests. The record says it for every answer, whatever ended it. */
+const touched = ({ completion: { reason, check } = {} }) => check?.testsChanged === true || reason === "checks-modified";
 /** What the checks of the folder said after the last answer: "passed", "failed", or why there is no result. */
-function checked({ completion: { status, reason, check } = {} }) {
-  if (check?.testsChanged || reason === "checks-modified") return "the AI changed files that the checks use. Look at what changed";
+function checked(task) {
+  const { completion: { status, reason, check } = {} } = task;
+  if (touched(task)) return TOUCHED;
   // A command that passed can depend on files of the folder. AMC says so under the answer, and here it counts, as in the terminal.
   if (status === "checks-passed" || reason === "editable-check" || check?.status === "changed-and-checked-pass") return "passed";
   if (reason === "checks-failed" || check?.status === "changed-and-checked-fail") return "failed";
@@ -74,10 +80,13 @@ const stop = (api, why) => {
 /** The two ways in which AMC writes that a step got no yes (src/tools/toolPipeline.ts, src/agent/approvalGate.ts). */
 const noYes = /^\[amc\] approval denied: |^\[amc:approval\] /;
 const because = (why) => `AMC stopped going on, because ${why}.`;
+const notYet = ({ goal, sent }) => `${goal ? "The goal is not reached" : "The checks did not pass"} after ${rounds(sent)}: `;
 
 /** Why AMC does not send the next message, or "". `goal`: the checks measure it, and not the list. */
 function halts(state, view, { id, sent, most, done, goal }) {
   const { task, fail } = view, end = task?.turnEndReason, has = count(task), byChecks = goal !== undefined;
+  // Each answer is compared only with the files as it found them. So this ends the work at once, whatever ended the answer.
+  if (byChecks && task && id === task.lastClientRequestId && touched(task)) return `${notYet({ goal, sent })}${TOUCHED}.`;
   if (!task || fail || state.pending || state.stale) return because("the last answer did not work out");
   if (task.pausedByPerson) return because("you paused this chat");
   if (end === "cancelled") return because("the answer was stopped");
@@ -90,9 +99,8 @@ function halts(state, view, { id, sent, most, done, goal }) {
   if (end !== "complete" && end !== "max_steps") return because("the last answer did not work out");
   if (!same(state.ai, task)) return because("you chose another AI");
   if (byChecks) {
-    const not = `${goal ? "The goal is not reached" : "The checks did not pass"} after ${rounds(sent)}: `;
-    if (end === "complete" && result !== "failed") return `${not}${result}.`;
-    if (sent >= most) return `${not}all rounds are used.`;
+    if (end === "complete" && result !== "failed") return `${notYet({ goal, sent })}${result}.`;
+    if (sent >= most) return `${notYet({ goal, sent })}all rounds are used.`;
   } else {
     if (!has) return because("there is no list to go by");
     if (has.open === 0) return has.stuck > 0 ? because("the steps that are left are stuck") : "AMC stopped going on: everything on the list is done.";
@@ -120,6 +128,12 @@ function wordsFor({ goal }, sent, task) {
 async function send(api, run, byItself = false) {
   const task = api.state.chat?.task, sent = run.sent + 1, text = `${wordsFor(run, sent, task)} (AMC sent this for you, ${sent} of ${run.most}.)`;
   api.set({ goOn: { ...run, sent, text, done: count(task)?.done, sending: true } });
+  // Such a command can change files between two answers, where no answer is compared, and beside it no check counts.
+  const beside = run.goal !== undefined && await runsBeside(now(api.state)).catch(() => null);
+  if (api.state.goOn?.text !== text) return false; // the person stopped it meanwhile
+  const no = beside === null ? because("this page got no answer from AMC") : beside ? run.sent === 0 ? `AMC did not start, because ${BESIDE}.` : `${notYet(run)}${BESIDE}.`
+    : now(api.state).busy && because("you wrote to the AI");
+  if (no) { stop(api, no); return false; }
   const went = await ask(api, text, [], undefined, false, byItself);
   if (went === false && api.state.goOn?.text === text) stop(api, because("the message could not go out"));
   return went;
@@ -174,8 +188,9 @@ const needsCheck = (problem, me) => html`<h2 tabindex="-1">A goal needs a check<
   <div class="actions">${btn(owner(me) ? "Find checks for this project" : "See the checks", { to: "./ai-rules#checks", go: true })}${btn("Not now", { act: "amc-shut" })}</div>`;
 
 /** Before anything goes out: what measures the goal, what ends it, and how many rounds at most. One press starts it. */
-const howMany = (names, goal) => html`<h2 tabindex="-1">Work until the checks pass</h2>
+const howMany = (names, goal, task) => html`<h2 tabindex="-1">Work until the checks pass</h2>
   ${goal && html`<p><strong>${goal.length > 200 ? `${goal.slice(0, 200)}…` : goal}</strong></p>`}
+  ${task && touched(task) && html`<p>In the last answer, the AI changed files that the checks use. AMC takes them as they are now, so look at them before you start.</p>`}
   <p>After each answer that changed files, AMC runs the checks of this folder${names.length > 0 && html`: ${names.join(", ")}`}. ${goal ? "The goal is reached" : "The work is done"} when they pass. What the AI says about it does not count.</p>
   <p>Each round costs a question to the AI, and your limits for a chat hold over all rounds. What needs your yes still needs it. It stops when an answer changes no file and when the AI needs you. Keep this page open.</p>
   <p id="c-rounds">How many rounds at most?</p>
@@ -183,8 +198,8 @@ const howMany = (names, goal) => html`<h2 tabindex="-1">Work until the checks pa
 
 /** Opens the box, or says what is missing first. `goal`: the words of the person, or "" after a check that failed. */
 async function offerGoal(api, goal) {
-  const { open } = api.state, { names, problem } = await checksHere(now(api.state));
-  if (api.state.open === open) api.show(problem ? needsCheck(problem, api.me) : howMany(names, goal), { label: problem ? "A goal needs a check" : "Work until the checks pass", look: "ask" });
+  const { open } = api.state, view = now(api.state), { names, problem } = await checksHere(view);
+  if (api.state.open === open) api.show(problem ? needsCheck(problem, api.me) : howMany(names, goal, view.task), { label: problem ? "A goal needs a check" : "Work until the checks pass", look: "ask" });
 }
 
 const goalIn = (typed) => clean(typed).replace(/^\/goal/, "").trim();

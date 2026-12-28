@@ -281,6 +281,8 @@ AMC sends your goal to the AI. After each answer that changed files, AMC itself 
 - After an answer whose checks failed, **Let the AI repair it until the checks pass** starts the same work without a goal of your own.
 - The line above the message box shows the round. **Stop going on** ends it.
 - It ends by itself when the rounds are used, when an answer changes no file, when a check cannot run, and when the AI needs you. The line then says why.
+- It ends at once when the AI changed a file that AMC watches for the checks, such as a test. An owner [names these files](AGENT_LOOP_CONTINUITY.md#checks-after-a-turn-that-changed-files) in the signed list. Such a goal never counts as reached.
+- No round starts while a command runs in the background, because AMC does not count checks beside it. Stop the command first.
 - Your limits for the chat in tokens and in dollars count over all rounds. What needs your yes still needs it.
 - `/goal` alone says how the last goal of this open chat ended. `/goal again` starts it once more.
 - Leave the page open. A reload or another chat ends the rounds. Your files and the chat stay.
