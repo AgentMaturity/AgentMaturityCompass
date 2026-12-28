@@ -159,7 +159,7 @@ describe("HL-17: case-execution sessions out of usage", () => {
     // The agent filter and the window apply before the count: a stamped request they drop is not "left out".
     expect(foldUsageReport(rows, { ...window, agentId: "default" }, "signed-rows (unanchored)").excluded.requests).toBe(1);
     expect(foldUsageReport(rows, { ...window, until: 1 }, "signed-rows (unanchored)").excluded.requests).toBe(0);
-    expect(renderUsageReport(plain)).toContain("Left out 2 requests from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts them.");
+    expect(renderUsageReport(plain)).toContain("Left out 2 requests of test runs (eval suites, the AI that judges answers, the editor of amc evolve and trials of experiments). --include-eval counts them.");
     expect(renderUsageReport(all)).not.toContain("Left out");
   });
 
