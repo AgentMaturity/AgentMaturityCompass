@@ -122,6 +122,16 @@ describe("web_search", () => {
     expect(receipts.at(-1)).toMatchObject({ auditType: "NATIVE_WEB_SEARCH", decision: "deny" });
   });
 
+  it("asks no search service for blank words, and an address in a question is an ordinary question", async () => {
+    const { record } = receiptsTo(workspace);
+    const asked: string[] = [];
+    const tool = webSearchTool({ record, provider: { id: "fixture", origin, search: async ({ query }) => { asked.push(query); return []; } } });
+    await expect(tool.body(exec("web_search", { query: "   " }))).rejects.toThrow();
+    expect(asked).toEqual([]);
+    await tool.body(exec("web_search", { query: "http://localhost:3000 refused to connect" }));
+    expect(asked).toEqual(["http://localhost:3000 refused to connect"]);
+  });
+
   it("returns labelled results through the SearXNG provider, one request per query, with one allow receipt", async () => {
     const { record, receipts } = receiptsTo(workspace);
     served.length = 0;
