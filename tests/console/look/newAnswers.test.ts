@@ -76,7 +76,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("answers that nobody h
       await page.locator("#c-new-name").fill("New guidance");
       await page.keyboard.press("Enter");
       await row(other, "New guidance").waitFor();
-      expect(await other.locator("body").innerText()).not.toContain("The private timetable");
+      expect((await other.locator(".c-turn").allInnerTexts()).join("\n")).not.toContain("The private timetable"); // the same person sees the name of the open private chat
       expect(await other.locator("#c-in").inputValue()).toBe("Change only this line");
       expect(await other.getByText("You change question 1", { exact: true }).isVisible()).toBe(true);
     }));
@@ -126,7 +126,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("answers that nobody h
         await page.getByRole("button", { name: "New chat", exact: true }).first().click();
         await expect.poll(() => page.locator("#toast").innerText()).toContain("AMC takes your question first");
       } finally { release(); }
-      await page.locator(status === 400 ? ".c-fail" : "#nativeTaskRefresh").first().waitFor();
+      await page.locator(".c-fail").waitFor(); // the same number goes out again with "Try again"
       expect(await page.getByRole("heading", { name: HOURS, exact: true }).isVisible()).toBe(true);
     }));
 

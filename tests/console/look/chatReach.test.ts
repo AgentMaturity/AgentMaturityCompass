@@ -54,7 +54,7 @@ const CHAT: Record<string, State> = {
     show: (page) => page.getByRole("button", { name: "Ask the AI for more" }).waitFor(),
     chats: () => { const chats = clinic(); for (const { view } of chats.chats.values()) chats.chats.delete(view.taskId); chats.add(["One", "First.", "Two", "Second.", "Three", "Third."], { at: Date.now() - 9 * 3_600_000 }); return chats; }
   },
-  "the files of the folder": { show: async (page) => { await page.locator("#c-in").pressSequentially("Read @"); await box(page).getByText("2 files.").waitFor(); }, chats: () => clinic({ folder: true, files: ["src/app.ts", "my notes.md"] }), at: "?chat=new&folder=1" },
+  "the files of the folder": { show: async (page) => { await page.locator("#c-in").pressSequentially("Read @"); await box(page).getByText("2 files.").first().waitFor(); }, chats: () => clinic({ folder: true, files: ["src/app.ts", "my notes.md"] }), at: "?chat=new&folder=1" },
   "a failure": { show: async (page) => { await ask(page); await page.locator(".c-fail").waitFor(); }, chats: failing },
   "two answers": { show: async (page) => { await both(page); await page.getByRole("button", { name: "Take GPT's answer" }).waitFor(); }, chats: quick },
   "two answers, and one failed": { show: async (page) => { await both(page); await page.getByRole("button", { name: "Go on with Claude" }).waitFor(); }, chats: failing },

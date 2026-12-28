@@ -229,6 +229,7 @@ function terminal() {
     workspace: root,
     sessionId: "c",
     tools: "workspace",
+    switches: () => [],
     own,
     question,
     change,
