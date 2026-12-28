@@ -1,0 +1,316 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { expect, test, vi } from "vitest";
+import { createChatClipboard } from "../src/setup/nativeChatClipboard.js";
+import { sessionDetailLines, whyNoAnswer } from "../src/setup/nativeChatFailure.js";
+import { chatBegun, isPrivateChat, openingOf } from "../src/setup/nativeChatOpening.js";
+import { askAboutPlan, planReady } from "../src/setup/nativeChatPlanReady.js";
+import { whereItStands } from "../src/setup/whereItStands.js";
+import { extensions, load, unload } from "../src/setup/chat-commands/extensions.js";
+import { mode } from "../src/setup/chat-commands/mode.js";
+import { mayLeaveSteps, turned } from "../src/setup/chat-commands/own.js";
+import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
+
+const io = vi.hoisted(() => ({
+  spawn: vi.fn(),
+  tasks: vi.fn(),
+  rows: vi.fn(),
+  handed: vi.fn(),
+  events: vi.fn(),
+  waits: vi.fn(),
+  todo: vi.fn(),
+  changes: vi.fn(),
+  sees: vi.fn(),
+  operator: vi.fn(),
+  give: vi.fn(),
+  standing: vi.fn(),
+  end: vi.fn()
+}));
+// Use the same terminal escape function without loading the interactive question tool.
+vi.mock("../src/tools/builtin/askUserTool.js", () => import("../src/utils/terminalEscape.js"));
+vi.mock("node:child_process", () => ({ spawnSync: io.spawn }));
+vi.mock("../src/harness/harnessRows.js", () => ({ askedBeforeAll: () => true }));
+vi.mock("../src/session/requestHeaderMeta.js", () => ({
+  parseRequestHeaderMeta: () => ({ providerId: "ollama", model: "small", toolSchemaEventId: null })
+}));
+vi.mock("../src/session/sessionRewindChanges.js", () => ({
+  ChangesRefused: class extends Error {},
+  chatHistory: io.rows,
+  sessionChanges: io.changes
+}));
+vi.mock("../src/settings/chatSettings.js", () => ({ programOptions: (_: unknown, settings: unknown) => settings }));
+vi.mock("../src/studio/nativeTaskDescriptors.js", () => ({
+  NativeTaskDescriptors: class {
+    scan = io.tasks;
+  }
+}));
+vi.mock("../src/studio/nativeTaskPrivate.js", () => ({ isPrivate: (row?: { private: boolean }) => row?.private === true }));
+vi.mock("../src/setup/nativeChatInput.js", () => ({ loadChatSettings: () => null }));
+vi.mock("../src/session/readNativeSessionEvents.js", () => ({ readNativeSessionEvents: io.rows }));
+vi.mock("../src/studio/handedOver.js", () => ({ handedOver: io.handed, sessionWaits: io.waits }));
+vi.mock("../src/session/sessionEventHistory.js", () => ({ loadSessionEventHistory: io.events }));
+vi.mock("../src/tools/builtin/todoTool.js", () => ({ readSessionTodo: io.todo }));
+vi.mock("../src/setup/nativeChatHistory.js", () => ({
+  seesEveryChat: io.sees,
+  sentWords: (_: string, row: { text?: string }) => row.text ?? null
+}));
+vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ when: () => "today" }));
+vi.mock("../src/agent/nativeFailureGuidance.js", () => ({
+  nativeFailureGuidance: (code: string) => ({ code, summary: "Failure", nextAction: "Retry" }),
+  renderNativeRunDiagnostics: () => "diagnostic"
+}));
+vi.mock("../src/agent/nativeRunUsage.js", () => ({ renderNativeRunUsage: () => "usage" }));
+vi.mock("../src/llm/aiFailures.js", () => ({
+  recordedAiFailure: (_: boolean, code: string) => (code === "QUOTA" ? "QUOTA" : null),
+  aiWords: () => "other"
+}));
+vi.mock("../src/approvals/approvalEngine.js", () => ({ cliInitiator: () => "terminal" }));
+vi.mock("../src/approvals/standing/grant.js", () => ({
+  giveSmallChangesAhead: io.give,
+  endYesesOfChat: io.end,
+  standingYesNow: io.standing,
+  smallChangesAheadRefusal: () => null,
+  StandingRefusal: class extends Error {}
+}));
+vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.operator, operatorRefusalText: () => "no operator" }));
+const root = process.env.AMC_HOME!;
+
+test("clipboard uses private numbered files on a local Mac and closes them with the chat", () => {
+  expect(createChatClipboard({}, "linux").picture()).toContain("only on a Mac");
+  expect(createChatClipboard({ SSH_TTY: "tty" }, "darwin").picture()).toContain("another computer");
+  expect(io.spawn).not.toHaveBeenCalled();
+  const clipboard = createChatClipboard({ OPENAI_API_KEY: "fixture" }, "darwin");
+  io.spawn.mockReturnValueOnce({ status: 1 }).mockImplementation((_: string, args: string[]) => {
+    writeFileSync(args[1]!, "sample");
+    return { status: 0 };
+  });
+  try {
+    expect(clipboard.picture()).toContain("no picture");
+    expect(clipboard.picture()).toMatchObject({ name: "clipboard-1.png" });
+    expect(clipboard.picture()).toMatchObject({ name: "clipboard-2.png" });
+    expect(io.spawn.mock.calls[1]?.[2].env.OPENAI_API_KEY).toBeUndefined();
+  } finally {
+    clipboard.close();
+  }
+  expect(existsSync(io.spawn.mock.calls[1]?.[1][1])).toBe(false);
+});
+
+test("a private page chat never becomes a terminal copy and a model switch keeps only compatible choices", () => {
+  const task = {
+    taskId: "page",
+    sessionId: "s",
+    provider: "ollama",
+    model: "local",
+    tools: "workspace",
+    maxSteps: 4,
+    maxTokens: 10,
+    way: "ask-all",
+    settings: { stop: ["end", "done"], autoCompact: false, temperature: 0 },
+    mcp: [{ id: "docs", sha256: "digest" }]
+  };
+  io.tasks
+    .mockReturnValueOnce([{ ...task, private: true }])
+    .mockReturnValueOnce([{ ...task, private: true }])
+    .mockReturnValue([task]);
+  expect(isPrivateChat(root, "s")).toBe(true);
+  expect(() => chatBegun(root, "page")).toThrow("private");
+  expect(openingOf({ workspace: root, session: "page" }, root)).toMatchObject({
+    copy: true,
+    options: { forkFrom: "s", approvalMode: "untrusted" },
+    saved: {
+      model: "local",
+      maxSteps: "4",
+      temperature: "0",
+      autoCompact: false,
+      stop: "end done",
+      servers: [{ name: "docs", sha256: "digest" }]
+    }
+  });
+  const next = openingOf({ workspace: root, session: "page", provider: "other", tools: "none" }, root);
+  expect(next.saved).not.toHaveProperty("model");
+  expect(next.options.approvalMode).toBeUndefined();
+  expect(next.saved?.tools).toBe("workspace");
+});
+
+test("a terminal resume falls back to the latest header and keeps asking before work", () => {
+  io.tasks.mockReturnValue([]);
+  io.rows.mockReturnValue([{ event_type: "request/header", meta_json: "{}" }]);
+  expect(openingOf({ workspace: root, session: "s" }, root)).toMatchObject({
+    copy: false,
+    options: { approvalMode: "untrusted" },
+    saved: { provider: "ollama", model: "small", tools: "none" }
+  });
+  expect(openingOf({ workspace: root, forkFrom: "s" }, root).saved).toBeNull();
+  io.rows.mockImplementation(() => {
+    throw new Error("unreadable");
+  });
+  expect(chatBegun(root, "s")).toMatchObject({ settings: null, asks: {} });
+});
+
+test("failure guidance follows the ending code and never repeats service response text or URL credentials", () => {
+  const summary = {
+    diagnostics: [
+      null,
+      ...["QUOTA", "EMPTY_RESPONSE", "MODEL_UNAVAILABLE", "UNKNOWN"].map((code) => ({ turn: 1, guidance: { code, summary: "private" } })),
+      { turn: 2, origin: "https://pat:password@local.example/path", guidance: { code: "FAILED" } }
+    ]
+  } as unknown as Parameters<typeof whyNoAnswer>[0];
+  expect(whyNoAnswer(summary, 1, "QUOTA")).toContain("/model");
+  expect(whyNoAnswer(summary, 1, "EMPTY_RESPONSE")).toContain("no answer");
+  expect(whyNoAnswer(summary, 1, "MODEL_UNAVAILABLE")).toContain("does not know");
+  expect(whyNoAnswer(summary, 1, null)).toBeNull();
+  expect(whyNoAnswer(summary, 2, null)).toContain("https://local.example.");
+  expect(whyNoAnswer(summary, 2, null)).not.toContain("password");
+  expect(whyNoAnswer(summary, 3, null)).toBeNull();
+  expect(sessionDetailLines(summary).at(-1)).toContain("unavailable");
+});
+
+test("recap respects visibility and distinguishes unreadable data from zero changes", () => {
+  io.sees.mockReturnValueOnce(false).mockReturnValue(true);
+  expect(whereItStands(root, "c")).toBeNull();
+  expect(io.events).not.toHaveBeenCalled();
+  io.events.mockReturnValue({ events: [{ ts: 0, text: "last" }, { ts: 5 }] });
+  io.changes.mockReturnValue({ files: [1, 2], otherSteps: 1 });
+  io.todo.mockReturnValue({ items: [{ status: "completed" }, { status: "open" }] });
+  io.waits.mockReturnValue("plan");
+  expect(whereItStands(root, "c", 14400000)).toMatchObject({
+    away: true,
+    line: expect.stringMatching(/last.*2 files changed by the file tools.*1 of 2 steps is left.*plan waits/)
+  });
+  io.changes.mockImplementationOnce(() => {
+    throw new Error();
+  });
+  io.todo.mockImplementationOnce(() => {
+    throw new Error();
+  });
+  expect(whereItStands(root, "c", 1)?.line).toMatch(/cannot say.*cannot check/);
+  io.changes.mockReturnValue({ files: [], otherSteps: 0 });
+  io.todo.mockReturnValue(null);
+  expect(whereItStands(root, "c", 1)?.line).toContain("No file changed");
+});
+
+test("only explicit acceptance leaves planning, and unreadable plans remain blocked", async () => {
+  io.rows.mockReturnValue([]);
+  io.handed.mockReturnValueOnce({ kind: "question" }).mockReturnValue({ kind: "plan", text: "Run tests" });
+  const end = { turn: 1, reason: "done" };
+  expect(planReady(root, "s", undefined)).toBeNull();
+  expect(planReady(root, "s", end)).toBeNull();
+  const plan = planReady(root, "s", end)!;
+  const question = vi.fn(),
+    chat = { log: vi.fn(), columns: null, question };
+  question.mockResolvedValueOnce("2").mockResolvedValueOnce(" revise ").mockResolvedValueOnce("3").mockResolvedValue("1");
+  expect(await askAboutPlan(plan, false, chat)).toEqual({ planMode: true, next: "revise" });
+  expect(await askAboutPlan(plan, false, chat)).toEqual({ planMode: true });
+  expect(await askAboutPlan(plan, false, chat)).toEqual({ planMode: false, next: "Do this plan." });
+  io.handed.mockReturnValue({ kind: "plan" });
+  expect(await askAboutPlan(planReady(root, "s", end)!, true, chat)).toEqual({ planMode: true });
+  expect(question).toHaveBeenCalledTimes(4);
+});
+
+function terminal() {
+  const add = { load: vi.fn(), unload: vi.fn(), list: vi.fn(), inspect: vi.fn(), listCommands: vi.fn() };
+  const own = {
+    extensions: add,
+    goOnWith: vi.fn(),
+    small: { waits: false, wait: vi.fn() },
+    asking: { mode: "default", refusal: null },
+    plan: { on: false, refusal: null as string | null },
+    openVault: vi.fn()
+  };
+  const say = vi.fn(),
+    question = vi.fn(),
+    change = vi.fn();
+  const view = {
+    workspace: root,
+    sessionId: "c",
+    tools: "workspace",
+    own,
+    question,
+    change,
+    say,
+    error: say,
+    log: say,
+    amc: async () => ({ code: 0, stdout: "Plugins" }),
+    pick: async () => "addon"
+  } as unknown as ChatCommandView;
+  return { view, say, question, change, own, add };
+}
+
+test("copy consent is needed only when steps stay behind, and a refusal is visible", async () => {
+  const { view, question, say, own } = terminal();
+  question.mockResolvedValueOnce(null).mockResolvedValue("YES");
+  const agree = mayLeaveSteps(view);
+  expect(await agree(false)).toBe(true);
+  expect(await agree(true)).toBe(false);
+  expect(await agree(true)).toBe(true);
+  own.goOnWith.mockRejectedValue(new Error("locked\x1b"));
+  expect(await turned(view.own, {}, say)).toBe(false);
+  expect(say).toHaveBeenCalledWith("locked\\u001b");
+});
+
+test("mode gives the next stricter choice first and requires an operator for small changes", async () => {
+  const { view, say, change, own } = terminal();
+  io.standing.mockReturnValue([]);
+  io.operator.mockReturnValueOnce({ ok: false }).mockReturnValue({ ok: true });
+  await mode.run("next", view);
+  expect(change).toHaveBeenCalledWith({ plan: true });
+  await mode.run("small", view);
+  expect(say).toHaveBeenCalledWith(expect.stringContaining("no operator"));
+  expect(io.give).not.toHaveBeenCalled();
+  io.give.mockResolvedValue({ until: "2026-12-27T00:00:00Z" });
+  await mode.run("small", view);
+  expect(own.openVault).toHaveBeenCalledOnce();
+  expect(say).toHaveBeenCalledWith(expect.stringContaining("still ask"));
+  await mode.run("small", { ...view, sessionId: null });
+  const pending = own.small.wait.mock.calls.at(-1)?.[0] as (id: string) => Promise<void>;
+  await pending("first");
+  expect(io.give).toHaveBeenLastCalledWith(root, expect.objectContaining({ sessionId: "first" }), expect.anything());
+  io.standing.mockReturnValue([{ record: { covers: "small-changes" } }]);
+  await mode.run("usual", view);
+  expect(io.end).toHaveBeenCalledWith(root, "c", "terminal", "small-changes");
+  own.goOnWith.mockResolvedValue(true);
+  await mode.run("everything", view);
+  expect(own.goOnWith).toHaveBeenCalledWith({ approvalMode: "untrusted" }, expect.any(Function));
+});
+
+test("extensions list commands by add-on and report rejected loads and missing names", async () => {
+  const { view, say, add, question } = terminal();
+  add.inspect.mockReturnValueOnce([]).mockReturnValue([{ id: "addon" }, { id: "other" }]);
+  add.listCommands.mockReturnValue([{ extensionId: "addon", name: "help" }]);
+  await extensions.run("", view);
+  await extensions.run("", view);
+  expect(say).toHaveBeenCalledWith("- addon: /help");
+  question.mockResolvedValue(null);
+  await load.run("", view);
+  expect(add.load).not.toHaveBeenCalled();
+  add.load
+    .mockImplementationOnce(() => {
+      throw new Error("signature");
+    })
+    .mockReturnValue({ id: "addon", manifestDigest: "abc" });
+  await load.run("bad", view);
+  await load.run("ok", view);
+  expect(say).toHaveBeenCalledWith("signature");
+  expect(say).toHaveBeenCalledWith(expect.stringContaining("abc"));
+  add.list.mockReturnValueOnce([]).mockReturnValue([{ id: "addon" }]);
+  add.unload.mockReturnValueOnce(false).mockReturnValue(true);
+  await unload.run("", view);
+  await unload.run("missing", view);
+  await unload.run("", view);
+  expect(add.unload).toHaveBeenLastCalledWith("addon");
+  expect(say).toHaveBeenLastCalledWith(expect.stringContaining("recorded stays"));
+});
+
+test("the mode picker marks the current choice and a cancelled choice changes nothing", async () => {
+  const { view, say, own, change } = terminal();
+  io.standing.mockReturnValue([]);
+  const pick = vi.fn().mockResolvedValue(null);
+  await mode.run("", { ...view, pick });
+  expect(pick.mock.calls[0]![1]).toContainEqual(expect.objectContaining({ name: expect.stringContaining("(now)") }));
+  expect(say).toHaveBeenCalledWith("Nothing was changed.");
+  await mode.run("missing", view);
+  expect(say).toHaveBeenCalledWith(expect.stringContaining("/mode usual"));
+  own.plan.refusal = "Planning unavailable";
+  await mode.run("plan", view);
+  expect(say).toHaveBeenCalledWith("Planning unavailable");
+  expect(change).not.toHaveBeenCalled();
+});
