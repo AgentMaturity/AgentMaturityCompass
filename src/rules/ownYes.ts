@@ -75,9 +75,10 @@ export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boo
     const planned = loadActiveCompiledPolicy(workspace)?.runtimePolicy.approvals[actionClass];
     if (planned !== undefined && !alone(planned)) return `A signed plan asks two people for ${what}. That stays until the plan itself asks for one.`;
   } catch { return "AMC could not check the signed plan, so two people have to say yes."; }
-  // Regulated work needs the name of the owner, and only the page asks for that.
-  return terminal && regulatedWorkspace(workspace) ? "This workspace needs a named owner for that." : null;
+  return terminal ? namedOwnerRefusal(workspace) : null;
 }
+/** Regulated work needs the name of the owner, and only the page asks for that. */
+export const namedOwnerRefusal = (workspace: string): string | null => regulatedWorkspace(workspace) ? "This workspace needs a named owner for that." : null;
 
 /** Whether this list has a tool of the kind that asks for the own yes. */
 const inUse = ({ tools }: ToolsConfig, kind: OwnYesKind): boolean => tools.allowedTools.some(({ name, context, nativeSandbox }) =>

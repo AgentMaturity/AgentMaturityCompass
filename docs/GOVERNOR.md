@@ -76,7 +76,8 @@ The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when A
 
 ## The rules in a terminal
 
-`amc rules show` prints the same rules, and `amc rules try git push` says whether that would run. Nothing starts.
+`amc rules` prints the same rules, and `amc rules try git push` says whether that would run. Nothing starts. `amc rules --help`
+names every command for the rules.
 
 | Command | What it does |
 | --- | --- |
