@@ -5,7 +5,9 @@
  * developers.openai.com/api/docs/guides/tools-web-search, read on 2026-12-28.
  */
 import { z } from "zod";
-import { hostOf, readAis, searchCompany, type SearchCompany } from "../workspaceAis.js";
+import { canonicalHost } from "../../enforce/egressAllowlist.js";
+import { loadOriginPolicy } from "../../tools/builtin/nativeToolBreadth/originPolicy.js";
+import { hostOf, readAis, searchCompany, searchPlace, type SearchCompany } from "../workspaceAis.js";
 import { address, clean } from "./webEvidence.js";
 import { claudeSearchTool, openaiSearchTool, searchFee, type WebRules } from "./webLimits.js";
 
@@ -84,11 +86,14 @@ const WAYS: Readonly<Record<SearchCompany, Way>> = {
 /** The company by the name that a person knows from its chat, and the AI there that searches. */
 export const searchWay = (company: SearchCompany): Pick<Way, "name" | "model" | "path"> => WAYS[company];
 
-/** For the question before a search: who gets the words, and what it costs. */
+/** For the question before a search: who gets the words, and what it costs. A chat can name a server of its own (`--web-search-searxng`) where the signed rules list one, and nothing here knows which chat did. */
 export function whoSearches(workspace: string): string[] {
   try {
     const { service } = readAis(workspace).file.ais.search, company = searchCompany(service);
-    return service === "" ? [] : [company === null ? `${hostOf({ baseUrl: service })} gets these words.` : `${searchWay(company).name} gets these words. A search costs about one cent.`];
+    if (service === "") return [];
+    const usual = canonicalHost(new URL(searchPlace(service)).hostname), others = loadOriginPolicy(workspace, "web_search").hosts.some(host => host !== usual);
+    return [company === null ? `${hostOf({ baseUrl: service })} gets these words.` : `${searchWay(company).name} gets these words. A search costs about one cent.`,
+      ...(others ? ["If this chat was started with a search server of its own, that server gets them instead."] : [])];
   } catch { return []; } // the search itself says what is wrong
 }
 
