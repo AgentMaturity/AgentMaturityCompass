@@ -97,7 +97,7 @@ function argumentsRecognised(spec: { short: string; long?: readonly string[] }, 
   });
 }
 /** A program on the local list, named bare or by its system path, with only arguments the list recognises. */
-function localProgram(binary: unknown, argv: readonly unknown[]): boolean {
+export function localProgram(binary: unknown, argv: readonly unknown[]): boolean {
   if (typeof binary !== "string" || (binary.includes("/") && !SYSTEM_DIRS.has(dirname(binary)))) return false;
   const spec = Object.hasOwn(LOCAL_PROGRAMS, basename(binary)) ? LOCAL_PROGRAMS[basename(binary)] : undefined;
   return spec !== undefined && argumentsRecognised(spec, argv);
@@ -137,7 +137,7 @@ function secretPath(workspace: string, path: string): boolean {
 }
 
 /** What the arguments of a shell program reach: a URL, a path outside the workspace, a secret, or something AMC cannot read. */
-function argumentReach(workspace: string, argv: readonly unknown[]): { outside: boolean; secret: boolean; folder: boolean } {
+export function argumentReach(workspace: string, argv: readonly unknown[]): { outside: boolean; secret: boolean; folder: boolean } {
   let outside = false, secret = false, folder = false, words = false;
   for (const raw of argv) {
     const token = String(raw), option = !words && token.startsWith("-") && token !== "-";

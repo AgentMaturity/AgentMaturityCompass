@@ -250,8 +250,14 @@ without a question**. Every other command asks, as before.
   command.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
-- **Let agents look around** adds `ls`, `ls -la`, `pwd`, `git status`, `git status --short`, `git log --oneline -20` and
-  `git branch` in one step.
+- **Let agents look around** covers all commands that only look, in one step: `cat`, `cmp`, `cut`, `diff`, `du`, `file`,
+  `grep`, `head`, `ls`, `pwd`, `stat`, `tail`, `wc` and `which`, and of Git the lines `git status`, `git status --short`,
+  `git log --oneline -20` and `git branch`. So `ls src`, `cat README.md` and `grep -n price src/cart.ts | head` run
+  without a question. They also show the AI what stands in files that are not closed.
+
+AMC lets a command look only when it can read the whole line and place each word in it. It asks when a file is closed or
+lies outside the folder, also behind a link, and when it does not know an option. It also asks before `grep -r` in a folder
+that holds Git's own folder, because an address in there can carry a password.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
 another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
@@ -270,7 +276,8 @@ Limits, freezes and stricter rules for one agent count as before. The step in th
 npm test.", and the signed record holds the rule and the fingerprint of the list. AMC reads the signed list again just before
 the command starts, so a change in between stops it.
 
-In `.amc/tools.yaml` these are `questions.skip` and `questions.always` of the tool `bash`, with `version: 4`.
+In `.amc/tools.yaml` these are `questions.skip`, `questions.looking: true` and `questions.always` of the tool `bash`, with
+`version: 4`. A list that names single lines such as `ls -la` under `questions.skip` holds for exactly these lines.
 
 ## Stricter rules for one agent
 

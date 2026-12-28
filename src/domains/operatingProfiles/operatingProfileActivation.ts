@@ -133,6 +133,7 @@ const TOOLS_RULES: Rules = [
   [/\]\.nativeSandbox\.localServers(\.reach)?$/, ADDED_WEAKER],
   [/\]\.folders$/, ADDED_WEAKER],
   [/\]\.questions\.skip$/, ADDED_WEAKER],
+  [/\]\.questions\.looking$/, TRUE_WEAKER],
   [/\]\.questions\.always$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],

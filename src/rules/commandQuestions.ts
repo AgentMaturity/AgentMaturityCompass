@@ -1,8 +1,8 @@
 /**
  * "Runs without a question" and "Always asks": what the signed line for commands says about one command. The order is
- * never, always asks, without a question, asks. A rule that takes the question away names one whole command, and it counts
- * only in a chat of AMC, only inside the fence, and only while one yes would be enough. The gate of the chat, the pipeline
- * and the check just before the start each ask here anew. Nobody hands the answer on.
+ * never, always asks, without a question, asks. A rule that takes the question away names one whole command, or all that
+ * only look at this folder. It counts only in a chat of AMC, only inside the fence, and only while one yes would be enough.
+ * The gate of the chat, the pipeline and the check just before the start each ask here anew. Nobody hands the answer on.
  */
 import { basename } from "node:path";
 import { existsSync } from "node:fs";
@@ -14,7 +14,8 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { commandVerdict, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { approvalRuleForCall, commandsFenced } from "./callRule.js";
-import { commandsKeepNames, isName, openForCommands } from "./keptNames.js";
+import { commandsKeepNames, isName, LOOKS, openForCommands } from "./keptNames.js";
+import { looksOf, readsOnly, wholeLine } from "./onlyLooks.js";
 import { proposedDenyPattern } from "./ruleProposal.js";
 
 const COMMAND = { toolName: "bash", actionClass: "WRITE_HIGH" } as const;
@@ -31,6 +32,7 @@ const PUBLISHES = new Set(["publish", "unpublish", "deprecate", "deploy", "relea
   "delete", "del", "destroy", "remove", "drop", "purge", "wipe", "reset", "erase"]);
 /** Whether a command deletes, moves away or sends. No rule and no yes for a whole chat takes the question away then. */
 export function deletesOrSends(words: readonly string[]): boolean {
+  if (readsOnly(words)) return false; // `cat docs/release.md` reads a file, whatever its name says
   const [program = "", ...rest] = words.slice(words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))), name = basename(program).toLowerCase();
   // `npm run release:all` names what it does in the same way as `npm publish`.
   return ALWAYS.has(name) || rest.some((word) => WITH_WORD[name]?.has(word) || (name !== "git" && word.toLowerCase().split(/[^a-z]+/).some((part) => PUBLISHES.has(part))));
@@ -89,9 +91,8 @@ export function questionFor(workspace: string, list: ToolsConfig, args: Readonly
   const reading = readShellCommand(command);
   const always = tool.questions?.always?.find((words) => { const pattern = proposedDenyPattern(words); return pattern === null || denyPatternHits(new RegExp(pattern, "i"), command, reading); });
   if (always !== undefined) return { is: "always", rule: always };
-  // A command that another one starts (`env ls`) makes the reading longer than the line. Then the words do not say all, and it asks.
-  const whole = (workdir === undefined || workdir === ".") && reading.unread === null && reading.commands.length === reading.plan.segments.length;
-  const free = whole ? reading.commands.map((one) => needsAsking(one) ? undefined : skipOf(tool, one)) : [];
+  const commands = workdir === undefined || workdir === "." ? wholeLine(reading) : [], looks = tool.questions?.looking === true ? looksOf(workspace, list, commands) : [];
+  const free = commands.map((one, at) => looks[at] === true ? LOOKS : needsAsking(one) ? undefined : skipOf(tool, one));
   return free.length > 0 && !free.includes(undefined) && askRefusal(workspace, list) === null ? { is: "free", rule: [...new Set(free)].join(", ") } : { is: "asks", rule: null };
 }
 const skipOf = (tool: ToolDefinition, command: JudgedCommand): string | undefined =>

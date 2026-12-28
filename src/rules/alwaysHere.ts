@@ -2,13 +2,13 @@
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { regulatedWorkspace } from "../studio/regulatedWorkspace.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
-import { askRefusal, CLOSE_NAMES_FIRST, keepsQuestion } from "./commandQuestions.js";
+import { askRefusal, CLOSE_NAMES_FIRST } from "./commandQuestions.js";
 import { aboutSites, editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { commandsFenced, OWN_YES_TOOLS } from "./callRule.js";
 import { commandsRefusal, FENCED, letCommandsRun, ownYesView, rulesNow } from "./commandsOn.js";
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
-import { LOOKING } from "./keptNames.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
+import { onlyLooks } from "./onlyLooks.js";
 import { oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
 import { personRefusal } from "./rulesCli.js";
@@ -18,9 +18,9 @@ type Confirm = (question: string) => Promise<boolean>;
 
 /** Whether the person at this terminal can sign such a rule for this command now. In doubt the terminal does not offer it. */
 export function canAlways(workspace: string, { command, workdir }: { readonly command: string; readonly workdir: string }): boolean {
-  if (workdir !== "." || keepsQuestion(command) !== null || personRefusal(workspace) !== null) return false;
+  if (workdir !== "." || personRefusal(workspace) !== null) return false;
   try {
-    entryFor("skip", command);
+    if (!onlyLooks(workspace, command)) entryFor("skip", command);
     const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
     return signatureValid && config !== null && [null, CLOSE_NAMES_FIRST].includes(askRefusal(workspace, config)) && !planFixesList(workspace);
   } catch { return false; }
@@ -28,7 +28,7 @@ export function canAlways(workspace: string, { command, workdir }: { readonly co
 
 /** Shows the rule, what it makes less strict and what the person has to do afterwards, and signs it after one yes. False: the person did not say yes, and nothing changed. */
 export const signAlways = (workspace: string, command: string, say: Say, confirm: Confirm): Promise<boolean> =>
-  signHere(workspace, closingFirst(workspace, LOOKING.includes(command) ? letLookAround(workspace) : editCommandRule(workspace, { list: "skip", text: command, on: true })), say, confirm);
+  signHere(workspace, closingFirst(workspace, onlyLooks(workspace, command) ? letLookAround(workspace) : editCommandRule(workspace, { list: "skip", text: command, on: true })), say, confirm);
 
 /** Whether the person at this terminal can open web sites for commands now. */
 export const canOpenSites = (workspace: string): boolean => personRefusal(workspace) === null && !planFixesList(workspace);

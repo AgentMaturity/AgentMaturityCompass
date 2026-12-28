@@ -66,7 +66,7 @@ function which(s, one) {
       <p id="rule-hint">Never and Always asks hold for all commands that begin with these words. The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code>, <code>git -C . push</code> and <code>bash -c "git push"</code>. It does not see what a script does inside.</p></form>`}
     ${mayChangeList(s) && html`${s.sentences > 0 && html`<p>${s.sentences === 1 ? "1 sentence here forbids a command, and no rule holds it." : `${s.sentences} sentences here forbid a command, and no rule holds it.`}</p>`}
       <button type="button" class="btn" data-act="sentences">Find rules in AGENTS.md and CLAUDE.md</button>`}
-    ${mayChangeList(s) && looking.length > 0 && html`<p>Agents may look around without a question: ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
+    ${mayChangeList(s) && looking.length > 0 && html`<p>Agents may look around without a question, for example with ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
     ${asks !== null && html`<p>${asks}</p>${asks.startsWith("First close") && mayChangeList(s) && filesButton({ commands: true }, "Close them for commands")}`}
     ${notes.map(text => html`<p>${text}</p>`)}
     ${only.length > 0 && html`<p>Only ${only.length === 1 ? "1 command" : `${only.length} kinds of commands`} may run here.<span class="simple-only"> Switch to Pro to see them.</span></p>`}
