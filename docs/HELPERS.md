@@ -309,4 +309,6 @@ Every helper has a signed record of its own in the evidence of the workspace, wi
 
 ## In the terminal
 
+`amc chat --tools workspace --delegate` starts a chat in which the AI may ask helpers. Without these words a chat in the terminal works alone, and only `/goal` uses helpers there. `/rules` in the chat says which of the two it is.
+
 `amc agent-loop run --tools workspace --delegate "<task>"` lets the AI of one run hand work to helpers. The switch on the page does not count there. [Native delegation limits](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_DELEGATION_LIMITS.md) says how to set limits.
