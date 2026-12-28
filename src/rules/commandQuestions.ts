@@ -25,7 +25,7 @@ const ALWAYS = new Set(["rm", "rmdir", "rimraf", "unlink", "shred", "dd", "trunc
   "gh", "glab", "kubectl", "helm", "terraform", "aws", "gcloud", "az", "fly", "vercel", "netlify", "heroku", "sudo", "doas"]);
 /** Words that make a program of the second kind delete or send, wherever they stand. Too many is only one more question. */
 const WITH_WORD: Readonly<Record<string, ReadonlySet<string>>> = {
-  git: new Set(["push", "clean", "reset", "restore", "checkout", "switch", "stash", "rm", "mv", "rebase", "filter-branch", "gc", "send-email", "-D", "--delete", "-d"]),
+  git: new Set(["push", "clean", "reset", "restore", "checkout", "switch", "stash", "rm", "mv", "rebase", "filter-branch", "gc", "send-email", "send-pack", "http-push", "update-ref", "expire", "prune-packed", "deinit"]),
   find: new Set(["-delete"])
 };
 const PUBLISHES = new Set(["publish", "unpublish", "deprecate", "deploy", "release", "push", "upload", "clean", "prune", "rmi", "rm",
@@ -34,12 +34,13 @@ const PUBLISHES = new Set(["publish", "unpublish", "deprecate", "deploy", "relea
 export function deletesOrSends(words: readonly string[]): boolean {
   if (readsOnly(words)) return false; // `cat docs/release.md` reads a file, whatever its name says
   const [program = "", ...rest] = words.slice(words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))), name = basename(program).toLowerCase();
-  // `npm run release:all` names what it does in the same way as `npm publish`.
-  return ALWAYS.has(name) || rest.some((word) => WITH_WORD[name]?.has(word) || (name !== "git" && word.toLowerCase().split(/[^a-z]+/).some((part) => PUBLISHES.has(part))));
+  // `npm run release:all` names what it does in the same way as `npm publish`. Git also gets names of files and branches, such as docs/release.md, so only whole words count there.
+  const parts = (word: string): readonly string[] => name === "git" ? [word.toLowerCase().replace(/^--/, "")] : word.toLowerCase().split(/[^a-z]+/);
+  return ALWAYS.has(name) || rest.some((word) => WITH_WORD[name]?.has(word) || (name === "git" && /^-[a-z]*d[a-z]*$/i.test(word)) || parts(word).some((part) => PUBLISHES.has(part)));
 }
 
-/** A word that names a place outside this folder. On a Mac the fence leaves reading open there. */
-const outside = (word: string): boolean => /(?:^|=)(?:\/|~|\.\.(?:\/|$))|\/\.\.(?:\/|$)/.test(word);
+/** A word that names a place outside this folder, also behind an option, "=", "," or ":". On a Mac the fence leaves reading open there. */
+const outside = (word: string): boolean => /(?:^(?:-[a-z]+)?|[=,]|:(?!\/\/))(?:\/|~|\.\.(?:\/|$))|\/\.\.(?:\/|$)|file:\/\//i.test(word);
 const needsAsking = (command: JudgedCommand): boolean => deletesOrSends(command.words) || command.words.some(outside);
 
 /** The one reason of askRefusal that the signature of a rule takes away itself, see closingFirst. */

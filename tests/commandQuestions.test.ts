@@ -61,6 +61,9 @@ test("a hand-written rule changes nothing for a command that deletes, sends or l
   for (const command of commands) expect(["asks", "never"], command).toContain(answer(dir, command));
   expect(["git push", "git branch -D x", "rm -r a", "FOO=1 rm a", "docker system prune", "make deploy"].map((words) => deletesOrSends(words.split(" ")))).toEqual(Array(6).fill(true));
   expect(["npm test", "ls -la", "git status", "npm run lint", "make test"].map((words) => deletesOrSends(words.split(" ")))).toEqual(Array(5).fill(false));
+  // Git gets names of files and branches too, so there a word counts only when it stands alone.
+  for (const command of ["git remote remove origin", "git worktree prune", "git fetch --prune", "git branch -rd a/b", "git tag -d v1", "git reflog expire --all", "git update-ref refs/heads/a b", "git submodule deinit lib"]) expect(deletesOrSends(command.split(" ")), command).toBe(true);
+  for (const command of ["git log --oneline docs/release.md", "git diff feature/clean-up", "git show HEAD~1"]) expect(deletesOrSends(command.split(" ")), command).toBe(false);
 }, 60_000);
 
 test("the field refuses a command that must keep its question, and writes nothing", async () => {
@@ -74,7 +77,7 @@ test("the field refuses a command that must keep its question, and writes nothin
   expect(await said("npm")).toBe("npm can run anything, so this would be a yes to everything. Name the whole command, for example npm test.");
   for (const command of ["git push", "rm -r dist", "npm publish"]) expect(await said(command), command).toBe("Deleting and sending always ask.");
   expect(await said("env npm test")).toContain("This command starts another one.");
-  expect(await said("ls /etc")).toContain("a place outside this folder");
+  for (const command of ["ls /etc", "cc -I/usr/include a.c", "node read.js a.txt,../b.txt", "node read.js at:/etc/hosts", "node read.js file:///etc/hosts"]) expect(await said(command), command).toContain("a place outside this folder");
   expect(await said("npm test && ls")).toBe("Write one command, without && or |.");
   expect(everything(dir)).toEqual(before);
 }, 60_000);
