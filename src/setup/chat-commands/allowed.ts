@@ -26,7 +26,7 @@ export const allowed: ChatCommand = {
         : "AMC asks again. It could not sign the end, so the record holds it without a signature.");
       return;
     }
-    say(`${steps.length} ${steps.length === 1 ? "step runs" : "steps run"} without a question in this chat:`);
+    say(`${steps.some(({ record }) => record.covers !== "step") ? "These run" : steps.length === 1 ? "1 step runs" : `${steps.length} steps run`} without a question in this chat:`);
     steps.forEach(({ record, request }, at) => {
       const asked = request && askedStep(workspace, request), step = asked && shellStep(asked.call);
       log(escapeTerminalControls(`${at + 1}. ${record.covers !== "step" ? WIDE[record.covers] : toolCovered(workspace, record) ?? step?.command ?? "A command that AMC cannot show"}`));
