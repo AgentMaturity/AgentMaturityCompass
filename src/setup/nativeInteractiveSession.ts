@@ -50,6 +50,7 @@ import { learnLocalModel } from "../llm/companyRequest.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
+import { NO_MODEL } from "../cli/ask/askWords.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
 import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
@@ -306,7 +307,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   try {
     const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
     if (guide.status !== "ready" || guide.nextAction === null) {
-      if (guide.status === "blocked" && guide.nextAction === null) wrapLine(guide.message, process.stdout.columns ?? null).forEach(io.log); // the reason alone: a person asked for a chat
+      const why = guide.status === "needs-model" ? NO_MODEL(setup.provider, ai => `amc chat --ai ${ai}`) : guide.status === "blocked" && guide.nextAction === null ? guide.message : null;
+      if (why !== null) wrapLine(why, process.stdout.columns ?? null).forEach(io.log); // the reason alone: a person asked for a chat
       else io.log(renderNativeFirstUseGuide(guide));
       io.fail();
       return;
