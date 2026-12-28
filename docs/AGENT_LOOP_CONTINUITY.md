@@ -343,7 +343,7 @@ AMC reads the address of `origin` and says in words where the branch goes: the s
 
 ### Send your branch
 
-An owner who chose Pro presses "Send my branch…" on the page "Changes". The same form stands in "Prepare a pull request…". It names the server, the owner, the repository, the branch and how many commits go out. With the owner's password, AMC sends the branch once. In `amc chat`, type `/pr send`, read the same and type `send`.
+An owner who chose Pro presses "Send my branch…" on the page "Changes". The same form stands in "Prepare a pull request…". It names the server, the owner, the repository, the branch and how many commits go out. The number comes from the last time that Git here asked the server, for example with `git fetch`. With the owner's password, AMC sends the branch once. In `amc chat`, type `/pr send`, read the same and type `send`.
 
 Your own Git sends the branch to GitHub or GitLab, with the sign-in that it has on this computer. AMC does not read this sign-in and asks for none. It sends exactly the commit that you saw. When the branch or its address changed in the meantime, nothing goes out and you look again. AMC overwrites nothing on the server.
 
@@ -355,7 +355,7 @@ AMC sends nothing and shows the command to copy when:
 - Git LFS or another filter changes files of the branch
 - the folder holds only a part of the history, or more than 1,000 commits would go out.
 
-It also sends nothing when a commit holds a file that usually holds keys, even if a later commit took the file out. The same goes for a folder in agent mode, and for a server that the rules of the workspace close.
+It also sends nothing when a commit holds a file that usually holds keys, even if a later commit took the file out. A commit that only takes such a file out goes out. Before AMC sends, it asks the server which commits it has, and it looks at all others. When the notes of this computer about the server are old, AMC asks you to run `git fetch --prune` first. It also sends nothing in a folder in agent mode, and nothing to a server that the rules of the workspace close.
 
 An AI cannot start this. An agent that works through ToolHub can have a tool of its own, `git.push`, under the signed rules and approvals of [ToolHub](TOOLHUB.md).
 
