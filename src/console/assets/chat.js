@@ -332,7 +332,7 @@ function mount(main, api) {
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
   /** The page can be old: the person comes back to it, or another window changed a chat. */
-  const again = () => { if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined); };
+  const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
   document.addEventListener("visibilitychange", again, { signal });
   hearWindows(again, signal);
   // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
