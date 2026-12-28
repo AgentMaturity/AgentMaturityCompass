@@ -281,7 +281,7 @@ Then record the new npm version in `website/publication-status.json` (with the e
 ### Post-publish workflow (P1-41)
 
 `post-publish-verify.yml` runs after every successful Release run from a tag push, and on dispatch
-(`gh workflow run post-publish-verify.yml -f version=<version>`). It holds `contents: read` only and no secret, and
+(`gh workflow run post-publish-verify.yml -f version=<version>`). It holds `contents: read` only, uses no configured secrets, and
 reads public endpoints only:
 
 - `verify` (`node scripts/check-published-release.mjs <version>`): npm has the version with an integrity and a SLSA
@@ -289,7 +289,9 @@ reads public endpoints only:
   and `ghcr.io/agentmaturity/amc-studio:v<version>` resolves for an anonymous client. Compare the digest it records
   with `image-digests.json` on the release.
 - `distribution` (`node scripts/distribution-metrics.mjs --write`): one dated row with npm's last-week downloads and
-  the cumulative GitHub release asset downloads per release. It also runs every Monday for the weekly status.
+  the cumulative GitHub release asset downloads per release. It also runs every Monday for the weekly status. The
+  workflow passes its built-in read-only token as `GH_TOKEN` to use GitHub's authenticated rate limit for release
+  metadata; npm requests stay anonymous.
 
 Each check is pass, fail or "not measured" (its endpoint could not be read); only all-pass is green, and a figure is
 never filled in. The verify job also installs that exact version from npm in a fresh prefix and requires the installed

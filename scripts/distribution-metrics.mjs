@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * P1-41: the weekly distribution figure for P0-41's Monday status, read from public endpoints without credentials.
+ * P1-41: the weekly distribution figure for P0-41's Monday status, read from public endpoints.
+ * Optional GH_TOKEN authenticates only the GitHub requests to use the authenticated API rate limit.
  *
  *   node scripts/distribution-metrics.mjs [--write]
  *
@@ -32,10 +33,11 @@ async function npmLastWeek(fetchImpl) {
   return { status: "measured", downloadsLastWeek: downloads, start, end, source: NPM_LAST_WEEK };
 }
 
-async function githubReleaseAssets(fetchImpl) {
+async function githubReleaseAssets(fetchImpl, githubToken) {
+  const headers = githubToken ? { authorization: `Bearer ${githubToken}` } : {};
   const releases = [];
   for (let page = 1; ; page += 1) {
-    const reply = await getPublicJson(fetchImpl, `${GITHUB_RELEASES}?per_page=${PER_PAGE}&page=${page}`);
+    const reply = await getPublicJson(fetchImpl, `${GITHUB_RELEASES}?per_page=${PER_PAGE}&page=${page}`, headers);
     if (!reply.ok) return notMeasured(reply.reason, GITHUB_RELEASES);
     if (!Array.isArray(reply.body)) return notMeasured("unexpected response", GITHUB_RELEASES);
     for (const release of reply.body) {
@@ -53,10 +55,10 @@ async function githubReleaseAssets(fetchImpl) {
 
 const cell = (figure, measured) => (figure.status === "measured" ? measured(figure) : `not measured (${figure.reason})`);
 
-/** @param {{ fetch?: (url: string, init?: any) => Promise<any>; now?: () => Date; root?: string; write?: boolean }} options */
-export async function runDistributionMetrics({ fetch: fetchImpl = globalThis.fetch, now = () => new Date(), root = process.cwd(), write = false } = {}) {
+/** @param {{ fetch?: (url: string, init?: any) => Promise<any>; now?: () => Date; root?: string; write?: boolean; githubToken?: string }} options */
+export async function runDistributionMetrics({ fetch: fetchImpl = globalThis.fetch, now = () => new Date(), root = process.cwd(), write = false, githubToken } = {}) {
   const recordedAt = now().toISOString();
-  const entry = { recordedAt, npm: await npmLastWeek(fetchImpl), githubReleaseAssets: await githubReleaseAssets(fetchImpl) };
+  const entry = { recordedAt, npm: await npmLastWeek(fetchImpl), githubReleaseAssets: await githubReleaseAssets(fetchImpl, githubToken) };
   const row = `| ${recordedAt.slice(0, 10)} | ${cell(entry.npm, (npm) => `${npm.downloadsLastWeek} (${npm.start} to ${npm.end})`)} | ${
     cell(entry.githubReleaseAssets, (gh) => `${gh.total} (${gh.releases.map((release) => `${release.tag} ${release.downloads}`).join("; ")})`)} |`;
   if (write) {
@@ -71,7 +73,7 @@ export async function runDistributionMetrics({ fetch: fetchImpl = globalThis.fet
 }
 
 if (isEntrypoint(import.meta.url)) {
-  const result = await runDistributionMetrics({ write: process.argv.includes("--write") });
+  const result = await runDistributionMetrics({ write: process.argv.includes("--write"), githubToken: process.env.GH_TOKEN });
   console.log(result.row);
   process.exitCode = result.exitCode;
 }

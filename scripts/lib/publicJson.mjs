@@ -1,5 +1,5 @@
 /**
- * GET a public JSON endpoint without credentials, refusing redirects, with a 20 s timeout. A failure is returned as a
+ * GET a public JSON endpoint with optional headers, refusing redirects, with a 20 s timeout. A failure is returned as a
  * reason ("HTTP 503", the network error), never as a value, so callers record it as "not measured".
  * @returns {Promise<{ ok: true; body: any } | { ok: false; reason: string }>}
  */
