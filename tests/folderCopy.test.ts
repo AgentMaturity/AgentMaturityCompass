@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { SandboxBackend } from "../src/sandbox/sandboxTypes.js";
@@ -58,6 +58,14 @@ test("an editor saving during takeover needs another review", async () => {
   const saving = place(args => { if (args.includes("add")) writeFileSync(join(top(), "report"), "later\n"); });
   await expect(takeOver(saving, mark, undefined, async () => true)).rejects.toThrow("copy changed");
   expect(readFileSync(join(folder.workspace, "report"), "utf8")).toBe("first\n");
+});
+
+test("a link stays in the list of changes, and the taking over names it", async () => {
+  await make();
+  symlinkSync("report", join(top(), "shortcut"));
+  const { files, mark } = await workInCopy(place());
+  expect(files).toEqual([{ path: "shortcut", kind: "new" }]);
+  await expect(takeOver(place(), mark, undefined, async () => true)).rejects.toThrow("shortcut: This is a link");
 });
 
 test("regulated work stays in the folder", async () => {

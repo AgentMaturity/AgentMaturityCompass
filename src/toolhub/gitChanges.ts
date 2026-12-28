@@ -31,21 +31,26 @@ export interface GitChanges {
 }
 interface Listed { readonly before?: string | undefined; readonly path: string; readonly kind: ChangedFile["kind"]; readonly added: number | null; readonly removed: number | null }
 
-/** Compare Git's complete file contents and executable bits with the tree that will supply the patch. No objects are written during review. */
+function modeOf(top: string, path: string): string | null {
+  try {
+    const stat = regularFileStat(insideWorkspaceNoLinks(top, path).full);
+    return stat === null ? null : stat.mode & 0o100 ? "100755" : "100644";
+  } catch { return null; }
+}
+
+/** The state of each file as Git would keep it: its contents and whether it can be started. Nothing is written. A link or a folder counts as "other", and the taking over names it. */
 export async function workingEntries(git: Git, top: string, present: readonly { readonly path: string }[]): Promise<Map<string, string>> {
   const entries = new Map<string, string>();
   for (let at = 0; at < present.length;) {
     const paths: string[] = [], modes: string[] = [];
     for (let size = 0; at < present.length && size < 16_000; at++) {
-      const { path } = present[at]!;
-      try {
-        const stat = regularFileStat(insideWorkspaceNoLinks(top, path).full);
-        if (stat === null) throw new Error();
-        modes.push(stat.mode & 0o100 ? "100755" : "100644");
-      } catch { throw new GitRefused("AMC can compare only ordinary files here."); }
+      const { path } = present[at]!, mode = modeOf(top, path);
+      if (mode === null) { entries.set(path, "other"); continue; }
+      modes.push(mode);
       paths.push(path);
       size += path.length + 32;
     }
+    if (paths.length === 0) continue;
     const { code, text, cut } = await git("hash-object", "--", ...paths), ids = text.trim().split("\n");
     if (code !== 0 || cut || ids.length !== paths.length) throw new GitRefused("Git could not compare these files. Open the list again.");
     paths.forEach((path, i) => entries.set(path, `${modes[i]} ${ids[i]}`));

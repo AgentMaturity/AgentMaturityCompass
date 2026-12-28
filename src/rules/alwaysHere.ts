@@ -17,9 +17,10 @@ import { personRefusal } from "./rulesCli.js";
 type Say = (line: string) => void;
 type Confirm = (question: string) => Promise<boolean>;
 
+const signsHere = (workspace: string): boolean => personRefusal(workspace) === null && namedOwnerRefusal(workspace) === null;
 /** Whether the person at this terminal can sign such a rule for this command now. In doubt the terminal does not offer it. */
 export function canAlways(workspace: string, { command, workdir }: { readonly command: string; readonly workdir: string }): boolean {
-  if (workdir !== "." || personRefusal(workspace) !== null) return false;
+  if (workdir !== "." || !signsHere(workspace)) return false;
   try {
     if (!onlyLooks(workspace, command)) entryFor("skip", command);
     const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
@@ -32,7 +33,7 @@ export const signAlways = (workspace: string, command: string, say: Say, confirm
   signHere(workspace, closingFirst(workspace, onlyLooks(workspace, command) ? letLookAround(workspace) : editCommandRule(workspace, { list: "skip", text: command, on: true })), say, confirm);
 
 /** Whether the person at this terminal can open web sites for commands now. */
-export const canOpenSites = (workspace: string): boolean => personRefusal(workspace) === null && !planFixesList(workspace);
+export const canOpenSites = (workspace: string): boolean => signsHere(workspace) && !planFixesList(workspace);
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
 
@@ -87,7 +88,7 @@ export async function signNeed(workspace: string, need: Needed, say: Say, confir
   return await shownAndSigned(openNeed(workspace, need), say, confirm, () => true, need.goal !== undefined);
 }
 
-const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace) ?? namedOwnerRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };
+const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace) ?? namedOwnerRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`); };
 type Confirmed = Pick<ListChangeInput, "approve" | "confirmed">;
 /** The line that says that the person has to trust this folder once more, before an AI works here again. */
 const trustsAgain = (words: string): boolean => words.includes("amc trust workspace");

@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
+import { canOpenSites } from "../src/rules/alwaysHere.js";
 import { changeFor, signChange } from "../src/rules/rulesCli.js";
 import { fencedCommandTool, startingToolsConfig } from "../src/setup/startingRules.js";
 import { toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
@@ -34,14 +35,16 @@ const removeQuestion = (dir: string, ask: () => Promise<boolean>) =>
 
 test.each(["regulated", "shared", "managed"])("terminal keeps required questions in a %s workspace", async kind => {
   const dir = project();
+  expect(canOpenSites(dir)).toBe(true);
   if (kind === "regulated") mkdirSync(join(dir, "amc-control-plans", "regulated-starter"), { recursive: true });
   if (kind === "shared") {
     initUsersConfig({ workspace: dir, username: "ana", password: PASSWORD });
     addUser({ workspace: dir, username: "ben", password: "another long password", roles: ["OWNER"] });
   }
   if (kind === "managed") installLayer({ approvals: { requiredClasses: ["WRITE_HIGH"] } });
+  expect(canOpenSites(dir)).toBe(false); // no offer that ends in a refusal
   const before = listText(dir);
-  await expect(removeQuestion(dir, async () => true)).rejects.toThrow("terminal");
+  await expect(removeQuestion(dir, async () => true)).rejects.toThrow("An owner does that on the page What an AI may do.");
   expect(listText(dir)).toBe(before);
 });
 

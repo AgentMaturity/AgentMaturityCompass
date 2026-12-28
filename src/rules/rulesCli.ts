@@ -74,7 +74,7 @@ export async function signChange(workspace: string, change: Pick<ListChangeInput
     input.checkOwner();
     if (seen.weaker.length === 0) return;
     const refusal = namedOwnerRefusal(workspace);
-    if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
+    if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} An owner does that on the page What an AI may do. ${NOT_SIGNED}`);
   };
   checkOwner();
   const points = seen.weaker.map((point) => `Less strict: ${point} `);

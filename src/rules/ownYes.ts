@@ -77,9 +77,9 @@ export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boo
   } catch { return "AMC could not check the signed plan, so two people have to say yes."; }
   return terminal ? namedOwnerRefusal(workspace, rules) : null;
 }
-/** Only a personal workspace can have its rules loosened at the terminal. */
+/** Why the terminal makes no rule less strict here, or null: only the page asks for the name and the password of an owner. That counts for regulated work, a signed plan, an organisation's rules and more than one account. */
 export function namedOwnerRefusal(workspace: string, rules: RulesInForce = rulesInForce(workspace)): string | null {
-  const stop = "The terminal cannot make these rules less strict. Ask a named owner.";
+  const stop = "The terminal cannot make the rules of this folder less strict.";
   try {
     if (!ordinaryWorkspace(workspace) || rules.organisation.state !== "none" || loadActiveCompiledPolicy(workspace) != null) return stop;
     return typeof rolesHere(rules, true) === "string" ? stop : null;
