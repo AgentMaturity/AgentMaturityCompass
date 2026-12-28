@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -489,4 +489,18 @@ describe("amc agent-loop run flags (D45, DXC-24, DXC-25)", () => {
     expect(noTools.failures).toEqual([1]);
     expect(noTools.errors.join("\n")).toContain("add --tools workspace");
   });
+});
+
+it.each(["localhost refused the connection", "fd2b777ecdd9bed38a6defe454c6deac52771b11", "Donaudampfschifffahrtsgesellschaftskapitän"])("lets an ordinary search through for %s", async query => {
+  const { record } = receiptsTo(workspace), search = vi.fn(async () => []);
+  const call = exec("web_search", { query });
+  expect(searchWordsGuard(call)).toBeUndefined();
+  await webSearchTool({ record, provider: { id: "local", origin, search } }).body(call);
+  expect(search).toHaveBeenCalledWith(expect.objectContaining({ query }));
+});
+
+it("the search refusal keeps the question private", () => {
+  const key = "sk-ant-api03-" + "a1B2".repeat(12);
+  const refusal = searchWordsGuard(exec("web_search", { query: "Invoices for " + key }));
+  expect(refusal).toBe("something in these words looks like a key or a password. Nothing was sent.");
 });

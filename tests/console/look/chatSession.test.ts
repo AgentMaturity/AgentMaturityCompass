@@ -179,3 +179,51 @@ test("a reload keeps the folder copy chosen for a first question", async () => {
   keepChoices({ ...stateFor(state, null), can, ai: { provider: "stub" }, folder: digest, settings: { folderCopy: "garden" } }, null);
   expect(stateFor(state, null)).toMatchObject({ folder: digest, settings: { folderCopy: "garden" } });
 });
+
+test.each(["workspace", "none"])("a reloaded copy follows a set-up with tools %s", async tools => {
+  tab();
+  await whoami();
+  const server = await import("../../../src/console/assets/chat/server.js");
+  const { fromAddress, setupLines } = await import("../../../src/console/assets/chat/setups.js");
+  const setup = { name: "Reports", tools, provider: "ollama", model: "desk", about: "Reports" };
+  const digest = "f".repeat(64), can = { providers: [{ id: "ollama", local: true }], scope: { ready: true, digest } };
+  const state = { can, chats: [] }, settings = { folderCopy: "garden" };
+  keepChoices({ ...stateFor(state, null), can, folder: digest, ai: setup, settings }, null);
+  const view = { ...stateFor(state, null), can };
+  const offered = vi.spyOn(server, "setups").mockResolvedValue([setup]);
+  try {
+    const next = await fromAddress(view, setup.name);
+    expect(next).toMatchObject({ setup, settings: tools === "workspace" ? settings : {}, folder: tools === "workspace" ? digest : null });
+    if (tools === "none") expect(next.notice).toContain("The copy stays as it is");
+    else expect(String(setupLines([setup], { ...view, folderCopy: "garden" }))).toContain("in the copy garden");
+  } finally { offered.mockRestore(); }
+});
+
+test.each(["some", "none", "unavailable", "usual", "agent"])("a reloaded copy follows the folder and tools for %s", async scenario => {
+  const { path } = tab();
+  await whoami();
+  const choices = await import("../../../src/console/assets/choices.js");
+  const choice = vi.spyOn(choices, "chosen").mockImplementation(id => id === "start.folder" && scenario === "usual");
+  const digest = "a".repeat(64), fresh = "b".repeat(64), ai = { provider: "stub" };
+  const can = { providers: [{ id: "stub", model: "fixed" }], scope: { ready: true, digest, chatTools: ["fs.read", "bash"] } };
+  const state = { can, chats: [] }, settings = { folderCopy: "garden", toolNames: ["fs.read", "bash"] };
+  try {
+    keepChoices({ ...stateFor(state, null), can, folder: digest, ai, settings }, null);
+    if (scenario === "agent") {
+      Object.assign(path, { search: "?agent=reports" });
+      expect(keptChoices()).toEqual({});
+      Object.assign(path, { search: "" });
+      expect(stateFor(state, null).settings).toEqual(settings);
+      return;
+    }
+    const scope = { ready: scenario !== "unavailable", digest: fresh, chatTools: scenario === "none" ? [] : ["fs.read"] };
+    const next = stateFor({ ...state, can: { ...can, scope } }, null);
+    if (scenario === "none" || scenario === "unavailable") {
+      expect(next).toMatchObject({ folder: null, work: false, notice: "The rules of the folder changed. Choose the folder again." });
+      expect(next.settings).toEqual({});
+    } else {
+      expect(next).toMatchObject({ folder: fresh, work: true, settings: { folderCopy: "garden", toolNames: ["fs.read"] } });
+      if (scenario === "some") expect(next.notice).toContain("Your chat begins with the new ones.");
+    }
+  } finally { choice.mockRestore(); }
+});
