@@ -5,6 +5,8 @@ import { callPaper } from "../approvals/call.js";
 import { choices, factsFor } from "../approvals/decision.js";
 import { changed, digest, outcome, when } from "../approvals/facts.js";
 import { loadScreen } from "../approvals/page.js";
+import { PATH } from "../aiRules/ownYes.js";
+import { readApi } from "../hpKit.js";
 import { mustUncover } from "../look/coverRule.js";
 import { html } from "../look/html.js";
 import { number } from "../home/facts.js";
@@ -72,9 +74,20 @@ export function waitingLine(task, decisions, stale) {
   return mine ? "waits for your yes" : "waits for a yes";
 }
 
+const deciders = q => Array.isArray(q?.canDecide) ? q.canDecide.length : q?.canDecide;
+/** The part of the rules in which the own yes of an owner stands, for each tool that it can count for. */
+const OWN_YES = { bash: "commands", web_fetch: "sites", web_search: "sites" };
+/** Nobody can say yes, and the own yes of this owner could be enough. Only a signature on its page changes that. */
+async function ownYesWay({ me, q, record: { request } }) {
+  const part = OWN_YES[request.toolName];
+  if (!part || !owner(me) || !q?.askedBy?.you || deciders(q) !== 0) return false;
+  const { on = true, refusal } = (await readApi(PATH))[part]?.ownYes ?? {};
+  return !on && refusal === null;
+}
+
 /** Who can decide, and what a yes does. */
-function afterYes({ record: r, q, me }, facts, ended) {
-  const available = q?.canDecide, count = Array.isArray(available) ? available.length : available;
+function afterYes({ record: r, q, me, alone }, facts, ended) {
+  const count = deciders(q);
   const known = Number.isInteger(count) && count >= 0;
   const outcomeText = outcome({ sentence: r.sentence || q?.sentence, afterYes: r.afterYes || q?.afterYes });
   const sentence = r.status === "PENDING" && r.afterYes === "runs" ? outcomeText.replace("It runs when ", "It can run when ") : outcomeText;
@@ -88,6 +101,8 @@ function afterYes({ record: r, q, me }, facts, ended) {
   const other = q.askedBy?.you && r.request.requireDistinctUsers && facts.required === 2 && !facts.received;
   const why = other ? "Two other people must say yes" : "Too few people here can say yes";
   if (!owner(me)) return html`${context}<p>${why}. Ask an owner to invite someone or review the approval rule.</p>`;
+  if (alone) return html`${context}<p>You work here alone, so your own yes can be enough. On the page What an AI may do, press “Make my own yes enough”. After that, stop this answer and ask again.</p>
+    <div class="actions"><a class="btn" href="./ai-rules" target="_blank" rel="noopener">What an AI may do</a><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a></div>`;
   // House rules keep two people once a rule asks for two, so no button here may offer less.
   return html`${context}<p>${why}. ${several ? "Invite someone, or say no and write what the AI shall do instead."
     : "Invite someone who can approve this."}${several && facts.yes && " Your yes counts here."}</p>
@@ -209,9 +224,9 @@ export function readRequests(api) {
     void loadScreen(api.me, { screen: "call", id }).then(screen => {
       const { facts } = permission(screen, p, task.agentId);
       update(api, slot, facts ? { screen } : { error: changed });
-      if (facts) void readEarlier(screen.record).then(earlier => {
+      if (facts) void Promise.all([readEarlier(screen.record), ownYesWay(screen).catch(() => false)]).then(([earlier, alone]) => {
         const now = api.state.decisions?.[id];
-        if (earlier && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier } });
+        if ((earlier || alone) && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier, alone } });
       });
     }).catch(error => update(api, slot, { error: message(error) }));
   }
