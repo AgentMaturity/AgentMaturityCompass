@@ -32,13 +32,14 @@ const turnOf = (row: EvidenceEvent): number | null => extractEnvelope(row.meta_j
 
 /**
  * Gives a message of the person its number in the chat, counted from 1, and null to a row that belongs to the message
- * before it. In a turn only the first row of the person begins a message; a copied message stands outside a turn.
+ * before it. In a turn only the first row of the person begins a message. A copied message stands outside a turn, so its
+ * second part, for example a picture beside the words, says itself that it belongs to it (./forkConversation.ts).
  */
 export function messageCounter(): (row: EvidenceEvent) => number | null {
   let count = 0, last: number | null = null;
   return row => {
     const turn = turnOf(row);
-    if (turn !== null && turn === last) return null;
+    if (turn === null ? (JSON.parse(row.meta_json) as { sameMessage?: unknown }).sameMessage === true : turn === last) return null;
     last = turn;
     return ++count;
   };

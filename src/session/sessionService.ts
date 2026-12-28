@@ -397,7 +397,7 @@ export class SessionService extends SessionEventWriter {
     readonly sourceInputEventId: string;
     readonly sourceInputFormat: "amc-image-input@2" | "amc-audio-input@1";
     readonly sourceContentIndex: number;
-  }, sourceSteeringMessageId?: string): SessionEventRef {
+  }, sourceSteeringMessageId?: string, sameMessage?: boolean): SessionEventRef { // `sameMessage`: a copied part of the message before it (./forkWords.ts)
     if (provenance !== undefined && (!["amc-image-input@2", NATIVE_AUDIO_INPUT_FORMAT].includes(provenance.sourceInputFormat)
         || typeof provenance.sourceInputEventId !== "string" || !provenance.sourceInputEventId
         || !Number.isSafeInteger(provenance.sourceContentIndex) || provenance.sourceContentIndex < 0)) {
@@ -413,7 +413,7 @@ export class SessionService extends SessionEventWriter {
       kind: "text",
       buildMeta: () => ({ ...(provenance === undefined ? {} : { sourceInputEventId: provenance.sourceInputEventId,
         sourceInputFormat: provenance.sourceInputFormat, sourceContentIndex: provenance.sourceContentIndex }),
-      ...(sourceSteeringMessageId === undefined ? {} : { sourceSteeringMessageId }), ...(retained && { [SPILL_META_KEY]: retained.ref }) }),
+      ...(sourceSteeringMessageId === undefined ? {} : { sourceSteeringMessageId }), ...(sameMessage && { sameMessage }), ...(retained && { [SPILL_META_KEY]: retained.ref }) }),
       turn: this.currentTurn,
       step: this.currentStep
     });
@@ -466,6 +466,7 @@ export class SessionService extends SessionEventWriter {
     readonly sourceInputIndex?: number;
     readonly sourceInputFormat?: "amc-image-input@2" | "amc-audio-input@1";
     readonly sourceContentIndex?: number;
+    readonly sameMessage?: boolean;
   }): SessionEventRef {
     const turn = this.currentTurn;
     const step = this.currentStep;
@@ -517,6 +518,7 @@ export class SessionService extends SessionEventWriter {
         ...(params.kind === "image" ? { sourceSha256: sha256Hex(source), sentSha256: sha256Hex(bytes) } : {}),
         ...(params.sourceInputEventId === undefined ? {} : { sourceInputEventId: params.sourceInputEventId, sourceInputIndex: params.sourceInputIndex }),
         ...(params.sourceInputFormat === undefined ? {} : { sourceInputFormat: params.sourceInputFormat, sourceContentIndex: params.sourceContentIndex }),
+        ...(params.sameMessage && { sameMessage: true }),
         ...(retained === null ? {} : { [SPILL_META_KEY]: retained.ref })
       }),
       turn,

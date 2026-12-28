@@ -182,9 +182,9 @@ export const stepsStay = ({ task, turns }) => ["gemini", "gemini-audio"].include
 export function along({ task, turns }, ai, upTo) {
   const later = turns.findIndex(({ n }) => n > upTo), goes = later < 0 || turns.slice(later).some(({ steps }) => steps.length > 0) ? turns : turns.slice(0, later);
   if (wordsOnly(goes)) return "words";
-  // A step of Ollama goes back only to the model that took it, and Ollama takes no step of another AI.
-  const apart = [task.provider, ai.provider].includes("ollama") && (task.provider !== ai.provider || task.model !== ai.model);
-  return apart || stepsStay({ task, turns: goes }) || goes.some(({ pictures }) => pictures.length > 0) ? "written" : "whole";
+  // A picture goes along to the AI that got it. A step of Ollama goes back only to the model that took it, and Ollama takes no step of another AI.
+  const other = task.provider !== ai.provider || task.model !== ai.model, apart = other && ([task.provider, ai.provider].includes("ollama") || goes.some(({ pictures }) => pictures.length > 0));
+  return apart || stepsStay({ task, turns: goes }) ? "written" : "whole";
 }
 
 /** The only question of this chat failed, and nothing of its work can go along to this AI. */
