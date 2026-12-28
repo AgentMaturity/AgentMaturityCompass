@@ -5,7 +5,7 @@ import { carry, clock, connected, cost, hasWork, nextFor, number, projects, reco
 const stages = ["aspire", "assemble", "adapt", "activate"];
 const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
 const next = ["Check the job", "Read the explanation", "Read the plan", "Check the approval",
-  "Carry out the plan", "Look at it once more", "Check the sign-off", "See the way to live work"];
+  "Carry out the plan", "Look at the work", "Check the sign-off", "See the way to live work"];
 
 export function progress(project, inbox) {
   const quarter = stages.indexOf(project?.stage), step = steps.indexOf(project?.step);

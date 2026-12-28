@@ -91,9 +91,9 @@ function works(a, s) {
 }
 
 function overview(a, s) {
-  const [title, text, label, to] = nextStep(a, s);
+  const [title, text, label, to, inner] = nextStep(a, s);
   const today = s.today?.agents?.find(r => r.agentId === a.agentId);
-  return html`<div class="a-hero"><section class="pane a-next"><p class="soft">Next step</p><h2>${title}</h2>${text && html`<p>${text}</p>`}
+  return html`<div class="a-hero"><section class="pane a-next"><p class="soft">Next step</p><h2>${title}</h2>${text && html`<p>${text}</p>`}${inner && html`<p class="pro tiny">${inner}</p>`}
     ${a.hooks?.map(h => h.piNotice && html`<p>${h.piNotice}</p>`)}
     ${a.limit?.ok === false && html`<div>${(s.limits?.reasons || a.limit.reasons)?.map(reason => html`<p>${reason}</p>`)}
       ${s.limits?.usage?.daily && html`<p>Today · ${s.limits.usage.daily.llmRequests} AI calls · ${s.limits.usage.daily.llmTokens} tokens</p>`}</div>`}
