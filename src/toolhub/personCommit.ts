@@ -12,7 +12,8 @@ import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import type { ChangedFile } from "../session/sessionRewindChanges.js";
 import { sha256Hex } from "../utils/hash.js";
 import { isClosedPath } from "./closedPaths.js";
-import { gitIn, GitRefused, NO_GIT, SHOWN_ANYWAY, withFilter } from "./fencedGit.js";
+import { branchOf, copyEntry, copyTop } from "./copyPlaces.js";
+import { gitIn, GitRefused, NO_GIT, SHOWN_ANYWAY, withFilter, type Git } from "./fencedGit.js";
 import { openGitChanges } from "./gitChanges.js";
 
 export const NO_COMMIT = "No commit was made.";
@@ -56,6 +57,8 @@ export interface CommitOptions {
   readonly backend?: SandboxBackend;
   /** The files of the chat. They stand in the list also when the folder holds more than the list. */
   readonly first?: ReadonlySet<string>;
+  /** The commit goes on the branch of this copy of the folder (./folderCopy.ts). */
+  readonly copy?: string | undefined;
 }
 
 /** `key\nvalue\0`; a key without a value means yes. The last one counts. */
@@ -96,24 +99,32 @@ function hooksIn(workspace: string, ...places: readonly (string | undefined)[]):
 }
 
 /** A file without lines to show, such as a picture, is told apart by its size and its time. */
-function markOf(workspace: string, { path, kind, text, added, removed, why }: ChangedFile): string {
+export function markOf(workspace: string, { path, kind, text, added, removed, why }: ChangedFile): string {
   const now = lstatSync(join(workspace, path), { throwIfNoEntry: false });
   return sha256Hex(JSON.stringify([path, kind, text, added, removed, why, now?.size, now?.mtimeMs, now?.mode])).slice(0, 32);
 }
 
+/** Refuses when somebody put the copy on another branch, or on none: a commit there would not be where AMC says that it is. */
+export async function assertOnItsBranch(git: Git, copy: string, nothing: string): Promise<void> {
+  if ((await git("symbolic-ref", "-q", "HEAD")).text.trim() !== `refs/heads/${branchOf(copy)}`) throw new GitRefused(`This copy stands on another branch than ${branchOf(copy)}, the one that AMC made for it. Use your own Git for this step. ${nothing}`);
+}
+
 /** What a commit could hold now, who it would name, and what stands in its way. It changes nothing. */
-export async function commitList(folder: string, { backend, first }: CommitOptions = {}): Promise<CommitList> {
-  const workspace = realpathSync(folder), git = gitIn(workspace, backend === undefined ? {} : { backend });
+export async function commitList(folder: string, { backend, first, copy }: CommitOptions = {}): Promise<CommitList> {
+  const workspace = realpathSync(folder), git = gitIn(workspace, { copy, ...(backend && { backend }) });
+  // A copy has its files and its merges in a place of its own. Its hooks and its settings are those of the folder.
+  const top = copy === undefined ? workspace : copyTop(workspace, copy), entry = copy === undefined ? join(workspace, ".git") : copyEntry(workspace, copy) ?? "";
   const ask = async (...args: readonly string[]): Promise<string> => (await (await git)(...args)).text;
-  const [{ files, more, filtered }, place, local, own] = await Promise.all([openGitChanges(workspace, { lines: 5_000, ...(first && { first }), ...(backend && { backend }) }),
+  if (copy !== undefined) await assertOnItsBranch(await git, copy, NO_COMMIT);
+  const [{ files, more, filtered }, place, local, own] = await Promise.all([openGitChanges(workspace, { lines: 5_000, copy, ...(first && { first }), ...(backend && { backend }) }),
     ask("rev-parse", "--git-dir", "--show-prefix"), ask("config", "--local", "--includes", "-z", "--get-regexp", KEYS), ownGitSettings(workspace)]);
-  const here = place.split("\n")[0] === ".git", mine = valuesOf(local);
+  const here = copy !== undefined || place.split("\n")[0] === ".git", mine = valuesOf(local);
   const name = oneLine(mine.get("user.name")) || oneLine(own.get("user.name")), address = oneLine(mine.get("user.email")) || oneLine(own.get("user.email"));
-  const inside = (what: string): boolean => existsSync(join(workspace, ".git", what));
+  const inside = (what: string): boolean => existsSync(join(entry, what));
   const problem: Problem | null = !here ? "ABOVE" : ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].some(inside) ? "BUSY"
     : name === "" || address === "" ? "NO_NAME" : yes(mine.get("commit.gpgsign") ?? own.get("commit.gpgsign")) ? "SIGNS" : null;
   const chosen = mine.get("core.hookspath") ?? own.get("core.hookspath");
-  return { files: files.slice(0, MOST_FILES).map((file) => ({ path: file.path, kind: file.kind, mark: markOf(workspace, file), closed: isClosedPath(file.path), filtered: filtered.has(file.path) })),
+  return { files: files.slice(0, MOST_FILES).map((file) => ({ path: file.path, kind: file.kind, mark: markOf(top, file), closed: isClosedPath(file.path), filtered: filtered.has(file.path) })),
     more: more || files.length > MOST_FILES, who: name === "" || address === "" ? null : { name, address }, hooks: hooksIn(workspace, chosen ?? ".git/hooks"), problem };
 }
 
@@ -145,9 +156,9 @@ export function assertCanCommit(list: CommitList, { files }: CommitChoice): asse
 /** Git was stopped, and then it did not say what stands in the folder. */
 export const UNSURE = "Git took too long, so AMC stopped it and does not know whether the commit is made. Type git log -1 in your terminal to see it.";
 /** Makes the commit and gives back its number, or null when the commit is there and Git did not say which one it is. What was added before and is not chosen stays as it was. */
-export async function makeCommit(folder: string, list: CommitList, choice: CommitChoice, { backend }: CommitOptions = {}): Promise<string | null> {
+export async function makeCommit(folder: string, list: CommitList, choice: CommitChoice, { backend, copy }: CommitOptions = {}): Promise<string | null> {
   assertCanCommit(list, choice);
-  const workspace = realpathSync(folder), start = await gitIn(workspace, { write: true, ...(backend && { backend }) }), git = (...args: readonly string[]) => start(...WRITES, ...args);
+  const workspace = realpathSync(folder), start = await gitIn(workspace, { write: true, copy, ...(backend && { backend }) }), git = (...args: readonly string[]) => start(...WRITES, ...args);
   const paths = choice.files.map(({ path }) => path), [filtered] = await withFilter(start, paths);
   if (filtered !== undefined) throw new GitRefused(`${filtered}: ${FILTERED} ${NO_COMMIT}`);
   // Null: Git did not answer. Empty: the folder has no commit yet.

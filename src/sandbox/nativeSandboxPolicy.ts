@@ -1,6 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { inEachCopy } from "../toolhub/copyPlaces.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -63,7 +64,8 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
   if (sandbox?.homeReading === "closed" && within(root, home)) throw new Error("This folder is your home folder, so AMC cannot close it for commands. Work in a folder of its own.");
   return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, scrubValues,
     sourcePolicySha256: snapshot.digestSha256,
-    readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
+    // What is closed in the folder is closed in every copy of it too.
+    readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)).flatMap(path => within(root, path) ? inEachCopy(root, relative(root, path)).map(place => join(root, place)) : [path]),
     ...(sandbox?.homeReading === undefined ? {} : { homeReading: sandbox.homeReading }),
     maxProcesses: sandbox?.maxProcesses ?? DEFAULT_MAX_PROCESSES,
     ...hiddenNamesFor(sandbox), ...(sandbox?.localServers === undefined ? {} : { localServers: sandbox.localServers }),

@@ -47,7 +47,7 @@ import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
-import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js";
+import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js"; import { assertFolderCopy, namesInCopy } from "./chatCopyFolder.js";
 import { handedKind, handedView } from "./handedOver.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
@@ -212,7 +212,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
     const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(entry.rulesOut ? { rulesOut: true as const } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId, ...(d.forkedFrom.stepsStay ? { stepsStayed: true as const } : {}) } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), ...(d.pausedByPerson ? { pausedByPerson: true as const } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest === null ? null : listOfChat(workspace, d.toolsDigest),
-      ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
+      ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}), ...(d.folderCopy ? { folderCopy: d.folderCopy } : {}),
       ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -494,7 +494,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const setup = startWithSetup(workspace, actor, input);
         if (setup) input = setup.input;
         const mode = !trial && !source && !input.detached && input.tools === "workspace" ? { ...folderChatMode(workspace, actor), ...setup?.record } : source?.scheduleId && input.tools === "workspace" ? planMode : {};
-        assertWay(workspace, input.way, { ...input, ...mode }); assertSmallChanges(workspace, actor, input.smallChanges);
+        assertWay(workspace, input.way, { ...input, ...mode }); assertSmallChanges(workspace, actor, input.smallChanges); assertFolderCopy(workspace, input, !!trial || actor.demo);
         // An exact lost-ack retry returns its signed admission even if current attachment policy changed. Only genuinely new work is re-admitted.
         requireWeb(workspace, actor, input);
         preparedInput = prepareNativeTaskInput(input, input.provider);
@@ -515,7 +515,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
           if (!available.length || (!input.toolNames && !forChat.length)) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? [...new Set([...input.toolNames.filter(name => trial || shownInChat({ name })), ...(input.mcp ? ["tool_search"] : [])])] : forChat; // without the search the AI could not find a tool of a program
+          admittedNames = namesInCopy(input.folderCopy, input.toolNames ? [...new Set([...input.toolNames.filter(name => trial || shownInChat({ name })), ...(input.mcp ? ["tool_search"] : [])])] : forChat); // without the search the AI could not find a tool of a program
         }
         const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);
         assertNativeStorageAdmission(workspace); capacity(1, true);
@@ -532,7 +532,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...mode, ...setup?.record,
-          ...(admittedNames ? { toolNames: admittedNames } : {}), ...(mcp ? { mcp } : {}),
+          ...(admittedNames ? { toolNames: admittedNames } : {}), ...(input.folderCopy ? { folderCopy: input.folderCopy } : {}), ...(mcp ? { mcp } : {}),
           ...chosen, ...(input.fast ? { fast: true as const } : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}), ...(input.way ? { way: input.way } : {}), ...(input.way === "plan" && input.wayBefore ? { wayBefore: input.wayBefore } : {}),
@@ -633,7 +633,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false, message: number | null = null;
       if (!sent(entry.descriptor)) { // An exact retry of an admitted message starts nothing.
-        assertNextMessage(entry, entry.descriptor, input.expectedRevision, input.byItself); assertWay(workspace, input.way, entry.descriptor);
+        assertNextMessage(entry, entry.descriptor, input.expectedRevision, input.byItself); assertWay(workspace, input.way, entry.descriptor); assertFolderCopy(workspace, entry.descriptor);
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);

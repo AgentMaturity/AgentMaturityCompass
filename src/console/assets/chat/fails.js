@@ -130,6 +130,7 @@ const FAILS = {
     <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
   broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC sends nothing to an AI until that is solved. In a terminal, <code>amc session check</code> shows what is wrong and what you can do.`, AGAIN],
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
+  copy: ({ why }) => ["AMC cannot use the copy of the folder here.", `${why ?? ""} ${KEPT}`.trim(), ["Take my words into a new chat", { act: "copy-new" }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
@@ -144,7 +145,7 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
-  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way",
+  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way", COPY_REFUSED: "copy", NATIVE_COPY_REFUSED: "copy",
   NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
   NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",

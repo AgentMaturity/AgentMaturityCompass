@@ -120,7 +120,7 @@ Type the names you know. On the page, `/` in an empty message opens a list, and 
 | `/mcp` | Your tool programs | The same |
 | `/diff`, `/rewind` | What a chat changed, and the way back | The changed lines, or the files put back |
 | `/compact` | Make this chat shorter | The same |
-| `/clear` | A new chat. The old one is kept | The same |
+| `/clear` | A new chat. The old one is kept | The same. After a chat in a copy of the folder, the new one works in that copy too |
 | `/resume` | Find an earlier chat | Go on with an earlier chat. `/resume zoo` finds it by its name, or by a word that was said |
 | `/rename` | The menu of the chat | `/rename Zoo trip` gives this chat a name. `/rename ""` brings back its first words |
 | `/memory` | What this folder tells the AI | Keep a sentence for every chat |

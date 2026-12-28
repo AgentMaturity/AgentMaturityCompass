@@ -86,12 +86,13 @@ const round = (busy, stopping, blocked) => (busy
 /** What stands under the field: where the next words go, and what the AI may use. */
 function line(view) {
   if (!view.ai) return "Write first. Then you choose which AI answers.";
-  const may = [view.folder && "the folder of this workspace", view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
+  const may = [view.folder && (view.folderCopy ? `${view.folderCopy}, a copy of the folder` : "the folder of this workspace"), view.mcp && theirNames(view.mcp)].filter(Boolean).join(" and ");
   const whose = view.agent && agentName(view.agent, view.agents);
-  return [whose && !view.task?.rulesOut && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
+  return [whose && !view.task?.rulesOut && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.folderCopy && "It runs no commands, tool programs or helpers there.", view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
 }
-/** What it may use, on the button and in "More": a folder, the web, tool programs, or only this chat. */
-export function allowed({ folder, web, mcp }) {
+/** What it may use, on the button and in "More": a folder, a copy of it, the web, tool programs, or only this chat. */
+export function allowed({ folder, folderCopy, web, mcp }) {
+  if (folderCopy) return { icon: "copy", name: "A copy", says: `${folderCopy}, a copy of the folder` };
   if (folder) return { icon: "folder", name: "A folder", says: "a folder" };
   if (web) return { icon: "globe", name: "The web", says: "the web" };
   if (!mcp?.names.length) return { icon: "chat", name: "Only this chat", says: "only this chat" };

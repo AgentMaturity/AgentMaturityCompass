@@ -174,9 +174,9 @@ function noGoal(view) {
 }
 
 /** The checks that measure it, and what stands in their way. Without the right to read the rules nothing is said here, and the end says it. */
-async function checksHere({ task, settings, setup }) {
+async function checksHere({ task, settings, setup, folderCopy }) {
   const tools = task ? task.toolNames : settings?.toolNames ?? setup?.toolNames;
-  if (tools && !tools.includes("bash")) return { problem: "A check is a command, and this chat works without commands. Start a new chat that may run them." };
+  if (folderCopy || tools && !tools.includes("bash")) return { problem: "A check is a command, and this chat works without commands. Start a new chat that may run them." };
   if (task?.validationSelection) return { names: task.validationSelection.checkIds };
   const here = await apiGet("/api/v1/policy/ai-rules").then(({ data }) => data?.checks, () => null);
   if (!here) return { names: [] };

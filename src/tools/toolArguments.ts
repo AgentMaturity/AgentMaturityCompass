@@ -1,5 +1,6 @@
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { canonicalize } from "../utils/json.js";
+import { inCopy } from "./chatCopy.js";
 import type { ArgumentCoercion, ToolDefinition } from "./toolTypes.js";
 
 /**
@@ -192,4 +193,14 @@ export function coerceToolArguments(definition: Pick<ToolDefinition, "parameters
   const coerced = argumentSchemaError(schema, renamed) === null ? renamed
     : coerceValue(schema, renamed, "", new Set(drift.exact ?? []), coercions) as Record<string, unknown>;
   return coercions.length > 0 && argumentSchemaError(schema, coerced) === null ? { arguments: coerced, coercions } : null;
+}
+
+/**
+ * Everything that AMC does with the arguments of a call before anything judges them: known drift undone, and in a chat that
+ * works in a copy of the folder the place of that copy before the path. Null: they count as they came.
+ */
+export function settledArguments(definition: Pick<ToolDefinition, "parameters" | "argumentDrift"> | undefined, toolName: string,
+  args: Readonly<Record<string, unknown>>, copy: string | undefined): ReturnType<typeof coerceToolArguments> {
+  const mended = coerceToolArguments(definition, args), there = copy === undefined ? null : inCopy(copy, toolName, mended?.arguments ?? args);
+  return there === null ? mended : { arguments: there.arguments, coercions: [...(mended?.coercions ?? []), ...there.coercions] };
 }

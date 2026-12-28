@@ -61,6 +61,8 @@ export interface NativeTaskStart {
   readonly wayBefore?: "ask-all";
   /** A person lets small changes run without a question from the first message on (src/studio/chatSmallChanges.ts). */
   readonly smallChanges?: true;
+  /** The name of the copy of the folder that the chat works in (src/studio/chatCopyFolder.ts). */
+  readonly folderCopy?: string;
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
@@ -227,6 +229,8 @@ export interface NativeTaskView {
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest: string | null;
   readonly toolNames?: readonly string[];
+  /** The copy of the folder that the chat works in; absent, it works in the folder itself. */
+  readonly folderCopy?: string;
   /** The tool programs the chat began with. `out`: it did not start this time, and the chat goes on without it. */
   readonly mcp?: readonly (import("../mcp/chatMcpRecord.js").ChatMcp[number] & { readonly out?: true })[];
   readonly completion?: import("../agent/taskCompletion.js").TaskCompletion & { readonly check?: { readonly status: import("../agent/turnVerification.js").TurnCheckRow["status"];

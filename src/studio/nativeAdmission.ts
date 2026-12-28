@@ -69,6 +69,7 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
     || pathname === "/api/v1/approvals/standing" || pathname.startsWith("/api/v1/approvals/standing/")
     || pathname === "/api/v1/changes" || pathname.startsWith("/api/v1/changes/")
+    || pathname === "/api/v1/copies" || pathname.startsWith("/api/v1/copies/")
     || pathname === "/api/v1/folders/here"
     || pathname === "/api/v1/chats" || pathname.startsWith("/api/v1/chats/")
     || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname.startsWith("/api/v1/fence/") || isOwnAccountPath(pathname)
@@ -88,6 +89,7 @@ export const OWNER_FOR_PEOPLE_PATHS: readonly string[] = ["/api/v1/account/ends"
 /** The skills and add-ons of this computer, the hooks of this folder, its way out, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, a draft of rules for an organisation, which acts need a signature, and the repair of this AMC: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
+    || pathname === "/api/v1/copies/work" || pathname === "/api/v1/copies/take-over" || pathname === "/api/v1/copies/remove"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/start" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/folders/key" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/hooks" || pathname.startsWith("/api/v1/hooks/") || pathname === "/api/v1/addons" || pathname.startsWith("/api/v1/addons/")
     || pathname === "/api/v1/key-program" || pathname === "/api/v1/setups" || pathname === "/api/v1/setups/remove"

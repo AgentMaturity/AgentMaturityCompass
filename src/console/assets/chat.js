@@ -28,6 +28,7 @@ import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.j
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
 import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
+import { copyActs } from "./chat/copyFolder.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
@@ -439,7 +440,9 @@ const acts = {
   ...setupActs,
   ...answerActs, ...standActs, ...besideActs, ...toldActs,
   ...programActs,
-  ...menuActs,
+  ...menuActs, ...copyActs,
+  // The copy of this chat is gone. The words wait in a new chat, so the person sees where it works before they go out.
+  "copy-new": (_, button, api) => { helpActs.back(_, button, api); return menuActs["new-access"](_, button, api); },
   ...tuneActs,
   ...helperActs,
   ...backgroundActs,

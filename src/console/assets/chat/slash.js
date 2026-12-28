@@ -23,6 +23,7 @@ export const HERE = {
   way: ["list", "Way of working", "plan mode approvals"],
   tune: ["sliders", "How the AI works here", "effort thinking style output-style personality fast"],
   may: ["lock", "What the AI may use", "permissions tools web folder mcp"],
+  "copy-folder": ["copy", "Work in a copy of the folder", "worktree worktrees"],
   aside: ["chat", "Ask something aside", "btw side question"],
   "find-words": ["search", "Find words in this chat", "find search"],
   stands: ["list", "Where the work stands", "recap status summary catch up"],
@@ -41,6 +42,7 @@ const inBar = (act) => document.querySelector(`.c-bar [data-act="${act}"]`);
 function can(act, state) {
   const { chat, open, readOnly } = state;
   if (["who", "way", "tune", "may"].includes(act)) return Boolean(inBar(act));
+  if (act === "copy-folder") return !chat && !readOnly && Boolean(inBar("may")) && Boolean(state.can?.scope?.ready) && !state.can.demo;
   if (act === "every" || act === "goal") return Boolean(state.ai) && !state.ai.helperId && !state.readOnly;
   if (act === "study" || act === "picture") return true;
   if (act === "aside") return canAside(now(state));

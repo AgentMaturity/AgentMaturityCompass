@@ -53,7 +53,7 @@ const fileRow = (ticked) => ({ path, kind, closed, filtered }, at) => html`<li><
   <span><strong><bdi>${path}</bdi></strong>${(closed || filtered || KIND[kind]) && html`<span>${closed ? CLOSED : filtered ? FILTERED : KIND[kind]}</span>`}</span></label></li>`;
 
 /** `kept`: the ticks and the words of this person from before, when the list opens again. */
-export function commitView({ files, more, who, hooks, problem, first, end }, kept = null, ai = null) {
+export function commitView({ files, more, who, hooks, problem, first, end, copy = "" }, kept = null, ai = null) {
   const ticks = kept?.paths ?? new Set(files.filter(suggested).map(({ path }) => path));
   const stops = problem && !problem.byHand;
   if (stops || files.length === 0) return html`<h2 tabindex="-1">Commit your change</h2>
@@ -69,10 +69,10 @@ export function commitView({ files, more, who, hooks, problem, first, end }, kep
       ${ai && html`<div class="h-write">${btn("Let the AI write it", { act: "h-commit-words", quiet: true })}<span class="soft">Sends the lines of these files to ${ai}.</span></div>`}
       <p class="soft" id="h-end">The first line is the title.${end && html` AMC adds at the end: <span class="h-end">${end}</span>`}</p>
       ${hooks && !problem && html`<p>${HOOKS}</p>`}
-      ${!problem && html`<p>It is in the name of ${who.name} (${who.address}). The commit stays on this computer.</p>
+      ${!problem && html`<p>It is in the name of ${who.name} (${who.address}). ${copy ? `The commit goes on the branch amc/${copy} and stays on this computer.` : "The commit stays on this computer."}</p>
         <label for="h-commit-word">Your password</label><input id="h-commit-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">`}
       <div class="actions">${!problem && html`<button type="submit" class="btn go">Make the commit</button>`}${btn("Copy the command", { act: "h-commit-copy", icon: "copy", go: Boolean(problem) })}${btn("Not now", { act: "amc-shut" })}</div>
-      <p class="soft">Run a copied command in the folder of this chat.</p></form>`;
+      <p class="soft">Run a copied command in ${copy ? `.agents/copies/${copy}` : "the folder of this chat"}.</p></form>`;
 }
 
 /** `reload` reads the list of the page again. */
@@ -103,7 +103,7 @@ export function commitActs({ chat, agent, reload }) {
       api.say("One moment.");
       try { plan = await apiNativeRequest(`${PATH}?${new URLSearchParams(which)}`, { signal: AbortSignal.timeout(MOMENT) }); } catch (error) { return refused(error, api); }
       // The files of this chat first.
-      plan = { ...plan, files: [...plan.files.filter(({ mine }) => mine), ...plan.files.filter(({ mine }) => !mine)] };
+      plan = { ...plan, copy: api.state.data?.folderCopy, files: [...plan.files.filter(({ mine }) => mine), ...plan.files.filter(({ mine }) => !mine)] };
       ai = known((await readChat(chat)).task);
       if (madeUp(ai) || ai.helperId) ai = null;
       api.show(commitView(plan, kept, ai && nameOf(ai)), { label: "Commit your change", look: "ask" });
