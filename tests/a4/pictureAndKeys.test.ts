@@ -5,7 +5,7 @@ import type { A4Route } from "../../src/a4/a4Router.js";
 import { AI_COMPANIES } from "../../src/llm/aiCompanies.js";
 
 const f = vi.hoisted(() => {
-  const store = { close: vi.fn(), resolve: vi.fn(), modify: vi.fn(), unset: vi.fn() };
+  const store = { close: vi.fn(), resolve: vi.fn(), stored: vi.fn(), modify: vi.fn(), unset: vi.fn() };
   const native = { service: { openKeyStore: () => store, describeKeys: vi.fn() }, principalId: "me", admissionActor: { thisComputer: false }, nativeCsrfToken: "session" };
   return { store, native, who: () => ({ native, principal: { key: "me" } }), proxy: vi.fn(), picture: vi.fn(), answer: vi.fn(), begin: vi.fn(), stopped: vi.fn() };
 });
@@ -46,7 +46,8 @@ beforeEach(() => {
   f.native.admissionActor.thisComputer = false;
   f.proxy.mockReturnValue(null);
   f.store.resolve.mockReturnValue(null);
-  f.store.modify.mockImplementation(async (_ref, update) => (await update(null)).result);
+  f.store.stored.mockReturnValue(null);
+  f.store.modify.mockImplementation(async (ref, update) => (await update(f.store.stored(ref))).result);
 });
 
 test("picture requests require the agent's own key and check the proxy before contacting the provider", async () => {
@@ -93,9 +94,9 @@ test("a computer session can replace only its own key and an owner can remove th
   const provider = "openai", save = { action: "save", provider, confirmed: true };
   f.native.admissionActor.thisComputer = true;
   expect(await keys({ ...save, key: "first" })).toMatchObject({ saved: true });
-  f.store.resolve.mockReturnValue("first");
+  f.store.stored.mockReturnValue("first");
   expect(await keys({ ...save, key: "second" })).toMatchObject({ saved: true });
-  f.store.resolve.mockReturnValue("changed elsewhere");
+  f.store.stored.mockReturnValue("changed elsewhere");
   await expect(keys({ ...save, key: "third" })).rejects.toMatchObject({ code: "ACCOUNT_NEEDED" });
   const remove = { action: "remove", provider, confirmed: true };
   await expect(keys(remove)).rejects.toMatchObject({ code: "ACCOUNT_NEEDED" });
@@ -103,6 +104,7 @@ test("a computer session can replace only its own key and an owner can remove th
   f.native.admissionActor.thisComputer = false;
   expect(await keys(remove)).toEqual({ saved: false });
   expect(f.store.unset).toHaveBeenCalledOnce();
+  expect(f.store.resolve).not.toHaveBeenCalled();
 });
 
 test("model and balance requests require a saved company key and close the store on refusal", async () => {
@@ -118,7 +120,7 @@ test("saving clears submitted key text, checks replacement and keeps agent chang
   const input = { action: "save", provider: "openai", key: "fixture" };
   expect(await keys(input)).toMatchObject({ saved: true });
   expect(input.key).toBe("");
-  f.store.resolve.mockReturnValueOnce("saved");
+  f.store.stored.mockReturnValueOnce("saved");
   await expect(keys({ ...input, key: "other" })).rejects.toMatchObject({ code: "A4_KEY_REPLACE" });
   const agent = { action: "agent-key", provider: "openai", keyName: "TEAM_API_KEY", key: "fixture" };
   expect(await keys({ ...agent })).toEqual({ name: agent.keyName });
