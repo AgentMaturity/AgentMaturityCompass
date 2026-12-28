@@ -56,7 +56,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await preview.click();
       expect(await fingerprint.textContent()).not.toBe(before);
       await approve.click();
-      await page.getByText(/Saved local-draft/).waitFor();
+      await page.getByRole("region", { name: "Note", exact: true }).getByText(/Saved local-draft/).waitFor();
       expect(resolvePreset(workspace, draft.id)).toMatchObject({ ok: true, preset: { description: "Revised draft", tools: "none" } });
     });
   }, 90000);
