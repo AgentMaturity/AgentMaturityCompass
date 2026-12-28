@@ -331,7 +331,7 @@ Each file on the page has a button "Show in folder". Under Settings, This comput
 
 ### See the files of the folder
 
-In a chat that works in a folder, open the menu of the chat and choose "Files of this folder". The same list stands on the page "Changes" under "Files". Open a folder, or look for a file by words of its name. A mark shows what this chat changed. Press a file to read it, up to 256 KB of text. "Ask about this file" puts its name into the message field, for example `@notes/menu.md`. Nothing is sent before you send it.
+In a chat that works in a folder, open the menu of the chat and choose "Files of this folder". The same list stands on the page "Changes" under "Files". Open a folder, or look for a file by words of its name. A mark shows what this chat changed. Press a file to read it, up to 256 KB of text. A document (`.md`), a drawing (`.svg`) and a page (`.html`) show as they look, and "As text" shows what stands in the file. AMC runs no program in them. It loads nothing for them either, so a page whose styles lie in another file looks plain here, and a line above it says so. "Ask about this file" puts its name into the message field, for example `@notes/menu.md`. Nothing is sent before you send it.
 
 This view only reads. It does not follow links and shows nothing outside the folder. Of a file that usually holds keys, such as `.env`, you see the name and not the text. The same goes for a file that the signed rules of the folder close to the AI. Text that looks like a key is hidden. In Pro, "Show hidden files" adds names that start with a dot and files that `.gitignore` names.
 

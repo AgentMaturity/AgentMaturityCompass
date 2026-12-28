@@ -124,6 +124,7 @@ main > .c-made {
   min-height: 0;
   padding: 32px 36px;
   overflow: auto;
+  color-scheme: light;
   font-size: 17.5px;
 }
 
