@@ -47,7 +47,8 @@ vi.mock("../src/studio/nativeTaskDescriptors.js", () => ({
   }
 }));
 vi.mock("../src/studio/nativeTaskPrivate.js", () => ({ isPrivate: (row?: { private: boolean }) => row?.private === true }));
-vi.mock("../src/setup/nativeChatInput.js", () => ({ loadChatSettings: () => null }));
+vi.mock("../src/setup/nativeChatInput.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeChatInput.js")>(), loadChatSettings: () => null }));
 vi.mock("../src/session/readNativeSessionEvents.js", () => ({ readNativeSessionEvents: io.rows }));
 vi.mock("../src/studio/handedOver.js", () => ({ handedOver: io.handed, sessionWaits: io.waits }));
 vi.mock("../src/session/sessionEventHistory.js", () => ({ loadSessionEventHistory: io.events }));
@@ -57,7 +58,8 @@ vi.mock("../src/setup/nativeChatHistory.js", () => ({
   sentWords: (_: string, row: { text?: string }) => row.text ?? null
 }));
 vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ when: () => "today" }));
-vi.mock("../src/agent/nativeFailureGuidance.js", () => ({
+vi.mock("../src/agent/nativeFailureGuidance.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/agent/nativeFailureGuidance.js")>(),
   nativeFailureGuidance: (code: string) => ({ code, summary: "Failure", nextAction: "Retry" }),
   renderNativeRunDiagnostics: () => "diagnostic"
 }));
@@ -66,8 +68,10 @@ vi.mock("../src/llm/aiFailures.js", () => ({
   recordedAiFailure: (_: boolean, code: string) => (code === "QUOTA" ? "QUOTA" : null),
   aiWords: () => "other"
 }));
-vi.mock("../src/approvals/approvalEngine.js", () => ({ cliInitiator: () => "terminal" }));
-vi.mock("../src/approvals/standing/grant.js", () => ({
+vi.mock("../src/approvals/approvalEngine.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/approvals/approvalEngine.js")>(), cliInitiator: () => "terminal" }));
+vi.mock("../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/approvals/standing/grant.js")>(),
   giveSmallChangesAhead: io.give,
   endYesesOfChat: io.end,
   standingYesNow: io.standing,
@@ -320,4 +324,41 @@ test("the mode picker marks the current choice and a cancelled choice changes no
   await mode.run("plan", view);
   expect(say).toHaveBeenCalledWith("Planning unavailable");
   expect(change).not.toHaveBeenCalled();
+});
+
+import { asKnown, FIRST_KEYS } from "../src/setup/nativeChatKeys.js";
+
+test.each([
+  ["linux", { WAYLAND_DISPLAY: "wayland-0" }, "wl-paste"],
+  ["linux", { DISPLAY: ":0" }, "xclip"],
+  ["win32", { SystemRoot: "C:\\Windows" }, "powershell.exe"]
+] as const)("the clipboard uses %s with %j and removes its picture", (platform, env, program) => {
+  const clipboard = createChatClipboard(env, platform);
+  io.spawn.mockReset().mockImplementationOnce((_: string, _args: string[], opts: { env: { AMC_PICTURE: string }; stdio: [string, number | string] }) => {
+    writeFileSync(typeof opts.stdio[1] === "number" ? opts.stdio[1] : opts.env.AMC_PICTURE, "picture");
+    return { status: 0 };
+  });
+  try {
+    expect(clipboard.picture()).toMatchObject({ name: "clipboard-1.png" });
+    expect(io.spawn.mock.calls[0]![0].endsWith(program)).toBe(true);
+  } finally { clipboard.close(); }
+  expect(existsSync(io.spawn.mock.calls[0]![2].env.AMC_PICTURE)).toBe(false);
+});
+
+test("the chosen picture key replaces the terminal key and the step key can move too", () => {
+  const own = { picture: "alt+p", steps: "ctrl+k" };
+  expect(asKnown({ name: "p", meta: true }, { ...FIRST_KEYS, own })).toEqual({ name: "v", ctrl: true });
+  expect(asKnown({ name: "v", ctrl: true }, { ...FIRST_KEYS, own })).toBeNull();
+  expect(asKnown({ name: "k", ctrl: true }, { ...FIRST_KEYS, own })).toEqual({ name: "o", ctrl: true });
+  expect(asKnown({ name: "o", ctrl: true }, { ...FIRST_KEYS, own })).toBeNull();
+});
+
+test("a browser chat goes on at the terminal with the same limits and read-only helpers", async () => {
+  const { withHelpers } = await import("../src/setup/nativeChatProfile.js");
+  io.tasks.mockReturnValue([{ taskId: "page", sessionId: "talk", provider: "ollama", model: "local", tools: "workspace",
+    maxSteps: 5, maxTokens: 100, settings: { "chat.helpers": true, "chat.helpers.at-once": 2, "chat.helpers.minutes": 4 } }]);
+  const next = openingOf({ workspace: root, session: "page" }, root);
+  expect(next).toMatchObject({ copy: true, options: { forkFrom: "talk" }, saved: { helpers: "2 4" } });
+  expect(withHelpers(["--no-delegate"], next.saved!.helpers)).toEqual(["--delegate", "--delegate-provider=in-process",
+    "--max-delegation-depth=1", "--max-active-children=2", "--delegate-scope=READ_ONLY", "--delegate-stop=timeout-ms:240000"]);
 });

@@ -46,3 +46,33 @@ test("an AI without pictures or a file that is none gets nothing, the words come
   expect(bad.problems).toEqual([expect.stringContaining("AMC cannot use this picture. It takes PNG, JPEG, GIF and WebP up to")]);
   expect(bad.questions).toEqual(["And now?"]);
 }, 60_000);
+
+import { symlinkSync } from "node:fs";
+import { loadNativeImageFiles } from "../src/attachments/nativeImageFiles.js";
+import { droppedPicture } from "../src/setup/nativeChatFiles.js";
+import { attachMentionedFiles } from "../src/setup/nativeChatInput.js";
+
+test("a PDF named in a question, dropped or given with --file goes along as the same file", async () => {
+  const path = join(at.project, "report.pdf"), bytes = Buffer.from("%PDF-1.7\n%%EOF");
+  writeFileSync(path, bytes);
+  expect(droppedPicture('"' + path + '"')).toEqual({ path, name: "report.pdf" });
+  expect(attachMentionedFiles(at.project, "Read", ["report.pdf"]).pictures).toEqual([path]);
+  const result = await talk(runNativeInteractiveSession, at, ["Read @report.pdf", "Again"], { provider: "anthropic", model: "claude-opus-5" });
+  expect(flagIn(result, "--image")).toEqual([path, undefined]);
+  expect(result.said).toContain("Attached the PDF @report.pdf.");
+  for (const provider of ["anthropic", "gemini", "openai-responses"]) expect(loadNativeImageFiles([path], provider)).toEqual([{ filename: "report.pdf", mediaType: "application/pdf", bytes }]);
+  expect(() => loadNativeImageFiles([path], "ollama")).toThrow("This AI gets no PDF");
+});
+
+test("the PDF reader explains a missing file, a link, a false PDF and the size limit", () => {
+  const path = join(at.project, "report.pdf"), link = join(at.project, "link.pdf");
+  const read = () => loadNativeImageFiles([path], "anthropic");
+  expect(read).toThrow(/There is no/);
+  writeFileSync(path, "plain text");
+  expect(read).toThrow("This file is not a PDF.");
+  symlinkSync(path, link);
+  expect(() => loadNativeImageFiles([link], "anthropic")).toThrow(/link|cannot open/);
+  expect(droppedPicture(link)).toBeNull();
+  writeFileSync(path, Buffer.alloc(7 * 1024 * 1024 + 1));
+  expect(read).toThrow("This PDF is larger than 7 MB.");
+});
