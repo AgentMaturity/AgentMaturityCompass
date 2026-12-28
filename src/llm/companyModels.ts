@@ -224,15 +224,30 @@ const UNSAID = { levels: null, stops: null, usual: null, longest: null } as cons
  * (docs.ollama.com/api-reference/show-model-details). llama.cpp: `GET /props`, `chat_template_caps` and `modalities` of the
  * model that it holds (its server README). Both read 2026-12-28.
  */
-export const ONE_LOCAL_MODEL: Readonly<Record<string, { readonly path: string; readonly body?: (model: string) => Row; readonly says: (answer: Row) => ModelAbilities | null }>> = {
+export interface LocalAnswer {
+  readonly path: string;
+  /** The question for one model. Without it the program gives one answer for all. */
+  readonly body?: (model: string) => Row;
+  /** That one answer is only about the model that the program holds. */
+  readonly holdsOne?: true;
+  readonly says: (answer: Row, model: string) => ModelAbilities | null;
+}
+export const ONE_LOCAL_MODEL: Readonly<Record<string, LocalAnswer>> = {
   ollama: { path: "/api/show", body: (model) => ({ model }), says: ({ thinking, capabilities }) => {
     const pictures = has(capabilities, "vision");
     if (!isRow(thinking) || !Array.isArray(thinking.values)) return pictures === null ? null : { ...UNSAID, pictures };
     const { values } = thinking, { levels } = levelsIn(values), thinks = values.some((value) => value !== false);
     return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null, pictures };
   } },
-  llamacpp: { path: "/props", says: (answer) => {
+  llamacpp: { path: "/props", holdsOne: true, says: (answer) => {
     const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels")), pictures = flag(at(answer, "modalities", "vision"));
     return said.levels === null && pictures === null ? null : { ...UNSAID, ...said, pictures };
+  } }
+};
+/** Who says which models look at pictures. LM Studio: `GET /api/v1/models`, `capabilities.vision` beside each `key` (lmstudio.ai/docs/developer/rest/list, read 2026-12-28). */
+export const LOCAL_PICTURES: Readonly<Record<string, LocalAnswer>> = { ...ONE_LOCAL_MODEL,
+  lmstudio: { path: "/api/v1/models", says: ({ models }, model) => {
+    const pictures = Array.isArray(models) ? flag(at(models.find((row) => at(row as Row, "key") === model) as Row, "capabilities", "vision")) : null;
+    return pictures === null ? null : { ...UNSAID, pictures };
   } }
 };

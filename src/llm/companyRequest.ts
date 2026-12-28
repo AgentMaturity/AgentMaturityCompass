@@ -12,8 +12,8 @@ import { assertWayOut, wayOutFailure } from "../net/networkFailure.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
-import { chatModels, companyListFor, keepEnds, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
-import { abilitiesOf, rememberAbilities, rememberOne, rememberSome, type ModelAbilities } from "./modelAbilities.js";
+import { chatModels, companyListFor, keepEnds, LOCAL_PICTURES, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage, type LocalAnswer } from "./companyModels.js";
+import { abilitiesOf, rememberAbilities, rememberOne, rememberSome } from "./modelAbilities.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { placeOf, usualBase, type AiPlace } from "./workspaceAis.js";
 
@@ -172,34 +172,41 @@ export async function listCompanyModels(workspace: string, providerId: string, p
   return { models: models.map((model) => containsCredential(model.name, key) || !shown.safeParse(model.name).success ? { ...model, name: model.id } : model), suggested, complete };
 }
 
-/** What a model server on this computer says about one model. Only Ollama and llama.cpp say something. */
-async function askLocalModel(workspace: string, providerId: string, model: string | null, signal: AbortSignal): Promise<ModelAbilities | null> {
-  const one = Object.hasOwn(ONE_LOCAL_MODEL, providerId) ? ONE_LOCAL_MODEL[providerId]! : null;
-  if (one === null || !modelId.safeParse(model).success) return null;
+/** The answer of a model server on this computer to a question about its models; null: it gave none. */
+async function askLocal(workspace: string, providerId: string, { path, body }: LocalAnswer, model: string, signal: AbortSignal): Promise<Readonly<Record<string, unknown>> | null> {
   try {
     const at = requestAt(providerId, placeOf(workspace, providerId));
     if (at === null) return null;
-    const response = await askCompany(workspace, providerId, urlAt(at, one.path), { signal, headers: { accept: "application/json", "content-type": "application/json" },
-      ...(one.body === undefined ? {} : { method: "POST", body: JSON.stringify(one.body(model!)) }) });
+    const response = await askCompany(workspace, providerId, urlAt(at, path), { signal, headers: { accept: "application/json", "content-type": "application/json" },
+      ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body(model)) }) });
     if (!response.ok) { await response.body?.cancel(); return null; }
-    const answer = JSON.parse(await readBoundedResponseText(response, MAX_ONE_MODEL_BYTES, { missing: "", overflow: "" })) as unknown;
-    return one.says(z.record(z.string(), z.unknown()).parse(answer));
+    return z.record(z.string(), z.unknown()).parse(JSON.parse(await readBoundedResponseText(response, MAX_ONE_MODEL_BYTES, { missing: "", overflow: "" })));
   } catch { return null; } // the server is away, or a rule forbids the question: the chat itself says so
 }
 
-/** Asks which levels of thinking this model takes, and keeps the answer. Without one a person can try the usual levels. */
+/**
+ * Asks a model server on this computer which levels of thinking this model takes, and keeps the answer. Only Ollama and
+ * llama.cpp say it. Without an answer nothing is known, and a person can try the usual levels.
+ */
 export async function learnLocalModel(workspace: string, providerId: string, model: string | null): Promise<void> {
-  const said = await askLocalModel(workspace, providerId, model, AbortSignal.timeout(LOCAL_LIMIT_MS));
-  if (said !== null) rememberOne(providerId, model!, said);
+  const one = Object.hasOwn(ONE_LOCAL_MODEL, providerId) ? ONE_LOCAL_MODEL[providerId]! : null, name = modelId.safeParse(model);
+  if (one === null || !name.success) return;
+  const answer = await askLocal(workspace, providerId, one, name.data, AbortSignal.timeout(LOCAL_LIMIT_MS)), said = answer === null ? null : one.says(answer, name.data);
+  if (said !== null) rememberOne(providerId, name.data, said);
 }
 
-/** Which of these models look at pictures. No list of a program says it, so AMC asks once for each model that runs there. */
+/** Which of these models look at pictures. The list of a program does not say it, so AMC asks once about each model that runs there. */
 export async function learnPictures(workspace: string, providerId: string, models: readonly CompanyModel[]): Promise<void> {
-  // llama.cpp speaks only of the one model that it holds.
-  if (!Object.hasOwn(ONE_LOCAL_MODEL, providerId) || (ONE_LOCAL_MODEL[providerId]!.body === undefined && models.length !== 1)) return;
-  const unknown = models.filter(({ id, leaves }) => leaves !== true && (abilitiesOf(providerId, id)?.pictures ?? null) === null).slice(0, MOST_ASKED), signal = AbortSignal.timeout(LOCAL_LIMIT_MS);
-  const said = await Promise.all(unknown.map(async ({ id }) => [id, await askLocalModel(workspace, providerId, id, signal)] as const));
-  rememberSome(providerId, new Map(said.flatMap(([id, one]) => one === null ? [] : [[id, one] as const])));
+  const one = Object.hasOwn(LOCAL_PICTURES, providerId) ? LOCAL_PICTURES[providerId]! : null;
+  const unknown = models.filter(({ id, leaves }) => leaves !== true && (abilitiesOf(providerId, id)?.pictures ?? null) === null).slice(0, MOST_ASKED);
+  if (one === null || unknown.length === 0 || (one.holdsOne && models.length > 1)) return;
+  const signal = AbortSignal.timeout(LOCAL_LIMIT_MS), ask = (model: string) => askLocal(workspace, providerId, one, model, signal);
+  const forAll = one.body === undefined ? ask(unknown[0]!.id) : null;
+  const said = await Promise.all(unknown.map(async ({ id }) => {
+    const answer = await (forAll ?? ask(id)), about = answer === null ? null : one.says(answer, id);
+    return about === null ? [] : [[id, about] as const];
+  }));
+  rememberSome(providerId, new Map(said.flat()));
 }
 
 /** What the company answers to one question with this key: the status, and for a 400 its text, which names the cause. Null: AMC knows no such question. */
