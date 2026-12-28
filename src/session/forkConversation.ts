@@ -159,7 +159,8 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
       }
       const filename = meta.filename, mimeType = meta.mimeType, kind = entry.part.kind as "text" | "image";
       if (kind === "image") assertNativeFileBytes(content, mimeType);
-      if (kind === "image" && index > seen) return historyRefuse("UNSUPPORTED_FORMAT", "Fork copies a picture only for the AI that answered after it; no child was created.");
+      // Without `next` a picture that never came through the inbox needs no answer (`ingestAttachment` records such ones).
+      if (kind === "image" && index > seen && (next !== undefined || input !== undefined)) return historyRefuse("UNSUPPORTED_FORMAT", "Fork copies a picture only for the AI that answered after it; no child was created.");
       copy = session => session.recordUserAttachment({ filename, mimeType, kind, content, sameMessage });
     } else if (entry.role === "user" && entry.part.kind === "text") {
       // Keep the byte round trip exact: malformed UTF-8 is not a user message.
