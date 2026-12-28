@@ -118,3 +118,18 @@ describe("a copy of a chat whose AI had been thinking", () => {
     expect(() => ask(copied, claude, null)).toThrow("no recorded provider signature");
   });
 });
+
+import { copyOfRows, placeInCopy } from "../src/session/chatCopyRow.js";
+
+test.each(["whole", "words"])("a %s copy of the chat keeps its folder copy", kind => {
+  const chat = new SessionService(root);
+  services.push(chat);
+  chat.open(identity);
+  placeInCopy(chat, "garden");
+  ask(chat, claude, null);
+  chat.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "An answer.", stopReason: "end_turn" });
+  const parentSessionId = finish(chat);
+  const { service } = forkSession({ workspace: root, parentSessionId, claimant, ...identity, ...(kind === "words" && { words: {} }) });
+  services.push(service);
+  expect(copyOfRows(service.readEvents())).toBe("garden");
+});

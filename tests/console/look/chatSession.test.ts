@@ -169,3 +169,13 @@ test("the limits stay with another AI and another access. Checks and work after 
   expect(staying(all, null)).toEqual({ maxSteps: 5, maxTokens: 900 });
   expect(staying({}, "digest")).toEqual({});
 });
+
+test("a reload keeps the folder copy chosen for a first question", async () => {
+  tab();
+  await whoami();
+  const digest = "d".repeat(64);
+  const can = { providers: [{ id: "stub", model: "fixed" }], scope: { ready: true, digest }, limits: { maxPromptBytes: 16384 } };
+  const state = { can, chats: [] };
+  keepChoices({ ...stateFor(state, null), can, ai: { provider: "stub" }, folder: digest, settings: { folderCopy: "garden" } }, null);
+  expect(stateFor(state, null)).toMatchObject({ folder: digest, settings: { folderCopy: "garden" } });
+});
