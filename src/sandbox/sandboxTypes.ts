@@ -43,6 +43,8 @@ export interface SandboxPolicy {
   readonly network?: "deny";
   readonly signal?: AbortSignal;
   readonly scrubValues?: readonly string[];
+  /** Values the owner named explicitly, including short ones. */
+  readonly namedValues?: readonly string[] | undefined;
   /** Digest of the signed tools configuration that supplied the write grant. */
   readonly sourcePolicySha256?: string;
   /** Exact paths the command may neither read nor write; real paths where they exist. */

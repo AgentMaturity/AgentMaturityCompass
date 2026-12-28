@@ -47,6 +47,8 @@ export interface ProcessSpec {
   readonly maxCaptureBytes: number;
   /** Exact values removed from output before anyone sees it. */
   readonly scrubValues: readonly string[];
+  /** Values the owner named explicitly, including short ones. */
+  readonly namedValues?: readonly string[] | undefined;
   /**
    * Called with text that has already been bounded-checked and scrubbed.
    *

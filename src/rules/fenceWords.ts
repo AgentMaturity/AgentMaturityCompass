@@ -15,7 +15,7 @@ const FROM_HERE = "with the value from the environment that AMC runs in";
 /** The names of the environment that one fence has and the other does not. */
 const given = (was: Fence, is: Fence): readonly string[] => (is?.environmentNames ?? []).filter((name) => !was?.environmentNames?.includes(name));
 /** What an owner reads before commands get a value. The value stands nowhere. */
-const givenWeaker = (names: readonly string[]): string => `Commands get ${names.join(", ")}. AMC takes a value of 8 letters or more out of what they print. A command can still write it into a file, or send it to a site that is open.${names.some(soundsLikeKey) ? ` ${names.filter(soundsLikeKey).join(", ")} may hold a key or a password. Use one that is only for tests.` : ""}`;
+const givenWeaker = (names: readonly string[]): string => `Commands get ${names.join(", ")}. AMC hides these exact values in command output, even when they are short. A command can still write it into a file, or send it to a site that is open.${names.some(soundsLikeKey) ? ` ${names.filter(soundsLikeKey).join(", ")} may hold a key or a password. Use one that is only for tests.` : ""}`;
 
 /** Both had a fence before. A new one has its own words. */
 export function fenceChange({ nativeSandbox: was }: ToolDefinition, { nativeSandbox: is }: ToolDefinition): string[] {

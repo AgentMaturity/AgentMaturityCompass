@@ -63,9 +63,9 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
   });
   const sandbox = definition.nativeSandbox;
   if (sandbox?.homeReading === "closed" && within(root, home)) throw new Error("This folder is your home folder, so AMC cannot close it for commands. Work in a folder of its own.");
-  // A command on another machine gets none of them. A short value, such as 1, stands in many a text that has nothing to do with it.
-  const values = sandbox?.remote === undefined ? commandValues(sandbox?.environmentNames) : {}, hidden = Object.values(values).filter((value) => value.length >= 8);
-  return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, ...(Object.keys(values).length === 0 ? { scrubValues } : { scrubValues: [...(scrubValues ?? []), ...hidden], toolNames: values }),
+  // A command on another machine gets none of them. Every value named by the owner is private, including short ones.
+  const values = sandbox?.remote === undefined ? commandValues(sandbox?.environmentNames) : {};
+  return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, scrubValues, ...(Object.keys(values).length === 0 ? {} : { namedValues: Object.values(values), toolNames: values }),
     sourcePolicySha256: snapshot.digestSha256,
     // What is closed in the folder is closed in every copy of it too.
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)).flatMap(path => within(root, path) ? inEachCopy(root, relative(root, path)).map(place => join(root, place)) : [path]),
