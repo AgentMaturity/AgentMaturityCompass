@@ -245,14 +245,14 @@ function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<
   }));
 }
 
-/** What the record says about one Setup, in its order: it was carried out (with its answers), or its sign-off was given or refused. */
-type SetupEvent = { kind: "STEP" | "GATE_CONSUMED" | "GATE_DECIDED"; setup: string | null };
-/** The answers of the last Setup that was carried out after its plan got a yes, and whose sign-off nobody refused. */
+/** What the record says about one Setup, in its order: it was carried out (with its answers), or its sign-off was given, refused or sent back with changes to make. */
+type SetupEvent = { kind: "STEP" | "GATE_CONSUMED" | "GATE_DECIDED" | "CHANGES_REQUESTED"; setup: string | null };
+/** The answers of the last Setup that was carried out after its plan got a yes, and that nobody refused or sent back at its sign-off. */
 function finishedSetup(events: readonly SetupEvent[]): string | null {
   let before: string | null = null, last: string | null = null, refused = false;
   for (const { kind, setup } of events) {
     if (kind === "STEP") [before, last, refused] = [refused ? before : last, setup, false];
-    else refused = kind === "GATE_DECIDED";
+    else refused = kind !== "GATE_CONSUMED";
   }
   return refused ? before : last;
 }
@@ -273,7 +273,7 @@ async function fromPlans(workspace: string): Promise<Pick<InventoryFacts, "makin
         LEFT JOIN a4_revisions r ON t.kind = 'STEP' AND r.project_id = t.project_id AND r.revision_no = t.revision_no
         LEFT JOIN a4_gates g ON t.kind <> 'STEP' AND g.gate_id = json_extract(t.body_json, '$.gateId')
         WHERE t.project_id = ? AND t.stage = 'assemble' AND (t.kind = 'STEP' AND json_extract(t.body_json, '$.to') = 'built' OR g.gate = 'completion'
-          AND (t.kind = 'GATE_CONSUMED' OR t.kind = 'GATE_DECIDED' AND json_extract(t.body_json, '$.decision') = 'DENY')) ORDER BY t.seq`);
+          AND (t.kind IN ('GATE_CONSUMED', 'CHANGES_REQUESTED') OR t.kind = 'GATE_DECIDED' AND json_extract(t.body_json, '$.decision') = 'DENY')) ORDER BY t.seq`);
       return { making: new Set(rows.filter((row) => row.deployed_release_id === null).map((row) => row.agent_id)),
         setupAis: new Map(rows.flatMap((row) => {
           const { answers = [] } = JSON.parse(finishedSetup(events.all(row.project_id) as SetupEvent[]) ?? "{}") as { answers?: Array<{ questionId: string; value: unknown }> };

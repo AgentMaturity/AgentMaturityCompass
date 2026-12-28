@@ -5,7 +5,7 @@ import { givenName, note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
-import { COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, recall, same, takeNext } from "./ais.js";
+import { COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, recall, same, stays, takeNext } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
@@ -110,9 +110,9 @@ export function whyNot(can, ai, setup, agent) {
 /** Which AI answers for this agent and why, when a chat without the agent would begin with another one. */
 export function whySetup(can, ai, setup, agent, newest) {
   if (!setup || !ai || !same(ai, setup)) return "";
-  const other = aiFor(can, newest), name = other && nameOf(ai) === nameOf(other) ? modelOf : nameOf, away = (one) => !onThisComputer(one) || one.leaves;
+  const other = aiFor(can, newest), name = other && nameOf(ai) === nameOf(other) ? modelOf : nameOf;
   return other && same(ai, other) ? "" : `${name(ai)} answers here, because the Setup of ${agent} names it.${
-    other && away(ai) && !away(other) ? ` With ${name(other)} your words would stay here.` : ""}`;
+    other && (!onThisComputer(ai) || ai.leaves) && stays(other) ? ` With ${name(other)} your words would stay here.` : ""}`; // only what AMC knows of both
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
