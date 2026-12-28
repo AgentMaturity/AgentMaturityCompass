@@ -14,8 +14,10 @@ import { loadScopedSessionEventHistory } from "../../session/sessionEventHistory
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import { terminalApproverAllowed } from "../../approvals/approvalQuorum.js";
 import { loadApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
+import { commandAsksEachTime } from "../../approvals/standing/grant.js";
 import { signNeed, staysOffHere } from "../../rules/alwaysHere.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
+import { signedRuleFor } from "../../rules/commandQuestions.js";
 import { goalNeeds, proposedCheck, type GoalNeed } from "../../rules/goalNeeds.js";
 import { ListRefusal } from "../../rules/listRefusal.js";
 import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
@@ -81,10 +83,17 @@ const plain = (reason: string): string => reason
   .replace("(execution-denied)", "because a rule or a person did not allow it").replace("(day-limit)", "because this workspace reached its limit for today. An owner can change it in House rules").replace(SAME_FAILURE_REASON, SAME_FAILURE)
   .replace(/^child turn did not complete \(.*\)$/, "the AI gave no whole answer")
   .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
-/** What the rules say about a check, before the first round costs anything. `own`: with the paper of this goal the own yes is enough. */
-const whoSaysYes = (workspace: string, own: boolean): string => own || terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), { toolName: "bash", actionClass: "WRITE_HIGH" }))
-  ? "AMC asks you before it runs a check. With a, that check then runs after every round without a question."
-  : "The rules of this folder ask other people before a command, so each check waits for them on Approvals. An owner can change that in House rules.";
+interface Check { readonly title: string; readonly command: string }
+/** Who says yes to the checks, before the first round costs anything. `paper`: with the paper of this goal the own yes is enough. */
+function whoSaysYes({ workspace, own }: ChatCommandView, paper: boolean, checks: readonly Check[]): string {
+  if (!paper && !terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), { toolName: "bash", actionClass: "WRITE_HIGH" }))) return "The rules of this folder ask other people before a command, so each check waits for them on Approvals. An owner can change that in House rules.";
+  const asks = checks.map(({ command }) => own.asking.mode === "untrusted" ? "each" : signedRuleFor(workspace, { name: "bash", arguments: { command } }) !== null ? "never"
+    : commandAsksEachTime(workspace, { toolName: "bash", arguments: { command } }) === null ? "once" : "each");
+  const which = (how: typeof asks[number], all: string): string => asks.every(one => one === how) ? all : checks.filter((_, at) => asks[at] === how).map(({ title }) => title).join(", ");
+  const once = which("once", "a check"), each = which("each", "a check"), never = which("never", "them");
+  return [once && `AMC asks you before it runs ${once}. With a, that check then runs after every round without a question.`, each && `AMC asks you each time before it runs ${each}.`,
+    never && `The rules of this folder let ${never} run without a question.`].filter(Boolean).join(" ");
+}
 /** A limit in dollars that AMC could not hold: the goal would end after the first request. */
 function noPrice({ provider, model, switches }: ChatCommandView): string | null {
   const dollars = switches().map(one => /^max-cost-usd:([\d.]+)$/.exec(one)?.[1]).find(Boolean);
@@ -194,8 +203,8 @@ async function signed({ workspace, say, question }: ChatCommandView, check: stri
 }
 
 async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null, { needs, check }: Missing): Promise<void> {
-  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), checks = check === undefined ? chat.checks()!.checks.map(({ title }) => title) : [check];
-  say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${checks.join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(workspace, needs.includes("commands"))}`));
+  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), checks = check === undefined ? chat.checks()!.checks : [{ title: check, command: check }];
+  say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${checks.map(({ title }) => title).join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(chat, needs.includes("commands"), checks)}`));
   const start = needs.length === 0 ? "Enter starts it" : "Enter goes on";
   const ask = async () => changed(workspace, await chat.question(kept === null ? `${start}. Or type another number of rounds, files to keep as they are (with commas), or no: ` : `${start}. Or type another number of rounds, or no: `), kept);
   let plan = await ask();

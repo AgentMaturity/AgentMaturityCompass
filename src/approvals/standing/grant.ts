@@ -67,18 +67,25 @@ function stepFingerprint(workspace: string, request: ApprovalRequestRecord, { se
   } catch { return null; }
 }
 
-/** Why this step gets no yes for the whole chat, in words for the person, or null when it can have one. */
-export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean): string | null {
-  const step = shellStep(asked.call);
+/** Why AMC asks each time before this command, whoever says yes, in words for the person. Null: one yes can cover it for a whole chat, or for a goal. */
+export function commandAsksEachTime(workspace: string, call: ReportedCall): string | null {
+  const step = shellStep(call);
   if (step === null) return NOT_A_COMMAND;
-  if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
-    || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
-  if (!asked.mayStand || alwaysAsks(workspace, step)) return RULE;
+  if (alwaysAsks(workspace, step)) return RULE;
   const reading = readShellCommand(step.command);
-  if (reading.unread !== null || stepFingerprint(workspace, request, asked) === null || !describeReportedCall(workspace, asked.call)?.complete) return UNREAD;
+  if (reading.unread !== null || !describeReportedCall(workspace, call)?.complete) return UNREAD;
   if (reading.commands.some(({ words }) => deletesOrSends(words))) return SENDS;
   if (gitBeginsAbove(workspace, step.command)) return GIT_ABOVE;
   return nativeShellReadiness(workspace).decision === "confined" ? null : NO_FENCE;
+}
+
+/** Why this step gets no yes for the whole chat, in words for the person, or null when it can have one. */
+export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean): string | null {
+  if (shellStep(asked.call) === null) return NOT_A_COMMAND;
+  if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
+    || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
+  if (!asked.mayStand) return RULE;
+  return commandAsksEachTime(workspace, asked.call) ?? (stepFingerprint(workspace, request, asked) === null ? UNREAD : null);
 }
 
 /** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */
