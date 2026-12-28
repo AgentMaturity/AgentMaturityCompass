@@ -56,11 +56,13 @@ function textOf(workspace: string, row: EvidenceEvent): string {
 }
 const onlyWords = (): never => historyRefuse("UNSUPPORTED_FORMAT", "This part of the chat used tools, files, pictures or sound, and AMC can copy only words. Go on from an earlier message, or start a new chat.");
 
-/** The turns whose answer the person got to the end, or to the length that they allowed. */
+/** The endings after which every text of an answer is whole: its end, the length or the steps that the person allowed, and
+ *  "blocked", where it hands the person a question or a plan (src/agent/handOver.ts). A stopped one can end in the middle of a word. */
+const WHOLE_ANSWER: readonly string[] = ["complete", "max_tokens", "max_steps", "blocked"];
 function finishedTurns(rows: readonly EvidenceEvent[]): ReadonlySet<number> {
   return new Set(rows.flatMap(row => {
     const ending = row.event_type === "turn/end" ? readTurnEndMeta(row.meta_json) : null;
-    return ending?.reason === "complete" || ending?.reason === "max_tokens" ? [ending.turn] : [];
+    return ending !== null && WHOLE_ANSWER.includes(ending.reason) ? [ending.turn] : [];
   }));
 }
 
