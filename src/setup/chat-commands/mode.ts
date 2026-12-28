@@ -1,6 +1,7 @@
 import { cliInitiator } from "../../approvals/approvalEngine.js";
 import { canCreateFirstApprovalPolicy, createFirstApprovalPolicySync } from "../../approvals/approvalPolicyEngine.js";
 import { endYesesOfChat, giveSmallChangesAhead, smallChangesAheadRefusal, standingYesNow, StandingRefusal } from "../../approvals/standing/grant.js";
+import { getPrivateKeyPem } from "../../crypto/keys.js";
 import { clock } from "../../utils/time.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
@@ -42,7 +43,8 @@ async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, ow
   const refusal = smallChangesAheadRefusal(workspace, giver, switches().includes("--copy"));
   if (refusal !== null) return refusal;
   // The yes is bound to the signed approval rules. A folder where nothing was asked yet gets its first ones here, as with a first question, and before the AI works.
-  try { own.openVault(); if (canCreateFirstApprovalPolicy(workspace)) createFirstApprovalPolicySync(workspace); } catch { return NOT_WRITTEN; }
+  // Without the key nothing is written: rules without a signature would stop every question here.
+  try { own.openVault(); if (canCreateFirstApprovalPolicy(workspace)) { getPrivateKeyPem(workspace, "config-signature"); createFirstApprovalPolicySync(workspace); } } catch { return NOT_WRITTEN; }
   if (sessionId !== null && !copyWaits) return give(sessionId);
   own.small.wait(async (chat) => { const why = await give(chat); if (why !== null) error(why); });
   say(`From your next question on, the AI makes small changes to files in this chat without asking you. ${STILL_ASKS} /mode usual ends it.`);
