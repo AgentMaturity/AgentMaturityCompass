@@ -124,6 +124,16 @@ test("the suggestion names the destination and its cost to privacy, with a quiet
   expect(read({ kind: "busy", next: null })).toBe(read({ kind: "busy" }));
 });
 
+test.each(["prompt pack", "A4 context plugin"])("the card leads to Agents when the %s stops a regulated chat", what => {
+  const error = "The agent's " + what + " does not verify under this workspace's keys. Rebuild or re-sign it, then start again.";
+  const kind = endedBadly(view({ error, turnEndReason: null, history: { status: "not-started" } }));
+  const card = read({ kind });
+  expect(card).toContain("AMC cannot read the rules of this agent.");
+  expect(card).toContain("Nothing was sent");
+  expect(card).toContain("Job first, then Rules.");
+  expect(card).toContain("Open Agents");
+});
+
 test.each([
   ["AMC_PROMPT_HOOK_REFUSED", "hook", "One of your hooks refused this question.", "Change my words"],
   ["AMC_PROMPT_HOOK_UNTRUSTED", "hooksWait", "AMC cannot use the hooks here as they are now.", "Try again"]

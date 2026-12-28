@@ -713,9 +713,15 @@
 }
 
 /* A short note stands above the message box, not on its buttons. In a new chat it keeps its place at the bottom of the
-   window. It does so too while a request waits: its answers stand above the box then, and nothing may lie on them. */
+   window. While a request waits, its answers stand above the box and nothing may lie on them, so the note stands beside the name of the chat. */
 @supports (left: anchor(center)) {
   @media (min-width: 861px) {
+    body:has(.c-vote) > #toast {
+      top: 88px;
+      bottom: auto;
+      left: anchor(--c-dock center, 50%);
+    }
+
     body:not(:has(.c-vote)) > #toast {
       bottom: calc(anchor(--c-dock top, 16px) + 12px);
       left: anchor(--c-dock center, 50%);

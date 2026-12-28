@@ -19,7 +19,7 @@ export const hooks: ChatCommand = {
   pro: true,
   group: "tools",
   whileWorking: true,
-  description: "Show the hooks of this folder and your own ones",
+  description: "Show the hooks of this folder and yours",
   run: async (_, chat) => {
     const all = readHooksHere(chat.workspace), { why, hooks: own, allOff, state, organisation, mine } = all;
     const say = (text: string): void => { chat.say(escapeTerminalControls(text)); };

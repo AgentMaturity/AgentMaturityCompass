@@ -86,9 +86,9 @@ async function goNext(api, takeOver) {
     void pinAlong(api, chat.task.taskId, child.taskId);
     if (api.state.open !== chat.task.taskId) return;
     api.set({ changing: false, chats: put(api.state.chats, child, chat.task.taskId) });
-    const typed = field()?.value ?? "", { files } = api.state; // what the person wrote in the meantime goes along
-    if (typed) { keepDraft(child.taskId, typed); keepDraft(chat.task.taskId, ""); }
-    await openChat(api, child.taskId, "replaceState");
+    const { files } = api.state;
+    keepDraft(chat.task.taskId, field()?.value ?? ""); // only what stands in the field goes along: the question went with the copy
+    await openChat(api, child.taskId, "replaceState", false, true);
     if (files.length > 0 && api.state.open === child.taskId) api.draw({ files });
     if (wanted && !web) api.toast("This AI cannot search here. Only this chat is selected.");
   } catch {

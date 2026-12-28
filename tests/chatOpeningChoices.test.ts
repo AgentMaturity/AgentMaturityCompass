@@ -19,6 +19,7 @@ const io = vi.hoisted(() => ({
   waits: vi.fn(),
   todo: vi.fn(),
   changes: vi.fn(),
+  otherSteps: vi.fn(),
   sees: vi.fn(),
   operator: vi.fn(),
   give: vi.fn(),
@@ -167,6 +168,7 @@ test("failure guidance follows the ending code and never repeats service respons
 });
 
 test("recap respects visibility and distinguishes unreadable data from zero changes", () => {
+  io.rows.mockReturnValue([]);
   io.sees.mockReturnValueOnce(false).mockReturnValue(true);
   expect(whereItStands(root, "c")).toBeNull();
   expect(io.events).not.toHaveBeenCalled();
@@ -227,6 +229,7 @@ function terminal() {
     workspace: root,
     sessionId: "c",
     tools: "workspace",
+    switches: () => [],
     own,
     question,
     change,

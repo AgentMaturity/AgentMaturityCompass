@@ -5,6 +5,8 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { chatMaxTokens } from "../../src/llm/chatOutputLimit.js";
+import { abilitiesOf } from "../../src/llm/modelAbilities.js";
 import { AI_COMPANIES, companyKeyName, type AiCompanyId } from "../../src/llm/aiCompanies.js";
 import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -185,4 +187,64 @@ test("without a list the person learns why and what to do", async () => {
   await activateKillSwitch({ workspace: g.workspace, issuedBy: g.owner.userId, scope: { kind: "provider", id: "groq" }, mode: "stop_all", reason: "list test fixture", incidentId: "list-1" });
   expect(await told("groq")).toEqual([403, "KILL_SWITCH_ACTIVE: An emergency stop (kill switch) is on in this workspace, so nothing was sent to Groq."]);
   expect(companies.asked).toHaveLength(asked);
+});
+
+test("a Gemini list limits one answer to a quarter of the input window", async () => {
+  const id = "gemini-9-flash";
+  const data = await list("gemini", () => ({ models: [{ name: "models/" + id, inputTokenLimit: 24000, outputTokenLimit: 12000, supportedGenerationMethods: ["generateContent"] }] }));
+  expect(data.models).toMatchObject([{ id, reads: 24000, maxOutput: 12000 }]);
+  expect(chatMaxTokens("gemini", id)).toBe(6000);
+});
+
+test("a company can announce a model end without a readable day", async () => {
+  const data = await list("openai", () => ({ data: [{ id: "gpt-8-preview", shutdown_date: "later" }] }));
+  expect(ends(data)).toEqual({ "gpt-8-preview": true });
+});
+
+test("Ollama reports picture support once per local model including an unknown answer", async () => {
+  const f = a4Workspace({ solo: true });
+  companies.answer = ({ path, body }) => ({ body: path === "/api/tags" ? { models: [
+    { name: "visual", details: { format: "gguf" } }, { name: "silent", details: { format: "gguf" } }, { name: "away", remote_model: "remote" }
+  ] } : body.includes("visual") ? { capabilities: ["vision"] } : {} });
+  for (let i = 0; i < 2; i++) expect((await models(f, "ollama")).status).toBe(200);
+  const requests = companies.asked.filter(one => one.path === "/api/show");
+  expect(requests).toHaveLength(2);
+  expect(requests.every(one => !one.body.includes("away"))).toBe(true);
+  expect(abilitiesOf("ollama", "visual")).toMatchObject({ pictures: true, levels: null });
+  expect(abilitiesOf("ollama", "silent")?.pictures).toBeNull();
+});
+
+test("LM Studio can report picture support after an earlier version had no answer", async () => {
+  const f = a4Workspace({ solo: true });
+  let fresh = false;
+  companies.answer = ({ path }) => path === "/v1/models" ? { body: { data: [{ id: "local-vision" }] } }
+    : fresh ? { body: { models: [{ key: "local-vision", capabilities: { vision: true } }] } } : { status: 404 };
+  expect((await models(f, "lmstudio")).body.data).toMatchObject({ models: [{ pictures: null }] });
+  fresh = true;
+  expect((await models(f, "lmstudio")).body.data).toMatchObject({ models: [{ pictures: true }] });
+  expect(companies.asked.filter(one => one.path === "/api/v1/models")).toHaveLength(2);
+});
+
+test("one list asks about at most 32 models and can retry a busy program", async () => {
+  const f = a4Workspace({ solo: true });
+  companies.answer = ({ path }) => path === "/api/tags" ? { body: { models: Array.from({ length: 34 }, (_, i) => ({ name: "test-local-" + i })) } } : { status: 503 };
+  expect((await models(f, "ollama")).status).toBe(200);
+  expect(companies.asked.filter(one => one.path === "/api/show")).toHaveLength(32);
+  expect(abilitiesOf("ollama", "test-local-0")).toBeNull();
+});
+
+test("local program discovery separates an empty list from an unavailable program", async () => {
+  const f = a4Workspace({ solo: true });
+  companies.answer = ({ path, origin }) => path === "/api/tags" ? { body: { models: [{ name: "local-chat" }] } }
+    : origin.endsWith(":1234") ? { body: { data: [] } } : "offline";
+  const path = "/api/v1/a4/connections/keys", input = { action: "programs" };
+  const reply = await a4(f.workspace, f.owner, "POST", path, input, { local: true });
+  expect(reply.body.data?.programs).toEqual(expect.arrayContaining([
+    expect.objectContaining({ provider: "ollama", models: [expect.objectContaining({ id: "local-chat" })] }),
+    expect.objectContaining({ provider: "lmstudio", models: [] }),
+    expect.objectContaining({ provider: "vllm", models: null })
+  ]));
+  expect(companies.asked).toHaveLength(4);
+  expect((await a4(f.workspace, f.owner, "POST", path, input, { local: false })).status).toBe(403);
+  expect(companies.asked).toHaveLength(4);
 });

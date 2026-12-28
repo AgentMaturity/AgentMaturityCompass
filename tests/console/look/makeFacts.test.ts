@@ -103,3 +103,19 @@ test("only the person who started the project has a link back to the chat", () =
   expect(mine).toContain(answerSha256);
   expect(draw({ project, me: { userId: "someone" } })).not.toContain("./chat?chat=" + taskId);
 });
+
+test.each(["aspire", "adapt", "activate"])("the built %s paper describes the written plan when there is no next press", async stage => {
+  const { headline } = await import("../../../src/console/assets/make/planWords.js");
+  const project = { ...ctx.project, stage, step: "built" };
+  expect(headline({ ...ctx, stage, project }, {})).toEqual(["AMC has written it.", "Look at it before you go on."]);
+});
+
+test("the end of Setup gives an owner both ways to chat and explains the two further approvals", () => {
+  const setup = { ...ctx, stage: "assemble", project: { ...ctx.project, agentId: "desk", stage: "assemble", step: "built" } };
+  const show = (allowed: boolean) => dress({ ...setup, allowed: { ask: { allowed } } },
+    { move: { end: true, people: true }, state: "done", plain: "", html: {} });
+  const page = show(true);
+  for (const words of ["Your agent is set up.", "Talk to it", "Start a chat with a folder", "Two other people have to say yes",
+    "you can no longer say yes to your own plans", "Change my answers"]) expect(page).toContain(words);
+  expect(show(false)).not.toContain("Change my answers");
+});

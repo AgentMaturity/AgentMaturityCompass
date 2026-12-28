@@ -58,7 +58,7 @@ export const LIMIT_SETTINGS = {
   },
   "limit.month-usd": {
     group: "ai", title: "My limit for a month",
-    help: "AMC estimates what your chats, your pictures and the searches with a key cost in this workspace each month using the prices it knows. At this amount it stops new requests. Answers already running can finish.",
+    help: "AMC uses known prices to estimate monthly costs here for your chats, pictures and searches with a key. At this amount it stops new requests. Answers already running can finish.",
     careful: "It is an estimate and not a bill. It counts for your own chats, pictures and searches. The limits of the workspace stay.",
     find: "budget dollars money cost limit month monthly price spend", page: true, takesEffect: "now",
     control: { kind: "number", min: 1, max: 100_000, step: 0.01, unit: "dollars", default: null }

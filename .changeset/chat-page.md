@@ -31,3 +31,5 @@ Reading a long answer got easier: a button goes to the newest line, a setting fo
 A step with a long result shows its beginning and its end, and says how long the whole result is. Show all of it opens the rest there, and Save as a file keeps it. For a result over 1 MiB, AMC gives the command that reads it in the terminal.
 
 A step that you opened stays open while the page goes on. A chat that you print has its questions and answers in dark letters, without buttons, background or the panel beside it.
+
+While a request waits for your answer, a short note stands beside the name of the chat and leaves the message box free. When AMC does not know whether a message arrived, there is one button "Refresh status".

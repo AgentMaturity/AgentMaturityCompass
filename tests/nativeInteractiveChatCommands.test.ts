@@ -38,6 +38,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { seedChat } from "./helpers/recordedChat.js";
 import { initWorkspace } from "../src/workspace.js";
 import { amcPrints, asTerminal, earlyPrograms, flagIn, talk } from "./helpers/terminalChat.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
@@ -184,6 +185,56 @@ test("a ready task with nothing to look at says so and asks the AI nothing", asy
   expect(problems).toEqual(["Nothing changed in this chat yet. For all open changes of a Git folder, write git behind the name of the task."]);
   expect(questions).toEqual(["/init", "Thanks"]);
 }, 60_000);
+
+test.each(["/rewind", "/commit", "/diff"])("%s shows a control character in a file name as text", async command => {
+  const changes = await import("../src/session/sessionRewindChanges.js");
+  const commits = await import("../src/toolhub/commitChange.js");
+  const rewinds = await import("../src/session/sessionRewind.js");
+  clearAgentMarkersForTest();
+  const path = "note\u001b[2J.txt";
+  const file = { path, answers: [1], kind: "changed" as const, added: 1, removed: 0, text: null, why: null, cut: false, edits: false };
+  vi.spyOn(changes, "sessionChanges").mockReturnValue({ files: [file], answer: 1, answers: 1, sessionId: "session-1", otherSteps: 0, copyOf: null });
+  vi.spyOn(commits, "commitPlan").mockResolvedValue({ files: [{ ...file, closed: false, mine: true, mark: "fixture", filtered: false }], more: false, problem: null, hooks: false, who: null, first: "", end: "" });
+  vi.spyOn(changes, "chatHistory").mockReturnValue([]);
+  vi.spyOn(changes, "answerOf").mockReturnValue({ answer: 1, answers: 1 });
+  vi.spyOn(changes, "filesOfAnswer").mockReturnValue([{ path, later: [] }]);
+  vi.spyOn(rewinds, "planSessionRewind").mockReturnValue({ files: [{ path, action: "already" }], conflicts: [], uncoveredCalls: 0 } as unknown as ReturnType<typeof rewinds.planSessionRewind>);
+  try {
+    const { said, problems } = await chat("Write a note", command, "cancel");
+    expect(problems).toEqual([]);
+    expect(said).toContain("note\\u001b[2J.txt");
+    expect(said).not.toContain(path);
+  } finally { vi.restoreAllMocks(); }
+});
+
+test("Enter at the OpenAI key prompt leaves the command to save it and starts no chat", async () => {
+  const credentials = await import("../src/cli-credentials-commands.js");
+  const prompt = vi.spyOn(credentials, "readSecretFromStdinOrPrompt").mockResolvedValue("");
+  try {
+    const result = await talk(runNativeInteractiveSession, at, [], { provider: "openai", model: "gpt-5", env: {} });
+    expect(prompt).toHaveBeenCalledExactlyOnceWith("OPENAI_API_KEY");
+    expect(result.runs).toEqual([]);
+    expect(result.problems).toEqual(["failed"]);
+    expect(result.said.match(/amc credentials set OPENAI_API_KEY/g)).toHaveLength(1);
+    expect(result.said).toContain("AMC has no key for OpenAI yet. Add it once at a terminal:");
+    expect(result.said).not.toMatch(/After addressing|MISSING_CREDENTIAL|Credential reference|--project-dir/);
+  } finally { prompt.mockRestore(); }
+});
+
+test.each([
+  ["soon", 30, "switches claude-opus-5 off on"],
+  ["later", 90, null],
+  ["past", -1, "switched claude-opus-5 off on"],
+  ["without a day", null, "will switch claude-opus-5 off."]
+] as const)("the terminal describes a model ending %s", async (_when, days, words) => {
+  const { keepEnds } = await import("../src/llm/companyModels.js");
+  const ends = days === null ? true : new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  keepEnds("anthropic", [{ id: "claude-opus-5", ends }]);
+  const result = await chat("/exit");
+  const notices = result.lines.filter(line => line.includes("/model takes another AI."));
+  if (words === null) expect(notices).toEqual([]);
+  else expect(notices).toEqual([expect.stringContaining(words)]);
+});
 
 test("only /recap more sends a question when the person asks for a recap and a receipt", async () => {
   seedChat(at.project, "session-1", "Review the plan", "Done.");

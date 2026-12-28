@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { ownHome } from "./settings/home.js";
+import { describe, expect, test, vi } from "vitest";
 import { checkedResponse } from "../src/llm/checkedResponse.js";
 import { endOfModel, keepEnds } from "../src/llm/companyModels.js";
 import { openaiAdapter } from "../src/llm/index.js";
@@ -8,6 +9,8 @@ import { modelsAnswered, readReportedModel, ReportedModel } from "../src/session
 import { buildRequestOutcomeMeta, type RequestOutcomeParams } from "../src/session/requestOutcomeMeta.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { okStream } from "./helpers/llmStubUpstream.js";
+
+ownHome();
 
 const hear = (...names: unknown[]) => {
   const reported = new ReportedModel((name) => name.includes("own-key-value"));
@@ -95,4 +98,14 @@ test("the list of agents says which model answered last and when it ends", () =>
   expect(later).not.toHaveProperty("lastAnswered");
   expect(later).not.toHaveProperty("lastModelEnds");
   keepEnds("openai", []);
+});
+
+test("the end date survives a new reader until a fresh list clears it", async () => {
+  keepEnds("openai", [{ id: "gpt-sample", ends: "2027-03-01" }]);
+  vi.resetModules();
+  const again = await import("../src/llm/companyModels.js");
+  expect(again.endOfModel("openai-responses", "gpt-sample")).toBe("2027-03-01");
+  again.keepEnds("openai", [{ id: "gpt-sample", ends: null }]);
+  vi.resetModules();
+  expect((await import("../src/llm/companyModels.js")).endOfModel("openai", "gpt-sample")).toBeNull();
 });

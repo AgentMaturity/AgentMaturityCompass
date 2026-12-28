@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
-import { COMPANIES, PROGRAMS, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
+import { COMPANIES, PROGRAMS, useAddresses, houseName, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
 import { aiFor, inMenu, stateFor, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
 import { answeredBy, endWarning, factsLine, pricesNote } from "../../../src/console/assets/chat/aiFacts.js";
 import { MODEL_SERVERS } from "./keyStandIn.js";
@@ -166,4 +166,12 @@ test("the page says whose word the name of the model is, and when a model ends",
   expect(endWarning({ ...openai, ends: "2020-03-01" })).toBe("OpenAI switched gpt-x off on 1 March 2020. Choose another AI.");
   expect(endWarning({ ...openai, ends: true })).toBe("OpenAI will switch gpt-x off. Choose another AI in time.");
   expect(endWarning({ ...openai, ends: null })).toBe("");
+});
+
+test("a local program keeps its name and a company names its workspace address", () => {
+  useAddresses([{ id: "ollama", address: "127.0.0.1:51234" }, { id: "openai", address: "ai.example.org" }]);
+  try {
+    expect(houseName(ai("ollama"))).toBe("Ollama");
+    expect(houseName(ai("openai-responses"))).toBe("OpenAI at ai.example.org");
+  } finally { useAddresses([]); }
 });

@@ -89,3 +89,20 @@ test("the timeline sums all rows of the record, also those that it does not list
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the answer and chat reserve each search until its own price arrives", () => {
+  const pending = (request: number) => row("search-" + request, "audit", { auditType: "NATIVE_WEB_EGRESS", token: "one", request, usd: 0.02 });
+  const settled = row("price", "audit", { auditType: "NATIVE_WEB_SEARCH_COST", token: "one", request: 1, usd: 0.011 });
+  const other = row("elsewhere", "audit", { auditType: "NATIVE_WEB_SEARCH_COST", token: "one", request: 1, usd: 3 }, "elsewhere");
+  const first = asked("a", { usd: 0.5 });
+  expect(costsOf(turn(1, first, [pending(1), pending(2)]), sessionId).chat.usd).toBeCloseTo(0.54, 6);
+  const { answers, chat } = costsOf([...turn(1, first, [pending(1), pending(2), settled, other]), ...turn(2, asked("b", { usd: 0.25 }))], sessionId);
+  expect(answers.get("end-1")).toEqual({ usd: expect.closeTo(0.531, 6), estimate: true });
+  expect(answers.get("end-2")).toEqual({ usd: 0.25, estimate: false });
+  expect(chat).toEqual({ usd: expect.closeTo(0.781, 6), estimate: true, unpriced: 0 });
+});
+
+test.each(["unknown", -1])("a search price of %s stops the chat total", usd => {
+  const search = row("price", "audit", { auditType: "NATIVE_WEB_SEARCH_COST", token: "one", request: 1, usd });
+  expect(() => costsOf(turn(1, asked("a"), [search]), sessionId)).toThrow("The price of a search cannot be read.");
+});

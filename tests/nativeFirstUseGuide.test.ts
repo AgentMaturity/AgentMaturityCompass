@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { credentialRef } from "../src/credentials/credentialRef.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import * as credentialWatcher from "../src/credentials/credentialsWatcher.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -58,6 +59,21 @@ describe("native first-use local inspection", () => {
     expect(result.agentId).toBe("default");
     return result;
   }
+
+  it("the first chat uses an environment key even when this folder cannot open the saved one", async () => {
+    workspaceMarker();
+    const store = new LocalCredentialsService({ homeDir: home, env: { AMC_VAULT_PASSPHRASE: "passphrase-for-the-first-folder" },
+      projectDir: null, workspace: null, includeDotenv: false, watch: false });
+    await store.set(credentialRef("OPENAI_API_KEY"), SECRET);
+    await store.close();
+    const env = { AMC_VAULT_PASSPHRASE: "passphrase-for-the-second-folder" };
+    const closed = await inspect({ env });
+    expect(closed).toMatchObject({ status: "blocked", code: "CREDENTIAL_LOCKED", nextAction: null });
+    expect(closed.message).toContain("where the first key was saved");
+    const ready = await inspect({ env: { ...env, OPENAI_API_KEY: SECRET } });
+    expect(ready.status).toBe("ready");
+    expect(ready.credential).toMatchObject({ ref: "OPENAI_API_KEY", configured: true });
+  });
 
   it("pins a custom provider origin through every real-provider action without contacting it", async () => {
     workspaceMarker(); ownedStore();

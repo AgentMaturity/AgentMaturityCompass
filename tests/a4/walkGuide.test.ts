@@ -304,6 +304,22 @@ describe("Assemble: from Build to closing the build session to Review", () => {
     }
   });
 
+  test.each([
+    ["running", "BUILD_RUNNING", "still running"],
+    ["failed", "BUILD_FAILED", "did not finish"],
+    ["released", "BUILD_SESSION_OPEN", "Close the build session"]
+  ])("Setup keeps the person at a %s run until the check can go ahead", (taskState, code, words) => {
+    const { workspace } = a4Workspace({ solo: true });
+    const reasonCodes = reviewRefusals(native(taskState) as never, state as never, owner as never, workspace);
+    expect(reasonCodes).toEqual([code]);
+    const c = ctx({ stage: "assemble", project: project({ stage: "assemble", step: "built" }),
+      stageRevision: { spec: { build: { sessions: [planned] } } }, allowed: { review: { allowed: false, reasonCodes } } });
+    expect(move(c).now).toContain(words);
+    expect(move(c).act?.href).toContain("task=" + taskId);
+    expect(move(c).act?.press).toBeUndefined();
+    expect(move({ ...c, allowed: { review: { allowed: true, reasonCodes: [] } } }).act?.press).toBe("review");
+  });
+
   test("the panel names the step, Close the build session, and opens that session's own page", () => {
     const c = ctx({ stage: "assemble", project: project({ stage: "assemble", step: "built" }), stageRevision: { spec: { build: { sessions: [planned] } } },
       allowed: { review: { allowed: false, reasonCodes: ["BUILD_SESSION_OPEN"] } } });
