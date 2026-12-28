@@ -7,6 +7,7 @@ import type { AdapterAgentProfile } from "../adapters/adapterConfigSchema.js";
 import { loadAdaptersConfig } from "../adapters/adapterConfigStore.js";
 import { askForAi, listAgents, loadAgentConfig, signedAgentConfig, signFirst, updateAgentProvider } from "../fleet/registry.js";
 import { prepareGatewayConfigPair, resolveGatewayConfigEnv, verifyGatewayConfigSignature, type GatewayConfig } from "../gateway/config.js";
+import { waitingUpstreams } from "../gateway/folderUpstreams.js";
 import { isThisComputer } from "../net/companyNetwork.js";
 import { captureOrgPairs, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { studioStatus } from "../studio/studioSupervisor.js";
@@ -107,6 +108,7 @@ export async function changeAi(workspace: string, agentId: string, details = fal
   gateway.publish();
   const programs = programsOf(workspace)[agentId], path = next.ai.routePrefix;
   return [chalk.green(`Saved for ${agentName} (${agentId})`), ...saveKey(next.ai),
+    ...(waitingUpstreams(workspace, next.config).has(next.ai.upstreamId) ? ["AMC sends this key only when you trust this folder. If it is yours, type: amc trust workspace"] : []),
     ...(studioStatus(workspace).running ? ["AMC is open and uses this after a new start. Type amc down, then amc up."] : []),
     ...(programs && programs.preferredProviderRoute !== path ? [`Its programs still take the path ${programs.preferredProviderRoute}. To change that: amc adapters configure --agent ${agentId} --adapter ${programs.preferredAdapter} --route ${path} --model <model>`]
       : path === now.routePrefix ? [] : [`Its path is new. To start its programs with it: amc connect --agent ${agentId}`]),

@@ -49,8 +49,9 @@ example `/openai-support`. When it asks at another address or with another key, 
 `upstreams` too. Fields that a route refuses (`refuseRequestFields`) come along. The gateway looks for them in every
 question to that host, so they can count for more agents than before, and the command says so before your yes.
 
-A running AMC uses the new settings after a new start: `amc down`, then `amc up`. To start the programs of the agent with
-its own path, type `amc connect --agent <agentId>`.
+A running AMC uses the new settings after a new start: `amc down`, then `amc up`. AMC sends a key to an address that only
+this folder names when you trust the folder (`amc trust workspace`); the command says when that is needed. To start the
+programs of the agent with its own path, type `amc connect --agent <agentId>`.
 
 It updates and signs:
 
