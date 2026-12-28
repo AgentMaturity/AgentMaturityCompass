@@ -19,7 +19,7 @@ import { register as registerAssemble } from "./a4Assemble.js";
 import { register as registerAdapt } from "./a4Adapt.js";
 import { register as registerActivate } from "./a4Activate.js";
 import { API, claimSink, editorActive, errorText, guarded, listOf, me, notice, one, params, previewOptions, retireEditor, root, send, setClaimSink, setMe, setShowClaims,
-  showClaims, showError, storePack, storedPack, tell, uuid } from "./a4Send.js";
+  requestsChanged, showClaims, showError, storePack, storedPack, tell, uuid } from "./a4Send.js";
 import { bindCreateForm, renderListPage, showApprovalSetup } from "./a4ListPage.js";
 import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
@@ -355,9 +355,9 @@ function mountProject(projectId, options, session, make = null) {
     const stageNo = atStage.length > 0 ? Math.max(...atStage) : null;
     const stageRevision = stageNo === null ? null : stageNo === revision?.revisionNo ? revision
       : one(await apiNativeRequest(projectPath(`/revisions/${stageNo}/resolved`)), "revision");
-    // Whether Studio's recorded understanding was made for the answers shown: after a reload Confirm binds the head shown then.
-    const understandingCurrent = await start.understandingIsCurrent(stageRevision?.spec).catch(() => false);
-    return { project, readiness, headReadiness, gates, revision, revisions, stageRevision, stage: viewStage, understandingCurrent, toolScope };
+    // understandingCurrent: Studio's recorded understanding was made for the answers shown. After a reload Confirm binds the head shown then.
+    const read = { project, readiness, headReadiness, gates, revision, revisions, stageRevision, stage: viewStage, toolScope, understandingCurrent: await start.understandingIsCurrent(stageRevision?.spec).catch(() => false) };
+    return { ...read, agentKnown: await make?.knownBefore({ ...read, options, answers: stageRevision?.spec?.answers }, (path) => apiNativeRequest(projectPath(path)).then((data) => one(data, "revision"), (error) => optionalRead(error, null))) };
   }
   async function readLater(project) {
     // Only the optional reads are cancelled on leaving. The first panel can already send a vote.
@@ -414,7 +414,7 @@ function mountProject(projectId, options, session, make = null) {
       <div class="a4-cards">${stageCards(stage).map((card) => view.renderCard(card, ctx, state.comments)).join("")}</div>
       <section class="card"><h4>What changed since the last version</h4>${!state.laterRead ? WAIT(state.laterError) : state.diff?.error ? `<p class="status-bad">${view.esc(state.diff.error)}</p>`
         : view.renderDifferences(state.diff, project)}</section>
-      <section class="card" id="a4Missing" tabindex="-1"><h4>What this step still needs <small class="a4-code">(Missing requirements)</small></h4>${view.renderMissing(readiness, stage, (key) => view.nameOf(ctx, key))}</section>
+      <section class="card" id="a4Missing" tabindex="-1"><h4>What this step still needs <small class="a4-code">(Missing requirements)</small></h4>${view.renderMissing(readiness, stage, (key) => view.nameOf(ctx, key), make?.mayAlone(ctx))}</section>
       ${state.laterRead ? view.renderLanes(readiness, state.refs, project.revisionNo) : `<section class="card">${WAIT(state.laterError)}</section>`}${view.renderApprovalsBar(ctx)}${state.laterRead ? view.renderMembers(ctx) : ""}
       <section class="card"><h4>Here now</h4><div id="a4Presence"></div></section>`;
     // The person votes beside the plan: the card with the reason and the buttons stands in the panel then.
@@ -422,7 +422,7 @@ function mountProject(projectId, options, session, make = null) {
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
     showSecondPeople(root, me, render);
     mountProjectReview(root, state, stage, backgroundReload);
-    bindProjectSigners(root, project, me, message => { tell(message); void backgroundReload(); });
+    bindProjectSigners(root, project, me, message => { tell(message); requestsChanged(); void backgroundReload(); });
     renderPresenceChips();
     foldAway();
     refreshTools(ctx, active);

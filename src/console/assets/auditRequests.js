@@ -136,6 +136,7 @@ export async function renderAuditRequestsPage(params, saved = null) {
           }
         } else if (action === "reject") await apiPost(path + "/reject", {});
         else if (action === "fulfill") out = await apiPost(path + "/fulfill", {});
+        window.dispatchEvent?.(new Event("amc-requests-changed")); // the number beside Approvals counts again (look/frame.js)
         await renderAuditRequestsPage(params, out?.export);
       } finally { button.disabled = false; }
     });

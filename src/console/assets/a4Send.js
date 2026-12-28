@@ -99,6 +99,9 @@ export function tell(message) {
   if (notice) notice.textContent = message;
 }
 
+/** The number beside Approvals counts again (look/frame.js). The stream of AMC does not report a decision about a plan. */
+export const requestsChanged = () => globalThis.dispatchEvent?.(new Event("amc-requests-changed"));
+
 /**
  * POSTs one action. Only a definite refusal of a first attempt clears the unconfirmed action: a refused retry says
  * nothing about the first attempt (auth, rate and ownership checks run before Studio's idempotent lookup). While one
@@ -112,7 +115,10 @@ export async function send(action, retry = false) {
     const data = await apiNativeRequest(action.path, { method: "POST", body: action.body, nativeCsrfToken: me?.nativeCsrfToken ?? undefined });
     await requireEditor();
     pending = null;
-    if (!action.draft) tell(`Done: ${action.label}. Studio recorded it.`); // a visible confirmation after every write (A4-14)
+    if (!action.draft) {
+      tell(`Done: ${action.label}. Studio recorded it.`); // a visible confirmation after every write (A4-14)
+      requestsChanged();
+    }
     return data;
   } catch (error) {
     const refused = (error?.code === "NATIVE_CSRF_REQUIRED" && !retry) || definiteNativeSubmissionRefusal(error, retry);
