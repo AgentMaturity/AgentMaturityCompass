@@ -2,6 +2,7 @@ import { workspaceAfterEditChecks } from "../agent/verifyOnStop.js";
 import { AFTER_WEB, AFTER_YES } from "../enforce/ownChatInput.js";
 import { lastChainCheck, rememberCheck, type ChainCheck } from "./chainCheck.js";
 import { callPaper } from "./callPaper.js";
+import { secretKinds } from "./secretKinds.js";
 import { personAnswered } from "./recordStrength.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 /**
@@ -40,7 +41,6 @@ import { loadSessionEventHistory, loadCompleteSessionEventHistory, loadListableS
 import { summarizeNativeSessions } from "../session/latestSession.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
-import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
 import { backgroundCall, startOfBackground } from "../jobs/backgroundCommand.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
@@ -624,25 +624,8 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
     const own = !above && viewer.userId !== null && browserPerson(request.initiator) === viewer.userId && commitWithoutName(workspace, viewer.userId, command);
     return { call, ...told, ...(own ? { needsName: true as const } : {}), ...(above ? { gitAbove: true as const } : {}), ...(closed === null ? {} : { needsSites: closed }), ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const, ...(LOOKING.includes(command) ? { looks: true as const } : {}) } : {}) };
   }
+  if (chatYesRefusal(workspace, request, step, false) === null) return { call, ...told, chatYes: true };
   const giver = { userId: viewer.userId, authentication: "authenticated" as const };
   if (smallChangesRefusal(workspace, request, step, giver, roles.includes("OWNER")) !== null) return { call, ...told };
   return { call, ...told, smallChanges: smallChangesRefusal(workspace, request, step, giver) === null ? "yes" : "owner" };
-}
-
-/**
- * The kinds of secret the BROAD shared detectors find anywhere in the call: the raw argument text and every string value
- * of the parsed arguments (JSON-unescaped). Every argument counts: a file's content is what the approver approves.
- */
-function secretKinds(raw: string, toolName: string): string[] {
-  const kinds = new Set<string>();
-  const scan = (text: string) => { for (const region of secretRegions(text)) kinds.add(region.type.replaceAll("_", " ")); };
-  scan(raw);
-  scan(toolName);
-  const walk = (value: unknown): void => {
-    if (typeof value === "string") scan(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (value !== null && typeof value === "object") for (const [key, item] of Object.entries(value)) { scan(key); walk(item); }
-  };
-  try { walk(JSON.parse(raw === "" ? "{}" : raw)); } catch { /* the raw text was scanned */ }
-  return [...kinds].sort();
 }

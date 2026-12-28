@@ -15,6 +15,7 @@ import { openLedger } from "../../ledger/ledger.js";
 import { verifyRowIntegrity } from "../../persistence/sessionStoreVerification.js";
 import { readApprovalAnswerMeta } from "../../session/approvalEventMeta.js";
 import { commandRulesView } from "../../rules/commandRules.js";
+import { mcpToolWords } from "../../mcp/mcpToolWords.js";
 import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { workspaceSelfTrust } from "../../trust/trustContext.js";
 import type { ActionClass, EvidenceEvent } from "../../types.js";
@@ -28,7 +29,7 @@ export interface ListReader { readonly userId: string | null; readonly authSourc
 /** A step, or all small changes, that a person let run for one chat. */
 export interface ChatRow {
   readonly id: string; readonly covers: "step" | "small-changes"; readonly sessionId: string; readonly agentId: string; readonly agentName: string;
-  readonly command: string | null; readonly folder: string | null; readonly givenBy: string; readonly mine: boolean; readonly from: string; readonly until: string;
+  readonly command: string | null; readonly folder: string | null; /** "add_note of notes" for a tool of a tool program, else null. */ readonly tool: string | null; readonly givenBy: string; readonly mine: boolean; readonly from: string; readonly until: string;
 }
 /** An exception, a note or a signed rule for one command, said in full. `id` is null where nobody can end it from here, `until` where it has no last day. */
 export interface OtherRow { readonly id: string | null; readonly covers: "exception" | "note" | "rule"; readonly words: string; readonly until: string | null }
@@ -45,11 +46,15 @@ function chatYeses(workspace: string, reader: ListReader, sessionId?: string): S
     && (record.givenBy.userId === reader.userId || (request !== null && askedBy(request, { userId: reader.userId, authSource: reader.authSource })))));
 }
 
+/** The tool that a yes for one step covers, in words, or null when that step is a command. */
+export const toolCovered = (workspace: string, { covers, toolName }: StandingStep["record"]): string | null =>
+  covers !== "step" || toolName === "bash" ? null : mcpToolWords(workspace, toolName) ?? toolName;
+
 export function chatRows(workspace: string, reader: ListReader, sessionId?: string): ChatRow[] {
   return chatYeses(workspace, reader, sessionId).map(({ record, request }) => {
     const asked = request && askedStep(workspace, request), step = asked && shellStep(asked.call);
     return { id: record.standingId, covers: record.covers, sessionId: record.sessionId, agentId: record.agentId, agentName: agentName(workspace, record.agentId),
-      command: step?.command ?? null, folder: step?.workdir ?? null, givenBy: record.givenBy.username, mine: record.givenBy.userId === reader.userId, from: record.from, until: record.until };
+      command: step?.command ?? null, folder: step?.workdir ?? null, tool: toolCovered(workspace, record), givenBy: record.givenBy.username, mine: record.givenBy.userId === reader.userId, from: record.from, until: record.until };
   });
 }
 

@@ -1,4 +1,5 @@
 import { shellStep, endYesForChat, standingYesNow } from "../../approvals/standing/grant.js";
+import { toolCovered } from "../../approvals/standing/list.js";
 import { cliInitiator } from "../../approvals/approvalEngine.js";
 import { askedStep } from "../../evidence/sessionAudit.js";
 import { clock } from "../../utils/time.js";
@@ -28,7 +29,7 @@ export const allowed: ChatCommand = {
     say(`${steps.length} ${steps.length === 1 ? "step runs" : "steps run"} without a question in this chat:`);
     steps.forEach(({ record, request }, at) => {
       const asked = request && askedStep(workspace, request), step = asked && shellStep(asked.call);
-      log(escapeTerminalControls(`${at + 1}. ${record.covers === "small-changes" ? "Small changes to files" : step?.command ?? "A command that AMC cannot show"}`));
+      log(escapeTerminalControls(`${at + 1}. ${record.covers === "small-changes" ? "Small changes to files" : toolCovered(workspace, record) ?? step?.command ?? "A command that AMC cannot show"}`));
       say(`   ${escapeTerminalControls(record.givenBy.username)} allowed it at ${clock(Date.parse(record.from))}. It ends with the chat, or at ${clock(Date.parse(record.until))}.`);
     });
     say("/allowed end 1 asks again before the first one.");

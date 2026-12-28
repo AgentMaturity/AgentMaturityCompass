@@ -6,7 +6,7 @@
 import { AI_REVIEW_TOOL } from "../residency/aiReview.js";
 import { askedStep } from "../evidence/sessionAudit.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
-import { CHAT_YES_MEANS, describeAsk, terminalMayDecide } from "../setup/nativeInteractiveApprovals.js";
+import { chatYesMeans, describeAsk, terminalMayDecide } from "../setup/nativeInteractiveApprovals.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import { clock } from "../utils/time.js";
 import { approvalRequestBindingDigest, listApprovalDecisions } from "./approvalChainStore.js";
@@ -77,7 +77,7 @@ async function answerOne(options: AnswerOptions, row: WaitingItem, place: string
   const onlyNo = row.you === "only_no";
   if (onlyNo) io.log(OWN_QUESTION);
   const forChat: AskedStep | null = !onlyNo && step !== null && chatYesRefusal(workspace, request, step, signIn === null) === null ? step : null;
-  if (forChat !== null) io.log(`With a, ${CHAT_YES_MEANS}`);
+  if (forChat !== null) io.log(`With a, ${chatYesMeans(workspace, request.toolName)}`);
   const letters = [...(onlyNo ? [] : ["y"]), ...(forChat === null ? [] : ["a"]), "n", "s", "q"];
   const names: Record<string, string> = { y: "y yes", a: "a yes for this chat", n: "n no", s: "s later", q: "q stop" };
   const prompt = `${letters.map(letter => names[letter]).join(", ")}: `;

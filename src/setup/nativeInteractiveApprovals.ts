@@ -16,9 +16,10 @@ import { commitWithoutName } from "../sandbox/commitName.js";
 import { changeSettings, SettingsError } from "../settings/settingsStore.js";
 import { nameFromGit } from "../toolhub/personCommit.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
+import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { ListRefusal } from "../rules/listChange.js";
 import { canAlways, canOpenSites, ownYesWay, signAlways, signSites } from "../rules/alwaysHere.js";
-import { chatYesRefusal, giveYesForChat, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
+import { chatYesRefusal, giveYesForChat, readingEndedYes, reviewedProgram, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { AFTER_YES } from "../enforce/ownChatInput.js";
 import { askedStep, earlierNo } from "../evidence/sessionAudit.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
@@ -72,7 +73,12 @@ export function terminalMayDecide(workspace: string, item: ApprovalInboxItem, sh
   try { return terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), item.request)); }
   catch { return false; }
 }
-export const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner. An owner can let it run in every chat on the page What an AI may do.";
+const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner. An owner can let it run in every chat on the page What an AI may do.";
+/** What the letter a means at this question. What the AI asks a tool program leaves AMC, so the words name where it goes. */
+export function chatYesMeans(workspace: string, toolName: string): string {
+  const program = reviewedProgram(workspace, toolName);
+  return program === null ? CHAT_YES_MEANS : `the agent uses ${mcpToolWords(workspace, toolName) ?? toolName} without a question until this chat ends, 8 hours at most. What the agent asks there goes to ${program.id}. A text from the web or from another program can end this sooner.`;
+}
 const CHECK_YES_MEANS = "AMC runs this same check after each round or answer without a question until this chat or goal ends, 8 hours at most. A text from the web can end this sooner.";
 const SMALL_MEANS = "the agent changes files in this folder without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
 /** Where the person changes the name of their commits again. The words are the title of the setting. */
@@ -232,7 +238,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const keys = (): readonly (readonly [string, string, string])[] => [
       ["y", once ? "yes" : "yes, once", "this one step runs. AMC asks again before the next one."],
       ...(small !== null ? [["s", "yes, and all small changes in this chat", SMALL_MEANS] as const] : []),
-      ...(small !== null || forChat === null ? [] : [["a", check ? "yes, each time it checks" : always === null ? "yes, this same command until the chat ends" : "yes, in this chat", check ? CHECK_YES_MEANS : CHAT_YES_MEANS] as const]),
+      ...(small !== null || forChat === null ? [] : [["a", check ? "yes, each time it checks" : always !== null ? "yes, in this chat" : `yes, this ${shellStep(forChat.call) === null ? "tool" : "same command"} until the chat ends`, check ? CHECK_YES_MEANS : chatYesMeans(workspace, item.request.toolName)] as const]),
       ...(always === null ? [] : [["f", "always, in this folder", "AMC shows you a rule for exactly this command and you sign it. Then it runs without a question in every chat of this folder. /rules shows it."] as const]),
       ...(shut === null ? [] : [["w", `open the web sites for ${shut.title}`, "AMC shows you these web sites and you sign for them. Then the commands of an AI in this folder reach them, and AMC asks about this step again."] as const]),
       ...(own === null || named ? [] : [["c", "commit under your name", `all commits in your chats carry this name, and AMC asks about this step again. ${NAME_LATER}`] as const]),

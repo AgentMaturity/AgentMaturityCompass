@@ -1,14 +1,18 @@
 /**
  * "Yes, for this chat": who may give one, for which step, and the answer that AMC writes when the same step comes again.
  * It covers one command, word for word and in the same folder, in one chat. What the AI says about the command and its time
- * limit do not count, because it writes them anew each time. A yes for small changes covers every small change of one chat,
+ * limit do not count, because it writes them anew each time. Or it covers one tool of one tool program, whatever the AI asks
+ * there, when a person reviewed that tool as a small change. A yes for small changes covers every small change of one chat,
  * once an owner has allowed that for this folder.
  */
 import { randomUUID } from "node:crypto";
 import { readShellCommand } from "../../enforce/shellCommandJudge.js";
+import { secretKinds } from "../../evidence/secretKinds.js";
 import { publishSignedRecord } from "../../governor/boundRecords.js";
 import { nativeShellReadiness } from "../../sandbox/nativeShellGate.js";
 import { callMatchesRequest, describeReportedCall, type ReportedCall } from "../../setup/nativeApprovalPreview.js";
+import { ordinaryWorkspace } from "../../studio/regulatedWorkspace.js";
+import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { insideWorkspace } from "../../tools/builtin/workspacePath.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
@@ -32,7 +36,10 @@ export interface AskedStep {
 }
 
 export const EACH_TIME = "This needs more than one yes, so AMC asks each time.";
-const NOT_A_COMMAND = "Only a command can have a yes for the whole chat. AMC asks for everything else each time.";
+const NO_SUCH_STEP = "A step like this can have no yes for the whole chat, so AMC asks each time.";
+const REGULATED = "This folder is for regulated work, so AMC asks each time.";
+const NOT_WHOLE = "AMC cannot show this step whole, so it asks each time.";
+const HOLDS_A_KEY = "Something in this step looks like a key, so AMC asks each time.";
 export const UNREAD = "AMC cannot read this command whole, so it asks each time.";
 export const SENDS = "This deletes, moves or sends. AMC asks each time.";
 export const NO_FENCE = "This command runs without a fence, so AMC asks each time.";
@@ -57,23 +64,38 @@ export function shellStep(call: ReportedCall): { command: string; workdir: strin
   } catch { return null; }
 }
 
-/** The fingerprint of this step in this chat, or null when the call is not a command or not the one that the question names. */
+/** The tool program of a tool that a person reviewed as a small change, as the signed list names both now, or null. What a program says about its own tools does not count. */
+export function reviewedProgram(workspace: string, toolName: string): { readonly id: string; readonly name: string } | null {
+  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), tool = signatureValid && config !== null ? findToolDefinition(config, toolName) : null;
+  return tool?.context?.kind === "mcp" && tool.actionClass === "WRITE_LOW" && tool.requireExecTicket !== true ? tool.context.server : null;
+}
+
+/** The fingerprint of this step in this chat, or null when the call can have none or is not the one that the question names. For a tool of a program the words that go there are no part of it. */
 function stepFingerprint(workspace: string, request: ApprovalRequestRecord, { sessionId, call }: AskedStep): string | null {
-  const step = shellStep(call);
-  if (step === null || !callMatchesRequest(workspace, request, call)) return null;
+  if (!callMatchesRequest(workspace, request, call)) return null;
+  const step = shellStep(call), which = { v: 1, sessionId, agentId: request.agentId, toolName: request.toolName, actionClass: request.actionClass };
   try {
-    return sha256Hex(canonicalize({ v: 1, sessionId, agentId: request.agentId, toolName: request.toolName, actionClass: request.actionClass,
-      command: step.command, folder: insideWorkspace(workspace, step.workdir).full }));
+    if (step !== null) return sha256Hex(canonicalize({ ...which, command: step.command, folder: insideWorkspace(workspace, step.workdir).full }));
+    const program = reviewedProgram(workspace, request.toolName);
+    return program === null || request.actionClass !== "WRITE_LOW" ? null : sha256Hex(canonicalize({ ...which, program }));
   } catch { return null; }
+}
+
+/** The part that only counts for a tool of a tool program. What the AI asks there leaves AMC, so AMC looks at the words each time although the yes does not name them. */
+function toolRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): string | null {
+  if (!ordinaryWorkspace(workspace)) return REGULATED;
+  if (stepFingerprint(workspace, request, asked) === null || !describeReportedCall(workspace, asked.call).complete) return NOT_WHOLE;
+  return secretKinds(asked.call.rawArguments ?? JSON.stringify(asked.call.arguments ?? {}), "").length > 0 ? HOLDS_A_KEY : null;
 }
 
 /** Why this step gets no yes for the whole chat, in words for the person, or null when it can have one. */
 export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean): string | null {
   const step = shellStep(asked.call);
-  if (step === null) return NOT_A_COMMAND;
+  if (step === null && reviewedProgram(workspace, request.toolName) === null) return NO_SUCH_STEP;
   if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
     || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
-  if (!asked.mayStand || alwaysAsks(workspace, step)) return RULE;
+  if (!asked.mayStand || (step !== null && alwaysAsks(workspace, step))) return RULE;
+  if (step === null) return toolRefusal(workspace, request, asked);
   const reading = readShellCommand(step.command);
   if (reading.unread !== null || stepFingerprint(workspace, request, asked) === null || !describeReportedCall(workspace, asked.call)?.complete) return UNREAD;
   if (reading.commands.some(({ words }) => deletesOrSends(words))) return SENDS;
@@ -199,7 +221,7 @@ export function answerOnStandingYes(workspace: string, request: ApprovalRequestR
     const { userId, username } = record.givenBy, vote = voteOfStandingYes(workspace, record, request);
     if (vote === null) return false;
     const { approval } = decideApprovalForIntent({ workspace, agentId: request.agentId, approvalId: request.approvalRequestId, decision: "APPROVED", mode: "EXECUTE",
-      reason: record.covers === "step" ? "The same step has a yes for this chat." : "Small changes have a yes for this chat.", userId, username, userRoles: vote.roles, reviewerAuthentication: "self-asserted",
+      reason: record.covers === "step" ? `${shellStep(asked.call) === null ? "This tool" : "The same step"} has a yes for this chat.` : "Small changes have a yes for this chat.", userId, username, userRoles: vote.roles, reviewerAuthentication: "self-asserted",
       expectedRequestDigestSha256: approvalRequestBindingDigest(request),
       standing: { record: record.standingId, fingerprint: record.stepSha256, since: Date.parse(record.from) } });
     return approval.status === "QUORUM_MET";

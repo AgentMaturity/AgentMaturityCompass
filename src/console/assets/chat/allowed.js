@@ -22,10 +22,10 @@ export function allowedSteps(steps, here = false) {
   return html`${!here && left.length > 0 && html`<h2>Runs without a question</h2>`}${small.map(({ id, agentName, givenBy, mine, from, until }) => html`<div class="c-work c-small"><p>${!here && agentName + ". "}Small changes run without a question${!here && " in a chat"}.
       ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
       <button type="button" class="btn" data-act="allowed-end" data-val="${id}">Ask me again</button></div>`)}${rest.length > 0 && html`<details class="c-work c-allowed" id="c-allowed"><summary>${rest.length} ${many ? "steps run" : "step runs"} without a question${here && " in this chat"}.</summary>
-    <ul>${rest.map(({ id, command, folder, agentName, givenBy, mine, from, until }) => html`<li>
-      ${command ? html`<code>${command}</code>` : "A command that AMC cannot show"}
-      <p>${!here && agentName + ". "}In ${folder && folder !== "." ? folder : "the main folder"}. ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
-      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`}${others.map(({ id, covers, words }) => html`<div class="c-work c-small"><p dir="auto">${words}</p>
+    <ul>${rest.map(({ id, command, tool, folder, agentName, givenBy, mine, from, until }) => html`<li>
+      ${tool ? html`<strong>${tool}</strong>` : command ? html`<code>${command}</code>` : "A command that AMC cannot show"}
+      <p>${!here && agentName + ". "}${!tool && `In ${folder && folder !== "." ? folder : "the main folder"}. `}${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
+      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${tool || command || "this step"}">End it now</button></li>`)}</ul></details>`}${others.map(({ id, covers, words }) => html`<div class="c-work c-small"><p dir="auto">${words}</p>
       ${id && html`<button type="button" class="btn" data-act="allowed-end" data-val="${id}">End the exception</button>`}${covers === "rule" && html`<a class="btn" href="./ai-rules#which-commands">Open the rules</a>`}</div>`)}`;
 }
 

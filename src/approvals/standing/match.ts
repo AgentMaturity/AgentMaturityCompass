@@ -42,7 +42,7 @@ function signedYes(workspace: string, { agentId, approvalRequestId, approvalDeci
 /** The roles with which the person's yes would count for this question today, or null when it does not hold any more. A text from outside ends it. Without a question: whether it holds at all. */
 export function voteOfStandingYes(workspace: string, record: StandingYes, request: ApprovalRequestRecord | null, now = Date.now()): Pick<ApprovalDecisionRecord, "roles"> | null {
   const vote = voteBeforeReading(workspace, record, request, now);
-  return vote === null || readSinceYes(workspace, record.sessionId, Date.parse(record.from)) ? null : vote;
+  return vote === null || readSinceYes(workspace, record.sessionId, Date.parse(record.from), record.covers === "step" ? record.toolName : undefined) ? null : vote;
 }
 
 /** The same without a look at what the chat read since then. Only for the sentence that says why AMC asks again. */

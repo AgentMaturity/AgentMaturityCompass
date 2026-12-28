@@ -68,6 +68,8 @@ An agent often runs the same command again and again, for example `npm test`. In
 - the command would run without AMC's fence;
 - the chat asks before every step, or a rule wants a person for it, such as **Always asks** for a command.
 
+**One tool of a tool program.** At a question about such a tool, for example `add_note of notes`, the same button lets the agent use this one tool without a question in this chat. What the agent asks there goes to that program, whatever the words are, and the question names it. Another tool of the program asks. AMC offers this only for a tool that a person reviewed as a small change (`WRITE_LOW`), where one yes is enough. AMC still asks when it cannot show the step whole, when something in it looks like a key, and in a folder for regulated work.
+
 **See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the chat reads something from the web (see [below](#when-a-yes-for-the-chat-ends-early)), when the rules or the version of AMC change, and when the person who gave it loses the role.
 
 **For every chat.** At a question about one command in the main folder, an owner also sees **Always, in this folder**. It lets exactly this command run without a question from then on. AMC first shows the rule and signs nothing before you press **Sign this change**. Then the step that waited runs, in the same answer. **Never run this command here**, below the buttons, refuses every command that begins with these words, and the AI goes on without the step. In the terminal chat, type `f` for a command that always runs. Both change the signed rules on **What an AI may do**, where an owner takes them back. The other chats of the folder follow the new rule as well. A yes for a whole chat ends with such a change, so AMC may ask there once more.
@@ -107,7 +109,7 @@ If you also allow a command for the same chat, such as `npm test`, the agent can
 
 ### When a yes for the chat ends early
 
-A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command or for small changes, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text.
+A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command or for small changes, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text. A yes for one tool of a tool program goes on after an answer of that same program. An answer of another program ends it.
 
 A command that reaches a web site counts as such a text too. So a command that loads something from the web asks each time.
 

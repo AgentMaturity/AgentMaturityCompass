@@ -8,9 +8,9 @@ import { endSmallChanges, smallChangesPermission } from "./standing/smallChanges
 
 interface Line { readonly title: string; readonly more: string; /** Null: nobody can end it here. False: over, and AMC could not sign it. */ readonly end: (() => Promise<boolean>) | null }
 
-const chatWords = ({ covers, command, folder, agentName, givenBy, mine, from, until }: ChatRow): Pick<Line, "title" | "more"> => ({
-  title: covers === "small-changes" ? "Small changes to files, in one chat" : command ?? "A command that AMC cannot show",
-  more: `${agentName}. ${covers === "small-changes" ? "" : `In ${folder && folder !== "." ? folder : "the main folder"}. `}${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.`
+const chatWords = ({ covers, command, tool, folder, agentName, givenBy, mine, from, until }: ChatRow): Pick<Line, "title" | "more"> => ({
+  title: covers === "small-changes" ? "Small changes to files, in one chat" : tool ?? command ?? "A command that AMC cannot show",
+  more: `${agentName}. ${covers === "small-changes" ? "" : tool !== null ? "One tool of a tool program, in one chat. " : `In ${folder && folder !== "." ? folder : "the main folder"}. `}${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.`
 });
 
 function lines(workspace: string, reader: ListReader, by: string): Line[] {

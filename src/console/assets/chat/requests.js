@@ -19,6 +19,7 @@ import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm, remarkButton, remarkForm } from "./no.js";
 import { writing } from "./live.js";
+import { programOfTool, toolOfProgram } from "./serverNames.js";
 import { requestTitle } from "./workFacts.js";
 
 export function permission(s, pointer, agent) {
@@ -132,7 +133,7 @@ function card(task, p, slot) {
   const id = p.approvalRequestId, s = slot?.screen, r = s?.record;
   const { facts, reason } = s ? permission(s, p, task.agentId) : {};
   const now = Date.now() + (s?.offset || 0), ended = deadline(p, task.runtimeStopsAt) <= now;
-  const call = facts && namedCall(r.call);
+  const call = facts && namedCall(r.call), program = programOfTool(task, p.toolName);
   // Work that goes on after the person left has nobody who sees what runs without a question.
   const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
   const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
@@ -149,7 +150,8 @@ function card(task, p, slot) {
       : small === "owner" && slot.saying === "small" ? smallForm(id, r.requestBindingDigestSha256)
       : slot.saying === "yes" ? html`<div class="c-vote glass">${remarkForm(id, r.requestBindingDigestSha256, slot)}</div>`
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
-      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner.</p>`}
+      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, ${program ? html`the AI uses ${toolOfProgram(task, p.toolName)}` : "this same command in this folder runs"} without a question until this chat ends, 8 hours at most.
+          ${program && html`What the AI asks there goes to ${program}.`} A text from the web ${program && "or from another program "}can end this sooner.</p>`}
         ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${STILL_ASKS}</p>`}
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}${!task.queue && !p.helper && (nameLine(s) || sitesLine(s) || pagesLine(s))}<div class="actions">${
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
