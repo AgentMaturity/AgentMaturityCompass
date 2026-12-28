@@ -48,6 +48,15 @@ async function wish(api, words, name) {
   if (question && api.state.open === id) api.draw({ ask: question });
 }
 
+/** "Draw it" at a diagram that the AI wrote as text. AMC does not read that language, so the AI draws it, in one more answer. */
+function drawIt(_, button, api) {
+  const { task, busy, readOnly } = now(api.state);
+  if (readOnly || over(task)) return api.toast("You can only read this chat, so the AI draws nothing in it.");
+  if (busy) return api.toast("The AI is still writing. Press “Draw it” again after the answer.");
+  const begins = button.closest(".w-code").querySelector('[data-act="amc-copy"]').dataset.val.replace(/["“”`\s]+/g, " ").trim().slice(0, 80);
+  return wish(api, `Draw this diagram as one complete SVG in an svg block. Its text begins with “${begins}”.`);
+}
+
 /** An answer without what belongs to this page only: the buttons, and the head over a block of code. */
 function forLetter(say) {
   const sheet = document.createElement("template");
@@ -316,6 +325,7 @@ async function afterGone(api, way, { taskId }, words, closed, stay = false) {
 export const acts = {
   wish: (name, _, api) => wish(api, WISHES[name], name === "again" ? null : `answers.${name}`),
   "say-in": (code, _, api) => wish(api, `Say it in ${LANGUAGES[code]}.`, `language.${code}`),
+  "draw-it": drawIt,
   "go-on": (_, __, api) => ask(api, GO_ON),
   "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
   "change-question": changeQuestion, "change-leave": leaveQuestion, copy: copyAnswer, more, language, page, save, branch, print: () => print(),

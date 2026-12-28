@@ -56,7 +56,7 @@ export const recordOf = ({ record }, agent = "default") => `./evidence?agent=${e
 const drawn = new Map();
 export function asWords(text) {
   if (drawn.size > 300) drawn.clear();
-  if (!drawn.has(text)) drawn.set(text, words(text));
+  if (!drawn.has(text)) drawn.set(text, words(text, { draws: true }));
   return drawn.get(text);
 }
 /** A tick at "Wrap" stays at the next drawing. */
