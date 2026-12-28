@@ -10,7 +10,7 @@ import { AgentKeyRefused, agentKeyName, agentKeys, ownAddresses, ownPlace, usual
 import { workspaceTrustVerdict } from "../security/workspaceTrust.js";
 
 /** Fleet templates that AMC's own list of companies calls something else. */
-const COMPANY_OF_TEMPLATE: Readonly<Record<string, string>> = { xai_grok: "xai" };
+export const COMPANY_OF_TEMPLATE: Readonly<Record<string, string>> = { xai_grok: "xai" };
 /** Companies that answer at a second address of their own. */
 const SECOND_ADDRESS: Readonly<Record<string, string>> = { xai: "https://api.x.ai", together: "https://api.together.xyz" };
 

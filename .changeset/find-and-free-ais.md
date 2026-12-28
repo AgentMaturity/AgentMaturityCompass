@@ -9,6 +9,6 @@
 - `amc usage` ends after one sentence when no request falls in the time that you asked for.
 - On a Mac, `ls -la` in a folder of AMC ends without an error. As on Linux, a command sees the size and the times of the folder `.amc` itself. What lies in it stays closed.
 - The page of a tool program says beside its switch when the program is off in all your folders.
-- In the chat of the terminal, a name of a file or of a program can no longer steer the screen. A control character in it shows as text.
+- In the chat of the terminal, a control character in the name of a file or of a program shows as text.
 
 **For scripts:** each row of `amc usage --json` has a new field `unpaidRequests`: requests without a price that nobody pays by use. `cost` stays as it was. `GET /api/v1/usage` and the inventory of agents give 0 in place of null when all requests of a row are of that kind, and no longer count them as unknown.
