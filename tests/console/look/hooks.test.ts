@@ -14,7 +14,9 @@ test("the page Hooks starts its own program and has words for every state", () =
 const mark = "a".repeat(64);
 const hook = { id: "PreToolUse:1", sentence: "Before the AI writes a file, AMC runs guard.js. It may refuse.", mayRefuse: true, off: false, program: "guard.js", file: ".amc/hooks/guard.js",
   command: ["node", ".amc/hooks/guard.js"], matcher: "fs.write", seconds: 10, notes: [{ name: "why", text: "Keeps letters in their folder." }] };
-const list = { state: "changed", why: "Something is different.", path: "/home/rosa/letters/.amc/hooks.json", mark, trustedBefore: true, allOff: false, hooks: [hook, { ...hook, id: "PostToolUse:1", sentence: "After the AI runs a command, AMC runs note.js. It only watches.", program: "note.js", file: null }],
+/** The person has no hooks for all folders. */
+const mine = { state: "none", why: "", path: "/home/rosa/.amc/hooks.json", mark: null, trustedBefore: false, allOff: false, hooks: [], files: [], changed: null, counts: "", here: false, leftOut: null };
+const list = { mine, state: "changed", why: "Something is different.", path: "/home/rosa/letters/.amc/hooks.json", mark, trustedBefore: true, allOff: false, hooks: [hook, { ...hook, id: "PostToolUse:1", sentence: "After the AI runs a command, AMC runs note.js. It only watches.", program: "note.js", file: null }],
   counts: "A changed hook counts in the next chat.", files: [{ path: ".amc/hooks.json", sha256: mark, bytes: 40, text: "{\n}\n" }, { path: ".amc/hooks/guard.js", sha256: mark, bytes: 60, text: "<img src=x>\nprocess.exit(2);\n" }],
   changed: { kept: true, files: [{ path: ".amc/hooks/guard.js", diff: "--- a\n+++ b\n@@ -1 +1 @@\n-process.exit(0);\n+process.exit(2);" }] },
   organisation: { label: "acme #7", why: "Only your organisation can change these.", works: true, hooks: [{ ...hook, sentence: "Before the AI runs a command, AMC runs org-guard. It may refuse.", file: null, notes: [] }] } };

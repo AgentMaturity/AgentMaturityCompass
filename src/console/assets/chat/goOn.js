@@ -63,7 +63,7 @@ const canRepair = (view) => free(view) && !view.busy && !view.fail && !view.wait
 
 /** Above the message box, also while the list is folded: how far it is, or why it stopped. */
 export function goOnLine(view) {
-  const { goOn, goOnEnd } = view, why = goOnEnd?.id === asked(view) && `${goOnEnd.why}${goOnEnd.still && view.busy ? STILL : ""}`;
+  const { goOn, goOnEnd } = view, why = goOnEnd && goOnEnd.id === asked(view) && `${goOnEnd.why}${goOnEnd.still && view.busy ? STILL : ""}`;
   if (goOn) return html`<p class="c-note"><span>${goOn.goal !== undefined ? `AMC lets the AI work until the checks pass: round ${goOn.sent} of ${goOn.most}.`
     : goOn.sent === 0 ? `AMC goes on by itself after this answer, up to ${goOn.most} times.`
     : `AMC goes on by itself: ${goOn.sent} of ${goOn.most}.`}</span>${btn("Stop going on", { act: "list-off", quiet: true })}</p>`;

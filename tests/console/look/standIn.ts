@@ -73,6 +73,7 @@ function answer(path: string, url: URL, answers: Answers, method: string | undef
   if (path === "/auth/logout") return { status: 200, body: { ok: true } };
   if (path === "/api/v1/folders/here") return { status: 200, body: { ok: true, data: { state: "trusted", asks: false, blocks: false, items: [], complete: true, digest: "0".repeat(64), words: null } } };
   if (path === "/api/v1/a4/projects") return { status: 200, body: { ok: true, data: { projects: [] } } };
+  if (path === "/api/v1/a4/inbox") return { status: 200, body: { ok: true, data: { items: [] } } };
   if (path === "/api/v1/console/waiting") {
     if (!answers.me) return { status: 401, body: { error: "missing or invalid token" } };
     const items = Array.from({ length: answers.waiting }, (_, at) => ({ id: `ask-${at}`, kind: "call", you: "decide", stopped: null }));
