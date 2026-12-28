@@ -29,7 +29,7 @@ When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, bec
 
 In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. On the page, AMC asks for the owner's password each time. The chat goes on, and AMC asks you before the command runs.
 
-In the terminal chat, type `f`. If you work alone, one paper says what changes, also that your own yes is enough from then on. You sign it with `y` and need no account. AMC asks you once more before the command runs. Where more people work, an owner opens commands on the page.
+In the terminal chat, type `f`. If you work alone, one paper says what changes, also that your own yes is enough from then on. You sign it with `y` and need no account. AMC asks you once more before the command runs. Where more people work, and in a workspace from `amc init --regulated`, an owner opens commands on the page.
 
 You can also switch commands on before you begin:
 

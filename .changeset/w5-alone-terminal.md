@@ -4,7 +4,7 @@
 
 In the terminal chat, a person who works alone opens commands and web pages with one paper.
 
-When the AI needs a command or a web page that is closed in the folder, type `f`. One paper says what changes, also that your own yes is enough from then on. You sign it with `y`, and AMC asks once more before the step runs. You need no account for that. An own yes that an owner signed on the page counts in the terminal too. Where a step waits for two people and you work alone, the terminal names the button that makes your own yes enough.
+When the AI needs a command or a web page that is closed in the folder, type `f`. One paper says what changes, also that your own yes is enough from then on. You sign it with `y`, and AMC asks once more before the step runs. You need no account for that. A workspace from `amc init --regulated` needs a named owner, so there the owner signs this on the page. An own yes that an owner signed on the page counts in the terminal too. Where a step waits for two people and you work alone, the terminal names the button that makes your own yes enough.
 
 `amc account` works from where you are. When AMC does not run in the folder, it asks whether it should start. Then it opens the page for your name and password.
 
