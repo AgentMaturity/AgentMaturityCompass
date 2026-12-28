@@ -462,7 +462,7 @@ amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
 | `amc doctor` | Health check your workspace |
 | `amc doctor-fix` | Auto-repair common issues |
 | `amc up` | Start AMC and print its address |
-| `amc down` | Stop Studio |
+| `amc down` | Close AMC in this folder |
 
 ### Scoring
 | Command | What it does |
