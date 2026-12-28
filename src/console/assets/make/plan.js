@@ -158,11 +158,12 @@ function questionBox(move) {
     ${move.acknowledge && html`<details class="m-fold" data-a4-open="open-rules"><summary>Go on without the answer</summary>
       <p>The rules stay marked as open in the record.</p>${votePlace()}</details>`}`;
 }
+/** The way back to the answers of the part on this page: the job has a page of its own for them, the other parts share one. */
 function editPart(ctx) {
-  const { project, stage, allowed } = ctx;
-  if (!partOf(stage) || project.hold || project.stage === "retired" || !ctx.stageRevision ||
+  const { project, stage, allowed } = ctx, to = stage === "aspire" ? briefOf(ctx) : partOf(stage) && partAddress(project.projectId, stage);
+  if (!to || project.hold || project.stage === "retired" || !ctx.stageRevision ||
       allowed?.[stage === project.stage ? "ask" : "reopen"]?.allowed !== true) return "";
-  return btn("Change my answers", { to: partAddress(project.projectId, stage), quiet: true });
+  return btn("Change my answers", { to, quiet: true });
 }
 /** The end of Setup for a person who works alone. What only other people can add stands below, quieter. */
 function setUp(ctx, move) {
@@ -218,8 +219,8 @@ function step(ctx, { move, plain }) {
     ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
     ${move.people && slot("invite")}
     ${second === "vote" && plan?.current && aiPaper({ ...storage, place: storage.jurisdiction })}
-    ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
-      : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}</div>`}
+    ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : html`${press && here ? chainButton(press)
+      : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}`}</div>`}
     ${move.people && rules}${!own && slot("folds")}`;
 }
 
