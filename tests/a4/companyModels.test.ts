@@ -138,7 +138,7 @@ test("a model server on this computer needs no key, says which model runs elsewh
     model("unsaid:latest", null, null)], suggested: "my-cloud-notes:latest", complete: true });
   expect((await models(f, "lmstudio")).body.data).toEqual({ models: [model("qwen3-4b", null, null), model("gemma-4", null, null)], suggested: "qwen3-4b", complete: true });
   await models(f, "vllm"); await models(f, "llamacpp");
-  expect(companies.asked.map(({ origin, path }) => origin + path)).toEqual(["http://127.0.0.1:11434/api/tags", "http://127.0.0.1:1234/v1/models", "http://127.0.0.1:8000/v1/models", "http://127.0.0.1:9931/v1/models"]);
+  expect(companies.asked.map(({ origin, path }) => origin + path)).toEqual(["http://127.0.0.1:11434/api/tags", ...Array(2).fill("http://127.0.0.1:11434/api/show"), "http://127.0.0.1:1234/v1/models", "http://127.0.0.1:1234/api/v1/models", "http://127.0.0.1:8000/v1/models", "http://127.0.0.1:9931/v1/models"]);
   for (const { headers } of companies.asked) expect([headers.authorization, headers["x-api-key"]]).toEqual([undefined, undefined]);
   companies.answer = () => "offline";
   const down = await models(f, "lmstudio");

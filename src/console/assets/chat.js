@@ -19,7 +19,7 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { every, everyActs, everyKeys, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
@@ -27,7 +27,7 @@ import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
-import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
+import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
@@ -82,6 +82,7 @@ import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as besideActs, hearBeside } from "./chat/beside.js";
+import { hearWindows } from "./chat/windows.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
 import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
@@ -331,9 +332,10 @@ function mount(main, api) {
     if (id === "codex" || agent() !== api.state.agent || id === "new" && location.search.includes("folder=1")) location.reload();
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
-  }, { signal });
+  /** The page can be old: the person comes back to it, or another window changed a chat. */
+  const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
+  document.addEventListener("visibilitychange", again, { signal });
+  hearWindows(again, signal, KEY);
   // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
@@ -495,6 +497,7 @@ const acts = {
   stop: (_, __, api) => halt(api),
   async open(id, _, api) {
     api.shut();
+    if (opensAfter(api, id)) return;
     try { await openChat(api, id); } catch (error) {
       if (!id.startsWith("program:")) throw error;
       problem(api, error);
@@ -502,6 +505,7 @@ const acts = {
   },
   async new(_, __, api) {
     api.shut();
+    if (opensAfter(api, "new")) return;
     const { open, chat } = api.state, words = over(chat?.task) && draft(open);
     if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
     if (over(chat?.task)) moveList(open, "new"); // its waiting messages too: a closed chat has no place for them

@@ -9,6 +9,7 @@ import { programProblem } from "./programView.js";
 import { agent } from "./taskAddress.js";
 import { earlierParts, validateNativeTaskPoll } from "./poll.js";
 import { joined } from "./turns.js";
+import { tellWindows } from "./windows.js";
 
 const AGENT = "agentId=" + encodeURIComponent(agent());
 const CHATS = "/api/v1/native-tasks", ABOUT = "/api/v1/about-you";
@@ -48,6 +49,13 @@ async function change(path, body = {}, method = "POST") {
     await options(); // A new session must never receive the previous person’s request.
     return send();
   }
+}
+
+/** A change of a chat. Other windows with the same chats hear of it. */
+async function changeChat(path, body) {
+  const done = await change(path, body);
+  tellWindows();
+  return done;
 }
 
 /* ---- Personal programs. Only page-local IDs carry the prefix, including drafts and the open chat. ---- */
@@ -99,7 +107,7 @@ async function readTerminal(id) {
   return { task, events };
 }
 export async function goOnHere(id, clientRequestId) {
-  const task = await change(`${TERMINAL}/${id}/go-on?${AGENT}`, { clientRequestId });
+  const task = await changeChat(`${TERMINAL}/${id}/go-on?${AGENT}`, { clientRequestId });
   if (task.state !== "failed") ofTerminal = ofTerminal.filter(one => one.taskId !== id);
   return task;
 }
@@ -111,6 +119,7 @@ export async function programAction(task, action, more = {}) {
   const result = task
     ? await post(programPath(task.taskId) + "/" + action, { expectedRevision: task.revision, ...more })
     : await post(PROGRAMS, { helperId: "codex", ...more });
+  tellWindows();
   return local({ ...task, helperId: "codex", ...result });
 }
 
@@ -125,7 +134,7 @@ export const chats = async (archived = false) =>
 export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, { signal: AbortSignal.timeout(10000) });
 /** Finds words in what was said (finder.js). They go in the body, so that they stand in no address. */
 export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}`, { words, after });
-export const keepMarks = (changes) => change("/api/v1/chats/marks", { chats: changes });
+export const keepMarks = (changes) => changeChat("/api/v1/chats/marks", { chats: changes });
 /** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
 export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });
 
@@ -190,10 +199,10 @@ export async function read(id, tries = 0, have = null) {
   }
 }
 
-export const begin = (body) => change(CHATS, { ...body, agentId: agent() });
+export const begin = (body) => changeChat(CHATS, { ...body, agentId: agent() });
 /** turn, cancel, release, resume, verify, archive, fork: all of them name the state that the page has seen. */
-export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
-export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
+export const act = (task, name, more) => changeChat(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
+export const rename = (task, title) => changeChat(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
 /** The rows of the record of a chat, and what the whole chat cost: { events, cost }. answer: the end of one answer. Then
  *  `thoughts` says what the AI was thinking before it: { text, cut, gone }. */
 export const rows = (id, answer) => apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}${answer ? `&answer=${answer}` : ""}`);
@@ -207,7 +216,7 @@ export const canMove = (task) => typeof task?.title === "string" && !task.termin
 export const canForget = (sorted) => sorted?.here !== true;
 /** What the person has to know first, or a refusal. Nothing changes yet. */
 export const askDeletion = (id) => apiNativeRequest(`/api/v1/chats/${id}/delete-words?${AGENT}`);
-export const deleteWords = (id) => change(`/api/v1/chats/${id}/delete-words?${AGENT}`, { confirmed: true });
+export const deleteWords = (id) => changeChat(`/api/v1/chats/${id}/delete-words?${AGENT}`, { confirmed: true });
 
 /** The whole chat with every word, as `amc session export` writes it: { text, fingerprint, cut, missing }. */
 export const chatFile = (id, as) => apiNativeRequest(`/api/v1/chats/${id}/page?${AGENT}&as=${as}`);

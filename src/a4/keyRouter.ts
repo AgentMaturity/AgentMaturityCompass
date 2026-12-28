@@ -25,7 +25,7 @@ import { studioProxyProblem } from "../studio/firmProxy.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError } from "./a4Store.js";
-import { modelsOf } from "./modelChoices.js";
+import { modelsOf, programsHere } from "./modelChoices.js";
 import { keepConnection, localChatPerson, localPerson, ownerScope } from "./trialRouter.js";
 
 const provider = z.enum(AI_COMPANY_IDS);
@@ -43,6 +43,8 @@ const keyBody = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("search-test") }),
   z.strictObject({ action: z.literal("left"), provider }),
   z.strictObject({ action: z.literal("models"), provider: z.enum([...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS]) }),
+  /** What runs on this computer. One question for all, because most of them do not run. */
+  z.strictObject({ action: z.literal("programs") }),
   z.strictObject({ action: z.literal("remove"), provider, confirmed: z.literal(true) }),
   z.strictObject({ action: z.literal("begin"), provider: z.literal("openrouter"), confirmed: z.literal(true).optional(), limitUsd: z.literal(KEY_LIMITS_USD).default(10), days: z.literal(KEY_DAYS).default(90) })
 ]);
@@ -179,6 +181,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "search-test": return searchTest(route);
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);
+    case "programs": return { programs: await programsHere(route) };
     case "remove": return remove(route, body.provider);
     case "begin": return begin(route, body);
   }
@@ -189,7 +192,7 @@ export async function handleKeys(asked: A4Route): Promise<void> {
   const route = keepConnection(asked); // The session, the role and the emergency stop are looked up again each time.
   assertQuery(route.params, []);
   const { body } = await readJson(route, keyBody, wipeKey);
-  const person = body.action === "models" ? localChatPerson : localPerson;
+  const person = body.action === "models" || body.action === "programs" ? localChatPerson : localPerson;
   person(route);
   const unusable = "provider" in body && body.action !== "remove" ? studioProxyProblem(route.workspace, process.env, body.provider) : null;
   if (unusable !== null) throw a4Fail(409, "PROXY_UNUSABLE", unusable);

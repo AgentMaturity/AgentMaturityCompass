@@ -161,9 +161,10 @@ export function requestTitle(tool, call, task) {
     case "bash": return (first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
       ? "Run the command " + first.slice(9) : "Run the command shown below")
       + (call.lines.some(line => line.startsWith("Runs on in the background")) ? ", in the background" : "");
+    case "web_fetch": return "Open a web page" + (first.startsWith("Host: ") ? " of " + first.slice(6).trim() : "");
     default: {
       const words = Object.hasOwn(toolWords, tool) && toolWords[tool];
-      return words ? words[0][0].toUpperCase() + words[0].slice(1) : "Use " + tool + " with these arguments";
+      return words ? words[0][0].toUpperCase() + words[0].slice(1) + (words[2] ? " " + words[2] : "") : "Use " + tool + " with these arguments";
     }
   }
 }

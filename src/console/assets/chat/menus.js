@@ -3,11 +3,12 @@ import { isPdf, readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
 import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
+import { needle } from "../look/icons.js";
 import { btn, line } from "../look/kit.js";
 import {
   COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
 } from "./ais.js";
-import { field, keepDraft, write } from "./bar.js";
+import { allowed, field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { canAside } from "./aside.js";
 import { inMenu, now, openChat } from "./flow.js";
@@ -32,6 +33,9 @@ import { along, startsOver } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
 
+/** A button of the row under the field that has no room now stands in "More". A box, and later the focus, goes there. */
+export const inRow = (button) => (button?.matches(".c-tools > *") && button.getClientRects().length === 0 ? document.querySelector(".c-more") : button);
+
 let anchor = () => undefined;
 /** The page can be drawn anew behind an open box. Its button is then another element, and the box holds on to that one. */
 export function hold() {
@@ -40,9 +44,17 @@ export function hold() {
   if (button) button.dataset.near = "";
 }
 export function menu({ show }, button, title, content, look = "") {
-  if (!button?.closest("#pop")) anchor = bookmark(button); // a box that a line of a box opens stands at the same place
+  if (!button?.closest("#pop")) anchor = bookmark(inRow(button)); // a box that a line of a box opens stands at the same place
   hold();
   show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
+}
+
+/** What has no room in the row under the field now (look/parts/bar.css). */
+function rest(_, button, api) {
+  const view = now(api.state), use = allowed(view), tune = document.querySelector('.c-tools > [data-act="tune"]');
+  menu(api, button, "More", html`${line(use.icon, use.name, { act: "may", text: "What the AI may use in this chat" })}${
+    inRow(tune) !== tune && line("sliders", "How the AI works in this chat", { act: "tune", text: view.level })}<button type="button" data-act="surfaces">${
+    needle(23)}<span><strong>AMC’s own tools</strong></span></button>`);
 }
 
 /* ---- who answers ---- */
@@ -428,7 +440,7 @@ function skill(name, _, api) {
 
 export const acts = {
   ...usualActs, ...webActs, ...offerActs,
-  who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
+  "bar-more": rest, who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-setup": async (name, _, api) => takeSetup(api, name),
   "take-all": (index, _, api) => moveOn(api, offered[index]),

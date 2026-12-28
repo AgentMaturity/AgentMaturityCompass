@@ -4,8 +4,8 @@
  *
  * AMC asks for a list only after a person pressed something (./companyRequest.ts). What it said then stays in one small
  * file in the AMC home, so a new model works right on its first day, also after a restart. The file holds names of
- * models, levels and numbers. It is not signed, because it decides only what AMC offers: when it is missing or damaged,
- * AMC goes by its own tables, and the company checks every request anyway.
+ * models, levels, numbers, and which local ones look at pictures. It is not signed, because it decides only what AMC
+ * offers: when it is missing or damaged, AMC goes by its own tables, and the company checks every request anyway.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -24,12 +24,14 @@ export interface ModelAbilities {
   readonly usual: Effort | null;
   /** The most tokens of one answer; null where the company says nothing. */
   readonly longest: number | null;
+  /** Whether it looks at pictures, only from a program on this computer. A company says it in its list each time. */
+  readonly pictures?: boolean | null;
 }
 
 const MAX_BYTES = 4_194_304, MAX_MODELS = 5000;
 // A word that AMC does not know as a level is left out, and the rest of the row counts.
 const levels = z.array(z.unknown()).transform(words => EFFORT_LEVELS.filter(level => level !== "off" && words.includes(level)));
-const abilities = z.object({ levels: levels.nullable(), stops: z.boolean().nullable(), usual: z.enum(EFFORT_LEVELS).nullable().catch(null), longest: z.number().int().positive().nullable() });
+const abilities = z.object({ levels: levels.nullable(), stops: z.boolean().nullable(), usual: z.enum(EFFORT_LEVELS).nullable().catch(null), longest: z.number().int().positive().nullable(), pictures: z.boolean().nullable().optional() });
 const fileSchema = z.object({ version: z.literal(1), companies: z.record(z.string(), z.record(z.string(), abilities)) });
 type Companies = z.infer<typeof fileSchema>["companies"];
 
@@ -67,12 +69,14 @@ export function rememberAbilities(provider: string, listed: readonly (ModelAbili
   if (said.length > 0) write(provider, Object.fromEntries(said.map(({ id, levels: named, stops, usual, longest }) => [id, { levels: named, stops, usual, longest }])));
 }
 
-/** Keeps what a model server on this computer said about one model, beside what it said about the others. */
-export function rememberOne(provider: string, model: string, said: ModelAbilities): void {
-  if (isDeepStrictEqual(abilitiesOf(provider, model), said)) return;
-  const others = Object.entries(companies()[companyOf(provider)] ?? {}).filter(([id]) => id !== model);
-  write(provider, Object.fromEntries([...others.slice(1 - MAX_MODELS), [model, said]]));
+/** Keeps what a model server on this computer said about some models, beside what it said about the others. */
+export function rememberSome(provider: string, said: ReadonlyMap<string, ModelAbilities>): void {
+  const news = [...said].filter(([id, one]) => !isDeepStrictEqual(abilitiesOf(provider, id), one));
+  if (news.length === 0) return;
+  const others = Object.entries(companies()[companyOf(provider)] ?? {}).filter(([id]) => !news.some(([name]) => name === id));
+  write(provider, Object.fromEntries([...others, ...news].slice(-MAX_MODELS)));
 }
+export const rememberOne = (provider: string, model: string, said: ModelAbilities): void => rememberSome(provider, new Map([[model, said]]));
 
 function write(provider: string, models: Readonly<Record<string, ModelAbilities>>): void {
   try { writeFileAtomic(filePath(), JSON.stringify({ version: 1, companies: { ...companies(), [companyOf(provider)]: models } }), 0o600); }

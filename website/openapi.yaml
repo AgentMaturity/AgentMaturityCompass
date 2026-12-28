@@ -5777,6 +5777,9 @@ components:
           type: integer
           minimum: 0
           nullable: true
+        thinks:
+          type: string
+          description: How hard it thinks, in the words of the setting. Left out when the AI decides.
         unchecked:
           type: string
       description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so
@@ -6984,6 +6987,16 @@ components:
                 - lmstudio
                 - vllm
                 - llamacpp
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+          properties:
+            action:
+              description: Every model server that AMC knows, each with its models. models is null when it does not answer,
+                and an empty list when it runs and holds none.
+              enum:
+                - programs
         - type: object
           additionalProperties: false
           required:
@@ -22902,8 +22915,8 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/connections/keys:
     post:
-      summary: See, save, test or remove the key of one AI company, ask what is left there, list its models, test
-        the search service, or start a sign-in with OpenRouter
+      summary: See, save, test or remove the key of one AI company, ask what is left there, list its models, see
+        which model servers run on this computer, test the search service, or start a sign-in with OpenRouter
       tags:
         - Studio
         - A4 Forge
@@ -22938,9 +22951,10 @@ paths:
               $ref: "#/components/schemas/A4CompanyKeys"
       responses:
         "200":
-          description: Local owner or first person before account setup. A local operator may ask for the models only.
-            The companies and whether a key is saved, the search service and what keeps agents from using it, a
-            test result, what is left, the models, or the page to open. No answer holds a key.
+          description: Local owner or first person before account setup. A local operator may ask only for the models
+            and for what runs on this computer. The companies and whether a key is saved, the search service and
+            what keeps agents from using it, a test result, what is left, the models, what runs on this
+            computer, or the page to open. No answer holds a key.
           content:
             application/json:
               schema:

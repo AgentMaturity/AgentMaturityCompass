@@ -12,7 +12,7 @@ import { goesTo, madeUp, modelOf, nameOf, PDF, pickName, whyOlder } from "./ais.
 import { payWords } from "./aiFacts.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
-import { hasWay, underField, wayPill } from "./ways.js";
+import { hasWay, underField, wayPill, wayWords } from "./ways.js";
 import { nameOfServer } from "./serverNames.js";
 import { missing, theirNames } from "./servers.js";
 import { newRules } from "./whole.js";
@@ -90,13 +90,22 @@ function line(view) {
   const whose = view.agent && agentName(view.agent, view.agents);
   return [whose && `The rules of ${whose} count here.`, view.setup && `Set-up: ${view.setup.name}.`, view.web ? "It may search the web." : may && underField(view, may), view.mcp && missing(view.mcp), goesTo(view.ai)].filter(Boolean).join(" ");
 }
-/** What it may use, on the button: a folder, the web, tool programs, or only this chat. */
-function allowedPill({ folder, web, mcp }) {
-  if (folder) return pill("may", "A folder", "What it may use: a folder", { icon: "folder" });
-  if (web) return pill("may", "The web", "What it may use: the web", { icon: "globe" });
-  if (!mcp?.names.length) return pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" });
+/** What it may use, on the button and in "More": a folder, the web, tool programs, or only this chat. */
+export function allowed({ folder, web, mcp }) {
+  if (folder) return { icon: "folder", name: "A folder", says: "a folder" };
+  if (web) return { icon: "globe", name: "The web", says: "the web" };
+  if (!mcp?.names.length) return { icon: "chat", name: "Only this chat", says: "only this chat" };
   const name = mcp.names.length === 1 ? nameOfServer(mcp.names[0]) : `${mcp.names.length} tool programs`;
-  return pill("may", name, `What it may use: this chat and ${name}`, { icon: "connections" });
+  return { icon: "connections", name, says: `this chat and ${name}` };
+}
+
+/** So many letters have room beside each other under the field. The edges and the mark of a button take the room of six. */
+const LETTERS = 66;
+const crowded = (names) => names.join("").length + 6 * names.length > LETTERS;
+/** Which buttons stand in "More" now, for bar.css: none, what is needed less, or also how hard the AI thinks. */
+function tight(view, use, who) {
+  const names = [who, view.level ?? "", ...(hasWay(view) ? [wayWords(view)] : [])];
+  return !crowded([...names, use]) ? "" : crowded(names) ? " is-tight is-full" : " is-tight";
 }
 
 /** A plan stands in front of the person and has no answer yet. */
@@ -125,7 +134,7 @@ export const bar = (view, big) => {
   const problem = !ai?.helperId && setupProblem(view), ready = !problem || problem === RESTS;
   const badFiles = files.some(file => file.type && !view.can?.providers?.find(p => p.id === ai?.provider)
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
-  const queues = busy && !ai?.helperId && !view.readOnly;
+  const queues = busy && !ai?.helperId && !view.readOnly, use = allowed(view), who = ai ? pickName(ai) : "Choose an AI";
   return html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}${everyLine(view)}${changing(view)}
   <label class="sr" for="c-in">Your message</label>
@@ -136,13 +145,13 @@ export const bar = (view, big) => {
   <p class="c-reading-files" id="c-reading" role="status"${!readingLine(view.open) && html` hidden`}>${readingLine(view.open)}</p>
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   ${queues && busyButtons(view)}
-  <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
+  <div class="c-tools${!ai?.helperId && tight(view, use.name, who)}"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
     ${surfacesPill}
-    ${ai?.helperId ? html`<i></i>` : html`${allowedPill(view)}
+    ${ai?.helperId ? html`<i></i>` : html`${pill("may", use.name, `What it may use: ${use.says}`, { icon: use.icon })}
     ${hasWay(view) && wayPill(view)}
-    ${tuneButton(view)}<i></i>`}
-    ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
+    ${tuneButton(view)}<button type="button" class="c-round c-more" data-act="bar-more" aria-label="More for your message">${ico("more", 22)}</button><i></i>`}
+    ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", who, `Which AI answers: ${ai ? who : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, !ready || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
     ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || ready && !busy && task?.pausedByPerson && html`<p class="c-goes">You paused this chat. It goes on when you send a message.</p>` || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
