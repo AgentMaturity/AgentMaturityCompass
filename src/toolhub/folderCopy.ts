@@ -117,14 +117,17 @@ export async function makeCopy(folder: string, by: Omit<ReturnType<typeof rewind
   for (let at = 1; wanted === undefined && (name === "" || !free(name)); at++) name = `copy-${at}`;
   if (!free(name)) throw new GitRefused(`${WHY.TAKEN} ${NO_COPY}`);
   readyPlace(workspace);
+  // The branch is the claim. Of several makers at one moment only one gets it, so what goes away below is always its own.
+  const branch = `refs/heads/${branchOf(name)}`;
+  if ((await git("update-ref", branch, head, "0".repeat(head.length))).code !== 0) throw new GitRefused(WHY.FAILED);
   try {
-    const made = await git("worktree", "add", "--quiet", "-b", branchOf(name), "--", copyPlace(name), head);
+    const made = await git("worktree", "add", "--quiet", "--", copyPlace(name), branchOf(name));
     if (made.code !== 0 || !copyStands(workspace, name)) throw new GitRefused(WHY.FAILED);
     appendOpsAuditEvent({ workspace, auditType: COPY_MADE, subjectId: name, payload: { by, username: by.user, name, start: head } });
   } catch (error) {
-    // Nothing stood there a moment ago, and nobody has worked in it: a copy without its signed row does not stay.
-    takeAway(workspace, name);
-    await git("update-ref", "-d", `refs/heads/${branchOf(name)}`, head).catch(() => null);
+    // Nobody has worked in it: a copy without its signed row does not stay. A folder without an entry of Git is not AMC's.
+    if (copyEntry(workspace, name) !== null) takeAway(workspace, name);
+    await git("update-ref", "-d", branch, head).catch(() => null);
     throw error;
   }
   return { name, branch: branchOf(name), head };
