@@ -88,9 +88,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a private chat", { ti
       await page.getByRole("textbox", { name: "Your message" }).fill("And the key?");
       await button(page, "Send").click();
       await expect.poll(() => page.locator(".c-turn").count(), { timeout: 20_000 }).toBe(2);
-      const chat = [...chats.chats.values()].at(-1)!;
-      await expect.poll(() => [...chats.chats.values()].at(-1)!.view.provider).toBe("openai");
-      expect([...chats.chats.values()].at(-1)!.view.settings ?? chat.view.settings).toEqual(PRIVATE);
+      await expect.poll(() => [...chats.chats.values()].at(-1)!.view.provider).toBe("openai-responses");
+      expect([...chats.chats.values()].at(-1)!.view.settings).toEqual(PRIVATE);
     }, { chats });
   });
 });

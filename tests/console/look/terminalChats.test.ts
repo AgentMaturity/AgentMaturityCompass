@@ -50,7 +50,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("chats of the terminal
       await picture(page, "terminal-chat-390-light");
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.locator(".c-head [data-act=chat-menu]").click();
-      expect(await page.getByRole("dialog").getByRole("button").locator("strong").allInnerTexts()).toEqual(["Take the pin off", "Project", "Mark as unread", "Save it as a file", "Put it away"]);
+      expect(await page.getByRole("dialog").getByRole("button").locator("strong").allInnerTexts()).toEqual([
+        "Open in a new window", "Take the pin off", "Project", "Make an agent from this chat", "Mark as unread",
+        "Find words in this chat", "Copy a link to this chat", "Save it as a file", "Put it away"
+      ]);
       await page.keyboard.press("Escape");
       expect(asked).toHaveLength(1);
 

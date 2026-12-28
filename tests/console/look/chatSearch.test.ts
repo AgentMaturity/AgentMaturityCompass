@@ -97,6 +97,7 @@ test("a web start and the task submission preview agree with Studio over HTTP", 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("switching AI and starting a web chat", async () => {
   const browser = await startBrowser();
   try {
+    const older = { ...GPT, model: "gpt-4o", name: "GPT-4o" };
     const chats = clinic({ web: { anthropic: web, openai: off }, say: () => ({ text: "Done", pace: 0 }) });
     await withChat(browser, async ({ page }) => {
       await page.getByRole("heading", { level: 1, name: "What do you need, mEeRa?" }).waitFor();
@@ -105,7 +106,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("switching AI and starting
       expect(await pick.innerText()).toContain(web.cost);
       await pick.click();
       await page.locator('[data-act="who"]').click();
-      await page.locator('[data-act="take"]').filter({ hasText: GPT.name }).click();
+      await page.locator('[data-act="take"]').filter({ hasText: older.name }).click();
       expect(await may.innerText()).toContain("Only this chat");
       await may.click();
       expect(await pick.isDisabled()).toBe(true);
@@ -142,7 +143,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("switching AI and starting
       await page.locator(".c-start").waitFor();
       expect(await page.locator("#c-in").inputValue()).toBe("Unsent");
       expect(await may.innerText()).toContain("Only this chat");
-    }, { at: "?chat=new", chats, answers: { instead: path => path === "/api/v1/about-you"
+    }, { at: "?chat=new", chats, knows: [CLAUDE, older], answers: { instead: path => path === "/api/v1/about-you"
       ? { status: 200, body: { ok: true, data: { on: true, allowed: true, lines: [{ on: true, kind: "name", text: "Call me mEeRa." }] } } } : false },
       options: { viewport: { width: 720, height: 900 } } });
   } finally { await browser.close(); }

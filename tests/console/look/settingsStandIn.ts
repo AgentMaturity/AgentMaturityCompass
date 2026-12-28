@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
+import { isPersonOnlyProvider } from "../../../src/llm/studioProviders.js";
 import { KEEPERS, type KeptView } from "../../../src/settings/keptSettings.js";
 import { chatChoices, recordedChoices, type ChatAi, type Choices } from "../../../src/settings/chatSettings.js";
 import { settingAt } from "../../../src/settings/register.js";
@@ -43,6 +45,44 @@ export class SettingsStandIn {
 
   constructor(patch: Partial<SettingsStandIn> = {}) {
     Object.assign(this, patch);
+  }
+
+  /** Read-only panels of Settings in a workspace with no shared rules or copies yet. */
+  read(path: string, saved: readonly string[]): object | undefined {
+    switch (path) {
+      case "/api/v1/policy/ai-rules": return {
+        problem: "This folder has no list of tools yet, so an AI can use none. An owner makes one in a terminal: amc tools init.",
+        digest: null, rows: [], tools: [], commands: null, closed: null, folders: null, sites: null, reach: null, servers: null, checks: null, limits: null, privateChats: true };
+      case "/api/v1/policy/ai-rules/sentences": return { refusal: "AMC cannot read the list of tools now. Look at it first: amc tools verify.", ready: [], later: 0, without: [], more: 0 };
+      case "/api/v1/policy/ai-rules/earlier": return { lists: [] };
+      case "/api/v1/guardrails/list": return { guardrails: [], total: 0, untrustedInputGuard: "off" };
+      case "/api/v1/console/house-rules": return {
+        limits: { state: "missing", digest: null, everyAgent: null, ownNumbers: [], largerNumbers: null },
+        approvals: { state: "missing", digest: null, kinds: {}, askTwoAgain: [] }, tools: { state: "missing", count: null },
+        places: { state: "missing", limited: false, hosts: [] }, filter: { state: "missing", mode: null }, ruleSet: null, kinds: null,
+        signatures: { state: "missing", digest: null, setOn: null, meanings: [], acts: [] },
+        files: [
+          { path: ".amc/budgets.yaml", state: "missing", signWith: "amc budgets sign" },
+          { path: ".amc/approval-policy.yaml", state: "missing", signWith: null },
+          { path: ".amc/action-policy.yaml", state: "missing", signWith: "amc fix-signatures" },
+          { path: ".amc/tools.yaml", state: "missing", signWith: "amc tools sign" },
+          { path: ".amc/residency/destinations.yaml", state: "missing", signWith: "amc residency init --file <yaml>" },
+          { path: ".amc/firewall/policy.json", state: "missing", signWith: null }
+        ] };
+      case "/api/v1/account/organisation": return { state: "none", message: null, text: false, problem: null, rules: [], policy: null };
+      case "/api/v1/account/network": return { proxy: null, direct: [], certificate: null, seen: null, problem: null, shell: null, shellCertificate: false,
+        now: null, waits: false, ais: AI_COMPANIES.map(({ id, name }) => ({ id, name, here: saved.includes(id) })), addresses: [], mac: null };
+      case "/api/v1/account/network/devices": return { networks: [], chosen: [], on: false, port: 3212, seen: null, problem: null,
+        now: { on: false, pairing: false, port: 3212 }, waits: false, shell: [], app: false };
+      case "/api/v1/account/sign-in-rules": return { hours: 8, secondStep: false };
+      case "/api/v1/setting-changes": return { changes: [], more: 0, unread: 0 };
+      case "/api/v1/keeping/copies": return { folder: "/home/owner/AMC copies", copies: [], plan: null };
+      case "/api/v1/keeping/locks": return { words: true, notes: false, key: null, keyDays: 90, powerCut: false, place: "here", outsideTs: null };
+      case "/api/v1/keeping/requests": return { requests: [], simple: 0 };
+      case "/api/v1/keeping/times": return { words: null, checks: null };
+      case "/api/v1/keeping/holds": return { holds: [], unknown: 0, chats: [] };
+      default: return undefined;
+    }
   }
 
   /** As the answer to "who is signed in" brings them: only what is not the default, and null before the first change. */
@@ -119,9 +159,16 @@ export class SettingsStandIn {
     if (method !== "GET") for await (const part of request) text += String(part);
     try {
       if (path === "/api/v1/settings/chat" && method === "GET") {
-        const { provider = "", model = null, tools = "" } = Object.fromEntries(url.searchParams) as Record<string, string | undefined>;
-        const rows = chatChoices({ provider, model, tools, noHelpers: this.noHelpers }, settingsFrom(account ? this.values ?? {} : {}, this.fixed)).filter(({ id }) => !settingAt(id).once);
-        return give(200, { ok: true, data: { settings: rows.map((row) => ({ ...settingAt(row.id), ...row })) } });
+        const { provider = "", model = null, tools = "", agentId, effort, private: secret } = Object.fromEntries(url.searchParams) as Record<string, string | undefined>;
+        const ai = { provider, model, tools, agentId, effort, private: secret === "true", noHelpers: this.noHelpers };
+        const noFolder = !account || tools === "web" || isPersonOnlyProvider(provider);
+        const rows = chatChoices(ai, settingsFrom(account ? this.values ?? {} : {}, this.fixed)).filter(({ id, never }) =>
+          !never && !settingAt(id).once && (!noFolder || settingAt(id).group !== "helpers") && (tools === "web" || !id.startsWith("web.")));
+        const settings = rows.map(row => {
+          const setting = settingAt(row.id);
+          return { ...setting, ...row, takesEffect: TAKES_EFFECT[setting.takesEffect] };
+        });
+        return give(200, { ok: true, data: { settings } });
       }
       if (path !== "/api/v1/settings" || !["GET", "PATCH", "DELETE"].includes(method)) throw new SettingsError("NOT_FOUND", 404, "AMC does not know this address.");
       if (method !== "GET") {

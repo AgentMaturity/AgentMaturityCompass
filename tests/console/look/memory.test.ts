@@ -1,7 +1,19 @@
 import { expect, test } from "vitest";
+import { decisionView } from "../../../src/console/assets/approvals/decision.js";
 import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
 
 pageIsThere("memory");
+
+test.each(["accept", "reject"])("an owner confirms %s with a fresh password for the note", step => {
+  const now = Date.now(), agent = "default", id = "mem_1234567890abcdef";
+  const me = { ...OWNER, nativeCsrfToken: "stand-in" };
+  const q = { kind: "memory", agentId: agent, id, you: "decide", expiresTs: now + 3600000 };
+  const item = { memoryId: id, agentId: agent, status: "pending", summary: "Read the date", allowedConsumers: ["native"],
+    itemSha256: "d".repeat(64), createdAt: new Date(now).toISOString(), expiresAt: new Date(q.expiresTs).toISOString() };
+  const form = String(decisionView({ screen: "memory", step, now, agent, id, me, item, q, secure: true, waiting: { person: me, items: [q] } }));
+  expect(form).toContain('id="d-password" name="password" type="password"');
+  expect(form).not.toContain('name="reason"');
+});
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("memory uses a fresh password and keeps the original fingerprint across a conflict", async () => {
   const browser = await startBrowser();

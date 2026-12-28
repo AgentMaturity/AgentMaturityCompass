@@ -3,6 +3,7 @@ import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { helperWords } from "../../../src/acp/client/helpers.js";
 import { publicTaskHttpFixture } from "../../helpers/publicTaskHttpFixture.js";
+import { MODEL_SERVERS } from "./keyStandIn.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook, withWindow } from "./standIn.js";
 
 pageIsThere("chat");
@@ -22,6 +23,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Codex inside Chat", {
   for (const width of [1440, 1366, 1024, 1920, 720]) for (const colorScheme of ["dark", "light"] as const) {
     test("helper rows and one reviewed question at " + width + " in " + colorScheme, () =>
       withLook(browser, async ({ page, answers, console: at, trouble }) => {
+        answers.chat.keys.running = Object.keys(MODEL_SERVERS);
         const program = answers.chat.programs;
         program.enabled = true;
         program.signedIn = false;
