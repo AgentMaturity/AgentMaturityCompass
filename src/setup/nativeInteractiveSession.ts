@@ -157,9 +157,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } catch (error) {
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
-  let mcpNow = (): ChatRoute["mcp"] | null => null;
+  let mcpNow = (): ChatRoute["mcp"] | null => null, helped = (): boolean => options.delegate === true;
   // A file of the same name goes first.
-  const helpers = (): string[] => { try { return options.delegate === true ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
+  const helpers = (): string[] => { try { return helped() ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
   /** Where the files of this chat lie: in the folder, or in the copy of it that the chat works in. */
   let filesAt = (): string => cwd;
   const extras = chatExtras({ workspace: cwd, files: () => filesAt(), helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
@@ -315,8 +315,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let newCopy: string | undefined;
   const copyFor = (id: string | null): string | undefined => id === null ? newCopy : copyOfChat(cwd, id), folderCopy = () => copyFor(chatId());
   filesAt = () => { const copy = folderCopy(); return copy === undefined ? cwd : copyTop(cwd, copy); };
-  /** Tool programs would work in the folder itself, so a chat in a copy has none. */
-  const inPlace = (choices: NativeChatOptions, copy: string | undefined): NativeChatOptions => copy === undefined ? choices : { ...choices, mcp: false };
+  /** Tool programs and helpers would work in the folder itself, so a chat in a copy has none. */
+  const inPlace = (choices: NativeChatOptions, copy: string | undefined): NativeChatOptions => copy === undefined ? choices : { ...choices, mcp: false, helpers: "none" };
   const fixedTools = profile.presetSnapshot?.toolNames !== undefined;
   try {
     const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
@@ -344,7 +344,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
     for (const note of route.notes) wrapLine(note, process.stdout.columns ?? null).forEach(part => { io.log(part); });
-    mcpNow = () => route.mcp;
+    mcpNow = () => route.mcp; helped = () => options.delegate === true || route.options.helpers !== undefined;
     // A chat is bound to the programs that it began with.
     if (route.mcp.copy && sessionId !== null) { forkFrom = sessionId; sessionId = null; }
     const planRefusal = () => chatPlanRefusal({ tools: route.tools, delegate: options.delegate === true && options.delegateScope !== "READ_ONLY", validating: validation !== undefined });
@@ -493,7 +493,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId,
       get provider() { return route.provider; }, get tools() { return route.tools; }, get style() { return told.style; }, get aboutMe() { return told.aboutMe; }, get model() { return route.model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
-      say, log: io.log, error: io.error, question, switches: () => withHelpers(routeArgs(), route.options.helpers), change,
+      say, log: io.log, error: io.error, question, switches: () => withHelpers(routeArgs(), route.options.helpers, "chat"), change,
       servers: { home: options.credentialsHome, get now() { return route.mcp.kept; }, get named() { return route.namedMcp; }, last: () => mcpView.render() },
       ...goalParts({ workspace: cwd, validation, verifyOnStop: options.verifyOnStop, current: () => { assertNativeChatProfileCurrent(profile); }, asks: () => asksHere(), switches: () => [...routeArgs(route.argsWith(stopsThisMonth(cwd, route, null))), ...nativeExtensionRunArgv(extensions)], execute }),
       amc: async (words, input) => {
