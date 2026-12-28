@@ -12,9 +12,11 @@ import { readShellCommand } from "../enforce/shellCommandJudge.js";
 import type { SessionService } from "../session/sessionService.js";
 import { compilePathGlob, matchPathGlob, pathGlobProblem, type PathMatcher } from "../skills/skillPathGlob.js";
 import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile.js";
+import { insideWorkspace } from "../tools/builtin/workspacePath.js";
+import { foldName } from "../toolhub/protectedPaths.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
-export interface WatchConfig { readonly paths?: readonly string[]; readonly tests?: readonly string[] }
+export interface WatchConfig { readonly commands?: readonly string[]; readonly paths?: readonly string[]; readonly tests?: readonly string[] }
 const VERIFICATION_CHANGED_KIND = "native-verification-changed";
 /** Matching files per snapshot, bytes per file, and paths listed in a row. */
 const LIMITS = Object.freeze({ files: 5_000, fileBytes: 1024 * 1024, listed: 50 });
@@ -82,7 +84,7 @@ function programFiles(program: string, words: readonly string[]): readonly strin
       continue;
     }
     const name = word.replace(/::.*$/, "");
-    if (FILE.test(name)) { if (!every) return [...found, name]; if (!filters || /\.\w+$/.test(name)) found.push(name); }
+    if (FILE.test(name) || /[./]/.test(name) && name.includes(" ")) { if (!every) return [...found, name]; if (!filters || /\.\w+$/.test(name)) found.push(name); }
     // A word behind an option can belong to it.
     else if (every) { if (bare && (!before.startsWith("-") || before.includes("=") || /^-[qxvlsr]\w*$/.test(before))) found.push(name); }
     else if (word === "test") every = true;
@@ -102,6 +104,7 @@ export function filesRun(command: string): readonly string[] {
     const words = all.slice(Math.max(all.findIndex(word => !/^\w+=/.test(word)), 0));
     if (words[0] === "cd") { folder = posix.join(folder, words[1] ?? ""); return []; }
     const [program = "", ...rest] = words.slice(Math.max(STARTS.test(base(words[0])) ? words.findIndex(runs) : 0, 0));
+    if (/^(?:npm|pnpm|yarn|bun)$/.test(base(program)) && /^(?:test|run|run-script|start|build)$/.test(rest[0] ?? "")) return [posix.join(folder, "package.json")];
     const files = SHELL.test(base(program)) ? shellFile(rest) : runs(program) ? programFiles(base(program), rest) : [];
     return [...(program.includes("/") ? [program] : []), ...files].map(name => (name.startsWith("/") ? name : posix.join(folder, name)).replace(/\/+$/, ""));
   });
@@ -110,18 +113,50 @@ export function filesRun(command: string): readonly string[] {
 
 /** What AMC compares when an owner switched it on: the names of the signed list, and what its checks run. Such a name can be a file or a folder. */
 export function watchOf({ checks, watch }: { readonly checks: readonly { readonly command: string }[]; readonly watch?: WatchConfig | undefined }): WatchConfig | undefined {
-  return watch && { ...watch, tests: [...new Set([...watch.tests ?? [], ...checks.flatMap(({ command }) => filesRun(command)).flatMap(name => [name, `${name}/**`])])] };
+  return watch && { ...watch, commands: checks.map(check => check.command), tests: [...new Set([...watch.tests ?? [], ...checks.flatMap(({ command }) => filesRun(command)).flatMap(name => [name, `${name}/**`])])] };
+}
+
+/** Follow only explicit check inputs inside the project. Never run a script to discover what it starts. */
+function checkTargets(root: string, commands: readonly string[]): Set<string> {
+  const targets = new Set<string>(), seen = new Set<string>(), queue = [...commands];
+  const enqueue = (line: unknown): void => {
+    if (typeof line === "string" && line.length <= 4096 && queue.length < 128) queue.push(line);
+  };
+  for (const command of queue) {
+    if (seen.has(command)) continue;
+    seen.add(command);
+    for (const path of filesRun(command)) {
+      if (targets.size >= 128) return targets;
+      try {
+        const { full, rel } = insideWorkspace(root, path);
+        if (!rel || rel.split("/").some(part => SKIPPED_DIRS.has(part))) continue;
+        targets.add(foldName(rel));
+        const pkg = posix.basename(path) === "package.json";
+        if (!pkg && !/\.(?:ba|z|k)?sh$/i.test(path) && !/^(?:ba|z|k)?sh\s/.test(command)) continue;
+        const bytes = readRegularFile(full, 65537);
+        if (bytes.length > 65536) continue;
+        const text = bytes.toString("utf8");
+        if (pkg) {
+          const { scripts } = JSON.parse(text) as { scripts?: Record<string, unknown> };
+          const name = /(?:^|\s)(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?([\w:.-]+)/.exec(command)?.[1];
+          if (name && scripts) for (const prefix of ["pre", "", "post"]) enqueue(scripts[prefix + name]);
+        } else for (const line of text.split("\n")) enqueue(line.trim());
+      } catch { /* Missing, protected or outside the project. The original name stays on the watch list. */ }
+    }
+  }
+  return targets;
 }
 
 const count = (text: string, pattern: RegExp): number => (text.match(pattern) ?? []).length;
 
-/** The matching regular files under the workspace. Symlinks are neither followed nor read. Never throws. */
+/** The matching regular files under the workspace. The walk skips symlinks. Explicit inputs include their in-project targets. Never throws. */
 export function takeWatchSnapshot(workspace: string, watch: WatchConfig, limits: { readonly files?: number } = {}): WatchSnapshot {
   const cap = limits.files ?? LIMITS.files;
   // The file reader refuses a path whose real path differs, so walk from the workspace's real path.
   let root: string;
   try { root = realpathSync(workspace); } catch { return { files: new Map(), complete: false, capped: false, matched: 0, tooLarge: 0, unread: 1 }; }
-  const watched: PathMatcher[] = (watch.paths ?? []).map(compilePathGlob), tests: PathMatcher[] = (watch.tests ?? []).map(compilePathGlob);
+  const patterns = (names: readonly string[] = []): PathMatcher[] => names.map(name => compilePathGlob(foldName(name)));
+  const watched = patterns(watch.paths), tests = patterns(watch.tests), targets = checkTargets(root, watch.commands ?? []);
   const files = new Map<string, FileFacts>();
   let complete = true, capped = false, matched = 0, tooLarge = 0, unread = 0;
   const dirs = [""];
@@ -133,7 +168,8 @@ export function takeWatchSnapshot(workspace: string, watch: WatchConfig, limits:
       const rel = dir === "" ? entry.name : `${dir}/${entry.name}`;
       if (entry.isDirectory()) { if (!SKIPPED_DIRS.has(entry.name)) dirs.push(rel); continue; }
       if (!entry.isFile()) continue; // a symlink, socket or device is never read
-      const isWatched = watched.some(glob => matchPathGlob(glob, rel)), isTest = tests.some(glob => matchPathGlob(glob, rel));
+      const folded = foldName(rel), isWatched = watched.some(glob => matchPathGlob(glob, folded));
+      const isTest = targets.has(folded) || tests.some(glob => matchPathGlob(glob, folded));
       if (!isWatched && !isTest) continue;
       // Past the cap a match is counted, not read.
       if (++matched > cap) { complete = false; capped = true; continue; }
