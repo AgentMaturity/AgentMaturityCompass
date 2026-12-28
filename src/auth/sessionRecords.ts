@@ -61,6 +61,11 @@ const withPassword = ({ seenAs, thisComputer, authSource }: SessionStoreRecord):
 /** When it ends by itself. The rule of an owner (signInTime.ts) also counts for the sign-ins from before it. */
 const endsTs = (record: SessionStoreRecord, hours = Infinity): number => withPassword(record) ? Math.min(record.expiresTs, record.issuedTs + hours * HOUR) : record.expiresTs;
 
+/** The hours that an owner allows here, for the lists below. Without a list of accounts there is no rule. What a sign-in may still do is decided in authApi.ts. */
+function hoursAllowed(workspace: string): number | undefined {
+  try { return signInRule(workspace)?.hours; } catch { return undefined; }
+}
+
 /** Locked by the person, or nobody was there for as long as the person chose. A sign-in without a browser has nobody who could move a mouse, so it never locks by itself. */
 export function lockedNow(record: SessionStoreRecord): boolean {
   if (record.lockedTs !== undefined) return true;
@@ -141,7 +146,7 @@ function whereSeen({ seenAs, here }: SessionStoreRecord, beside: boolean): Pick<
 
 /** The sign-ins a person can still use, for `amc account`. */
 export function countSignIns(workspace: string, userId: string): number {
-  const hours = signInRule(workspace)?.hours;
+  const hours = hoursAllowed(workspace);
   let count = 0;
   forEachSessionRecord(workspace, (_, record) => {
     if (record.userId === userId && record.revoked === false && !record.pendingLogin && !record.terminalProof && endsTs(record, hours) > Date.now()) count++;
@@ -176,7 +181,7 @@ function ownSessions(params: Credential, end?: { everywhere: true } | { id: stri
 } {
   return retiring(params.workspace, () => {
     const current = uniqueRecord(params);
-    const now = Date.now(), me = current.record, hours = me.authSource === "LOCAL_USER" ? signInRule(params.workspace)?.hours : undefined;
+    const now = Date.now(), me = current.record, hours = hoursAllowed(params.workspace);
     if (me.revoked || me.pendingLogin || me.expiresTs <= now) throw new SignInChanged();
     const sessions: SignIn[] = [];
     let ended = 0, logoutHere = false;
