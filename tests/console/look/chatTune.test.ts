@@ -150,6 +150,29 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     });
   }
 
+  test("the down arrow reaches a helper above the matching files", () => {
+    const chats = clinic({ folder: true });
+    chats.files = ["review.txt"];
+    return withChat(browser, async ({ page }) => {
+      await page.route("**/api/v1/helper-kinds", route => route.fulfill({ json: { ok: true, data: {
+        used: true, kinds: [{ on: true, name: "reviewer", description: "Read the notes." }]
+      } } }));
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      await box(page).getByRole("switch", { name: HELPERS }).click();
+      await shut(page);
+      const input = page.locator("#c-in");
+      await input.fill("Ask ");
+      await input.pressSequentially("@");
+      const search = page.getByRole("searchbox", { name: "Find a file or a helper" });
+      await search.fill("review");
+      await search.press("ArrowDown");
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("data-act"))).toBe("at-helper");
+      await page.keyboard.press("Enter");
+      expect(await input.inputValue()).toBe("Ask Use the helper reviewer for this: ");
+    }, { chats, at: "?chat=new", options: { viewport: { width: 1440, height: 900 } } });
+  });
+
   test("helpers appear only with a folder and the choice goes out with the question", () => {
     const chats = clinic({ folder: true, say: () => ({ text: SHORT }) }), helpers = (page: Page) => box(page).getByRole("switch", { name: HELPERS });
     const why = "Helpers read the files of a folder. Start a chat with a folder first.";
