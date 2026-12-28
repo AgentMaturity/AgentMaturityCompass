@@ -54,7 +54,7 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => ["folder", "AGENTS.md"] }));
 vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
-vi.mock("../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: io.draft }));
+vi.mock("../src/toolhub/sendBranch.js", () => ({ NOTHING_SENT: "Nothing was sent.", pullRequest: io.draft, sendBranch: vi.fn() }));
 vi.mock("../src/setup/whereItStands.js", () => ({ whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
@@ -252,6 +252,8 @@ test("a pull request draft prints the destination or a repair without sending an
       title: "\x1b[31mfix",
       text: "first\nsecond",
       place: { host: "git.local", owner: "pat", repository: "docs" },
+      branch: "my-change",
+      send: { commit: "c", commits: 1, there: false, checks: false, problem: null },
       push: "git push",
       url: "page",
       problem: null

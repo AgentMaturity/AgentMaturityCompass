@@ -20,14 +20,14 @@ import { openGitChanges } from "../toolhub/gitChanges.js";
 import { CheckRefused } from "../toolhub/personChecks.js";
 import { openInEditor, OpenRefused } from "../toolhub/openInEditor.js";
 import { LONGEST_MESSAGE, NO_COMMIT } from "../toolhub/personCommit.js";
-import { pullRequestDraft } from "../toolhub/pullRequestDraft.js";
+import { NOTHING_SENT, pullRequest, sendBranch } from "../toolhub/sendBranch.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiSuccess, bodyJsonSchema } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 /**
  * What a chat changed in the files of this folder (docs/AGENT_LOOP_CONTINUITY.md). Only the person of the chat reads it, and
- * only at this computer, because the answer holds the text of files. An owner can also put the files back, or make a commit of them.
+ * only at this computer, because the answer holds the text of files. An owner can also put the files back, make a commit of them, or send the branch.
  */
 const asked = z.strictObject({
   chat: z.string().regex(/^[a-f0-9]{64}$/),
@@ -42,6 +42,10 @@ const putBack = z.strictObject({
 const commit = z.strictObject({
   chat: asked.shape.chat, agentId: asked.shape.agentId, message: z.string().min(1).max(LONGEST_MESSAGE), password: putBack.shape.password,
   files: z.array(z.strictObject({ path: z.string().min(1).max(4_096), mark: z.string().regex(/^[a-f0-9]{32}$/) })).min(1).max(300)
+});
+const branchOut = z.strictObject({
+  chat: asked.shape.chat, agentId: asked.shape.agentId, password: putBack.shape.password, host: z.enum(["github.com", "gitlab.com"]),
+  owner: z.string().min(1).max(1_024), repository: z.string().min(1).max(256), branch: z.string().min(1).max(1_024), commit: z.string().regex(/^[a-f0-9]{40}$/)
 });
 const files = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, in: z.string().max(4_096).optional(), find: z.string().max(200).optional(), hidden: z.literal("1").optional() });
 const fileText = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, path: z.string().min(1).max(4_096) });
@@ -72,12 +76,31 @@ function folderChatOf(...[req, context, which]: Parameters<typeof chatOf>): Nati
   return chat;
 }
 
-/** The folder of the chat, for a commit in the name of the person who runs this computer. */
-function commitPlace(workspace: string, chat: NativeTaskDescriptor, owner: LocalOwner): CommitPlace {
+/** The folder of the chat, for a step with Git in the name of the person who runs this computer. */
+function commitPlace(workspace: string, chat: NativeTaskDescriptor, owner: LocalOwner, nothing = NO_COMMIT): CommitPlace {
   if (chat.tools !== "workspace") throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
   if (chat.sessionId === null) throw new StepRefusal(409, "CHANGES_NONE", "This chat has no answer yet.");
-  if (stillWorking(chat)) throw new StepRefusal(409, "CHANGES_WORKING", `The AI is still working. Stop it first. ${NO_COMMIT}`);
+  if (stillWorking(chat)) throw new StepRefusal(409, "CHANGES_WORKING", `The AI is still working. Stop it first. ${nothing}`);
   return { workspace, sessionId: chat.sessionId, person: owner.userId };
+}
+
+/** One step with Git that an owner takes with the password: a commit, or a branch that goes out. */
+async function gitStep<I extends Pick<z.infer<typeof commit>, "chat" | "agentId" | "password">, T>(req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext, schema: z.ZodType<I>,
+  { about, nothing }: { readonly about: string; readonly nothing: string }, step: (place: CommitPlace, input: I, owner: LocalOwner, yes: () => Promise<boolean>) => Promise<T | null>): Promise<true> {
+  const owner = ownerOf(context), input = await ownerInput(req, context, schema, nothing);
+  if (busy.has(context.workspace)) throw new StepRefusal(409, "CHANGES_BUSY", `AMC works on these files already. Wait a moment. ${nothing}`);
+  busy.add(context.workspace);
+  try {
+    const place = (): CommitPlace => commitPlace(context.workspace, chatOf(req, context, input), owner, nothing);
+    const done = await step(place(), input, owner, async () => {
+      await owner.confirm(input.password, { about, nothing });
+      if (context.revalidateAuthority?.() === false) return false;
+      place(); // an AI may have begun to work meanwhile
+      return true;
+    });
+    if (done !== null) apiSuccess(res, done);
+  } finally { input.password = ""; busy.delete(context.workspace); }
+  return true;
 }
 
 export async function handleChangesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
@@ -138,30 +161,16 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, plan);
       return true;
     }
-    if (pathname === "/api/v1/changes/commit" && method === "POST") {
-      const owner = ownerOf(context), input = await ownerInput(req, context, commit, NO_COMMIT);
-      if (busy.has(context.workspace)) throw new StepRefusal(409, "CHANGES_BUSY", `AMC works on these files already. Wait a moment. ${NO_COMMIT}`);
-      busy.add(context.workspace);
-      try {
-        const place = commitPlace(context.workspace, chatOf(req, context, input), owner);
-        const done = await commitChange(place, input, owner, async () => {
-          await owner.confirm(input.password, { about: "a commit", nothing: NO_COMMIT });
-          if (context.revalidateAuthority?.() === false) return false;
-          commitPlace(context.workspace, chatOf(req, context, input), owner); // an AI may have begun to work meanwhile
-          return true;
-        });
-        if (done !== null) apiSuccess(res, done);
-      } finally { input.password = ""; busy.delete(context.workspace); }
-      return true;
-    }
+    if (pathname === "/api/v1/changes/commit" && method === "POST") return await gitStep(req, res, context, commit, { about: "a commit", nothing: NO_COMMIT }, commitChange);
     if (pathname === "/api/v1/changes/pull-request" && method === "GET") {
       ownerOf(context);
       const chat = folderChatOf(req, context, question(req, asked));
       if (chat.sessionId === null) throw new StepRefusal(409, "CHANGES_NONE", "This chat has no answer yet.");
-      const draft = await pullRequestDraft(context.workspace, chat.sessionId);
+      const draft = await pullRequest(context.workspace, chat.sessionId);
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, draft);
       return true;
     }
+    if (pathname === "/api/v1/changes/pull-request" && method === "POST") return await gitStep(req, res, context, branchOut, { about: "sending a branch", nothing: NOTHING_SENT }, sendBranch);
     if (pathname === "/api/v1/changes/checks" && method === "GET") {
       ownerOf(context);
       folderChatOf(req, context, question(req, asked));
@@ -191,7 +200,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     answerRefusal(res, error instanceof ChangesRefused ? new StepRefusal(STATUS[error.code], `CHANGES_${error.code}`, error.message)
       : error instanceof CheckRefused ? new StepRefusal(409, `CHANGES_CHECK_${error.code}`, error.message)
       : error instanceof OpenRefused ? new StepRefusal(409, `CHANGES_OPEN_${error.code}`, error.message)
-      : error instanceof GitRefused ? new StepRefusal(409, "CHANGES_NO_COMMIT", error.message)
+      : error instanceof GitRefused ? new StepRefusal(409, pathname.endsWith("/pull-request") && method === "POST" ? "CHANGES_NOT_SENT" : "CHANGES_NO_COMMIT", error.message)
       : error instanceof NativeTaskServiceError ? new StepRefusal(409, "CHAT_UNREADABLE", "AMC could not check this chat. Open the chat again.") : error);
     return true;
   }
