@@ -188,14 +188,14 @@ export function lastClosed({ project, stage, gates }) {
 /** Switching the rules on failed, and the agent stands at the next part already. The way to try again is still on this part. */
 export const tryAgain = (ctx) => ctx.stage !== ctx.project.stage && ctx.project.stage !== "retired" && !ctx.project.hold ? retryMove(ctx) : null;
 /** A rule or a file that this plan was made with is another one now, and the next move is a new version. */
-const changed = ({ readiness }, move) => move.act?.label === "Change an answer" && list(readiness?.items).some(({ id, status }) => id === "resources.current" && status === "BLOCKED");
+export const outOfDate = ({ readiness }, move) => move.act?.label === "Change an answer" && list(readiness?.items).some(({ id, status }) => id === "resources.current" && status === "BLOCKED");
 /** The two lines at the top. */
 export function headline(ctx, move) {
   if (ctx.project.stage === "retired") return QUIET.retired();
   if (tryAgain(ctx)) return ["The plan is signed off.", "Its rules are not switched on yet."];
   if (ctx.stage !== ctx.project.stage) return QUIET.away(ctx);
   if (ctx.project.hold) return QUIET.hold(ctx);
-  if (changed(ctx, move)) return ["A rule or a file has changed.", "Make a new version."];
+  if (outOfDate(ctx, move)) return ["A rule or a file has changed.", "Make a new version."];
   return atStep(ctx, move);
 }
 
@@ -205,7 +205,7 @@ export function boxText(ctx, move) {
   const { project, stage, readiness } = ctx, gate = openGate(ctx), press = move.act?.press;
   if (secondAsk(ctx, move)) return secondText(ctx, move);
   if (runWords(move)) return runWords(move).text;
-  if (changed(ctx, move)) return "Change an answer and save it. AMC then makes a new version with the rules and files of today. You go through its steps once more.";
+  if (outOfDate(ctx, move)) return "Save it, and AMC makes a new version with the rules and files of today. You go through its steps once more.";
   if (heldBack(ctx, gate)) return ""; // the move says what is missing
   if (gate?.status === "PENDING") return [Number.isSafeInteger(gate.required) && `${gate.approvals ?? 0} of ${gate.required} said yes.`,
     gate.expiresTs && `The request ends on ${day(gate.expiresTs)}.`, whoCan(ctx, gate), "A change ends the request, and you ask again."].filter(Boolean).join(" ");
