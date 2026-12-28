@@ -10,6 +10,8 @@ const CHANGED = /^(?:Missing blob file for event (\S+)|Event (\S+) (?:event_hash
 const GAP = /^Event (\S+) session (?:sequence mismatch \(expected \d+, found \d+\)|chain mismatch)$/;
 /** An entry does not follow the one before it, and the one before can belong to another chat. */
 const CHAIN = /^Event \S+ previous hash mismatch$/;
+/** This computer saw other entries here before (ledgerHeadAnchor.ts). */
+const SHORTER = /^This machine recorded .+; the store now ends at \d+: /, OTHER = /^This machine recorded .+, but the store holds different evidence at that position: /;
 
 const CHANGED_WORDS = ["is not the same as when AMC signed it", "are not the same as when AMC signed them"] as const;
 const GAP_WORDS = ["is missing, or somebody put one in", "are missing, or somebody put some in"] as const;
@@ -44,7 +46,9 @@ export function faultWords(findings: readonly string[], events: readonly Pick<Ev
     return [`Entries of these chats ${are}: ${names.slice(0, NAMES).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`, FAULT_STEP];
   }
   if (findings.some(finding => CHAIN.test(finding))) return ["An entry is missing, or somebody put one in. AMC cannot tell in which chat.", FAULT_STEP];
-  if (end === "store-shorter") return ["The newest entries are gone. This computer saw more entries here before.", OLDER_COPY];
-  if (end === "store-different") return ["These are not the entries that this computer saw here before.", OLDER_COPY];
+  // An older copy can be older than the yes for the copy before it. Then that yes is gone too, and the check names it first.
+  const says = (status: string, finds: RegExp): boolean => end === status || (end === "unaccepted-move" && findings.some(finding => finds.test(finding)));
+  if (says("store-shorter", SHORTER)) return ["The newest entries are gone. This computer saw more entries here before.", OLDER_COPY];
+  if (says("store-different", OTHER)) return ["These are not the entries that this computer saw here before.", OLDER_COPY];
   return ["AMC found something in it that does not fit together.", FAULT_STEP];
 }
