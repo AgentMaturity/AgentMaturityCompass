@@ -10,9 +10,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 // Which keys count as an answer has its own tests (tests/nativeApprovalAnswer.test.ts).
-vi.mock("../src/setup/nativeApprovalAnswer.js", () => ({ readApprovalAnswer: vi.fn(async () => "y") }));
+vi.mock("../src/setup/nativeApprovalAnswer.js", async original => ({ ...await original<object>(), readApprovalAnswer: vi.fn(async () => "y") }));
 
 import { readApprovalAnswer } from "../src/setup/nativeApprovalAnswer.js";
+import * as copies from "../src/setup/nativeChatCopies.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -102,19 +103,33 @@ test("a tool of the kind Reading only is loaded, and the answer says why the pro
   expect(last.at(-1)).toContain("The program was not called. The signed rules of this folder only try out tools of the kind Reading only");
 }, 120_000);
 
-test("/mcp off goes on in a real copy, and a chat that cannot be copied keeps its programs until /clear", async () => {
+test("/mcp off copies an Ollama chat before and after a call to a tool program", async () => {
   await f.add(folder, "notes"); await f.add(folder, "db");
-  const said = await chat(["hello", "/mcp off db", "hello again", "/mcp details", "add a note", "/mcp off notes", "hello", "/clear", "a new one", "/mcp details"]);
+  const said = await chat(["hello", "/sessions all", "/mcp off db", "hello again", "/mcp details", "add a note", "/mcp off notes", "hello", "/clear", "a new one", "/mcp details"]);
   expect(said.problems, said.said).toEqual([]);
   expect(calls()).toEqual(['notes call {"text":"milk"}']);
-  expect(said.said.split("Your next question goes on in a copy of this chat.")).toHaveLength(2);
-  // One receipt of the copy: notes alone. None after /clear, because nothing is on any more.
+  expect(said.said.split("Your next question goes on in a copy of this chat.")).toHaveLength(3);
+  // Only notes remains in the first copy. The next copy has no tool programs.
   expect(said.said.match(/MCP mount receipt · server \w+/g)).toEqual(["MCP mount receipt · server notes"]);
-  expect(said.said).toContain("This chat keeps its tool programs. To change them, AMC goes on in a copy");
   expect(said.said).toContain("No MCP mount receipt has been received");
   // The first chat still goes on with the two that it began with.
-  const ids = (await chat(["/sessions all"])).said.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)!, copied = ids.find((id, at) => ids.indexOf(id) !== at)!; // named as the first of its copy too
-  const first = await chat(["hello"], { session: copied });
+  const original = /Session ([0-9a-f-]{36}) ·/.exec(said.said)?.[1];
+  expect(original).toBeDefined();
+  const first = await chat(["hello"], { session: original! });
   expect(first.problems, first.said).toEqual([]);
   expect(first.said).toContain("Tool programs in this chat: db, notes.");
+}, 240_000);
+
+test("a chat whose steps cannot be copied keeps its tool programs until /clear", async () => {
+  await f.add(folder, "notes");
+  const copy = vi.spyOn(copies, "chatCopyFor").mockImplementationOnce(() => { throw new Error("A step cannot go along."); });
+  try {
+    const said = await chat(["hello", "/mcp off notes", "add a note", "/clear", "hello", "/mcp details"]);
+    expect(said.problems, said.said).toEqual([]);
+    expect(copy).toHaveBeenCalled();
+    expect(said.said).toContain("This chat keeps its tool programs. To change them, AMC goes on in a copy");
+    expect(said.said).not.toContain("Your next question goes on in a copy of this chat.");
+    expect(calls()).toEqual(['notes call {"text":"milk"}']);
+    expect(said.said).toContain("No MCP mount receipt has been received");
+  } finally { copy.mockRestore(); }
 }, 240_000);
