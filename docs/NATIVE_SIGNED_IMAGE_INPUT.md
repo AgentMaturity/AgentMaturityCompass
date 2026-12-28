@@ -95,8 +95,9 @@ PNG, JPEG, GIF and WebP are recognized by explicit filename, MIME and bounded
 header/container checks. This is **not full codec validation, a malware scan,
 dimension acceptance, an animation guarantee, or protection against instructions
 contained in images**. Unsupported/invalid inputs refuse locally; a remote model
-can still reject a locally admitted image. SVG, PDF, arbitrary binary, URLs and
-provider file references are not introduced as image inputs.
+can still reject a locally admitted image. SVG, arbitrary binary, URLs and
+provider file references are not introduced as image inputs. A PDF goes the same
+way, up to 7 MB, on the Anthropic, Gemini and OpenAI Responses routes only.
 
 Missing evidence yields `payload-missing`; a retention-pruned payload yields
 `payload-pruned`; readable altered bytes or conflicting signed image metadata

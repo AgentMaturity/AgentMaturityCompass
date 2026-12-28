@@ -95,10 +95,11 @@ function reach(workspace: string): string {
   if (nativeShellReadiness(workspace).decision !== "confined") return NO_FENCE;
   try {
     const { allowHosts: sites = [], writableRoots } = nativeShellSandboxPolicy(workspace, 1_000), config = loadVerifiedToolsConfigSnapshot(workspace).config;
+    const fence = config === null ? undefined : findToolDefinition(config, "bash")?.nativeSandbox, values = fence?.remote === undefined ? fence?.environmentNames ?? [] : [];
     const net = sites.length === 0 ? "It cannot reach the internet."
       : `It can reach ${sites.slice(0, 5).join(", ")}${sites.length > 5 ? ` and ${sites.length - 5} more sites that an owner allowed` : ""} and no other site.`;
-    return [...(config && findToolDefinition(config, "bash")?.nativeSandbox?.remote !== undefined ? ["It runs in a separate container and not directly on this computer."] : []),
-      net, writableRoots.length === 0 ? "It cannot change your files." : "Of your files, it can change only those in this folder."].join(" ");
+    return [...(fence?.remote !== undefined ? ["It runs in a separate container and not directly on this computer."] : []),
+      net, ...(values.length === 0 ? [] : [`It gets the value of ${values.slice(0, 5).join(", ")}${values.length > 5 ? ` and ${values.length - 5} more names that an owner allowed` : ""}.`]), writableRoots.length === 0 ? "It cannot change your files." : "Of your files, it can change only those in this folder."].join(" ");
   } catch { return NO_RULES; }
 }
 

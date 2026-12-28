@@ -47,7 +47,7 @@ test("the SDK sends plan to the child and it survives the session identity check
 }, 60000);
 
 import { PassThrough } from "node:stream";
-import { nativeTaskId, taskDescriptorSchema } from "../src/studio/nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, nativeTaskId, taskDescriptorSchema, type NativeTaskDescriptor } from "../src/studio/nativeTaskDescriptors.js";
 
 test("Studio signs refuse mode for detached workspace tasks only", () => {
   const clientRequestId = randomUUID(), principalId = "session:LOCAL_USER:owner";
@@ -67,8 +67,11 @@ test("a detached ACP launch accepts refusal and rejects interactive decisions", 
     stdin: new PassThrough(), stdout: new PassThrough(), steeringTaskId: id, detachedTask: id,
     initiator: "LOCAL_USER:owner", credentialsMode: "operator-only", maxRetries: "0" } as const;
   expect(() => startAcpStdio({ ...options, approvalMode: "default" })).toThrow(/--approval-mode/);
-  const handle = startAcpStdio({ ...options, approvalMode: "refuse" });
-  await handle.close();
+  const read = vi.spyOn(NativeTaskDescriptors.prototype, "read").mockReturnValue({ agentId: "default", principalId: "session:LOCAL_USER:owner", closed: false } as NativeTaskDescriptor);
+  try {
+    const handle = startAcpStdio({ ...options, approvalMode: "refuse" });
+    await handle.close();
+  } finally { read.mockRestore(); }
 });
 
 import { Command } from "commander";

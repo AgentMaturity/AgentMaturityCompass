@@ -1,4 +1,5 @@
 import { isClosedPath } from "../../toolhub/closedPaths.js";
+import { UNREADABLE } from "../../toolhub/folderFields.js";
 import { pathPatterns } from "../../toolhub/pathPatterns.js";
 import { forMatching, globToRegExp, refusedNotice, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
 
@@ -37,6 +38,8 @@ export interface GrepArgs {
   readonly maxBytes: number;
   /** Set by AMC from the signed tool list, never by the caller. */
   readonly rules?: readonly PathRules[];
+  /** An outside folder shows only the names a directory listing there may show. */
+  readonly outsideFolder?: boolean;
   /** Set by AMC: where the searched folder stands in the folder that has these rules. What they close counts from there too. */
   readonly under?: string;
 }
@@ -127,6 +130,7 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
   for (const relativePath of walked.files) {
     if (hitResultCap || hitByteCap) break;
     const name = forMatching(relativePath);
+    if (args.outsideFolder && UNREADABLE.test(name)) continue;
     if (include && !include.test(name)) continue;
     // Before anything is opened. Closed files stay closed also where a row of the list allows them.
     if (isClosedPath(name) || rules.some((refusal) => refusal(name) !== null)) { closed++; continue; }
@@ -181,6 +185,6 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
     out.push(`[amc: no entries at offset ${args.offset}; ${total} ${args.mode === "content" ? "matches" : "files"} in total]`);
   }
   if (out.length === 0) out.push(`[amc: no matches for ${args.pattern}]`);
-  if (closed > 0) out.push(`[amc: ${closed === 1 ? "1 file was" : `${closed} files were`} not searched. Files like these usually hold keys, or this chat may not read them.]`);
+  if (!args.outsideFolder && closed > 0) out.push(`[amc: ${closed === 1 ? "1 file was" : `${closed} files were`} not searched. Files like these usually hold keys, or this chat may not read them.]`);
   return { ok: true, output: out.join("\n") };
 }

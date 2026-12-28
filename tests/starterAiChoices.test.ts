@@ -17,21 +17,21 @@ const io = vi.hoisted(() => ({
   refused: vi.fn()
 }));
 vi.mock("inquirer", () => ({ default: { prompt: io.prompt } }));
-vi.mock("../src/cli-credentials-commands.js", async original => ({ ...await original<object>(), openStore: io.open, readSecretFromStdinOrPrompt: io.secret }));
-vi.mock("../src/credentials/credentialRef.js", async original => ({ ...await original<object>(), credentialRef: (s: string) => s }));
-vi.mock("../src/llm/companyKeys.js", async original => ({ ...await original<object>(), keepNamedKey: io.keep }));
-vi.mock("../src/llm/companyRequest.js", async original => ({ ...await original<object>(), placedKey: io.key }));
-vi.mock("../src/llm/aiCompanies.js", async original => ({ ...await original<object>(), AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "https://cloud.example.test/keys" }] }));
-vi.mock("../src/llm/workspaceAis.js", async original => ({ ...await original<object>(), placeOf: () => ({ keyName: "CLOUD_KEY" }) }));
-vi.mock("../src/llm/myAis.js", async original => ({ ...await original<object>(), myAis: io.list }));
-vi.mock("../src/llm/studioProviders.js", async original => ({ ...await original<object>(), STUDIO_LOCAL_PROVIDERS: ["ollama"], STUDIO_TRIAL_PROVIDERS: ["ollama", "cloud"] }));
-vi.mock("../src/llm/nativeRouteDefaults.js", async original => ({ ...await original<object>(), nativeRouteDefaults: () => undefined }));
-vi.mock("../src/setup/nativeFirstUseGuide.js", async original => ({ ...await original<object>(), inspectNativeFirstUse: vi.fn() }));
-vi.mock("../src/setup/nativeChatSetup.js", async original => ({ ...await original<object>(), workspaceModelFamilies: vi.fn() }));
-vi.mock("../src/setup/terminalChoices.js", async original => ({ ...await original<object>(), plainLines: () => true }));
-vi.mock("../src/setup/nativeInteractiveNavigation.js", async original => ({ ...await original<object>(), listChats: io.last }));
-vi.mock("../src/studio/chatStart.js", async original => ({ ...await original<object>(), chatStartOf: io.usual }));
-vi.mock("../src/studio/chatNext.js", async original => ({ ...await original<object>(),
+vi.mock("../src/cli-credentials-commands.js", () => ({ openStore: io.open, readSecretFromStdinOrPrompt: io.secret }));
+vi.mock("../src/credentials/credentialRef.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/credentials/credentialRef.js")>(), credentialRef: (s: string) => s }));
+vi.mock("../src/llm/companyKeys.js", () => ({ keepNamedKey: io.keep }));
+vi.mock("../src/llm/companyRequest.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/companyRequest.js")>(), placedKey: io.key }));
+vi.mock("../src/llm/aiCompanies.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiCompanies.js")>(), AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "key page" }] }));
+vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(), placeOf: () => ({ keyName: "CLOUD_KEY", baseUrl: "http://127.0.0.1:11434" }) }));
+vi.mock("../src/llm/myAis.js", () => ({ myAis: io.list }));
+vi.mock("../src/llm/studioProviders.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/studioProviders.js")>(), STUDIO_LOCAL_PROVIDERS: ["ollama"], STUDIO_TRIAL_PROVIDERS: ["ollama", "cloud"] }));
+vi.mock("../src/llm/nativeRouteDefaults.js", () => ({ nativeRouteDefaults: () => undefined }));
+vi.mock("../src/setup/nativeFirstUseGuide.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/setup/nativeFirstUseGuide.js")>(), inspectNativeFirstUse: vi.fn() }));
+vi.mock("../src/setup/nativeChatSetup.js", () => ({ workspaceModelFamilies: vi.fn() }));
+vi.mock("../src/setup/terminalChoices.js", () => ({ plainLines: () => true }));
+vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ listChats: io.last }));
+vi.mock("../src/studio/chatStart.js", () => ({ chatStartOf: io.usual }));
+vi.mock("../src/studio/chatNext.js", () => ({
   forNewChat: () => (ai: unknown) => ai,
   refusedChatRoutes: io.refused,
   openaiWays: () => () => "direct"
@@ -118,7 +118,7 @@ test("setup closes both stores and reopens after a key is entered", async () => 
   io.prompt.mockResolvedValue({ answer: "1" });
   expect(await deps.choose!({ workspace })).toEqual({ provider: "cloud", model: "small" });
   expect(io.keep).toHaveBeenCalledWith(expect.anything(), workspace, "CLOUD_KEY", "sample");
-  expect(log).toHaveBeenCalledWith("accepted");
+  expect(log.mock.calls.map(([line]) => line).filter(line => line === "accepted")).toEqual(["accepted"]);
   expect(io.close).toHaveBeenCalledTimes(3);
   io.proxy.mockReturnValue(true);
   expect(await deps.choose!({ workspace })).toBe("type");
@@ -165,4 +165,32 @@ test("the chat lists usual then recent models once and uses a separate command b
   expect((await aiList(view)).problems).toEqual(["offline"]);
   expect(amc).toHaveBeenCalledWith(["models", "list", "--json", "--credentials-home", "home", "--credentials-file", "file"]);
   expect(await aiList(view)).toEqual({ ais: [], problems: [] });
+});
+
+test.each([
+  ["localhost:11434/v1", "http://127.0.0.1:11434"],
+  ["127.0.0.1:11434", "http://127.0.0.1:11434"],
+  ["http://localhost:51234", "http://127.0.0.1:51234"]
+])("the AI picker keeps the local address %s", async (typed, baseUrl) => {
+  expect(await chooseAi(chooser("2"), "ollama", typed)).toEqual({ ...local, baseUrl });
+  expect(io.list).toHaveBeenCalledWith(expect.objectContaining({ only: "ollama", at: baseUrl }));
+});
+
+test("a typed company address leaves model entry to the person", async () => {
+  expect(await chooseAi(chooser(), undefined, "https://models.example.org")).toBe("type");
+  expect(io.list).not.toHaveBeenCalled();
+});
+
+test("an AI at the previous local address comes first for the person to choose", async () => {
+  const address = "http://127.0.0.1:51234";
+  io.last.mockReturnValue([{ ai: local, address }]);
+  expect(await chooseAi(chooser("1"))).toEqual({ ...local, baseUrl: address });
+});
+
+test("a silent previous address is named beside the available choices", async () => {
+  io.last.mockReturnValue([{ ai: local, address: "http://127.0.0.1:51234" }]);
+  io.list.mockResolvedValueOnce([]);
+  const ask = chooser("2");
+  expect(await chooseAi(ask)).toEqual(local);
+  expect(ask.log).toHaveBeenCalledWith(expect.stringContaining("Start ollama at 127.0.0.1:51234"));
 });

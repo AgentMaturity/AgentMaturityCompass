@@ -85,6 +85,7 @@ test("a receipt appears while AMC refreshes the list, without offering another d
 });
 
 test("the starter of a single-vote call needs both signed permission and a place among current reviewers", async () => {
+  vi.stubGlobal("BroadcastChannel", undefined);
   vi.stubGlobal("document", { documentElement: { dataset: {} } });
   const { permission } = await import("../../../src/console/assets/chat/requests.js");
   const { submission } = await import("../../../src/console/assets/approvals/actions.js");
@@ -161,4 +162,55 @@ test("a web page has its whole address on the paper", () => {
   const page = String(decisionView({ ...state, record: { ...record, call: { ...call, paper: { kind: "web", method: "GET", address, text: "", reads: "AMC reads this page." } } } }));
   expect(page).toContain(`<span>Web page</span>\n    <strong>${address}</strong></header>`);
   expect(page).toContain("<p>AMC reads this page.</p>");
+});
+
+test("Simple and Pro show the command and keep the explanation in Pro", () => {
+  const why = "AMC could not read this command: sh x.sh";
+  const page = String(decisionView({ ...state, record: { ...record, request: { ...request, toolName: "bash" },
+    call: { ...call, lines: ["Command: sh x.sh", why], plain: ["This runs a script."] } } }));
+  expect(page).toContain('Command: sh x.sh<span class="pro">\n' + why + "</span>");
+});
+
+test("the words of an argument remain visible even when they begin like a command explanation", () => {
+  const line = "Command: echo AMC could not read this command";
+  const page = String(decisionView({ ...state, record: { ...record, request: { ...request, toolName: "bash" },
+    call: { ...call, lines: [line], plain: ["Prints text."] } } }));
+  expect(page).toContain(line);
+  expect(page).not.toContain('<span class="pro">' + line);
+});
+
+test.each([
+  ["bash", true, 0, null, false, "sign"],
+  ["web_search", true, 0, null, true, "ask"],
+  ["web_fetch", true, 0, "Not here", false, undefined],
+  ["bash", true, 1, null, false, undefined],
+  ["bash", false, 0, null, false, undefined],
+  ["fs.read", true, 0, null, false, undefined]
+] as const)("a %s request shows the right step for owner %s, %i other deciders, refusal %s and permission %s", async (toolName, owner, count, refusal, on, expected) => {
+  vi.stubGlobal("BroadcastChannel", undefined);
+  vi.stubGlobal("document", { hidden: false, documentElement: { dataset: {} }, getElementById: () => null });
+  const { readRequests } = await import("../../../src/console/assets/chat/requests.js");
+  const page = await import("../../../src/console/assets/approvals/page.js");
+  const earlier = await import("../../../src/console/assets/approvals/earlier.js");
+  const kit = await import("../../../src/console/assets/hpKit.js");
+  const person = { ...me, roles: [owner ? "OWNER" : "OPERATOR"] };
+  const asking = { ...q, askedBy: { you: true }, canDecide: count ? ["Other"] : [] };
+  const signed = { ...request, toolName, requiredApprovals: 2 };
+  const screen = { ...state, me: person, q: asking, record: { ...record, request: signed } };
+  const rule = { ownYes: { on, refusal } };
+  vi.spyOn(page, "loadScreen").mockResolvedValue(screen);
+  vi.spyOn(earlier, "readEarlier").mockResolvedValue("");
+  const read = vi.spyOn(kit, "readApi").mockResolvedValue({ commands: rule, sites: rule });
+  const pointer = { ...signed, requestDigestSha256: record.requestDigestSha256, required: 2 };
+  const task = { taskId: "current", agentId, revision: 1, approvals: [pointer] };
+  const decisions: Record<string, { screen?: { alone?: string } }> = {};
+  const current = { decisions, open: task.taskId, chat: { task }, can: { scope: { ways: ["ask-all"] } } };
+  const update = (patch: object) => Object.assign(current, patch);
+  try {
+    readRequests({ me: person, state: current, set: update, draw: update });
+    await new Promise<void>(done => setImmediate(done));
+    expect(current.decisions[id]?.screen).toBeDefined();
+    expect(current.decisions[id]?.screen?.alone).toBe(expected);
+    expect(read).toHaveBeenCalledTimes(owner && count === 0 && toolName !== "fs.read" ? 1 : 0);
+  } finally { vi.restoreAllMocks(); }
 });

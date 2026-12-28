@@ -9,13 +9,13 @@ interface Options {
   reason?: string; expectHead?: string; drop?: boolean; replace?: boolean; summaryRole?: string;
 }
 function summaryFile(path: string): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  const input = path === "-", fd = input ? 0 : openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    if (!fstatSync(fd).isFile()) throw new Error("Summary must be a regular UTF-8 text file");
+    if (!input && !fstatSync(fd).isFile()) throw new Error("Summary must be a regular UTF-8 text file");
     const bytes = readBoundedBytes(fd, 1_000_000);
     if (bytes === null) throw new Error("Summary exceeds the one-million-byte limit");
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } finally { closeSync(fd); }
+  } finally { if (!input) closeSync(fd); }
 }
 
 export function registerSessionCompactionCommands(session: Command): void {
@@ -23,7 +23,7 @@ export function registerSessionCompactionCommands(session: Command): void {
     .description("List signed history origins, then apply an explicit native summary or drop without rewriting evidence")
     .option("--list", "Read-only: show current origin addresses, byte sizes and expected head")
     .option("--origins <ids>", "Comma-separated original event IDs, in contiguous live order")
-    .option("--summary-file <path>", "Explicit UTF-8 summary; AMC does not invoke a summarizer")
+    .option("--summary-file <path>", "Explicit UTF-8 summary, or - to read it from the input; AMC does not invoke a summarizer")
     .option("--expect-head <hash>", "Required for edits: exact signed head returned by --list")
     .option("--reason <text>", "Required for edits: why this history is being compacted")
     .option("--summary-role <role>", "user or assistant; range summaries only")

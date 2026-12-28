@@ -1,4 +1,7 @@
 import chalk from "chalk";
+import { z } from "zod";
+import { nativeValidationCheckResultSchema } from "../agent/nativeValidationResult.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { mcpResultWords, mcpToolWords } from "../mcp/mcpToolWords.js";
 import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -60,9 +63,9 @@ const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
   web_fetch: ["Opens", "Opened", "open"], web_search: ["Searches the web for", "Searched the web for", "search the web for"],
   todo: ["Writes its to-do list", "Wrote its to-do list", "write its to-do list"], plan: ["Writes its plan", "Wrote its plan", "write its plan"],
   plan_exit: ["Shows you its plan", "Showed you its plan", "show you its plan"],
-  delegate: ["Gives work to a helper", "Gave work to a helper", "give work to a helper"], ask_user: ["Asks you", "Asked you", "ask you"],
+  delegate: ["Asks a helper:", "Asked a helper:", "ask a helper:"], ask_user: ["Asks you", "Asked you", "ask you"],
   amc_look: ["Looks at what AMC knows", "Looked at what AMC knows", "look at what AMC knows"],
-  "skill.load": ["Loads the skill", "Loaded the skill", "load the skill"]
+  "skill.load": ["Loads the skill", "Loaded the skill", "load the skill"], check: ["Checks with", "Checked with", "check with"]
 };
 /** Tools whose words are the lines of a file, so they get colours. */
 export const CHANGES: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
@@ -90,7 +93,8 @@ const meta = (event: EvidenceEvent): Record<string, unknown> => {
 /** The lines of a result for a person. A change shows only the change; of a new file, its words. */
 function linesOf(tool: string, text: string, call: Record<string, unknown>): string[] {
   const words = mcpResultWords(text);
-  let body = words ?? text;
+  // AMC marks for the AI where the words of a helper begin and end. A person reads the words.
+  let body = words ?? (tool === "delegate" ? text.replace(/^\[amc: reply of delegate [^\n]*\n/m, "").replace(/\n\[amc: end of reply of delegate [^\n]*$/, "") : text);
   if (words === null) try { const parsed: unknown = JSON.parse(text); body = typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2); } catch { /* plain text */ }
   if (CHANGES.has(tool)) {
     const change = body.search(/^--- a\//m);
@@ -108,6 +112,8 @@ export function createStepReader(workspace: string) {
   const asked = new Map<string, string>(), no = new Set<string>(), open = new Set<string>(), tried = new Set<string>();
   let count = 0;
   return {
+    /** A person said no to this call. */
+    saidNo: (id: string): boolean => no.has(id),
     /** What this row says about a step, or null. `whole` keeps every line. */
     read(event: EvidenceEvent, whole = false): Exclude<StepFrame, { kind: "chat" | "list" | "lost" | "thinking" }> | null {
       const row = meta(event), id = row.toolCallId;
@@ -205,18 +211,56 @@ export function stepLines(step: StepFrame, columns: number | null): string[] {
     ...(rest !== "" && step.lines.length > 0 ? [`    ${chalk.dim(rest)}`] : [])];
 }
 
-/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. */
-export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all"): string[] {
-  const reader = createStepReader(workspace), events = loadSessionEventHistory({ workspace, sessionId }).events;
+/** The end of the checks of the folder: one row that names each of them. In a goal they run after each round. */
+const checksEnd = (event: EvidenceEvent): boolean => { const row = event.event_type === "audit" ? meta(event) : {}; return (row.kind === "native-validation" || row.kind === "native-goal-check") && row.phase === "finished"; };
+/** Why a check did not run to its end, in words. */
+const NOT_CHECKED: Readonly<Record<string, readonly [Ending, string]>> = {
+  "execution-denied": ["refused", "a rule or a person did not allow it"], "earlier-layer-failed": ["refused", "a check before it failed"], "day-limit": ["refused", "the limit of this folder for today is reached"],
+  "deadline-exceeded": ["failed", "it took too long"], cancelled: ["stopped", ""]
+};
+/** The checks of the folder as AMC ran them last in this answer. They come after the steps of the AI, whatever it did in between. */
+function checkSteps(workspace: string, rows: readonly EvidenceEvent[], steps: number, saidNo: (id: string) => boolean): EndedStep[] {
+  const ended = rows.filter(checksEnd).at(-1), checks = z.array(nativeValidationCheckResultSchema).safeParse(ended === undefined ? [] : meta(ended).checks);
+  return (checks.data ?? []).map((check, index) => {
+    const row = rows.find(event => event.id === check.outputEventId), read = row === undefined ? { text: "" } : readText(workspace, row), lines = "problem" in read ? [] : linesOf("bash", read.text, {}).filter(line => line !== "");
+    const [ending, said] = check.status === "passed" ? ["done", ""] as const : check.status === "failed" ? ["failed", `exit ${check.exitCode}`] as const
+      : check.callId !== null && saidNo(check.callId) ? ["refused-by-person", ""] as const : NOT_CHECKED[check.reason ?? ""] ?? ["unknown", ""] as const;
+    return { kind: "ended", id: check.id, tool: "check", target: check.title, at: steps + index + 1, ending, said: "problem" in read ? read.problem : said, ...(ending.startsWith("refused") ? { lines: [], all: 0 } : { lines, all: lines.length }) };
+  });
+}
+
+/** What the checks of the folder said that failed when they ran last in this record. A long output says most at its end. Empty when none failed. */
+export function failedChecks(workspace: string, sessionId: string): string[] {
+  const rows = loadSessionEventHistory({ workspace, sessionId }).events.map(event => evidenceWithOpenedMetadata(workspace, event));
+  return checkSteps(workspace, rows, 0, () => false).filter(({ ending }) => ending === "failed").flatMap(step => {
+    const end = step.lines.slice(-SHOWN_LINES), short = end.length < step.lines.length;
+    return [headOf({ ...step, said: end.length === 0 ? step.said : "" }), ...(short ? [`    Its last ${SHOWN_LINES} lines:`] : []), ...end.map(line => `    ${escapeTerminalControls(line)}`)];
+  });
+}
+
+/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. A check of the folder that failed is what /show opens first. `most`: only so many lines of each step (the key for the steps). */
+export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all", most?: number): string[] {
+  const reader = createStepReader(workspace), events = loadSessionEventHistory({ workspace, sessionId }).events.map(event => evidenceWithOpenedMetadata(workspace, event));
   const turnOf = (event: EvidenceEvent) => extractEnvelope(event.meta_json)?.turn, turns = events.filter(event => event.event_type === "turn/start").map(turnOf);
   // The screen names /show 4 behind a step, and an answer without steps can stand below it by now.
-  const from = [...events].reverse().find(event => event.event_type === "tool/result" && turns.includes(turnOf(event))), last = from === undefined ? undefined : turnOf(from);
-  const steps = events.filter(event => last !== undefined && turnOf(event) === last).flatMap(event => { const step = reader.read(event, true); return step?.kind === "ended" ? [step] : []; });
+  const from = [...events].reverse().find(event => (event.event_type === "tool/result" || checksEnd(event)) && turns.includes(turnOf(event))), last = from === undefined ? undefined : turnOf(from);
+  const rows = events.filter(event => last !== undefined && turnOf(event) === last), done = rows.flatMap(event => { const step = reader.read(event, true); return step?.kind === "ended" ? [step] : []; });
+  const checks = checkSteps(workspace, rows, Math.max(0, ...done.map(step => step.at)), reader.saidNo), steps = [...done, ...checks];
   if (steps.length === 0) return ["No answer of this chat had steps yet."];
   const answer = last === turns.at(-1) ? "The last answer" : "That answer";
-  const wanted = which === "all" ? steps : which === "last" ? steps.slice(-1) : steps.filter(step => step.at === which);
+  const wanted = which === "all" ? steps : which === "last" ? [checks.find(check => check.ending === "failed") ?? steps.at(-1)!] : steps.filter(step => step.at === which);
   if (wanted.length === 0) return [`${answer} had ${steps.length} step${steps.length === 1 ? "" : "s"}. Type a number from 1 to ${steps.length}.`];
   const squashed = (lines: readonly string[]) => lines.join(" ").replace(/\s+/g, " ");
-  return wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said) ? step.said : "" }).trimStart()}`,
-    ...step.lines.map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`)]);
+  // A check without a word has its reason in its line.
+  const more = (step: EndedStep) => step.tool === "check" ? step.lines.length === 0 : (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said);
+  const title = last === turns.at(-1) ? "Steps of the last answer:" : "The last answer has no steps. An earlier one has these:";
+  return [...(most === undefined ? [] : [title]), ...wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: more(step) ? step.said : "" }).trimStart()}`,
+    ...(most === undefined ? step.lines : step.lines.slice(0, most).map(line => cut(line, MAX_LINE))).map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`),
+    ...(most === undefined || step.lines.length <= most ? [] : [`    ${chalk.dim(`${step.lines.length - most} more line${step.lines.length - most === 1 ? "" : "s"}: /show ${step.at}`)}`])])];
+}
+
+/** What the key for the steps shows, also while the AI writes. */
+export function lastSteps(workspace: string, sessionId: string | null): readonly string[] {
+  if (sessionId === null) return ["There is no answer yet. Ask something first."];
+  try { return openSteps(workspace, sessionId, "all", 20); } catch { return ["AMC could not check the record of this chat, so it shows no steps."]; }
 }

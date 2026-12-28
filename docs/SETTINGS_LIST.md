@@ -503,7 +503,7 @@ Which AI answers, and how hard it thinks.
 
 ### How much my own AIs can hold
 
-For an AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.
+AMC takes the size from the lists of OpenRouter and Gemini. For another AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.
 
 With a number that is too large, a long chat ends with an error. Ollama holds what its own setting for the length of the context says.
 
@@ -514,9 +514,9 @@ With a number that is too large, a long chat ends with an error. Ollama holds wh
 
 ### My limit for a month
 
-AMC estimates what your chats and pictures in this workspace cost each month using the prices it knows. At this amount it stops new requests. Answers already running can finish.
+AMC uses known prices to estimate monthly costs here for your chats, pictures and searches with a key. At this amount it stops new requests. Answers already running can finish.
 
-It is an estimate and not a bill. It counts for your own chats and pictures. The limits of the workspace stay.
+It is an estimate and not a bill. It counts for your own chats, pictures and searches. The limits of the workspace stay.
 
 - Name: `limit.month-usd`
 - Can be: a number from 1 to 100000 dollars
@@ -764,7 +764,7 @@ In the amc chat message box, Esc leaves writing mode and i returns to it. You ca
 
 ### Keys in the terminal
 
-Choose other keys if your terminal uses the usual ones. Use line, search, editor, thinking or picture, one per line, as in search=ctrl+f. Type /keys in the chat to see them.
+Choose other keys if your terminal uses the usual ones. Use line, search, editor, thinking, steps or picture, one per line, as in search=ctrl+f. Type /keys in the chat to see them.
 
 - Name: `terminal.keys`
 - Can be: up to 10 entries with a name
@@ -1267,9 +1267,9 @@ The company takes about one cent for each search.
 
 ### A search service for agents
 
-The address of a SearXNG server, like https://search.example.org. Every AI that uses tools can then search the web with it. Agents search only when What an AI may do names the same site.
+anthropic or openai: this company searches, and your key pays. Or the address of a SearXNG server, like https://search.example.org. Every AI that uses tools can then search the web. Agents search only when What an AI may do names the same site.
 
-Whoever runs this service sees the words that agents search for.
+Whoever runs this service sees the words that agents search for. Claude and OpenAI take about one cent for each search.
 
 - Name: `web.search`
 - Can be: up to 300 characters
@@ -1289,7 +1289,7 @@ An agent gets at most this many from the search service. More results are more t
 
 ### How long a search of an agent may take
 
-After this time AMC gives up, and the agent hears that the search service did not answer.
+After this time AMC gives up, and the agent hears that the search service did not answer. Claude and OpenAI get up to one minute.
 
 - Name: `web.wait`
 - Can be: a number from 5 to 60 seconds

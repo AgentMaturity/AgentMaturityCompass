@@ -54,11 +54,12 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: io.oper
 vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => ["folder", "AGENTS.md"] }));
 vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
-vi.mock("../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: io.draft }));
+vi.mock("../src/toolhub/sendBranch.js", () => ({ NOTHING_SENT: "Nothing was sent.", pullRequest: io.draft, sendBranch: vi.fn() }));
 vi.mock("../src/setup/whereItStands.js", async original => ({ ...await original<object>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
-vi.mock("../src/session/chatRows.js", () => ({ listChats: io.list, renameChat: io.name }));
+vi.mock("../src/session/chatRows.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/chatRows.js")>(), listChats: io.list, renameChat: io.name }));
 vi.mock("../src/rules/listView.js", async original => ({ ...await original<object>(), rulesView: () => ({ rows: [] }) }));
 vi.mock("../src/rules/rulesCli.js", async original => ({
   ...await original<object>(),
@@ -66,7 +67,8 @@ vi.mock("../src/rules/rulesCli.js", async original => ({
   tryLines: io.trial,
   shellLine: (action: string, words: string) => "amc rules " + action + " " + words
 }));
-vi.mock("../src/setup/nativeChatSteps.js", () => ({ openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
+vi.mock("../src/setup/nativeChatSteps.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeChatSteps.js")>(), openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
 vi.mock("../src/you/ownWay.js", () => ({ ownWay: io.way, OWN_WAY: "own", NO_OWN_WAY: "No custom style", ownWayStaysOut: () => null }));
 vi.mock("../src/settings/register.js", () => ({
   settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
@@ -90,10 +92,10 @@ function chat(...answers: string[]) {
     workspace: process.env.AMC_HOME!,
     agentId: "a/b",
     sessionId: "c d",
+    switches: () => [],
     style: "short",
     tools: "workspace",
     summary: null,
-    switches: () => [],
     amc,
     change,
     send,
@@ -102,7 +104,7 @@ function chat(...answers: string[]) {
     error: log,
     pick: async () => null,
     question: async () => answers.shift() ?? null,
-    own: { write, free: () => true, record: () => "row", waiting: () => answers }
+    own: { write, free: () => true, record: () => "row", waiting: () => answers, openVault: () => {} }
   } as unknown as ChatCommandView;
   return { view, amc, lines, change, write, send };
 }
@@ -255,6 +257,8 @@ test("a pull request draft prints the destination or a repair without sending an
       title: "\x1b[31mfix",
       text: "first\nsecond",
       place: { host: "git.local", owner: "pat", repository: "docs" },
+      branch: "my-change",
+      send: { commit: "c", commits: 1, there: false, checks: false, problem: null },
       push: "git push",
       url: "page",
       problem: null
@@ -264,6 +268,15 @@ test("a pull request draft prints the destination or a repair without sending an
   expect(lines.join(" ")).toMatch(/no branch.*git status.*first.*second.*git.local.*pat.*docs.*git push.*page/);
   expect(lines.join("")).not.toContain("\x1b");
   expect(amc).not.toHaveBeenCalled();
+});
+
+test("a pull request describes the last local observation of the remote branch", async () => {
+  const { view, lines } = chat();
+  io.draft.mockResolvedValueOnce({ title: "Notes", text: "", branch: "topic", problem: null,
+    place: { host: "github.com", owner: "team", repository: "notes" }, push: "git push", url: "page",
+    send: { commit: "a".repeat(40), commits: 0, there: true, checks: false, problem: null } });
+  await pr.run("", view);
+  expect(lines.join(" ")).toMatch(/This computer last saw the same commit on github.com.*team.*notes.*topic.*Check the server/);
 });
 
 test("recap asks the AI only for more, receipt distinguishes no tools from usage", async () => {
@@ -348,12 +361,12 @@ test("research requires folder tools and confirmation before a file question", a
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-test("rules offer a shell command for changes and run trials as the current agent", async () => {
+test("rules show how to change one here and run trials as the current agent", async () => {
   const { view, lines, amc } = chat();
   io.trial.mockReturnValue(["denied"]);
-  for (const words of ["", "try git push", "never git push", "oops"]) await rules.run(words, view);
+  for (const words of ["", "try git push", "never", "oops"]) await rules.run(words, view);
   expect(io.trial).toHaveBeenCalledWith(view.workspace, "git push", "a/b");
-  expect(lines.join(" ")).toMatch(/rule one.*denied.*sign it.*never git push.*rules try/);
+  expect(lines.join(" ")).toMatch(/rule one.*To change a rule here.*never git push.*it never runs.*denied.*Write it behind the word, for example \/rules never git push\..*rules try/);
   expect(amc).not.toHaveBeenCalled();
 });
 
@@ -411,4 +424,36 @@ test("hooks distinguish disabled local hooks and required organisation hooks", a
   expect(lines).not.toContain("Trust first");
   await hooks.run("", view);
   expect(lines.join(" ")).toMatch(/read.*switched off.*policy.*log missing program.*Trust first/);
+});
+
+test.each([true, false])("/hooks says whether personal hooks run in this folder (%s)", async here => {
+  const { view, lines } = chat();
+  io.hooks.mockReturnValueOnce({
+    why: "No folder hooks.", hooks: [], organisation: null, state: "none",
+    mine: { state: "active", here, leftOut: null, allOff: false, why: "One personal hook.",
+      hooks: [{ sentence: "Check files.", misses: null, stopped: "File missing.", mayRefuse: true, off: false }] }
+  });
+  await hooks.run("", view);
+  expect(lines).toContain(`Yours, in all folders. ${here ? "They are on here." : "They do not run here."} One personal hook.`);
+  expect(lines).toContain("- Check files. AMC does not start it here, so it refuses everything that the hook checks. File missing.");
+  expect(lines).toContain("Read, trust and switch these on the page Hooks.");
+});
+
+test.each([
+  ["active", true, null, "They are on here."],
+  ["active", false, null, "They do not run here."],
+  ["off", false, null, "Switched off"],
+  ["changed", false, null, "Changed"],
+  ["broken", false, null, "Broken"],
+  ["active", false, "Not allowed by the organisation", "Not allowed by the organisation"]
+] as const)("hooks show personal state %s, active here %s, organisation choice %s", async (state, here, leftOut, expected) => {
+  const { view, lines } = chat();
+  io.hooks.mockReturnValueOnce({ state: "changed", why: "Folder hooks changed", hooks: [], organisation: null,
+    mine: { state, here, leftOut, why: state === "off" ? "Switched off" : state === "changed" ? "Changed" : state === "broken" ? "Broken" : "Trusted",
+      hooks: [{ sentence: "Check files", stopped: "No program", mayRefuse: true }] } });
+  await hooks.run("", view);
+  expect(lines[0]).toBe("Folder hooks changed");
+  expect(lines[1]).toContain("Yours, in all folders.");
+  expect(lines[1]).toContain(expected);
+  expect(lines[2]).toContain("refuses everything that the hook checks");
 });

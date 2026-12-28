@@ -8,13 +8,18 @@ import { backgroundCall, backgroundCallId, backgroundWords, startOfBackground } 
 import { copyPassword, newCopyPassword, nobodyToAsk, inspectable } from "../src/cli/copyPassword.js";
 
 const io = vi.hoisted(() => ({ snapshot: vi.fn(), spawn: vi.fn(), proxy: vi.fn(), env: vi.fn(), prompt: vi.fn(), secret: vi.fn() }));
-vi.mock("../src/agent/nativeToolCapabilities.js", () => ({
+vi.mock("../src/agent/nativeToolCapabilities.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/agent/nativeToolCapabilities.js")>(),
   selectSupportedNativeTools: () => ["fs.read", "todo", "bash", "job_start"].map((name) => ({ name }))
 }));
-vi.mock("../src/setup/startingRules.js", () => ({ RECORD_TOOL_NAMES: ["todo", "plan"] }));
-vi.mock("../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: io.snapshot }));
+vi.mock("../src/setup/startingRules.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/startingRules.js")>(), RECORD_TOOL_NAMES: ["todo", "plan"] }));
+vi.mock("../src/toolhub/toolhubValidators.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: io.snapshot }));
 vi.mock("../src/tools/builtin/askUserTool.js", async () => import("../src/utils/terminalEscape.js"));
-vi.mock("../src/tools/builtin/fileAcceptance.js", () => ({ fileExpectation: (s: string) => s === "file" }));
+vi.mock("../src/tools/builtin/fileAcceptance.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/tools/builtin/fileAcceptance.js")>(),
+  fileExpectation: (s: string) => s === "file" }));
 vi.mock("node:child_process", () => ({ spawnSync: io.spawn }));
 vi.mock("../src/net/companyNetwork.js", () => ({ networkEnvironment: io.env, quietly: () => [] }));
 vi.mock("../src/studio/firmProxy.js", () => ({ proxyHere: io.proxy }));

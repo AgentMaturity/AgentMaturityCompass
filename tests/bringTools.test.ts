@@ -1,5 +1,5 @@
 /** The tool programs that a person brings from Codex, from one project and from a folder's .mcp.json: on the page's addresses and with `amc mcp bring`. */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { handleBringRoute } from "../src/api/bringRouter.js";
@@ -8,7 +8,11 @@ import { askCodex } from "../src/importers/bringCodexTools.js";
 import { bringPlaces, findPrograms } from "../src/importers/bringFinder.js";
 import { revokeWorkspaceTrust, trustWorkspace } from "../src/security/workspaceTrust.js";
 import { mcpFolders } from "./helpers/mcpFolder.js";
-import { pageOwner } from "./helpers/mcpPage.js";
+import { startNotes, toldInChat } from "../src/setup/nativeChatDefaults.js";
+import { changeSettings } from "../src/settings/settingsStore.js";
+import { THIS_COMPUTER } from "../src/you/personalFile.js";
+import { waitingMcp } from "../src/mcp/mcpForChat.js";
+import { mcpPage, pageOwner } from "./helpers/mcpPage.js";
 import { codexAnswer, madeUpKeys, putFiles, standInCodex } from "./helpers/otherPrograms.js";
 import { callRoute } from "./helpers/routeCall.js";
 
@@ -131,3 +135,90 @@ test("amc mcp bring shows what is there, and copies only after a yes", async () 
   rmSync(join(f.home, ".codex"), { recursive: true });
   expect(findPrograms(bringPlaces()).map(one => one.id)).toEqual(["claude-code"]);
 }, 60_000);
+
+test("a chat and the servers page count only programs that can be brought or reviewed", async () => {
+  trustWorkspace(folder, "command");
+  putFiles(folder, { ".mcp.json": JSON.stringify({ mcpServers: { notes: server("notes"), board: server("board"), events: { type: "sse", url: "https://example.org/events" } } }) });
+  const page = mcpPage(folder);
+  expect((await page.get("")).data.waiting).toEqual({ look: 0, folder: 2 });
+  expect(waitingMcp(folder, f.home)).toEqual([expect.stringContaining("names 2 tool programs")]);
+  const pick = { from: "folder", items: ["tool:notes"] };
+  const { digest } = (await send("POST", "/preview", pick)).data;
+  expect((await send("POST", "/apply", { ...pick, digest })).data.brought).toBe(1);
+  expect((await page.get("")).data.waiting).toEqual({ look: 1, folder: 1 });
+  expect(waitingMcp(folder, f.home)).toEqual([expect.stringContaining("notes waits"), expect.stringContaining("names a tool program")]);
+});
+
+test("the page leaves an unread folder count unknown", async () => {
+  claudeAndFolder();
+  revokeWorkspaceTrust(folder);
+  writeFileSync(join(folder, ".amc", "amc.config.yaml.sig"), "{}");
+  const page = mcpPage(folder);
+  expect((await page.get("")).data.waiting.folder).toBeNull();
+  trustWorkspace(folder, "command");
+  writeFileSync(join(folder, ".mcp.json"), "{");
+  expect((await page.get("")).data.waiting.folder).toBeNull();
+  expect(waitingMcp(folder, f.home)).toEqual([expect.stringContaining("has a file .mcp.json")]);
+});
+
+test("a program switched off in every folder waits for no review", async () => {
+  claudeAndFolder();
+  await copy("claude-code");
+  const other = f.folder("next");
+  expect(waitingMcp(other, f.home)[0]).toContain("all waits");
+  expect((await f.amc(folder, "off", "user:all", "--everywhere")).code).toBe(0);
+  expect(waitingMcp(other, f.home)).toEqual([]);
+});
+
+const plugins = () => join(f.home, ".claude", "plugins");
+function installed(items: Record<string, unknown>): void {
+  putFiles(plugins(), { "installed_plugins.json": JSON.stringify({ plugins: items }) });
+}
+
+test.each([true, false])("a plugin offers command and web tools with just the names of their keys (list %s)", async list => {
+  const installPath = join(plugins(), "cache", "notes", "a481ef90642d91c62c572e81b75765b77f457dfa");
+  const entries = { notes: { ...server("notes"), args: ["${CLAUDE_PLUGIN_ROOT}/notes.js"] }, hidden: { command: "node", args: ["--token", madeUpKeys.shaped] } };
+  putFiles(installPath, { ".mcp.json": JSON.stringify(list ? { mcpServers: entries } : entries),
+    ".claude-plugin/plugin.json": JSON.stringify({ name: "notes", mcpServers: { board: { type: "http", url: "https://example.org/mcp", headers: { Authorization: madeUpKeys.env } } } }) });
+  installed({ "notes@local": list ? [{ installPath, projectPath: folder }, { installPath, projectPath: "/elsewhere" }] : { installPath } });
+  const found = await program("claude-code");
+  expect(tools(found)).toHaveLength(3);
+  if (list) expect(found.stays).toContainEqual(expect.objectContaining({ what: expect.stringContaining("other folders") }));
+  const { shown, data, text } = await copy("claude-code");
+  expect(data).toMatchObject({ brought: 2, left: [{ name: "hidden" }] });
+  const root = list ? join(folder, ".amc") : f.home;
+  expect(saved(root, "notes").args).toEqual([join(installPath, "notes.js")]);
+  expect(saved(root, "board").headerRefs.Authorization).toMatch(/^MCP_BOARD_/);
+  noKeyIn(JSON.stringify([found, shown]), text, f.rows(folder).text, JSON.stringify(saved(root, "notes")), JSON.stringify(saved(root, "board")));
+});
+
+test("a plugin outside the plugins folder offers no tool through an absolute path, parent or link", async () => {
+  const outside = join(f.home, "another");
+  putFiles(outside, { ".mcp.json": JSON.stringify({ secret: server("secret") }) });
+  installed({ other: [outside, plugins() + "/../../another", join(plugins(), "link")].map(installPath => ({ installPath })) });
+  symlinkSync(outside, join(plugins(), "link"), "dir");
+  const found = await program("claude-code");
+  expect(tools(found)).toEqual([]);
+  expect(found.stays.filter((one: { why: string }) => one.why.includes("outside"))).toHaveLength(3);
+});
+
+test("a package and a damaged plugin each have an explanation and no tools", async () => {
+  const bad = join(plugins(), "bad"), packed = join(plugins(), "packed");
+  installed({ bad: { installPath: bad }, packed: { installPath: packed } });
+  putFiles(bad, { ".mcp.json": "{" });
+  putFiles(packed, { ".claude-plugin/plugin.json": JSON.stringify({ mcpServers: "notes.mcpb" }) });
+  const found = await program("claude-code");
+  expect(tools(found)).toEqual([]);
+  expect(JSON.stringify(found.stays)).toMatch(/could not read.*does not open packages/);
+  writeFileSync(join(plugins(), "installed_plugins.json"), "{");
+  expect(JSON.stringify((await program("claude-code")).stays)).toContain("could not read the list");
+});
+
+test("switching Tips off hides the file suggestion when a terminal chat starts", () => {
+  trustWorkspace(folder, "command");
+  claudeAndFolder();
+  const start = () => startNotes(folder, "workspace", toldInChat(folder, "default", null, false), f.home).join("\n");
+  expect(start()).toContain("amc mcp bring");
+  changeSettings(THIS_COMPUTER, { "start.tips": false }, { workspace: folder });
+  expect(start()).not.toContain("amc mcp bring");
+});

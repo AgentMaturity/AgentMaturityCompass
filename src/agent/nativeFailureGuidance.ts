@@ -63,6 +63,8 @@ export interface NativeRunDiagnostic {
   readonly budgetCause?: string;
   /** For MISSING_CREDENTIAL: this key comes from the person's password program, and it gave none. */
   readonly keyProgram?: true;
+  /** For INVALID_REQUEST: OpenAI gives this organisation no summary of the thinking (src/llm/thinkingSummary.ts). */
+  readonly summaryRefused?: true;
   /** For DATA_FLOW_REFUSED: the recorded refusal's reason and registry identifiers, never the refused content. */
   readonly dataFlow?: { readonly reason: string; readonly processorId: string | null; readonly purposeId: string | null };
   /** For AMC_RESIDENCY_EGRESS_BLOCKED: the refusal's fixed reason and detail codes and the channel it was checked on. */
@@ -165,10 +167,11 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     const origin = valid && (code === "TRANSPORT" || code === "TIMEOUT" || /^(?:PROXY|CERTIFICATE)_/.test(code)) ? safeOrigin(header?.physicalRoute?.baseUrl) : null;
     const budgetCause = valid && code === "AMC_NATIVE_BUDGET_REFUSED" ? safeBudgetCause(own(failure, "message")) : null;
     const residency = valid && code === "AMC_RESIDENCY_EGRESS_BLOCKED" ? safeResidency(own(meta, "residency")) : null;
+    const known = valid ? recordedAiFailure(false, code, String(own(failure, "message"))) : null;
     rows.push({ eventId: event.id, source: "request-failure", turn, step,
       guidance: nativeFailureGuidance(valid ? code : "METADATA_UNAVAILABLE", valid ? own(failure, "status") : undefined),
       ...(origin === null ? {} : { origin }), ...(budgetCause === null ? {} : { budgetCause }),
-      ...(valid && recordedAiFailure(false, code, String(own(failure, "message"))) === "KEY_PROGRAM" ? { keyProgram: true as const } : {}), ...(residency === null ? {} : { residency }) });
+      ...(known === "KEY_PROGRAM" ? { keyProgram: true as const } : {}), ...(known === "SUMMARY_REFUSED" ? { summaryRefused: true as const } : {}), ...(residency === null ? {} : { residency }) });
     if (turn !== null) failureTurns.add(turn);
   }
   for (const event of events) {
@@ -206,6 +209,7 @@ export function renderNativeRunDiagnostics(value: unknown): string {
     if (origin !== null) lines.push(`  address: ${origin}`);
     if (cause !== null) lines.push(`  why: ${cause}`);
     if (own(raw, "keyProgram") === true) lines.push("  why: the password program gave AMC no key");
+    if (own(raw, "summaryRefused") === true) lines.push("  why: OpenAI gives this organisation no summary of the thinking; --thinking-summary never asks without one");
     // Re-validated from the projection, so only a known reason and registry-shaped identifiers reach the terminal.
     const flow = own(raw, "dataFlow"), refusal = flow === undefined ? null
       : DataFlowRefused.from({ reason: own(flow, "reason"), processorId: own(flow, "processorId"), purposeId: own(flow, "purposeId") });

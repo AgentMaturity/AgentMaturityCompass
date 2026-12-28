@@ -6,6 +6,16 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { handleKeyProgramRoute } from "../../src/api/keyProgramRouter.js";
+import type { NativeTaskApiContext } from "../../src/api/nativeTasksRouter.js";
+import { openLedger } from "../../src/ledger/ledger.js";
+import * as passwordPrograms from "../../src/credentials/keyProgram.js";
+import { keepProgram } from "../../src/llm/keyFromProgram.js";
+import { setMode } from "../../src/mode/mode.js";
+import { taskConnections } from "../../src/studio/nativeTaskConnections.js";
+import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
+import { pageOwner, PAGE_PASSWORD } from "../helpers/mcpPage.js";
+import { callRoute } from "../helpers/routeCall.js";
 import { handleA4Route } from "../../src/a4/a4Router.js";
 import { addUser } from "../../src/auth/authApi.js";
 import { credentialRef } from "../../src/credentials/credentialRef.js";
@@ -458,4 +468,109 @@ test("the owner asks what is left: the key goes to its company only, and nothing
   vi.stubEnv("NODE_USE_ENV_PROXY", undefined);
   expect(refusal(await ask(f, left))).toEqual([409, "PROXY_UNUSABLE"]);
   expect(companies.asked).toHaveLength(1);
+});
+
+test("the page refuses a password program inside the folder before contacting the company", async () => {
+  const f = a4Workspace({ solo: true }), program = join(f.workspace, "reader");
+  writeFileSync(program, "#!/bin/sh\necho fixture\n", { mode: 0o700 });
+  const store = new LocalCredentialsService({ watch: false, projectDir: f.workspace });
+  try { await store.setProgram(credentialRef(companyKeyName("anthropic")), { from: "own", argv: [program] }); }
+  finally { await store.close(); }
+  const answer = await ask(f, { action: "test", provider: "anthropic" });
+  expect(refusal(answer)).toEqual([409, "A4_KEY_PROGRAM"]);
+  expect(answer.body.error).toContain("folder where your AIs work");
+  expect(companies.asked).toEqual([]);
+});
+
+for (const name of ["ANTHROPIC_API_KEY", "NOTEBOOK_TOKEN"]) {
+  test.each(["save", "remove", "refuse", "accept"])(`choosing a password program rechecks ${name} under the write lock (%s)`, async change => {
+    const { workspace } = a4Workspace({ solo: true }), ref = credentialRef(name);
+    const options = { watch: false, projectDir: workspace };
+    const store = new LocalCredentialsService(options), writer = new LocalCredentialsService(options);
+    const before = madeUp(), newer = madeUp(), program = { from: "own", argv: ["/bin/echo", madeUp("sk-ant-")] } as const;
+    try {
+      await store.set(ref, before);
+      const update = async () => {
+        if (change === "remove") await writer.unset(ref);
+        if (change === "save") await writer.set(ref, newer);
+      };
+      companies.answer = async () => { await update(); return { body: { data: [] } }; };
+      if (name === "NOTEBOOK_TOKEN") {
+        const read = passwordPrograms.warmKey;
+        vi.spyOn(passwordPrograms, "warmKey").mockImplementationOnce(async (...args) => {
+          const answer = await read(...args);
+          await update();
+          return answer;
+        });
+      }
+      const pending = keepProgram(store, workspace, ref, program, undefined, () => {
+        if (change === "refuse") throw new Error("sign-in ended");
+      });
+      if (change === "accept") {
+        await pending;
+        expect(store.program(ref)).toEqual(program);
+      } else {
+        await expect(pending).rejects.toThrow(change === "refuse" ? "sign-in ended" : `Somebody changed what is saved as ${name}`);
+        const saved = new LocalCredentialsService(options);
+        try { expect(saved.stored(ref)).toBe(change === "remove" ? null : change === "save" ? newer : before); }
+        finally { await saved.close(); }
+      }
+    } finally { vi.restoreAllMocks(); await writer.close(); await store.close(); }
+  });
+}
+
+test.each(["expired", "agent", "owner"])("choosing a program on the page checks the owner at save time (%s)", async state => {
+  clearAgentMarkersForTest();
+  const { workspace } = a4Workspace({ solo: true }), key = madeUp("sk-ant-");
+  const nativeTasks = { owner: pageOwner, executionAllowed: () => true } as NativeTaskApiContext;
+  let expired = false;
+  companies.answer = () => {
+    if (state === "agent") setMode(workspace, "agent");
+    expired = state === "expired";
+    return { body: { data: [] } };
+  };
+  const result = await callRoute((url, method, req, res) => handleKeyProgramRoute(url, method, req, res, {
+    workspace, nativeTasks, revalidateAuthority: () => {
+      if (!expired) return true;
+      res.writeHead(401);
+      Object.assign(res, { headersSent: true });
+      res.end('{"expired":true}');
+      return false;
+    }
+  }), workspace, "POST", "/api/v1/key-program", { provider: "anthropic", from: "own", words: ["/bin/echo", key], password: PAGE_PASSWORD });
+  if (state === "expired") expect(result).toMatchObject({ status: 401, body: '{"expired":true}' });
+  if (state === "agent") expect(result).toMatchObject({ status: 403, json: { code: "AGENT_REFUSED", error: expect.stringContaining("Nothing was changed.") } });
+  if (state === "owner") expect(result.status, result.body).toBe(200);
+  const ledger = openLedger(workspace, { readonly: true }), store = new LocalCredentialsService({ watch: false, projectDir: workspace });
+  try {
+    const events = ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE event_type='audit' AND meta_json LIKE '%KEY_PROGRAM_FAILED%'").all();
+    expect(events).toHaveLength(state === "owner" ? 0 : 1);
+    expect(JSON.stringify(events)).not.toContain(key);
+    expect(store.program(credentialRef("ANTHROPIC_API_KEY"))?.from ?? null).toBe(state === "owner" ? "own" : null);
+  } finally { ledger.close(); await store.close(); }
+});
+
+test("a page chat gets just the names that open its chosen password store", async () => {
+  const { workspace } = a4Workspace({ solo: true }), ref = credentialRef("ANTHROPIC_API_KEY");
+  const names = { BW_SESSION: "vault", BW_PASSWORD: "pass", OP_SESSION_work: "session", OP_CONNECT_HOST: "host", OP_CONNECT_TOKEN: "token" };
+  const paths = { amcHome: process.env.AMC_HOME!, file: process.env.AMC_CREDENTIALS_FILE! };
+  const env = { ...process.env, ...names, OP_ACCOUNT: "work" };
+  const chat = taskConnections(workspace, env, paths, () => 100_000), store = chat.openKeyStore();
+  const present = (child: NodeJS.ProcessEnv) => Object.keys(names).filter(key => child[key] !== undefined);
+  try {
+    for (const from of ["bitwarden", "1password", "pass", "keychain", "own"] as const) {
+      await store.setProgram(ref, { from, argv: ["/bin/echo"] });
+      const child = chat.childEnvironment("anthropic");
+      expect(child.OP_ACCOUNT).toBe("work");
+      const need = from === "bitwarden" ? ["BW_SESSION"] : from === "1password" ? Object.keys(names).slice(2) : from === "own" ? Object.keys(names) : [];
+      expect(present(child)).toEqual(need);
+      for (const key of need) expect(child[key]).toBe(env[key as keyof typeof names]);
+    }
+    expect(present(chat.childEnvironment("stub"))).toEqual([]);
+    expect(present(chat.childEnvironment("chatgpt"))).toEqual([]);
+    const direct = taskConnections(workspace, { ...env, ANTHROPIC_API_KEY: madeUp() }, paths, () => 100_000);
+    expect(present(direct.childEnvironment("anthropic"))).toEqual([]);
+    await store.set(ref, madeUp());
+    expect(present(chat.childEnvironment("anthropic"))).toEqual([]);
+  } finally { await store.close(); }
 });

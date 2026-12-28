@@ -22,6 +22,8 @@ import { SessionHistoryRefused } from "../src/session/sessionEventHistory.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { chatLines } from "../src/cli-session-list-commands.js";
@@ -485,5 +487,34 @@ describe("session audit for the console", () => {
     expect(listAuditSessions(workspace, "default").sessions.map((session) => session.sessionId)).toEqual(["cli-chat-0001"]);
     expect(listAuditSessions(workspace, "agent-b").sessions.map((session) => session.sessionId)).toEqual(["cli-chat-0002"]);
     expect(listAuditSessions(workspace, "agent-c")).toMatchObject({ sessions: [], total: 0 });
+  });
+
+  it("the owner sees a folder check on the approval only while its signed command matches the recorded check", () => {
+    const sessionId = "chat-check-0001", toolName = "bash", timeoutMs = 20_000;
+    const sign = (command: string) => initToolsConfig(workspace, { tools: { ...defaultToolsConfig().tools,
+      afterEdits: { checks: [{ id: "unit", title: "Unit tests", command, timeoutMs }] } } });
+    sign("npm test");
+    const rawArguments = JSON.stringify({ command: "npm test", timeoutMs });
+    const s = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+    s.open({ sessionId, agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    s.startTurn({ trigger: "user" });
+    s.startStep();
+    s.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { phase: "check-start", checkId: "unit", callId: "check-1", argumentsSha256: sha256Hex(rawArguments) } });
+    s.recordApproval({ phase: "request", approvalId: "appr-1", toolCallId: "check-1", toolName, actionClass: "WRITE_HIGH", question: "Run the tests?" });
+    s.disposeWithoutClosing();
+    const request = { intentId: "appr-1", toolName, actionClass: "WRITE_HIGH", rolesAllowed: ["OWNER"],
+      boundHashes: { intentHash: sha256Hex(canonicalize({ toolName, rawArguments })) } } as unknown as ApprovalRequestRecord;
+    expect(asked(toolName, rawArguments).call).toMatchObject({ adjusted: 'This is the check "Unit tests". A person set it, not the AI.', approveHere: true });
+    expect(askedCalls(workspace)(request)).toMatchObject({ sessionId, call: { toolName, rawArguments }, outcome: null, endedTs: null });
+    sign("npm run other");
+    expect(asked(toolName, rawArguments).call).toMatchObject({ unavailable: expect.stringContaining("arguments cannot be shown") });
+    expect(askedCalls(workspace)(request)).toMatchObject({ sessionId, call: null });
+  });
+
+  it("the decision history pairs a recorded call with its own result and leaves an unknown question out", () => {
+    const sessionId = chat(), calls = askedCalls(workspace);
+    const request = { intentId: "appr-1", toolName: "fs.write", actionClass: "WRITE_LOW" } as ApprovalRequestRecord;
+    expect(calls(request)).toMatchObject({ sessionId, call: { toolName: "fs.write", rawArguments: defaultArgs }, outcome: "OK", endedTs: expect.any(Number) });
+    expect(calls({ ...request, intentId: "not-asked" })).toBeNull();
   });
 });

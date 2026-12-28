@@ -97,7 +97,7 @@ const inCapitals = (word: string): string => word.toUpperCase().replace(/[^A-Z0-
 export const proposedAgentKey = (company: AiCompanyId, agentId: string, own: boolean): string => own ? `FIRM_AI_${inCapitals(agentId)}_API_KEY` : `AGENT_${inCapitals(agentId)}_${companyKeyName(company)}`;
 
 /** These two also search for the agents of a workspace, with their key that is saved here (src/tools/companySearch.ts). */
-export const SEARCH_COMPANIES = ["anthropic", "openai"] as const;
+const SEARCH_COMPANIES = ["anthropic", "openai"] as const;
 export type SearchCompany = typeof SEARCH_COMPANIES[number];
 /** The company that an owner chose as the search service, or null: the setting holds an address, or nothing. */
 export const searchCompany = (service: string): SearchCompany | null => SEARCH_COMPANIES.find(one => one === service) ?? null;

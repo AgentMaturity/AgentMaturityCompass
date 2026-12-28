@@ -8,7 +8,7 @@ import { close, lead, waiting } from "../self/parts.js";
 import { commandServers } from "./commandServers.js";
 import { openFolders } from "./openFolders.js";
 import { commandSites, siteTicks } from "./commandSites.js";
-import { afterWeb, commandLimits, keysInFiles } from "./fenceLimits.js";
+import { afterWeb, commandLimits, commandNames, keysInFiles } from "./fenceLimits.js";
 import { myChecks } from "./myChecks.js";
 
 const mayChange = s => owner(s.me) && !!s.me.nativeCsrfToken && !s.readOnly;
@@ -66,7 +66,7 @@ function which(s, one) {
       <p id="rule-hint">Never and Always asks hold for all commands that begin with these words. The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code>, <code>git -C . push</code> and <code>bash -c "git push"</code>. It does not see what a script does inside.</p></form>`}
     ${mayChangeList(s) && html`${s.sentences > 0 && html`<p>${s.sentences === 1 ? "1 sentence here forbids a command, and no rule holds it." : `${s.sentences} sentences here forbid a command, and no rule holds it.`}</p>`}
       <button type="button" class="btn" data-act="sentences">Find rules in AGENTS.md and CLAUDE.md</button>`}
-    ${mayChangeList(s) && looking.length > 0 && html`<p>Agents may look around without a question: ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
+    ${mayChangeList(s) && looking.length > 0 && html`<p>Agents may look around without a question, for example with ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
     ${asks !== null && html`<p>${asks}</p>${asks.startsWith("First close") && mayChangeList(s) && filesButton({ commands: true }, "Close them for commands")}`}
     ${notes.map(text => html`<p>${text}</p>`)}
     ${only.length > 0 && html`<p>Only ${only.length === 1 ? "1 command" : `${only.length} kinds of commands`} may run here.<span class="simple-only"> Switch to Pro to see them.</span></p>`}
@@ -114,7 +114,7 @@ function sites(s, one) {
       ${broad.length > 0 && html`<h3>Programs that work through ToolHub</h3><p>Here a name also opens every site below it.</p><ul class="i-list">${broad.map(name => html`<li><code dir="auto">${name}</code></li>`)}</ul>`}</div>`}</details>`;
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${commandSites(s, one, mayChangeList(s))}${commandServers(s, one, mayChangeList(s))}${commandLimits(s, one, mayChangeList(s))}${afterWeb(s, one, mayChangeList(s))}${closed(s, one)}${openFolders(s, one, mayChangeList(s))}${sites(s, one)}${myChecks(s, one, mayChangeList(s))}${keysInFiles(s, one, mayChangeList(s))}</div>${action(s, one, one.title)}</li>`;
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${commandSites(s, one, mayChangeList(s))}${commandServers(s, one, mayChangeList(s))}${commandNames(s, one, mayChangeList(s))}${commandLimits(s, one, mayChangeList(s))}${afterWeb(s, one, mayChangeList(s))}${closed(s, one)}${openFolders(s, one, mayChangeList(s))}${sites(s, one)}${myChecks(s, one, mayChangeList(s))}${keysInFiles(s, one, mayChangeList(s))}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -155,11 +155,15 @@ export function view(s) {
 }
 
 const tick = (name, words) => html`<label class="y-pick"><input type="checkbox" id="${name}" name="${name}" value="1">${words}</label>`;
+/** Offered only where one yes is enough, because a rule cannot take the question to two people away. */
+const lookingTick = more => html`<fieldset>${tick("looking", "Let it look around without asking")}<p>Commands that only look then run by themselves, for example ls src and cat README.md.${more}</p></fieldset>`;
+/** Why the ticks of this form do not go together, or null. */
+export const ticksRefusal = (form, fields) => fields.has("looking") && form.elements.ownYes && !fields.has("ownYes") ? "Looking around without asking needs your own yes. Tick that too, or leave both." : null;
 /** What a command can reach, before the owner decides. The ticks are off at first. */
-export const commandsForm = ({ about, ownYes: { refusal } }, web, sets) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
+export const commandsForm = ({ about, ownYes: { refusal }, oneYes }, web, sets) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}
   ${siteTicks(sets)}
-  ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}<p>You work here alone. Without this tick two people have to say yes, so no command can run yet.</p></fieldset>` : html`<p>${refusal}</p>`}
+  ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}<p>You work here alone. Without this tick two people have to say yes, so no command can run yet.</p></fieldset>${lookingTick(" This needs the tick above.")}` : html`<p>${refusal}</p>${oneYes && lookingTick("")}`}
   ${web && !web.on && web.refusal === null && html`<fieldset>${tick("ownYesWeb", "My own yes is enough to open web pages")}</fieldset>`}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
@@ -197,7 +201,7 @@ export const broughtForm = ({ file, rules, without, had, allowed }) => html`<for
   <div class="actions">${rules.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(rules.length > 0 ? "Cancel" : "Close")}</div></form>`;
 
 const checkQuestion = one => one.keep ? one.instead ? "Change this check?" : one.keep.length === 1 ? "Add this check?" : "Add these checks?" : one.remove ? "Remove this check?" : "Change when AMC checks?";
-const question = ({ checks, limits, keys, on, commands, pages, search, rule, looking, back, folder, closed: files, reach, servers, site, sentences, bring, ownYes: own }) => checks ? checkQuestion(checks) : keys !== undefined ? keys ? "Keep keys out of files?" : "Let an AI write keys into files?" : limits ? limits.afterWeb ? "Change what happens after the web?" : limits.numbers ? "Change these numbers?" : limits.home === "open" ? "Open your home folder for commands?" : "Close your home folder for commands?" : sentences || bring ? "Add these rules?" : folder ? folder.on ? "Let this agent read this folder?" : "Close this folder?" : servers ? servers.port ? servers.on ? "Let commands use this port?" : "Close this port for commands?" : servers.on ? "Let commands start servers?" : "Let commands start no servers?" : reach ? reach.on ? "Let commands reach this?" : "Close this for commands?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : pages ? search ? "Let agents search the web?" : "Open web pages here?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ checks, limits, keys, on, commands, pages, search, rule, looking, back, folder, closed: files, reach, servers, site, sentences, bring, ownYes: own }) => checks ? checkQuestion(checks) : keys !== undefined ? keys ? "Keep keys out of files?" : "Let an AI write keys into files?" : limits ? limits.afterWeb ? "Change what happens after the web?" : limits.name ? limits.on ? "Let commands have this value?" : "Take this value away from commands?" : limits.numbers ? "Change these numbers?" : limits.home === "open" ? "Open your home folder for commands?" : "Close your home folder for commands?" : sentences || bring ? "Add these rules?" : folder ? folder.on ? "Let this agent read this folder?" : "Close this folder?" : servers ? servers.port ? servers.on ? "Let commands use this port?" : "Close this port for commands?" : servers.on ? "Let commands start servers?" : "Let commands start no servers?" : reach ? reach.on ? "Let commands reach this?" : "Close this for commands?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking && !commands ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : pages ? search ? "Let agents search the web?" : "Open web pages here?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 const ANSWERED = { never: "refused", asks: "asks first", free: "runs without a question", open: "not refused" };
 /** Last week again. The numbers come first, and each step is for Pro. Its words are text and nothing else. */
 const week = ({ words, shown }) => html`<h3>Last week with this change</h3>${words.map(text => html`<p>${text}</p>`)}

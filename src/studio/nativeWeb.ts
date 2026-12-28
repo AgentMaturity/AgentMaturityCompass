@@ -83,7 +83,7 @@ export function requireWeb(workspace: string, actor: NativeTaskActor, request: {
 
 type Providers = NativeTaskConfiguration["providers"];
 /** The search service of the workspace, a server or an AI company, for an AI that cannot search itself. Each search is a step of the agent, so the signed rules for steps say who has to say yes. */
-export function throughService(workspace: string, agentId: string, scopeReady = true): WebOption {
+function throughService(workspace: string, agentId: string, scopeReady = true): WebOption {
   const { address, company, problem } = searchState(workspace), name = company === null ? "" : searchWay(company).name, no = (message: string): WebOption => ({ available: false, message });
   if (problem) return no(problem);
   if (!scopeReady) return no("AMC has no working rules here yet, so no agent can search. An owner sets them up on the page House rules.");

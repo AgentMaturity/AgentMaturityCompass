@@ -1,4 +1,6 @@
+import { checkEnd } from "../src/setup/nativeChatCheckEnd.js";
 import { describe, expect, it } from "vitest";
+import { whyNoAnswer } from "../src/setup/nativeChatFailure.js";
 import { parseNativeChatResult } from "../src/setup/nativeChatResult.js";
 
 const summary = (extra: Record<string, unknown> = {}) => ({ sessionId: "known-session", driverStatus: "idle",
@@ -62,6 +64,44 @@ describe("native chat closed-child result contract", () => {
   });
 });
 
+it("the terminal names the password program only for the turn where it gave no key", () => {
+  const result = parse(summary({
+    diagnostics: [1, 2].map(turn => ({
+      turn, keyProgram: turn === 1, guidance: { code: "MISSING_CREDENTIAL", summary: "private words" }
+    }))
+  }));
+  if (!result.ok) throw new Error("The recorded diagnostics need a readable chat result.");
+  expect(whyNoAnswer(result.summary, 1, "MISSING_CREDENTIAL")).toBe(
+    "Your password program gave AMC no key for this AI, so nothing was sent. Unlock it, then ask again. amc credentials list names the program.");
+  expect(whyNoAnswer(result.summary, 2, "MISSING_CREDENTIAL")).toContain("amc agent-loop guide");
+  expect(whyNoAnswer(result.summary, 2, "MISSING_CREDENTIAL")).not.toMatch(/password program|private words/);
+});
+
+it("keeps a reported turn check beside a failed answer and omits unreadable rows", () => {
+  const check = { turn: 1, status: "changed-unchecked", changes: 2, verifyOnStop: "off", eventId: "check-1" };
+  const result = parse(summary({ driverStatus: "failed", endings: [{ reason: "error" }],
+    turnChecks: [null, { ...check, eventId: 7 }, { ...check, privateNote: "local only" }] }));
+  if (!result.ok) throw new Error("The terminal needs the check from this answer.");
+  expect(result.summary.turnChecks).toEqual([{ ...check, lastChangeEventId: null, checkEventId: null, reason: null }]);
+});
+
+it.each([
+  ["AUTH", "amc credentials set <name>"],
+  ["RATE_LIMIT", "Send it again in a minute."],
+  ["TIMEOUT", "AMC did not get the whole answer"],
+  ["REFUSAL", "The AI stopped this answer because of its own rules."],
+  ["INVALID_REQUEST", "If it has a picture or a PDF, leave it out"]
+])("a final %s chooses its own next step after an earlier key refusal", (code, words) => {
+  const result = parse(summary({ driverStatus: "failed", endings: [{ reason: "error" }], diagnostics: [
+    { turn: 1, keyProgram: true, guidance: { code: "MISSING_CREDENTIAL" } },
+    { turn: 1, guidance: { code, summary: "private company response" } }
+  ] }));
+  if (!result.ok) throw new Error("The failed answer should carry diagnostics.");
+  const message = whyNoAnswer(result.summary, 1, code);
+  expect(message).toContain(words);
+  expect(message).not.toMatch(/password program|private company response/);
+});
+
 describe("receipt endings in an answer", () => {
   const execution = (receiptStates: string[]) => ({
     sessionId: "known-session", receiptStates, recheckFailures: [],
@@ -96,4 +136,36 @@ describe("receipt endings in an answer", () => {
     "requires a readable execution with receipts (%j)", value => { unknown({ completion, execution: value }); });
   it.each([undefined, null, [], { reason: 1 }, { reason: "turn-incomplete" }])(
     "requires the reason effects-unsettled (%j)", value => { unknown({ completion: value, execution: execution(["denied"]) }); });
+});
+
+describe("the check under the last answer", () => {
+  const phases = { admission: "succeeded", "model-completion": "succeeded", "side-effect-completion": "succeeded", "evidence-verification": "succeeded" };
+  const execution = { sessionId: "known-session", receiptStates: ["completed"], recheckFailures: [], phases };
+  const row = { turn: 1, changes: 1, status: "changed-and-checked-fail", eventId: "c", verifyOnStop: "on" };
+  function end(extra: object = {}, outcome: object = {}) {
+    const result = parse(summary({ execution, endings: [{ turn: 1, reason: "complete" }], turnChecks: [row], ...extra }));
+    if (!result.ok) throw new Error(result.message);
+    return checkEnd(result.summary, result.summary.endings.at(-1), { code: 1, truncated: false, cancelRequested: false, ...outcome });
+  }
+  it("distinguishes a failed check from an unsettled step", () => {
+    expect(end()).toMatchObject({ alone: true, unsettled: false });
+    expect(end({ execution: { ...execution, phases: { ...phases, "side-effect-completion": "failed" } } })).toMatchObject({ alone: true, unsettled: true });
+  });
+  it.each([
+    { driverStatus: "failed" }, { execution: undefined }, { execution: { ...execution, receiptStates: ["integrity_failed"] } },
+    { execution: { ...execution, phases: { ...phases, "evidence-verification": "failed" } } },
+    { endings: [{ turn: 1, reason: "error" }] }, { endings: [{ turn: 2, reason: "complete" }] }, { turnChecks: [{ ...row, reason: "check-errored" }] }
+  ])("keeps the failure of the answer visible for %j", extra => {
+    expect(end(extra).alone).toBe(false);
+  });
+  it.each([{ code: 2 }, { truncated: true }, { cancelRequested: true }])("keeps the process outcome visible for %j", outcome => {
+    expect(end({}, outcome).alone).toBe(false);
+  });
+  it("names a failed check chosen for an unchanged answer", () => {
+    const check = { id: "test", title: "Project tests", status: "failed", callId: "c", outputEventId: "o", exitCode: 2, timedOut: false, reason: "nonzero-exit" };
+    const shown = end({ turnChecks: [{ ...row, status: "no-changes", changes: 0, verifyOnStop: "validate" }],
+      validation: { turn: 1, status: "failed", configSha256: "1".repeat(64), checks: [check] } });
+    expect(shown.alone).toBe(true);
+    expect(shown.lines.join(" ")).toContain("FAILED: Project tests.");
+  });
 });

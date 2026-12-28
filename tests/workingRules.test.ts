@@ -153,14 +153,19 @@ describe("an owner switches the working rules on, and back", () => {
     expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBe(tools);
   });
 
-  it.each(readdirSync("tests/fixtures/coding-tool-lists"))("an untouched coding list keeps its shell and its sites and gets the search (%s)", (file) => {
+  it.each(readdirSync("tests/fixtures/coding-tool-lists"))("an untouched coding list keeps its shell, question rules and sites and gains the missing tools (%s)", (file) => {
     const written = readFileSync(join("tests/fixtures/coding-tool-lists", file), "utf8"), tools = toolsConfigSchema.parse(YAML.parse(written));
     const after = (text: string) => missingWorkingRules({ policy: codingActionPolicy(), tools, toolsDigest: sha256Hex(text), approvals: defaultApprovalPolicy(), firewall: true });
-    const { tools: next, kinds } = after(written)!, added = ["ls", "glob", "grep", "skill.load", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look"];
+    const { tools: next, kinds } = after(written)!, added = ["ls", "glob", "grep", "skill.load", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look", "delegate"];
     expect(kinds).toEqual([]);
-    const kept = next.tools.allowedTools.filter(({ name }) => !added.includes(name)); // the file tools close more usual names of secret files
+    const missing = added.filter(name => !tools.tools.allowedTools.some(tool => tool.name === name));
+    const kept = next.tools.allowedTools.filter(({ name }) => !missing.includes(name));
+    if (file === "2026-12-28.yaml") {
+      expect(written).toBe(starterToolsText({ spillRead: true, search: true, record: true, look: true, hide: true, looking: "lines" }));
+      expect(missing).toEqual(["delegate"]);
+    } // the file tools close more usual names of secret files
     expect(kept).toEqual(tools.tools.allowedTools.map((tool) => ({ ...tool, ...(tool.name === "bash" && { nativeSandbox: { ...tool.nativeSandbox, homeReading: "closed" } }), ...(tool.name.startsWith("fs.") && { deny: { ...tool.deny, paths: expect.arrayContaining(tool.deny!.paths!) as unknown } }) })));
-    expect(next.tools.allowedTools.map(({ name }) => name).sort()).toEqual([...tools.tools.allowedTools.map(({ name }) => name), ...added].sort());
+    expect(next.tools.allowedTools.map(({ name }) => name).sort()).toEqual([...tools.tools.allowedTools.map(({ name }) => name), ...missing].sort());
     expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBeNull();
   });
 
@@ -196,9 +201,9 @@ describe("an owner switches the working rules on, and back", () => {
     writeFileSync(join(dir, ".amc", TOOLS), before);
     toolsStore.signToolsConfig(dir);
     const { data } = await press(dir, { set: "working" });
-    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["ls", "glob", "grep", "skill.load", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look"], []]);
+    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["ls", "glob", "grep", "skill.load", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look", "delegate"], []]);
     await sign(dir, "working");
-    const current = starterToolsText({ spillRead: true, search: true, record: true, look: true });
+    const current = starterToolsText({ spillRead: true, search: true, record: true, look: true, helpers: true });
     const header = before.slice(0, before.indexOf("\ntools:"));
     expect(bytes(dir, TOOLS)).toBe(header + current.slice(current.indexOf("\ntools:")));
     expect(toolsStore.loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.find(({ name }) => name === "bash")?.nativeSandbox).toMatchObject({ kind: "os-native", writableDirectories: ["."] });

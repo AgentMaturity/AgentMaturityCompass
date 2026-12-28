@@ -308,3 +308,24 @@ describe("hands-off paths at start", () => {
     expect(handsOffPathProblem(ws, "adir/new.txt")).toBeNull();
   });
 });
+
+it.each(["allow", "stop"])("a goal check waits for the person's answer before counting its time (%s)", async choice => {
+  const { harness } = rounds([], [], null), controller = new AbortController();
+  const validation = { ...PLAN, checks: [{ ...PLAN.checks[0]!, timeoutMs: 40 }] };
+  const started = vi.fn();
+  const { afterRound } = goalRoundChecks({ workspace: harness.dir, session: harness.session, validation, signal: controller.signal, abandonGraceMs: 20,
+    tools: { supportsEffectGuard: true, execute: async ({ signal, beforeEffect }) => {
+      await new Promise(resolve => setTimeout(resolve, 120));
+      if (choice === "stop") controller.abort();
+      if (signal.aborted || beforeEffect?.() !== null) return outcome(null, "stopped");
+      started();
+      return outcome(0, "passed");
+    } } });
+  const result = afterRound!({ round: 1, sessionId: "child-1", text: "done", answerHash: "h" });
+  if (choice === "allow") expect(await result).toBe("complete");
+  else {
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(harness.events().filter(row => meta(row).phase === "round-decision").map(row => meta(row).decision)).toEqual(["cancelled"]);
+  }
+  expect(started).toHaveBeenCalledTimes(choice === "allow" ? 1 : 0);
+});

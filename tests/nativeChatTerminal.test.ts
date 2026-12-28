@@ -312,6 +312,13 @@ describe("chat footer, exit summary and confinement notice", () => {
       .toBe("no reply recorded · turn 1 cancelled · no AI used, no cost");
   });
 
+  it("labels partial token counts and includes the price of a search", () => {
+    const footer = (status: string) => renderTurnFooter({ recorded: true, turn: 2, ending: "complete", context: null,
+      usage: { ...usage, status, reportedRequests: status === "partial" ? 1 : 2, searchesUsd: 0.01 } });
+    expect(footer("partial")).toContain("at least 1,200 tokens in, 50 out · cost about $0.02 or more (estimated)");
+    expect(footer("recorded")).toContain("· 1,200 tokens in, 50 out ·");
+  });
+
   it("keeps the exit summary to six lines", () => {
     const lines = renderExitSummary({ sessionId: "s-1", summary: { sessionId: "s-1", driverStatus: "idle", assistantText: [], endings: [{ reason: "complete", turn: 1 }], usage },
       resume: "amc agent-loop chat --agent default --session s-1", verify: "amc agent-loop verify s-1 --expect-monitor <monitor sha256>\n  (how to get it)" });

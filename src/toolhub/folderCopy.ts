@@ -6,6 +6,7 @@
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ordinaryWorkspace } from "../studio/regulatedWorkspace.js";
 import { getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
@@ -58,6 +59,7 @@ function filesOpen(workspace: string): boolean {
 export function whyNoCopy(workspace: string): string | null {
   const git = lstatSync(join(workspace, ".git"), { throwIfNoEntry: false });
   if (getMode(workspace) === "agent") return WHY.AGENT;
+  if (!ordinaryWorkspace(workspace)) return "This folder has strict rules, so every chat works in the folder itself.";
   if (git === undefined) return WHY.NO_GIT;
   if (!git.isDirectory()) return WHY.ABOVE;
   return filesOpen(workspace) ? null : WHY.RULES;
@@ -125,6 +127,8 @@ export async function makeCopy(folder: string, by: Omit<ReturnType<typeof rewind
   let name = wanted ?? "";
   for (let at = 1; wanted === undefined && (name === "" || !free(name)); at++) name = `copy-${at}`;
   if (!free(name)) throw new GitRefused(`${WHY.TAKEN} ${NO_COPY}`);
+  const now = whyNoCopy(workspace);
+  if (now !== null) throw new GitRefused(`${now} ${NO_COPY}`);
   readyPlace(workspace);
   // The branch is the claim. Of several makers at one moment only one gets it, so what goes away below is always its own.
   const branch = `refs/heads/${branchOf(name)}`;

@@ -150,3 +150,11 @@ describe("a value as a person types it", () => {
     expect([shown({ control: number }, null), shown({ control: text }, ""), shown({ control: list }, []), shown({ control: map }, {})]).toEqual(Array(4).fill("nothing set"));
   });
 });
+
+test("the terminal refuses a longer sign-in than the workspace allows before writing", async () => {
+  initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
+  const { userId } = initUsersConfig({ workspace: at.project, username: userInfo().username, password: "correct-horse-battery-staple" }).owner;
+  expect(await refused("set", "account.sign-in-hours", "720")).toContain("allows 8 hours at most");
+  expect(existsSync(file(userId))).toBe(false);
+  expect(existsSync(file(THIS_COMPUTER))).toBe(false);
+});

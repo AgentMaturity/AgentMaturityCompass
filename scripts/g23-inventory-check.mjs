@@ -113,6 +113,7 @@ function scanSource(path, contents, embeddedOffset = 0) {
           ((path === "src/keys/providerBridge.ts" || literal(node.arguments?.[0]) === "git") &&
             /^(?:(?:spawn|execFile)(?:Sync)?|boundedSpawn)$/.test(symbol)) ||
           (path === "src/gateway/server.ts" && spelling === "impl") ||
+          (path === "src/toolhub/sendBranch.ts" && symbol === "runProcess") ||
           (path === "src/identity/oidc/jwtVerify.ts" && spelling === "send") ||
           (path === "src/llm/adapter/llmRuntime.ts" && symbol === "dispatchWithTimeouts") ||
           (path === "src/tools/builtin/nativeToolBreadth/governedFetch.ts" && spelling === "send") ||

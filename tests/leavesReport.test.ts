@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({
   limit: vi.fn(),
   tools: vi.fn(),
   own: vi.fn(),
+  store: vi.fn(),
   close: vi.fn(),
   describe: vi.fn(),
   mcp: vi.fn(),
@@ -17,15 +18,25 @@ const io = vi.hoisted(() => ({
   trust: vi.fn(),
   database: vi.fn()
 }));
-vi.mock("../src/claims/evidenceProvenance.js", async original => ({ ...await original<object>(), eventMeta: (row: unknown) => row }));
-vi.mock("../src/observability/usageReport.js", async original => ({ ...await original<object>(), readVerifiedNativeRows: io.rows }));
-vi.mock("../src/sandbox/egress/reachedList.js", async original => ({ ...await original<object>(), siteOfRow: (_: unknown, row: unknown) => row }));
-vi.mock("../src/you/aboutYouCompanies.js", async original => ({ ...await original<object>(),
+vi.mock("../src/claims/evidenceProvenance.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/claims/evidenceProvenance.js")>(),
+  eventMeta: (row: unknown) => row }));
+vi.mock("../src/observability/usageReport.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/observability/usageReport.js")>(),
+  readVerifiedNativeRows: io.rows }));
+vi.mock("../src/sandbox/egress/reachedList.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/sandbox/egress/reachedList.js")>(),
+  siteOfRow: (_: unknown, row: unknown) => row }));
+vi.mock("../src/you/aboutYouCompanies.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/you/aboutYouCompanies.js")>(),
   aiName: (ai: string) => ai,
   aiCompanies: () => [{ name: "Company", ais: ["cloud"] }]
 }));
-vi.mock("../src/llm/studioProviders.js", async original => ({ ...await original<object>(), STUDIO_LOCAL_PROVIDERS: ["ollama"] }));
-vi.mock("../src/llm/workspaceAis.js", async original => ({ ...await original<object>(),
+vi.mock("../src/llm/studioProviders.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/studioProviders.js")>(),
+  STUDIO_LOCAL_PROVIDERS: ["ollama"] }));
+vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(),
   usualBase: () => "https://usual.example",
   ownAddresses: io.own,
   agentKeys: () => [{ provider: "cloud", keyName: "SPECIAL" }],
@@ -35,18 +46,26 @@ vi.mock("../src/llm/workspaceAis.js", async original => ({ ...await original<obj
   AIS_UNTRUSTED: "untrusted",
   AisUntrusted: class extends Error {}
 }));
-vi.mock("../src/acp/client/hostsConfig.js", async original => ({ ...await original<object>(),
+vi.mock("../src/acp/client/hostsConfig.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/acp/client/hostsConfig.js")>(),
   loadVerifiedHosts: () => ({ ok: true, config: { hosts: { delegates: [{ id: "editor" }] } } })
 }));
-vi.mock("../src/credentials/localCredentialsService.js", async original => ({ ...await original<object>(),
+vi.mock("../src/credentials/localCredentialsService.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/credentials/localCredentialsService.js")>(),
   LocalCredentialsService: class {
+    constructor(options: object) { io.store(options); }
     describe = io.describe;
     close = io.close;
   }
 }));
-vi.mock("../src/credentials/credentialRef.js", async original => ({ ...await original<object>(), credentialRef: (name: string) => name }));
-vi.mock("../src/identity/chatgpt/keptSignIn.js", async original => ({ ...await original<object>(), ownerKey: () => "id" }));
-vi.mock("../src/integrations/integrationStore.js", async original => ({ ...await original<object>(),
+vi.mock("../src/credentials/credentialRef.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/credentials/credentialRef.js")>(),
+  credentialRef: (name: string) => name }));
+vi.mock("../src/identity/chatgpt/keptSignIn.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/identity/chatgpt/keptSignIn.js")>(),
+  ownerKey: () => "id" }));
+vi.mock("../src/integrations/integrationStore.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/integrations/integrationStore.js")>(),
   integrationsConfigPath: () => import.meta.filename,
   integrationsConfigSigPath: () => import.meta.filename,
   loadVerifiedIntegrationsConfig: () => ({
@@ -59,28 +78,52 @@ vi.mock("../src/integrations/integrationStore.js", async original => ({ ...await
     }
   })
 }));
-vi.mock("../src/mcp/mcpScopes.js", async original => ({ ...await original<object>(), listScopedMcpConfigs: io.mcp, scopedMcpDirs: () => [] }));
-vi.mock("../src/observability/otelEnvConfig.js", async original => ({ ...await original<object>(),
+vi.mock("../src/mcp/mcpScopes.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/mcp/mcpScopes.js")>(),
+  listScopedMcpConfigs: io.mcp, scopedMcpDirs: () => [] }));
+vi.mock("../src/observability/otelEnvConfig.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/observability/otelEnvConfig.js")>(),
   resolveOtelEnvConfig: () => ({
     config: { enabled: true, targets: [{ endpoint: "http://localhost", signalEndpoints: { logs: "https://logs.example" } }] }
   })
 }));
-vi.mock("../src/persistence/openSessionEventStore.js", async original => ({ ...await original<object>(), resolveSessionStoreBackend: io.database }));
-vi.mock("../src/persistence/postgres/syncPgClient.js", async original => ({ ...await original<object>(), readPostgresUrl: () => "postgres://db.example/data" }));
-vi.mock("../src/residency/onlyAis.js", async original => ({ ...await original<object>(), reachesOnlyAis: io.limit }));
-vi.mock("../src/managed/managedFloor.js", async original => ({ ...await original<object>(), managedShellEgressHosts: (_: unknown, hosts: string[]) => hosts }));
-vi.mock("../src/managed/managedPolicy.js", async original => ({ ...await original<object>(), loadManagedState: () => ({}) }));
-vi.mock("../src/studio/firmProxy.js", async original => ({ ...await original<object>(), proxyHere: io.proxy }));
-vi.mock("../src/studio/nativeTaskTypes.js", async original => ({ ...await original<object>(), STUDIO_KEY_PROVIDERS: ["cloud", "openai", "other"] }));
-vi.mock("../src/tools/webSearchService.js", async original => ({ ...await original<object>(), searchState: () => ({ problem: "" }) }));
-vi.mock("../src/toolhub/toolhubValidators.js", async original => ({ ...await original<object>(), loadVerifiedToolsConfigSnapshot: io.tools }));
-vi.mock("../src/trust/trustConfig.js", async original => ({ ...await original<object>(),
+vi.mock("../src/persistence/openSessionEventStore.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/persistence/openSessionEventStore.js")>(),
+  resolveSessionStoreBackend: io.database }));
+vi.mock("../src/persistence/postgres/syncPgClient.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/persistence/postgres/syncPgClient.js")>(),
+  readPostgresUrl: () => "postgres://db.example/data" }));
+vi.mock("../src/residency/onlyAis.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/residency/onlyAis.js")>(),
+  reachesOnlyAis: io.limit }));
+vi.mock("../src/managed/managedFloor.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/managed/managedFloor.js")>(),
+  managedShellEgressHosts: (_: unknown, hosts: string[]) => hosts }));
+vi.mock("../src/managed/managedPolicy.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/managed/managedPolicy.js")>(),
+  loadManagedState: () => ({}) }));
+vi.mock("../src/studio/firmProxy.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/studio/firmProxy.js")>(),
+  proxyHere: io.proxy }));
+vi.mock("../src/studio/nativeTaskTypes.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/studio/nativeTaskTypes.js")>(),
+  STUDIO_KEY_PROVIDERS: ["cloud", "openai", "other"] }));
+vi.mock("../src/tools/webSearchService.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/tools/webSearchService.js")>(),
+  searchState: () => ({ problem: "" }) }));
+vi.mock("../src/toolhub/toolhubValidators.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: io.tools }));
+vi.mock("../src/trust/trustConfig.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/trust/trustConfig.js")>(),
   trustConfigPath: () => import.meta.filename,
   verifyTrustConfigSignature: io.trust,
   loadTrustConfig: () => ({ trust: { mode: "NOTARY", notary: { baseUrl: "https://sign.example", unixSocketPath: null } } })
 }));
-vi.mock("../src/session/chatRows.js", async original => ({ ...await original<object>(), assertChatPerson: vi.fn() }));
-vi.mock("../src/you/aboutYouPerson.js", async original => ({ ...await original<object>(), terminalPerson: () => "20e5030f-3741-4cf8-805e-b2fa87264c40" }));
+vi.mock("../src/session/chatRows.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/session/chatRows.js")>(), assertChatPerson: vi.fn() }));
+vi.mock("../src/you/aboutYouPerson.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/you/aboutYouPerson.js")>(),
+  terminalPerson: () => "00000000-0000-4000-8000-000000000001" }));
 const workspace = process.env.AMC_HOME!;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -114,6 +157,7 @@ const ways = (ais: readonly string[] | null = ["openai", "cloud"], env: NodeJS.P
 
 test("connected AIs include per-agent keys and the caller's own sign-in, closing storage on error", async () => {
   expect(await connectedAis(workspace, "pat", {})).toEqual(["cloud", "openai", "chatgpt"]);
+  expect(io.store).toHaveBeenCalledWith(expect.objectContaining({ workspace, projectDir: null, includeDotenv: false }));
   expect(await connectedAis(workspace, null, {})).toEqual(["cloud", "openai"]);
   io.describe.mockImplementationOnce(() => {
     throw new Error("unavailable");
@@ -236,4 +280,12 @@ test("leaves distinguishes an empty, unreadable and refused history in text and 
   expect(await run()).toContain("cannot check");
   expect(await run()).toContain("docs.example: never, refused once");
   expect(JSON.parse(await run("--json"))).toMatchObject({ went: { known: true, places: [{ refused: 1, times: 0 }] } });
+});
+
+test("the version row distinguishes manual checks, weekly checks and a closed network", () => {
+  const version = (weekly: boolean) => waysOut({ workspace, ais: [], env: {}, weekly }, true).find(row => row.id === "version");
+  expect(version(false)).toMatchObject({ state: "asked", places: ["github.com"] });
+  expect(version(true)).toMatchObject({ state: "open", text: expect.stringContaining("Once a week") });
+  io.limit.mockReturnValue(true);
+  expect(version(true)?.state).toBe("closed");
 });

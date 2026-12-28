@@ -4,9 +4,20 @@ import { resolve } from "node:path";
 import { shellSecretPaths } from "../sandbox/shellSecretPaths.js";
 import { isWithin } from "../utils/pathSafety.js";
 import { isClosedPath } from "./closedPaths.js";
-import { UNREADABLE } from "./folderFields.js";
+import { FOLDER_TOOL, UNREADABLE } from "./folderFields.js";
+import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "./toolhubValidators.js";
+import type { ToolsConfig } from "./toolsSchema.js";
 
 const realOf = (path: string): string => { try { return realpathSync.native(path); } catch { return path; } };
+
+/** The folders outside the workspace that this signed list opens for this agent. */
+export const foldersFor = (config: ToolsConfig, agentId: string): readonly string[] =>
+  (findToolDefinition(config, FOLDER_TOOL)?.folders ?? []).filter(({ agent }) => agent === agentId).map(({ path }) => path);
+/** The same from the signed list as it is now. */
+export function openFoldersNow(workspace: string, agentId: string): readonly string[] {
+  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
+  return signatureValid && config !== null ? foldersFor(config, agentId) : [];
+}
 
 /** Why AMC does not read in this folder, or null. Asked when an owner opens it and again at every call. */
 export function closedFolder(workspace: string, path: string): string | null {

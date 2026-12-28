@@ -4,7 +4,8 @@ import { expect, test, vi } from "vitest";
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
 const ran = vi.hoisted(() => [] as string[]);
-vi.mock("../src/sandbox/fencedRun.js", () => ({
+vi.mock("../src/sandbox/fencedRun.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/sandbox/fencedRun.js")>(),
   shellFence: () => ({ kind: "seatbelt", available: () => ({ ok: true }), run: () => { throw new Error("no command of this test runs"); } }),
   fencedRun: async ({ command }: { readonly command: string }): Promise<SandboxOutcome> => {
     ran.push(command);

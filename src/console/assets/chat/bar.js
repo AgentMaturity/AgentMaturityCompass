@@ -15,7 +15,7 @@ import { codex, scope } from "./programView.js";
 import { hasWay, underField, wayPill, wayWords } from "./ways.js";
 import { nameOfServer } from "./serverNames.js";
 import { missing, theirNames } from "./servers.js";
-import { newRules } from "./whole.js";
+import { growsLong, newRules } from "./whole.js";
 import { withoutPrivate } from "./private.js";
 import { readingLine } from "./menus.js";
 import { pageCard, pageWords } from "./pages.js";
@@ -137,7 +137,7 @@ export const bar = (view, big) => {
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
   const queues = busy && !ai?.helperId && !view.readOnly, use = allowed(view), who = ai ? pickName(ai) : "Choose an AI";
   return html`<form class="c-bar pane" data-act="send"${
-  big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}${everyLine(view)}${changing(view)}
+  big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}${everyLine(view)}${changing(view) || growsLong(view)}
   <label class="sr" for="c-in">Your message</label>
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, !busy && view.way === "plan" && plansOpen(view))}"${spelling()}>${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}

@@ -3,11 +3,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import { hostingNow, worksHere } from "../../src/a4/a4Deploy.js";
 import type { A4ReadinessState } from "../../src/a4/a4Readiness.js";
 
-const state = (stage: string, path: string): Pick<A4ReadinessState, "project" | "revisions"> =>
-  ({ project: { stage }, revisions: [{ stage: "assemble", revision_no: 3, spec_json: JSON.stringify({ path }) }] }) as unknown as Pick<A4ReadinessState, "project" | "revisions">;
+const state = (stage: string, path: string, step = "built"): Pick<A4ReadinessState, "project" | "revisions"> =>
+  ({ project: { stage, step }, revisions: [{ stage: "assemble", revision_no: 3, spec_json: JSON.stringify({ path }) }] }) as unknown as Pick<A4ReadinessState, "project" | "revisions">;
 
 afterEach(() => { vi.unstubAllEnvs(); });
-test("only AMC's own agent, only after Rules, and only where AMC cannot deploy", () => {
+test("after Rules an AMC agent works here where AMC cannot deploy", () => {
   vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
   const noServer = hostingNow().kind === null; // a run inside a container counts as a server
   expect(worksHere(state("activate", "native"))).toBe(noServer);
@@ -16,3 +16,26 @@ test("only AMC's own agent, only after Rules, and only where AMC cannot deploy",
   vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.0.0.1");
   expect(worksHere(state("activate", "native"))).toBe(false);
 });
+
+function readiness(selfApprovalAllowed: boolean, review: boolean, status?: string): NonNullable<Parameters<typeof worksHere>[1]> {
+  return { selfApprovalAllowed, allowed: { review: { allowed: review } },
+    gates: { completion: status ? { status } : null } } as unknown as NonNullable<Parameters<typeof worksHere>[1]>;
+}
+
+test("an owner alone can finish Setup when the AI run is closed and review is allowed", () => {
+  const ready = readiness(true, true);
+  expect(worksHere(state("assemble", "native"), ready)).toBe(true);
+  expect(worksHere(state("assemble", "native"), readiness(true, false))).toBe(false);
+  expect(worksHere(state("assemble", "native", "reviewed"), readiness(true, false))).toBe(true);
+  expect(worksHere(state("assemble", "other"), ready)).toBe(false);
+  expect(worksHere(state("adapt", "native"), ready)).toBe(false);
+});
+
+test.each(["built", "reviewed"])("Setup at %s needs another person when self-approval is closed", step => {
+  expect(worksHere(state("assemble", "native", step), readiness(false, true))).toBe(false);
+});
+
+test.each(["PENDING", "QUORUM_MET", "CONSUMED", "DENIED", "CHANGES_REQUESTED"])(
+  "Setup respects the %s decision on a request for sign-off", status => {
+    expect(worksHere(state("assemble", "native", "reviewed"), readiness(true, true, status))).toBe(false);
+  });

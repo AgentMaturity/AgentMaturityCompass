@@ -157,3 +157,20 @@ describe("HL-18: the smaller-of rule (the compaction-smaller-of switch)", () => 
     expect(resolveRouteCompaction({ threshold: 0.9 }, route, snapshot(), "smaller-of")).toMatchObject({ threshold: 0.9, reserveTokens: null });
   });
 });
+
+it.each([
+  ["openai", 24000, 6000, 13200],
+  ["openai", 24000, 2048, 19200],
+  ["openai", 128000, 16384, 102400],
+  ["openai", 128000, 32000, 87808],
+  ["ollama", 32000, 8192, 25600]
+] as const)("%s with a %i token window and %i tokens for the answer compacts at %i", (providerId, contextWindowTokens, max_tokens, start) => {
+  const result = resolveRouteCompaction({ contextWindowTokens }, { providerId, model: "example", params: { max_tokens } }, null);
+  expect(result.reserveTokens == null ? result.threshold * contextWindowTokens : contextWindowTokens - result.reserveTokens).toBe(start);
+});
+
+it("explicit compaction choices count before the answer allowance", () => {
+  const chosen = { ...route, params: { generationConfig: { maxOutputTokens: 6000 } } };
+  expect(resolveRouteCompaction({ contextWindowTokens: 24000, threshold: 0.7 }, chosen, null)).toMatchObject({ threshold: 0.7, reserveTokens: null });
+  expect(resolveRouteCompaction({ contextWindowTokens: 24000, reserveTokens: 5000 }, chosen, null).reserveTokens).toBe(5000);
+});

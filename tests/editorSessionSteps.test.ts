@@ -59,7 +59,8 @@ vi.mock("../src/prompt/context/nativeResourceStatus.js", () => ({
   bindNativeMcpResourceStatus: () => "notes",
   projectNativeResourceStatus: ({ mcp }: { mcp: string[] }) => ({ mcp })
 }));
-vi.mock("../src/rules/commandQuestions.js", () => ({}));
+vi.mock("../src/rules/commandQuestions.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/commandQuestions.js")>(),}));
 vi.mock("../src/skills/skillTurn.js", () => ({ workspaceSkillRoots: () => [] }));
 vi.mock("../src/lifecycle/admitNativeUpdate.js", () => ({ NativeUpdatePolicyRefused: class extends Error {} }));
 vi.mock("../src/acp/acpClientServers.js", () => ({ EDITOR_SERVERS_LEFT_OUT: "left-out" }));
@@ -79,13 +80,20 @@ vi.mock("../src/acp/acpPersonWait.js", () => ({
 vi.mock("../src/acp/acpCommittedStream.js", () => ({ COMMITTED_CURSOR_START: { projected: 0 }, projectCommittedTail: io.project }));
 vi.mock("../src/ledger/encryption/ledgerCipher.js", () => ({ evidenceWithOpenedMetadata: (_: string, row: unknown) => row }));
 vi.mock("../src/session/readNativeSessionEvents.js", () => ({ readNativeSessionEvents: io.last }));
-vi.mock("../src/setup/nativeChatSteps.js", () => ({ LIVE_STEP: "step ", createStepReader: () => ({ read: () => ({ kind: "call" }) }) }));
-vi.mock("../src/llm/request/anthropicMessagesEncoder.js", () => ({ ANTHROPIC_MESSAGES_ENCODER_ID: "anthropic" }));
-vi.mock("../src/llm/request/openaiResponsesEncoder.js", () => ({ OPENAI_RESPONSES_ENCODER_ID: "responses" }));
-vi.mock("../src/llm/request/openaiChatEncoder.js", () => ({ OPENAI_CHAT_ENCODER_ID: "chat" }));
-vi.mock("../src/llm/providers/geminiContract.js", () => ({ GEMINI_CONTENT_ID: "gemini" }));
-vi.mock("../src/llm/providers/ollamaContract.js", () => ({ OLLAMA_CHAT_ID: "ollama" }));
-vi.mock("../src/llm/providers/deepseekContract.js", () => ({ DEEPSEEK_CHAT_ID: "deepseek" }));
+vi.mock("../src/setup/nativeChatSteps.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeChatSteps.js")>(), LIVE_STEP: "step ", createStepReader: () => ({ read: () => ({ kind: "call" }) }) }));
+vi.mock("../src/llm/request/anthropicMessagesEncoder.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/request/anthropicMessagesEncoder.js")>(), ANTHROPIC_MESSAGES_ENCODER_ID: "anthropic" }));
+vi.mock("../src/llm/request/openaiResponsesEncoder.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/request/openaiResponsesEncoder.js")>(), OPENAI_RESPONSES_ENCODER_ID: "responses" }));
+vi.mock("../src/llm/request/openaiChatEncoder.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/request/openaiChatEncoder.js")>(), OPENAI_CHAT_ENCODER_ID: "chat" }));
+vi.mock("../src/llm/providers/geminiContract.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/providers/geminiContract.js")>(), GEMINI_CONTENT_ID: "gemini" }));
+vi.mock("../src/llm/providers/ollamaContract.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/providers/ollamaContract.js")>(), OLLAMA_CHAT_ID: "ollama" }));
+vi.mock("../src/llm/providers/deepseekContract.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/llm/providers/deepseekContract.js")>(), DEEPSEEK_CHAT_ID: "deepseek" }));
 
 const workspace = process.env.AMC_HOME!;
 type Options = Parameters<typeof prepareAcpNativeSession>[0];

@@ -43,7 +43,8 @@ vi.mock("../../src/fleet/registry.js", async importOriginal => ({
 vi.mock("../../src/auth/authApi.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/auth/authApi.js")>(), usersConfigPath: (workspace: string) => workspace, listVerifiedUsers: () => ({ users: [{}, {}] })
 }));
-vi.mock("../../src/session/chatRows.js", () => ({
+vi.mock("../../src/session/chatRows.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/session/chatRows.js")>(),
   listChats: (_workspace: string, agent: string, options: { signedIn?: string }) => {
     const row = { number: "1", name: "../../Plan!", begun: "browser", at: 100, sessionId: "safe" };
     return { rows: options.signedIn === undefined ? [] : agent === "desk" ? [row] : [row,

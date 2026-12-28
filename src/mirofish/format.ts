@@ -1,15 +1,13 @@
 /**
  * Mirofish CLI output formatting — consistent with AMC cliFormat.ts patterns.
  */
-import { success } from "../cliFormat.js";
+import { dim, error, success, warning } from "../cliFormat.js";
 import chalk from "chalk";
 import type { SimulationResult, StressResult } from "./types.js";
 
 const g = success;
-const amber = chalk.hex("#f59e0b");
-const red = chalk.hex("#ef4444");
-const dim = chalk.gray;
-const muted = chalk.hex("#6b7280");
+const amber = warning;
+const red = error;
 
 const BOX = {
   tl: "┌", tr: "┐", bl: "└", br: "┘",
@@ -218,7 +216,7 @@ export function formatScenarioList(
     lines.push(`  ${g("•")} ${chalk.bold(s.name)}`);
     lines.push(`    ${dim(s.description.trim().split("\n")[0]!)}`);
     if (s.tags.length > 0) {
-      lines.push(`    ${muted(s.tags.map((t) => `#${t}`).join(" "))}`);
+      lines.push(`    ${dim(s.tags.map((t) => `#${t}`).join(" "))}`);
     }
     lines.push("");
   }

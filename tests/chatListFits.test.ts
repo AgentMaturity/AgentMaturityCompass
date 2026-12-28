@@ -1,10 +1,17 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
+import "./helpers/mockFence.js";
+import { matchesToolSelection } from "../src/agent/agentToolset.js";
+import { nativeTaskTools } from "../src/studio/nativeTaskTools.js";
+import type { NativeTaskDescriptor } from "../src/studio/nativeTaskDescriptors.js";
+import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
+import { folder, removeFolders, sign } from "./helpers/aiRules.js";
+import { agentCall, OWNER_ONE } from "./helpers/agentCall.js";
 import { starterToolsText } from "../src/setup/startingRules.js";
-import { listFits, onlyQuestionsDiffer, rulesCopyPath } from "../src/toolhub/listFits.js";
+import { listOfChat, listFits, onlyQuestionsDiffer, rulesCopyPath } from "../src/toolhub/listFits.js";
 import { toolsConfigSchema, type ToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { sha256Hex } from "../src/utils/hash.js";
 
@@ -44,4 +51,55 @@ test("the starting copy must be a regular file with the exact bytes for this cha
     writeFileSync(path, after);
     expect(listFits(dir, pinned, snapshot)).toBe(false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "list-fits"); });
+afterEach(() => { removeFolders(); vi.unstubAllEnvs(); });
+
+function pinnedChat(workspace: string) {
+  const toolsDigest = loadVerifiedToolsConfigSnapshot(workspace).digestSha256!;
+  const task = { tools: "workspace", toolsDigest, toolNames: ["fs.read"] } as NativeTaskDescriptor;
+  const open = () => nativeTaskTools({ workspace, amcHome: undefined, unconfinedShell: false, validationConfig: undefined });
+  const page = open();
+  return {
+    continued(expected: boolean) {
+      const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
+      expect(matchesToolSelection(workspace, snapshot, toolsDigest, ["fs.read"])).toBe(expected);
+      expect(listOfChat(workspace, toolsDigest)).toBe(expected ? snapshot.digestSha256 : toolsDigest);
+      for (const current of [page, open()]) {
+        if (expected) expect(() => current.assertToolPin(task)).not.toThrow();
+        else expect(() => current.assertToolPin(task)).toThrow("The tools have changed.");
+      }
+    }
+  };
+}
+
+test.each([true, false])("the page and terminal accept another closed name and stop when it opens (commands %s)", async commands => {
+  const dir = folder(commands ? read(after) : undefined), first = pinnedChat(dir);
+  await sign(dir, { closed: { name: "customers.csv", on: true } });
+  first.continued(true);
+  const second = pinnedChat(dir);
+  await sign(dir, { closed: { name: "customers.csv", on: false } });
+  second.continued(false);
+});
+
+test("removing a tool stops the chat even when its remaining names are available", async () => {
+  const dir = folder(), chat = pinnedChat(dir);
+  await sign(dir, { names: ["delegate"], on: false });
+  chat.continued(false);
+});
+
+test("a new environment name stops an open page chat", async () => {
+  const dir = folder(read(after)), chat = pinnedChat(dir);
+  await sign(dir, { limits: { name: "DATABASE_URL", on: true } });
+  chat.continued(false);
+});
+
+test("a pending change cannot write a file closed while the person was reading", async () => {
+  const workspace = folder(), name = "customers.csv";
+  const result = await agentCall({ workspace, tool: "fs.write", args: { path: name, content: "changed" }, voters: [OWNER_ONE],
+    answerWith: async () => { await sign(workspace, { closed: { name, on: true } }); } });
+  expect(result.asked).toEqual(["fs.write"]);
+  expect(result.outcome).not.toBe("OK");
+  expect(existsSync(join(workspace, name))).toBe(false);
 });

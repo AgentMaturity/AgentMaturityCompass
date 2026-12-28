@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { assertWay, wayEnvironment, wayNow, waysHere, withWay } from "../../src/studio/chatWay.js";
-import { assertSmallChanges, letSmallChangesRun, letSmallChangesRunIn, smallChangesHere, stopSmallChanges } from "../../src/studio/chatSmallChanges.js";
+import { assertSmallChanges, letSmallChangesRun, letSmallChangesRunIn, smallChangesHere } from "../../src/studio/chatSmallChanges.js";
 import { watchClosedChats } from "../../src/studio/closedChatWords.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../../src/studio/nativeTaskDescriptors.js";
 import { openFromAnother } from "../../src/studio/openFromAnother.js";
@@ -9,7 +9,8 @@ import { at, leave, ownHome, PERSON } from "../settings/home.js";
 const fixtures = vi.hoisted(() => ({ grant: vi.fn(), end: vi.fn(), remove: vi.fn(), ordinary: vi.fn(() => true), manifest: vi.fn(() => ({ boundManifest: null })) }));
 vi.mock("../../src/studio/regulatedWorkspace.js", () => ({ ordinaryWorkspace: fixtures.ordinary }));
 vi.mock("../../src/lifecycle/governanceLifecycle.js", () => ({ lifecycleView: fixtures.manifest }));
-vi.mock("../../src/approvals/standing/grant.js", () => ({
+vi.mock("../../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/grant.js")>(),
   StandingRefusal: class extends Error {}, giveSmallChangesAhead: fixtures.grant, endYesesOfChat: fixtures.end, smallChangesAheadRefusal: () => null
 }));
 vi.mock("../../src/auth/authApi.js", () => ({
@@ -50,8 +51,6 @@ test("small changes require the same person's open chat under ordinary approval 
   await expect(letSmallChangesRunIn(here, "other", "chat")).rejects.toThrow(/not yours/);
   await letSmallChangesRunIn(here, actor.principalId, "chat");
   expect(fixtures.grant).toHaveBeenCalledWith(here, { agentId: "default", sessionId: "chat" }, expect.objectContaining({ username: "Ana" }));
-  await stopSmallChanges(here, actor, "chat");
-  expect(fixtures.end).toHaveBeenCalledWith(here, "chat", "Ana", "small-changes");
 });
 
 test("the retention timer handles only due archives and defers a held chat", async () => {

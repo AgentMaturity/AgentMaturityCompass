@@ -10,13 +10,13 @@ import { peopleState } from "../auth/firstPerson.js";
 import type { UserRole } from "../auth/roles.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { newestSignedRows } from "../governor/newestSignedRow.js";
-import { peopleWho, type RulesInForce } from "../governor/yesOutcomes.js";
+import { peopleWho, rulesInForce, type RulesInForce } from "../governor/yesOutcomes.js";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { houseChanged } from "../org/houseEvents.js";
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
-import { regulatedWorkspace } from "../studio/regulatedWorkspace.js";
+import { ordinaryWorkspace } from "../studio/regulatedWorkspace.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -75,8 +75,15 @@ export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boo
     const planned = loadActiveCompiledPolicy(workspace)?.runtimePolicy.approvals[actionClass];
     if (planned !== undefined && !alone(planned)) return `A signed plan asks two people for ${what}. That stays until the plan itself asks for one.`;
   } catch { return "AMC could not check the signed plan, so two people have to say yes."; }
-  // Regulated work needs the name of the owner, and only the page asks for that.
-  return terminal && regulatedWorkspace(workspace) ? "This workspace needs a named owner for that." : null;
+  return terminal ? namedOwnerRefusal(workspace, rules) : null;
+}
+/** Why the terminal makes no rule less strict here, or null: only the page asks for the name and the password of an owner. That counts for regulated work, a signed plan, an organisation's rules and more than one account. */
+export function namedOwnerRefusal(workspace: string, rules: RulesInForce = rulesInForce(workspace)): string | null {
+  const stop = "The terminal cannot make the rules of this folder less strict.";
+  try {
+    if (!ordinaryWorkspace(workspace) || rules.organisation.state !== "none" || loadActiveCompiledPolicy(workspace) != null) return stop;
+    return typeof rolesHere(rules, true) === "string" ? stop : null;
+  } catch { return stop; }
 }
 
 /** Whether this list has a tool of the kind that asks for the own yes. */
@@ -121,7 +128,9 @@ export const keptWords = (kind: OwnYesKind): string => `Your own yes stays enoug
 
 /** Signs what `seen` said. `again` reads the rules once more, so nothing that changed in between is signed over. */
 export async function signOwnYes({ workspace, ownerId, checkOwner }: OwnYesChange, seen: OwnYesPreview, again: () => Asked): Promise<string> {
-  const beforePublish = (): void => { checkOwner(); assertOwnerMode(workspace, "policy approval edit"); };
+  // From the first file to the signing event AMC cannot judge by these rules. A refusal there would only leave them so, and the writer sees by itself when somebody else changes them.
+  let writing = false;
+  const beforePublish = (): void => { if (!writing) checkOwner(); assertOwnerMode(workspace, "policy approval edit"); };
   const changed = new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again."), path = approvalPolicyPath(workspace);
   beforePublish();
   if (previewOwnYes(again()).digest !== seen.digest) throw changed;
@@ -141,7 +150,7 @@ export async function signOwnYes({ workspace, ownerId, checkOwner }: OwnYesChang
     payload: { ownerUserId: ownerId, on, words: [seen.words[at]!], weaker: on ? [seen.weaker[at]!] : [], previousDigest: sha256Hex(bytes), digest: sha256Hex(next) } }).eventId)[0]!;
   write("started");
   try {
-    prepared.publish();
+    prepared.publish(() => { writing = true; });
     await prepared.appendSigned();
     const eventId = write("changed");
     houseChanged(workspace, "HOUSE_RULES_CHANGED");

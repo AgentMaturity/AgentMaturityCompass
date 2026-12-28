@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
+import { listApprovalInbox } from "../src/approvals/approvalInbox.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
@@ -62,6 +64,15 @@ async function run(extra: readonly string[]) {
 const goal = (rounds: string, ...extra: string[]) => run(["--tools", "workspace", "--delegate", "--goal-rounds", rounds, "--json", ...extra]);
 const goalRows = (sessionId: string) => readNativeSessionEvents(dir, sessionId).map(row => JSON.parse(row.meta_json) as Record<string, unknown>)
   .filter(meta => meta.kind === "native-goal-check");
+
+/** A person who waits for the question of the run and says no. */
+async function sayNo(): Promise<void> {
+  await vi.waitFor(() => {
+    const [asked] = listApprovalInbox({ workspace: dir, agentId: "default", status: "PENDING" });
+    decideApprovalForIntent({ workspace: dir, agentId: "default", approvalId: asked!.request.approvalRequestId, decision: "DENIED", mode: "SIMULATE",
+      reason: "not now", username: "robin", userId: "robin", userRoles: ["OWNER"], reviewerAuthentication: "authenticated" });
+  }, { timeout: 60_000, interval: 100 });
+}
 
 describe("the check plan of a goal run", () => {
   it("refuses --goal-rounds with no signed checks and no --validate, before any session", async () => {
@@ -144,8 +155,8 @@ describe("the check plan of a goal run", () => {
 
   it("stops unavailable when the check cannot run", async () => {
     signChecks("true");
-    // The run's approval mode asks about the shell, and nobody answers in a headless run: the check is denied.
-    const result = await goal("3", "--approval-mode", "default");
+    // The run's approval mode asks about the shell, and a person says no: the check is denied.
+    const [result] = await Promise.all([goal("3", "--approval-mode", "default"), sayNo()]);
     expect(result.json?.goalRounds).toMatchObject({ rounds: 1, stoppedBy: "check-unavailable" });
     expect(result.json?.exitCode).toBe(1);
   }, 90_000);

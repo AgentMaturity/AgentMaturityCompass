@@ -116,7 +116,7 @@ export function record(view) {
   const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
         A record does not tell you whether the answer is correct.</p>${verdict(t, view.fail)}`;
   const checked = html`${view.observed && html`<small>Status of ${stamp(view.observed)}</small>`}
-      <button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`;
+      ${!view.pending && html`<button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`}`; // admission.js has one of its own then
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
     ${t.trial && reviews(view.reviews)}
     ${!quiet && state}

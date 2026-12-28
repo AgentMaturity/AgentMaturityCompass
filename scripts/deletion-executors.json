@@ -2570,11 +2570,20 @@
     {
       "siteId": "src/setup/nativeChatClipboard.ts:rmSync:526067f4c584025b:1",
       "path": "src/setup/nativeChatClipboard.ts",
-      "line": 31,
+      "line": 49,
       "call": "rmSync",
       "source": "if (folder !== null) try { rmSync(folder, { recursive: true, force: true }); } catch { /* only this person can read it, and the system clears its temporary folder */ }",
       "status": "non-data-exempt",
       "reason": "Removes only AMC's own copies of clipboard pictures, in the private temporary folder that this chat made. The clipboard and the files of the person stay."
+    },
+    {
+      "siteId": "src/setup/nativeChatClipboard.ts:rmSync:48601d2f288d2ae3:1",
+      "path": "src/setup/nativeChatClipboard.ts",
+      "line": 77,
+      "call": "rmSync",
+      "source": "if (!keep) rmSync(path, { force: true });",
+      "status": "non-data-exempt",
+      "reason": "A picture from the clipboard that could not be saved whole is taken away again, inside the private folder that this chat made for it."
     },
     {
       "siteId": "src/setup/nativeChatEditor.ts:rmSync:526067f4c584025b:1",
@@ -2801,16 +2810,25 @@
     {
       "siteId": "src/toolhub/copyResult.ts:rmSync:ed0e88cf1a819dbe:1",
       "path": "src/toolhub/copyResult.ts",
-      "line": 135,
+      "line": 150,
       "call": "rmSync",
       "source": "} finally { rmSync(patch, { force: true }); }",
       "status": "non-data-exempt",
       "reason": "Takes away AMC's own patch file with a random name after the taking over; it holds nothing that the copy does not hold."
     },
     {
+      "siteId": "src/toolhub/copyResult.ts:rmSync:c25c68f7ba5e3b5e:1",
+      "path": "src/toolhub/copyResult.ts",
+      "line": 150,
+      "call": "rmSync",
+      "source": "} finally { rmSync(index, { force: true }); rmSync(patch, { force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "The list of Git and the patch of one taking over have a name that nobody knows before, and AMC takes them away when it ends."
+    },
+    {
       "siteId": "src/toolhub/folderCopy.ts:rmSync:4c3fa13f3e1915e1:1",
       "path": "src/toolhub/folderCopy.ts",
-      "line": 148,
+      "line": 152,
       "call": "rmSync",
       "source": "if (isRealFolder(top) && realpathSync.native(top) === top) rmSync(top, { recursive: true });",
       "status": "non-data-exempt",
@@ -2819,11 +2837,20 @@
     {
       "siteId": "src/toolhub/folderCopy.ts:rmSync:45d8a11f0f659a4c:1",
       "path": "src/toolhub/folderCopy.ts",
-      "line": 149,
+      "line": 153,
       "call": "rmSync",
       "source": "if (entry !== null) rmSync(entry, { recursive: true });",
       "status": "non-data-exempt",
       "reason": "Takes away the folder and the entry of a copy that a person removes after every change in it stands in a commit, or that AMC could not finish; its branch stays."
+    },
+    {
+      "siteId": "src/toolhub/sendBranch.ts:rmSync:b2a02b365d25e2c9:1",
+      "path": "src/toolhub/sendBranch.ts",
+      "line": 175,
+      "call": "rmSync",
+      "source": "} finally { rmSync(own, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "push made this private folder itself with mkdtemp a moment before, under the home of AMC. It is an empty Git folder that names the server and borrows the commits of the project; the commits stay where they are. No answer and no record lies in it."
     },
     {
       "siteId": "src/toolhub/toolhubExecutors/windowsWrite.ts:unlinkSync:f77d99eaa109a82a:1",

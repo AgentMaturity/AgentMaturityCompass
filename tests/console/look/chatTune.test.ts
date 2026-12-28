@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { CLAUDE, GPT, QWEN, SHORT, clinic, firstDay, withChat, type Chatting } from "./clinic.js";
 import { keyStore } from "./keyStandIn.js";
 import { cutOff, faint, outOfReach, tooSmall } from "./measure.js";
@@ -626,4 +626,27 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
 test("the page of the chat has the style of the rows", () => {
   expect(readFileSync("src/console/pages/chat.html", "utf8")).toContain("./assets/look/parts/rows.css");
+});
+
+test.each([true, false])("Use for all new chats keeps the sizes of other AIs with account %s", async account => {
+  const { tuneActs } = await import("../../../src/console/assets/chat/tune.js");
+  const api = await import("../../../src/console/assets/api.js");
+  const choices = await import("../../../src/console/assets/choices.js");
+  const size = "ai.memory-size", before = { small: "16000", other: "48000" };
+  const server = vi.spyOn(api, "apiNativeRequest").mockResolvedValue({ settings: [{ id: size, value: before }] });
+  const save = vi.spyOn(api, "keepChoices").mockResolvedValue(undefined);
+  const user: () => { settings?: object } = () => account ? { settings: {} } : {};
+  const reader: { getCurrentUser: () => ReturnType<typeof user> | null } = api;
+  vi.spyOn(reader, "getCurrentUser").mockImplementation(user);
+  vi.spyOn(choices, "chosenHere").mockReturnValue(account ? {} : { [size]: before });
+  const state = { tune: { [size]: { small: "32000" } } };
+  const page = { state, shut: vi.fn(), toast: vi.fn() };
+  try {
+    await tuneActs["tune-keep"]("", null, page);
+    expect(server).toHaveBeenCalledTimes(account ? 1 : 0);
+    if (account) expect(server).toHaveBeenCalledWith("/api/v1/settings");
+    expect(save).toHaveBeenCalledExactlyOnceWith({ [size]: { small: "32000", other: "48000" } });
+    expect(state.tune[size]).toEqual({ small: "32000" });
+    expect(page.toast).toHaveBeenCalledWith("New chats start with these settings now.");
+  } finally { vi.restoreAllMocks(); }
 });

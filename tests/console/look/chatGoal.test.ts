@@ -95,7 +95,7 @@ test.each([true, false])("a folder copy works without commands on a new or open 
 test.each([[true, true], [true, false], [false, true], [false, false]])("the goal shows watched files for owner %s with watch %s", async (owner, watch) => {
   const api = page();
   if (owner) api.me.roles.push("OWNER");
-  get.mockResolvedValue({ data: { checks: { checks: [{ title: "unit tests", allowed: true }], watch: watch ? ["tests/**"] : [] } } });
+  get.mockResolvedValue({ data: { checks: { checks: [{ title: "unit tests", allowed: true }], tells: true, watch: watch ? ["tests/**"] : [] } } });
   await goal(api, box.value);
   expect(get).toHaveBeenCalledWith("/api/v1/policy/ai-rules");
   const text = String(api.show.mock.calls[0]?.[0]);

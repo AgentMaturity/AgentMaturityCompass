@@ -130,8 +130,8 @@ export class NativeValidationRepair {
   }
 
   /** Public checks keep their original tool authority and frozen commands, with the same repair deadline. */
-  validationTools(tools: AgentToolSeam): Pick<AgentToolSeam, "execute"> {
-    return { execute: async request => {
+  validationTools(tools: AgentToolSeam): Pick<AgentToolSeam, "execute" | "supportsEffectGuard"> {
+    return { ...(tools.supportsEffectGuard === true ? { supportsEffectGuard: true as const } : {}), execute: async request => {
       try { this.assertReady(); } catch { return denied("Repair budget stopped public validation dispatch."); }
       const result = await tools.execute({ ...request, beforeEffect: () => {
         try { this.assertReady(); return request.beforeEffect === undefined ? null : request.beforeEffect(); }

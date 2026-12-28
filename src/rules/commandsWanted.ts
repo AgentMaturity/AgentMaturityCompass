@@ -1,6 +1,7 @@
 /** The moment when an AI needs a command in a folder without commands, or a web page of a site that is closed: `ask_user` takes that too, and a person decides. */
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
+import type { Need } from "../tools/builtin/askUserTool.js";
 
 function signedList(workspace: string): ToolsConfig | null {
   try {
@@ -14,6 +15,9 @@ export function commandsOff(workspace: string): boolean {
   const list = signedList(workspace);
   return list !== null && !list.tools.allowedTools.some(({ name }) => name === "bash");
 }
+
+/** What an AI may name here instead of a question. The folder is one outside this one, for reading (./openFolders.ts). In a copy of the folder no command runs and no other folder opens (src/tools/chatCopy.ts). */
+export const needsHere = (workspace: string, folderCopy?: string): readonly Need[] => folderCopy !== undefined ? ["page"] : [...(commandsOff(workspace) ? ["command"] as const : []), "page", "folder"];
 
 /** Why nobody can switch commands on here, for the AI, or null. */
 async function commandsStay(workspace: string): Promise<string | null> {

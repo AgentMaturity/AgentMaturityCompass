@@ -94,3 +94,24 @@ test("the monthly stop includes this chat and its helpers, respects a lower stop
   expect(chatMonthStop("w", chat)).toBeNull();
   expect(() => assertMonth("w", person, "openai")).toThrow(/could not count/);
 });
+
+test("a month's search allowance counts this chat and its helper once each", () => {
+  const ai = { provider: "openai", model: "known" } as const, chat = { ...ai, principalId, sessionId: "main" };
+  const now = new Date(2026, 11, 15).getTime();
+  const price = (session: string, usd: number, ts = now, token = "search") => ({
+    ...row(session, "audit", { auditType: "NATIVE_WEB_SEARCH_COST", token, request: 1, usd }), session_id: session, ts
+  });
+  budget.scan.mockReturnValue([chat, { ...chat, principalId: "session:LOCAL_USER:9b2f4c1e-0a55-4d0e-8a77-2f6f6f0f9a10", sessionId: "another" }]);
+  budget.limit.mockReturnValue(1);
+  budget.report.mockReturnValue({ buckets: [] });
+  budget.project.mockReturnValue({ attributedSubtotalUsd: 0, status: "complete", requests: [] });
+  budget.rows.mockReturnValue([
+    { ...row("delegate", "agent_delegation_started", { childSessionId: "helper" }), session_id: "main", ts: now },
+    price("main", 0.012), price("helper", 0.011), price("another", 0.018),
+    price("helper", 0.015, new Date(2026, 10, 20).getTime(), "earlier")
+  ]);
+  expect(personMonth("w", person, now)?.usd).toBeCloseTo(0.023, 6);
+  expect(monthStop("w", person, ai, null, now)).toBeCloseTo(0.977, 6);
+  expect(monthStop("w", person, ai, "main", now)).toBeCloseTo(0.989, 6);
+  expect(() => assertMonthHas("w", person, ai.provider, 0.98, now)).toThrow("Less than 98 cents");
+});

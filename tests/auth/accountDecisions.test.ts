@@ -1,14 +1,17 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { handleAccountRoute } from "../../src/api/accountRouter.js";
 import type { NativeTaskApiContext } from "../../src/api/nativeTasksRouter.js";
+import { ownSignInMs } from "../../src/auth/signInTime.js";
 import { lendCli } from "../../src/auth/accountTimes.js";
 import { asItCounts, assertEndDay, createUserRecord, endOfDay, needsSecondStep, remainingOwner, type UsersFile } from "../../src/auth/userSchema.js";
 import { phoneLinked, secondStepOf } from "../../src/auth/secondStep.js";
 import { callRoute } from "../helpers/routeCall.js";
-import { at, ownHome } from "../settings/home.js";
+import { installLayer } from "../helpers/managedLayer.js";
+import { at, leave, ownHome } from "../settings/home.js";
 
+vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 const accounts = vi.hoisted(() => ({
-  read: vi.fn<() => UsersFile>(), signer: vi.fn(), factor: vi.fn(), code: vi.fn(), revoke: vi.fn(), forget: vi.fn(), link: vi.fn(),
+  read: vi.fn<() => UsersFile>(), signer: vi.fn(), factor: vi.fn(), code: vi.fn(), revoke: vi.fn(), retire: vi.fn(), forget: vi.fn(), link: vi.fn(),
   password: vi.fn(), set: vi.fn(), give: vi.fn(), record: vi.fn(), audit: vi.fn(), sign: vi.fn(), confirm: vi.fn(), probe: vi.fn()
 }));
 vi.mock("../../src/auth/authApi.js", () => ({
@@ -24,11 +27,11 @@ vi.mock("../../src/auth/authApi.js", () => ({
   respondUsersMutationError: () => false
 }));
 vi.mock("../../src/auth/browserSignIn.js", () => ({ giveSignIn: accounts.give, seenFrom: () => "browser" }));
-vi.mock("../../src/auth/signInTime.js", () => ({ ownSignInMs: () => 60000 }));
+
 vi.mock("../../src/auth/ownerFactor.js", () => ({ factorGeneration: accounts.factor, factorConfigured: accounts.factor, forgetFactor: accounts.forget, checkOwnerCode: accounts.code }));
 vi.mock("../../src/auth/passwordFromOwner.js", () => ({ assertOwnerCode: accounts.code, PasswordRefusedError: class extends Error {} }));
 vi.mock("../../src/auth/userAudit.js", () => ({ recordUserChange: accounts.record, sessionActor: () => "browser", cliActor: () => "terminal" }));
-vi.mock("../../src/auth/sessionRecords.js", () => ({ revokeUserSessions: accounts.revoke }));
+vi.mock("../../src/auth/sessionRecords.js", async importOriginal => ({ ...await importOriginal<typeof import("../../src/auth/sessionRecords.js")>(), revokeUserSessions: accounts.revoke, endOlderSignIns: accounts.retire }));
 vi.mock("../../src/studio/studioPassword.js", () => ({ sessionSigner: accounts.signer, checkStudioPassword: accounts.password, transportRefusal: () => null }));
 vi.mock("../../src/studio/studioAudit.js", () => ({ writeStudioAuditEventAsync: accounts.audit }));
 vi.mock("../../src/vault/vault.js", () => ({ vaultStatus: () => ({ unlocked: true }) }));
@@ -101,6 +104,7 @@ test("only an owner with a linked phone can require a second step for everybody"
   expect((await send("sign-in-rules", { secondStep: true })).json).toMatchObject({ code: "OWN_PHONE_FIRST" });
   accounts.factor.mockReturnValueOnce("generation");
   expect((await send("sign-in-rules", { hours: 1, secondStep: true })).json?.data).toEqual({ hours: 1, secondStep: true });
+  expect(accounts.retire.mock.calls).toEqual([[at.project, 1]]);
   expect(accounts.revoke.mock.calls).toEqual([[at.project, lee.userId]]);
   expect(secondStepOf(at.project, lee)).toBe("unlinked");
   accounts.signer.mockReturnValue(lee);
@@ -166,4 +170,29 @@ test("opening to another device requires an offered network, a free port and pai
   expect((await send("network")).body).toContain("hooks.slack.com");
   accounts.probe.mockResolvedValue({ ok: true });
   expect((await send("network/try", { ai: "openai" })).json?.data).toEqual({ ok: true });
+});
+
+test.each([168, 720])("an owner saves a sign-in limit of %i hours", async hours => {
+  expect((await send("sign-in-rules", { hours })).json?.data).toEqual({ hours, secondStep: false });
+  expect((await send("sign-in-rules")).json?.data.hours).toBe(hours);
+  expect(accounts.read().signIn?.hours).toBe(hours);
+});
+
+test("an owner can choose only listed sign-in times", async () => {
+  expect((await send("sign-in-rules", { hours: 169 })).status).toBe(400);
+  expect(accounts.read().signIn).toBeUndefined();
+});
+
+test("a personal choice of thirty days respects the workspace limit", async () => {
+  leave({ "account.sign-in-hours": "720" }, ana.userId);
+  expect(ownSignInMs(at.project, ana.userId)).toBe(8 * 3600000);
+  await send("sign-in-rules", { hours: 168 });
+  expect(ownSignInMs(at.project, ana.userId)).toBe(168 * 3600000);
+});
+
+test("an organisation's four hours yield to a shorter workspace rule", async () => {
+  installLayer({ person: { startSettings: { "account.sign-in-hours": "4" } } });
+  expect(ownSignInMs(at.project, ana.userId)).toBe(4 * 3600000);
+  expect((await send("sign-in-rules", { hours: 1 })).json?.data.hours).toBe(1);
+  expect(ownSignInMs(at.project, ana.userId)).toBe(3600000);
 });

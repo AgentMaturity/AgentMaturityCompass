@@ -102,3 +102,28 @@ test("a command in both lists does not run, and the page says so", async () => {
   await sign(dir, rule("never", "git push"));
   expect([(await view(dir)).commands!.rules!.notes, runs(dir, "git push")]).toEqual([["A command that stands in both lists does not run. Never wins."], false]);
 }, 60_000);
+
+test("the signed list and the page show command names without their values", async () => {
+  const dir = withCommands(), value = "eight123";
+  vi.stubEnv("DATABASE_URL", value);
+  const change = (on: boolean) => ({ limits: { name: "DATABASE_URL", on } });
+  const preview = await press(dir, change(true));
+  expect(preview.data?.weaker).toEqual([expect.stringContaining("DATABASE_URL may hold a key or a password")]);
+  const signed = await sign(dir, change(true));
+  expect(line(dir).nativeSandbox?.environmentNames).toEqual(["DATABASE_URL"]);
+  const page = await view(dir);
+  expect(page.limits?.names).toEqual([{ name: "DATABASE_URL", set: true }]);
+  expect(JSON.stringify([preview, signed, page, listText(dir)])).not.toContain(value);
+  const removed = await sign(dir, change(false));
+  expect(removed.weaker).toEqual([]);
+  expect(line(dir).nativeSandbox).not.toHaveProperty("environmentNames");
+  expect((await view(dir)).limits?.names).toEqual([]);
+});
+
+test("the page refuses a value in place of a command name without repeating it", async () => {
+  const dir = withCommands();
+  const result = await press(dir, { limits: { name: "DATABASE_URL=eight123", on: true } });
+  expect(result.error).toContain("Write the name alone");
+  expect(JSON.stringify(result)).not.toContain("eight123");
+  expect(line(dir).nativeSandbox).not.toHaveProperty("environmentNames");
+});

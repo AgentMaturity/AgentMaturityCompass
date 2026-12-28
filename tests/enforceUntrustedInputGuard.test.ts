@@ -39,9 +39,8 @@ const CAT = realpathSync("/bin/cat");
  */
 const CAT_READ = ["/bin", "/usr/bin", "/usr/lib/cargo/bin/coreutils"].includes(dirname(CAT)) ? "a file outside this project (Bash: cat)" : "the output of a program that can reach outside this project (Bash: cat)";
 
-/** A Claude Code control workspace whose signed ToolHub config lets a fetch, curl and a (private) read through today. */
-function workspaceWith(mode: InputGuardMode, readIsPrivate = true): string {
-  const workspace = claudeWorkspace();
+/** A control workspace whose signed ToolHub config lets a fetch, curl and a (private) read through today. */
+function workspaceWith(mode: InputGuardMode, readIsPrivate = true, workspace = claudeWorkspace()): string {
   const tools = defaultToolsConfig();
   for (const tool of tools.tools.allowedTools) {
     if (tool.name === "http.fetch") Object.assign(tool, { actionClass: "READ_ONLY", allow: { hostAllowlist: ["example.com"] } });
@@ -52,6 +51,8 @@ function workspaceWith(mode: InputGuardMode, readIsPrivate = true): string {
   if (mode !== "off") applyGuardrailControlProfile({ workspace, profileName: "untrusted-input-guard", source: "api", actor: "test", mode });
   return workspace;
 }
+
+const rulesWorkspace = (mode: InputGuardMode) => workspaceWith(mode, true, controlledWorkspace("guard-rules"));
 
 let calls = 0;
 function call(workspace: string, sessionId: string, name: string, toolInput?: Record<string, unknown>) {
@@ -153,7 +154,7 @@ describe("untrusted-input guard on Codex (observe only)", () => {
 
 describe("untrusted-input guard rules", () => {
   test("labels that cannot be read make a consequential call ask; a read-only one is untouched", () => {
-    const workspace = workspaceWith("enforce");
+    const workspace = rulesWorkspace("enforce");
     const tools = loadToolsConfig(workspace);
     const today = { decision: "allow" as const, reason: "Signed AMC policies allow." };
     const send = applyInputGuard({ workspace, agentId: "a", provider: "gemini-cli", sessionId: null, shownAs: "run_shell_command",
@@ -167,7 +168,7 @@ describe("untrusted-input guard rules", () => {
   });
 
   test("a changed MCP tool definition makes that tool's next consequential call ask", () => {
-    const workspace = workspaceWith("enforce");
+    const workspace = rulesWorkspace("enforce");
     const name = nativeMcpToolName("srv", "lookup");
     const config = loadToolsConfig(workspace);
     const tools = { tools: { ...config.tools, allowedTools: [...config.tools.allowedTools,
@@ -205,7 +206,7 @@ describe("untrusted-input guard rules", () => {
   });
 
   test("an agent session cannot switch the guard", () => {
-    const workspace = workspaceWith("off");
+    const workspace = rulesWorkspace("off");
     expect(() => assertInputGuardAuthority(workspace, "cli", { CLAUDECODE: "1" })).toThrow(/agent session cannot change the untrusted-input guard/);
     expect(() => assertInputGuardAuthority(workspace, "cli", {})).not.toThrow();
   });
@@ -253,6 +254,15 @@ describe("untrusted-input guard rules", () => {
       rmSync(workspace, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  test("a parent step after a link reads the parent of its target", () => {
+    const workspace = controlledWorkspace("guard-rules"), outside = controlledWorkspace("guard-outside");
+    symlinkSync(join(outside, "workspace"), join(workspace, "link"));
+    for (const root of [workspace, outside]) writeFileSync(join(root, "notes"), "text");
+    const read = (file: string) => classifyCall(workspace, { name: "process.spawn", args: { binary: "cat", argv: [file] } }, null, "Bash");
+    expect(read("workspace/../notes").untrusted).toBeNull();
+    expect(read("link/../notes").untrusted).toBe("a file outside this project (Bash: cat)");
   });
 
   test("a symlink out of the project labels the session untrusted, so a later send asks", () => {
@@ -311,7 +321,7 @@ describe("untrusted-input guard rules", () => {
   });
 
   test("shield mcp-ledger finds the last scan by its exact type; an unreadable one counts every tool as changed", () => {
-    const workspace = workspaceWith("off"), defs = mkdtempSync(join(tmpdir(), "amc-guard-mcp-"));
+    const workspace = rulesWorkspace("off"), defs = mkdtempSync(join(tmpdir(), "amc-guard-mcp-"));
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     try {
       const server = (description: string) => writeFileSync(join(defs, "s.json"), JSON.stringify({ name: "s", tools: [{ name: "lookup", description }] }));
@@ -335,7 +345,7 @@ describe("untrusted-input guard rules", () => {
   });
 
   test("a scan whose payload retention removed neither poisons the next scan nor flags MCP tools", () => {
-    const workspace = workspaceWith("enforce"), defs = mkdtempSync(join(tmpdir(), "amc-guard-mcp-"));
+    const workspace = rulesWorkspace("enforce"), defs = mkdtempSync(join(tmpdir(), "amc-guard-mcp-"));
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     try {
       writeFileSync(join(defs, "s.json"), JSON.stringify({ name: "s", tools: [{ name: "lookup", description: "look a thing up" }] }));

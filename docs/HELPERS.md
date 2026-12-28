@@ -312,17 +312,24 @@ In `amc chat`, type `/goal` and what should be true at the end:
 /goal all tests in src/a pass
 ```
 
-One line says what AMC will do: up to 5 rounds, which checks of this folder it runs after each, and your limits. **Enter** starts it. Before that you can type another number of rounds (at most 50), the files that must stay as they are, or both with a comma between them, for example `3, package.json`. `no` starts nothing. Then AMC works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
+One line says what AMC will do: up to 5 rounds, which checks of this folder it runs after each, and your limits. **Enter** starts it. Before that you can type another number of rounds (at most 50), the files that must stay as they are, or both with a comma between them, for example `3, package.json`. `no` starts nothing. After any other word, and after a file that is not there, AMC says what it does not understand and asks again. Then AMC works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
 
 - The limits of the chat in tokens and in dollars, and your limit for a month, count over all rounds of the goal.
 - With an AI whose price AMC does not know, a chat with a limit in dollars starts no goal, because AMC could not keep the limit.
-- `/goal` alone shows the last goal: its rounds, its last check and its time.
+- `/goal` alone shows the last goal: its rounds, its last check and its time. When a check failed, it also shows what that check said.
 - `/goal again` starts the last goal once more, with the same words and the same files that must stay. When one of these is not as it was at the start of that goal, AMC asks first. Nothing starts without your yes, and the new record names both fingerprints. The other files are as the last round left them.
 - **Ctrl+C** stops it.
 
-AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. Where your own yes is enough, type `a` at the first question: that check then runs after every round without a question, until the goal ends. A check that AMC cannot read whole, for example `sh check.sh`, gets no `a`, so AMC asks each time. Where the signed approval rules ask other people before a command, each check waits for them, and AMC says so before the first round. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay. When the AI asks to change such a file, the question in the terminal says that a yes ends the goal.
+AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. Where your own yes is enough, type `a` at the first question: that check then runs after every round without a question, until the goal ends. A check that AMC cannot read whole, for example `sh check.sh`, gets no `a`, so AMC asks each time. A check that a rule of the folder lets run without a question does not ask at all. The line before the start says which of the checks ask. Where the signed approval rules ask other people before a command, each check waits for them, and AMC says so before the first round. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay. When the AI asks to change such a file, the question in the terminal says that a yes ends the goal.
 
-A goal needs a check. `amc tools checks suggest --write` finds the ones of the project, and an owner chooses and signs them. `/checks` runs them once. You can also start the chat with `--validation-config` and `--validate`, or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
+A goal needs three things in the signed list of the folder: commands, a check, and helpers, because one works in each round. When one of them is missing, `/goal` says so and brings all of it in one paper:
+
+1. AMC proposes the tests of the project as the check. It knows the usual ones of `package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml` and a `Makefile`. A command that only tidies the files, such as `npm run format`, passes at any time. So it does not count as the check of a goal. AMC knows such a command only by its usual name, so do not name another one yourself. **Enter** takes the proposal, or you type another command. When AMC finds none, it asks which command shows that the goal is reached, for example `sh check.sh`.
+2. The paper names everything that changes, and what gets less strict. You sign it with `y`, and the goal starts. Without your `y` nothing changes and nothing starts.
+
+From then on the check also runs after every answer that changed files. Where two people have to say yes, or where AMC cannot check the rules, it names the one thing to do and starts nothing. In a workspace for regulated work the named owner adds what is missing on the page **What an AI may do**. A folder that you trusted by hand has new rules after the signature, so trust it again with `amc trust workspace` before the goal starts.
+
+You can also add checks before that: on the page **What an AI may do**, under **Checks after a change**, or with `amc tools checks suggest --write`. A chat that was started with `--validation-config` and `--validate` takes those checks. Or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
 
 ```yaml
 tools:
@@ -333,7 +340,7 @@ tools:
         command: npm test
 ```
 
-`bash` (`actionClass: WRITE_HIGH`) and `delegate` must be in the signed list too: a check is a command, and each round is a helper. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
+In that file, commands are `bash` (`actionClass: WRITE_HIGH`) and helpers are `delegate`. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
 
 A round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. In `amc sessions list` it stands as "Goal:" and your words. The AI of the chat sees the changed files, and not the talk of the rounds.
 
@@ -343,6 +350,18 @@ Every helper has a signed record of its own in the evidence of the workspace, wi
 
 ## In the terminal
 
-`amc chat --tools workspace --delegate` starts a chat in which the AI may ask helpers. Without these words a chat in the terminal works alone, and only `/goal` uses helpers there. `/rules` in the chat says which of the two it is.
+A new `amc chat` follows the same switch. With **May use helpers** on, its AI can send out helpers when the chat has the tools of the folder. The first lines say how many at once, and for how long.
+
+- `amc settings set chat.helpers on` switches it on for all new chats. `amc chat --set chat.helpers=on` does it for one chat.
+- In the terminal helpers only read, and they think like the chat. The first lines say so, also when the page allows them more.
+- The chat shows a helper as a step, "Asked a helper:" with its task. `/show 1` opens what it said.
+- When the chat asks you before everything, a helper asks too, under its own name.
+- While the AI only plans (`/plan`), it reads by itself and sends out no helper.
+- A chat keeps the helpers that it began with, also after `amc chat --continue`. A copy with `--tools none` or `--only-tools` has none. A chat from the browser brings its helpers along, and in the terminal they only read.
+- When the folder did not sign `delegate`, the chat starts without helpers and says so.
+
+`/rules` in the chat says what helpers may do. `/goal` works in rounds of its own and does not need the switch.
+
+`amc chat --tools workspace --delegate` starts a chat whose helpers may do what the chat may do. `--delegate-scope READ_ONLY` lets them only read. `--no-delegate` starts a chat without helpers.
 
 `amc agent-loop run --tools workspace --delegate "<task>"` lets the AI of one run hand work to helpers. The switch on the page does not count there. [Native delegation limits](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_DELEGATION_LIMITS.md) says how to set limits.

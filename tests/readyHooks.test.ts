@@ -1,6 +1,6 @@
 /** The two hooks that AMC writes itself, run by a real `sh`. */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -114,4 +114,35 @@ describe.skipIf(process.platform === "win32")("keeping the AI away from files", 
     const { status } = spawnSync("sh", ["-c", hook.script], { input: "{}", env: { PATH: process.env.PATH, AMC_WORKSPACE: "/elsewhere", AMC_HOOK_FILES: "/here/a.txt" } });
     expect(status).toBe(2);
   });
+});
+
+describe("a formatter for all folders", () => {
+  for (const shell of ["/bin/sh", "/bin/dash"].filter(path => existsSync(path))) {
+    it(`checks each program before formatting with ${shell}`, () => {
+      program("shfmt");
+      const target = at("words.sh"), good = join(programs, "shfmt"), link = join(base, "alias"), ring = join(base, "ring");
+      writeFileSync(target, "");
+      symlinkSync(folder, link);
+      const check = (path: string, workspace = folder, PATH = "/usr/bin:/bin") => {
+        const { script } = formatHook({ name: "shfmt", path }, folder, () => true);
+        return spawnSync(shell, ["-c", script], { encoding: "utf8", env: { PATH, AMC_WORKSPACE: workspace, AMC_HOOK_FILES: target } });
+      };
+      expect(formatHook({ name: "shfmt", path: good }, folder).script).not.toContain("readlink");
+      expect(check(good)).toMatchObject({ status: 0, stderr: "" });
+      expect(readFileSync(target, "utf8")).toBe("tidy\n");
+      symlinkSync(good, at("shfmt"));
+      for (const path of [at("shfmt"), join(link, "shfmt"), ...(existsSync(folder.toUpperCase()) ? [at("shfmt").toUpperCase()] : [])]) {
+        expect(check(path)).toMatchObject({ status: 2, stderr: expect.stringContaining("an AI could change it") });
+      }
+      for (const workspace of ["", join(base, "gone")]) expect(check(good, workspace)).toMatchObject({ status: 2, stderr: expect.stringContaining("did not find the folder") });
+      expect(check(good, folder, programs)).toMatchObject({ status: 2, stderr: expect.stringContaining("did not find the command readlink") });
+      expect(check(join(programs, "gone"))).toMatchObject({ status: 2, stderr: expect.stringContaining("did not find " + programs) });
+      const cycle = join(base, "cycle");
+      symlinkSync(base, cycle);
+      symlinkSync(join(cycle, "ring"), ring);
+      try { expect(check(ring)).toMatchObject({ status: 2, stderr: expect.stringContaining("could not find out where") }); }
+      finally { unlinkSync(cycle); }
+      expect(readFileSync(target, "utf8")).toBe("tidy\n");
+    });
+  }
 });

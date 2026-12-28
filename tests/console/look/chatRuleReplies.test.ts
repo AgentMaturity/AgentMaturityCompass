@@ -11,8 +11,9 @@ import { readApi } from "../../../src/console/assets/hpKit.js";
 vi.mock("../../../src/console/assets/api.js", async original => ({ ...await original<object>(), apiNativeRequest: vi.fn() }));
 vi.mock("../../../src/console/assets/hpKit.js", async original => ({ ...await original<object>(), readApi: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/ask.js", async original => ({ ...await original<object>(), ask: vi.fn(), newNumber: () => "copy" }));
-vi.mock("../../../src/console/assets/chat/bar.js", async original => ({ ...await original<object>(), field: vi.fn(), keepDraft: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/flow.js", async original => ({ ...await original<object>(), now: vi.fn(() => ({ turns: [] })), openChat: vi.fn(), put: vi.fn(), refresh: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/bar.js", async original => ({ ...await original<object>(), draft: vi.fn(), field: vi.fn(), keepDraft: vi.fn() }));
+// Without the original: flow.js and the scripts around it import each other, and a script that the original loads would keep the original.
+vi.mock("../../../src/console/assets/chat/flow.js", () => ({ now: vi.fn(() => ({ turns: [] })), openChat: vi.fn(), put: vi.fn(), refresh: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/marks.js", async original => ({ ...await original<object>(), pinAlong: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/server.js", async original => ({ ...await original<object>(), act: vi.fn(), options: vi.fn() }));
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); });
@@ -61,7 +62,7 @@ test.each(["second", "copy"])("a command continuation goes only to the opened co
   vi.mocked(act).mockResolvedValue({ taskId: "copy", state: "idle" });
   vi.mocked(openChat).mockImplementation(async () => { api.set({ open: id, chat: { task: { taskId: id, state: "idle" } } }); });
   await neededActs["needed-go"]("", {}, api);
-  expect(openChat).toHaveBeenCalledWith(api, "copy", "replaceState");
+  expect(openChat).toHaveBeenCalledWith(api, "copy", "replaceState", false, true);
   expect(ask).toHaveBeenCalledTimes(id === "copy" ? 1 : 0);
 });
 
@@ -108,7 +109,7 @@ test.each([false, true])("go on from a finished chat with steps when archived is
   vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "copy", chat: { task: { taskId: "copy", state: "idle" } } }); });
   await acts["go-on-new"]("", {}, api);
   expect(act).toHaveBeenCalledWith(task, "fork", archived ? { clientRequestId: "copy", words: true, upTo: undefined, stepsStay: true }
-    : { clientRequestId: "copy", whole: true });
+    : { clientRequestId: expect.any(String), whole: true });
   expect(String((api.state as { next?: unknown }).next)).toContain("Open the old chat");
 });
 

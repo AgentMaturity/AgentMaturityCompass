@@ -2,7 +2,7 @@
 import { Option, type Command } from "commander";
 import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
-import { asAmcCalls } from "./cli/otherNames.js";
+import { asAmcCalls, showsListAlone } from "./cli/otherNames.js";
 import type { MakeOptions } from "./cli/passCommand.js";
 import type { ReviewOptions } from "./review/reviewCommand.js";
 import { opensChat } from "./setup/frontDoor.js";
@@ -33,7 +33,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .addOption(more("--base-url <address>", "the address of your own AI server"))
     .addOption(more("--credential <name>", "the name of the key to use, never the key"))
     .addOption(more("--tools <what>", "none, read (the files of this folder) or ask (a change waits for a yes)").choices(["none", "read", "ask"]))
-    .addOption(more("--image <file>", "take a picture along; repeat it for more").argParser(collect))
+    .addOption(more("--image <file>", "take a picture or a PDF along; repeat it for more").argParser(collect))
     .addOption(more("--stop <limit>", "stop at a limit, for example max-cost-usd:0.50 or timeout-ms:60000; repeat it for more").argParser(collect))
     .addOption(more("--set <name=value>", "a chat setting for this question only, for example chat.effort=high; repeat it for more").argParser(collect))
     .addOption(more("--tell [channel]", "send a message when the question has ended, to one channel or to those that are switched on for it"))
@@ -120,7 +120,9 @@ function registerPass(program: Command): void {
 }
 
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
+  const typed = process.argv.slice(2);
   process.argv = withShortForm(process.argv);
+  if (showsListAlone(typed)) program.hook("postAction", () => { if (!process.exitCode) console.log(`\nMore: amc ${typed[0]} --help`); });
   if (opensChat(process.argv.slice(2))) process.argv = [...process.argv, "chat"];
   registerAsk(program, setUp);
   registerReview(program, setUp);

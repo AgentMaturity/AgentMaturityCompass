@@ -320,3 +320,57 @@ test("the page asks by itself only when the person chose so, and once", async ()
   expect(asked).toEqual(["key:deepseek"]);
   vi.unstubAllGlobals();
 });
+
+test.each([
+  [[], ["Paste a key"], ["Use Claude", "Use OpenAI", "Stop using it"]],
+  [["openai"], ["Use OpenAI"], ["Paste a key", "Use Claude", "Stop using it"]],
+  [["anthropic", "openai"], ["Use Claude", "Use OpenAI"], ["Paste a key", "Stop using it"]]
+] as const)("Web search offers the saved companies in %j", (ids, shown, hidden) => {
+  const companies = ids.map(id => ({ id, name: id, saved: true, from: "file" }));
+  const page = String(view({ ...first, view: "ais", keys: { ...first.keys, companies,
+    search: { address: "", company: null, problem: null, words: "" } } }));
+  const section = page.split('id="web-search"')[1]!.split("</section>")[0]!;
+  for (const label of shown) expect(section).toContain(label);
+  for (const label of hidden) expect(section).not.toContain(label);
+});
+
+test("Web search can move to the other company or stop using the signed address", () => {
+  const companies = ["anthropic", "openai"].map(id => ({ id, name: id, saved: true, from: "file" }));
+  const page = String(view({ ...first, view: "ais", keys: { ...first.keys, companies,
+    search: { address: "https://api.openai.com", company: "openai", problem: null, words: "OpenAI searches here." } } }));
+  const section = page.split('id="web-search"')[1]!.split("</section>")[0]!;
+  expect(section).toContain("Use Claude");
+  expect(section).not.toContain("Use OpenAI");
+  expect(section).toContain("Stop using it");
+});
+
+test("the cost card explains the scope of a month with requests", () => {
+  const total = { requests: 1, usd: 0.01, unknownRequests: 0, estimate: true };
+  const page = String(view({ ...first, usage: { known: true, total, day: [{ ...total, key: "2026-12-20" }] } }));
+  expect(page).toContain("AI cost, day by day");
+  expect(page).toContain("Web searches, pictures, test runs");
+  expect(page).toContain("are left out.");
+});
+
+test("the empty cost card says nothing was asked this month and gives no exclusions", () => {
+  const page = String(view(first));
+  expect(page).toContain("Nothing asked yet this month.");
+  expect(page).not.toContain("Web searches, pictures, test runs");
+});
+
+test("Web search opens once when Connections redraws after a visit from Find", async () => {
+  const { mount } = await import("../../../src/console/assets/connections/data.js");
+  const state = { ...first, view: "ais", checked: true };
+  const scrollIntoView = vi.fn();
+  const main = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === "#web-search" ? { scrollIntoView } : null });
+  const api = { state, set: (change: object) => Object.assign(state, change) };
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("location", { hash: "#web-search" });
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { documentElement: { dataset: {} } }));
+  vi.stubGlobal("MutationObserver", class { observe(): void {} disconnect(): void {} });
+  try {
+    mount(main, api)();
+    mount(main, api)();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center" });
+  } finally { vi.unstubAllGlobals(); }
+});

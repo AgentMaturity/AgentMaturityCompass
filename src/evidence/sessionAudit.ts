@@ -1,7 +1,8 @@
 import { workspaceAfterEditChecks } from "../agent/verifyOnStop.js";
-import { AFTER_WEB, AFTER_YES } from "../enforce/ownChatInput.js";
+import { AFTER_WEB } from "../enforce/ownChatInput.js";
 import { lastChainCheck, rememberCheck, type ChainCheck } from "./chainCheck.js";
 import { callPaper } from "./callPaper.js";
+import { secretKinds } from "./secretKinds.js";
 import { personAnswered } from "./recordStrength.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 /**
@@ -23,8 +24,8 @@ import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { plainWords } from "../approvals/plain/commandWords.js";
 import { EDITOR_NAMES } from "../approvals/editorYes.js";
 import { closedSetFor, gitBeginsAbove } from "../rules/commandSites.js";
-import { LOOKING } from "../rules/keptNames.js";
-import { chatYesRefusal, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
+import { onlyLooks } from "../rules/onlyLooks.js";
+import { chatYesRefusal, commandsRefusal, shellStep, smallChangesRefusal, whyAgain, type AskedStep } from "../approvals/standing/grant.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
@@ -40,7 +41,6 @@ import { loadSessionEventHistory, loadCompleteSessionEventHistory, loadListableS
 import { summarizeNativeSessions } from "../session/latestSession.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
-import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
 import { backgroundCall, startOfBackground } from "../jobs/backgroundCommand.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
@@ -323,13 +323,16 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
   return { toolName: call.toolName, rawArguments: JSON.stringify(again.arguments), adjusted: again.coercions };
 }
 
+const stepOf = (asked: EvidenceEvent, { toolName, rawArguments, backgroundMs }: RecordedCall): AskedStep =>
+  ({ sessionId: asked.session_id, call: { toolName, rawArguments }, mayStand: meta(asked).mayStand === true, background: backgroundMs !== undefined });
+
 /** The chat, the call and the signed word of the chat whether one yes may cover it for longer; null when AMC cannot read them. */
 export function askedStep(workspace: string, request: ApprovalRequestRecord): AskedStep | null {
   try {
     const events = loadCompleteSessionEventHistory({ workspace }).events, asked = askedRow(events, request);
     const call = asked === undefined ? null : recordedCall(workspace, request, events);
     if (asked === undefined || call === null || "unavailable" in call) return null;
-    return { sessionId: asked.session_id, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: meta(asked).mayStand === true };
+    return stepOf(asked, call);
   } catch { return null; }
 }
 
@@ -481,9 +484,9 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     // Everything the card would carry is scanned too (M1): a secret the arguments hid in a key or a derived line withholds.
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
-    const step = { sessionId: askedRow(events, request)!.session_id, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: true };
+    const again = whyAgain(workspace, request, stepOf(askedRow(events, request)!, call));
     const notes = [...(call.check === undefined ? [] : [`This is the check "${call.check}". A person set it, not the AI.`]), ...(call.adjusted === undefined ? [] : adjustedWords(call.adjusted)),
-      ...(readingEndedYes(workspace, request, step) ? [AFTER_YES] : [])];
+      ...(again === null ? [] : [again])];
     // Approve is offered only for a call shown whole (M3), as the terminal allows a local decision only then.
     return { ...shown, digest, approveHere: shown.complete, ...(notes.length === 0 ? {} : { adjusted: notes.join(" ") }) };
   } catch (error) {
@@ -577,16 +580,30 @@ function commandForReview(workspace: string, request: ApprovalRequestRecord, sou
 /** Roles that record approval decisions at all (Studio's decide route), before the request's own rolesAllowed. */
 const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
 
+/** What the page offers beside a question about a command, for somebody who may answer it. */
+interface CommandOffers {
+  /** One yes may cover this step for the whole chat. */ readonly chatYes?: true;
+  /** One yes of this person may cover the commands of the chat. */ readonly chatCommands?: true;
+  /** The command only looks at the folder, so one rule may cover all of its kind. */ readonly looks?: true;
+  /** The command makes a commit in the viewer's own chat, and Git would not know their name. */ readonly needsName?: true;
+  /** Git begins in a folder above this one, so this step of Git would fail in the fence. */ readonly gitAbove?: true;
+  /** A group of web sites that this command needs and that is closed. */ readonly needsSites?: { readonly id: string; readonly title: string };
+}
+function commandOffers(workspace: string, request: ApprovalRequestRecord, step: AskedStep, userId: string | null): CommandOffers {
+  const command = shellStep(step.call)?.command ?? "", closed = closedSetFor(workspace, command), gitAbove = gitBeginsAbove(workspace, command);
+  const needsName = !gitAbove && userId !== null && browserPerson(request.initiator) === userId && commitWithoutName(workspace, userId, command);
+  const chatYes = chatYesRefusal(workspace, request, step, false) === null, chatCommands = chatYes && commandsRefusal(workspace, request, step, { userId, authentication: "authenticated" }) === null;
+  return { ...(needsName && { needsName }), ...(gitAbove && { gitAbove }), ...(closed !== null && { needsSites: closed }), ...(chatYes && { chatYes }), ...(chatCommands && { chatCommands }),
+    ...(chatYes && onlyLooks(workspace, command) && { looks: true }) };
+}
+
 /**
  * The `call` field of one approval request, only for someone who may decide THIS request (a deciding role the signed
  * request allows, or the admin token, as the decide route admits) or who raised it; everyone else gets nothing.
  */
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
   viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly username?: string | null; readonly sessionAuthSource?: string },
-  source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor>; /** One yes may cover this step for the whole chat. */ readonly chatYes?: true; /** The command only looks at the folder, so one rule may cover all of its kind. */ readonly looks?: true;
-    /** The command makes a commit in the viewer's own chat, and Git would not know their name. */ readonly needsName?: true;
-    /** Git begins in a folder above this one, so this step of Git would fail in the fence. */ readonly gitAbove?: true;
-    /** A group of web sites that this command needs and that is closed. */ readonly needsSites?: { readonly id: string; readonly title: string };
+  source?: CommandSource): CommandOffers & { readonly call?: ReturnType<typeof approvalCallFor>;
     /** One yes may cover every small change of this chat: now, or once this owner allows it for the folder. */ readonly smallChanges?: "yes" | "owner";
     /** Somebody said no to this same step earlier in this chat. */ readonly earlierNo?: { readonly by: string; readonly at: number } } {
   const roles = [...viewer.roles];
@@ -622,30 +639,9 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   const no = status === "PENDING" ? earlierNo(workspace, request) : null, told = no === null ? {} : { earlierNo: no };
   const step = call.approveHere !== true || viewer.isAdmin || !decides || status !== "PENDING" ? null : askedStep(workspace, request);
   if (step === null) return { call, ...told };
-  if (request.toolName === "bash") {
-    const command = shellStep(step.call)?.command ?? "", closed = closedSetFor(workspace, command), above = gitBeginsAbove(workspace, command);
-    const own = !above && viewer.userId !== null && browserPerson(request.initiator) === viewer.userId && commitWithoutName(workspace, viewer.userId, command);
-    return { call, ...told, ...(own ? { needsName: true as const } : {}), ...(above ? { gitAbove: true as const } : {}), ...(closed === null ? {} : { needsSites: closed }), ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const, ...(LOOKING.includes(command) ? { looks: true as const } : {}) } : {}) };
-  }
+  if (request.toolName === "bash") return { call, ...told, ...commandOffers(workspace, request, step, viewer.userId) };
+  if (chatYesRefusal(workspace, request, step, false) === null) return { call, ...told, chatYes: true };
   const giver = { userId: viewer.userId, authentication: "authenticated" as const };
   if (smallChangesRefusal(workspace, request, step, giver, roles.includes("OWNER")) !== null) return { call, ...told };
   return { call, ...told, smallChanges: smallChangesRefusal(workspace, request, step, giver) === null ? "yes" : "owner" };
-}
-
-/**
- * The kinds of secret the BROAD shared detectors find anywhere in the call: the raw argument text and every string value
- * of the parsed arguments (JSON-unescaped). Every argument counts: a file's content is what the approver approves.
- */
-function secretKinds(raw: string, toolName: string): string[] {
-  const kinds = new Set<string>();
-  const scan = (text: string) => { for (const region of secretRegions(text)) kinds.add(region.type.replaceAll("_", " ")); };
-  scan(raw);
-  scan(toolName);
-  const walk = (value: unknown): void => {
-    if (typeof value === "string") scan(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (value !== null && typeof value === "object") for (const [key, item] of Object.entries(value)) { scan(key); walk(item); }
-  };
-  try { walk(JSON.parse(raw === "" ? "{}" : raw)); } catch { /* the raw text was scanned */ }
-  return [...kinds].sort();
 }

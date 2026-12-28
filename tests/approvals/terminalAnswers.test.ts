@@ -19,13 +19,15 @@ vi.mock("../../src/studio/studioState.js", () => ({ readStudioState: () => ({ pi
 vi.mock("../../src/utils/fs.js", () => ({ pathExists: io.users }));
 vi.mock("../../src/vault/operatorContext.js", () => ({ interactiveOperator: io.gate, operatorRefusalText: () => "no terminal" }));
 vi.mock("../../src/approvals/nativeApprovalLogin.js", () => ({ NativeApprovalLoginError: class extends Error {}, signInToAnswer: io.login }));
-vi.mock("../../src/approvals/standing/list.js", () => ({ chatRows: io.chats, otherRows: io.others, endRow: io.endRow }));
+vi.mock("../../src/approvals/standing/list.js", () => ({ chatRows: io.chats, otherRows: io.others, endRow: io.endRow, WIDE: { "small-changes": "Small changes to files", commands: "Commands" } }));
 vi.mock("../../src/approvals/standing/smallChanges.js", () => ({ smallChangesPermission: io.permission, endSmallChanges: io.finish }));
-vi.mock("../../src/approvals/standing/grant.js", () => ({ chatYesRefusal: () => null, giveYesForChat: io.grant }));
+vi.mock("../../src/approvals/standing/grant.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/grant.js")>(), chatYesRefusal: () => null, commandsRefusal: () => "each time", giveYesForChat: io.grant }));
 vi.mock("../../src/residency/aiReview.js", () => ({ AI_REVIEW_TOOL: "review" }));
-vi.mock("../../src/evidence/sessionAudit.js", () => ({ askedStep: () => ({ call: { toolName: "bash" } }) }));
+vi.mock("../../src/evidence/sessionAudit.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/evidence/sessionAudit.js")>(), askedStep: () => ({ call: { toolName: "bash" } }) }));
 vi.mock("../../src/setup/nativeApprovalPreview.js", () => ({ callMatchesRequest: () => true, describeReportedCall: () => ({ complete: true }) }));
-vi.mock("../../src/setup/nativeInteractiveApprovals.js", () => ({ CHAT_YES_MEANS: "this chat", describeAsk: () => ["Show files"], terminalMayDecide: () => true }));
+vi.mock("../../src/setup/nativeInteractiveApprovals.js", () => ({ chatYesMeans: () => "this chat", COMMANDS_ASK: "Commands?", COMMANDS_MEAN: "commands run", describeAsk: () => ["Show files"], terminalMayDecide: () => true }));
 vi.mock("../../src/approvals/approvalEligibility.js", () => ({ currentToolVotes: vi.fn() }));
 vi.mock("../../src/approvals/approvalChainStore.js", () => ({ approvalRequestBindingDigest: () => "digest", listApprovalDecisions: () => [{ approvalDecisionId: "yes" }] }));
 vi.mock("../../src/approvals/approvalDelivery.js", () => ({ deliverApprovalLifecycle: io.deliver }));
@@ -134,7 +136,7 @@ test("an invalid number, a non-terminal and a failed sign-in never open the list
 
 test("the number shown identifies the permission to end and an unsigned end is visible", async () => {
   const when = new Date().toISOString();
-  io.chats.mockReturnValue([{ ...row, command: "pwd", folder: ".", from: when, until: when, mine: true }]);
+  io.chats.mockReturnValue([{ ...row, covers: "step", tool: null, command: "pwd", folder: ".", from: when, until: when, mine: true }]);
   io.others.mockReturnValue([{ covers: "rule", words: "Read only", id: null }]);
   io.permission.mockReturnValue({ givenBy: { username: "Ana" } });
   io.endRow.mockResolvedValue({ signed: false });

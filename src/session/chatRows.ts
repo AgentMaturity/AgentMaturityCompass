@@ -5,6 +5,7 @@
  * The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees them, and
  * on the page nobody does.
  */
+import { join } from "node:path";
 import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { firstPerson } from "../auth/firstPerson.js";
 import type { UserRecord } from "../auth/userSchema.js";
@@ -160,6 +161,7 @@ const stateOf = (session: NativeSessionSummary): ChatRow["state"] =>
   session.state === "sealed" ? "closed" : session.state === "active" ? "busy" : session.state === "interrupted" ? "stopped" : "open";
 
 export function listChats(workspace: string, agentId: string, options: ChatRowOptions = {}): ChatList {
+  if (options.signedIn === undefined && !pathExists(join(workspace, ".amc"))) refuse("NOT_SET_UP", "AMC is not set up in this folder. Go to your workspace, or start here with: amc");
   if (options.signedIn === undefined) assertChatPerson(workspace);
   const heard: { findings?: readonly string[]; stored?: Stored } = {};
   try {

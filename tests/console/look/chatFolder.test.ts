@@ -1,7 +1,11 @@
 import { expect, test, vi } from "vitest";
-import { fileReview, folderOptions, suggestions, taskSetup } from "../../../src/console/assets/chat/setup.js";
+import { readAgents, fileReview, folderOptions, suggestions, taskSetup } from "../../../src/console/assets/chat/setup.js";
 import { record } from "../../../src/console/assets/chat/record.js";
-import { now } from "../../../src/console/assets/chat/flow.js";
+import { now, opensAfter } from "../../../src/console/assets/chat/flow.js";
+import { copyActs } from "../../../src/console/assets/chat/copyFolder.js";
+import { use } from "../../../src/console/assets/chat/menus.js";
+import { startOptions } from "../../../src/console/assets/chat/send.js";
+import { allowed } from "../../../src/console/assets/chat/bar.js";
 
 const missing = "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable";
 test("a blocked folder offers owners the working rules review and tells others who can help", () => {
@@ -139,10 +143,110 @@ test.each([
   expect(page).not.toMatch(proRecord);
 });
 
-import { copyActs } from "../../../src/console/assets/chat/copyFolder.js";
-import { use } from "../../../src/console/assets/chat/menus.js";
-import { startOptions } from "../../../src/console/assets/chat/send.js";
-import { allowed } from "../../../src/console/assets/chat/bar.js";
+test("a person at this computer without an account makes no inventory request", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  try {
+    expect(await readAgents({ thisComputer: true })).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test.each(["new", "chat-two"])("a request to open %s waits for the question being sent", id => {
+  const api = { state: { sent: { id: "sending" } }, set: vi.fn(), toast: vi.fn() };
+  expect(opensAfter(api, id)).toBe(true);
+  expect(api.set).toHaveBeenCalledWith({ wish: { after: "sending", id } });
+  expect(api.toast).toHaveBeenCalledOnce();
+});
+
+test.each([{ fail: true }, { pending: true }, { sent: null }, { sent: { there: true } }])("a settled or uncertain send keeps the current chat for %j", state => {
+  const api = { state: { sent: { id: "sending" }, ...state }, set: vi.fn(), toast: vi.fn() };
+  expect(opensAfter(api, "new")).toBe(false);
+  expect(api.set).not.toHaveBeenCalled();
+});
+
+test("the folder notice names newly found files above the folder once per list", async () => {
+  const { readFolderNote } = await import("../../../src/console/assets/chat/folderNote.js");
+  const mine = await import("../../../src/console/assets/mine/common.js");
+  const flow = await import("../../../src/console/assets/chat/flow.js");
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", { setItem: (key: string, value: string) => store.set(key, value), getItem: (key: string) => store.get(key) });
+  vi.spyOn(flow, "now").mockReturnValue({ folder: true, task: {}, turns: [{ say: "Done" }] });
+  const list = vi.spyOn(mine, "get");
+  const read = async (trusted: boolean, state: string, name = "AGENTS.md") => {
+    list.mockResolvedValueOnce({ trusted, above: [{ state, name, why: "See the file." }], files: [] });
+    const draw = vi.fn();
+    await readFolderNote({ state: { can: { scope: { digest: "folder" } } }, me: { userId: "one" }, set: vi.fn(), draw });
+    return draw.mock.calls[0]?.[0].told.join(" ") ?? "";
+  };
+  try {
+    expect(await read(true, "new")).toContain("AGENTS.md");
+    expect(await read(true, "new")).toBe("");
+    expect(await read(false, "new", "CLAUDE.md")).toContain("CLAUDE.md");
+    for (const trusted of [true, false]) {
+      for (const status of ["changed", "no-room"]) expect(await read(trusted, status)).toContain("See the file.");
+      for (const status of ["too-long", "unreadable"]) expect(await read(trusted, status, status)).toContain("above this folder");
+      expect(await read(trusted, "off")).toBe("");
+      expect(await read(trusted, "counts")).toBe(trusted ? "" : "The instruction files of this folder do not count yet, so the AI did not get them.");
+    }
+  } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});
+
+test("an owner can read a server list without counts and other roles ask for no list", async () => {
+  const api = await import("../../../src/console/assets/api.js");
+  const servers = await import("../../../src/console/assets/chat/servers.js");
+  vi.stubGlobal("location", { hostname: "localhost", protocol: "http:" });
+  const get = vi.spyOn(api, "apiGet").mockResolvedValue({ data: { servers: [] } });
+  try {
+    expect(await servers.readServers({ roles: ["OPERATOR"] })).toBeUndefined();
+    expect(get).not.toHaveBeenCalled();
+    expect(await servers.readServers({ userId: "person", roles: ["OWNER"] })).toEqual([]);
+    expect(servers.waitingPrograms).toEqual({ look: 0, folder: 0 });
+  } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});
+
+test("both check forms leave commands with an editing warning unticked", async () => {
+  const { foundForm } = await import("../../../src/console/assets/aiRules/myChecks.js");
+  const { checkActs } = await import("../../../src/console/assets/changes/checks.js");
+  const api = await import("../../../src/console/assets/api.js");
+  const note = "It can change files that the AI did not touch.";
+  const found = [{ id: "format", command: "npm run format", note }, { id: "lint", command: "npm run lint" }];
+  const show = vi.fn();
+  vi.spyOn(api, "apiNativeRequest").mockResolvedValue({ checks: [], found });
+  try {
+    await checkActs({ chat: "one", agent: "default" })["h-checks"]("", null, { show, say: vi.fn() });
+    for (const view of [foundForm({ found, refused: [] }, 2), show.mock.calls[0]?.[0]]) {
+      const fields = String(view).match(/<input type="checkbox"[^>]+>/g);
+      expect(fields).toHaveLength(2);
+      expect(fields![0]).not.toContain("checked");
+      expect(fields![1]).toContain("checked");
+      expect(String(view)).toContain(note);
+    }
+  } finally { vi.restoreAllMocks(); }
+});
+
+test("a new chat shows the two waiting counts only with Tips on", async () => {
+  const api = await import("../../../src/console/assets/api.js");
+  const { readServers } = await import("../../../src/console/assets/chat/servers.js");
+  const { opening } = await import("../../../src/console/assets/chat/opening.js");
+  const choices = await import("../../../src/console/assets/choices.js");
+  vi.stubGlobal("location", { hostname: "localhost", protocol: "http:" });
+  const get = vi.spyOn(api, "apiGet").mockResolvedValue({ data: { servers: [], waiting: { look: 1, folder: 2 } } });
+  const tips = vi.spyOn(choices, "chosen").mockReturnValue(true);
+  const person = { userId: "owner", roles: ["OWNER"] };
+  const draw = () => String(opening({ sorted: true, chats: [] }));
+  try {
+    await readServers(person);
+    expect(draw()).toContain("tool program waits for your look");
+    expect(draw()).toContain("This folder names 2 new tool programs");
+    tips.mockReturnValue(false);
+    expect(draw()).not.toContain("tool program");
+    tips.mockReturnValue(true);
+    get.mockResolvedValue({ data: { servers: [] } });
+    await readServers(person);
+    expect(draw()).not.toContain("tool program");
+  } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});
 
 test.each(["folder", "none"])("choosing %s after a copy clears its name from the next message", selection => {
   const digest = "a".repeat(64);

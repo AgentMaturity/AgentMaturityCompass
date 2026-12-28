@@ -22,10 +22,12 @@ const io = vi.hoisted(() => ({
   empty: vi.fn()
 }));
 vi.mock("inquirer", () => ({ default: { createPromptModule: () => io.prompt } }));
-vi.mock("../src/toolhub/toolhubValidators.js", () => ({}));
 vi.mock("../src/rules/listChange.js", () => import("../src/rules/listRefusal.js"));
-vi.mock("../src/rules/listView.js", () => ({ rulesView: io.view }));
-vi.mock("../src/rules/rulesCli.js", () => ({
+vi.mock("../src/rules/listView.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/listView.js")>(),
+  rulesView: io.view }));
+vi.mock("../src/rules/rulesCli.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/rulesCli.js")>(),
   personRefusal: io.person,
   showLines: () => ["ask first"],
   tryLines: () => ["would ask"],
@@ -34,33 +36,54 @@ vi.mock("../src/rules/rulesCli.js", () => ({
   RULE_WORDS: { ask: "always", never: "never", only: "only", allow: "allow" },
   NOT_SIGNED: "Nothing signed"
 }));
-vi.mock("../src/rules/ruleControls.js", () => ({ redacted: (s: string) => s, cut: (s: string) => s, shownSpan: (s: string) => s }));
-vi.mock("../src/rules/ruleCoverage.js", () => ({ LEGEND: "legend", NOT_TRUSTED_LINE: "untrusted", notReadLine: () => "omitted" }));
-vi.mock("../src/rules/ruleProposal.js", () => ({ proposeRuleEntries: io.propose, PROPOSE_CAP: 10 }));
-vi.mock("../src/rules/openFolders.js", () => ({ editFolders: io.folder }));
-vi.mock("../src/rules/ruleImport.js", () => ({
+vi.mock("../src/rules/ruleControls.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/ruleControls.js")>(),
+  redacted: (s: string) => s, cut: (s: string) => s, shownSpan: (s: string) => s }));
+vi.mock("../src/rules/ruleCoverage.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/ruleCoverage.js")>(),
+  LEGEND: "legend", NOT_TRUSTED_LINE: "untrusted", notReadLine: () => "omitted" }));
+vi.mock("../src/rules/ruleProposal.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/ruleProposal.js")>(),
+  proposeRuleEntries: io.propose, PROPOSE_CAP: 10 }));
+vi.mock("../src/rules/openFolders.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/openFolders.js")>(),
+  editFolders: io.folder }));
+vi.mock("../src/rules/ruleImport.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/ruleImport.js")>(),
   rulesAt: io.bring,
   broughtChange: (_: string, _found: unknown, picked: string[]) => ({ picked })
 }));
-vi.mock("../src/rules/tryCall.js", () => ({ tryCall: (_: string, { text }: { text: string }) => ({ text }) }));
-vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: (_: string, name: string) => name }));
-vi.mock("../src/rules/commandServers.js", () => ({ editCommandServers: io.server, serversNow: () => ({ on: true, reach: [5432] }) }));
-vi.mock("../src/rules/commandSites.js", () => ({
+vi.mock("../src/rules/tryCall.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/tryCall.js")>(),
+  tryCall: (_: string, { text }: { text: string }) => ({ text }) }));
+vi.mock("../src/fleet/paths.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/fleet/paths.js")>(),
+  resolveAgentId: (_: string, name: string) => name }));
+vi.mock("../src/rules/commandServers.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/commandServers.js")>(),
+  editCommandServers: io.server, serversNow: () => ({ on: true, reach: [5432] }) }));
+vi.mock("../src/rules/commandSites.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/commandSites.js")>(),
   aboutSites: vi.fn(),
   editCommandSites: io.site,
   pickedSites: (names: string[]) => ({ names }),
   sitesNow: () => ["example.org"],
   siteLines: () => ["example.org"]
 }));
-vi.mock("../src/sandbox/personCommand.js", () => ({ assertPersonAtTerminal: vi.fn(), runPersonCommand: io.command }));
-vi.mock("../src/sandbox/commandDownloads.js", () => ({
+vi.mock("../src/sandbox/personCommand.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/sandbox/personCommand.js")>(),
+  assertPersonAtTerminal: vi.fn(), runPersonCommand: io.command }));
+vi.mock("../src/sandbox/commandDownloads.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/sandbox/commandDownloads.js")>(),
   commandDownloads: () => ({ bytes: 50, sentence: "50 bytes", folder: "downloads" }),
   emptyCommandDownloads: io.empty
 }));
-vi.mock("../src/sandbox/egress/reachedList.js", () => ({ NoSuchChat: class extends Error {}, reachedList: io.reached }));
-vi.mock("../src/sandbox/fenceTry.js", () => ({ tryFence: io.probe }));
-vi.mock("../src/sandbox/writeGrant.js", () => ({ FenceStop: class extends Error {} }));
-vi.mock("../src/session/sessionHistoryReader.js", () => ({ SessionHistoryRefused: class extends Error {} }));
+vi.mock("../src/sandbox/egress/reachedList.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/sandbox/egress/reachedList.js")>(),
+  NoSuchChat: class extends Error {}, reachedList: io.reached }));
+vi.mock("../src/sandbox/fenceTry.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/sandbox/fenceTry.js")>(),
+  tryFence: io.probe }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "owner" }));
 const code = process.exitCode;
 let root: string;

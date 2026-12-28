@@ -4,7 +4,7 @@ import { stillHere } from "../self/reads.js";
 import { ask, PATH, why } from "./ownYes.js";
 import { owner } from "../self/facts.js";
 import { checkForm, foundForm } from "./myChecks.js";
-import { bringForm, broughtForm, commandsForm, mayReadEarlier, review, sentencesForm } from "./view.js";
+import { bringForm, broughtForm, commandsForm, mayReadEarlier, review, sentencesForm, ticksRefusal } from "./view.js";
 
 const SENTENCES = `${PATH}/sentences`;
 export const load = async ({ me }) => ({ me, tried: null, rules: await readApi(PATH).catch(() => null),
@@ -36,7 +36,11 @@ async function read(change, api) {
 export const acts = {
   switch: write((value, _button, api) => read(JSON.parse(value), api)),
   commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands, api.state.rules.sites?.ownYes, api.state.rules.reach?.sets), { label: "Let agents run commands", look: "ask" }); }),
-  askCommands: write((_value, form, api) => { const fields = new FormData(form); return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), sets: fields.getAll("sets") }, api); }),
+  askCommands: write((_value, form, api) => {
+    const fields = new FormData(form), refusal = ticksRefusal(form, fields);
+    if (refusal !== null) return api.toast(refusal);
+    return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), looking: fields.has("looking"), sets: fields.getAll("sets") }, api);
+  }),
   addRule: write((_value, form, api) => {
     const fields = new FormData(form), chosen = fields.get("list"), hidden = ["starts", "exact"].includes(chosen) && document.documentElement.dataset.depth !== "pro", list = hidden || !chosen ? "never" : chosen;
     api.set({ list }); // after a refusal the choice still stands beside the words
@@ -98,6 +102,7 @@ export const acts = {
     const { usual, longest, programs } = Object.fromEntries(new FormData(form));
     return read({ limits: { numbers: { usual: Number(usual), longest: Number(longest), programs: Number(programs) } } }, api);
   }),
+  addName: write((_value, form, api) => read({ limits: { name: String(new FormData(form).get("name")).trim(), on: true } }, api)),
   addWatch: write((_value, form, api) => read({ checks: { watch: { name: String(new FormData(form).get("name")), on: true } } }, api)),
   addSite: write((_value, form, api) => {
     const fields = new FormData(form), use = document.documentElement.dataset.depth === "pro" && fields.get("for") === "search" ? "search" : "pages";
@@ -127,6 +132,6 @@ export const acts = {
     }
     api.shut();
     for (const field of document.querySelectorAll(".i-add input[id]")) field.value = ""; // what was signed does not stay in its field
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.folder ? "folders" : change.reach ? "reach" : change.servers ? "servers" : change.site || change.pages !== undefined ? "sites" : change.checks ? "checks" : change.limits ? change.limits.afterWeb ? "afterWeb" : "limits" : change.keys !== undefined ? "keys" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.folder ? "folders" : change.reach ? "reach" : change.servers ? "servers" : change.site || change.pages !== undefined ? "sites" : change.checks ? "checks" : change.limits ? change.limits.afterWeb ? "afterWeb" : change.limits.name ? "names" : "limits" : change.keys !== undefined ? "keys" : "" });
   })
 };

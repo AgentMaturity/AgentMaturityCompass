@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -138,4 +138,11 @@ it.each(["line", "time", "signature", "file"])("refuses a chat list with a damag
   lines[index] = kind === "line" ? "{" : JSON.stringify({ ...row, ...(kind === "time" ? { ts: "yesterday" } : { writer_sig: "" }) });
   writeFileSync(path, kind === "file" ? "not a record" : lines.join("\n") + "\n");
   expect(list).toThrow(NoChatList);
+});
+
+it("explains where to start when a folder has no AMC workspace", () => {
+  const sub = join(at.folder, "plain");
+  mkdirSync(sub);
+  expect(() => listChats(sub, "default")).toThrow("AMC is not set up in this folder. Go to your workspace, or start here with: amc");
+  expect(existsSync(join(sub, ".amc"))).toBe(false);
 });
