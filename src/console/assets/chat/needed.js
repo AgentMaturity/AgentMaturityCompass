@@ -95,7 +95,7 @@ export const neededActs = {
   askCommands(_, form, api) {
     if (!api.state.needCurrent?.()) return;
     const fields = new FormData(form);
-    return look({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), sets: fields.getAll("sets") }, "Once you sign, the chat goes on and the AI can ask you for its command.", api, { then: goOn });
+    return look({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), ...(fields.has("looking") && { looking: true }), sets: fields.getAll("sets") }, "Once you sign, the chat goes on and the AI can ask you for its command.", api, { then: goOn });
   },
   askPages(_, form, api) {
     if (!api.state.needCurrent?.()) return;
