@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { registerSessionRewindCommand } from "../src/cli-session-rewind-command.js";
@@ -68,7 +68,15 @@ test("/rewind shows the files, names the later answer that goes too, and changes
     expect(said).toMatch(/No file was changed\.$/);
   }
   expect(text("a.txt")).toBe("a4\n");
-  expect(await typed("1", "rewind")).toBe("Answer 1 changed no file with the file tools of AMC.");
+  const first = await typed("1", "rewind");
+  expect(first.split("\n")[0]).toBe("Answer 1 changed no file with the file tools of AMC.");
+  expect(first).toContain("With both, what later answers changed goes back:");
+  expect(first).toContain(`${inOut("a.txt")}: the text from before comes back.`);
+  expect(first).toContain(`${inOut("b.txt")}: goes away, the AI made it.`);
+  expect(first).toContain(`${inOut("c.txt")}: is back already.`);
+  expect(first).toContain("chat: only the chat goes back, in a copy. The files stay as they are now.");
+  expect(first).toMatch(/No file was changed\.$/);
+  expect(text("a.txt")).toBe("a4\n");
   expect(await typed("", "rewind", rewind, null)).toBe("Nothing changed in this chat yet.");
   await expect(typed("all", "rewind")).rejects.toThrow("Type /rewind for the last answer, /rewind 2 for answer 2, or /rewind chat for the whole chat.");
 });
@@ -95,4 +103,17 @@ test("/rewind puts the files of an answer back and leaves what a person wrote si
   expect(whole).toContain(`${inOut("b.txt")}: It changed after this answer, by you or by a program`);
   expect(whole).toContain("Nothing to put back.");
   expect(text("b.txt")).toBe("mine\n");
+}, 60_000);
+
+test("/rewind accepts a unique short name and asks for the path when two files share it", async () => {
+  mkdirSync(folder.out("other"), { recursive: true });
+  const id = await folder.chat([
+    ["fs.write", { path: inOut("keep.txt"), content: "keep" }],
+    ["fs.write", { path: inOut("chosen.txt"), content: "answer two" }],
+    ["fs.write", { path: inOut("other/keep.txt"), content: "other" }]
+  ]);
+  await expect(typed("chat keep.txt", "rewind", rewind, id)).rejects.toThrow("More than one file has this name");
+  expect(await typed("2 chosen.txt", "rewind", rewind, id)).toContain("Put back: " + inOut("chosen.txt"));
+  expect(existsSync(folder.out("chosen.txt"))).toBe(false);
+  expect([text("keep.txt"), text("other/keep.txt")]).toEqual(["keep", "other"]);
 }, 60_000);

@@ -283,3 +283,69 @@ describe("amc session rewind is a person's act", () => {
     expect(() => assertCommandAllowed(workspace, "session rewind")).toThrow(/blocked in agent mode/);
   }, 120_000);
 });
+
+import { rewind } from "../src/setup/chat-commands/rewind.js";
+import { fork } from "../src/setup/chat-commands/fork.js";
+import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
+import { copyEnd, endsEarlier } from "../src/setup/nativeChatCopies.js";
+
+function terminal(sessionId: string) {
+  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+  const lines: string[] = [];
+  const view = { workspace, sessionId, provider: "stub", tools: "workspace", copyWaits: false,
+    say: (line: string) => lines.push(line), question: async () => "chat", own: { openVault: vi.fn() },
+    change: ({ copy }: { copy: unknown }) => { view.copyWaits = Boolean(copy); } };
+  const events = () => {
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      return ledger.getAllEvents().filter(row => row.meta_json.includes("SESSION_REWIND_"))
+        .map(row => JSON.parse(row.payload_inline!) as { sessionId: string; filesStay?: boolean; toTurn: number }).filter(row => row.sessionId === sessionId);
+    } finally { ledger.close(); }
+  };
+  return { view: view as unknown as ChatCommandView, lines, events, close: () => {
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdin, "isTTY");
+  } };
+}
+
+it("/rewind 3 with chat keeps the files and continues from the second answer", async () => {
+  const parent = await fourTurns(), screen = terminal(parent);
+  try {
+    await rewind.run("3", screen.view);
+    expect(screen.lines.join(" ")).toContain("ends before answer 3");
+    expect(copyEnd(workspace, parent)).toContain("before answer 3");
+    const { mcp } = await import("../src/setup/chat-commands/mcp.js");
+    const programs = await import("../src/mcp/mcpByName.js");
+    const off = vi.spyOn(programs, "switchMcpOffByName").mockReturnValue({ id: "notes", name: "user:notes", saved: true, recorded: true });
+    const servers = { home: workspace, named: [], now: [{ name: "user:notes", sha256: "a".repeat(64) }] };
+    try {
+      await mcp.run("off notes", { ...screen.view, servers, copyWaits: true, change: () => { servers.now = []; return []; } } as unknown as ChatCommandView);
+      expect(screen.lines.at(-1)).toContain("copy of this chat that ends before answer 3, because you went back to there");
+    } finally { off.mockRestore(); }
+    expect(screen.events()).toMatchObject([{ filesStay: true, toTurn: 2 }, { filesStay: true, toTurn: 2 }]);
+    const child = await run(["Continue"], { forkFrom: parent });
+    expect(JSON.parse(rows(child)[0]!.meta_json)).toMatchObject({ parentSession: { sessionId: parent, forkTurn: 2 } });
+    expect(readFileSync(out("note.txt"), "utf8")).toBe("v2\n");
+    expect(readFileSync(out("new.txt"), "utf8")).toBe("created\n");
+    for (const id of [parent, child]) expect(await verifyAgentRun(workspace, id)).toMatchObject({ integrityOk: true, sessionChainErrors: [] });
+  } finally { screen.close(); }
+}, 120_000);
+
+it("/fork cancel restores the whole conversation for the next copy", async () => {
+  const parent = await fourTurns(), screen = terminal(parent);
+  try {
+    await expect(fork.run("9", screen.view)).rejects.toThrow(/answer/i);
+    expect(screen.events()).toEqual([]);
+    await fork.run("2", screen.view);
+    expect(endsEarlier(workspace, parent)).toEqual({ at: 2, last: 4, filesStay: true });
+    await fork.run("cancel", screen.view);
+    expect(screen.view.copyWaits).toBe(false);
+    await fork.run("", screen.view);
+    expect(screen.view.copyWaits).toBe(true);
+    expect(endsEarlier(workspace, parent)).toBeNull();
+    const child = await run(["All four"], { forkFrom: parent });
+    expect(JSON.parse(rows(child)[0]!.meta_json)).toMatchObject({ parentSession: { sessionId: parent, forkTurn: 4 } });
+  } finally { screen.close(); }
+}, 120_000);
