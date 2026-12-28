@@ -144,3 +144,56 @@ test("diff names the selected answer or the whole chat when the copy has no file
   await diff.run("", fresh as unknown as ChatCommandView);
   expect(fresh.say).toHaveBeenCalledWith("Nothing changed in this chat yet.");
 });
+
+test.each(["take", "remove"])("/worktree %s uses the selected copy before a question and after /clear", async action => {
+  const top = copyTop(workspace, garden.name);
+  mkdirSync(top, { recursive: true });
+  writeFileSync(join(top, ".git"), "fixture");
+  work.mockResolvedValue({ mark: "first", files: [{ path: "menu", kind: "new" }], stays: [] });
+  left.mockResolvedValue({ open: [], leftOut: [], since: ["menu"], taken: ["menu"] });
+  take.mockResolvedValue(null);
+  remove.mockResolvedValue(null);
+  await talk(runNativeInteractiveSession, { project: workspace, home },
+    ["/worktree garden", "/worktree " + action, "/clear", "/worktree " + action],
+    { provider: "anthropic", model: "claude-opus-5", tools: "workspace", approvalMode: "default" });
+  expect((action === "take" ? take : remove).mock.calls.map(args => args[0])).toEqual(Array(2).fill({ workspace, name: garden.name }));
+});
+
+test.each([true, false])("opening lines and /status name the recorded copy when present is %s", async present => {
+  if (present) {
+    const top = copyTop(workspace, "garden");
+    mkdirSync(top, { recursive: true });
+    writeFileSync(join(top, ".git"), "fixture");
+  }
+  const result = await talk(runNativeInteractiveSession, { project: workspace, home }, ["/status"],
+    { session: keptChat(), provider: "anthropic", model: "claude-opus-5", tools: "workspace", approvalMode: "default" });
+  const words = present ? "This chat works in garden, a copy of this folder. It runs no commands there." : "The copy garden is gone, so this chat cannot go on.";
+  expect(result.said.split(words).length - 1).toBeGreaterThanOrEqual(2);
+  expect(result.runs).toEqual([]);
+});
+
+test("making a copy explains where it starts and what happens to open changes", async () => {
+  list.mockResolvedValue([]);
+  const result = await talk(runNativeInteractiveSession, { project: workspace, home }, ["/worktree garden"],
+    { provider: "anthropic", model: "claude-opus-5", tools: "workspace", approvalMode: "default" });
+  expect(result.said).toContain("The copy starts from the last commit. Your open changes stay in your folder.");
+});
+
+test.each([true, false])("/resume checks the signed copy before continuing when present is %s", async present => {
+  if (present) {
+    const top = copyTop(workspace, "garden");
+    mkdirSync(top, { recursive: true });
+    writeFileSync(join(top, ".git"), "fixture");
+  }
+  const session = keptChat();
+  const result = await talk(runNativeInteractiveSession, { project: workspace, home },
+    ["/resume " + session, ...(present ? ["Read the menu"] : [])],
+    { provider: "anthropic", model: "claude-opus-5", tools: "workspace", approvalMode: "default" });
+  if (present) {
+    expect(flagIn(result, "--session")).toEqual([session]);
+    expect(flagIn(result, "--copy")).toEqual(["garden"]);
+  } else {
+    expect(result.said + result.problems.join(" ")).toContain("The copy that this chat worked in is gone. Start a new chat.");
+    expect(result.runs).toEqual([]);
+  }
+});

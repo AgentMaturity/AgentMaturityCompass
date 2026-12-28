@@ -73,3 +73,17 @@ test("recap, receipt and exit agree about a restored file", () => {
   expect(receiptOf(root, "work", true)).toContain(files);
   expect(whereItStands(root, "work")?.line).toContain("1 file changed, 1 file is as it was before this chat");
 });
+
+test.each([undefined, "garden"])("the receipt and closing words locate files for %s", async copy => {
+  const { placeInCopy } = await import("../src/session/chatCopyRow.js");
+  const receipt = work((session, ran) => {
+    placeInCopy(session, copy);
+    ran("fs.write", "ALLOWED", [copy ? ".agents/copies/garden/menu" : "menu"]);
+  });
+  for (const line of [receipt, receiptOf(root, "work", true)]) {
+    expect(line).toContain("menu");
+    expect(line).not.toContain(".agents/");
+    expect(line?.includes("all of it in garden, a copy of the folder")).toBe(Boolean(copy));
+  }
+  expect(receiptOf(root, "work", true)).not.toContain("/export");
+});
