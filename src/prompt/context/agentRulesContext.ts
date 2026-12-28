@@ -35,9 +35,17 @@ export function withAgentRules(workspace: string, agentId: string, own: string):
   return text ? `${own}\n\n${withoutPlaceholders(text)}` : text === null ? null : own;
 }
 
+/** What the chats of this agent miss now, because the file does not verify. `anew`: the part Job may write it anew too, not only Rules.
+ *  `stops`: this folder asks no AI without it. null: nothing is missing. */
+export function untoldRules(workspace: string, agentId: string): { readonly anew: boolean; readonly stops: boolean } | null {
+  const read = readSignedAgentContextPlugin(workspace, agentId);
+  return read.status === "unverified" ? { anew: read.anew === true, stops: regulatedLeaseProfile(workspace).regulated } : null;
+}
+
 /** What a chat in the terminal says before its first answer when it goes on without them. */
 export function agentRulesNote(workspace: string, agentId: string): readonly string[] {
-  if (readSignedAgentContextPlugin(workspace, agentId).status !== "unverified" || regulatedLeaseProfile(workspace).regulated) return [];
+  const missing = untoldRules(workspace, agentId);
+  if (missing === null || missing.stops) return [];
   let name = agentId;
   try { name = loadAgentConfig(workspace, agentId).agentName; } catch { /* The settings of the agent are not readable either: its id names it. */ }
   return [`This chat works without the rules of ${cleanLabel(name)}, because AMC cannot read them. Look at the agent in AMC under Agents.`];
