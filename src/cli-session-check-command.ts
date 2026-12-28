@@ -47,8 +47,8 @@ interface Checked {
 /** `good` only for code 0. `fault`: something in the record is wrong. `open`: the check did not come to its end, or found something to look at. */
 interface CheckWords { readonly found: "good" | "open" | "fault"; readonly lines: readonly string[] }
 
-/** The words of an entry did not open, or a part of the record has no end yet: AMC knows by its words that it still runs. While the keys are closed neither is a fault. */
-const NOT_OPENED = / payload authentication failed$|^Session \S+ missing seal$/;
+/** The words of an entry did not open, a short form cannot be compared with the words it stands for, or a part of the record has no end yet: AMC knows by its words that it still runs. While the keys are closed none of these is a fault. */
+const NOT_OPENED = / payload authentication failed$|^Session \S+ missing seal$| has missing payload; measured savings are unavailable$/;
 /** The questions to the AI that the record explains, also when their words were deleted. */
 const EXPLAINED: readonly string[] = ["reconstructed", "payload-erased", "payload-pruned"];
 
