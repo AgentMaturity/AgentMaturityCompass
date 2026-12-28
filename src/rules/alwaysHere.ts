@@ -36,6 +36,9 @@ export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confi
 
 type Needed = { readonly page?: string };
 const THERE = "To get there, type amc up in another terminal window.";
+/** The one thing to do after a refusal. Agent mode keeps amc up from starting too, so there the mode comes first. */
+const wayFrom = (refusal: string): string => refusal.includes("agent mode") ? "An owner can change that at a terminal: amc mode owner."
+  : refusal.includes("House rules") ? THERE : `An owner opens this on the page What an AI may do. ${THERE}`;
 /**
  * Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts).
  * Where two people would have to say yes, the same paper says that the own yes of this person is enough: without it a signature here would lead
@@ -46,7 +49,7 @@ const openNeed = (workspace: string, { page }: Needed) => async (more: Confirmed
   const never = page === undefined ? commandsRefusal(workspace) : null;
   if (never !== null) throw new ListRefusal("NOT_POSSIBLE", never);
   const rules = rulesNow(workspace), kind = page === undefined ? "commands" : "web", one = oneIsEnough(rules.approvals, kind), refusal = personRefusal(workspace) ?? (one ? null : ownYesRefusal(rules, kind, true, true));
-  if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${refusal.includes("House rules") ? "" : "An owner opens this on the page What an AI may do. "}${THERE}`);
+  if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`);
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
   return page === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
 };
