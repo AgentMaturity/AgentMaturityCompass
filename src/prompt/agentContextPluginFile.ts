@@ -4,9 +4,12 @@
  * `<agent>/a4/context-plugin.json`, signed beside it as an `a4-context-plugin` artifact. One definition for the writer
  * (src/a4/adaptContextPlugin.ts) and the loader (src/studio/nativeTaskContext.ts).
  */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { getAgentPaths } from "../fleet/paths.js";
+import { openLedger } from "../ledger/ledger.js";
+import { hasTable } from "../ledger/ledgerSchema.js";
 import { readAndVerifyArtifactFileSignature } from "../lifecycle/artifactSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -29,17 +32,31 @@ export const agentContextPluginPath = (workspace: string, agentId: string): stri
 
 export type SignedAgentContextPlugin =
   | { readonly status: "absent" }
-  | { readonly status: "unverified"; readonly reason: string }
+  | { readonly status: "unverified"; readonly reason: string; /** Nothing is left to look at, so the plan writes it anew. */ readonly gone?: true }
   | { readonly status: "verified"; readonly plugin: AgentContextPluginFile; readonly fileSha256: string };
 
 /**
+ * Whether a plan of this agent recorded the file: one of its revisions holds the checksum. A retired plan counts no more. The rows are read
+ * without a check of their signatures: one that somebody added only makes AMC stricter, and one that is missing breaks the plan's own chain.
+ */
+function plannedFile(workspace: string, agentId: string): boolean {
+  if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return false;
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    return hasTable(ledger.db, "a4_revisions") && ledger.db.prepare(`SELECT 1 FROM a4_projects p JOIN a4_revisions r ON r.project_id = p.project_id
+      WHERE p.agent_id = ? AND p.stage <> 'retired' AND json_extract(r.resource_digests_json, '$.context.contextPluginSha256') IS NOT NULL LIMIT 1`).get(agentId) !== undefined;
+  } finally { ledger.close(); }
+}
+
+/**
  * The plugin from one read of its bytes, accepted only when its artifact signature verifies under this workspace's keys,
- * the body parses and its text hashes to its sha256. A file without a signature, or with a bad one, is `unverified`.
+ * the body parses and its text hashes to its sha256. A file without a signature, or with a bad one, is `unverified`, and
+ * so is one that is gone although its signature or the plan of the agent still names it. `absent`: there never was one.
  */
 export function readSignedAgentContextPlugin(workspace: string, agentId: string): SignedAgentContextPlugin {
   const checked = readAndVerifyArtifactFileSignature({ workspace, path: agentContextPluginPath(workspace, agentId),
     artifactKind: AGENT_CONTEXT_PLUGIN_ARTIFACT, requireDomainSeparated: true, maxArtifactBytes: MAX_PLUGIN_BYTES });
-  if (checked.reason === "artifact missing") return { status: "absent" };
+  if (checked.reason === "artifact missing") return checked.signatureExists || plannedFile(workspace, agentId) ? { status: "unverified", reason: "the file is gone", gone: true } : { status: "absent" };
   if (!checked.valid || checked.artifactBytes === null) return { status: "unverified", reason: checked.reason ?? "signature invalid" };
   let plugin: AgentContextPluginFile;
   try {

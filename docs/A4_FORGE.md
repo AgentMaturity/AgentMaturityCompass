@@ -903,14 +903,18 @@ the agent's prompt pack.
   BLOCKED (`CONTROL_RESULTS_INTEGRITY_FAILED`) and holds the gates. Readiness and the conformance view check the file
   again on every read, so a results file edited or deleted after Review reads the same way. Nothing in Adapt is an
   observed ref.
-- **Context plugin.** Aspire's Build already writes the job part of this file, signed. So the AI run of Setup and every chat
-  with the agent in Studio are told it from the start. `amc chat` and `amc ask` give the AI the same text as a part of the
-  runtime context, and each message checks the file again. A later Aspire Build replaces the job and keeps the other
-  sections, behind the attribution that they were written with. A file that fails verification stays as it is. Aspire's
-  Build then records `contextPlugin: { built: false, error: "CONTEXT_PLUGIN_UNVERIFIED" }`, and the plan shows the optional
-  item `chats_told_rules`. Adapt's Build writes the file anew. A chat that starts without the file says so, and a regulated
-  workspace starts none. This file and the prompt pack share 64 KiB, the room for a chat's instructions. A longer text is refused
-  before Build writes anything. Adapt's Build writes the job from the signed-off brief (name, goals, who gets its answers, limits, what it must
+- **Context plugin.** Aspire's Build already writes the job part of this file, signed. So the AI run of Setup and
+  every chat with the agent in Studio are told it from the start. `amc chat` and `amc ask` give the AI the same text
+  as a part of the runtime context, and each message checks the file again. With `--shape` it stands in the
+  instructions of the question. Work at a set time from the terminal (`amc native-schedule`) and `amc acp` started
+  by an editor do not read the file. A later Aspire Build replaces the job and keeps the other sections, behind the
+  attribution that they were written with. A file that fails verification stays as it is. Aspire's Build then
+  records `contextPlugin: { built: false, error: "CONTEXT_PLUGIN_UNVERIFIED" }`, and the plan shows the optional
+  item `chats_told_rules`. Adapt's Build writes the file anew. A file that is gone counts as one that fails
+  verification when its signature is still there or a revision of a project that is not retired recorded it.
+  Aspire's Build then writes the job anew. A chat that starts without the file says so, and a regulated workspace
+  starts none. This file and the prompt pack share 64 KiB, the room for a chat's instructions. A longer text is
+  refused before Build writes anything. Adapt's Build writes the job from the signed-off brief (name, goals, who gets its answers, limits, what it must
   never do and what makes an answer good) and the members' audience, market, sector, language, accessibility, data-handling and
   regulatory-note answers as one attributed context plugin (`# A4 context: <section>`, source
   `a4:<projectId>@r<revision>`, order 160, the catalog's notice quoted) to `<agent>/a4/context-plugin.json`. The

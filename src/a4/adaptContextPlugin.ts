@@ -148,8 +148,8 @@ export const contextPluginDraft = (input: PluginOf & { answers: readonly A4Answe
  */
 export function jobPluginDraft(input: PluginOf & { job: readonly A4Answer[] }): ReturnType<typeof contextPluginDraft> | null {
   const before = readSignedAgentContextPlugin(input.workspace, input.agentId);
-  if (before.status === "unverified") return null;
-  const parts = before.status === "absent" ? [] : before.plugin.text.split(BETWEEN), is = (name: string) => (part: string): boolean => part.startsWith(`# A4 context: ${name}\n`);
+  if (before.status === "unverified" && !before.gone) return null;
+  const parts = before.status === "verified" ? before.plugin.text.split(BETWEEN) : [], is = (name: string) => (part: string): boolean => part.startsWith(`# A4 context: ${name}\n`);
   const kept = parts.filter((part) => !is("attribution")(part) && !is("job")(part));
   return draftOf(input, [...jobSections(sourceOf(input), input.job), ...(kept.length === 0 ? [] : parts.filter(is("attribution")).slice(-1)), ...kept].join("\n\n"), "The job is");
 }
