@@ -200,7 +200,7 @@ export function describeSessionRewinds(workspace: string, sessionId: string, ses
     const by = (intended?.payload?.by ?? {}) as { user?: unknown; host?: unknown; how?: unknown };
     const chosen = finished.payload.chosen === true, where = `on ${new Date(finished.row.ts).toISOString()} by ${String(by.user)} on ${String(by.host)}`;
     if (finished.payload.filesStay === true) {
-      lines.push(`A copy of this session that ends with turn ${String(finished.payload.toTurn)} was asked for ${where} (at a terminal, no sign-in). Every file stayed as it was. `
+      lines.push(`A copy of this session was set to end with turn ${String(finished.payload.toTurn)} ${where} (at a terminal, no sign-in). Every file stayed as it was. `
         + `This session's rows are unchanged; the copy begins with amc agent-loop chat --fork-from ${sessionId}.`);
       continue;
     }
