@@ -273,7 +273,7 @@
     {
       "siteId": "src/computer/newerVersion.ts:residencyFetch:60665895322f3bfa:1",
       "path": "src/computer/newerVersion.ts",
-      "line": 38,
+      "line": 39,
       "call": "residencyFetch",
       "source": "const answer = await residencyFetch(workspace, \"network-tool\", RELEASES, { method: \"HEAD\", headers: { \"user-agent\": \"agent-maturity-compass\" }, credentials: \"omit\", signal: AbortSignal.timeout(10_000) });",
       "status": "gated",

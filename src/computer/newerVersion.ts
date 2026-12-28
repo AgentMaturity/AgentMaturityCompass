@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { z } from "zod";
 import { getMode } from "../mode/mode.js";
 import { assertWayOut, noWayOut } from "../net/networkFailure.js";
@@ -47,6 +48,12 @@ async function newestRelease(workspace: string): Promise<string> {
   if (found === undefined) throw new StepRefusal(409, "NO_ANSWER", "AMC could not read the number of the newest version. Try again later.");
   return found;
 }
+
+/** The same on a thread of its own, for a program that may end at any moment. A proxy without an answer holds the thread of a request for minutes, also after its time is up. */
+const newestBeside = (workspace: string): Promise<string> => new Promise((found, failed) => {
+  new Worker(new URL(import.meta.url), { workerData: { newestFor: workspace } }).on("message", found).on("error", failed).unref();
+});
+if (!isMainThread && typeof workerData?.newestFor === "string") void newestRelease(workerData.newestFor).then(number => parentPort?.postMessage(number));
 
 /** Three plain numbers. A trial version such as 2.1.0-beta.1 counts as older than 2.1.0. */
 function isNewer(there: string, here: string): boolean {
@@ -130,7 +137,7 @@ export function versionNote(workspace: string, now = Date.now()): readonly strin
   const person = terminalPerson(workspace), choice = settingsOf(person, { workspace }).get("news.version");
   if (choice === "weekly") {
     const news = known();
-    void weeklyNewer(workspace, person);
+    void weeklyNewer(workspace, person, newestBeside);
     return news?.newer ? [`AMC ${news.newest} is out. You have ${news.here}. Type: amc update`] : [];
   }
   if (choice === "never" || person === null) return [];
