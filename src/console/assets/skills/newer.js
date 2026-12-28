@@ -11,7 +11,7 @@ import { detailPath, skillLink, titleOf } from "./facts.js";
 import { step, toTop } from "./take.js";
 import { secret } from "./view.js";
 
-export const newerLink = card => "./skills?newer=" + encodeURIComponent(card.name);
+const newerLink = card => "./skills?newer=" + encodeURIComponent(card.name);
 export const loadNewer = name => ({ me }) => loadMine(me, "skills", async () => ({ name, from: (await get(detailPath(name))).cameFrom }));
 
 const HOW = { new: "new", changed: "changed", gone: "not there any more" };
