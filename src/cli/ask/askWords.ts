@@ -1,5 +1,6 @@
 /** Every sentence of `amc ask`. A refusal says why, and what works instead. */
 import { aiWords } from "../../llm/aiFailures.js";
+import { RECORD_DOES_NOT_CHECK_OUT } from "../../session/recordFaults.js";
 import { KEPT_FOLDER_WORDS } from "../../vault/keptFolder.js";
 
 /** A reason to stop that a person can act on. Anything else that is thrown is a fault. */
@@ -60,7 +61,8 @@ export const PROBLEMS: Readonly<Record<string, string>> = {
   AMC_MANAGED_MODEL_REFUSED: "Your organisation does not allow this AI, so AMC sent nothing. See what it allows with: amc managed show",
   AMC_PROMPT_HOOK_REFUSED: "A check of this folder, one of yours for all folders or one of your organisation refused this question, so AMC sent nothing.",
   AMC_PROMPT_HOOK_UNTRUSTED: "The checks of this folder or yours for all folders are new or changed, or AMC cannot use them as they are now, so it sent nothing. Open AMC and look at them on the page Hooks. You also see the ones of this folder with: amc native-extension hooks inspect",
-  AMC_NATIVE_BUDGET_REFUSED: "A limit that was set for this agent is reached, so AMC sent nothing. See it with: amc budgets status --agent default"
+  AMC_NATIVE_BUDGET_REFUSED: "A limit that was set for this agent is reached, so AMC sent nothing. See it with: amc budgets status --agent default",
+  AMC_EVIDENCE_INTEGRITY: RECORD_DOES_NOT_CHECK_OUT
 };
 
 /** How an answer ended when it did not end well, by the end code of `agent-loop run`. */

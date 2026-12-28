@@ -142,7 +142,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       catch (error) {
         if (error instanceof ChatTooLongError) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, error.message);
         if (!(error instanceof SessionHistoryRefused && error.code === "CHANGED"))
-          throw new NativeTaskServiceError("FORK_TAMPERED", 409, "The record of this chat does not check out, so AMC copied nothing. Run amc verify to see what is wrong.");
+          throw new NativeTaskServiceError("FORK_TAMPERED", 409, "The record of this chat does not check out, so AMC copied nothing. In a terminal, amc session check shows what is wrong and what you can do.");
         if (Date.now() > deadline)
           throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "AMC could not read the record of this chat, because other work was written to it all the time. Try again in a moment.");
       }

@@ -101,14 +101,14 @@ function toElsewhere({ chats, sorted, work, open }) {
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
 export function list({ archived, listNotice = "", ...state }, field = "c-find") {
-  const { only = "all" } = state, all = shown(state), chats = only === "all" ? all : all.filter((task) => FITS[only](task, state)), notice = listNotice || state.sorted?.problem;
+  const { only = "all" } = state, all = shown(state), chats = only === "all" ? all : all.filter((task) => FITS[only](task, state)), notice = listNotice || state.terminalProblem || state.sorted?.problem;
   const whose = state.agent && agentName(state.agent, state.agents);
   return html`${whose && html`<p class="c-whose"><strong>${whose}</strong><a href="./chat">All other chats</a></p>`}${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${!archived && newPrivate(state)}${
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
   notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${state.tidy ? tidyList({ ...state, archived }, (task) => about(task, state).lines) : html`${!archived && html`${showing(state)}${toNews(state)}`}${toTidy({ ...state, archived })}
     <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}${!archived && html`${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}</div>`}`
-    : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
+    : html`${!state.terminalProblem && html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>`}${toElsewhere(state)}`}`;
 }
 const toTidy = (state) => !state.readOnly && state.sorted && tidyable(state).length > 1
   && html`<button type="button" class="c-act" data-act="tidy" data-val="on">${ico("list", 20)}<span>Tidy</span></button>`;

@@ -55,7 +55,7 @@ function filled(reading: ChatContextReading | null): string {
 function limits(toolset: ToolsetReadiness | null): string | null {
   if (toolset === null) return null;
   const where = toolset.writeScope.length === 0 ? "It may change no file" : toolset.writeScope.some(path => ["**", "./**", "**/*", "./**/*"].includes(path)) ? "It may change files in this folder" : `It may change files only in ${toolset.writeScope.join(", ")}`;
-  return `${where}. ${!toolset.shell.offered ? "It cannot run commands here." : toolset.shell.boundary === null ? "Commands run outside the fence, with all your rights." : "Commands run inside a fence of your computer."}`;
+  return `${where}. ${!toolset.shell.offered ? "It cannot run commands here." : !toolset.commandsOn ? "Commands are off in this folder." : toolset.shell.boundary === null ? "Commands run outside the fence, with all your rights." : "Commands run inside a fence of your computer."}`;
 }
 
 export interface ShortStatus {

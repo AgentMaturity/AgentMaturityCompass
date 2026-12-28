@@ -4,8 +4,10 @@ import { askedHosts } from "../session/askedHosts.js";
 import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { leftAndBack, otherStepsIn } from "../session/sessionRewindChanges.js";
 import { PLAN_READY_AUDIT } from "../tools/builtin/planExitTool.js";
 import { fileChangesOf } from "../tools/toolEvidence.js";
+import type { FileChange } from "../tools/toolTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { simulatedCall } from "./nativeInteractiveResults.js";
@@ -18,11 +20,21 @@ const times = (many: number): string => many === 0 ? "never" : many === 1 ? "onc
 
 const metaOf = (event: EvidenceEvent): Record<string, unknown> => { try { return JSON.parse(event.meta_json) as Record<string, unknown>; } catch { return {}; } };
 
-/** The files that a step changed, as AMC recorded them. Null when AMC cannot read that. */
-function filesOf(workspace: string, event: EvidenceEvent): readonly string[] | null {
+/** What a step did to files, as AMC recorded it. Null when AMC cannot read that. */
+function changesOfStep(workspace: string, event: EvidenceEvent): readonly FileChange[] | null {
   const read = readEventPayload(workspace, event);
   if (read.status !== "ok" || sha256Hex(read.bytes) !== event.payload_sha256) return null;
-  try { return fileChangesOf(JSON.parse(read.bytes.toString("utf8")) as Record<string, unknown>).map(change => change.path); } catch { return null; }
+  try { return fileChangesOf(JSON.parse(read.bytes.toString("utf8")) as Record<string, unknown>); } catch { return null; }
+}
+
+/** Stands behind the count when a step ran whose changes AMC does not see. */
+export const NOT_COUNTED = " (not counting commands and helpers)";
+/** What became of the files of a chat, in the same words for /recap, /receipt and /exit. */
+export function fileWords(touched: ReadonlyMap<string, readonly FileChange[]>, withNames: boolean): string[] {
+  const { changed, back } = leftAndBack(touched);
+  const names = (paths: readonly string[]): string => !withNames ? "" : `: ${paths.slice(0, NAMES).map(escapeTerminalControls).join(", ")}${paths.length > NAMES ? ` and ${paths.length - NAMES} more` : ""}`;
+  return [...(changed.length === 0 ? [] : [`${count(changed.length, "file")} changed${names(changed)}`]),
+    ...(back.length === 0 ? [] : [`${back.length === 1 ? "1 file is as it was" : `${back.length} files are as they were`} before this chat${names(back)}`])];
 }
 
 /** What the check after the last change says. Nothing when no action can have changed a file. */
@@ -38,7 +50,7 @@ function lastCheck(events: readonly EvidenceEvent[]): string | null {
  * Throws when AMC cannot check the record.
  */
 function chatReceipt(workspace: string, sessionId: string, leaving: boolean): string | null {
-  const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Set<string>();
+  const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Map<string, FileChange[]>();
   let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0, handedPlan = false;
   for (const event of events) {
     const meta = metaOf(event);
@@ -58,13 +70,13 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     if (simulatedCall(meta) !== null) { simulated += 1; continue; }
     if (meta.toolName === "bash" || meta.toolName === "job_start") commands += 1;
     if (meta.toolName === "delegate") helpers += 1;
-    const changed = filesOf(workspace, event);
-    if (changed === null) unread += 1; else changed.forEach(path => files.add(path));
+    const changed = changesOfStep(workspace, event);
+    if (changed === null) unread += 1; else for (const change of changed) files.set(change.path, [...files.get(change.path) ?? [], change]);
     if (changed?.length === 0 && meta.auditType === "TOOL_CALL_ALLOWED" && !["bash", "job_start", "delegate"].includes(String(meta.toolName))) others += 1;
   }
   if (steps + yes + no + unanswered + notAsked === 0) return null;
-  const hosts = askedHosts(events), names = [...files].slice(0, NAMES).map(escapeTerminalControls);
-  return [files.size === 0 ? "no file changed by the file tools" : `${count(files.size, "file")} changed: ${names.join(", ")}${files.size > NAMES ? ` and ${files.size - NAMES} more` : ""}`,
+  const hosts = askedHosts(events), left = fileWords(files, true);
+  return [...(left.length > 0 ? left : [`no file changed${otherStepsIn(events) > 0 ? NOT_COUNTED : ""}`]),
     ...(unread === 0 ? [] : [`AMC could not read what ${count(unread, "step")} changed`]),
     ...(commands === 0 ? [] : [`${count(commands, "command")} ran, and commands can change files too`]),
     ...(helpers === 0 ? [] : [`a helper worked ${times(helpers)}, with a record of its own`]),
@@ -85,5 +97,5 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
 /** The receipt; null without steps and questions; a sentence for a record that AMC cannot check. `leaving`: the chat is over, so its commands are not named. */
 export function receiptOf(workspace: string, sessionId: string, leaving = false): string | null {
   try { return chatReceipt(workspace, sessionId, leaving); }
-  catch { return "AMC could not check the record, so there is no receipt. See amc session verify."; }
+  catch { return "AMC could not check the record, so there is no receipt. To see why, type: amc session check"; }
 }

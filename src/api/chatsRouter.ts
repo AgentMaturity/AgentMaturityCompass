@@ -16,7 +16,7 @@ import { LONGEST_SEARCH, searchChats } from "../studio/nativeTaskSearch.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "../studio/nativeTaskTypes.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { takeOut } from "../you/takeOut.js";
-import { listChats, type ChatList, type ChatRow } from "../session/chatRows.js";
+import { listChats, NoChatList, type ChatList, type ChatRow } from "../session/chatRows.js";
 import { assertNativeExecutionIdentity } from "../studio/nativeAdmission.js";
 import { readNativeTaskProjection } from "../studio/nativeTaskProjection.js";
 import { bringOldChats, deleteOldChats, MOST_OLD_CHATS, oldChat, oldChatId, oldChats, oldChatShape, searchOldChats } from "../studio/oldChats.js";
@@ -62,8 +62,14 @@ export async function handleChatsRoute(
   /** The chats of the terminal. One can have worked with a folder, so the session of this computer gets none (`visible`). */
   const ofTerminal = (me: NativeTaskActor): Pick<ChatList, "rows" | "notes"> => {
     if (me.thisComputer) return { rows: [], notes: [] };
-    const { rows, notes } = listChats(workspace, me.agentId, { signedIn: person });
-    return { rows: rows.filter(row => row.begun === "terminal"), notes };
+    try {
+      const { rows, notes } = listChats(workspace, me.agentId, { signedIn: person });
+      return { rows: rows.filter(row => row.begun === "terminal"), notes };
+    } catch (error) {
+      if (error instanceof NoChatList) throw new NativeTaskServiceError("TAMPERED", 409,
+        "AMC cannot read the chats of the terminal, because the record of this folder does not check out. In a terminal, amc session check shows what is wrong and what you can do.");
+      throw error;
+    }
   };
   const oneOfTerminal = (me: NativeTaskActor, session: string): ChatRow => {
     const row = ofTerminal(me).rows.find(one => one.number === session);

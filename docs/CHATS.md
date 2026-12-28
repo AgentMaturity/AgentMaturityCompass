@@ -45,6 +45,8 @@ When you open a chat after more than three hours, a line above the message box s
 
 Type `/recap` to see it at any time, on the page and in the terminal. **Ask the AI for more**, or `/recap more` in the terminal, sends a question to the AI.
 
+The count holds the files that the AI changed itself. A file that is as it was before the chat does not count as changed. Commands and helpers can change files too. When one ran, AMC adds "not counting commands and helpers". In the terminal `/receipt` names the files, and the same line stands there when you leave the chat.
+
 ## Hide the list, or give it another width
 
 The small arrow beside **New chat** hides the list, so the chat has the window for itself. **Chats** above the chat brings it back. AMC keeps that. In **Settings**, under **Chat**, you can also make the list narrow or wide. In the terminal: `amc settings set list.hidden on` and `amc settings set list.width wide`. In a small window the list always opens with **Chats**.
@@ -187,7 +189,9 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 | `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |
 
-`amc session check` gives the same verdict as `amc agent-loop verify`, in words. "Checked" means that the record is whole and that it is signed with the key that you confirmed for this folder with `amc trust pin-monitor`. "Half checked" means that the parts of the record fit together and nobody confirmed the key yet, and the command then ends with an error for scripts. "Not checked to the end" names what is open, for example another chat of the folder that is still open. A chat on the page stays open while AMC runs, so stop AMC with `amc down` first and check again. No such check shows whether an answer is right.
+`amc session check` gives the same verdict as `amc agent-loop verify`, in words. "Checked" means that the record is whole and that it is signed with the key that you confirmed for this folder with `amc trust pin-monitor`. "Half checked" means that the parts of the record fit together and nobody confirmed the key yet, and the command then ends with an error for scripts. "Not checked to the end" names what is open, for example another chat of the folder that is still open, and says how to close it. A chat on the page stays open while AMC runs, so stop AMC with `amc down` first and check again. A chat in a terminal waits while a question stands in it or an answer is being written. No such check shows whether an answer is right.
+
+While the record of a folder does not check out, AMC starts no chat there. The chat, `amc ask` and the list of chats on the page say so. `amc session check` then says what is wrong and names one next step.
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 

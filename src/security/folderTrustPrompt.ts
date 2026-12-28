@@ -80,7 +80,8 @@ export async function recordPersonFolderTrust(workspace: string, io: FolderTrust
   let trusted = false;
   if (io.noQuestion !== true) {
     const content = listing(workspace);
-    io.log("This folder already had files before this command. Once you trust it, AMC gives the agent its own files, including:");
+    io.log(`This folder already had files before this command. ${content.lines.length > 0 || !content.complete ? "Once you trust it, AMC gives the agent its own files, including:"
+      : "AMC found no AGENTS.md, skill, hook or other file for an agent at its top."}`);
     for (const line of content.lines.slice(0, SHOWN)) io.log(`  ${line}`);
     if (content.lines.length > SHOWN) io.log(`  and ${content.lines.length - SHOWN} more`);
     if (!content.complete) io.log("  (this folder's files could not be fully listed)");

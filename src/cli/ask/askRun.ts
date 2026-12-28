@@ -8,6 +8,7 @@ import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
@@ -31,8 +32,11 @@ import { assertWayOut, earlierRecord, findAi, type AskAi } from "./askAi.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
+import { RECORD_DOES_NOT_CHECK_OUT } from "../../session/recordFaults.js";
+import { SessionHistoryRefused } from "../../session/sessionHistoryReader.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
 import { SettingsError } from "../../settings/settingsStore.js";
+import { assertYesHolds } from "../../trust/yesEnded.js";
 import { assertForOneStart, asSwitches, forOneStart } from "./forOneStart.js";
 import { AskRefusal, FAULT, LOCKED, MOVED, NEW_FOLDER, NEW_FOLDER_ASK, NO_COPY, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
 import { readShape } from "./shapeFile.js";
@@ -89,6 +93,7 @@ export function goToFolder(person: () => boolean): void {
   let own: string | null;
   try { own = homeFolder(person() ? "chat" : "status"); } catch (error) { throw new AskRefusal(error instanceof Error ? error.message : NEW_FOLDER); }
   if (own !== null) process.chdir(own);
+  assertYesHolds(process.cwd(), AskRefusal);
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
@@ -162,6 +167,7 @@ async function runQuestion(argv: readonly string[], question: string, opts: AskO
   registerAgentCommands(program, io);
   await program.parseAsync(["agent-loop", "run", ...argv, "--output-format", "stream-json", "--", "-"], { from: "user" });
   if (answer.refused !== null) {
+    if (held.some(saysRecordBroken)) throw new AskRefusal(RECORD_DOES_NOT_CHECK_OUT);
     const why = held.filter(line => !/^(approval mode|workspace trusted)/i.test(line));
     throw new AskRefusal(why.join("\n") || answer.refused || FAULT);
   }
@@ -236,6 +242,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     host.exit(exitCode);
   } catch (error) {
     const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message
+      : error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? RECORD_DOES_NOT_CHECK_OUT
       : copies && error instanceof SessionResumeRefused && error.code === "UNSUPPORTED_FORMAT" ? NO_COPY : FAULT;
     // The question may have gone out, so whoever went away meanwhile hears that it ended.
     if (answer.started && result === null) await told?.(answer.result(RUN_EXIT_CODES.failed), opts.quiet);

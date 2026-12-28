@@ -137,8 +137,9 @@ async function load() {
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
-    if (!open?.helperId) throw error;
-    return { ...state, ...stateFor(state, null), notice: programProblem(error) };
+    const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE"; // the other chats and a new one stay in reach
+    if (!open?.helperId && !unchecked) throw error;
+    return { ...state, ...stateFor(state, null), notice: unchecked ? error.message : programProblem(error) };
   }
 }
 

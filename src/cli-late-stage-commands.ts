@@ -1325,10 +1325,10 @@ export function registerLateStageCliCommands({
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
       const sessions = chatsOnly ? [] : createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(limit, opts.sort as "recent" | "quality" | "cost");
       if (opts.json && !chatsOnly) { console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2))); return; }
-      const { chatData, chatLines, openVaultForChats } = await import("./cli-session-list-commands.js"), { assertChatPerson, listChats } = await import("./session/chatRows.js");
+      const { chatData, chatLines, chatsOrWhy, openVaultForChats } = await import("./cli-session-list-commands.js"), { assertChatPerson } = await import("./session/chatRows.js");
       assertChatPerson(process.cwd());
       await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
-      const list = listChats(process.cwd(), agentId);
+      const list = chatsOrWhy(process.cwd(), agentId, opts.json); if (list === null) return;
       if (opts.json) { console.log(escapeTerminalControls(JSON.stringify(chatData(list, chosen), null, 2))); return; }
       process.stdout.write(`Chats for ${agentId}\n`);
       const lines = chatLines(list, chosen);

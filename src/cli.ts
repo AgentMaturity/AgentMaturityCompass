@@ -2284,10 +2284,10 @@ program
   .option("--web-allow-host <host>", "--coding only: also grant web_fetch and web_search this exact host or origin in the signed tools policy; repeatable", (v: string, p: string[] = []) => [...p, v])
   .option("--kit", "with --coding: also write starter files (AGENTS.md, PROGRESS.md, docs/decisions, docs/CLEAN_STATE.md) where none exist")
   .action(async (opts: { trustBoundary?: "isolated" | "shared"; profile: "dev" | "ci" | "prod"; force: boolean; skipVault: boolean; minimal: boolean; coding?: boolean; regulated?: boolean; webAllowHost?: string[]; kit?: boolean }) => {
-    const { starterProfileFlag, runStarterInit, refuseForceOverCommittedKeys } = await import("./setup/starterProfiles.js");
+    const [{ starterProfileFlag, runStarterInit, refuseForceOverCommittedKeys }, { assertYesHolds }] = await Promise.all([import("./setup/starterProfiles.js"), import("./trust/yesEnded.js")]);
     try {
       adoptVaultPassphraseFile(); // AMC_VAULT_PASSPHRASE_FILE seals the new vault as AMC_VAULT_PASSPHRASE does
-      const starter = starterProfileFlag(opts); if (opts.force) refuseForceOverCommittedKeys(process.cwd()); // UX-29: before .amc is deleted
+      const starter = starterProfileFlag(opts); assertYesHolds(process.cwd()); if (opts.force) refuseForceOverCommittedKeys(process.cwd()); // UX-29: before .amc is deleted
       if (starter) {
         const hadAmc = existsSync(join(process.cwd(), ".amc"));
         await runStarterInit(process.cwd(), starter, opts.force, opts.webAllowHost);

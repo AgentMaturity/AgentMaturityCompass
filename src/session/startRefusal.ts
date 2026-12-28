@@ -113,9 +113,9 @@ const KEYS_CLOSED_NEXT_STEP = "Type the command yourself in a terminal: AMC then
   + "For a script, name a file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
 
 /** The AMC home trust list stops every session start until it is renewed; damaged evidence is not the cause. */
-export const TRUST_LIST_NEXT_STEP = "Every session start on this machine stops until the AMC home trust list (<AMC home>/trust/amc-trust-list.json) "
-  + "is renewed: raise list.sequence, move list.expiresAt forward, empty signatures and sign it again with your root key "
-  + "(docs/TRUST_LIST.md, \"Keep the AMC home trust list current\").";
+export const TRUST_LIST_NEXT_STEP = "AMC starts no chat on this computer until its list of trusted keys (<AMC home>/trust/amc-trust-list.json) is good again. "
+  + "When the list ran out, type amc trust pin-monitor yourself in a terminal. It asks for your yes and renews the list for one year. "
+  + "When the list is damaged, see docs/TRUST_LIST.md, \"Keep the AMC home trust list current\".";
 const CUTOVER_NEXT_STEP = "This machine recorded when this workspace's seals changed format, and the evidence here no longer matches that "
   + "record: an older copy was restored, or an older AMC version wrote sessions here after this one had. If you restored a copy on purpose, "
   + "run amc session accept-head --reason \"<why>\" yourself in a terminal. If an older AMC version wrote here, restore the copy you took "

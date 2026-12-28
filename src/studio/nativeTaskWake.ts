@@ -96,13 +96,14 @@ export function assertNextMessage(entry: Entry, d: NativeTaskDescriptor, expecte
     throw new NativeTaskServiceError("TURN_LIMIT", 409, `This chat has ${NATIVE_TASK_MAX_MESSAGES.toLocaleString("en-US")} messages, and it cannot take more. Start a new chat to go on.`);
 }
 
-const BAD_RECORD = "Its record does not check out. Run amc verify to see what is wrong, or start a new chat.";
+const BAD_RECORD = "Its record does not check out. In a terminal, amc session check shows what is wrong and what you can do.";
+const LOST_RECORD = "AMC does not find its way through the record of this chat. Start a new chat to go on.";
 /** Why a recorded chat did not start again, and what to do, by the reason its own process gave (src/session/sessionResume.ts) or by AMC's code. */
 const WHY: Readonly<Record<string, string>> = {
   LIVE_WRITER: "It is open in another AMC window or in a terminal. Close it there, then try again.",
   CONFIGURATION_MISMATCH: "The instructions, tools or settings of this agent have changed since the chat began, and a chat keeps the ones it began with. Start a new chat to go on.",
   SEALED: "It was closed in the meantime. Start a new chat to go on.",
-  TAMPERED: BAD_RECORD, ROLLBACK_DETECTED: BAD_RECORD, FORK_DETECTED: BAD_RECORD, MISSING: BAD_RECORD, UNRECOVERED: BAD_RECORD,
+  TAMPERED: BAD_RECORD, ROLLBACK_DETECTED: BAD_RECORD, FORK_DETECTED: BAD_RECORD, MISSING: LOST_RECORD, UNRECOVERED: LOST_RECORD,
   UNRESOLVED_CHILD: "An agent that it started has not finished. Wait for that agent, then try again.",
   NATIVE_CREDENTIAL_MISSING: "AMC has no key for the AI company of this chat. Add the key, or unlock the password program that holds it, then try again.",
   NATIVE_SCOPE_CHANGED: "The tools that this agent may use have changed since the chat began. Start a new chat to go on."
@@ -187,7 +188,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
       checkStart(entry);
       if (entry.tooLong) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, TOO_LONG);
       if (!fresh || !entry.projection) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, entry.changedSince === undefined
-        ? "AMC could not check the record of this chat, so it did not go on with it. Run amc verify to see what is wrong, or start a new chat."
+        ? "AMC could not check the record of this chat, so it did not go on with it. In a terminal, amc session check shows what is wrong and what you can do."
         : "AMC could not read the record of this chat, because other work was written to it all the time. Try again in a moment.");
       if (entry.projection.closed) throw new NativeTaskServiceError("RESUME_REFUSED", 409,
         `This chat could not start again. ${WHY.SEALED} Your message was not sent.`);
@@ -195,7 +196,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
         try { authenticateJsonlContinuation({ workspace: hooks.workspace, sessionId, agentId, verifyPayloads: false }); }
         catch (error) {
           throw new NativeTaskServiceError("RECOVERY_REFUSED", 409, error instanceof JsonlContinuationRefused ? error.message
-            : "AMC could not check the record of this chat. Run amc verify, then try again.");
+            : "AMC could not check the record of this chat. In a terminal, amc session check shows what is wrong and what you can do.");
         }
       } else recoverInterrupted(hooks.workspace, sessionId, entry);
       checkStart(entry);
