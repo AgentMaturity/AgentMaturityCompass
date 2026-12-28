@@ -1,8 +1,10 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { companySearch } from "../src/tools/companySearch.js";
+import type { WebSearchProviderRequest } from "../src/tools/builtin/webSearchTool.js";
 import { searchState, searchForAgents, testSearch, NO_SERVICE } from "../src/tools/webSearchService.js";
-const fake = vi.hoisted(() => ({ service: "", origins: new Set<string>(), get: vi.fn(), audit: vi.fn() }));
-vi.mock("../src/llm/workspaceAis.js", () => ({ readAis: () => ({ file: { ais: { search: { service: fake.service, results: 2, wait: 7, never: ["closed.org"] } } } }),
-  searchOrigin: (url: string) => new URL(url).origin }));
+const fake = vi.hoisted(() => ({ send: vi.fn(), ordinary: vi.fn(), month: vi.fn(), agent: vi.fn(), budget: vi.fn(), service: "", origins: new Set<string>(), get: vi.fn(), audit: vi.fn() }));
+vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(), readAis: () => ({ file: { ais: { search: { service: fake.service, results: 2, wait: 7, never: ["closed.org"] } } } }),
+  ownPlace: () => null, agentKeyName: fake.agent, searchOrigin: (url: string) => new URL(url).origin }));
 vi.mock("../src/tools/builtin/nativeToolBreadth/governedFetch.js", () => ({ governedGet: fake.get }));
 vi.mock("../src/tools/builtin/nativeToolBreadth/originPolicy.js", async original => ({
   ...await original<typeof import("../src/tools/builtin/nativeToolBreadth/originPolicy.js")>(), loadOriginPolicy: () => ({ origins: fake.origins })
@@ -40,4 +42,103 @@ test("a test search records the destination and explains failures without quotin
   expect(await testSearch("project", person)).toMatchObject({ ok: false, words: expect.stringContaining("refuses") });
   fake.get.mockRejectedValueOnce(new Error("confidential"));
   expect((await testSearch("project", person)).words).not.toContain("confidential");
+});
+
+vi.mock("../src/llm/companyRequest.js", async original => ({ ...await original<typeof import("../src/llm/companyRequest.js")>(), askCompany: fake.send }));
+vi.mock("../src/llm/companyKeys.js", async original => ({ ...await original<typeof import("../src/llm/companyKeys.js")>(), assertRulesHere: vi.fn() }));
+vi.mock("../src/budgets/budgets.js", async original => ({ ...await original<typeof import("../src/budgets/budgets.js")>(), evaluateBudgetStatus: fake.budget }));
+vi.mock("../src/studio/regulatedWorkspace.js", async original => ({ ...await original<typeof import("../src/studio/regulatedWorkspace.js")>(), ordinaryWorkspace: fake.ordinary }));
+vi.mock("../src/studio/personMonth.js", async original => ({ ...await original<typeof import("../src/studio/personMonth.js")>(), assertMonthHas: fake.month }));
+vi.mock("../src/sandbox/commitName.js", async original => ({ ...await original<typeof import("../src/sandbox/commitName.js")>(), personOfChat: () => "person" }));
+
+const secret = "fictional-search-value", query = "When does the library open?", source = { title: "Library", url: "https://library.example.org/hours" };
+const usage = { input_tokens: 1000, output_tokens: 100 };
+const answer = {
+  openai: { usage, output: [{ type: "web_search_call", action: { sources: [source, { url: "https://closed.org/info" }, { url: source.url + "/" + secret }] } },
+    { type: "message", content: [{ text: "At nine.", annotations: [{ ...source, type: "url_citation", start_index: 0 }] }] }] },
+  anthropic: { usage, content: [{ type: "web_search_tool_result", content: [{ ...source, type: "web_search_result" }] },
+    { citations: [{ ...source, type: "web_search_result_location", cited_text: "At nine." }] }] }
+};
+const allowed = { ok: true, budgetConfigValid: true, nativeAdmissionPolicy: { costLimit: "disabled" } };
+function paid(company = "openai") {
+  fake.service = company;
+  fake.budget.mockReturnValue(allowed);
+  fake.ordinary.mockReturnValue(true);
+  fake.agent.mockReturnValue(null);
+  const resolve = vi.fn((): string | null => secret), keys = vi.fn(() => ({ resolve, locked: null }));
+  const provider = companySearch("project", "agent", keys)!;
+  const bills: number[] = [];
+  const ask: WebSearchProviderRequest["ask"] = async (url, most, send) => {
+    expect(new URL(url).origin).toBe(provider.origin);
+    expect(most).toBe(0.02);
+    const result = await send(64000);
+    bills.push(result.usd ?? most);
+    return result;
+  };
+  return { keys, resolve, bills, provider, run: (signal?: AbortSignal) => provider.search({ query, limit: 5, get: fake.get, ask, signal }) };
+}
+
+test.each(["openai", "anthropic"] as const)("%s receives one search and returns a cited page and the cost", async company => {
+  const search = paid(company);
+  expect(searchState("project").problem).toContain("signed rules");
+  fake.origins.add(search.provider.origin);
+  expect(searchState("project").problem).toBe("");
+  fake.send.mockResolvedValueOnce(Response.json(answer[company]));
+  const pages = await search.run();
+  expect(pages).toEqual([{ ...source, snippet: "At nine." }]);
+  expect(search.bills[0]).toBeCloseTo(0.01015, 7);
+  const [, id, url, init] = fake.send.mock.calls[0]!;
+  expect(id).toBe(company);
+  expect(url).toBe(search.provider.origin + (company === "openai" ? "/v1/responses" : "/v1/messages"));
+  expect(init.headers).toMatchObject(company === "openai" ? { authorization: "Bearer " + secret } : { "x-api-key": secret });
+  expect(JSON.parse(init.body)).toMatchObject(company === "openai" ? { input: query, max_tool_calls: 1, store: false } : { messages: [{ role: "user", content: query }], tools: [{ max_uses: 1 }] });
+  expect(JSON.stringify([init.body, pages, fake.audit.mock.calls])).not.toContain(secret);
+});
+
+test.each([
+  [401, "unauthorized", "did not accept"], [402, "billing", "no money"], [400, "web_search", "did not allow"],
+  [403, "denied", "does not let"], [404, "missing", "no longer offers"], [429, "busy", "too many requests"], [503, "down", "503"],
+  [200, "unknown", "form that AMC does not know"]
+] as const)("a %i response explains %s and the agent can search again", async (status, reason, words) => {
+  const search = paid();
+  fake.send.mockResolvedValueOnce(new Response(reason + secret, { status })).mockResolvedValueOnce(Response.json(answer.openai));
+  const first = search.run();
+  await expect(first).rejects.toThrow(words);
+  await expect(first).rejects.not.toThrow(secret);
+  expect(search.bills).toEqual([status === 200 ? 0.02 : 0]);
+  expect(await search.run()).toHaveLength(1);
+  expect(search.keys).toHaveBeenCalledTimes(2);
+});
+
+test("an agent with its own key stops at a missing key and reads it afresh for the next search", async () => {
+  const search = paid();
+  fake.agent.mockReturnValue("SHOP_KEY");
+  search.resolve.mockReturnValueOnce(null);
+  await expect(search.run()).rejects.toThrow("SHOP_KEY");
+  expect(fake.send).not.toHaveBeenCalled();
+  fake.send.mockResolvedValueOnce(Response.json(answer.openai));
+  await search.run();
+  expect(search.keys).toHaveBeenCalledTimes(2);
+});
+
+test("a regulated project, a dollar rule and a spent month each stop the search before a key is read", async () => {
+  const search = paid();
+  fake.ordinary.mockReturnValueOnce(false);
+  await expect(search.run()).rejects.toThrow("regulated");
+  fake.budget.mockReturnValueOnce({ ...allowed, nativeAdmissionPolicy: { costLimit: "hard" } });
+  await expect(search.run()).rejects.toThrow("count dollars");
+  fake.month.mockImplementationOnce(() => { throw new Error("Month limit"); });
+  await expect(search.run()).rejects.toThrow("Month limit");
+  fake.service = "anthropic";
+  await expect(search.run()).rejects.toThrow("changed");
+  expect(search.keys).not.toHaveBeenCalled();
+  expect(fake.send).not.toHaveBeenCalled();
+});
+
+test("an unanswered search and a cancellation each leave the next search available", async () => {
+  const search = paid();
+  fake.send.mockRejectedValueOnce(new Error(secret)).mockRejectedValueOnce(new Error(secret)).mockResolvedValueOnce(Response.json(answer.openai));
+  await expect(search.run()).rejects.toThrow("No answer");
+  await expect(search.run(AbortSignal.abort())).rejects.toThrow("Somebody stopped");
+  expect(await search.run()).toHaveLength(1);
 });
