@@ -1,3 +1,4 @@
+import { typeDuringReplacement } from "./clinic.js";
 import { expect, test } from "vitest";
 import { failCard } from "../../../src/console/assets/chat/fails.js";
 import { takesOver, tookOver } from "../../../src/console/assets/chat/takeOver.js";
@@ -34,6 +35,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
   const down = (next: object | null) => clinic({ next: next as never, say: (_, { provider }) => provider === "anthropic" ? { text: "", end: "error", code: "AI_BUSY", pace: 0 } : { text: "Here is your letter.", pace: 0 } });
   const send = async ({ page }: Chatting, text: string) => { await page.locator("#c-in").fill(text); await page.locator("#c-in").press("Enter"); };
   const forks = ({ chats }: Chatting) => chats.sent.filter(({ path }) => path.endsWith("/fork")).map(({ body }) => body);
+
+  test("the next AI keeps words typed while AMC reads the new chat", async () => {
+    const browser = await startBrowser();
+    try {
+      await withChat(browser, async look => {
+        const old = [...look.chats.chats.keys()].at(-1)!;
+        await send(look, "Write one letter");
+        const next = look.page.getByRole("button", { name: "Ask OpenAI instead, online" });
+        await next.waitFor();
+        await typeDuringReplacement(look.page, old, () => next.click());
+        await look.page.getByText("Here is your letter.").waitFor();
+      }, { chats: down(NEXT) });
+    } finally { await browser.close(); }
+  }, BUSY_MAC);
 
   test("GPT answers by itself once, the page says so, and words in the field go along", async () => {
     const browser = await startBrowser();
