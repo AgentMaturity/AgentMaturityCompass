@@ -2,6 +2,7 @@ import { copyOfChat } from "../../cli/copyOption.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { sessionChanges } from "../../session/sessionRewindChanges.js";
 import { allFiles, changesView } from "../../session/sessionRewindChangesView.js";
+import { nameInChat } from "../../toolhub/copyPlaces.js";
 import { baseOf } from "../../toolhub/folderCopy.js";
 import { openGitChanges } from "../../toolhub/gitChanges.js";
 import type { ChatCommand } from "./command.js";
@@ -23,7 +24,8 @@ export const diff: ChatCommand = {
     }
     if (words !== "" && words !== "chat" && !/^[1-9][0-9]{0,8}$/.test(words)) throw new Error("Type /diff for the last answer, /diff 2 for answer 2, /diff chat for the whole chat, or /diff git for all open changes of a Git folder.");
     if (chat.sessionId === null) { chat.say("Nothing changed in this chat yet."); return; }
-    const changes = sessionChanges(chat.workspace, chat.sessionId, words === "chat" ? {} : { answer: words === "" ? "last" : Number(words) });
-    for (const line of changesView(changes, "/diff git", "/diff chat")) chat.log(line);
+    const changes = sessionChanges(chat.workspace, chat.sessionId, words === "chat" ? {} : { answer: words === "" ? "last" : Number(words) }), copy = copyOfChat(chat.workspace, chat.sessionId);
+    const files = changes.files.map((file) => ({ ...file, path: nameInChat(copy, file.path) }));
+    for (const line of changesView({ ...changes, files }, "/diff git", "/diff chat")) chat.log(line);
   }
 };

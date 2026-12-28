@@ -6,7 +6,7 @@ A chat in a copy of the folder works more like any other chat.
 
 - **Small changes without a question** count in a copy too. Press **Yes, and all small changes in this chat**, or type `/mode small` in the terminal chat. Files that hold rules or start programs still ask each time.
 - **Remove the copy…** needs no commit when your folder has the changes already. **Take the changes over…** brings them there. A file that your folder holds with the same words counts too.
-- The question in the chat, **Approvals** and the terminal name the copy, for example "plan.txt, in the copy new-prices". `@` lists the files of the copy.
+- The question in the chat, **Approvals** and the terminal name the copy, for example "plan.txt, in the copy new-prices". `@` lists the files of the copy. In the terminal chat, `/diff`, `/rewind` and `/receipt` name them as the project does.
 - When a copy is gone, the message box of its chat says so. You can still read the chat.
 - On the page, a set-up that works with files also works in a copy. Choose the two in any order.
 - In a folder without Git, AMC says how to begin: type `git init`, then make a first commit.
