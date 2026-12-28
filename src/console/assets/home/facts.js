@@ -3,6 +3,7 @@ import { asksLine } from "../chat/handed.js";
 import { callTitle } from "../chat/workFacts.js";
 import { canCreate, isOwner } from "../a4Who.js";
 import { shownAs } from "../look/kit.js";
+import { QUARTERS } from "../look/parts/dial.js";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function greetingName(me, note) {
@@ -114,11 +115,11 @@ export function nextFor(row, project, me) {
   if (gate?.status === "DENIED" || gate?.status === "CHANGES_REQUESTED") return "Read why somebody said no";
   if (gate?.status === "EXPIRED") return "Ask again. Nobody answered in time";
   if (gate?.status === "PENDING") return "";
-  if (gate?.status === "QUORUM_MET") return row.gates.completion ? "Finish this part" : "";
+  if (gate?.status === "QUORUM_MET") return row.gates.completion ? `Finish ${QUARTERS[["aspire", "assemble", "adapt", "activate"].indexOf(project.stage)]}` : "";
   const open = row.blockers?.find(b => b.id === "ask_complete")?.reasonCodes?.filter(code => /^ANSWER_(MISSING|STALE):/.test(code)) ?? [];
   if (open.length) return `Answer ${count(open.length, "question")}`;
-  if (row.step === "proposed") return row.allowed?.requestGate?.reasonCodes?.includes("plan_unresolved") ? "Its rules need one more answer" : "Ask for a yes";
-  return { asked: "Let AMC write the plan", understood: "Let AMC write the plan", explained: "Let AMC write the plan",
+  if (row.step === "proposed") return row.allowed?.requestGate?.reasonCodes?.includes("plan_unresolved") ? "Its rules need one more answer" : "Ask for approval";
+  return { asked: "See what AMC understood", understood: "Ask for approval", explained: "Ask for approval",
     built: "Look at the work", reviewed: "Ask for the sign-off" }[row.step] ?? "";
 }
 
