@@ -44,6 +44,7 @@ import { OLLAMA_CHAT_ID } from "../providers/ollamaContract.js";
 import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../providers/ollamaToolIdentity.js";
 import type { HistoryRule } from "../../session/historyRule.js";
 import { historyRuleTwo, leftOutThoughts, replayedAnthropicThinking, replayedOpenAIItem, skippedByRuleTwo } from "./historyRuleTwo.js";
+import { copiedOllamaCalls, offeredOllamaCall } from "./ollamaCalls.js";
 import type { EncodableMessage, EncodablePart, EncodableRequest, ToolSchema } from "./requestSpec.js";
 
 /** Why an assembly could not be completed. Each kind means something different. */
@@ -404,7 +405,7 @@ function assembleRequestSources(input: RequestSourceInput,
   }
   const producers = blockProducers(prefix);
   const ruleTwo = input.historyRule === 2 ? historyRuleTwo(prefix) : null;
-  const leftOut = leftOutThoughts(prefix, input);
+  const leftOut = leftOutThoughts(prefix, input), copiedCalls = copiedOllamaCalls(prefix);
   const wholeThoughts = input.encoderId === OLLAMA_CHAT_ID || (input.encoderId === DEEPSEEK_CHAT_ID && input.toolSchemaEventId !== null);
   const thoughtsOf = wholeThoughts ? input.providerId ?? null : null;
   for (const entry of entries) {
@@ -501,10 +502,7 @@ function assembleRequestSources(input: RequestSourceInput,
           return failure("evidence-inconsistent", "Aliased historical call lacks its original signed request and offered schema", notes);
         }
         const offeredBytes = readInto(offeredRow); if (!Buffer.isBuffer(offeredBytes)) return offeredBytes;
-        const offered = parseToolSchemas(offeredBytes), canonicalName = part.toolName;
-        if (!offered || sha256Hex(offeredBytes) !== offeredRow.payload_sha256
-            || !offered.some(tool => tool.name === canonicalName && providerToolWireName(tool.name, tool.modelAlias) === providerName.wireName)
-            || bindProviderToolNames(offered).get(providerName.wireName) !== part.toolName) {
+        if (!offersAs(offeredBytes, offeredRow, providerName.wireName, part.toolName)) {
           return failure("evidence-inconsistent", "Aliased historical call was not bound to its original offered canonical function", notes);
         }
         if (preserveWire) {
@@ -538,32 +536,28 @@ function assembleRequestSources(input: RequestSourceInput,
     // A labelled native Ollama key is a join representation, not authority by
     // itself. Resolve its exact prior header/schema/name binding on SEND and
     // cold DERIVE, just as the original Gemini protocol retains its own proof.
+    // A copied call has none in this session: the signed row beside it says what AMC read in the old chat (ollamaCalls.ts).
     if (part.kind === "tool_use") {
-      const providerName = metaOf(row).providerName as Record<string, unknown> | undefined;
-      if (part.toolCallId.startsWith(OLLAMA_CALL_KEY_PREFIX) || providerName?.encoderId === "ollama-chat") {
+      const providerName = metaOf(row).providerName as Record<string, unknown> | undefined, canonicalName = part.toolName;
+      if (part.toolCallId.startsWith(OLLAMA_CALL_KEY_PREFIX) || providerName?.encoderId === OLLAMA_CHAT_ID) {
         try { readOllamaCallKey(part.toolCallId); }
         catch { return failure("evidence-inconsistent", "Ollama tool replay lost its original native call key", notes); }
-        const original = typeof providerName?.headerEventId === "string" ? byId.get(providerName.headerEventId) : undefined;
-        const header = original && parseRequestHeaderMeta(original.meta_json);
-        if (!original || original.event_type !== "request/header" || !header || header.encoderId !== "ollama-chat" || header.encoderVersion !== 1
-            || header.model !== input.model || opened.indexOf(original) >= opened.indexOf(row)
-            || row.event_type !== "tool/call" || entry.role !== "assistant" || sha256Hex(bytes) !== row.payload_sha256 || entry.part.sha256 !== row.payload_sha256
-            || providerName?.version !== 1 || providerName.encoderId !== header.encoderId || providerName.encoderVersion !== header.encoderVersion) {
+        const copied = providerName === undefined ? copiedCalls.get(row.id) : undefined;
+        const original = copied === undefined ? offeredOllamaCall(opened, byId, row) : { call: copied, asked: null, offered: null };
+        if (typeof original === "string") return failure("evidence-inconsistent", original, notes);
+        const { call: { model, wireName }, asked, offered } = original;
+        if (model !== input.model || row.event_type !== "tool/call" || entry.role !== "assistant" || sha256Hex(bytes) !== row.payload_sha256 || entry.part.sha256 !== row.payload_sha256) {
           return failure("evidence-inconsistent", "Ollama replay does not resolve to its original earlier request, model and signed payload", notes);
         }
-        const offeredRow = header.toolSchemaEventId === null ? undefined : byId.get(header.toolSchemaEventId);
-        if (!offeredRow || offeredRow.event_type !== "request/tools" || offeredRow.payload_sha256 !== header.toolSchemaSha256
-            || opened.indexOf(offeredRow) >= opened.indexOf(original)) {
-          return failure("evidence-inconsistent", "Ollama call lacks its original offered schema commitment", notes);
+        if (offered !== null) {
+          const offeredBytes = readInto(offered); if (!Buffer.isBuffer(offeredBytes)) return offeredBytes;
+          if (!offersAs(offeredBytes, offered, wireName, canonicalName)) {
+            return failure("evidence-inconsistent", "Ollama historical call was not bound to that request's exact offered function", notes);
+          }
+          for (const { id } of [asked, offered]) if (!sourceEventIds.includes(id)) sourceEventIds.push(id);
+        } else if (wireName !== providerToolWireName(canonicalName) || tools?.some(tool => tool.name === canonicalName && tool.modelAlias !== undefined)) {
+          part = { ...part, providerWireName: wireName };
         }
-        const offeredBytes = readInto(offeredRow); if (!Buffer.isBuffer(offeredBytes)) return offeredBytes;
-        const offered = parseToolSchemas(offeredBytes);
-        if (!offered || sha256Hex(offeredBytes) !== offeredRow.payload_sha256 || typeof providerName.wireName !== "string"
-            || bindProviderToolNames(offered).get(providerName.wireName) !== part.toolName) {
-          return failure("evidence-inconsistent", "Ollama historical call was not bound to that request's exact offered function", notes);
-        }
-        if (!sourceEventIds.includes(original.id)) sourceEventIds.push(original.id);
-        if (!sourceEventIds.includes(offeredRow.id)) sourceEventIds.push(offeredRow.id);
       }
     }
     parts.push({ role: entry.role, part });
@@ -583,6 +577,13 @@ function assembleRequestSources(input: RequestSourceInput,
     failure: null,
     notes
   };
+}
+
+/** Whether these bytes of a `request/tools` row offered exactly this function under this name. */
+export function offersAs(bytes: Buffer, row: EvidenceEvent, wireName: string, name: string): boolean {
+  const offered = sha256Hex(bytes) === row.payload_sha256 ? parseToolSchemas(bytes) : null;
+  return offered !== null && offered.some(tool => tool.name === name && providerToolWireName(tool.name, tool.modelAlias) === wireName)
+    && bindProviderToolNames(offered).get(wireName) === name;
 }
 
 /**

@@ -10,7 +10,10 @@ import { foldSurfaceEntries } from "./surfaceProjection.js";
 import { inspectSpillObject } from "./spill/spillStore.js";
 import { readPersonWords } from "./spill/spillInput.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "./spill/spillTypes.js";
-import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
+import { OLLAMA_CHAT_ID } from "../llm/providers/ollamaContract.js";
+import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../llm/providers/ollamaToolIdentity.js";
+import { copiedOllamaCalls, offeredOllamaCall, type OllamaCall } from "../llm/request/ollamaCalls.js";
+import { offersAs } from "../llm/request/requestSources.js";
 import { assertNativeFileBytes } from "../attachments/nativeImageInput.js";
 import { broughtByTool } from "../agent/toolPictures.js";
 import { holdsAboutYou } from "../prompt/context/aboutYouContext.js";
@@ -67,16 +70,32 @@ export interface ForkPart {
   readonly copy: (session: SessionService) => SessionEventRef;
   /** What the AI of the old chat was thinking, not what it said. */
   readonly thought?: true;
+  /** What the next request needs to send this call back to Ollama. */
+  readonly call?: OllamaCall;
+}
+
+/** Reads what the record of this chat says about its calls of Ollama, with the checks of a request that sends them back. */
+function ollamaCalls(workspace: string, rows: readonly EvidenceEvent[], byId: ReadonlyMap<string, EvidenceEvent>): (row: EvidenceEvent, key: unknown, name: unknown) => OllamaCall | null {
+  const copied = copiedOllamaCalls(rows);
+  return (row, key, name) => {
+    try { readOllamaCallKey(key as string); } catch { return null; }
+    if ((JSON.parse(row.meta_json) as { providerName?: unknown }).providerName === undefined) return copied.get(row.id) ?? null;
+    const found = offeredOllamaCall(rows, byId, row);
+    if (typeof found === "string") return null;
+    const read = readEventPayload(workspace, found.offered);
+    return read.status === "ok" && offersAs(read.bytes, found.offered, found.call.wireName, String(name)) ? found.call : null;
+  };
 }
 
 /** Preflight every byte and supported dependency BEFORE a child or writer exists.
- * Inbox/media groups and provider-specific replay need their own provenance contracts.
+ * Inbox/media groups and the replay of Gemini need their own provenance contracts.
  * Refuse them rather than copy dangling refs. Of a very long result the AI saw a short form:
  * the copy holds the same bytes, without the reference to the whole text (`wholeResult`).
  * `./forkWords.ts` copies the words alone, which need none of these.
+ * `next`: who answers in the copy, when it can be another AI than until now.
  */
-export function prepareForkConversation(workspace: string, rows: readonly EvidenceEvent[]): readonly ForkPart[] {
-  const byId = new Map(rows.map(row => [row.id, row]));
+export function prepareForkConversation(workspace: string, rows: readonly EvidenceEvent[], next?: { readonly provider: string; readonly model?: string | null }): readonly ForkPart[] {
+  const byId = new Map(rows.map(row => [row.id, row])), callOf = ollamaCalls(workspace, rows, byId);
   const pending = new Set<string>(), completed = new Set<string>();
   const parts = foldSurfaceEntries(rows).flatMap((entry, index): ForkPart | readonly ForkPart[] => {
     const source = byId.get(entry.sourceEventId);
@@ -89,10 +108,14 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     if (entry.role === "user" && broughtByTool(source, rows)) return [];
     const long = source.event_type === "user/message" && extractSpillRef(source.meta_json) !== null;
     const longResult = source.event_type === "tool/result" ? extractSpillRef(source.meta_json) : null;
+    const ollama = source.event_type === "tool/call" && (providerName?.encoderId === OLLAMA_CHAT_ID || String(meta.toolCallId).startsWith(OLLAMA_CALL_KEY_PREFIX));
+    const call = ollama ? callOf(source, meta.toolCallId, meta.toolName) : null;
+    // A call of Ollama goes back only to the model that made it.
+    const same = next === undefined || (next.provider === "ollama" && (next.model == null || next.model === call?.model));
     if ((meta.spilled != null && !long && longResult === null) || meta.gemini !== undefined
         || meta.sourceInputEventId !== undefined || meta.sourceInputFormat !== undefined || entry.part.kind === "audio"
-        || providerName?.encoderId === "ollama-chat" || providerName?.encoderId === "gemini-generate-content"
-        || (typeof meta.toolCallId === "string" && meta.toolCallId.startsWith(OLLAMA_CALL_KEY_PREFIX))) {
+        || providerName?.encoderId === "gemini-generate-content"
+        || (ollama && (call === null || !same))) {
       return historyRefuse("UNSUPPORTED_FORMAT", "Fork cannot yet copy retained attachments, ordered media or provider-specific replay provenance; no child was created.");
     }
     const payload = readEventPayload(workspace, source);
@@ -151,7 +174,7 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     } else {
       return historyRefuse("UNSUPPORTED_FORMAT", "Fork conversation contains an unsupported role, kind or source event; no child was created.");
     }
-    return { source, copy, ...(entry.part.kind === "thinking" && { thought: true as const }) };
+    return { source, copy, ...(entry.part.kind === "thinking" && { thought: true as const }), ...(call && { call }) };
   });
   if (pending.size) historyRefuse("UNSEALED", "Fork conversation has unresolved tool calls; reconcile the parent explicitly.");
   return parts;
@@ -176,8 +199,9 @@ export function copyForkConversation(session: SessionService, parts: readonly Fo
     const forkSource = { ...wholeResult(part.source), sessionId: part.source.session_id, eventId: part.source.id, eventHash: part.source.event_hash,
       turn: extractEnvelope(part.source.meta_json)!.turn };
     // A copied thought belongs to an earlier answer. Request assembly asks this mark who gets it back (historyRuleTwo.ts).
+    // The request that offered a copied call is in the old chat. This says what AMC read there (ollamaCalls.ts).
     const writer = writers.get(part.source.id);
-    const facts = { copiedEventId: copied.eventId, forkSource, ...(writer && { writer }), ...(part.thought && { copiedThought: true }) };
+    const facts = { copiedEventId: copied.eventId, forkSource, ...(writer && { writer }), ...(part.thought && { copiedThought: true }), ...(part.call && { copiedCall: part.call }) };
     session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(facts), meta: facts });
   }
 }

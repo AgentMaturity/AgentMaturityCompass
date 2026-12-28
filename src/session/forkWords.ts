@@ -1,10 +1,10 @@
 /**
  * The words of a chat, copied so that another AI can go on: what its person wrote, and the answers that were finished.
  *
- * `./forkConversation.ts` copies a conversation exactly, so it has to refuse what belongs to one AI company. Google reads
- * back its own part of a Gemini answer only behind the request that made it, in the same session, and Ollama binds its
- * tool calls in the same way (src/llm/request/requestSources.ts). A copy in a new session has no such request. Words need
- * none: they go along as plain text, between any two AIs, without the thinking, the old instructions and the marks of the
+ * `./forkConversation.ts` copies a conversation exactly, so it has to refuse what belongs to one AI. Google reads back its
+ * own part of a Gemini answer only behind the request that made it, in the same session, and a copy has no such request. A
+ * tool call of Ollama goes back only to the model that made it (src/llm/request/requestSources.ts). Words need none of
+ * this: they go along as plain text, between any two AIs, without the thinking, the old instructions and the marks of the
  * old AI. A tool call, a file, a picture or a sound is no text, so a conversation that holds one is refused, unless the
  * person was told that these stay in the old chat (`stepsStay`).
  */
