@@ -55,8 +55,10 @@ export function rewindActor(owner?: SignedInOwner): { readonly user: string; rea
 interface Kept { readonly salt: Buffer; readonly content: Buffer }
 
 function readKept(workspace: string, plan: RewindPlan): (Kept | null)[] {
-  if (plan.files.length === 0) return [];
   const rows = loadSessionEventHistory({ workspace, sessionId: plan.sessionId }).events;
+  if (rows.at(-1)?.event_hash !== plan.parentHeadEventHash) {
+    throw new SessionRewindRefused("CONFIRM", "The chat changed while you were deciding. Look again. Nothing was changed.");
+  }
   return plan.files.map((file) => {
     if (file.commitmentEventId === null) return null;
     let object: Buffer;
