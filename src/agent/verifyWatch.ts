@@ -7,9 +7,10 @@
  */
 import { createHash } from "node:crypto";
 import { readdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { readShellCommand } from "../enforce/shellCommandJudge.js";
 import type { SessionService } from "../session/sessionService.js";
-import { compilePathGlob, matchPathGlob, type PathMatcher } from "../skills/skillPathGlob.js";
+import { compilePathGlob, matchPathGlob, pathGlobProblem, type PathMatcher } from "../skills/skillPathGlob.js";
 import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
@@ -17,8 +18,8 @@ export interface WatchConfig { readonly paths?: readonly string[]; readonly test
 const VERIFICATION_CHANGED_KIND = "native-verification-changed";
 /** Matching files per snapshot, bytes per file, and paths listed in a row. */
 const LIMITS = Object.freeze({ files: 5_000, fileBytes: 1024 * 1024, listed: 50 });
-/** Directories never walked. ponytail: a glob into these matches nothing; walk them only if a check list needs it. */
-const SKIPPED_DIRS: ReadonlySet<string> = new Set([".git", "node_modules"]);
+/** Directories never walked. Python writes into the last one whenever it runs. ponytail: a glob into these matches nothing; walk them only if a check list needs it. */
+const SKIPPED_DIRS: ReadonlySet<string> = new Set([".git", "node_modules", "__pycache__"]);
 /** Fixed markers that skip or focus tests (JS/TS, pytest, unittest, Go, Rust). `only` runs one test and skips the rest. */
 const ONLY_MARKERS = /\b(?:it|test|describe|suite)\.only\b|\b(?:fit|fdescribe)\s*\(/g;
 const SKIP_MARKERS = /\b(?:it|test|describe|suite)\.(?:skip|todo)\b|\b(?:xit|xdescribe|xtest)\s*\(|@pytest\.mark\.(?:skip|skipif|xfail)\b|\bunittest\.skip\b|\bt\.Skip\(|#\[ignore\]/g;
@@ -38,6 +39,78 @@ export interface WatchSnapshot {
 export interface WatchCounts {
   readonly watchedEdited: number; readonly testsDeleted: number; readonly testsEdited: number; readonly testsAdded: number;
   readonly skipAdded: number; readonly onlyAdded: number; readonly complete: boolean;
+}
+
+/** Programs that run a file which the command names: shells, languages and runners of tests. And programs that start one of them. */
+const SHELL = /^(?:ba|z|da|k|fi)?sh$/, LANGUAGE = /^(?:node(?:js)?|deno|bun|tsx|ts-node|python[\d.]*|ruby|perl|php|lua|Rscript)$/, RUNNER = /^(?:pytest|mocha|bats|vitest|jest)$/;
+const STARTS = /^(?:npx|bunx|uvx|uv|poetry|pipenv|pnpm|yarn|npm)$/;
+/** These look for tests with the given words in their path. So a folder there is no file that they run. */
+const FILTERS = /^(?:vitest|jest|bun)$/;
+const LOADS = /^(?:-r|--(?:require|import|loader))$/, CONFIG = /^(?:-c|--config)$/;
+/** Options whose next word is no file that runs: a setting, or a place that the program writes to. */
+const TAKES_A_WORD = /^(?:-[oIWXP]|--(?:[\w-]*(?:[Oo]ut|xml|html|log|report|[Dd]ir|temp|cov|cache)[\w-]*|env-file|project|conditions|tsconfig))$/;
+const FILE = /^[\w@+./-]*[./][\w@+./-]*$/;
+const OUTSIDE = /^[/~]|^\.\.?(?:\/|$)|[$`\x00-\x1f]/;
+
+/** The file that a shell runs. A line (`-c`) names none, and with `-n` the shell only looks at the file. */
+function shellFile(words: readonly string[]): readonly string[] {
+  for (let at = 0; at < words.length; at++) {
+    const word = words[at]!;
+    if (/^-[a-zA-Z]*[cn]/.test(word)) return [];
+    if (/^(?:[-+][a-zA-Z]*o|--(?:rcfile|init-file))$/.test(word)) at++;
+    else if (!/^[-+]/.test(word)) return [word];
+  }
+  return [];
+}
+
+/** The files that a language runs: the first one, and what it loads before. A runner of tests runs every file and folder that it is given. */
+function programFiles(program: string, words: readonly string[]): readonly string[] {
+  const found: string[] = [];
+  let every = RUNNER.test(program), filters = FILTERS.test(program), bare = every && !filters;
+  for (let at = 0; at < words.length; at++) {
+    const word = words[at]!, before = words[at - 1] ?? "", cut = word.indexOf("=");
+    if (word.startsWith("-")) {
+      const option = cut < 0 ? word : word.slice(0, cut), value = cut < 0 ? words[at + 1] ?? "" : word.slice(cut + 1);
+      // `bats -r` goes into folders.
+      const loads = program !== "bats" && LOADS.test(option), config = every && CONFIG.test(option), module = !every && option === "-m";
+      // Code in the line itself, or a look at the text.
+      if (!every && /^(?:-\w*[celp]|--(?:check|eval|print))$/.test(option) || module && !RUNNER.test(value)) return found;
+      if (loads && /^\.\.?\//.test(value) || config && FILE.test(value)) found.push(value);
+      if (module) { every = bare = true; filters = false; }
+      if (option === "--test") every = true;
+      if (cut < 0 && (loads || config || module || TAKES_A_WORD.test(option))) at++;
+      continue;
+    }
+    const name = word.replace(/::.*$/, "");
+    if (FILE.test(name)) { if (!every) return [...found, name]; if (!filters || /\.\w+$/.test(name)) found.push(name); }
+    // A word behind an option can belong to it.
+    else if (every) { if (bare && (!before.startsWith("-") || before.includes("=") || /^-[qxvlsr]\w*$/.test(before))) found.push(name); }
+    else if (word === "test") every = true;
+    else if (word !== "run" && word !== "watch") return found;
+  }
+  return found;
+}
+
+/** The files and folders of the workspace that a check runs, such as `check.sh` in `sh check.sh` and in `./check.sh`. A file that a check only looks at is not one of them. Empty: AMC cannot tell. */
+export function filesRun(command: string): readonly string[] {
+  // A file that a shell reads in runs too.
+  const line = command.replace(/\s\d?>{1,2}\s*(?:&\d|[^\s;|&]+)/g, "").replace(/(^|[;&|\n]\s*)(?:source|\.)(?=\s)/g, "$1sh");
+  const { commands, denyOnly = [] } = readShellCommand(line), base = (word = ""): string => posix.basename(word);
+  const runs = (word: string): boolean => [SHELL, LANGUAGE, RUNNER].some(kind => kind.test(base(word)));
+  let folder = "";
+  const names = [...commands, ...denyOnly].flatMap(({ words: all }) => {
+    const words = all.slice(Math.max(all.findIndex(word => !/^\w+=/.test(word)), 0));
+    if (words[0] === "cd") { folder = posix.join(folder, words[1] ?? ""); return []; }
+    const [program = "", ...rest] = words.slice(Math.max(STARTS.test(base(words[0])) ? words.findIndex(runs) : 0, 0));
+    const files = SHELL.test(base(program)) ? shellFile(rest) : runs(program) ? programFiles(base(program), rest) : [];
+    return [...(program.includes("/") ? [program] : []), ...files].map(name => (name.startsWith("/") ? name : posix.join(folder, name)).replace(/\/+$/, ""));
+  });
+  return [...new Set(names)].filter(name => name !== "" && !OUTSIDE.test(name) && !name.split("/").some(part => SKIPPED_DIRS.has(part)) && pathGlobProblem(name) === null);
+}
+
+/** What AMC compares when an owner switched it on: the names of the signed list, and what its checks run. Such a name can be a file or a folder. */
+export function watchOf({ checks, watch }: { readonly checks: readonly { readonly command: string }[]; readonly watch?: WatchConfig | undefined }): WatchConfig | undefined {
+  return watch && { ...watch, tests: [...new Set([...watch.tests ?? [], ...checks.flatMap(({ command }) => filesRun(command)).flatMap(name => [name, `${name}/**`])])] };
 }
 
 const count = (text: string, pattern: RegExp): number => (text.match(pattern) ?? []).length;

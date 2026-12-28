@@ -1,5 +1,6 @@
 import type { sessionReceipts } from "../execution/executionStatus.js";
 import type { AMCNativeClient, AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
+import type { BackgroundCommand } from "../agent/nativeBackground.js";
 import type { NativeTaskState, NativeTaskView } from "./nativeTaskTypes.js";
 import type { ChatTimes } from "./chatTimes.js";
 import type { LiveWords } from "./nativeTaskLive.js";
@@ -41,6 +42,8 @@ export interface Entry {
   verificationStoreHead?: string;
   pinOnlyMessage?: string;
   verification: NativeTaskView["verification"]; verificationScope?: NativeTaskView["verificationScope"]; finishing?: Promise<void>;
+  /** What became of the background commands when AMC ended the program of this quiet chat. `gaveWay`: those that ran until another chat needed the place. */
+  background?: { readonly commands: readonly BackgroundCommand[]; readonly gaveWay?: readonly string[] };
   /** Where the chat's automatic name comes from, as of the last look. */
   words?: FirstWords;
   /** The words of the answer that is being written, for the chat's open pages. */

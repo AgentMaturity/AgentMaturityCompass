@@ -11,6 +11,7 @@ import { answeredBy, endWarning } from "../chat/aiFacts.js";
 import { plainCode } from "../plainError.js";
 import { answer, nextStep, runButton, scoreUrl, selected } from "./facts.js";
 import { ownKeys } from "./keys.js";
+import { aiWords } from "../make/needs.js";
 import { details } from "./details.js";
 import { nightTests } from "./nightTests.js";
 import { scoreLimits } from "./scoreLimits.js";
@@ -81,7 +82,7 @@ function works(a, s) {
   const last = { provider: a.lastProvider, model: a.lastModel, answered: a.lastAnswered, ends: a.lastModelEnds };
   return html`<div class="a-with"><h2>What it works with</h2>
     ${name && html`<div class="a-plate pane"><span>${a.project ? "Chosen for the build" : "Last model"}</span>
-    <strong>${name === "stub" ? "Made-up answers. No AI ran." : name}</strong>
+    <strong>${name === "stub" ? "Made-up answers. No AI ran." : a.project && ai ? aiWords(ai) : name}</strong>
     ${last.ends && html`<p>${ico("alert", 18)} ${endWarning(last)}</p>`}
     ${last.provider && last.answered !== undefined && html`<p class="pro">Last answer. ${answeredBy(last)}</p>`}
     ${maker && html`<span>Built by ${maker}</span>`}
@@ -91,9 +92,9 @@ function works(a, s) {
 }
 
 function overview(a, s) {
-  const [title, text, label, to] = nextStep(a, s);
+  const [title, text, label, to, inner] = nextStep(a, s);
   const today = s.today?.agents?.find(r => r.agentId === a.agentId);
-  return html`<div class="a-hero"><section class="pane a-next"><p class="soft">Next step</p><h2>${title}</h2>${text && html`<p>${text}</p>`}
+  return html`<div class="a-hero"><section class="pane a-next"><p class="soft">Next step</p><h2>${title}</h2>${text && html`<p>${text}</p>`}${inner && html`<p class="pro tiny">${inner}</p>`}
     ${a.hooks?.map(h => h.piNotice && html`<p>${h.piNotice}</p>`)}
     ${a.limit?.ok === false && html`<div>${(s.limits?.reasons || a.limit.reasons)?.map(reason => html`<p>${reason}</p>`)}
       ${s.limits?.usage?.daily && html`<p>Today · ${s.limits.usage.daily.llmRequests} AI calls · ${s.limits.usage.daily.llmTokens} tokens</p>`}</div>`}

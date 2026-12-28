@@ -35,6 +35,10 @@ export function assertFolderCopy(workspace: string, chat: Pick<NativeTaskDescrip
   if (!copyStands(workspace, chat.folderCopy)) refuse("The copy that this chat works in is gone. Start a new chat.");
 }
 
+/** What the page reads about the copy of a chat. A person can take the copy away, and then the chat does not go on. */
+export const copyView = (workspace: string, folderCopy: string | undefined): { readonly folderCopy?: string; readonly copyGone?: true } =>
+  folderCopy === undefined ? {} : { folderCopy, ...(copyStands(workspace, folderCopy) ? {} : { copyGone: true }) };
+
 /** The tools that a new chat pins: in a copy only those that stay inside it. */
 export function namesInCopy(folderCopy: string | undefined, names: string[]): string[] {
   const inside = folderCopy === undefined ? names : names.filter(worksInCopy);

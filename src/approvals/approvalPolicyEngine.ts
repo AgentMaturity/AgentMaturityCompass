@@ -218,6 +218,7 @@ export function createFirstApprovalPolicySync(workspace: string, policy?: Approv
     assertOwnerMode(workspace, "policy approval init");
     requireFirstApprovalPolicy(workspace);
     const bytes = firstPolicyBytes(undefined, policy), path = approvalPolicyPath(workspace);
+    getSigningKey(workspace, "config-signature"); // with locked keys nothing is written: rules without a signature refuse every question
     writeFileAtomic(path, bytes, 0o644);
     const sigPath = signApprovalPolicy(workspace);
     assertSetupComplete(workspace, bytes, sha256Hex(bytes));

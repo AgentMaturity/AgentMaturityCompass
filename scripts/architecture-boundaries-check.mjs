@@ -246,6 +246,7 @@ if (!existsSync(cliPath)) {
   const inventory = spawnSync("node", [cliPath, "commands", "--json"], {
     cwd: root,
     encoding: "utf8",
+    env: { ...process.env, AMC_NO_AUTO_REBUILD: "1" }, // this check only reads the build
     timeout: 60_000
   });
   if (inventory.status !== 0) {

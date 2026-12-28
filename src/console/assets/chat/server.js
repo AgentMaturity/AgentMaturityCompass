@@ -87,6 +87,9 @@ export async function allChats(me, archived = false) {
     ? apiNativeRequest(PROGRAMS, { signal: AbortSignal.timeout(10000) }).catch(error => ({ error })) : { tasks: [] }]);
   return { tasks: [...native, ...(programs.tasks ?? []).map(local), ...ofTerminal], error: programs.error };
 }
+/** What the list says when AMC could not read the helper chats. A person who may not have one hears nothing. */
+export const unreadHelpers = error => error?.code === "HISTORY_UNAVAILABLE" ? programProblem(error)
+  : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "";
 
 /* ---- chats that were begun in the terminal. This page reads them. To go on, AMC copies one into a new chat ---- */
 const TERMINAL = "/api/v1/chats/terminal";
@@ -138,8 +141,8 @@ export const keepMarks = (changes) => changeChat("/api/v1/chats/marks", { chats:
 /** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
 export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });
 
-/** The names of the files that a message can name. The whole list at once: a search at each letter would walk through the folder again. */
-export const fileNames = () => apiNativeRequest(`${CHATS}/files?${AGENT}`, { signal: AbortSignal.timeout(20000) });
+/** The names of the files that a message can name, in the folder or in this copy of it. The whole list at once: a search at each letter would walk through the folder again. */
+export const fileNames = (copy) => apiNativeRequest(`${CHATS}/files?${AGENT}${copy ? `&copy=${encodeURIComponent(copy)}` : ""}`, { signal: AbortSignal.timeout(20000) });
 
 export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
 

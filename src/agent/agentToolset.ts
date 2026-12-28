@@ -23,7 +23,7 @@ import { sessionSpillQueryTools } from "../tools/builtin/sessionSpillQueryTools.
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
 import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acpDelegateTool.js";
 import { searchForAgents } from "../tools/webSearchService.js";
-import { webSearchTool } from "../tools/builtin/webSearchTool.js";
+import { searchWordsGuard, webSearchTool } from "../tools/builtin/webSearchTool.js";
 import { askUserTool } from "../tools/builtin/askUserTool.js";
 import { lookTool } from "../surfaces/lookTool.js";
 import { todoTool } from "../tools/builtin/todoTool.js";
@@ -488,7 +488,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // Both host checks read the declared origin of the search provider, never a url the model passes. Without one, network-egress denies it.
   const governedArguments = (execution: ToolExecution): Readonly<Record<string, unknown>> =>
     execution.name === "web_search" ? { ...execution.arguments, url: webSearchProvider?.origin } : governedToolArguments(execution);
-  registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
+  const waysOut = networkEgressGuard(workspace, governedArguments, toolsThisPass);
+  registry.guard("network-egress", execution => searchWordsGuard(execution) ?? waysOut(execution));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
     options.expectedToolsDigest, governedArguments, toolsThisPass, options.folderCopy === undefined ? undefined : copyTop(workspace, options.folderCopy)));
   registry.guard("write-content", writeContentGuard(toolsThisPass)); // HL-06: tools.contentGuard, from the same snapshot

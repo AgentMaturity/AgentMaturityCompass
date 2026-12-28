@@ -173,6 +173,30 @@ describe("scrubbing", () => {
     expect(teed.join("")).toContain("before ");
   });
 
+  it("gives out a line as soon as it ends", () => {
+    const { c, teed } = collect(1024, ["a-long-hidden-value"]);
+    c.push(Buffer.from("ready\n"));
+    expect(teed.join("")).toBe("ready\n");
+    c.push(Buffer.from("a-long-hid"));
+    expect(teed.join("")).toBe("ready\n");
+    c.push(Buffer.from("den-value\nmore"));
+    expect(teed.join("")).toBe(`ready\n${SCRUB_PLACEHOLDER}\n`);
+  });
+
+  it("holds a line back while a secret with a line break in it could go on", () => {
+    const { c, teed } = collect(1024, ["first line\nsecond line"]);
+    c.push(Buffer.from("key: first line\n"));
+    expect(teed.join("")).not.toContain("first");
+    c.push(Buffer.from("second line\n"));
+    c.end();
+    expect(teed.join("")).toBe(`key: ${SCRUB_PLACEHOLDER}\n`);
+  });
+
+  it("holds back as much whether or not the letters begin a secret", () => {
+    const shown = ["a-long-hid", "nothing at"].map(end => "x".repeat(30) + end).map(text => { const { c, teed } = collect(1024, ["a-long-hidden-value"]); c.push(Buffer.from(text)); return teed.join("").length; });
+    expect(shown).toEqual([22, 22]);
+  });
+
   it("does not split UTF-16 pairs at the scrubbing carry boundary", () => {
     const { c, teed } = collect(100, ["123456789"]);
     c.push(Buffer.from("A😀xxxxxxx"));

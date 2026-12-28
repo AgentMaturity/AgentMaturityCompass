@@ -39,6 +39,22 @@ export function latestGate(s, a) {
   return words[gate?.status] || "";
 }
 
+/** Where the agent stands, in the words that its plan page has for the same step (make/planWords.js). */
+function stands({ next, inbox, project: { stage, step } }, readiness) {
+  if (!inbox) return "";
+  if (readiness?.status === "BLOCKED") return "Something holds it back. The plan says what.";
+  if (/^Answer \d/.test(next)) return "AMC asks one short question after the other.";
+  const gate = (inbox?.gates?.completion ?? inbox?.gates?.direction)?.status, end = step === "reviewed";
+  if (gate === "PENDING") return end ? "The sign-off is asked for." : "The plan waits for an answer.";
+  if (gate === "QUORUM_MET") return end ? "The work is signed off." : "The plan is agreed.";
+  const who = (alone, others) => (!readiness ? "" : readiness.selfApprovalAllowed ? ` ${alone}` : ` ${others}`);
+  return { asked: "The questions are answered.", understood: "AMC understood you.", explained: "AMC understood you.",
+    proposed: `The plan is ready.${who("You may approve it yourself.", "Somebody else reads it.")}`, direction_approved: "The plan is agreed.",
+    built: { assemble: "Read what the AI wrote, then close the run.", activate: "The pack is ready. Someone starts it on your server." }[stage] ?? "AMC has written it.",
+    reviewed: `The work is checked.${who("You may sign it off yourself.", "Other people sign it off.")}`, completion_approved: "The live key is made." }[step] ?? "";
+}
+
+/** [the step, a sentence, the button, where it leads, and what the server calls the step: for Pro]. */
 export function nextStep(a, s) {
   const runs = workLink("agent-runs", a.agentId);
   if (a.watched) return builder(s)
@@ -48,20 +64,19 @@ export function nextStep(a, s) {
   if (a.stopped) return ["Check what happened", a.stop?.reason || "Check the stop before letting it work again.", "See what it did last", runs];
   if (a.project?.hold) return ["On hold", a.project.holdReason, "Open the plan", planUrl(a.project)];
   if (a.limit?.ok === false) return ["Check its limit", "AMC checks the available allowance before a call.", "Open the limits", "./budgets"];
-  if (a.next === "Make a new version" && !a.live) return [a.next, "A rule or resource changed.", "Open the plan", planUrl(a.project)];
+  if (a.next === "Make a new version" && !a.live) return [a.next, "A rule or a file has changed.", "Open the plan", planUrl(a.project)];
   if (a.here) return ["It works here", "It knows its job. Give it something to do in Chat. Work without you needs a server.", "Open a chat with it", chatWith(a.agentId)];
   const gate = latestGate(s, a);
   if (gate) return [gate, "Open this version to see the review and decide what to change.", "Open the plan", planUrl(a.project)];
   const quorum = s.readiness?.items?.find(row => row.id === "sod");
   if (a.project && !s.readiness?.selfApprovalAllowed && quorum?.reasonCodes?.some(reason =>
     ["QUORUM_UNREACHABLE", "SOD_VIOLATION"].includes(reason))) {
-    return [s.readiness.nextAction?.label || "Someone else must review the plan",
-      "Adding a member cancels the open request. Ask for approval again after that.", "Open the plan", planUrl(a.project)];
+    return ["Someone else must review the plan",
+      "Adding a member cancels the open request. Ask for approval again after that.", "Open the plan", planUrl(a.project), s.readiness.nextAction?.label];
   }
   if (a.pending) return [a.pending.title, `${a.pending.votes} ${a.pending.note}`, a.pending.button, a.pending.to];
   if (a.project && (!a.live || a.done !== 32)) {
-    const step = carry(a.inbox) ? "Carry out the plan" : a.next;
-    return [step, s.readiness?.nextAction?.label || "Check what is ready before going on.", "Open the plan", planUrl(a.project)];
+    return [carry(a.inbox) ? "Carry out the plan" : a.next, stands(a, s.readiness), "Open the plan", planUrl(a.project), s.readiness?.nextAction?.label];
   }
   return ["See what it did", a.alert || (a.say === a.last ? "" : a.last), "See every action", runs];
 }

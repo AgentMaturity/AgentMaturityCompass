@@ -104,7 +104,7 @@ You can also switch it off in a chat that goes on. AMC then goes on in a copy wi
 
 ## Which AI answers first
 
-Every new chat begins with the first AI of your order that can answer now: in every browser, in the Mac app and in `amc chat`. Put your AIs in order on the page Connections with "Earlier" and "Later". In a chat, open the menu that shows who answers and press "Make this my usual AI". In the terminal:
+Every new chat begins with the first AI of your order that can answer now: in every browser, in the Mac app and in `amc chat`. On the page, a new chat with an agent begins with the AI of [its finished Setup](BUILD_AN_AGENT.md) instead. Put your AIs in order on the page Connections with "Earlier" and "Later". In a chat, open the menu that shows who answers and press "Make this my usual AI". In the terminal:
 
 ```bash
 amc models first anthropic claude-opus-5-6

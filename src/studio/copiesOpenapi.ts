@@ -25,15 +25,16 @@ export function copiesOperations(): Paths {
       query: { chat, agentId: text }, requiredQuery: ["chat"],
       data: full({ name, branch, files: { ...list(full({ path: text, kind: { ...text, enum: ["new", "changed", "removed"] } })), description: "What the folder would get." },
         stays: { ...list(text), description: "Files that usually hold keys. They stay in the copy." }, more: { ...flag, description: "There are more files than the list holds." },
-        mark: { ...text, description: "Stands for this state of the copy. The next request names it." }, open: { ...list(text), description: "What no commit holds yet." }, leftOut: { ...list(text), description: "What no commit takes: Git leaves it out, or it usually holds keys." } }),
+        mark: { ...text, description: "Stands for this state of the copy. The next request names it." }, open: { ...list(text), description: "What no commit holds, and nobody took over yet." }, leftOut: { ...list(text), description: "What no commit takes: Git leaves it out, or it usually holds keys." },
+        taken: { ...list(text), description: "What no commit holds, but the folder got: a person took it over, or the folder holds the same words." }, since: { ...list(text), description: "Of these, what the folder holds with other words by now, or no more." } }),
       responses: { ...refused, "409": { description: "The chat works in the folder itself, the AI still works, or the copy is gone." } } },
     { method: "POST", path: "/copies/take-over", sessionOnly: true, summary: "Take the work of a copy over into the folder",
       description: "Only for an owner who signed in at this computer, with the password. AMC signs a row before Git starts and one with the result. When the folder changed in the same places, nothing changes.",
       nativeIntent: true, body: { ...only({ chat, agentId: text, mark: text, password }), required: ["chat", "mark", "password"] }, data: full({ files: integer, record }),
       responses: { ...refused, ...wrong, "409": { description: "The folder or the copy changed, or something stands in the way. Nothing was taken over." } } },
     { method: "POST", path: "/copies/remove", sessionOnly: true, summary: "Remove a copy of the folder",
-      description: "Only for an owner who signed in at this computer, with the password. A copy with work that no commit holds stays. The branch always stays.",
+      description: "Only for an owner who signed in at this computer, with the password. A copy with work that no commit holds, and that nobody took over, stays. The branch always stays.",
       nativeIntent: true, body: { ...only({ chat, agentId: text, password }), required: ["chat", "password"] }, data: full({ branch, record }),
-      responses: { ...refused, ...wrong, "409": { description: "Something stands in the copy that no commit holds, or the AI still works. The copy is still there." } } }
+      responses: { ...refused, ...wrong, "409": { description: "Something stands only in the copy, or the AI still works. The copy is still there." } } }
   ]);
 }

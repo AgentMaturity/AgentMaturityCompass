@@ -35,6 +35,7 @@ const COST_NOTE = "Cost is an estimate from the token counts AMC recorded and th
   + "Calls to a model with no price are not known, never counted as zero. Only calls that went through AMC are counted. "
   + "Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.";
 
+interface SetupAi { provider: string; model: string }
 interface FleetInventoryRuntime { runtime: string; version: string | null; qualified: boolean | null }
 interface FleetInventoryHook { piNotice?: string; provider: string; mode: string | null; state: string; controlVerified: boolean; releaseWarning: string | null }
 export interface FleetInventoryCost {
@@ -61,6 +62,8 @@ export interface FleetInventoryRow extends QuietStatus {
   registered: boolean;
   /** true while an agent project for it has put nothing to work yet; null when AMC could not read the projects. */
   making: boolean | null;
+  /** The AI that the finished Setup of its plan names. Absent without one, and for made-up answers: those are always a person's choice. */
+  setupAi?: SetupAi;
   owner: string | null;
   environment: string | null;
   riskTier: string | null;
@@ -105,6 +108,7 @@ export interface InventoryFacts {
   seen?: Map<string, Seen>;
   /** Agents that somebody still makes; null or absent when the projects could not be read. */
   making?: ReadonlySet<string> | null;
+  setupAis?: ReadonlyMap<string, SetupAi>;
   limitFor?: (agentId: string) => FleetInventoryRow["limit"];
   budgetFor: (agentId: string) => FleetInventoryRow["budget"];
   freezeFor: (agentId: string) => FleetInventoryRow["freeze"];
@@ -194,8 +198,9 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
     for (const hook of hooks) add(hook.provider, found?.versions.get(hook.provider)?.version ?? null);
     for (const [runtime, value] of found?.versions ?? []) add(runtime, value.version);
     for (const runtime of found?.runtimes ?? []) add(runtime, null);
+    const setupAi = facts.setupAis?.get(agentId);
     const base = {
-      agentId, agentName: config?.agentName ?? null, registered: config !== null, making: facts.making?.has(agentId) ?? null,
+      agentId, agentName: config?.agentName ?? null, registered: config !== null, making: facts.making?.has(agentId) ?? null, ...(setupAi && { setupAi }),
       owner: config?.owner?.trim() ? config.owner.trim() : null,
       environment: config?.environment ?? null, riskTier: config?.riskTier ?? null, runtimes, hooks,
       role: config?.role ?? null, domain: config?.domain ?? null, primaryTask: config?.primaryTasks?.[0] ?? null,
@@ -240,15 +245,43 @@ function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<
   }));
 }
 
-/** Who is still being made, and nothing else about the plan: only its members, owners and auditors may read that. */
-function inMaking(workspace: string): Set<string> | null {
+/** What the record says about one Setup, in its order: it was carried out (with its answers), or its sign-off was given, refused or sent back with changes to make. */
+type SetupEvent = { kind: "STEP" | "GATE_CONSUMED" | "GATE_DECIDED" | "CHANGES_REQUESTED"; setup: string | null };
+/** The answers of the last Setup that was carried out after its plan got a yes, and that nobody refused or sent back at its sign-off. */
+function finishedSetup(events: readonly SetupEvent[]): string | null {
+  let before: string | null = null, last: string | null = null, refused = false;
+  for (const { kind, setup } of events) {
+    if (kind === "STEP") [before, last, refused] = [refused ? before : last, setup, false];
+    else refused = kind !== "GATE_CONSUMED";
+  }
+  return refused ? before : last;
+}
+
+/**
+ * Who is still being made, which AI its finished Setup names, and nothing else about the plan: only its members, owners and auditors may read that.
+ * The answers of a draft stay in the plan: until a newer Setup is finished, the last finished one counts. Whoever may chat with the agent has to
+ * know which AI answers, so the list names it.
+ */
+async function fromPlans(workspace: string): Promise<Pick<InventoryFacts, "making" | "setupAis">> {
   try {
+    const { parseProvider } = await import("../a4/spec/assemble.js");
     const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
     try {
-      const rows = ledger.db.prepare("SELECT agent_id FROM a4_projects WHERE stage <> 'retired' AND deployed_release_id IS NULL").all() as Array<{ agent_id: string }>;
-      return new Set(rows.map((row) => row.agent_id));
+      const rows = ledger.db.prepare("SELECT project_id, agent_id, deployed_release_id FROM a4_projects WHERE stage <> 'retired'")
+        .all() as Array<{ project_id: string; agent_id: string; deployed_release_id: string | null }>;
+      const events = ledger.db.prepare(`SELECT t.kind, r.spec_json AS setup FROM a4_transitions t
+        LEFT JOIN a4_revisions r ON t.kind = 'STEP' AND r.project_id = t.project_id AND r.revision_no = t.revision_no
+        LEFT JOIN a4_gates g ON t.kind <> 'STEP' AND g.gate_id = json_extract(t.body_json, '$.gateId')
+        WHERE t.project_id = ? AND t.stage = 'assemble' AND (t.kind = 'STEP' AND json_extract(t.body_json, '$.to') = 'built' OR g.gate = 'completion'
+          AND (t.kind IN ('GATE_CONSUMED', 'CHANGES_REQUESTED') OR t.kind = 'GATE_DECIDED' AND json_extract(t.body_json, '$.decision') = 'DENY')) ORDER BY t.seq`);
+      return { making: new Set(rows.filter((row) => row.deployed_release_id === null).map((row) => row.agent_id)),
+        setupAis: new Map(rows.flatMap((row) => {
+          const { answers = [] } = JSON.parse(finishedSetup(events.all(row.project_id) as SetupEvent[]) ?? "{}") as { answers?: Array<{ questionId: string; value: unknown }> };
+          const ai = parseProvider(answers.find(({ questionId }) => questionId === "providers")?.value);
+          return ai?.model ? [[row.agent_id, { provider: ai.provider, model: ai.model }] as const] : [];
+        })) };
     } finally { ledger.close(); }
-  } catch { return null; }
+  } catch { return { making: null }; }
 }
 
 const observations = new Map<string, { stamp: string; seen: Map<string, Seen> }>();
@@ -305,7 +338,7 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
     try { limits = limitSnapshot(workspace, registered.map(agent => agent.id), now, rows); } catch { /* Limits unavailable. */ }
   }
   return assembleFleetInventory({
-    now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem, making: inMaking(workspace),
+    now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem, ...await fromPlans(workspace),
     quietFor: (id, last) => quietStatus(workspace, id, last, now),
     limitFor: id => {
       const status = limits?.statuses.get(id);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { NOT_READ } from "../setup/nativeApprovalPreview.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
+import { nameInFolder, nameInWords } from "../toolhub/copyPlaces.js";
 
 type Paper = { kind: "message"; to: string; subject: string; text: string }
   | { kind: "file"; path: string; text: string }
@@ -65,11 +66,12 @@ function one(tool: string, row: Record<string, unknown>, shown: Preview): Paper 
   if (tool === "fs.write" || tool === "fs.edit") {
     const result = (tool === "fs.write" ? file : change).safeParse(row);
     if (!result.success) return;
-    const { path } = result.data;
+    // The lines name a file in a copy as a person reads it, and so does the paper.
+    const from = nameInFolder(result.data.path) ?? result.data.path, path = nameInWords(result.data.path);
     if ("content" in result.data && shown.lines[0] === "New file: " + path)
       return { kind: "file", path, text: text(result.data.content) };
     // Only use the already reviewed diff. Reopening the file could show a different change.
-    if (!shown.complete || shown.lines[0] !== "Change to: " + path || shown.lines[1] !== "--- a/" + path || shown.lines[2] !== "+++ b/" + path) return;
+    if (!shown.complete || shown.lines[0] !== "Change to: " + path || shown.lines[1] !== "--- a/" + from || shown.lines[2] !== "+++ b/" + from) return;
     const diff = shown.lines.slice(3);
     if (diff.some(line => line.startsWith("\\")) || !diff.some(line => line.startsWith("@@ "))) return;
     const lines = (prefix: string) => diff.filter(line => line.startsWith(prefix)).map(line => line.slice(1));

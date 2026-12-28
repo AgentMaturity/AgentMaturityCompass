@@ -27,6 +27,12 @@ export function folderChecks(workspace: string): FolderChecks {
   return { ...now, mark: markOf(found), found: found.map(({ id, command, source, note, shownPre, shownScript, shownPost }) => ({ id, command, from: source, ...(note === undefined ? {} : { note }), script: [shownPre, shownScript, shownPost].filter(Boolean).join(" && ") || null })) };
 }
 
+/** Whether a person can press "Run my checks" here and see one start. */
+export function hasChecks(workspace: string): boolean {
+  const { checks, problem } = personChecks(workspace);
+  return checks.length > 0 && problem === null;
+}
+
 async function alone<T>(workspace: string, nothing: string, work: () => Promise<T>): Promise<T> {
   if (busy.has(workspace)) throw new StepRefusal(409, "CHANGES_BUSY", `AMC works on these files already. Wait a moment. ${nothing}`);
   busy.add(workspace);

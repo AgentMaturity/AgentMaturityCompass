@@ -3,8 +3,7 @@
  * itself. A chat that goes on, and a new one that begins with its words, stays where its signed record says. That record is
  * read here, so a run that leaves `--copy` out goes on in the copy all the same.
  */
-import { copyOfRows } from "../session/chatCopyRow.js";
-import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
+import { copyOfChat } from "../session/chatCopyRow.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { copyStands } from "../toolhub/folderCopy.js";
 
@@ -12,10 +11,7 @@ export const IN_COPY = "This chat works in a copy of the folder. Take its change
 export const COPY_GONE = "The copy that this chat worked in is gone. Start a new chat.";
 export const COPY_HELP = "work in this copy of the folder and run no commands; /worktree in amc chat makes one";
 
-/** The copy that the chat with this id works in. Without a record that AMC can read, the tools of the chat refuse later (src/tools/chatCopy.ts). */
-export function copyOfChat(workspace: string, sessionId: string): string | undefined {
-  try { return copyOfRows(readNativeSessionEvents(workspace, sessionId)); } catch { return undefined; }
-}
+export { copyOfChat };
 
 /** Where a chat that goes on works, when that is a copy. Throws when somebody took the copy away. */
 export function copyToGoOnIn(workspace: string, sessionId: string): string | undefined {

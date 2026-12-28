@@ -1,11 +1,11 @@
 import { chosen } from "../choices.js";
 import { QUARTERS } from "../look/parts/dial.js";
-import { carry, clock, connected, cost, hasWork, nextFor, number, projects, records, request, worksHere, workspaceStop } from "../home/facts.js";
+import { carry, clock, connected, cost, hasWork, nextFor, number, outdated, projects, records, request, worksHere, workspaceStop } from "../home/facts.js";
 
 const stages = ["aspire", "assemble", "adapt", "activate"];
 const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
 const next = ["Check the job", "Read the explanation", "Read the plan", "Check the approval",
-  "Carry out the plan", "Look at it once more", "Check the sign-off", "See the way to live work"];
+  "Carry out the plan", "Look at the work", "Check the sign-off", "See the way to live work"];
 
 export function progress(project, inbox) {
   const quarter = stages.indexOf(project?.stage), step = steps.indexOf(project?.step);
@@ -16,11 +16,7 @@ export function progress(project, inbox) {
 function nextStep(p, inbox, me) {
   if (!p) return "";
   const blockers = inbox?.blockers ?? [];
-  const moved = blockers.find(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))?.reasonCodes;
-  // Switching any rules on in the workspace moves the journal's head. An agent that works here goes on under the rules that count now,
-  // and the first answers of a part write that head down again.
-  const onlyRules = moved?.every(c => c === "RESOURCE_DRIFTED" || c === "plan.journalEntrySha256");
-  if (moved && !(onlyRules && (worksHere(inbox) || p.step === "asked"))) return "Make a new version";
+  if (outdated(inbox)) return "Make a new version";
   if (worksHere(inbox)) return "Give it a job";
   const mine = nextFor(inbox, p, me);
   if (mine) return mine;
@@ -118,9 +114,10 @@ export function fleetSummary(list) {
   const watched = list.filter(a => a.watched).length;
   if (watched && watched === list.length) return watched === 1 ? "One agent is only watched. AMC cannot stop it."
     : `${number(watched)} agents are only watched. AMC cannot stop them.`;
+  const onTheWay = list.filter(a => (a.project || a.making) && !a.live && !a.here && !a.watched && !a.stopped).length;
   const totals = [[list.filter(a => a.live && !a.watched && !a.stopped).length, "live"],
     [list.filter(a => a.here && !a.stopped).length, "at work here"],
     [list.filter(a => a.stopped).length, "stopped"], [watched, "only watched"],
-    [list.filter(a => (a.project || a.making) && !a.live && !a.here && !a.watched && !a.stopped).length, "on their way"]];
+    [onTheWay, onTheWay === 1 ? "on its way" : "on their way"]];
   return totals.filter(([n]) => n).map(([n, label]) => n + " " + label).join(" · ") || "Agents you can see";
 }

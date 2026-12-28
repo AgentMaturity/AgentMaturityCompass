@@ -909,8 +909,8 @@ the agent's prompt pack.
   instructions of the question. Work at a set time from the terminal (`amc native-schedule`) and `amc acp` started
   by an editor do not read the file. A later Aspire Build replaces the job and keeps the other sections, behind the
   attribution that they were written with. A file that fails verification stays as it is. Aspire's Build then
-  records `contextPlugin: { built: false, error: "CONTEXT_PLUGIN_UNVERIFIED" }`, and the plan shows the optional
-  item `chats_told_rules`. Adapt's Build writes the file anew. The file has to be the one that the newest Build of the
+  records `contextPlugin: { built: false, error: "CONTEXT_PLUGIN_UNVERIFIED" }`. The readiness of every stage reads the
+  file as it stands now and shows the optional item `chats_told_rules` while it does not verify. Adapt's Build writes the file anew. The file has to be the one that the newest Build of the
   project wrote (its checksum stands in the specification of that Build). An older signed file fails verification, and so does
   a file that is gone while its signature is still there or a project that is not retired wrote it. In these two cases, and
   as long as Adapt never built for this agent, Aspire's Build writes the job anew. A chat that starts without the file says

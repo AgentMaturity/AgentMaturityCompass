@@ -44,6 +44,9 @@ export AMC_VAULT_PASSPHRASE='<your vault passphrase>'
 amc provider add --agent my-openai-agent
 ```
 
+The command shows the path of this agent on the gateway. In a new folder `/openai` belongs to the agent `default`, so the path
+of `my-openai-agent` is `/openai-my-openai-agent`, and the `baseURL` above ends with it.
+
 ## Google Gemini
 
 **CLI wrapper:**

@@ -60,7 +60,7 @@ function requestWords(items, at = Date.now()) {
 }
 
 function answerWords({ ok, needs, command, name }, withName) {
-  const words = needs ? "An AI asks you something" : command ? `A command in the background ${ok ? "is finished" : "ended with an error"}`
+  const words = needs ? "An AI asks you something" : command ? `A command in the background ${{ done: "is finished", failed: "ended with an error" }[command] ?? "was stopped"}`
     : ok ? "Your answer is ready" : "An answer ended without a result";
   return withName ? `${words}: ${name?.replace(/\s+/g, " ").trim().slice(0, 60) || "A chat"}.` : `${words}.`;
 }

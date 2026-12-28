@@ -38,6 +38,7 @@ const words = (most: number, about: string) => ({ type: "string", minLength: 1, 
 const prompt = words(CHAT_MAX_TEXT_BYTES, "The words of the message. A detached task takes 16 KB");
 const object = (properties: Record<string, unknown>, required = Object.keys(properties), optional: readonly string[] = []) =>
   ({ type: "object", additionalProperties: false, required: required.filter(key => !optional.includes(key)), properties });
+const ENDED = object({ words: string, fine: bool });
 const envelope = (data: Record<string, unknown>) => object({ ok: { type: "boolean", const: true }, data });
 const json = (description: string, schema: Record<string, unknown>) =>
   ({ description, content: { "application/json": { schema } } });
@@ -101,8 +102,9 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
         { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]) } },
     [`${prefix}/open-page`]: { post: { ...operation("Read one page that this person pasted, and return its words marked as untrusted. AMC opens only http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. PAGE_OFF until an owner sets web.open-pages. PAGE_MOVED with detail.to if the page is on another site now.",
       "NativeTaskPageResponse", true, "NativeTaskPageRequest", "200", []), security: [{ sessionCookie: [] }] } },
-    [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
-      "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
+    [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed, COPY_GONE if the copy is not there any more.",
+      "NativeTaskFilesResponse", false, undefined, "200", [agentParameter,
+        { name: "copy", in: "query", required: false, schema: string, description: "The copy of the folder that the chat works in. Without it the names are those of the folder itself." }]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
       summary: "Signal one approved Studio workflow",
       description: "Owner-enabled preview. Send no body, query, browser credentials or other authorization. A dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the same ID while the permission is current.",
@@ -126,7 +128,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/helpers`]: { get: operation("List the helpers of the last answer of a chat, with what each one does now", "ChatHelpersResponse", false, undefined, "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/helpers/{helperId}`]: { get: operation("Read the steps of one helper of this chat", "ChatHelperStepsResponse", false, undefined, "200", [taskParameter, helperParameter, agentParameter]) },
     [`${prefix}/{taskId}/helpers/{helperId}/stop`]: { post: operation("Stop one helper of the running answer. The answer goes on. HELPER_FINISHED if it is not at work any more", "ChatHelperStopResponse", true, "NativeTaskControl", "200", [taskParameter, helperParameter, agentParameter]) },
-    [`${prefix}/{taskId}/background`]: { get: operation("List the commands of a chat that run on in the background, with the end of what each one printed. Empty while the chat is not open", "ChatBackgroundResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/background`]: { get: operation("List the commands of a chat that run on in the background, with the end of what each one printed. For a chat that rests: what became of them, until its next message", "ChatBackgroundResponse", false, undefined, "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/background/stop`]: { post: operation("Stop one command in the background. The chat and its answer go on. COMMAND_FINISHED if it does not run any more", "ChatBackgroundResponse", true, "ChatBackgroundStop", "200", [taskParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
@@ -271,6 +273,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
       clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
       toolsDigest: { ...digest, type: ["string", "null"] }, toolNames, folderCopy,
+      copyGone: { ...bool, const: true, description: "The copy that this chat worked in is gone. A person can still read the chat, but it does not go on." },
       mcp: { type: "array", maxItems: 16, description: "The tool programs the chat began with. out: it did not start, and the chat goes on without it.",
         items: object({ id: mcp, sha256: digest, must: bool, out: { type: "boolean", const: true }, tools: { type: "array", maxItems: 128, items: object({ name: string, as: string, kind: string }) } }, undefined, ["out"]) },
       completion: object({ status: { type: "string", enum: [...completionStatuses] },
@@ -324,7 +327,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
+    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "copyGone", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -384,6 +387,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       file: { ...string, description: "The file that this step names, as a path from the workspace." },
       refused: { ...object({ by: { type: "string", enum: ["person", "nobody", "rule"] }, words: string, again: string }, ["by"]), description: "On the result of a step that AMC did not let run: a person said no, with the words when there are some, nobody answered, or a rule stopped it. again: the message that asks the AI to send the step once more; it is no yes." },
       allowed: { ...object({ by: string, since: integer }, ["by", "since"]), description: "On the result of a step that ran without a question: who said yes for the whole chat, and when." },
+      ended: { ...ENDED, description: "On the result of a command that ended with another number than 0, when AMC knows what that means: words for a person. fine: the command did what it can do here, for example a search that found nothing. The status stays failed." },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       skill: { ...object({ name: string, alone: { type: "boolean", const: true } }, ["name"]), description: "The skill that the person started with this message. alone: only its name was typed, and text is its description." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
@@ -440,12 +444,13 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       thoughts: { ...object({ text: string, cut: bool, gone: bool }), description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more." } }, undefined, ["cost", "thoughts"])),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
     ChatHelper: { ...object({ id: string, name: string, task: string, state: { type: "string", enum: ["working", "done", "stopped", "failed"] }, note: string, startedAt: integer,
-      endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string }), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 },
+      endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string, ended: ENDED }, ["text", "status"]), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 },
       thinks: { type: "string", description: "How hard it thinks, in the words of the setting. Left out when the AI decides." }, unchecked: string },
       ["id", "name", "task", "state", "startedAt", "endedAt", "lastStep", "tokens"]), description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so nothing from it is shown." },
     ChatBackgroundStop: object({ command: { type: "string", maxLength: 256, description: "The id from the list." } }),
     ChatBackgroundResponse: envelope(object({ commands: { type: "array", items: object({ id: string, command: string, state: { type: "string", enum: ["asks", "runs", "ended"] }, startedAt: integer,
-      endedAt: { type: ["integer", "null"], minimum: 0 }, ended: { type: ["string", "null"], enum: ["done", "failed", "stopped", null] }, output: { ...string, description: "The end of what it printed, with keys hidden." }, cut: bool }) } })),
+      endedAt: { type: ["integer", "null"], minimum: 0 }, ended: { type: ["string", "null"], enum: ["done", "failed", "stopped", null] }, output: { ...string, description: "The end of what it printed, with keys hidden." }, cut: bool }) },
+      gaveWay: { type: "array", items: string, description: "Only for a chat that AMC ended because another one needed the place: the commands that ran until then." } }, ["commands"])),
     ChatHelpersResponse: envelope(object({ helpers: { type: "array", items: ref("ChatHelper") } })),
     ChatHelperStepsResponse: envelope(object({ helper: ref("ChatHelper"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") } })),
     ChatHelperStopResponse: envelope(object({ status: { type: "string", const: "stopped" } })),

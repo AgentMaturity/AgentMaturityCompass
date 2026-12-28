@@ -86,4 +86,5 @@ const COPY_CONTEXT = "context:folder-copy";
 /** What the AI is told. The name of this part also stands in the pinned set-up of a chat in the terminal, so a run that leaves it out cannot go on with the chat. */
 export const copyContext = (folderCopy: string | undefined): ContextPlugin[] => folderCopy === undefined ? [] : [{ name: COPY_CONTEXT, order: 95, collect: async () =>
   `You work in a copy of the project folder, named ${folderCopy}, on the Git branch amc/${folderCopy}. It began from the last commit, and the person takes your result over later. `
-  + "Name files from the top of the project, for example README.md. AMC puts them into the copy. You can read, write, list and search files there. You cannot run commands in this chat, so say what still has to be run or tested." }];
+  + `Name files from the top of the project, for example README.md. AMC puts them into the copy. A result may name the whole place, ${copyPlace(folderCopy)}/README.md. That is the same file, and the person knows it as README.md. `
+  + "You can read, write, list and search files there. You cannot run commands in this chat, so say what still has to be run or tested." }];

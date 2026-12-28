@@ -31,7 +31,7 @@ export function beginsWith(api, words, turns, id) {
 export async function copyWhole(api, send, { task, replaces = false, next: words }) {
   const { chat, changing, open } = api.state, id = (task ?? chat.task).taskId, me = api.me, here = open === id, turns = here ? now(api.state).turns : [];
   if (changing) return;
-  const current = () => !api.state.signedOut && api.me === me && api.state.chat === chat;
+  const current = () => !api.state.signedOut && api.me === me && api.state.chat?.task.taskId === chat?.task.taskId; // the page can read the open chat again meanwhile, and `task` need not be open
   if (!tries.has(id)) tries.set(id, newNumber());
   api.shut();
   api.draw({ changing: true });

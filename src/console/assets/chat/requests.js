@@ -172,7 +172,7 @@ function card(task, p, slot, allowed, goesOn) {
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
       : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, ${program ? html`the AI uses ${toolOfProgram(task, p.toolName)}` : "this same command in this folder runs"} without a question until this chat ends, 8 hours at most.
           ${program && html`What the AI asks there goes to ${program}.`} A text from the web ${program && "or from another program "}can end this sooner.</p>`}
-        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${smallAsks(commandsHere)} ${commandsHere && RUNS_ITS_OWN}</p>`}
+        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${smallAsks(commandsHere)} ${commandsHere && RUNS_ITS_OWN}</p>`}
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}${!task.queue && !p.helper && (nameLine(s) || sitesLine(s) || pagesLine(s))}<div class="actions">${
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
           lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"

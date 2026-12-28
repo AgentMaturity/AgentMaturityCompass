@@ -27,6 +27,7 @@ import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
+import { setupAi, whySetup } from "./chat/flow.js";
 import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { copyActs } from "./chat/copyFolder.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
@@ -36,10 +37,10 @@ import { isPrivate, notPrivate, privateActs, promise, stillOpen } from "./chat/p
 import { projectActs } from "./chat/project.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
-import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
+import { allChats, canMove, checkVisit, discover, options, rawId, read, unreadHelpers } from "./chat/server.js";
 import { readServers } from "./chat/servers.js";
 import { bestOf, elsewhere, leaveSlash, wordsOf } from "./chat/slash.js";
-import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
+import { agent, agentLabel, agentName, sample, chatLocation } from "./chat/taskAddress.js";
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
@@ -121,8 +122,8 @@ async function load() {
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
   const state = { me: person, served, agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
-    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
-    ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
+    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {},
+    late: error?.name === "TimeoutError", listNotice: error?.name === "TimeoutError" ? "" : unreadHelpers(error) };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
     return { ...state, ...stateFor(state, null), notice: programProblem(error ?? { code: "CHAT_NOT_FOUND" }) };
   }
@@ -131,7 +132,7 @@ async function load() {
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     const start = stateFor(state, chat);
-    if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
+    if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // from here on this window knows the place (kept.js), or the person chooses the folder again
     const named = id === "new" && !can.demo && (params.get("setup") ?? keptChoices().setup), setup = named && await fromAddress({ ...state, ...start }, named);
     if (id === "new" && params.has("setup")) history.replaceState(history.state, "", chatLocation("new")); // from here on this window keeps it (kept.js)
     return { ...state, ...start, ...(id === "codex" && { ai: helper, folder: null, work: false, without: false, notice: "" }),
@@ -177,12 +178,15 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   ${btn(role.label, { to: role.to, go: true })}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
-const usualNote = (text, damaged) => text && html`<p class="small" role="status">${text}${damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
+const firstNote = view => {
+  const setup = setupAi(view), name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, view.chats[0]);
+  return text && html`<p class="small" role="status">${text}${!setup && view.can.start?.damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
+};
 
 const sameInTerminal = ({ agent }) => cmd(agent === "default" ? "amc chat" : `amc chat --agent ${agent}`, "The same in the terminal");
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
+  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
   ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
@@ -278,7 +282,7 @@ function mount(main, api) {
   followDock();
   readWaits();
   twoAgain(state);
-  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
+  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0], setupAi(state)));
   if (state.fresh) showQuestion();
   if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); });
   queueMicrotask(() => { askAgain(api); }); // the time can have come while an answer was written // one drawing must not start inside another
@@ -340,6 +344,10 @@ function mount(main, api) {
   const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
   document.addEventListener("visibilitychange", again, { signal });
   hearWindows(again, signal, KEY);
+  if (api.state.late) { // AMC was busy when the page asked for the helper chats, so the page asks once more
+    const soon = setTimeout(again, 5000);
+    signal.addEventListener("abort", () => clearTimeout(soon), { once: true });
+  }
   // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);

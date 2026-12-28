@@ -3,7 +3,7 @@
 import { planDecision, planStep } from "../a4PlanStep.js";
 import { startSwitch, switchActs } from "./switchBox.js";
 import { aiPaper } from "./switchView.js";
-import { ON_YOUR_OWN, safetyWords } from "../a4Plain.js";
+import { onYourOwn, others, safetyWords } from "../a4Plain.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { chatWith } from "../home/facts.js";
 import { html } from "../look/html.js";
@@ -15,7 +15,7 @@ import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.j
 import { originOf } from "./chatBrief.js";
 import { backTo, briefAddress, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
-import { KNOWN, QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
+import { KNOWN, QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, outOfDate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
 import { pic } from "./pics.js";
 import { partAddress, partOf, ruleRow } from "./partQuestions.js";
 import { dressRelease } from "./release.js";
@@ -123,7 +123,7 @@ function check(ctx, state) {
     : question(`Is the risk ${riskName(risk)}?`, !isStrict(risk) ? "With this risk, approvals are simple."
       : alone ? "In real work with this risk, nobody approves their own plan. You practise alone here, so you may." : ctx.agentKnown ? `In real work with this risk, nobody approves their own plan. ${KNOWN}` : "With this risk, nobody approves their own plan.", "", right(0));
   if (at === 1) return isStrict(risk) && !alone && !ctx.agentKnown ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
-    : question("Who approves?", alone ? `You are the only person here, so you may approve this plan yourself. The record shows that. ${ON_YOUR_OWN}`
+    : question("Who approves?", alone ? `You are the only person here, so you may approve this plan yourself. The record shows that. ${onYourOwn(ctx.project.gateRules)}`
       : ctx.agentKnown ? KNOWN : "Somebody else in this workspace reads each part and decides.", "", right(1));
   if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
   const known = list(ctx.options?.catalogTerms?.jurisdictions);
@@ -159,20 +159,20 @@ function questionBox(move) {
       <p>The rules stay marked as open in the record.</p>${votePlace()}</details>`}`;
 }
 /** The way back to the answers of the part on this page: the job has a page of its own for them, the other parts share one. */
-function editPart(ctx) {
+function editPart(ctx, go = false) {
   const { project, stage, allowed } = ctx, to = stage === "aspire" ? briefOf(ctx) : partOf(stage) && partAddress(project.projectId, stage);
   if (!to || project.hold || project.stage === "retired" || !ctx.stageRevision ||
       allowed?.[stage === project.stage ? "ask" : "reopen"]?.allowed !== true) return "";
-  return btn("Change my answers", { to, quiet: true });
+  return btn("Change my answers", { to, go, quiet: !go });
 }
 /** The end of Setup for a person who works alone. What only other people can add stands below, quieter. */
 function setUp(ctx, move) {
-  const chat = chatWith(ctx.project.agentId);
+  const chat = chatWith(ctx.project.agentId), rules = ctx.project.gateRules, last = others(rules, ["adapt", "activate"]), here = others(rules, ["assemble"]);
   return html`${question("Give it something to do", "You ask in Chat, and AMC records what it answers and does.", "",
     html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
     <h3>What comes after that</h3>
     <p class="tiny">Rules finds the laws and limits that count for its work. Go live lets it work without you, on a server.
-      Two other people have to say yes to both, and before that to the sign-off of Setup.</p>
+      ${last.replace(/^./, (first) => first.toUpperCase())} other people have to say yes to both, and before that ${last !== here && `${here} `}to the sign-off of Setup.</p>
     ${move.people ? html`<details class="m-fold" data-a4-open="invite"><summary>Invite someone</summary><div>
       <p>With somebody else here, you can no longer say yes to your own plans. That stays so.</p>${slot("invite")}</div></details>`
       : html`<div class="actions">${btn("Invite someone", { to: "./users", quiet: true })}</div>`}`;
@@ -204,7 +204,7 @@ function step(ctx, { move, plain }) {
   const votes = here && (second === "vote" || Boolean(move.act?.focus?.startsWith(".a4-approvals")));
   const reason = closed && list(closed.decisions).at(-1), asks = second === "wait" || gate?.status === "PENDING" && !votes && !heldBack(ctx, gate) && askedByMe(ctx, gate);
   const paused = ctx.project.hold && ctx.project.stage !== "retired";
-  const title = paused ? "Paused" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : titleOf(ctx, gate)) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
+  const title = paused ? "Paused" : outOfDate(ctx, move) ? ctx.stage === "aspire" ? "Change an answer" : "Save an answer again" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : titleOf(ctx, gate)) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
     : ctx.project.step !== "asked" ? "" : move.act?.press === "understand" && !ctx.stageRevision ? "Start this part" : move.act ? "" : "Somebody else is next")));
   const again = closed && ctx.stage === "aspire" && move.act?.focus?.startsWith("form[data-a4-answers]");
   const text = paused ? "Nothing can change until an owner starts it again, with a reason." : own?.[1] ?? (again ? "A new answer makes a new plan. Then you ask for approval again." : (here && boxText(ctx, move)) || move.now);
@@ -219,7 +219,7 @@ function step(ctx, { move, plain }) {
     ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
     ${move.people && slot("invite")}
     ${second === "vote" && plan?.current && aiPaper({ ...storage, place: storage.jurisdiction })}
-    ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : html`${press && here ? chainButton(press)
+    ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : outOfDate(ctx, move) && editPart(ctx, true) || html`${press && here ? chainButton(press)
       : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}`}</div>`}
     ${move.people && rules}${!own && slot("folds")}`;
 }
@@ -250,19 +250,20 @@ const quarters = ({ project, stage }) => {
     id === stage && html` aria-current="page"`}>${index < at || project.stage === "retired" ? ico("check", 16) : html`<b>${index + 1}</b>`}<span>${name}</span>${index < at && html`<span class="sr"> done</span>`}</a></li>`)}</ol></nav>`;
 };
 function planTop(ctx, pieces) {
-  const state = checksOf(ctx), asking = checksOpen(ctx), now = asking ? openCheck(state) : null;
+  const state = checksOf(ctx), asking = checksOpen(ctx) && !outOfDate(ctx, pieces.move), now = asking ? openCheck(state) : null;
   const top = asking && now === null ? ["AMC understood you.", whoReads(ctx)] : headline(ctx, pieces.move);
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./fleet", "Your agents")}${lead(top[0], top[1])}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
-      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${!pieces.move.end && talkNow(ctx)}</section></div>
+      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${!pieces.move.end && talkNow(ctx)}${untold(ctx) && html`<p class="tiny" role="status">${untold(ctx)}</p>`}</section></div>
     ${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
 }
+/** Why the chats of this agent miss its rules now, and what writes them anew, or "". No plan of an agent that has ended is carried out any more. */
+const untold = ({ project, readiness }) => project.stage !== "retired" && list(readiness?.items).find(({ id }) => id === "chats_told_rules")?.nextAction?.label || "";
 /** The agent is written with the first part of its plan, so a person can try it long before it goes live. */
 const WRITTEN = ["built", "reviewed", "completion_approved"];
-function talkNow({ project, stage, readiness }) {
+function talkNow({ project, stage }) {
   if (project.hold || stage !== project.stage || !(["assemble", "adapt"].includes(stage) || stage === "aspire" && WRITTEN.includes(project.step))) return "";
-  const untold = list(readiness?.items).find(({ id }) => id === "chats_told_rules");
-  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.${untold && ` ${untold.nextAction.label}`}</p>
+  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.</p>
     <div class="actions">${btn("Talk to it", { to: chatWith(project.agentId), icon: "chat" })}</div>`;
 }
 const planNumber = row => Number.isSafeInteger(row?.planNo) && row.planNo > 0 ? `Plan ${row.planNo}` : "";
@@ -329,7 +330,7 @@ const proPart = (ctx) => html`<section class="pro m-pro"><h2>All answers of this
 /** HTML of the first part of the page, for a4Start.renderStartHere. `pieces` are finished strings of a4.js. */
 export function dress(ctx, pieces) {
   last = { ctx, pieces };
-  return put(ctx.stage === "activate" ? dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, votePlace, number: planNumber(savedAs(ctx)) }) : planTop(ctx, pieces), pieces.html);
+  return put(ctx.stage === "activate" ? dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, votePlace, untold: untold(ctx), number: planNumber(savedAs(ctx)) }) : planTop(ctx, pieces), pieces.html);
 }
 /** Draws the first part again from the last answers of the server, after a press that sends nothing. */
 function again(patch = {}) {

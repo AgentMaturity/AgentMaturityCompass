@@ -5,14 +5,14 @@ import { givenName, note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
-import { COMPANIES, PLAN, forNew, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
+import { COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, recall, same, stays, takeNext } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
-import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
+import { allChats, rawId, read, recordedAt, rows, unreadHelpers, used } from "./server.js";
 import { onlyPrograms, programsOf } from "./servers.js";
 import { keepsAboutYou } from "../self/facts.js";
 import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
@@ -81,24 +81,39 @@ export const inMenu = (can, without, now = without) => {
 /** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
 export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);
 
-/** The AI that a new chat takes by itself: the person's usual one, then this browser's last one, the AI of the newest chat,
- *  and a configured one. Made-up answers are always a choice. */
-export function aiFor(can, newest) {
+/** The AI that the finished Setup of this agent names. A person without an account gets no list of agents, so for them there is none. */
+export const setupAi = ({ can, agent, agents }) => {
+  const ai = agents?.find(({ agentId }) => agentId === agent)?.setupAi;
+  return ai && !can.demo ? forNew(can, known(ai)) : undefined;
+};
+/** The AI that a new chat takes by itself: the one that the Setup of its agent names, the person's usual one, then this browser's
+ *  last one, the AI of the newest chat, and a configured one. Made-up answers are always a choice. */
+export function aiFor(can, newest, setup) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
+  if (setup && available(can, setup)) return setup;
   const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id;
   return mine(can)[0] ?? usable(can)[0]
     ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? forNew(can, known(newest)) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
-/** Why a new chat does not begin with the usual AI of this person, or "". */
-export function whyNot(can, ai) {
-  if (can.start?.damaged) return `AMC cannot read what you saved about yourself, so ${ai ? `${nameOf(ai)} answers` : "choose an AI"}.`;
-  const usual = forNew(can, ordered(can)[0]);
+/** Why a new chat does not begin with the AI of its agent (`setup`, under the name of the agent) or with the usual AI of this person, or "". */
+export function whyNot(can, ai, setup, agent) {
+  if (can.start?.damaged && !setup) return `AMC cannot read what you saved about yourself, so ${ai ? `${nameOf(ai)} answers` : "choose an AI"}.`;
+  const usual = setup ?? forNew(can, ordered(can)[0]);
   if (!usual || available(can, usual)) return "";
   const offer = offerOf(can, usual), reason = offer?.refused ? "The rules here do not allow it"
     : offer?.credential?.configured === false ? "AMC has no key for it now" : "It is not available here now";
-  return `${nameOf(usual)} is your usual AI. ${reason}, so ${ai ? `${nameOf(ai)} answers` : "choose another one"}.`;
+  const name = ai && nameOf(ai) === nameOf(usual) ? modelOf : nameOf; // two AIs of one company
+  return `${name(usual)} is ${setup ? `the AI of ${agent}` : "your usual AI"}. ${reason}, so ${ai ? `${name(ai)} answers` : "choose another one"}.`;
+}
+
+/** Which AI answers for this agent and why, when a chat without the agent would begin with another one. */
+export function whySetup(can, ai, setup, agent, newest) {
+  if (!setup || !ai || !same(ai, setup)) return "";
+  const other = aiFor(can, newest), name = other && nameOf(ai) === nameOf(other) ? modelOf : nameOf;
+  return other && same(ai, other) ? "" : `${name(ai)} answers here, because the Setup of ${agent} names it.${
+    other && (!onThisComputer(ai) || ai.leaves) && stays(other) ? ` With ${name(other)} your words would stay here.` : ""}`; // only what AMC knows of both
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
@@ -134,21 +149,24 @@ export function failFor(state, chat) {
 }
 
 const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.";
+const RULES_COUNT = "The rules of the folder changed since you chose it. Your chat begins with the new ones.";
 /** What this window kept for a new chat, as far as it still counts, under an AI that the person just chose on another page.
- *  Work after leaving is never brought back. */
-function begun({ can, chats }) {
-  const kept = can.demo ? {} : keptChoices();
-  const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
-  const first = startWith({ can }, ai), old = Boolean(kept.folder) && kept.folder !== can.scope?.digest;
+ *  Work after leaving is never brought back. The folder, or the copy of it, stays the place also when its rules changed meanwhile,
+ *  and tools that the person took away stay away. */
+function begun(state) {
+  const { can, chats } = state, kept = can.demo ? {} : keptChoices();
+  const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0], setupAi(state)), own = !kept.ai || ai && same(ai, kept.ai);
+  const left = kept.settings?.toolNames?.filter((name) => can.scope?.chatTools?.includes(name)), none = left?.length === 0;
+  const first = startWith({ can }, ai), old = none || Boolean(kept.folder) && kept.folder !== can.scope?.digest;
   const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
-  const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);
+  const chosen = kept.folder && !none && can.scope?.ready && offerOf(can, ai)?.tools !== false ? can.scope.digest : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
   const { validation, ...settings } = staying(kept.settings, folder);
   return {
     ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web,
-    settings: { ...settings, ...(validation && validation.configSha256 === can.validation?.configSha256 && { validation }) },
+    settings: { ...settings, ...(settings.toolNames && { toolNames: left }), ...(validation && validation.configSha256 === can.validation?.configSha256 && { validation }) },
     servers: Array.isArray(kept.servers) ? kept.servers : null,
-    tune: own ? kept.tune ?? {} : {}, notice: old ? RULES_CHANGED : without ? "" : first.notice
+    tune: own ? kept.tune ?? {} : {}, notice: old ? chosen ? RULES_COUNT : RULES_CHANGED : without ? "" : first.notice
   };
 }
 
@@ -266,7 +284,8 @@ export async function refresh(api) {
   if (api.state.chat !== before || request !== opening) return;
   const all = [...tasks, ...(error ? api.state.chats?.filter(task => task.helperId) ?? [] : [])].filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   if (api.state.signedOut) return;
-  if (!error && api.state.listNotice) api.set({ listNotice: "" });
+  // The page said nothing when its first look took too long. When this one fails as well, it says so.
+  if (api.state.late || !error && api.state.listNotice) api.set({ late: false, listNotice: unreadHelpers(error) });
   const { open, chat, chats } = api.state, seen = all.find(({ taskId }) => taskId === open), gone = !seen && chats?.some(({ taskId }) => taskId === open);
   if (seen && chat && (seen.title ?? null) !== (chat.task.title ?? null)) api.set({ chat: { ...chat, task: { ...chat.task, title: seen.title } } });
   if (api.state.submitting || now(api.state).busy || !seen && !gone || seen && seen.revision === chat?.task.revision && seen.state === chat.task.state && seen.pausedByPerson === chat.task.pausedByPerson) return api.draw({ chats: all });

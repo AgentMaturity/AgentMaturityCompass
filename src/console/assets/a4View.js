@@ -5,9 +5,9 @@ import { renderEvidenceRefList } from "./components/evidenceRefList.js";
 import { renderPromptDiffViewer } from "./components/promptDiffViewer.js";
 import { answerSummary, choiceField } from "./a4Choices.js";
 import { QUESTION_LABELS, questionDisplay } from "./a4Questions.js";
-import { activeDraft, exclusionLine, PRACTICE_CHOICE, reservedApproval } from "./a4Who.js";
+import { activeDraft, exclusionLine, practiceChoice, reservedApproval } from "./a4Who.js";
 import { cardLabel, codes, esc, isObject, list, shown, stageTitle, time } from "./a4Html.js";
-import { FIRST_YES, STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, record, say, sayCode, when } from "./a4Plain.js";
+import { FIRST_YES, STAGE_PLAIN, STAGE_SHORT, STEP_PLAIN, code, itemLine, itemTitle, others, record, say, sayCode, when } from "./a4Plain.js";
 import { planDecision } from "./a4PlanStep.js";
 import { renderOutline } from "./a4Outline.js";
 import { laterFold, projectState } from "./a4Journey.js";
@@ -146,10 +146,10 @@ export function practiceBanner(project) {
  */
 export function approverChoiceHtml(start, { fold = false } = {}) {
   if (!isObject(start)) return "";
-  const practice = start.practiceAvailable === true, first = practice ? FIRST_YES.risk : FIRST_YES.other, why = practice ? `<p class="muted">${FIRST_YES.why}</p>` : "";
+  const practice = start.practiceAvailable === true, first = practice ? FIRST_YES.risk : FIRST_YES.other, why = practice ? `<p class="muted">${FIRST_YES.why(start.gateRules)}</p>` : "";
   const second = `<p class="muted">Every Industry Pack is high risk or above, so a project started from a pack is governed as regulated: someone other than
       you approves each step, and nobody approves their own work. Add that person with Add a person, or on the project's Members card.</p>`;
-  const alone = `<p class="muted">${practice ? PRACTICE_CHOICE : esc(start.practiceRefusal ?? "A practice project is not offered here.")}</p>`;
+  const alone = `<p class="muted">${practice ? practiceChoice(others(start.gateRules)) : esc(start.practiceRefusal ?? "A practice project is not offered here.")}</p>`;
   const radio = (value, words, disabled) => `<label><input type="radio" name="practice" value="${value}"${value ? "" : " checked"}${disabled ? " disabled" : ""} /> ${words}</label>`;
   // Home's form keeps the explanations one click away (the console's text budget). The Build page asks it as two
   // picture cards around the same radios, a practice card that is not offered saying why on its face.
@@ -828,7 +828,7 @@ export function canInvite(ctx) {
     && Array.isArray(ctx.me?.roles) && ctx.me.roles.includes("OWNER");
 }
 
-export const AUDIT_RULE = "The part Rules needs a yes from two other people. Both must be owners or auditors of this workspace, and at least one must be an auditor.";
+export const auditRule = (rules) => `The part Rules needs a yes from ${others(rules, ["adapt"])} other people. All of them must be owners or auditors of this workspace, and at least one must be an auditor.`;
 
 /** Accounts of this workspace that may decide here and are not on this project yet. Studio lists them for an owner only. */
 export function knownReviewers(ctx, rolesAllowed) {
@@ -849,7 +849,7 @@ export function inviteForm(ctx, card, known = [], audit = false) {
     ${quick ? "" : "<h4>Invite someone new</h4>"}
     <label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
     <label><input type="checkbox" name="inviteAuditor"${audit ? " data-needed" : ""} /> ${audit ? "This person may audit this workspace. Without that, their yes does not count here." : "This person may also audit this workspace."}</label>
-    ${audit ? "" : `<p class="muted">${AUDIT_RULE}</p>`}
+    ${audit ? "" : `<p class="muted">${auditRule(ctx.project.gateRules)}</p>`}
     ${actionButton(quick ? "Add this person" : "Invite", "invite-member", ctx.allowed.addMember, quick && !known.length ? 'class="a4-primary"' : "")}
     <p class="muted">AMC makes an account and shows its first password once. An account that is already here keeps its roles and its password.</p>${known.length ? "</details>" : ""}</div>`;
 }

@@ -16,7 +16,10 @@ import type { CapturedStream } from "./processTypes.js";
  * The collector holds back the last `carry` bytes — one byte less than the
  * longest secret — and scrubs only what can no longer be extended. Anything
  * shorter than the carry cannot be split across the boundary and still be
- * missed.
+ * missed. A line that has ended goes out at once: only a secret with a line
+ * break in it could go on after the end of a line, so only such a secret holds
+ * a whole line back. What waits never depends on whether it LOOKS like the
+ * start of a secret; a program could otherwise guess one letter by letter.
  *
  * Only exact values are removed. Pattern-based redaction over attacker-shaped
  * output, per chunk, on the main thread, is a denial-of-service surface as
@@ -40,6 +43,7 @@ export class OutputCollector {
   private readonly secrets: readonly string[];
   private readonly replacement: string;
   private readonly carry: number;
+  private readonly carryOverLines: number;
   private readonly omission: Buffer;
 
   constructor(
@@ -56,8 +60,9 @@ export class OutputCollector {
     let marker = SCRUB_PLACEHOLDER;
     for (let code = 0x2588; this.secrets.some(value => marker.includes(value)); code++) marker = String.fromCodePoint(code);
     this.replacement = marker;
-    const longest = this.secrets.reduce((max, value) => Math.max(max, value.length), 0);
-    this.carry = longest > 0 ? longest - 1 : 0;
+    const carry = (values: readonly string[]): number => Math.max(0, ...values.map(value => value.length - 1));
+    this.carry = carry(this.secrets);
+    this.carryOverLines = carry(this.secrets.filter(value => value.includes("\n")));
   }
 
   /** Feed raw bytes. Nothing reaches `onText` before it has been scrubbed. */
@@ -68,7 +73,8 @@ export class OutputCollector {
     // leaks any secret that straddles the cut -- which is not hypothetical: two
     // secrets of different lengths put the carry boundary inside the second one.
     const scrubbed = this.scrub(this.pending);
-    let safeLength = Math.max(0, scrubbed.length - this.carry);
+    const wholeLines = Math.min(scrubbed.lastIndexOf("\n") + 1, scrubbed.length - this.carryOverLines);
+    let safeLength = Math.max(0, scrubbed.length - this.carry, wholeLines);
     // JavaScript slices count UTF-16 units; do not emit half a surrogate pair.
     if (safeLength > 0 && /[\uD800-\uDBFF]/.test(scrubbed[safeLength - 1]!)) safeLength--;
     if (safeLength === 0) return;

@@ -34,7 +34,9 @@ risk, the address and the key as well. In a script, give the answers in the comm
 amc agent add --name "Sales Bot" --id salesbot --job "Answer questions about our prices" --ai openai
 ```
 
-`amc provider list` shows the ids of the AIs. `--address` names the web address of an AI that AMC does not know.
+`amc provider list` shows the ids of the AIs. `--address` names the web address of an AI that AMC does not know, and `--key`
+the name of the key for it, or `none`. `amc provider add --agent salesbot` gives the agent another AI later, and the path on
+the AMC gateway that its programs need. The other agents keep theirs.
 
 AMC writes a first `.amc/fleet.yaml` when it makes the workspace, and `amc fleet init` puts your own name into it. Once the
 file holds settings of your own, the command leaves it as it is and says so. Change the file, then sign it with

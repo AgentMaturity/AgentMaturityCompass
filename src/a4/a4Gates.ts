@@ -20,6 +20,7 @@ import { signingRoute } from "../crypto/signing/signer.js";
 import type { SignKind } from "../crypto/signing/signerTypes.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
+import { untoldRules } from "../prompt/context/agentRulesContext.js";
 import { runtimeFirewallPolicyPath } from "../runtime/firewall.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -171,6 +172,14 @@ const vaultUnlocked = (workspace: string): boolean | null => {
   }
 };
 
+function untoldRulesOf(workspace: string, agentId: string): A4LiveFacts["untoldRules"] {
+  try {
+    return untoldRules(workspace, agentId);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The agent's outcome_unknown executions on the store's own connection (read-only, inside a transaction too); null when unreadable. */
 function blockingExecutionsOf(store: A4Store, agentId: string): string[] | null {
   try {
@@ -209,6 +218,7 @@ function collectFacts(store: A4Store, state: A4ReadinessState, call: Facts, appr
     // The snapshot verified the chain and every side row whole, or it threw A4_INTEGRITY_FAILED before this point.
     integrity: call.integrity ?? (call.fullIntegrity === true ? fullIntegrity(store, state.project.project_id) : { valid: true, problems: [] }),
     driftedSlots: revision ? driftedSlots(workspace, flatSlots(JSON.parse(revision.resource_digests_json)), state.project.agent_id) : [],
+    untoldRules: untoldRulesOf(workspace, state.project.agent_id),
     // From the signed CREATED body, never the unsigned head row; a chain without one counts every user (fail closed).
     usersAddedSinceCreated: usersCreatedSince(workspace, typeof createdTs === "number" ? createdTs : 0),
     hostSessionsSinceCreated: hostSessionsSince(workspace, typeof createdTs === "number" ? createdTs : 0),
