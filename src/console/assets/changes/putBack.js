@@ -50,7 +50,7 @@ export function putBackView({ answer, plans, chat }) {
 
 /** What a list says when the person takes it. Without a file that changes there is nothing to confirm. */
 const idle = ({ files }) => files.every(({ what }) => what === "already");
-const newChat = ({ added }, answer) => `You go on in a new chat with every word before question ${answer}. The steps stay in this chat, and this chat stays in your list. Your question ${answer} waits in the message field, so you can change it.${added ? " Add its files again." : ""}`;
+const newChat = ({ added }, answer) => `You go on in a new chat with your questions and the finished answers before question ${answer}. The steps stay in this chat, and this chat stays in your list. Your question ${answer} waits in the message field, so you can change it.${added ? " Add its files again." : ""}`;
 const CHOICES = [["files", "The files", "The chat goes on here."], ["both", "The files and the chat", "Everything is as it was before that question."], ["chat", "Only the chat", "The files stay as they are now."]];
 /** Before answer 2 or a later one the chat can go back too. */
 function choiceView(answer, plans, chat) {

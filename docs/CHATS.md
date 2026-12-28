@@ -81,13 +81,13 @@ When a step had a very long result, the AI saw its beginning and its end. The co
 
 What goes along depends on the AI that goes on:
 
-- The same AI gets everything.
+- The same AI gets everything, except a picture that it opened itself with a tool. It can open that picture again.
 - Another AI gets the words and the steps when the chat holds no picture. A picture goes only to the AI that answered after it.
 - An AI in Ollama takes over no steps of another AI, and another AI takes over none of its steps. Two models in Ollama count as two AIs.
 - Sound, the steps of Gemini, and a picture that got no answer stay in the old chat with every AI.
-- When AMC stopped in the middle of the last answer, the steps stay as well. Send a message in the old chat first, and a copy takes them along.
+- When AMC stopped in the middle of the last answer, the steps stay as well. Send a message in the old chat first, and a copy takes them along. When the old chat is closed, **New chat from here** in its menu takes them along at once.
 
-When something has to stay, the new chat gets what you both wrote, with the text of the files that you added. The old chat then keeps all steps and pictures. One line in the new chat says so, and **Open the old chat** stands beside it. When you choose another AI, AMC tells you before and asks. In the terminal, `/model` and `/fork` ask in the same way.
+When something has to stay, the new chat gets your questions and the finished answers, with the text of the files that you added. The old chat then keeps all steps and pictures, and also an answer that you stopped or that broke off. One line in the new chat says so, and **Open the old chat** stands beside it. When you choose another AI, AMC tells you before and asks. In the terminal, `/model` and `/fork` ask in the same way.
 
 ## Save a chat
 

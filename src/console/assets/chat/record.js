@@ -159,7 +159,7 @@ const warning = {
   verify: "This can end the chat. AMC checks the record. It cannot check whether the answer is correct.",
   archive: "Nobody can write in this chat again. It leaves the list, and you can still read it and its signed record under “Put away”.",
   retire: "This ends the temporary permission. You cannot use it again.",
-  fork: "The new chat takes this one along: every word, and the steps where AMC can copy them. The permissions and checks stay the same. This chat stays as it is."
+  fork: "The new chat takes along what was said, and the steps where AMC can copy them. The permissions and checks stay the same. This chat stays as it is."
 };
 
 export function confirmControl(name, _, api) {

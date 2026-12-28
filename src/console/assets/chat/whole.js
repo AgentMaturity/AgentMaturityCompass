@@ -18,7 +18,7 @@ const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${b
 /** Shows the line that an open copy begins with: `words`, and what stayed behind when it has only the words. `turns`: what was to be copied from the chat `id`. */
 export function beginsWith(api, words, turns, id) {
   const more = wordsOnly(now(api.state).turns) && ["steps", "pictures"].filter((what) => turns.some((turn) => turn[what].length > 0)).join(" and ");
-  const said = more ? `${words} This chat has every word. The ${more} stayed in the old chat.` : words;
+  const said = more ? `${words} This chat has your questions and the finished answers. The ${more} stayed in the old chat.` : words;
   const line = more ? html`${said} ${btn("Open the old chat", { act: "open", val: id, quiet: true })}` : words;
   api.draw({ next: line });
   field()?.closest(".c-talk")?.querySelector(".c-mark:last-child")?.scrollIntoView({ block: "nearest" }); // under a long answer it is out of sight
@@ -89,7 +89,7 @@ export const openNow = ({ task, can }) => {
 
 /** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
 export const newRules = (view) => !openNow(view) && rulesChanged(view) && html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
-  It can go on in a copy with ${stepsStay(view) ? "all its words. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list. It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
+  It can go on in a copy with ${stepsStay(view) ? "your questions and the finished answers. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list. It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
   <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`;
 
 /** The chats of the terminal come after the others. Only an account on this computer gets them. */
@@ -102,7 +102,7 @@ export async function addTerminal(api) {
 
 /** Stands in place of the message bar below a chat of the terminal. */
 export const terminalEnd = ({ task, turns, changing }) => html`<div class="pane c-over"><p>This chat was begun in the terminal. To go on here, AMC copies it${
-    stepsStay({ task, turns }) && " with all its words. The steps stay there"}. The one in the terminal stays as it is.</p><div class="actions">${btn("Copy the command for the terminal", { act: "amc-copy", icon: "copy",
+    stepsStay({ task, turns }) && " with your questions and the finished answers. The steps stay there"}. The one in the terminal stays as it is.</p><div class="actions">${btn("Copy the command for the terminal", { act: "amc-copy", icon: "copy",
     val: `amc session open ${task.taskId}${agent() === "default" ? "" : ` --agent ${agent()}`}` })}${btn("Go on here", { act: "go-on-here", go: true, icon: "chat", off: changing })}</div></div>`;
 
 export const wholeActs = {
