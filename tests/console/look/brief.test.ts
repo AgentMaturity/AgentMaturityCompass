@@ -261,7 +261,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the five questions ab
       ? ok({ revisions: [{ revisionNo: 3, stage: "aspire", createdByKey: "k", ts: Date.UTC(2026, 11, 20, 9, 5) }] }) : path.endsWith("/3/resolved") && ok({ revision: { spec: { answers: saved } } })));
     await page.goto(page.url().replace("?new=1", "?new=1&project=p"));
     await ask(page, "These are your answers. Do you want to change one?");
-    await page.getByText("arjun saved them on 20 December 2026", { exact: false }).first().waitFor();
+    await page.getByText("arjun saved them on 20 December 2026 at 09:05.", { exact: false }).first().waitFor();
     await picture(page, "brief-saved-1440-dark");
     await page.getByRole("button", { name: "Change: Its job" }).click();
     const job = page.getByRole("textbox", { name: "What should it do?" });
@@ -279,7 +279,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the five questions ab
     await page.getByRole("button", { name: "Save the change" }).click();
     await page.waitForURL(/a4Project\?project=p&stage=aspire$/);
     expect(sent.map(({ expectedHeadSeq, answers: changed }) => [expectedHeadSeq, changed])).toEqual([[7, [{ questionId: "forbiddenActions", value: ["Delete a file", "Pay or order anything"] }]], [8, undefined]]);
-  }));
+  }, {}, { locale: "en-GB", timezoneId: "UTC" }));
 
   test("an agent from a chat: what is missing is asked like for a new one, survives a reload, and goes out once", () => open(async ({ page, answers }) => {
     const sent: Record<string, unknown>[] = [];

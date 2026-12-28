@@ -48,7 +48,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page in 
 
   test("a person changes how the app starts and quits, and Pro shows the rest", () => open(async (page) => {
     await page.getByRole("button", { name: "Ask me", pressed: true }).waitFor();
-    expect((await lines(page)).slice(0, 3)).toEqual(["Start AMC with this Mac", "When you quit AMC", "Version"]);
+    const visible = await lines(page);
+    expect(visible.slice(0, 3)).toEqual(["Version", "What is new", "Check this AMC"]);
+    expect(visible.filter(title => title.includes("Mac") || title === "When you quit AMC")).toEqual(["Start AMC with this Mac", "When you quit AMC"]);
+    expect(visible).not.toContain("Show AMC in the menu bar");
     await page.getByRole("button", { name: "Keep it running" }).click();
     await page.getByRole("button", { name: "Keep it running", pressed: true }).waitFor();
     await expect.poll(() => page.locator("#live").textContent()).toContain("When you quit AMC: Keep it running.");

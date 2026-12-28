@@ -7,6 +7,16 @@
   gap: 8px;
 }
 
+.c-waits .btn {
+  white-space: normal;
+}
+
+.c-start > .small .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .c-waits:not(:has(.btn)) {
   display: none;
 }
