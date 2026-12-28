@@ -97,7 +97,8 @@ test("a chat of the page starts with the programs of its owner, keeps them in a 
     expect(list.map(({ id, use, kinds }: Record<string, unknown>) => [id, use, kinds])).toEqual([["db", "on", ["WRITE_HIGH"]], ["notes", "on", ["WRITE_HIGH"]]]);
 
     const names = ["user:notes", "user:db"], toolsDigest = loadVerifiedToolsConfigSnapshot(workspace).digestSha256!;
-    const ask = { ...studio.input("Add a note."), tools: "workspace", toolsDigest, toolNames: ["tool_search"], mcp: names };
+    // Discover the available note tool. Calling add_note itself needs a separate approval.
+    const ask = { ...studio.input(JSON.stringify({ tool: "tool_search", arguments: { query: "add_note" } })), tools: "workspace", toolsDigest, toolNames: ["tool_search"], mcp: names };
     expect((await post(ask, "other")).body).toMatchObject({ code: "NATIVE_MCP_OWNER" });
     expect((await post({ ...ask, mcp: [{ command: "node" }] })).status).toBe(400);
     expect((await post({ ...studio.input("Add a note."), mcp: names })).body).toMatchObject({ code: "NATIVE_MCP_WATCHED", error: "Tool programs work in a chat of your own that a person watches." });
@@ -108,6 +109,7 @@ test("a chat of the page starts with the programs of its owner, keeps them in a 
     expect(task.mcp?.map(({ id, out, tools }) => [id, out, tools[0]!.name])).toEqual([["user:notes", undefined, "add_note"], ["user:db", true, "add_note"]]);
     expect(f.log(workspace)).toEqual(expect.arrayContaining(["notes start", "db start"]));
     const ready = await studio.settle(task.taskId);
+    expect(ready.state).toBe("idle");
 
     const use = join(studio.root, "operator-home/state/mcp-use/this-computer.json");
     const saved = readFileSync(use);

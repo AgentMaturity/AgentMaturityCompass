@@ -18,7 +18,7 @@ export async function turned(own: ChatOwn, next: ChatAiChange, error: (line: str
 
 /** Asks before a change that only a copy without the steps can take. */
 export const mayLeaveSteps = ({ question }: Pick<ChatCommandView, "question">) => async (stepsStay: boolean): Promise<boolean> => !stepsStay
-  || /^y(?:es)?$/i.test((await question("The chat goes on in a copy with everything you both wrote. The steps with tools and the pictures stay in the chat until now. Go on? Type y (Enter cancels): "))?.trim() ?? "");
+  || /^y(?:es)?$/i.test((await question("The chat goes on in a copy with your questions and the finished answers. The steps with tools and the pictures stay in the chat until now. Go on? Type y (Enter cancels): "))?.trim() ?? "");
 
 /** The inside of the chat that its own commands show and switch. Other commands use the rest of ChatCommandView. */
 export interface ChatOwn {

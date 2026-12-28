@@ -1,5 +1,7 @@
+import { copyOfChat } from "../../cli/copyOption.js";
 import { commitChange, commitPlan, suggestedWords, type CommitPlace } from "../../toolhub/commitChange.js";
 import { commitCommand, commitWords, FILTERED, HOOKS_WAIT, NO_COMMIT, STAYS_OUT } from "../../toolhub/personCommit.js";
+import { branchOf } from "../../toolhub/copyPlaces.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
@@ -19,10 +21,11 @@ export async function commitInTerminal(words: string, { workspace, sessionId, sa
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) throw new Error(`Only a person at a terminal can make a commit here, and ${operatorRefusalText(operator)}. ${NO_COMMIT}`);
   if (sessionId === null) { say("Nothing changed in this chat yet."); return; }
-  const place: CommitPlace = { workspace, sessionId, person: terminalPerson(workspace), ...(backend && { backend }) }, plan = await commitPlan(place), { files, problem } = plan;
-  if (files.length === 0) { say("Nothing is open in this Git folder. Every change is in a commit."); return; }
+  const folderCopy = copyOfChat(workspace, sessionId);
+  const place: CommitPlace = { workspace, sessionId, person: terminalPerson(workspace), ...(folderCopy !== undefined && { folderCopy }), ...(backend && { backend }) }, plan = await commitPlan(place), { files, problem } = plan;
+  if (files.length === 0) { say(`Nothing is open in ${folderCopy ?? "this Git folder"}. Every change is in a commit.`); return; }
   if (problem !== null && !problem.byHand) { say(problem.words); for (const command of problem.commands) log(`  ${command}`); return; }
-  say("Open changes in this Git folder. This chat changed the ones with a star:");
+  say(`Open changes in ${folderCopy === undefined ? "this Git folder" : `${folderCopy}, a copy of this folder. The commit goes on its branch ${branchOf(folderCopy)}`}. This chat changed the ones with a star:`);
   for (const [at, { path, kind, mine, closed }] of files.entries()) say(`  ${at + 1}${mine ? " *" : ""} ${path}${kind === "changed" ? "" : ` (${kind})`}${closed ? `. ${STAYS_OUT}` : ""}`);
   if (plan.more) say("There are more files than AMC can list.");
   const any = files.some(({ mine, closed }) => mine && !closed);

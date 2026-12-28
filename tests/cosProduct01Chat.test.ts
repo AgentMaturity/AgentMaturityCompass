@@ -453,7 +453,22 @@ describe("P01 connected native chat behavior", () => {
     expect(logs.join("\n")).toContain("Not every step ran, or AMC does not know how it ended. /show all lists the steps");
     expect(logs.join("\n")).not.toMatch(/Task completion is not established|Public task validation/);
   });
-
+  it.each(["denied", "outcome_unknown"])("shows the recorded step and explains only an open outcome (%s)", async state => {
+    const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const chat = '\u001estep {"kind":"chat","sessionId":"known-session"}\n';
+    const refused = { kind: "ended", at: 1, id: "one", tool: "bash", target: "npm test", ending: "refused-by-person", said: "", lines: [], all: 0 };
+    seam.preview = state === "denied" ? chat + '\u001estep ' + JSON.stringify(refused) + '\n' : chat;
+    seam.duringTurn = () => { seam.preview = chat; }; seam.answers = ["task", "next", "/exit"];
+    const execution = { sessionId: "known-session", receiptStates: [state], recheckFailures: [], phases: { admission: "succeeded", "model-completion": "succeeded", "side-effect-completion": "failed", "evidence-verification": "pending" } };
+    seam.results = [summary(), summary({ assistantText: ["Earlier reply", "Next reply"], endings: [
+      { reason: "complete", turn: 1 }, { reason: "complete", turn: 2 }
+    ] })].map(body => ({ code: 6, body: { ...body, execution, completion: { reason: "effects-unsettled" } } }));
+    await run(); const text = logs.join("\n");
+    expect(text).toContain("Next reply"); expect(text).not.toContain("Task completion is not established");
+    if (state === "denied") {
+      expect(text).not.toContain("Not every step ran"); expect(output.mock.calls.flat().join("").match(/Did not run npm test · you said no/g)).toHaveLength(1);
+    } else expect(text.match(/AMC does not know how it ended/g)).toHaveLength(2);
+  });
   it("stops approval input before the cancellation signal, drains the reply and does not retry", async () => {
     seam.cancelWhileApproving = true; seam.answers = ["task", "/exit"];
     // A cancelled turn exits 3 (SH-UI-01), which chat reports as "not established", not as a failure.

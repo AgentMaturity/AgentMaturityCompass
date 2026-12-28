@@ -59,6 +59,7 @@ import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { authenticateJsonlContinuation, jsonlNativeContinuationPreflight, type AuthenticatedJsonlContinuation } from "./jsonlContinuation.js";
 import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
+import { copyOfRows, placeInCopy } from "./chatCopyRow.js";
 import { loadCompleteSessionEventHistory, loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
 import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
 import { closedToolsRow, SKILL_TOOLS_CLOSED_AUDIT, toolsClosedEarlier } from "../skills/skillEvidence.js";
@@ -123,6 +124,8 @@ export interface ForkSessionParams extends OpenIdentity {
   readonly inheritConversation?: boolean;
   /** Copy only the words, as text that every AI can read, instead of the exact conversation (./forkWords.ts). */
   readonly words?: ForkWords;
+  /** Who answers in the copy. Some steps can go back only to the AI that took them (./forkConversation.ts). */
+  readonly ai?: { readonly provider: string; readonly model: string };
   /** HL-22: a handoff note recorded once as the lineage-only child's first conversation row (./handoffNote.ts). */
   readonly handoffNote?: string;
   readonly claimant: RecoveryClaimant;
@@ -421,7 +424,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // after `amc session recover`; resume settles it.
         if (params.inheritConversation !== false && copied === null && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",
           `session ${params.parentSessionId} has an unsettled automatic compaction (interrupted or failed); resume it once to settle it, then fork again`);
-        const parts = copied?.parts ?? (params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows));
+        const parts = copied?.parts ?? (params.inheritConversation === false ? [] : prepareForkConversation(params.workspace, selected.rows, params.ai));
         const last = selected.rows.at(-1)!;
         const parent: SessionLineage = { sessionId: params.parentSessionId, finalEventHash: last.event_hash,
           seq: extractEnvelope(last.meta_json)!.seq, ...(selected.forkTurn === undefined ? {} : { forkTurn: selected.forkTurn }) };
@@ -433,7 +436,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         const closed = closedTools(workspace, carried);
         // Even a lineage-only fork or rewind cannot give a web chat new tools.
         const web = !closed.includes("amc:web-only") && closedTools(workspace, all, carried.length === 0).includes("amc:web-only");
-        return { parent, parts, writers: answerWriters(all), tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed };
+        return { parent, parts, writers: answerWriters(all), tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed, folderCopy: copyOfRows(all) };
       });
     } catch (error) {
       if (error instanceof SessionHistoryRefused) throw new SessionResumeRefused(
@@ -453,6 +456,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
       const row = closedToolsRow(prepared.parent.sessionId, opening.sessionId, prepared.closed);
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
     }
+    placeInCopy(service, prepared.folderCopy); // it goes on in the copy of the folder that the parent worked in
     copyForkConversation(redactingSessionFor(service), prepared.parts, prepared.writers);
     if (params.handoffNote !== undefined) {
       if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");

@@ -26,10 +26,12 @@ export function deploymentChecks(codes, item) {
   return "Run the required safety checks and a signed diagnostic for this agent.";
 }
 export const STAGE_PLAIN = { aspire: "Say what it is for", assemble: "Build it", adapt: "Fit it to your rules", activate: "Release it" };
+/** How far a person gets who works alone. Every page says it the same way, before the first question and at the last yes of their own. */
+export const ON_YOUR_OWN = "You can set it up and use it here on your own. What comes after that needs a yes from two other people.";
 /** Who approves the first steps: the question of both forms that start an agent, its answers, and what follows from them. */
 export const FIRST_YES = { ask: "Who says yes to the first steps?", risk: "That depends on the risk", other: "A second person", alone: "Only me, to practise",
   why: "While nobody else is here, you may do it yourself with a low or medium risk. With a high risk somebody else does. Practising is for learning AMC: you may do it yourself with every risk. "
-    + "For an agent that AMC knows already, its earlier risk counts too: if that was higher, somebody else says yes. Each yes that you give yourself is recorded as your own. The later steps need other people." };
+    + "For an agent that AMC knows already, its earlier risk counts too: if that was higher, somebody else says yes. Each yes that you give yourself is recorded as your own. " + ON_YOUR_OWN };
 /** The four parts of a plan, as every page calls them. */
 export const STAGE_SHORT = { aspire: "Job", assemble: "Setup", adapt: "Rules", activate: "Go live" };
 export const STEP_PLAIN = { asked: "Answer the questions", understood: "Check how AMC understood you", explained: "See AMC's choices explained",
@@ -106,6 +108,7 @@ const ITEM_TITLES = {
   alternatives_present: "Other ways to do it are listed", hypotheses_present: "What should improve is written down", learning_plan_present: "How it will be measured",
   quality_spec_complete: "Quality targets are set", risk_section_present: "Risks are listed", brief_valid: "The brief is complete",
   context_graph_written: "The agent's context file is written", agent_config_signed: "The agent's settings are signed", manifest_active: "The list of the agent's files is active",
+  chats_told_rules: "Its chats are told its rules",
   plan_proposed: "The build plan is drafted", baseline_manifest: "The starting list of the agent's files", path_supported: "The way it is built is supported",
   unsupported_acknowledged: "Unsupported parts are acknowledged", toolset_ready: "The tools it may use are ready", signed_configs_trusted: "Signed settings are trusted",
   no_open_outcome_unknown: "No action with an unknown result", preset_signed: "The agent's preset is signed", validation_pinned: "Checks for the build are chosen",

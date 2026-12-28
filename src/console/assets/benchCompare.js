@@ -1,6 +1,6 @@
 import { startTool } from "./look/tool.js";
 import { card, showResult } from "./pageKit.js";
-import { pickOne, pickTeam } from "./pickOne.js";
+import { beginPick, pickOne, pickTeam } from "./pickOne.js";
 import { apiGet, apiPost, applyRoleGates, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderBenchPercentileTable } from "./components/benchPercentileTable.js";
@@ -53,9 +53,9 @@ function offerScope() {
     field.value = "";
     const own = field.closest("label");
     own.hidden = scope.value === "workspace";
-    if (scope.value === "node") await pickTeam(field);
-    if (scope.value === "agent") await apiGet("/agents").then(({ agents }) => pickOne(field, "Agent", agents.map(({ id }) => ({ value: id, name: id })), "No agent yet"), () => undefined);
-    if (field.previousPick) field.previousPick.hidden = own.hidden;
+    if (scope.value === "node") return pickTeam(field);
+    const current = beginPick(field);
+    if (scope.value === "agent") await apiGet("/agents").then(({ agents }) => current() && pickOne(field, "Agent", agents.map(({ id }) => ({ value: id, name: id })), "No agent yet"), () => undefined);
   };
   scope.addEventListener("change", show);
   void show();

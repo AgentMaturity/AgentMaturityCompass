@@ -1,0 +1,172 @@
+/**
+ * What becomes of the work in a copy of the folder (./folderCopy.ts). A person takes it over into the folder, or takes the
+ * copy away. A commit on the branch of the copy goes the way of every commit (./commitChange.ts). Git runs in AMC's fence.
+ * Taking over never merges: when the folder changed in the same places, nothing changes and the person reads so. A copy with
+ * work in it that no commit holds stays where it is. AMC signs a row before each step and one with the result.
+ */
+import { randomBytes } from "node:crypto";
+import { lstatSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { getMode } from "../mode/mode.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
+import { closedPlacesAtOnce } from "../sandbox/closedPlaces.js";
+import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
+import { within } from "../sandbox/writeGrant.js";
+import { assertNobodyIn, SessionRewindRefused } from "../session/sessionRewind.js";
+import { rewindActor, type SignedInOwner } from "../session/sessionRewindApply.js";
+import type { ChangedFile } from "../session/sessionRewindChanges.js";
+import { sha256Hex } from "../utils/hash.js";
+import { isClosedPath } from "./closedPaths.js";
+import { branchOf, COPIES, copyPlace, copyTop } from "./copyPlaces.js";
+import { gitIn, GitRefused, type Git } from "./fencedGit.js";
+import { baseOf, COPY_TAKEN_OVER, copyStands, takeAway } from "./folderCopy.js";
+import { openGitChanges } from "./gitChanges.js";
+import { assertOnItsBranch, markOf } from "./personCommit.js";
+import { foldName } from "./protectedPaths.js";
+
+export const NOT_TAKEN = "Nothing was taken over.";
+export const NOT_REMOVED = "The copy is still there.";
+/** Git's own words stay here. Only names that AMC knows already go on. */
+const clash = (files: CopyWork["files"], said: string): string => {
+  const same = files.map(({ path }) => path).filter((path) => [`error: ${path}: `, `error: patch failed: ${path}:`].some((one) => said.includes(one)));
+  return `Your folder changed in the same places${same.length > 0 ? `: ${names(same)}` : ""}. ${NOT_TAKEN} The copy and its branch are still there.`;
+};
+const MOST_NAMED = 5;
+const names = (paths: readonly string[]): string => `${paths.slice(0, MOST_NAMED).join(", ")}${paths.length > MOST_NAMED ? ` and ${paths.length - MOST_NAMED} more` : ""}`;
+const MANY = `This copy changed more files than AMC takes over at once. Commit them on its branch, then merge the branch with your own Git. ${NOT_TAKEN}`;
+const HALF = "Git stopped before it was done, so some files of your folder may be new and others not. Look at all open changes of your folder. The copy still holds everything.";
+/** Git's own cleaning up must not go on behind AMC, and the folder's settings for patches do not count here. */
+const WRITES = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "apply.ignoreWhitespace=no"];
+/** A link, and a Git folder inside the folder. */
+const LEADS_ELSEWHERE = new Set(["120000", "160000"]);
+
+export interface CopyPlace { readonly workspace: string; readonly name: string; /** For tests. */ readonly backend?: SandboxBackend }
+export interface CopyWork {
+  readonly name: string;
+  readonly branch: string;
+  /** What the folder would get. */
+  readonly files: readonly { readonly path: string; readonly kind: ChangedFile["kind"] }[];
+  /** Files that usually hold keys. They stay in the copy. */
+  readonly stays: readonly string[];
+  readonly more: boolean;
+  /** Stands for this state of the copy. The next step names it. */
+  readonly mark: string;
+}
+
+function assertPlace({ workspace, name }: CopyPlace, nothing: string): void {
+  if (getMode(workspace) === "agent") throw new GitRefused(`This folder is in agent mode, so nobody does this here. ${nothing}`);
+  if (!copyStands(workspace, name)) throw new GitRefused("This copy of the folder is gone.");
+}
+/** Another chat can work in the same copy, in a terminal or in another window. */
+function assertQuiet({ workspace, name }: CopyPlace, nothing: string): void {
+  try { assertNobodyIn(workspace, name); } catch (error) {
+    throw error instanceof SessionRewindRefused ? new GitRefused(`A chat in this copy is still open, perhaps in a terminal or in another window. Close it there, then try again. ${nothing}`) : error;
+  }
+}
+const signed = ({ workspace, name }: CopyPlace, owner: SignedInOwner | undefined) => {
+  const by = rewindActor(owner);
+  return (auditType: string, more: Record<string, unknown> = {}): string => appendOpsAuditEvent({ workspace, auditType, subjectId: name, payload: { by, username: by.user, name, ...more } }).eventId;
+};
+const inPlaceOf = ({ workspace, backend }: CopyPlace, more: { readonly write?: boolean; readonly copy?: string } = {}): Promise<Git> => gitIn(workspace, { ...more, ...(backend && { backend }) });
+
+/** What is new in the copy since it was made, or since a person took it over last. It changes nothing. */
+export async function workInCopy(place: CopyPlace): Promise<CopyWork> {
+  assertPlace(place, NOT_TAKEN);
+  const { name, backend } = place, workspace = realpathSync(place.workspace), top = copyTop(workspace, name);
+  const { files, more } = await openGitChanges(workspace, { copy: name, base: baseOf(workspace, name), lines: 5_000, ...(backend && { backend }) });
+  return { name, branch: branchOf(name), more, files: files.filter(({ path }) => !isClosedPath(path)).map(({ path, kind }) => ({ path, kind })),
+    stays: files.filter(({ path }) => isClosedPath(path)).map(({ path }) => path), mark: sha256Hex(files.map((file) => markOf(top, file)).join("\n")) };
+}
+
+/** `:100644 100755 <id> <id> M`, then the path. Why AMC does not carry one of them into the folder, or nothing. */
+function assertCarries(workspace: string, list: string): number {
+  const parts = list.split("\0").slice(0, -1), root = realpathSync(workspace), { places } = closedPlacesAtOnce({ workspace: root, writable: [root] });
+  // Also in other letters: on most Macs and on Windows `.VSCode` is the same folder as `.vscode`.
+  const starts = (full: string): boolean => [join(root, COPIES), ...places].some((one) => within(one, full) || within(foldName(one), foldName(full)));
+  for (let at = 0; at + 1 < parts.length; at += 2) {
+    const [before = "", after = ""] = parts[at]!.slice(1).split(" "), path = parts[at + 1]!, full = join(root, path);
+    const stop = (why: string): never => { throw new GitRefused(`${path}: ${why} ${NOT_TAKEN}`); };
+    if (LEADS_ELSEWHERE.has(before) || LEADS_ELSEWHERE.has(after)) stop("This is a link or a Git folder of its own, and AMC carries over neither.");
+    if (isClosedPath(path)) stop("This file usually holds keys, so AMC does not carry it over.");
+    if (path.normalize("NFKC").split("/").some((part) => /^\.(?:git|amc)$/iu.test(part.replace(/\p{Cf}/gu, ""))) || starts(full)) {
+      stop("Programs of this computer start what stands here, so AMC does not write it. Carry it over yourself.");
+    }
+  }
+  return parts.length / 2;
+}
+
+/** `yes` asks the person, after everything was looked at once. When it says no, nothing happens and the answer is null. */
+export async function takeOver(place: CopyPlace, mark: string, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<{ readonly files: number; readonly record: string } | null> {
+  const { workspace, name } = place, row = signed(place, owner);
+  const look = async (): Promise<CopyWork> => {
+    assertQuiet(place, NOT_TAKEN);
+    const work = await workInCopy(place);
+    if (work.more) throw new GitRefused(MANY);
+    if (work.files.length === 0) throw new GitRefused("Your folder has everything from this copy already.");
+    if (work.mark !== mark) throw new GitRefused(`The copy changed while you were reading. Open the list again. ${NOT_TAKEN}`);
+    return work;
+  };
+  await look();
+  if (!await yes()) return null;
+  const { stays, files } = await look(), intendedEventId = row("FOLDER_COPY_TAKE_OVER_INTENDED", { files: files.length });
+  // Nobody knows this name before, and Git and every search of the folder leave it out.
+  const patch = join(realpathSync(workspace), COPIES, `${name}.${randomBytes(8).toString("hex")}.patch`);
+  try {
+    const copy = await inPlaceOf(place, { write: true, copy: name }), folder = await inPlaceOf(place, { write: true });
+    const told = async (...args: readonly string[]): Promise<string> => {
+      const { code, text, cut } = await copy(...WRITES, ...args);
+      if (cut) throw new GitRefused(MANY);
+      if (code !== 0) throw new GitRefused(`Git could not read the copy. ${NOT_TAKEN}`);
+      return text;
+    };
+    await told("add", "-A");
+    if (stays.length > 0) await told("reset", "--quiet", "--", ...stays);
+    // From here on it is about this one state, whatever else happens in the copy.
+    const tree = (await told("write-tree")).trim(), states = ["--no-renames", baseOf(workspace, name), tree];
+    if (assertCarries(workspace, await told("diff-tree", "-r", "-z", "--raw", ...states)) !== files.length) throw new GitRefused(`The copy changed while you were reading. Open the list again. ${NOT_TAKEN}`);
+    await told("diff-tree", "-r", "-p", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", `--output=${patch}`, ...states);
+    const apply = (...more: readonly string[]) => folder(...WRITES, "apply", "--whitespace=nowarn", ...more, "--", patch), fits = await apply("--check");
+    if (fits.code !== 0) throw new GitRefused(clash(files, fits.problem));
+    if ((await apply()).code !== 0) throw new GitRefused(HALF);
+    return { files: files.length, record: row(COPY_TAKEN_OVER, { tree, files: files.length, intendedEventId }) };
+  } catch (error) {
+    row("FOLDER_COPY_NOT_TAKEN_OVER", { intendedEventId });
+    throw error;
+  } finally { rmSync(patch, { force: true }); }
+}
+
+/** What stands in the copy and in no commit. `leftOut`: no commit takes it, because Git leaves it out or because it usually holds keys. Both would be lost with the copy. */
+export async function onlyInCopy(place: CopyPlace): Promise<{ readonly open: readonly string[]; readonly leftOut: readonly string[] }> {
+  assertPlace(place, NOT_REMOVED);
+  const git = await inPlaceOf(place, { copy: place.name });
+  // Commits that lie on no branch would be lost with the copy.
+  await assertOnItsBranch(git, place.name, NOT_REMOVED);
+  const { code, text, cut } = await git("status", "--porcelain", "-z", "--ignored", "--untracked-files=normal", "--no-renames");
+  if (code !== 0) throw new GitRefused(`Git could not read the copy. ${NOT_REMOVED}`);
+  const rows = text.split("\0").filter(Boolean), all = cut ? rows.slice(0, -1) : rows, stays = (one: string): boolean => one.startsWith("!!") || isClosedPath(one.slice(3));
+  return { open: all.filter((one) => !stays(one)).map((one) => one.slice(3)), leftOut: all.filter(stays).map((one) => one.slice(3)) };
+}
+
+export async function removeCopy(place: CopyPlace, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<{ readonly branch: string; readonly record: string } | null> {
+  const { workspace, name } = place, row = signed(place, owner);
+  const look = async (): Promise<void> => {
+    assertQuiet(place, NOT_REMOVED);
+    const { open, leftOut } = await onlyInCopy(place);
+    if (open.length > 0) throw new GitRefused(`No commit holds these yet: ${names(open)}. Commit them first, then remove the copy. ${NOT_REMOVED}`);
+    if (leftOut.length > 0) throw new GitRefused(`No commit takes these: ${names(leftOut)}. Git leaves them out, or they usually hold keys. Move or delete them yourself in ${copyPlace(name)}, then remove the copy. ${NOT_REMOVED}`);
+  };
+  await look();
+  if (!await yes()) return null;
+  await look();
+  const intendedEventId = row("FOLDER_COPY_REMOVE_INTENDED");
+  try {
+    // Without force, so that Git looks once more by itself. The fence keeps a part of its entry closed, so it ends with an error after the files are gone.
+    await (await inPlaceOf(place, { write: true }))(...WRITES, "worktree", "remove", "--", copyPlace(name));
+    if (lstatSync(copyTop(realpathSync(workspace), name), { throwIfNoEntry: false }) !== undefined) throw new GitRefused(`Git did not remove the copy. ${NOT_REMOVED}`);
+    takeAway(realpathSync.native(workspace), name);
+  } catch (error) {
+    row("FOLDER_COPY_NOT_REMOVED", { intendedEventId });
+    throw error;
+  }
+  return { branch: branchOf(name), record: row("FOLDER_COPY_REMOVED", { intendedEventId }) };
+}

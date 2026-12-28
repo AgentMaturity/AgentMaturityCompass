@@ -27,7 +27,7 @@ type PlanState = "disconnected" | "waiting" | "connected" | "denied" | "expired"
 const UNTESTED = ["together", "fireworks"];
 export const MODEL_SERVERS: Record<string, string> = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
 const PORTS: Record<string, number> = { ollama: 11434, lmstudio: 1234, vllm: 8000, llamacpp: 9931 };
-const FIELDS: Record<string, string[]> = { status: [], left: ["provider"], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], remove: ["provider", "confirmed"],
+const FIELDS: Record<string, string[]> = { status: [], left: ["provider"], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], programs: [], remove: ["provider", "confirmed"],
   begin: ["provider", "limitUsd", "days", "confirmed"] };
 const ENDED = { connected: "OpenRouter accepts this key.", denied: "You said no on OpenRouter's page, so nothing was connected.",
   expired: "The time for the sign-in with OpenRouter is over.", failed: "OpenRouter gave no key to AMC." };
@@ -40,6 +40,8 @@ export const keyStore = (patch: Partial<KeyStore> = {}): KeyStore => ({ saved: [
 
 const ok = (data: unknown): [number, unknown] => [200, { ok: true, data }];
 const no = (status: number, code: string, words: string): [number, unknown] => [status, { ok: false, error: `${code}: ${words}`, code }];
+/** The AIs that a company or a program names. */
+const listOf = (id: string) => MODELS[id] ?? (MODEL_SERVERS[id] ? [{ id: `${id}-chat`, name: `${MODEL_SERVERS[id]} Chat`, pictures: false, leaves: false, maxOutput: 4096 }] : []);
 const nameOf = (id: string) => MODEL_SERVERS[id] ?? AI_COMPANIES.find((company) => company.id === id)?.name ?? id;
 
 function status(store: KeyStore) {
@@ -76,7 +78,8 @@ function models(store: KeyStore, id: string): [number, unknown] {
   }
   if (!MODEL_SERVERS[id] && !store.saved.includes(id)) return no(409, "A4_KEY_MISSING", `No key from ${nameOf(id)} is saved yet. Paste one first.`);
   if (UNTESTED.includes(id)) return no(409, "A4_MODELS_UNAVAILABLE", `AMC has no list of models for ${nameOf(id)}. Type the name of the model as ${nameOf(id)} writes it.`);
-  return ok({ models: MODELS[id] ?? [], suggested: MODELS[id]?.[0]?.id ?? null, complete: true });
+  const listed = listOf(id);
+  return ok({ models: listed, suggested: listed[0]?.id ?? null, complete: true });
 }
 
 /** POST /api/v1/a4/connections/chatgpt: the forms of src/a4/chatgptRouter.ts, and no request to OpenAI. */
@@ -104,12 +107,13 @@ const replaces = (store: KeyStore, id: string, { confirmed }: Body, account: boo
 export function answerKeys(store: KeyStore, body: Body, role: string): [number, unknown] {
   const { key, ...asked } = body;
   store.asked.push(asked);
-  if (!["OWNER", "FIRST", ...(body.action === "models" ? ["OPERATOR"] : [])].includes(role)) return no(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
+  if (!["OWNER", "FIRST", ...(["models", "programs"].includes(body.action) ? ["OPERATOR"] : [])].includes(role)) return no(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
   const fields = FIELDS[body.action];
   if (!fields || Object.keys(body).some((field) => field !== "action" && !fields.includes(field))) return no(400, "A4_INVALID_REQUEST", "The request has a wrong form.");
   if (body.action === "status") return ok(status(store));
   if (body.action === "left") return ok({ provider: body.provider, name: nameOf(body.provider!), known: true, words: "The limit of this key leaves $7.50 of $10.00 each month.",
     page: AI_COMPANIES.find(({ id }) => id === body.provider)!.usagePage, askedAt: new Date().toISOString() });
+  if (body.action === "programs") return ok({ programs: Object.keys(MODEL_SERVERS).map((provider) => ({ provider, models: store.running.includes(provider) ? listOf(provider) : null, suggested: listOf(provider)[0]?.id ?? null })) });
   const id = body.provider ?? "";
   if (store.locked && !MODEL_SERVERS[id]) return no(423, "A4_KEY_STORE_LOCKED", LOCKED);
   const kept = ["save", "begin"].includes(body.action) && replaces(store, id, body, role === "OWNER");

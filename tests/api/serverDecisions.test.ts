@@ -24,7 +24,9 @@ vi.mock("../../src/mcp/mcpReviewSteps.js", () => ({ McpReviewStopped: class exte
 vi.mock("../../src/mcp/mcpScopes.js", () => ({ findScopedMcp: () => ({ sha256: "1".repeat(64), config: { pin: {} }, here: "allowed" }), scopedMcpDirs: vi.fn(), McpScopeError: class extends Error {} }));
 vi.mock("../../src/mcp/serverExtras.js", () => ({ ServerExtraRefused: class extends Error {}, takeServerRequest: () => "Result", takeServerPage: () => "Page",
   serverExtras: () => ({ pagesClosed: false, pages: [{ uri: "file", name: " " }], requests: [{ name: "review", description: " Read ", arguments: [{ name: "note", required: true }] }] }) }));
-vi.mock("../../src/mcp/mcpUse.js", async () => ({ mcpUseName: (await import("zod")).z.string().min(1), McpUseError: class extends Error {}, mcpKeptOff: () => null, switchMcp: io.switch }));
+vi.mock("../../src/mcp/mcpUse.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/mcp/mcpUse.js")>(), switchMcp: io.switch
+}));
 vi.mock("../../src/mcp/mcpUses.js", () => ({ mcpUses: () => ({ days: 7 }), mcpUseWords: () => ({ total: 2 }) }));
 vi.mock("../../src/studio/studioAudit.js", () => ({ writeStudioAuditEventAsync: io.audit }));
 vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: {} }) }));

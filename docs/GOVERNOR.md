@@ -76,7 +76,8 @@ The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when A
 
 ## The rules in a terminal
 
-`amc rules show` prints the same rules, and `amc rules try git push` says whether that would run. Nothing starts.
+`amc rules` prints the same rules, and `amc rules try git push` says whether that would run. Nothing starts. `amc rules --help`
+names every command for the rules.
 
 | Command | What it does |
 | --- | --- |
@@ -148,9 +149,11 @@ agent builds, ToolHub and hooks still need two people, and so does an AMC of an 
 name. A signed plan or an organisation that asks for two people wins. After a command whose end AMC cannot state, the same
 one yes is enough for `amc action resolve`, while the rule counts here.
 
-AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none. The rule ends
-when commands are switched off and come back, and the owner signs it again. It does not count for work that goes on after the
-owner leaves the chat.
+On the page, AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none. In
+the terminal chat, `f` signs the same with one paper when an AI asks for commands that are off. It works for a person who works
+alone, also before anybody has an account. In a workspace from `amc init --regulated`, the named owner signs it on the page.
+The rule counts on the page and in the terminal. It ends when commands are switched off and come back, and the owner signs it
+again. It does not count for work that goes on after the owner leaves the chat.
 
 The form has a second tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It
 writes `web_fetch` and `web_search` into the rule for `NETWORK_EXTERNAL`. A tool of a connected server keeps the number of its

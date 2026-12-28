@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CompiledPlan, RequirementDecision } from "../src/catalog/compiler/types.js";
 import { digestOf } from "../src/catalog/digest.js";
 import type { ControlResult } from "../src/catalog/evidence/types.js";
@@ -929,9 +929,13 @@ describe("OSCAL actual built CLI export boundaries", () => {
     } finally { rmSync(workspace, { recursive: true, force: true }); }
   });
 
-  it("verifies normal locally signed shipped-catalog files and refuses independent byte edits", () => {
-    const workspace = mkdtempSync(join(tmpdir(), "amc-p128-cli-signed-"));
-    try {
+  describe("locally signed shipped-catalog files", () => {
+    let workspace: string, planPath: string, plan: CompiledPlan;
+    let signedResults: ReturnType<typeof writeSignedControlResults>;
+
+    // Sign once. Each CLI invocation reads the originals or its own copies and writes to a separate directory.
+    beforeAll(() => {
+      workspace = mkdtempSync(join(tmpdir(), "amc-p128-cli-signed-"));
       expect(process.env.AMC_NO_SIGN).not.toBe("1");
       initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
       expect(vaultStatus(workspace)).toMatchObject({ exists: true, unlocked: true });
@@ -943,8 +947,8 @@ describe("OSCAL actual built CLI export boundaries", () => {
       const compileExit = runCatalogCompile(workspace, { profile: "deployment-profile.json", out: "plan" });
       // Both are documented writer outcomes: 2 remains a blocked signed plan, never a ready/activated plan.
       expect([0, 2]).toContain(compileExit);
-      const planPath = join(workspace, "plan", "plan.json");
-      const plan = JSON.parse(readFileSync(planPath, "utf8")) as CompiledPlan;
+      planPath = join(workspace, "plan", "plan.json");
+      plan = JSON.parse(readFileSync(planPath, "utf8")) as CompiledPlan;
       expect(compileExit).toBe(plan.status === "ready" ? 0 : 2);
       const catalog = loadCatalog();
       const decision = plan.requirements.find(row => row.applicability === "applicable"
@@ -962,8 +966,17 @@ describe("OSCAL actual built CLI export boundaries", () => {
       });
       expect(evaluated.dimensions.result).toBe("not_evaluated");
       expect(evaluated.admitted).toEqual([]);
-      const signedResults = writeSignedControlResults(workspace, "results.json", [evaluated]);
+      signedResults = writeSignedControlResults(workspace, "results.json", [evaluated]);
       expect(createHash("sha256").update(readFileSync(signedResults.path)).digest("hex")).toBe(signedResults.digestSha256);
+    });
+
+    afterAll(() => {
+      if (workspace) {
+        try { lockVault(workspace); } finally { rmSync(workspace, { recursive: true, force: true }); }
+      }
+    });
+
+    it("verifies the plan and results and exports the assessment", () => {
       const exported = runOscalCommand(workspace, ["--out", "export", "--plan", "plan/plan.json", "--results", "results.json"]);
       expect(exported.status, exported.stderr).toBe(0);
       expect(exported.stdout).toContain("Plan signature checked against this workspace's auditor keys");
@@ -979,19 +992,20 @@ describe("OSCAL actual built CLI export boundaries", () => {
       expect(assessment["assessment-results"].results[0]!.observations).toHaveLength(1);
       expect(assessment["assessment-results"].results[0]!.observations[0]!.props).toContainEqual({ name: "result", ns: AMC_OSCAL_NS, value: "not_evaluated" });
       expect(assessment["assessment-results"].results[0]!.findings).toBeUndefined();
+    });
 
-      // These are cryptographic refusal cases, separate from the later payload-digest edits.
-      // Retain payload bytes, digest, public key, algorithm and metadata; flip only one signature byte.
-      type PublicSignatureCopy = { digestSha256: string; signature: string; envelope?: { sigB64: string } };
-      const corruptPublicSignature = (signature: PublicSignatureCopy): void => {
-        const bytes = Buffer.from(signature.signature, "base64");
-        expect(bytes.length).toBeGreaterThan(0);
-        bytes[0] = bytes[0]! ^ 1;
-        signature.signature = bytes.toString("base64");
-        // Keep the legacy/envelope mirror coherent so its mismatch is not the only rejection oracle.
-        if (signature.envelope) signature.envelope.sigB64 = signature.signature;
-      };
+    // Keep the payload, digest, public key, algorithm and metadata intact when changing one signature byte.
+    type PublicSignatureCopy = { digestSha256: string; signature: string; envelope?: { sigB64: string } };
+    const corruptPublicSignature = (signature: PublicSignatureCopy): void => {
+      const bytes = Buffer.from(signature.signature, "base64");
+      expect(bytes.length).toBeGreaterThan(0);
+      bytes[0] = bytes[0]! ^ 1;
+      signature.signature = bytes.toString("base64");
+      // Keep the legacy/envelope mirror coherent so its mismatch is not the only rejection oracle.
+      if (signature.envelope) signature.envelope.sigB64 = signature.signature;
+    };
 
+    it("refuses a changed results signature", () => {
       const badSignatureResults = join(workspace, "bad-signature-results.json");
       copyFileSync(signedResults.path, badSignatureResults);
       const resultSignatureCopy = JSON.parse(readFileSync(signedResults.sigPath, "utf8")) as PublicSignatureCopy;
@@ -1005,7 +1019,9 @@ describe("OSCAL actual built CLI export boundaries", () => {
       expect(refusedResultSignature.status, refusedResultSignature.stderr).toBe(1);
       expect(refusedResultSignature.stderr).toContain("signature does not verify against this workspace's auditor keys; nothing was exported");
       expect(existsSync(join(workspace, "bad-results-signature-export"))).toBe(false);
+    });
 
+    it("refuses a changed plan signature", () => {
       const badSignaturePlanDir = join(workspace, "bad-signature-plan");
       mkdirSync(badSignaturePlanDir);
       copyFileSync(planPath, join(badSignaturePlanDir, "plan.json"));
@@ -1022,7 +1038,9 @@ describe("OSCAL actual built CLI export boundaries", () => {
       expect(refusedPlanSignature.status, refusedPlanSignature.stderr).toBe(1);
       expect(refusedPlanSignature.stderr).toContain("signature does not verify against this workspace's auditor keys");
       expect(existsSync(join(workspace, "bad-plan-signature-export"))).toBe(false);
+    });
 
+    it("refuses edited results with the original signature", () => {
       // Keep the original signed files. Corrupt separate owned public copies, never keys or signature policy.
       const editedResults = join(workspace, "edited-results.json");
       copyFileSync(signedResults.path, editedResults);
@@ -1032,7 +1050,9 @@ describe("OSCAL actual built CLI export boundaries", () => {
       expect(badResults.status, badResults.stderr).toBe(1);
       expect(badResults.stderr).toContain("changed after signing (digest mismatch)");
       expect(existsSync(join(workspace, "bad-results-export"))).toBe(false);
+    });
 
+    it("refuses an edited plan with the original signature", () => {
       const editedPlanDir = join(workspace, "edited-plan");
       mkdirSync(editedPlanDir);
       copyFileSync(join(workspace, "plan", "plan.sig.json"), join(editedPlanDir, "plan.sig.json"));
@@ -1043,8 +1063,6 @@ describe("OSCAL actual built CLI export boundaries", () => {
       expect(badPlan.status, badPlan.stderr).toBe(1);
       expect(badPlan.stderr).toContain("does not match its digest (edited after compiling)");
       expect(existsSync(join(workspace, "bad-plan-export"))).toBe(false);
-    } finally {
-      try { lockVault(workspace); } finally { rmSync(workspace, { recursive: true, force: true }); }
-    }
+    });
   });
 });

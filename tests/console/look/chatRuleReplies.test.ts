@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { acts } from "../../../src/console/assets/chat/answers.js";
 import { ask } from "../../../src/console/assets/chat/ask.js";
 import { everyChatActs, look } from "../../../src/console/assets/chat/always.js";
-import { openChat } from "../../../src/console/assets/chat/flow.js";
+import { now, openChat } from "../../../src/console/assets/chat/flow.js";
 import { neededActs } from "../../../src/console/assets/chat/needed.js";
 import { act, options } from "../../../src/console/assets/chat/server.js";
 import { apiNativeRequest } from "../../../src/console/assets/api.js";
@@ -11,7 +12,7 @@ vi.mock("../../../src/console/assets/api.js", () => ({ apiNativeRequest: vi.fn()
 vi.mock("../../../src/console/assets/hpKit.js", () => ({ readApi: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/ask.js", () => ({ ask: vi.fn(), newNumber: () => "copy" }));
 vi.mock("../../../src/console/assets/chat/bar.js", () => ({ field: vi.fn(), keepDraft: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/flow.js", () => ({ openChat: vi.fn(), put: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/flow.js", () => ({ now: vi.fn(() => ({ turns: [] })), openChat: vi.fn(), put: vi.fn(), refresh: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/marks.js", () => ({ pinAlong: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/server.js", () => ({ act: vi.fn(), options: vi.fn() }));
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); });
@@ -79,4 +80,33 @@ test.each(["chat", "person"])("a delayed copy refusal stays with its original %s
   else api.set({ open: "second", chat: null });
   await waiting;
   expect(api.ask).not.toHaveBeenCalled();
+});
+
+test("the first automatic message keeps the way back to the steps of the old chat", async () => {
+  const api = page();
+  vi.mocked(now).mockReturnValueOnce({ turns: [{ steps: [{ text: "read" }], pictures: [] }] } as never);
+  vi.mocked(act).mockResolvedValue({ taskId: "copy", state: "idle" });
+  vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "copy", chat: { task: { taskId: "copy", state: "idle" } } }); });
+  vi.mocked(ask).mockImplementation(async () => { api.set({ next: null }); return true; });
+  await neededActs["needed-go"]("", {}, api);
+  expect(act).toHaveBeenCalledWith(expect.anything(), "fork", expect.objectContaining({ whole: true, newTools: true, replaces: true, asked: true }));
+  expect(ask).toHaveBeenCalledWith(api, "Go on: you can run commands now.");
+  const line = String((api.state as { next?: unknown }).next);
+  expect(line).toContain("The steps stayed in the old chat.");
+  expect(line).toContain("Open the old chat");
+  expect(line).toContain("first");
+});
+
+test.each([false, true])("go on from a finished chat with steps when archived is %s", async archived => {
+  const api = page(), task = { ...api.state.chat.task, state: "closed", sessionId: "signed", archived, history: { status: "authenticated" } };
+  api.set({ chat: { task } });
+  const view = { task, turns: [{ steps: [{ text: "read" }], pictures: [] }] };
+  vi.mocked(now).mockReturnValueOnce(view as never);
+  if (!archived) vi.mocked(now).mockReturnValueOnce(view as never);
+  vi.mocked(act).mockResolvedValue({ taskId: "copy", state: "idle" });
+  vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "copy", chat: { task: { taskId: "copy", state: "idle" } } }); });
+  await acts["go-on-new"]("", {}, api);
+  expect(act).toHaveBeenCalledWith(task, "fork", archived ? { clientRequestId: "copy", words: true, upTo: undefined, stepsStay: true }
+    : { clientRequestId: "copy", whole: true });
+  expect(String((api.state as { next?: unknown }).next)).toContain("Open the old chat");
 });

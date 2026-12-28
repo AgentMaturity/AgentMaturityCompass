@@ -233,3 +233,31 @@ it.each(["off", "unreadable"])("refuses a saved prompt before starting notes whe
   expect(result.errors).toEqual([state === "off" ? off : unreadable]);
   expect(starts()).toBe(before);
 }, 60000);
+
+it("checks the current list for project names and settings files before each start", () => {
+  const file = join(f.temp("project"), "notes.json");
+  writeFileSync(file, "{}");
+  mkdirSync(join(f.home, "state", "mcp-use"), { recursive: true });
+  const check = () => [mcpKeptOff("project:notes", f.home), mcpKeptOffAt(file, f.home)];
+  expect(check()).toEqual([null, null]);
+  for (const bytes of ["", "{", " ".repeat(262145), canonicalize({ type: "amc.mcp-use", version: 2, folders: {} })]) {
+    writeFileSync(list(), bytes);
+    expect(check().map(one => one?.code)).toEqual(["mcp-use-unreadable", "mcp-use-unreadable"]);
+  }
+  writeFileSync(list(), canonicalize({ type: "amc.mcp-use", version: 1, folders: {} }));
+  expect(check()).toEqual([null, null]);
+});
+
+it("keeps a personal server off in an open chat and through a second name for its settings", async () => {
+  const folder = f.folder("later");
+  await f.add(folder, "notes");
+  const { kept } = chat(folder);
+  expect(kept.map(one => one.name)).toEqual(["user:notes"]);
+  const saved = join(f.home, "mcp", "notes.json"), alias = join(folder, "other.json");
+  symlinkSync(saved, alias);
+  expect((await f.amc(folder, "off", "user:notes", "--everywhere")).code).toBe(0);
+  expect(mcpKeptOffAt(alias, f.home)?.code).toBe("mcp-off-everywhere");
+  expect(chat(folder, kept)).toMatchObject({ kept: [], args: [], copy: true });
+  writeFileSync(list(), "{");
+  expect(chat(folder, kept)).toMatchObject({ kept: [], args: [], copy: true });
+});

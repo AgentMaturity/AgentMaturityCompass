@@ -6,6 +6,7 @@ import { LoopInbox } from "../src/agent/inbox.js";
 import { recordNativeOrderedMessage } from "../src/agent/nativeOrderedMessage.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
+import { recoverSession } from "../src/session/sessionRecovery.js";
 import { forkSession } from "../src/session/sessionResume.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { foldSurfaceEntries } from "../src/session/surfaceProjection.js";
@@ -37,12 +38,12 @@ function chat(backend: "sqlite" | "jsonl" = "sqlite"): { root: string; old: Sess
   return { root, old };
 }
 /** One message and its answer, as the runtime records them: the context of the step after the message, and a thought first. */
-function say(session: SessionService, text: string, answer: string | null = `Answer to: ${text}`, reason: "complete" | "max_tokens" | "error" = "complete", gemini = false): void {
+function say(session: SessionService, text: string, answer: string | null = `Answer to: ${text}`, reason: Parameters<SessionService["endTurn"]>[0]["reason"] = "complete", gemini = false): void {
   session.startTurn({ trigger: "user" }); session.recordUserMessage(text); session.recordUserMessage("Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\ncwd: /work"); session.startStep();
   const mark = (partIndex: number, partJson: string) => gemini ? { gemini: { version: 1 as const, responseId: "response", partIndex, partJson, headerEventId: "header" } } : {};
   session.recordAssistantBlock({ blockIndex: 0, blockKind: "thinking", content: "A thought.", stopReason: null, ...mark(0, '{"text":"A thought.","thought":true}') });
   if (answer !== null) session.recordAssistantBlock({ blockIndex: 1, blockKind: "text", content: answer, stopReason: "end_turn", ...mark(1, JSON.stringify({ text: answer })) });
-  session.endStep({ stopReason: "end_turn", usage: null }); session.endTurn({ reason }); session.sealTurn();
+  session.endStep({ stopReason: "end_turn", usage: null }); session.endTurn(reason === "cancelled" ? { reason, cause: { kind: "user" } } : { reason }); session.sealTurn();
 }
 function tool(session: SessionService): void {
   session.startTurn({ trigger: "user" }); session.recordUserMessage("Read the file."); session.startStep();
@@ -159,4 +160,24 @@ describe("the words of a chat in a new chat", () => {
     say(old, "One."); old.close({ reason: "completed" });
     expect(refusal(root, () => copy(root, old.sessionId, upTo))).toMatch(/whole number from 0/);
   });
+});
+
+test.each(["blocked", "max_steps", "cancelled", "error"] as const)("a words copy keeps the question when an answer ended with %s", reason => {
+  const { root, old } = chat();
+  say(old, "Question", "Answer", reason);
+  old.close({ reason: "completed" });
+  expect(copy(root, old.sessionId).words).toEqual(["blocked", "max_steps"].includes(reason)
+    ? ["user: Question", "assistant: Answer"] : ["user: Question"]);
+});
+
+test("a recovered interrupted answer leaves only its question in the copy", () => {
+  const { root, old } = chat();
+  old.startTurn({ trigger: "user" });
+  old.recordUserMessage("Question");
+  old.startStep();
+  old.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "Partial", stopReason: null });
+  old.simulateCrash();
+  vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("gone"), { code: "ESRCH" }); });
+  expect(recoverSession({ workspace: root, sessionId: old.sessionId, claimant, force: true, close: true }).verdict).toBe("RECOVERED");
+  expect(copy(root, old.sessionId).words).toEqual(["user: Question"]);
 });

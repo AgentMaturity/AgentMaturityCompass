@@ -1,9 +1,6 @@
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
-import { whereItStands } from "../whereItStands.js";
+import { MORE, whereItStands } from "../whereItStands.js";
 import type { ChatCommand } from "./command.js";
-
-/** The same words as on the page (src/console/assets/chat/stands.js). */
-const MORE = "What happened here? In at most five short lines: what I wanted, what is done, and what is still open.";
 
 export const recap: ChatCommand = {
   name: "recap",

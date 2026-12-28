@@ -63,7 +63,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     expect(previews.flat()).toEqual(items.map(item => item.id));
     await page.getByText("Codex asks each address.").waitFor();
     await page.getByText("Ask Codex for its tool programs").click();
-    await page.getByText("Codex named 2 tool programs.").waitFor();
+    await page.locator("#toast").getByText("Codex named 2 tool programs.").waitFor();
     await page.getByText("Ask Codex again").waitFor();
     await page.locator('.n-door[data-val="paste"]').click();
     await page.locator("#n-answer").fill("Keep it short.");

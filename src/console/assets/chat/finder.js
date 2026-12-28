@@ -67,7 +67,7 @@ async function look(api, host, after) {
     const known = new Set(before?.hits.map(({ number }) => number));
     next = { words, hits: [...before?.hits ?? [], ...found.hits.filter(({ number }) => !known.has(number))], after: found.after, unread: (before?.unread ?? 0) + found.unread };
   } catch (error) {
-    next = { words, hits: before?.hits ?? [], unread: before?.unread, after, problem: REFUSED[error?.code] ?? (error?.code?.startsWith("NATIVE_SEARCH_") ? error.message : "AMC could not look through your chats. Try again.") };
+    next = { words, hits: before?.hits ?? [], unread: before?.unread, after, problem: REFUSED[error?.code] ?? (/^NATIVE_(?:SEARCH_|TAMPERED$)/.test(error?.code) ? error.message : "AMC could not look through your chats. Try again.") };
   }
   if (api.state.said?.run !== run || api.state.signedOut) return; // other words, or another person
   show(api, next);

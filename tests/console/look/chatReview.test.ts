@@ -300,3 +300,97 @@ test.each([false, true])("a named agent waits for the company and respects a pau
       expect.objectContaining({ method: "POST", body: expect.stringContaining('"byItself":true') }));
   }
 });
+
+import { loadMarks } from "../../../src/console/assets/chat/marks.js";
+import { toNews, unread } from "../../../src/console/assets/chat/news.js";
+import { tidyActs } from "../../../src/console/assets/chat/tidy.js";
+import * as server from "../../../src/console/assets/chat/server.js";
+
+test.each([true, false])("the chat list reads marks from the right place (account %s)", async account => {
+  const local = { one: { pinned: true } }, remote = { two: { seen: 1 } };
+  vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(local) });
+  vi.stubGlobal("document", undefined);
+  vi.stubGlobal("fetch", async () => Response.json(account ? person : { ...person, thisComputer: true }));
+  await whoami();
+  const requests = vi.fn(async () => response({ marks: remote, closed: 0 }));
+  vi.stubGlobal("fetch", requests);
+  expect(await loadMarks()).toMatchObject({ marks: account ? remote : local });
+  expect(requests).toHaveBeenCalledTimes(account ? 1 : 0);
+});
+
+function listOf(count: number) {
+  const chats = Array.from({ length: count }, (_, index) => ({ ...task, taskId: "chat" + index, sessionId: "s" + index, updatedAt: Date.now() }));
+  const marks = Object.fromEntries(chats.map(({ taskId }) => [taskId, { seen: 0, pinned: true }]));
+  const state = { chats, sorted: { marks }, open: null, unread: "chat0" };
+  const set = (patch: object) => Object.assign(state, patch);
+  const focus = vi.fn();
+  vi.stubGlobal("document", { querySelector: (selector: string) => selector === ".c-list .c-open" ? { focus } : null });
+  return { state, me: person, focus, set, draw: set, say: vi.fn(), toast: vi.fn() };
+}
+
+test.each([1, 3, 401])("marking %i answers read preserves pins, limits each request and focuses the chat list", async count => {
+  const api = listOf(count);
+  const save = vi.spyOn(server, "keepMarks").mockResolvedValue({});
+  try {
+    expect(String(toNews(api.state))).toContain(count === 1 ? "Mark it as read" : "Mark all as read");
+    await tidyActs["all-read"]("", null, api);
+    expect(save.mock.calls.map(([items]) => Object.keys(items).length)).toEqual(count === 401 ? [200, 200, 1] : [count]);
+    expect(unread(api.state)).toEqual([]);
+    expect(api.state.sorted.marks.chat0).toEqual({ pinned: true });
+    expect(api.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(api.say).toHaveBeenCalledWith("All answers count as read.");
+  } finally { save.mockRestore(); }
+});
+
+test("a refused batch keeps its unread answers and stops before the next batch", async () => {
+  const api = listOf(401);
+  const save = vi.spyOn(server, "keepMarks").mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("refused"));
+  try {
+    await tidyActs["all-read"]("", null, api);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(unread(api.state)).toHaveLength(201);
+    expect(api.toast).toHaveBeenCalledOnce();
+    expect(api.say).not.toHaveBeenCalled();
+  } finally { save.mockRestore(); }
+});
+
+test("the confirmation belongs to the person who marked the answers", async () => {
+  const api = listOf(1);
+  const save = vi.spyOn(server, "keepMarks").mockImplementation(async () => { api.me = { ...person, userId: "other" }; return {}; });
+  try {
+    await tidyActs["all-read"]("", null, api);
+    expect(save).toHaveBeenCalledOnce();
+    expect(api.say).not.toHaveBeenCalled();
+    expect(api.state.unread).toBe("chat0");
+  } finally { save.mockRestore(); }
+});
+
+test("a reader sees the new answers without a button for changing them", () => {
+  const buttons = String(toNews({ ...listOf(3).state, readOnly: true }));
+  expect(buttons).toContain("3 new answers");
+  expect(buttons).not.toContain("all-read");
+});
+
+import { recheck } from "../../../src/console/assets/chat/record.js";
+import { failCard } from "../../../src/console/assets/chat/fails.js";
+
+test.each(["unknown", "restarted", "unsent", "complete"])("Refresh status preserves the last answer's outcome (%s)", async kind => {
+  const api = page();
+  const turnEndReason = kind === "restarted" ? "cancelled" : kind === "unknown" ? "error" : "complete";
+  const ended = { ...chat, task: { ...task, turnEndReason, state: kind === "unknown" ? "failed" : "idle" } };
+  const card = kind === "complete" ? null : { kind: kind === "unsent" ? "amc" : kind, ai, text: "Hello" };
+  api.set({ chat: ended, open: task.taskId, fail: card, times: [], ...(kind === "unsent" ? {
+    sent: { open: task.taskId, before: 1, text: "One more", files: [], ai, there: true } } : {}) });
+  const status = vi.spyOn(server, "read");
+  const config = vi.spyOn(server, "options").mockResolvedValue(can);
+  try {
+    for (const state of [ended.task.state, "failed", "closed"]) {
+      status.mockResolvedValueOnce({ ...ended, task: { ...ended.task, state, error: state === "failed" ? "Cleanup failed." : null } });
+      await recheck(null, null, api);
+      expect(api.state.stale).toBe(false);
+      const expected = state === "closed" && kind !== "unsent" ? null : card;
+      expect(api.state.fail).toEqual(expected);
+      if (expected) expect(String(failCard(api.state.fail))).toContain("Try again");
+    }
+  } finally { status.mockRestore(); config.mockRestore(); }
+});

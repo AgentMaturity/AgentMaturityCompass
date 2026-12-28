@@ -276,7 +276,7 @@ describe("moving a menu workspace to the coding setup (UX-01)", () => {
     const again = typed();
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
     expect(await runStarterInit(dir, "coding", false, [], again)).toBeNull();
-    expect(again.lines.join("\n")).toContain("This folder already has the coding setup.");
+    expect(again.lines.at(-1)).toBe("This folder already has the coding setup. To chat with an AI here, type: amc chat");
   });
 
   it("keeps a firewall policy the folder already had", async () => {

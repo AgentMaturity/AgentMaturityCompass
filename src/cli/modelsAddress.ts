@@ -3,11 +3,13 @@ import { changeKept, keptView } from "../settings/keptSettings.js";
 import { resetAis } from "../settings/kept/ais.js";
 import { SettingsError } from "../settings/settingsStore.js";
 import { addressLine, AIS_FILE, checkedAddress, checkedKeyName, keyOptional, ownAddresses, ownPlace } from "../llm/workspaceAis.js";
+import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { VAULT_LOCKED_MESSAGE } from "../vault/vaultLockedError.js";
 import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 
 export interface AddressOptions { readonly key?: string; readonly remove?: boolean; readonly reset?: boolean; readonly test?: boolean; readonly yes?: boolean }
 const SETTING = "ai.addresses";
+const isLocal = (provider: string): boolean => STUDIO_LOCAL_PROVIDERS.some(id => id === provider);
 
 /** Signs one line of a setting of `.amc/ais.yaml`: the owner said yes in the command. */
 export async function changeAis(workspace: string, setting: "ai.addresses" | "ai.agent-keys", key: string, line: string | null): Promise<void> {
@@ -72,5 +74,5 @@ export async function addressAction(workspace: string, written: string | undefin
   if (!options.yes) throw new Error(`Questions for ${name} then go to ${address}, for everybody in this workspace. Whoever runs that address can read them. To do it, add --yes.`);
   await changeAis(workspace, SETTING, provider, addressLine(address, keyName));
   return [`Questions for ${name} go to ${address} now.`,
-    ...(keyName === null ? [] : [`Save its key, if it is not saved yet: amc credentials set ${keyName}`]), `Then test it: amc models address ${provider} --test`];
+    ...(keyName === null ? [] : [`Save its key, if it is not saved yet: amc credentials set ${keyName}`]), isLocal(provider) ? `See its AIs: amc models list --provider ${provider}` : `Then test it: amc models address ${provider} --test`];
 }

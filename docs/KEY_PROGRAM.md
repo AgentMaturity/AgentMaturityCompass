@@ -16,6 +16,8 @@ amc credentials ask OPENAI_API_KEY --from keychain "OpenAI key"
 amc credentials ask FIRM_AI_API_KEY --from own /usr/local/bin/my-key firm-ai
 ```
 
+You can write the company in place of the name of its key, as in `amc credentials ask anthropic`. AMC then says which name it takes. Where an owner named another address for that company, it is the name of the key for that address.
+
 AMC starts the program once, tests the key at its company, and then remembers the program in the place of the key. An older key that AMC kept under this name goes away. If the program gives no key, or the company refuses it, nothing changes.
 
 The program and the company can take a while. So AMC looks again in the moment it writes. When somebody saved or removed a key under this name in the meantime, nothing changes. AMC tells you, and you choose again. On the page, nothing changes either when your sign-in as an owner ended in the meantime. Sign in, then choose again.

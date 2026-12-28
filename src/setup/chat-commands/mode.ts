@@ -24,7 +24,8 @@ const chosenNow = ({ sessionId, switches, style, aboutMe, servers }: ChatCommand
 
 const STILL_ASKS = "Commands, sending, deleting and moving still ask.";
 /** The signed yes for this chat, before the AI asks. A new chat has no record yet, so there it is written down with the first question. Null when it counts, else why not. */
-async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say, error }: ChatCommandView): Promise<string | null> {
+async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, switches, say, error }: ChatCommandView): Promise<string | null> {
+  if (switches().includes("--copy")) return "In a copy the AI asks you before each change.";
   if (own.asking.mode === "untrusted") return "This chat asks before everything. Type /mode usual first, then /mode small.";
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) return `Only a person at this terminal can allow this: ${operatorRefusalText(operator)}.`;

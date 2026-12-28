@@ -163,6 +163,18 @@ export async function opensAfterRefusal(error: unknown, workspace: string, path:
   return vaultStatus(workspace).unlocked;
 }
 
+/**
+ * For a command that puts questions to a person and signs their answers at the end. One that stops at the lock starts again
+ * from its beginning (opensAfterRefusal), so the passphrase comes before the first question. Without it nothing is asked.
+ */
+export async function unlockBeforeQuestions(workspace: string, path: string, unchanged: string): Promise<void> {
+  const { env, stdin } = process;
+  await askForSigning(workspace, path, env, true);
+  if (stdin.isTTY !== true || !vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
+  if ((env.AMC_VAULT_PASSPHRASE ?? "") !== "" || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "" || env.AMC_NO_SIGN === "1") return;
+  throw new Error(`${unchanged} AMC signs it with the keys of this folder, and they are locked. Type amc ${path} again when you have the vault passphrase.`);
+}
+
 /** Nothing was signed, or the words of the records are locked, so a command that checks them first went no further. */
 const stoppedAtTheLock = (error: unknown): boolean => isVaultLockedError(error) || (error instanceof Error && error.message.includes("payload authentication failed"));
 
@@ -172,7 +184,7 @@ function causes(error: unknown, depth = 0): unknown[] {
 
 let asked = false;
 
-async function askForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv): Promise<void> {
+async function askForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv, needed = false): Promise<void> {
   if ((env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked || !interactiveOperator({ workspace, env }).ok) return;
   asked = true;
@@ -191,7 +203,7 @@ async function askForSigning(workspace: string, path: string, env: NodeJS.Proces
   }
   const { passphrase } = await ask<{ passphrase: string }>([{
     type: "password", name: "passphrase", mask: "*",
-    message: `amc ${path} signs with the vault keys. Vault passphrase (empty to continue without):`,
+    message: `amc ${path} signs with the vault keys. Vault passphrase${needed ? "" : " (empty to continue without)"}:`,
     validate: (value: string) => value.length === 0 || vaultOpensWith(workspace, value) || "That passphrase does not open this workspace's vault."
   }]);
   if (passphrase.length > 0) unlockVault(workspace, passphrase);
@@ -244,6 +256,9 @@ export async function confirmOperatorFactor(workspace: string, command: string, 
   }
   const ask = io.ask ?? (async (message: string) => (await inquirer.createPromptModule({ input: process.stdin, output: process.stderr })<{ passphrase: string }>([
     { type: "password", name: "passphrase", mask: "*", message }])).passphrase);
+  // Nobody ever saw a passphrase that AMC made for this folder, so the question alone would lead nowhere.
+  const kept = rememberedUnlockLocation(workspace);
+  if (kept !== null) process.stderr.write(`AMC remembers the passphrase of this folder in ${kept}.\nLook it up there, or choose one that you know: amc vault passphrase\n`);
   const typed = await ask("Vault passphrase, typed for this command:");
   if (!vaultOpensWith(workspace, typed)) throw new Error(`The passphrase does not open this workspace's vault. ${command} changed nothing.`);
   unlockVault(workspace, typed);

@@ -45,7 +45,7 @@ export function pageIsThere(page: string, script = page): void {
 /** Whether AMC keeps settings for this person, as browserPerson in src/you/aboutYouPerson.ts decides it. */
 const hasAccount = ({ me }: Answers): boolean => me !== null && !["this-computer", "local-demo", "bootstrap-admin"].includes(me.userId);
 
-function answer(path: string, url: URL, answers: Answers): { status: number; body: unknown } | undefined {
+function answer(path: string, url: URL, answers: Answers, method: string | undefined): { status: number; body: unknown } | undefined {
   if (path === "/api/v1/runtime/kill-switch") return { status: 200, body: { ok: true, data: { active: false, kills: [], unverifiable: 0 } } };
   if (path === "/api/v1/fleet/freeze/status") return { status: 200, body: { ok: true, data: { active: false, incidentIds: [], incidents: [] } } };
   if (path === "/healthz") return { status: 200, body: { ok: true } };
@@ -55,9 +55,25 @@ function answer(path: string, url: URL, answers: Answers): { status: number; bod
         nativeCsrfToken: "stand-in", issuedTs: 0, expiresTs: Number.MAX_SAFE_INTEGER } }
       : { status: 401, body: { error: "missing or invalid token" } };
   }
+  if (path === "/auth/here" && method === "POST") return answers.me ? { status: 200, body: { ok: true } }
+    : { status: 401, body: { code: "SIGN_IN_ENDED", error: "This sign-in has ended. Sign in again." } };
+  if (method === "GET" && answers.me) {
+    const { userId, username, roles } = answers.me;
+    if (path === "/api/v1/approvals/standing/earlier") {
+      const ideas = roles.includes("OWNER") ? { shown: [], others: 0, unread: 0 } : null;
+      const data = url.searchParams.has("approvalRequestId") ? { line: null } : { ideas, answers: [], partly: false };
+      return { status: 200, body: { ok: true, data } };
+    }
+    if (path === "/leases") return { status: 200, body: { leases: [], asOf: Date.now(), complete: false, message: "AMC cannot list every older pass." } };
+    if (path === "/users") return { status: 200, body: { users: hasAccount(answers) ? [{ userId, username, roles, status: "ACTIVE", createdTs: 1 }] : [] } };
+    if (path === "/ops/backup/status") return { status: 200, body: { lastBackupTs: null, backupAgeDays: null, warning: true, warningThresholdDays: 7, backupEventHash: null } };
+    const data = answers.chat.settings.read(path, answers.chat.keys.saved);
+    if (data !== undefined) return { status: 200, body: { ok: true, data } };
+  }
   if (path === "/auth/logout") return { status: 200, body: { ok: true } };
   if (path === "/api/v1/folders/here") return { status: 200, body: { ok: true, data: { state: "trusted", asks: false, blocks: false, items: [], complete: true, digest: "0".repeat(64), words: null } } };
   if (path === "/api/v1/a4/projects") return { status: 200, body: { ok: true, data: { projects: [] } } };
+  if (path === "/api/v1/a4/inbox") return { status: 200, body: { ok: true, data: { items: [] } } };
   if (path === "/api/v1/console/waiting") {
     if (!answers.me) return { status: 401, body: { error: "missing or invalid token" } };
     const items = Array.from({ length: answers.waiting }, (_, at) => ({ id: `ask-${at}`, kind: "call", you: "decide", stopped: null }));
@@ -86,7 +102,7 @@ async function reply(request: IncomingMessage, response: ServerResponse, answers
   if (!instead && answers.me && /^\/api\/v1\/settings(?:\/|$)/.test(path)) { await answers.chat.settings.answer(request, response, path, url, hasAccount(answers)); return; }
   if (!instead && answers.me && path === "/api/v1/policy/settings") { await answers.chat.settings.answerShared(request, response, answers.me.roles); return; }
   if (!instead && await answers.chat.answers(request, response, path, url)) return;
-  const given = instead || answer(path, url, answers);
+  const given = instead || answer(path, url, answers, request.method);
   if (given) {
     response.writeHead(given.status, { "content-type": "application/json" }).end(JSON.stringify(given.body));
     return;

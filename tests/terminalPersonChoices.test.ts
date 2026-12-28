@@ -6,6 +6,7 @@ import { registerAboutYouCommands } from "../src/cli-about-you-commands.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "../src/cli-account-commands.js";
 
 const io = vi.hoisted(() => ({
+  start: vi.fn(), attached: vi.fn(), keys: vi.fn(), unlock: vi.fn(),
   person: vi.fn(),
   users: vi.fn(),
   state: vi.fn(),
@@ -25,26 +26,33 @@ const io = vi.hoisted(() => ({
   view: vi.fn(),
   read: vi.fn()
 }));
-vi.mock("../src/auth/authApi.js", () => ({ listUsers: io.users, listVerifiedUsers: () => ({ users: io.users() }) }));
-vi.mock("../src/auth/firstPerson.js", () => ({ ensureFirstPerson: io.first, peopleState: io.state }));
-vi.mock("../src/auth/ownerFactor.js", () => ({ factorConfigured: () => true }));
-vi.mock("../src/auth/ownerProofCli.js", () => ({ protectCommand: vi.fn() }));
-vi.mock("../src/auth/sessionRecords.js", () => ({ countSignIns: () => 2, revokeUserSessions: io.revoke }));
-vi.mock("../src/auth/userAudit.js", () => ({ cliActor: () => "operator", recordUserChange: io.audit }));
-vi.mock("../src/auth/startCodes.js", () => ({ issueStartCode: io.code, startPerson: () => ({ namedTs: 1 }) }));
-vi.mock("../src/cli-trust-pin-command.js", () => ({ trustKeyWithYes: () => true }));
-vi.mock("../src/studio/openFromAnother.js", () => ({ openFromAnother: () => [], overSsh: () => true }));
-vi.mock("../src/setup/openPrivately.js", () => ({ openPrivately: io.open, verifiedStudio: io.studio }));
-vi.mock("../src/studio/startLink.js", () => ({ mayStartHere: () => true }));
-vi.mock("../src/studio/regulatedWorkspace.js", () => ({ regulatedWorkspace: () => true }));
-vi.mock("../src/studio/listenPolicy.js", () => ({ resolveListenPolicy: () => ({ apiHost: "127.0.0.1" }) }));
-vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: () => ({ ok: true }) }));
-vi.mock("../src/vault/passphraseStore.js", () => ({ unlockWithRememberedPassphrase: vi.fn() }));
-vi.mock("../src/vault/vault.js", () => ({ vaultStatus: () => ({ unlocked: true }) }));
-vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: io.person, assertAboutYouAllowed: io.check }));
-vi.mock("../src/you/alwaysText.js", () => ({ changeAlways: (_: unknown, always: unknown) => ({ always }) }));
-vi.mock("../src/you/aboutYouChoices.js", () => ({ changeChoices: io.choice }));
-vi.mock("../src/you/aboutYouCompanies.js", () => ({
+vi.mock("../src/auth/authApi.js", async original => ({ ...await original<object>(), listUsers: io.users, listVerifiedUsers: () => ({ users: io.users() }) }));
+vi.mock("../src/auth/firstPerson.js", async original => ({ ...await original<object>(), ensureFirstPerson: io.first, peopleState: io.state }));
+vi.mock("../src/auth/ownerFactor.js", async original => ({ ...await original<object>(), factorConfigured: () => true }));
+vi.mock("../src/auth/ownerProofCli.js", async original => ({ ...await original<object>(), protectCommand: vi.fn() }));
+vi.mock("../src/auth/sessionRecords.js", async original => ({ ...await original<object>(), countSignIns: () => 2, revokeUserSessions: io.revoke }));
+vi.mock("../src/auth/userAudit.js", async original => ({ ...await original<object>(), cliActor: () => "operator", recordUserChange: io.audit }));
+vi.mock("../src/auth/startCodes.js", async original => ({ ...await original<object>(), issueStartCode: io.code, startPerson: () => ({ namedTs: 1 }) }));
+vi.mock("../src/cli-trust-pin-command.js", async original => ({ ...await original<object>(), trustKeyWithYes: () => true }));
+vi.mock("../src/studio/openFromAnother.js", async original => ({ ...await original<object>(), openFromAnother: () => [], overSsh: () => true }));
+vi.mock("../src/setup/openPrivately.js", async original => ({ ...await original<object>(), openPrivately: io.open, verifiedStudio: io.studio }));
+vi.mock("../src/studio/startLink.js", async original => ({ ...await original<object>(), mayStartHere: () => true }));
+vi.mock("../src/studio/regulatedWorkspace.js", async original => ({ ...await original<object>(), regulatedWorkspace: () => true }));
+vi.mock("../src/studio/listenPolicy.js", async original => ({ ...await original<object>(), resolveListenPolicy: () => ({ apiHost: "127.0.0.1" }) }));
+vi.mock("inquirer", async original => {
+  const real = await original<typeof import("inquirer")>();
+  return { ...real, default: { ...real.default, prompt: io.start } };
+});
+vi.mock("../src/setup/frontDoor.js", async original => ({ ...await original<object>(), attached: io.attached }));
+vi.mock("../src/studio/studioSupervisor.js", async original => ({ ...await original<object>(), studioStatus: () => ({ running: false }) }));
+vi.mock("../src/studio/studioLifecycle.js", async original => ({ ...await original<object>(), portsIfDefaultBusy: () => ({}) }));
+vi.mock("../src/vault/operatorContext.js", async original => ({ ...await original<object>(), askToUnlockForSigning: io.unlock, interactiveOperator: () => ({ ok: true }) }));
+vi.mock("../src/vault/passphraseStore.js", async original => ({ ...await original<object>(), unlockWithRememberedPassphrase: vi.fn() }));
+vi.mock("../src/vault/vault.js", async original => ({ ...await original<object>(), vaultExists: io.keys, vaultStatus: () => ({ unlocked: true }) }));
+vi.mock("../src/you/aboutYouPerson.js", async original => ({ ...await original<object>(), terminalPerson: io.person, assertAboutYouAllowed: io.check }));
+vi.mock("../src/you/alwaysText.js", async original => ({ ...await original<object>(), changeAlways: (_: unknown, always: unknown) => ({ always }) }));
+vi.mock("../src/you/aboutYouChoices.js", async original => ({ ...await original<object>(), changeChoices: io.choice }));
+vi.mock("../src/you/aboutYouCompanies.js", async original => ({ ...await original<object>(),
   aiCompanies: () => [
     { name: "Firm", ais: ["firm", "alias"] },
     { name: "Demo", ais: ["stub"] }
@@ -52,25 +60,26 @@ vi.mock("../src/you/aboutYouCompanies.js", () => ({
   aiName: (s: string) => s,
   mainAi: (s: string) => s
 }));
-vi.mock("../src/you/aboutYouLines.js", () => ({
+vi.mock("../src/you/aboutYouLines.js", async original => ({ ...await original<object>(),
   changeLine: io.change,
   forgetLine: io.forget,
   keptText: (s: string) => s,
   addLines: (_: unknown, lines: object[]) => ({ lines: [{ ...lines[0], number: 9 }] })
 }));
-vi.mock("../src/you/aboutYouSignals.js", () => ({ workLine: () => "Use Firm" }));
-vi.mock("../src/you/aboutYouStore.js", () => ({
+vi.mock("../src/you/aboutYouSignals.js", async original => ({ ...await original<object>(), workLine: () => "Use Firm" }));
+vi.mock("../src/you/aboutYouStore.js", async original => ({
+  ...await original<object>(),
   ABOUT_YOU_KINDS: ["answers"],
   aboutYouEverywhere: () => false,
   DAMAGED: "damaged",
   changeAboutYou: (_: string, edit: (one: unknown) => unknown) => edit(io.read()),
   removeAboutYou: io.remove
 }));
-vi.mock("../src/you/aboutYouView.js", () => ({ aboutYouView: io.view }));
-vi.mock("../src/you/ownWay.js", () => ({ changeWay: (_: unknown, way: unknown) => ({ way }) }));
-vi.mock("../src/you/remember.js", () => ({ rememberWords: vi.fn(), rememberedSentence: () => "remembered" }));
-vi.mock("../src/you/personalFile.js", () => ({ THIS_COMPUTER: "local" }));
-vi.mock("node:readline/promises", () => ({ createInterface: () => ({ question: io.ask, close: io.close }) }));
+vi.mock("../src/you/aboutYouView.js", async original => ({ ...await original<object>(), aboutYouView: io.view }));
+vi.mock("../src/you/ownWay.js", async original => ({ ...await original<object>(), changeWay: (_: unknown, way: unknown) => ({ way }) }));
+vi.mock("../src/you/remember.js", async original => ({ ...await original<object>(), rememberWords: vi.fn(), rememberedSentence: () => "remembered" }));
+vi.mock("../src/you/personalFile.js", async original => ({ ...await original<object>(), THIS_COMPUTER: "local" }));
+vi.mock("node:readline/promises", async original => ({ ...await original<object>(), createInterface: () => ({ question: io.ask, close: io.close }) }));
 const line = { id: "id", number: 7, text: "I teach", kind: "tools", on: false, from: "you", at: 0 };
 const owner = { userId: "pat", username: "Pat", roles: ["OWNER"], status: "ACTIVE" };
 const studio = { base: "https://local.example", links: true };
@@ -207,4 +216,29 @@ test("pausing and resuming leave the text and the chosen style separate", async 
   expect(await run("me", "way", "Dry", "Facts")).toContain("Kept: Dry");
   await run("me", "always", "Use cm");
   expect(io.check).toHaveBeenCalledTimes(2);
+});
+
+test.each(["new", "keys", "account"])("amc account starts AMC once and continues to the page in a folder with state %s", async state => {
+  io.keys.mockReturnValue(state !== "new");
+  io.state.mockReturnValue(state === "account" ? "owner" : "nobody");
+  io.studio.mockResolvedValueOnce(null);
+  io.start.mockResolvedValue({ start: true });
+  await run("account");
+  expect(io.attached).toHaveBeenCalledOnce();
+  expect(io.attached).toHaveBeenCalledWith(process.execPath, expect.arrayContaining(["up"]), root, expect.objectContaining({ AMC_FOR_ACCOUNT: "1" }));
+  expect(lines.join(" ")).toContain(state === "account" ? "Sign in at https://local.example/console/login" : "/console/login#owner=fixture");
+  expect(io.unlock).toHaveBeenCalledTimes(state === "account" ? 0 : 1);
+  expect(io.first).toHaveBeenCalledTimes(state === "account" ? 0 : 1);
+});
+
+test.each(["new", "keys", "account"])("declining startup leaves the folder and account alone (%s)", async state => {
+  io.keys.mockReturnValue(state !== "new");
+  io.state.mockReturnValue(state === "account" ? "owner" : "nobody");
+  io.studio.mockResolvedValueOnce(null);
+  io.start.mockResolvedValue({ start: false });
+  expect((await run("account")).trim()).toBe(state === "account" ? "Nothing was started." :
+    "Nothing was started, and you have no account here yet. Type amc account when you want one.");
+  expect(io.attached).not.toHaveBeenCalled();
+  expect(io.first).not.toHaveBeenCalled();
+  expect(io.code).not.toHaveBeenCalled();
 });

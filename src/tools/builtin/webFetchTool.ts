@@ -6,7 +6,7 @@ import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition } from "../toolTypes.js";
 import { admitUrl, governedGet, isTextual, labelUntrusted, redactFetched, type ResolveHost } from "./nativeToolBreadth/governedFetch.js";
 import { renderHtml } from "./nativeToolBreadth/htmlToMarkdown.js";
-import { receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
+import { onlyAsks, receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
 import { loadOriginPolicy } from "./nativeToolBreadth/originPolicy.js";
 
 /**
@@ -63,7 +63,7 @@ export function webFetchTool(options: WebFetchToolOptions): ToolDefinition {
       required: ["url"],
       additionalProperties: false
     },
-    body: receiptedBody("NATIVE_WEB_FETCH", options.record, async (execution, allow) => {
+    body: onlyAsks(receiptedBody("NATIVE_WEB_FETCH", options.record, async (execution, allow) => {
       const args = argsSchema.parse(execution.arguments);
       const policy = loadOriginPolicy(execution.workspace, "web_fetch");
       const maxBytes = Math.min(args.maxBytes ?? policy.maxBytes, policy.maxBytes);
@@ -113,6 +113,6 @@ export function webFetchTool(options: WebFetchToolOptions): ToolDefinition {
         fetchedAt: Date.now()
       });
       return { ok, output };
-    })
+    }))
   });
 }

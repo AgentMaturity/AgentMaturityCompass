@@ -18,14 +18,16 @@ import { SURFACES, surfaceOf } from "./surfaces/words.js";
 import { changesLink } from "./workView.js";
 
 /** The icon, the words, and what other programs call it. */
-const HERE = {
+export const HERE = {
   who: ["cloud", "Choose another AI", "model models scoped-models"],
   way: ["list", "Way of working", "plan mode approvals"],
   tune: ["sliders", "How the AI works here", "effort thinking style output-style personality fast"],
   may: ["lock", "What the AI may use", "permissions tools web folder mcp"],
+  "copy-folder": ["copy", "Work in a copy of the folder", "worktree worktrees"],
   aside: ["chat", "Ask something aside", "btw side question"],
   "find-words": ["search", "Find words in this chat", "find search"],
   stands: ["list", "Where the work stands", "recap status summary catch up"],
+  goal: ["check", "Work until the checks pass", "goal until loop ralph rounds"],
   every: ["retry", "Ask the same again and again", "every loop repeat"],
   study: ["search", "Research a question", "research deep sources report"],
   picture: ["picture", "Make a picture", "image draw paint dall-e"],
@@ -40,7 +42,8 @@ const inBar = (act) => document.querySelector(`.c-bar [data-act="${act}"]`);
 function can(act, state) {
   const { chat, open, readOnly } = state;
   if (["who", "way", "tune", "may"].includes(act)) return Boolean(inBar(act));
-  if (act === "every") return Boolean(state.ai) && !state.ai.helperId && !state.readOnly;
+  if (act === "copy-folder") return !chat && !readOnly && Boolean(inBar("may")) && Boolean(state.can?.scope?.ready) && !state.can.demo;
+  if (act === "every" || act === "goal") return Boolean(state.ai) && !state.ai.helperId && !state.readOnly;
   if (act === "study" || act === "picture") return true;
   if (act === "aside") return canAside(now(state));
   if (act === "find-words") return Boolean(chat);

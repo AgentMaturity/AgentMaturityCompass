@@ -11,6 +11,7 @@ import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { commandsFenced } from "./callRule.js";
+import { aboutChecks } from "./checkWords.js";
 import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
@@ -80,6 +81,8 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
     ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null) };
 }
 
+/** What a person reads first about commands, on the page and at the terminal. */
+export const FENCED = "Commands run inside a fence. They can change files in this folder, and they reach no web site that you do not open. AMC asks before each one.";
 const CLOSED_FOR_COMMANDS = "A command cannot open secret files such as .env. Programs that read .env when they start, for example tests, then fail.";
 /** `git show` reads an old .env out of Git's own store, and no name closes that. */
 export const KEPT_IN_GIT = "What Git has kept can still be read, for example an older .env.";
@@ -88,7 +91,7 @@ function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): strin
   const never = (tool.deny?.argvRegexDenylist ?? []).map(patternWords);
   let perDay: number | undefined;
   try { perDay = budgetForAgent(loadVerifiedBudgetsConfig(workspace), "default")?.daily.maxToolExecutes.WRITE_HIGH; } catch { perDay = 0; }
-  return ["Commands run inside a fence. They can change files in this folder, and they reach no web site that you do not open. AMC asks before each one.",
+  return [FENCED,
     `${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${readsOutside("it", tool)}`,
     ...(never.length > 0 ? [`These never run: ${never.join(", ")}.`] : []),
     ...(perDay === undefined ? [] : [perDay === 1 ? "1 command may run here in a day." : `${perDay} commands may run here in a day.`])];
@@ -100,22 +103,23 @@ function rulesAfterwards(workspace: string): RulesInForce {
   const rules = rulesNow(workspace), { approvals } = rules;
   return approvals !== null && ownYesOn(approvals, "commands") && !oneIsEnough(approvals, "commands") ? { ...rules, approvals: withoutOwnYes(approvals, ["commands"]) } : rules;
 }
-/** `confirmOwner` asks for the password of the owner once more, and throws without the right one. The local terminal has its own confirmation and cannot change the number of approvals. */
+/** `confirmOwner` asks for the password of the owner once more, and throws without the right one. A person at the local terminal (`terminal`) confirms there, so nobody asks for a password. */
 type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Promise<void> };
 
 /** Where the own yes is not enough, or a yes opens no page: the owner reads it before signing. */
 const ownYesNotes = (workspace: string, kinds: readonly OwnYesKind[]): string[] => [...(kinds.length > 0 ? ["Your own yes does not count for work that goes on after you leave."] : []), ...(kinds.includes("web") && kindOutcomes(rulesNow(workspace), ["NETWORK_EXTERNAL"], "web_fetch")[0]!.afterYes === "simulated"
   ? ["AMC only simulates opening a web page here for now, also after your yes."] : [])];
 
-/** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. `sets`: the groups of web sites that commands may reach from the start. */
-export async function letCommandsRun(input: Change & { readonly terminal?: true }, kinds: readonly OwnYesKind[], sets: readonly SetId[] = []): Promise<ListPreview | ListSigned> {
+/** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. `sets`: the groups of web sites that commands may reach from the start. `more`: what else goes on the list with them. */
+export async function letCommandsRun(input: Change & { readonly terminal?: true }, kinds: readonly OwnYesKind[], sets: readonly SetId[] = [], more: ListEdit = (_document, now) => now): Promise<ListPreview | ListSigned> {
   const { workspace, approve } = input, refusal = commandsRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
-  const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: (document, now) => {
+  const list = (approved: Pick<ListChangeInput, "approve"> = {}) => changeList({ ...input, approve: undefined, edit: (document, now) => {
     const running = edit(workspace)(document, now) as ToolsConfig;
-    return sets.length === 0 ? running : editCommandSites(workspace, { sets, on: true })(document, running);
-  }, tried: (before, after) => [limitsUnknown(workspace, before, after), sets.some((id) => id !== "github") ? PACKAGES_RUN : null].filter(Boolean).join(" ") || null, signsNext: kinds, outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
-  const again = () => ({ rules: rulesAfterwards(workspace), kinds, on: true, fenced: true });
+    return more(document, sets.length === 0 ? running : editCommandSites(workspace, { sets, on: true })(document, running) as ToolsConfig);
+  }, tried: (before, after) => [limitsUnknown(workspace, before, after), sets.some((id) => id !== "github") ? PACKAGES_RUN : null, aboutChecks(before, after)].filter(Boolean).join(" ") || null, signsNext: kinds,
+  outcomeOf: kinds.includes("commands") ? ({ name }) => name === "bash" || BACKGROUND_TOOLS.some((one) => one.name === name) ? "It runs inside the fence." : undefined : undefined, ...approved });
+  const again = () => ({ rules: rulesAfterwards(workspace), kinds, on: true, fenced: true, terminal: input.terminal });
   let seen: ListPreview;
   const own = kinds.length > 0 ? previewOwnYes(again()) : null;
   try { seen = await list() as ListPreview; }
@@ -124,7 +128,7 @@ export async function letCommandsRun(input: Change & { readonly terminal?: true 
     if (approve !== undefined && error instanceof ListRefusal && error.code === "NOTHING_TO_CHANGE") throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.", error);
     throw error;
   }
-  const both: ListPreview = own === null ? { ...seen, ...(!input.terminal && { password: true }) } : { ...seen, password: true, also: [...seen.also, ...ownYesNotes(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
+  const both: ListPreview = { ...seen, ...(!input.terminal && { password: true }), ...(own !== null && { also: [...seen.also, ...ownYesNotes(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) }) };
   if (approve === undefined) return both;
   if (approve !== both.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   const open = both.weaker.filter((point) => input.confirmed?.includes(point) !== true);

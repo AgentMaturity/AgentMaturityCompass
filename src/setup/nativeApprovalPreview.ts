@@ -12,6 +12,7 @@ import { backgroundWords } from "../jobs/backgroundCommand.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
+import { whoSearches } from "../llm/web/searchQuestion.js";
 import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { planLiteralEdits, type LiteralEdit } from "../tools/builtin/fsEditPlan.js";
@@ -28,6 +29,8 @@ export interface ReportedCall {
   readonly afterWeb?: true;
 }
 
+/** How the line begins that says why the reader of commands stopped. */
+export const NOT_READ = "AMC could not read this command";
 /** Past this the run reports no arguments, and the prompt says the call cannot be shown. */
 const MAX_REPORTED_CALL_BYTES = 256 * 1024;
 const MAX_SHOWN_LINES = 120;
@@ -164,6 +167,10 @@ function otherArguments(args: Record<string, unknown>, shown: Shown, used: reado
   });
 }
 
+/** The time that a call asks for, when words can say it exactly. Any other value is listed as it was sent. The longest time of the chat or the folder can stop the command earlier (tools/builtin/bashTool.ts). */
+const wholeSeconds = (ms: unknown): number | null => typeof ms === "number" && ms > 0 && ms <= 600_000 && ms % 1_000 === 0 ? ms / 1_000 : null;
+const minutesOrSeconds = (many: number, unit: string): string => `${many} ${unit}${many === 1 ? "" : "s"}`;
+
 /** A special summary for one built-in tool, naming the arguments it showed; null when the call does not fit it. */
 function summary(workspace: string, call: ReportedCall, args: Record<string, unknown>, shown: Shown): { title: string; lines: string[]; used: readonly string[] } | null {
   const path = text(args.path), command = text(args.command), url = text(args.url), patch = text(args.patch);
@@ -182,19 +189,24 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
   if (call.toolName === "bash" && command !== null) {
     const said = text(args.description), workdir = text(args.workdir);
     // A folder or description that is not text is not summarised, so it is listed with the other arguments.
-    const used = ["command", ...(workdir === null && args.workdir !== undefined ? [] : ["workdir"]), ...(said === null ? [] : ["description"])];
+    const stops = wholeSeconds(args.timeoutMs);
+    const used = ["command", ...(workdir === null && args.workdir !== undefined ? [] : ["workdir"]), ...(said === null ? [] : ["description"]), ...(stops === null ? [] : ["timeoutMs"])];
     const unread = readShellCommand(command).unread;
     return { title: "Run a shell command", used, lines: [
       ...shownLines(command, shown, 40, MAX_COMMAND_CHARS).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
-      ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
+      ...(unread === null ? [] : [`${NOT_READ} (${unread}), so it could not check it against the deny rules.`]),
       ...(call.afterWeb === undefined ? [] : [AFTER_WEB]),
       ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
+      ...(stops === null ? [] : [`AMC stops it after ${stops % 60 === 0 ? minutesOrSeconds(stops / 60, "minute") : minutesOrSeconds(stops, "second")} at the latest.`]),
       ...(said === null ? [] : [`The AI wrote: ${shownLines(said, shown, 3).join(" ")}`])] };
   }
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
   if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`,
     ...shownLines(wrapped(url!, shown), shown, 40).map((line, index) => (index === 0 ? `Address: ${line}` : `         ${line}`))] };
+  const words = call.toolName !== "web_search" ? null : typeof args.query === "string" ? [args.query] : Array.isArray(args.queries) ? args.queries : null;
+  if (words?.every(one => typeof one === "string")) return { title: "Search the web", used: [typeof args.query === "string" ? "query" : "queries"],
+    lines: [...words.flatMap(one => shownLines(one, shown, 40).map((line, index) => (index === 0 ? `Words: ${line}` : `       ${line}`))), ...whoSearches(workspace)] };
   return null;
 }
 

@@ -29,7 +29,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
     return withChat(browser, async ({ page, trouble }) => {
       await send(page, "When can they come?");
       await card(page).waitFor();
-      expect(await card(page).innerText()).toMatch(/^Claude cannot answer right now\.\s+Your words are kept\. Try again at (?:23:59|11:59\spm)\.\s+Try again$/i);
+      expect(await card(page).innerText()).toMatch(/^Claude cannot answer right now\.\s+Your words are kept\. Try again at (?:23:59|11:59\spm)\.\s+Try again\s+Go on when it is free again$/i);
       expect(await page.locator(".btn.go").count()).toBe(1);
       await page.waitForTimeout(400);
       await picture(page, "fail-1440-dark");
@@ -68,7 +68,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
       expect(await page.locator(".c-mark").innerText()).toBe("From here GPT answers. OpenAI got the chat up to this point.");
       expect(await page.locator(".c-you").allInnerTexts()).toHaveLength(3);
       const fork = chats.sent.find(({ path }) => path.endsWith("/fork"))!;
-      expect(fork.body).toMatchObject({ words: true, replaces: true, provider: "openai", model: GPT.model, upTo: 2 });
+      expect(fork.body).toMatchObject({ words: true, replaces: true, provider: "openai-responses", model: GPT.model, upTo: 2 });
       expect(await page.locator(".c-open").count()).toBe(5); // the old chat is replaced, not doubled
       expect(new URL(page.url()).search).not.toContain(old!);
       expect(trouble).toEqual([]);
@@ -81,6 +81,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
       await send(page, "A quick question");
       await page.getByRole("button", { name: "Let GPT answer" }).click();
       await expect.poll(() => last(page).locator(".c-text").innerText()).toBe(SHORT);
+      expect(chats.sent.filter(({ path }) => path.endsWith("/native-tasks")).map(({ body }) => [body.provider, body.prompt]))
+        .toEqual([["anthropic", "A quick question"], ["openai-responses", "A quick question"]]);
       expect(await page.locator(".c-open", { hasText: "A quick question" }).count()).toBe(1);
       await expect.poll(() => chats.sent.some(({ path }) => path.endsWith("/archive"))).toBe(true);
       expect(trouble).toEqual([]);
@@ -136,17 +138,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
     }, { chats });
   });
 
-  test("after a crash the chat is closed: one press asks the same in a new one", () => {
-    const chats = clinic({ say: (question) => (chats.sent.some(({ path }) => path.endsWith("/native-tasks")) ? { text: SHORT } : { text: `${question} `.repeat(9), waitAt: 60 }) });
+  test("after a crash the chat is closed: one press goes on in a new one with all that was said", () => {
+    const chats = clinic({ say: (question) => ({ text: `${question} `.repeat(9), waitAt: 60 }) });
     return withChat(browser, async ({ page }) => {
       await send(page, "When can they come?");
       await expect.poll(() => page.locator("#c-live").innerText()).toContain("When can they come?");
       chats.restart("crash");
       await card(page).waitFor();
-      expect(await card(page).innerText()).toMatch(/^AMC stopped before the answer was complete\.\s+Your words are kept\. This chat cannot go on, but a new one can take them\.\s+Ask in a new chat$/);
-      await page.getByRole("button", { name: "Ask in a new chat" }).click();
-      await expect.poll(() => last(page).locator(".c-text").innerText()).toBe(SHORT);
-      expect(chats.sent.find(({ path }) => path.endsWith("/native-tasks"))!.body).toMatchObject({ prompt: "When can they come?", provider: "anthropic" });
+      expect(await card(page).innerText()).toMatch(/^AMC stopped before the answer was complete\.\s+Your words are kept\. This chat cannot go on, but a new one can take all that was said\.\s+Go on in a new chat$/);
+      await page.getByRole("button", { name: "Go on in a new chat" }).click();
+      await expect.poll(() => chats.sent.find(({ path }) => path.endsWith("/fork"))?.body, { timeout: 10_000 }).toBeDefined();
+      await expect.poll(() => card(page).count(), { timeout: 10_000 }).toBe(0);
+      expect(await last(page).innerText()).toContain("When can they come?");
+      expect(await page.locator(".c-bar textarea").isEnabled()).toBe(true);
     }, { chats });
   });
 
@@ -180,7 +184,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
     const small = { provider: "ondevice", model: "made-up-small", name: "Small AI on this Mac", leaves: false, pictures: false };
     const chats = clinic({ keys: keyStore(), small: true, say: failing(1, { code: "DEVICE_LENGTH" }) });
     return withChat(browser, async ({ page, trouble }) => {
-      expect(await page.locator(".c-goes").innerText()).toBe("Your words stay on this computer.");
+      expect(await page.locator(".c-goes").innerText()).toBe("Your words stay on this computer. An answer costs nothing.");
       await send(page, "A very long question");
       await page.getByRole("button", { name: "Change my words" }).click();
       expect(await field(page).inputValue()).toBe("A very long question");

@@ -48,7 +48,7 @@ export function isAmcSecretEnv(name: string): boolean {
   return AMC_SECRET_ENV_PATTERN.test(name);
 }
 
-const PASSWORD_STORE_ENV_PATTERN = /^(?:BW_(?:SESSION|PASSWORD|CLIENTID|CLIENTSECRET)|OP_SESSION\w*|OP_SERVICE_ACCOUNT_TOKEN|OP_CONNECT_TOKEN)$/i;
+const PASSWORD_STORE_ENV_PATTERN = /^(?:BW_(?:SESSION|PASSWORD|CLIENTID|CLIENTSECRET)|OP_SESSION[\s\S]*|OP_SERVICE_ACCOUNT_TOKEN|OP_CONNECT_TOKEN)$/i;
 /**
  * Names that open a person's password store: a session, a password or a token of Bitwarden or 1Password. AMC itself keeps
  * them to ask the password program for a key (src/credentials/keyProgram.ts). No program that AMC starts for an AI gets
@@ -118,12 +118,12 @@ export function dummyProviderKeyEnv(): Record<string, string> {
  * and its PIN) and reads AMC's credential store. The child is AMC, not a model command; its shells get an allow-listed
  * environment without these.
  */
-const RUNTIME_CHILD_AMC_SECRETS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
+const RUNTIME_CHILD_AMC_SECRETS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_CREDENTIALS_STORE_KEY", "AMC_CREDENTIALS_FILE",
   "AMC_PKCS11_PIN", "AMC_PKCS11_PIN_FILE",
   "AMC_POSTGRES_URL_FILE", "AMC_PRIVACY_HASH_SALT"]; // its evidence store, and the salt its own trace hashes use
 
-/** Dropped from a Studio CLI-bridge child: the vault unlock variables, the credential-store pointer and the HSM PIN. */
-const BRIDGED_CLI_CHILD_DROPS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_CREDENTIALS_FILE",
+/** Dropped from a Studio CLI-bridge child: the vault unlock variables, the credential store's key and pointer and the HSM PIN. */
+const BRIDGED_CLI_CHILD_DROPS: readonly string[] = ["AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_CREDENTIALS_STORE_KEY", "AMC_CREDENTIALS_FILE",
   "AMC_PKCS11_PIN", "AMC_PKCS11_PIN_FILE"];
 
 /**
@@ -153,7 +153,7 @@ export function runtimeChildEnv(parent: NodeJS.ProcessEnv, inheritAll = false): 
   if (env.NODE_USE_ENV_PROXY === "1" && !env.NODE_OPTIONS?.includes(QUIET)) env.NODE_OPTIONS = [env.NODE_OPTIONS, QUIET].filter(Boolean).join(" ");
   if (env.NODE_TLS_REJECT_UNAUTHORIZED !== undefined) env.NODE_TLS_REJECT_UNAUTHORIZED = undefined;
   for (const key of ["HOME", "USERPROFILE", "AMC_HOME", "AMC_CONTROL_CHECKPOINT_DIR",
-    "AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE"]) {
+    "AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_VAULT_REMEMBER_FILE"]) {
     const path = env[key]?.trim();
     if (path && !isAbsolute(path)) env[key] = resolve(path);
   }

@@ -818,6 +818,7 @@
       "costs show",
       "credentials",
       "credentials agent",
+      "credentials ask",
       "credentials bind-search",
       "credentials describe",
       "credentials list",

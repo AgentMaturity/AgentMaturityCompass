@@ -8,9 +8,11 @@ import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
+import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
 import { keepsOwnInstruction } from "../../prompt/ownInstruction.js";
 import { OWN_WAY } from "../../you/ownWay.js";
 import { homeFolder } from "../../setup/homeFolder.js";
@@ -31,8 +33,11 @@ import { assertWayOut, earlierRecord, findAi, type AskAi } from "./askAi.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
+import { RECORD_DOES_NOT_CHECK_OUT } from "../../session/recordFaults.js";
+import { SessionHistoryRefused } from "../../session/sessionHistoryReader.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
 import { SettingsError } from "../../settings/settingsStore.js";
+import { assertYesHolds } from "../../trust/yesEnded.js";
 import { assertForOneStart, asSwitches, forOneStart } from "./forOneStart.js";
 import { AskRefusal, FAULT, LOCKED, MOVED, NEW_FOLDER, NEW_FOLDER_ASK, NO_COPY, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
 import { readShape } from "./shapeFile.js";
@@ -89,6 +94,7 @@ export function goToFolder(person: () => boolean): void {
   let own: string | null;
   try { own = homeFolder(person() ? "chat" : "status"); } catch (error) { throw new AskRefusal(error instanceof Error ? error.message : NEW_FOLDER); }
   if (own !== null) process.chdir(own);
+  assertYesHolds(process.cwd(), AskRefusal);
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
@@ -162,6 +168,7 @@ async function runQuestion(argv: readonly string[], question: string, opts: AskO
   registerAgentCommands(program, io);
   await program.parseAsync(["agent-loop", "run", ...argv, "--output-format", "stream-json", "--", "-"], { from: "user" });
   if (answer.refused !== null) {
+    if (held.some(saysRecordBroken)) throw new AskRefusal(RECORD_DOES_NOT_CHECK_OUT);
     const why = held.filter(line => !/^(approval mode|workspace trusted)/i.test(line));
     throw new AskRefusal(why.join("\n") || answer.refused || FAULT);
   }
@@ -203,10 +210,12 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     copies = earlier !== null;
     const named = opts.ai !== undefined ? splitAi(opts.ai) : opts.provider !== undefined || opts.model !== undefined ? { provider: opts.provider, model: opts.model }
       : { provider: earlier?.ai?.provider, model: earlier?.ai?.model ?? undefined };
-    const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
-    ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
+    const wanted = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
+    ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...wanted }, setupDeps(host.error, person()));
+    const address: { readonly baseUrl?: string; readonly credential?: string } = { ...wanted, ...(ai.baseUrl === undefined ? {} : { baseUrl: ai.baseUrl }) };
     assertWayOut(folder, ai);
     host.chosen?.(ai);
+    for (const note of agentRulesNote(folder, agentId)) host.error(note);
     await learnLocalModel(folder, ai.provider, ai.model);
     const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }) };
     assertForOneStart(opts.set, { thinking: false }, which);
@@ -224,7 +233,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       return;
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
-      ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
+      ...(address.baseUrl === undefined ? [] : ["--base-url", address.baseUrl]), ...(address.credential === undefined ? [] : ["--credential", address.credential]),
       "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);
@@ -236,6 +245,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     host.exit(exitCode);
   } catch (error) {
     const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message
+      : error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? RECORD_DOES_NOT_CHECK_OUT
       : copies && error instanceof SessionResumeRefused && error.code === "UNSUPPORTED_FORMAT" ? NO_COPY : FAULT;
     // The question may have gone out, so whoever went away meanwhile hears that it ended.
     if (answer.started && result === null) await told?.(answer.result(RUN_EXIT_CODES.failed), opts.quiet);

@@ -28,7 +28,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("my own AIs", { timeou
       expect(await kinds.getByRole("button").allInnerTexts()).toEqual(["Text", "Code", "Plan"]);
       await who.click();
       const rows = page.getByRole("dialog").locator('[data-act="take"]');
-      expect(await rows.count()).toBe(2); // GPT and Qwen are known here, and not in the person's menu
+      await expect.poll(() => rows.count()).toBe(2); // GPT and Qwen are known here, and not in the person's menu
       expect(await rows.nth(1).innerText()).toMatch(/^Quick one\s+claude-small · Your words go to Anthropic/);
       await rows.nth(1).click();
       expect(await who.getAttribute("aria-label")).toBe("Which AI answers: Quick one");
@@ -64,18 +64,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("my own AIs", { timeou
       await page.goto(base + "/integrations?open=key%3Aanthropic");
       const inMenu = page.getByRole("switch", { name: `Show ${claude.model} in my chat menu` });
       await inMenu.click();
-      await page.getByText("Claude is in your chat menu, in place 1.").waitFor();
+      await page.locator("#main").getByText("Claude is in your chat menu, in place 1.").waitFor();
       expect(order).toEqual([claude]);
       await page.getByLabel("Your own name for it").fill("For letters");
       await page.getByRole("button", { name: "Save the name" }).click();
-      await page.getByText(`${claude.model} is called For letters now.`).waitFor();
+      await page.locator("#main").getByText(`${claude.model} is called For letters now.`).waitFor();
       expect(order).toEqual([{ ...claude, called: "For letters" }]);
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 844 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
       await inMenu.click();
-      await page.getByText("For letters is out of your chat menu.").waitFor();
+      await page.locator("#main").getByText("For letters is out of your chat menu.").waitFor();
       expect(order).toEqual([]);
     }, {}, { instead: answer, chat: clinic() });
   });

@@ -8,7 +8,7 @@
  * xAI docs.grok.com/developers/rest-api-reference/inference/models; Ollama docs.ollama.com/api/tags.
  */
 import { z } from "zod";
-import type { ModelAbilities } from "./modelAbilities.js";
+import { endsOf, rememberEnds, type ModelAbilities } from "./modelAbilities.js";
 import { EFFORT_LEVELS } from "./reasoningParams.js";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -173,17 +173,14 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
 const LISTS: ReadonlyMap<string, CompanyList> = new Map([...Object.entries(COMPANY_LISTS),
   ["openai-responses", { ...COMPANY_LISTS.openai!, protocols: ["openai-responses"] }], ...Object.entries(LOCAL_LISTS)]);
 
-/** The end that a company named when AMC last read its list. Only a press reads a list, and AMC forgets this when it stops. */
-const ENDS = new Map<string, ReadonlyMap<string, string | true>>();
-/** The two ways to OpenAI share one list. */
-const listOf = (providerId: string): string => providerId === "openai-responses" ? "openai" : providerId;
+/** The end that a company named when AMC last read its list. Only a press reads a list, and what it said stays after a restart. */
 export function keepEnds(providerId: string, models: readonly Pick<CompanyModel, "id" | "ends">[]): void {
-  ENDS.set(listOf(providerId), new Map(models.flatMap(({ id, ends }) => ends === null ? [] : [[id, ends] as const])));
+  rememberEnds(providerId, models.flatMap(({ id, ends }) => ends === null ? [] : [[id, ends] as const]));
 }
-export const endOfModel = (providerId: string, model: string): string | true | null => ENDS.get(listOf(providerId))?.get(model) ?? null;
-
-/** Every end of this company that AMC knows now, by model. */
-export const endsOf = (providerId: string): Record<string, string | true> => Object.fromEntries(ENDS.get(listOf(providerId)) ?? []);
+export function endOfModel(providerId: string, model: string): string | true | null {
+  const ends = endsOf(providerId);
+  return Object.hasOwn(ends, model) ? ends[model]! : null;
+}
 
 /** The list this company or local server publishes; null when AMC knows none (Together, Fireworks, Azure: the name is typed). */
 export const companyListFor = (providerId: string): CompanyList | null => LISTS.get(providerId) ?? null;
@@ -213,22 +210,41 @@ export function chatModels(list: CompanyList, listed: readonly { readonly id: st
   const settled = models.filter((model) => !model.passing && model.ends === null && !PREVIEW.test(model.id));
   const suggested = list.strongest.map((line) => settled.find((model) => line.test(model.line ?? model.id))).find((model) => model !== undefined);
   return { models: models.map(({ id, name, pictures, maxOutput, reads, ends, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, reads, ends, leaves })), suggested: suggested?.id ?? null,
-    abilities: models.map(({ id, levels, stops, usual, maxOutput }) => ({ id, levels, stops, usual, longest: maxOutput })) };
+    abilities: models.map(({ id, levels, stops, usual, maxOutput, reads }) => ({ id, levels, stops, usual, longest: maxOutput, reads })) };
 }
 
+/** Nothing said about the thinking of a model. */
+export const UNSAID = { levels: null, stops: null, usual: null, longest: null } as const;
 /**
- * What a model server on this computer says about the thinking of one model. Ollama: `POST /api/show`, `thinking` with
- * `values` (yes, no or levels) and `default` (docs.ollama.com/api/show). llama.cpp: `GET /props`, `chat_template_caps`
- * of the model that it holds (its server README). Both read 2026-12-25.
+ * What a model server on this computer says about one model: its thinking, and whether it looks at pictures. Ollama:
+ * `POST /api/show`, `thinking` with `values` (yes, no or levels) and `default`, and "vision" in `capabilities`
+ * (docs.ollama.com/api-reference/show-model-details). llama.cpp: `GET /props`, `chat_template_caps` and `modalities` of the
+ * model that it holds (its server README). Both read 2026-12-28.
  */
-export const ONE_LOCAL_MODEL: Readonly<Record<string, { readonly path: string; readonly body?: (model: string) => Row; readonly says: (answer: Row) => ModelAbilities | null }>> = {
-  ollama: { path: "/api/show", body: (model) => ({ model }), says: ({ thinking }) => {
-    if (!isRow(thinking) || !Array.isArray(thinking.values)) return null;
+export interface LocalAnswer {
+  readonly path: string;
+  /** The question for one model. Without it the program gives one answer for all. */
+  readonly body?: (model: string) => Row;
+  /** That one answer is only about the model that the program holds. */
+  readonly holdsOne?: true;
+  readonly says: (answer: Row, model: string) => ModelAbilities | null;
+}
+export const ONE_LOCAL_MODEL: Readonly<Record<string, LocalAnswer>> = {
+  ollama: { path: "/api/show", body: (model) => ({ model }), says: ({ thinking, capabilities }) => {
+    const pictures = has(capabilities, "vision");
+    if (!isRow(thinking) || !Array.isArray(thinking.values)) return pictures === null ? null : { ...UNSAID, pictures };
     const { values } = thinking, { levels } = levelsIn(values), thinks = values.some((value) => value !== false);
-    return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null };
+    return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null, pictures };
   } },
-  llamacpp: { path: "/props", says: (answer) => {
-    const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels"));
-    return said.levels === null ? null : { ...said, usual: null, longest: null };
+  llamacpp: { path: "/props", holdsOne: true, says: (answer) => {
+    const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels")), pictures = flag(at(answer, "modalities", "vision"));
+    return said.levels === null && pictures === null ? null : { ...UNSAID, ...said, pictures };
+  } }
+};
+/** Who says which models look at pictures. LM Studio: `GET /api/v1/models`, `capabilities.vision` beside each `key` (lmstudio.ai/docs/developer/rest/list, read 2026-12-28). */
+export const LOCAL_PICTURES: Readonly<Record<string, LocalAnswer>> = { ...ONE_LOCAL_MODEL,
+  lmstudio: { path: "/api/v1/models", says: ({ models }, model) => {
+    const pictures = Array.isArray(models) ? flag(at(models.find((row) => at(row as Row, "key") === model) as Row, "capabilities", "vision")) : null;
+    return pictures === null ? null : { ...UNSAID, pictures };
   } }
 };

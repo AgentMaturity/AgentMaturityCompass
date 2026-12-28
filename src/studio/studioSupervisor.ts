@@ -12,6 +12,8 @@ import { initWorkspaceAsync } from "../workspaceInitializationAsync.js";
 import { adaptersConfigPath, initAdaptersConfigAsync } from "../adapters/adapterConfigStore.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { ensureSigningKeys } from "../crypto/keys.js";
+import { storeKeyForStudio } from "../credentials/credentialsVault.js";
+import { STORE_KEY_ENV } from "../credentials/rememberedStoreKey.js";
 import { vaultExists, unlockVault, vaultStatus } from "../vault/vault.js";
 import { agentDashboardDir, buildDashboard } from "../dashboard/build.js";
 import { serveDashboard } from "../dashboard/serve.js";
@@ -72,6 +74,8 @@ export interface StartStudioDaemonOptions {
   allowLocalDemoWorkspace?: boolean;
   apiPort?: number;
   dashboardPort?: number;
+  /** `amc up` without --no-remember: Studio opens a key store that another folder locked, and keeps the key of its own (src/credentials/rememberedStoreKey.ts). */
+  remember?: boolean;
 }
 
 function ensureDemoVaultPassphrase(hostDir: string): string {
@@ -645,11 +649,14 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   if (typeof options.dashboardPort === "number") {
     args.push("--dashboard-port", String(options.dashboardPort));
   }
+  const keys = options.remember === true && !options.hostDir ? storeKeyForStudio(workspace) : {};
+  if (keys.beside) args.push("--keys-beside", keys.beside);
 
   const child = spawn(process.execPath, args, {
     detached: true,
     stdio: ["ignore", outFd, errFd],
-    env: options.hostDir ? studioUpdateEnv(workspace) : networkEnvironment(withSavedNetwork(studioUpdateEnv(workspace), workspace))
+    env: options.hostDir ? studioUpdateEnv(workspace)
+      : { ...networkEnvironment(withSavedNetwork(studioUpdateEnv(workspace), workspace)), ...(keys.key === undefined ? {} : { [STORE_KEY_ENV]: keys.key }) }
   });
   // P0-62: a daemon that dies during startup is reported at once with its exit, and a live one is given
   // STUDIO_DAEMON_START_MS, not a fixed 6 s that a loaded host can outlast while the daemon is still booting.
@@ -691,10 +698,12 @@ function processCommandLine(pid: number): string | null {
   }
 }
 
+const NOT_RUNNING = "AMC is not running in this folder.";
+
 export function stopStudioDaemon(workspace: string): { stopped: boolean; message: string } {
   const state = readStudioState(workspace);
   if (!state || !state.pid) {
-    return { stopped: false, message: "Studio is not running." };
+    return { stopped: false, message: NOT_RUNNING };
   }
   // state.json is unsigned and outlives a crashed Studio, so its pid can be invalid or reused by another program:
   // only a pid whose command line carries the daemon entry (`amc up` spawns `cli.js _studio-daemon`) is signalled.
@@ -702,7 +711,7 @@ export function stopStudioDaemon(workspace: string): { stopped: boolean; message
     return { stopped: false, message: `Studio state names an invalid pid (${String(state.pid)}); nothing was signalled.` };
   }
   if (!processRunning(state.pid)) {
-    return { stopped: false, message: "Studio state exists but process is not running." };
+    return { stopped: false, message: NOT_RUNNING };
   }
   const commandLine = processCommandLine(state.pid);
   if (commandLine === null) {
@@ -718,7 +727,7 @@ export function stopStudioDaemon(workspace: string): { stopped: boolean; message
   try {
     process.kill(state.pid, "SIGTERM");
     clearStudioState(workspace);
-    return { stopped: true, message: `Sent SIGTERM to studio pid ${state.pid}` };
+    return { stopped: true, message: "AMC closes now. To open it again, type: amc up" };
   } catch (error) {
     return { stopped: false, message: String(error) };
   }

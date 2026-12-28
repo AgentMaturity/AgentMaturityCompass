@@ -144,7 +144,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
     expect(send.y + send.height).toBeLessThanOrEqual(900);
   }));
 
-  test("the terminal command opens the agent of this chat", () => open(async ({ page, console: at }) => {
+  test("the terminal command opens the agent of this chat", () => open(async ({ page, console: at, answers }) => {
+    answers.chat.agent = "reader";
     await page.evaluate(() => localStorage.setItem("amc-depth", "pro"));
     await page.goto(at + "/chat?agent=reader&chat=new");
     const command = page.locator(".cmd.pro");

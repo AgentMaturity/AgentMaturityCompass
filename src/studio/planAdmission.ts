@@ -2,20 +2,42 @@
  * What stops a signed plan (src/studio/nativeWorkflow.ts), in words that a person can act on. The page Schedules asks before
  * an owner signs, and Studio asks again before each question. The box "Keep working after I leave" has a switch of its own.
  */
+import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { acceptUnknownOption, budgetForAgent, budgetUsageSnapshot, loadVerifiedBudgetsConfig } from "../budgets/budgets.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { aiWords } from "../llm/aiFailures.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { killSwitchDenial } from "../runtime/killSwitch.js";
+import { listFits } from "../toolhub/listFits.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { monitorPinStatus } from "../trust/monitorPin.js";
 import { verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
+import { namesForPlan } from "./chatToolNames.js";
+import { byActionAllowed } from "./folderChatApproval.js";
 import { isPersonOnlyProvider, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { assertMonth } from "./personMonth.js";
 
-export interface PlanAsk { readonly ownerUserId: string; readonly agentId: string; readonly provider: string }
+/** `toolsDigest`: the signed list of tools under which an owner let the plan read this folder. Without it the plan opens no file. */
+export interface PlanAsk { readonly ownerUserId: string; readonly agentId: string; readonly provider: string; readonly toolsDigest?: string | undefined }
+
+/** Whether a plan can read the files of this folder now: the fingerprint that an owner signs with it, or why not, in words. */
+export function planReads(workspace: string): { readonly toolsDigest: string } | { readonly why: string } {
+  const list = loadVerifiedToolsConfigSnapshot(workspace);
+  if (!list.signatureValid || list.digestSha256 === null) return { why: "The signature of the tool list does not fit, so a plan cannot open files. An owner has to look at the page What an AI may do." };
+  if (!byActionAllowed(workspace)) return { why: "Here each step of an AI needs a yes, also when it only reads. So a plan cannot open files." };
+  if (!namesForPlan(selectSupportedNativeTools(list).map(({ name }) => name)).includes("fs.read")) return { why: "The rules of this folder do not let an AI read files. An owner can change that on the page What an AI may do." };
+  return { toolsDigest: list.digestSha256 };
+}
+/** The list may have new rules for commands only, as in a chat (src/toolhub/listFits.ts): a plan has no commands. */
+function readsRefusal(workspace: string, signed: string): string | null {
+  const now = planReads(workspace);
+  if ("why" in now) return now.why;
+  return listFits(workspace, signed, loadVerifiedToolsConfigSnapshot(workspace)) ? null
+    : "The tools of this folder changed after an owner signed this plan. Press Change, look at the plan and sign it again.";
+}
 
 /** The first reason why no plan starts in this workspace, whoever signed it, or null. */
 export function plansOff(workspace: string, unfencedCommands: boolean): string | null {
@@ -30,7 +52,7 @@ export function plansOff(workspace: string, unfencedCommands: boolean): string |
 }
 
 /** Why this plan may not ask now, or null. Read again before each question: an owner can stop the work at any time. */
-export function planRefusal(workspace: string, unfencedCommands: boolean, { ownerUserId, agentId, provider }: PlanAsk): string | null {
+export function planRefusal(workspace: string, unfencedCommands: boolean, { ownerUserId, agentId, provider, toolsDigest }: PlanAsk): string | null {
   const off = plansOff(workspace, unfencedCommands);
   if (off) return off;
   if (isPersonOnlyProvider(provider)) return "This AI answers only while you are here. Choose an AI with a key, or one on this computer.";
@@ -38,7 +60,7 @@ export function planRefusal(workspace: string, unfencedCommands: boolean, { owne
   if (!owner?.roles.includes("OWNER") || owner.roles.includes("AGENT")) return "The person who signed this plan is not an owner here now. Another owner can sign it again.";
   if (killSwitchDenial(workspace, { kind: "model", agentId, providerId: provider })) return "Work is stopped here. An owner can open it again.";
   if (activeFreezeStatus(workspace, agentId).active) return `Work under the name ${agentId} is stopped. An owner can open it again on the page Agents.`;
-  return null;
+  return toolsDigest === undefined ? null : readsRefusal(workspace, toolsDigest);
 }
 
 /** The limit in dollars that the person who signed the plan has for a month, when nothing is left of it, or null. */

@@ -3,11 +3,12 @@ import { isPdf, readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
 import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
+import { needle } from "../look/icons.js";
 import { btn, line } from "../look/kit.js";
 import {
   COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
 } from "./ais.js";
-import { field, keepDraft, write } from "./bar.js";
+import { allowed, field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { canAside } from "./aside.js";
 import { inMenu, now, openChat } from "./flow.js";
@@ -32,6 +33,9 @@ import { along, startsOver } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
 
+/** A button of the row under the field that has no room now stands in "More". A box, and later the focus, goes there. */
+export const inRow = (button) => (button?.matches(".c-tools > *") && button.getClientRects().length === 0 ? document.querySelector(".c-more") : button);
+
 let anchor = () => undefined;
 /** The page can be drawn anew behind an open box. Its button is then another element, and the box holds on to that one. */
 export function hold() {
@@ -40,9 +44,17 @@ export function hold() {
   if (button) button.dataset.near = "";
 }
 export function menu({ show }, button, title, content, look = "") {
-  if (!button?.closest("#pop")) anchor = bookmark(button); // a box that a line of a box opens stands at the same place
+  if (!button?.closest("#pop")) anchor = bookmark(inRow(button)); // a box that a line of a box opens stands at the same place
   hold();
   show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
+}
+
+/** What has no room in the row under the field now (look/parts/bar.css). */
+function rest(_, button, api) {
+  const view = now(api.state), use = allowed(view), tune = document.querySelector('.c-tools > [data-act="tune"]');
+  menu(api, button, "More", html`${line(use.icon, use.name, { act: "may", text: "What the AI may use in this chat" })}${
+    inRow(tune) !== tune && line("sliders", "How the AI works in this chat", { act: "tune", text: view.level })}<button type="button" data-act="surfaces">${
+    needle(23)}<span><strong>AMC’s own tools</strong></span></button>`);
 }
 
 /* ---- who answers ---- */
@@ -243,8 +255,10 @@ function may(_, button, api) {
     ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
-    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
+    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: Boolean(chat) || locked || !ready,
       text: ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
+    ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
+      text: view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
     ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
@@ -266,14 +280,15 @@ async function newAccess(_, __, api) {
   field()?.focus();
 }
 
-function use(what, _, api) {
+/** `copy`: the name of the copy of the folder that the chat works in (copyFolder.js). */
+export function use(what, _, api, copy) {
   const view = now(api.state), web = what === "web", folder = what === "folder" ? view.can.scope.digest : null;
   api.shut();
   if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
   if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
   const plain = api.state.without && { without: false, notice: "" };
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web, ...plain }); // chosen now, not only usual
-  api.draw({ web, folder, setup: null, ...plain, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web && copy === view.folderCopy) return void api.set({ web, ...plain }); // chosen now, not only usual
+  api.draw({ web, folder, setup: null, ...plain, settings: copy ? { ...staying(api.state.settings), folderCopy: copy } : staying(api.state.settings, view.folderCopy ? null : folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");
@@ -428,7 +443,7 @@ function skill(name, _, api) {
 
 export const acts = {
   ...usualActs, ...webActs, ...offerActs,
-  who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
+  "bar-more": rest, who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-setup": async (name, _, api) => takeSetup(api, name),
   "take-all": (index, _, api) => moveOn(api, offered[index]),

@@ -47,8 +47,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page in 
   const lines = (page: Page) => page.locator("#set-part h3:visible").allInnerTexts();
 
   test("a person changes how the app starts and quits, and Pro shows the rest", () => open(async (page) => {
-    await page.getByRole("button", { name: "Ask me", pressed: true }).waitFor();
-    expect((await lines(page)).slice(0, 3)).toEqual(["Start AMC with this Mac", "When you quit AMC", "Version"]);
+    await page.getByRole("button", { name: "Ask me", exact: true, pressed: true }).waitFor();
+    const visible = await lines(page);
+    expect(visible.slice(0, 3)).toEqual(["Version", "What is new", "Check this AMC"]);
+    expect(visible.filter(title => title.includes("Mac") || title === "When you quit AMC")).toEqual(["Start AMC with this Mac", "When you quit AMC"]);
+    expect(visible).not.toContain("Show AMC in the menu bar");
     await page.getByRole("button", { name: "Keep it running" }).click();
     await page.getByRole("button", { name: "Keep it running", pressed: true }).waitFor();
     await expect.poll(() => page.locator("#live").textContent()).toContain("When you quit AMC: Keep it running.");
@@ -68,7 +71,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page in 
   }));
 
   test("the search finds a line for Pro, and it works there", () => open(async (page) => {
-    await page.getByRole("button", { name: "Ask me" }).waitFor();
+    await page.getByRole("button", { name: "Ask me", exact: true }).waitFor();
     await page.getByRole("searchbox", { name: "Look for a setting" }).fill("caffeinate");
     await page.getByRole("switch", { name: "Keep this Mac awake" }).click();
     await page.getByRole("switch", { name: "Keep this Mac awake", checked: true }).waitFor();
@@ -77,13 +80,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page in 
   test("an app that does not answer gets a sentence, and a browser gets nothing", async () => {
     await open(async (page) => { await page.getByText("The app did not say how it is set.").waitFor(); }, { there: false });
     await open(async (page) => {
-      await page.getByRole("heading", { name: "Version" }).waitFor();
+      await page.getByRole("heading", { name: "Version", exact: true }).waitFor();
       expect(await page.getByText("Start AMC with this Mac").count()).toBe(0);
     }, { userAgent: "test" });
   });
 
   for (const width of [1440, 390]) for (const colorScheme of ["dark", "light"] as const) test(`everything can be read and pressed, ${width} ${colorScheme}`, () => open(async (page, trouble) => {
-    await page.getByRole("button", { name: "Ask me" }).waitFor();
+    await page.getByRole("button", { name: "Ask me", exact: true }).waitFor();
     await page.evaluate(() => { document.documentElement.dataset.depth = "pro"; });
     await picture(page, `settings-mac-${width}-${colorScheme}`);
     expect(trouble).toEqual([]); // before the measuring, which has a warning of its own

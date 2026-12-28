@@ -422,6 +422,7 @@ describe("taking and giving skills", () => {
     expect(readAddress(url + "/tree/release/letter/SKILL.md", "")).toEqual({ ...source, commit: "", ref: "release", folder: "letter" });
     expect(readAddress(url, commit, "stable")).toEqual({ ...source, ref: "stable" });
     for (const bad of ["abcdef0", "-main", "x..y", "a.lock", "a//b"]) expect(() => readAddress(url, bad)).toThrow(/cannot read this version/);
+    expect(() => readAddress(url, "abc1234")).toThrow(/whole commit/);
     expect(() => readAddress("http://code.example/team", commit)).toThrow(/https/);
     expect(() => readAddress("https://ada@code.example/team", commit)).toThrow(/name or a password/);
   });

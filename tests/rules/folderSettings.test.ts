@@ -88,6 +88,10 @@ test("Git commands need the parent repository only below its root", () => {
   expect(gitBeginsAbove(at.project, "git status")).toBe(false);
   expect(gitBeginsAbove(repo, "git status")).toBe(false);
   expect(gitBeginsAbove(child, "git status")).toBe(true);
+  expect(gitBeginsAbove(child, "git diff --no-index a b")).toBe(false);
+  for (const command of ["git diff", "git diff --no-indexx a", "git diff --no-index a b && git status"]) {
+    expect(gitBeginsAbove(child, command), command).toBe(true);
+  }
   expect(gitBeginsAbove(join(link, "app"), "git status")).toBe(true);
   for (const command of ["echo git status", "git init && git status", "git clone local copy && git status"]) {
     expect(gitBeginsAbove(child, command)).toBe(false);

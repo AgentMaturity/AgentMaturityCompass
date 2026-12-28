@@ -42,7 +42,7 @@ const stillMay = (context: OwnerRouteContext) => (): void => {
 export async function handleKeyProgramRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   try {
-    if (pathname !== "/api/v1/key-program" || method !== "POST") return false;
+    if (!(pathname === "/api/v1/key-program" && method === "POST")) return false;
     const owner = ownerOf(context), { workspace } = context, input = await ownerInput(req, context, body, NOTHING);
     try {
       refuseAgent(workspace);

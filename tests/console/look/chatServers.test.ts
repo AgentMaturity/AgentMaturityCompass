@@ -114,7 +114,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the tool programs of 
         await page.getByText("calendar did not start, so this chat works without it.").waitFor();
         await open.click();
         await box.getByText("This chat keeps the tool programs that it began with.").waitFor();
-        expect(await box.getByRole("switch").count()).toBe(0);
+        const kept = box.getByRole("region", { name: "Tool programs" });
+        expect(await kept.locator("li strong").allTextContents()).toEqual(["notes:", "calendar:"]);
+        expect(await kept.getByRole("switch").count()).toBe(0);
         await picture(page, `servers-kept-${width}-${mode}`);
         expect(trouble).toEqual([]);
         for (const measure of [faint, cutOff, outOfReach, tooSmall]) expect(await measure(page), measure.name).toEqual([]);
@@ -129,7 +131,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the tool programs of 
       await page.locator("#c-in").fill("When do we close?");
       await page.locator("#c-in").press("Enter");
       await expect.poll(() => page.locator(".c-turn.is-last .c-text").innerText()).toBe(SHORT);
-      await page.getByText("Your question goes out without tool programs. notes changed since somebody allowed it.").waitFor();
+      await page.locator("#toast").getByText("Your question goes out without tool programs. notes changed since somebody allowed it.").waitFor();
       expect(chats.sent.map(({ body }) => [body.tools, body.mcp])).toEqual([["workspace", ["user:notes"]], ["none", undefined]]);
     }, { chats, at: "?chat=new" });
   });

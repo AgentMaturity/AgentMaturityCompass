@@ -1,8 +1,16 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { listUsers } from "../src/auth/authApi.js";
+import { chatNumber } from "./helpers/aboutYouChat.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { imageInput } from "./fixtures/nativeAcpImageRuntime.js";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, test } from "vitest";
 import { canonicalToolSchemaBytes } from "../src/llm/request/requestSpec.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { chatsOperations } from "../src/studio/chatsOpenapi.js";
+import { nativeTaskEndpoints, nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
 import { NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
 import type { NativeTaskView } from "../src/studio/nativeTaskTypes.js";
 import { loadVerifiedToolsConfigSnapshot, signToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
@@ -40,6 +48,105 @@ const goOn = (at: PublicTaskFixture, id: string, clientRequestId = randomUUID(),
 const kinds = async (at: PublicTaskFixture, id: string): Promise<string[]> => (await at.poll(id)).events.map(event => event.kind);
 
 describe("chats of the terminal on the page", { timeout: 420_000 }, () => {
+  test.each([false, true])("a whole copy keeps the open question only after the writer exits (new tools %s)", async newTools => {
+    const at = await start({ alone: true });
+    // Studio and the new chat both check the actual writer of the signed record.
+    const writer = spawn(process.execPath, ["--input-type=module", "-e", `
+      import { SessionService } from "./dist/session/sessionService.js";
+      const chat = new SessionService(process.argv[1]);
+      chat.open({ agentId: "default", harnessVersion: "chat", compositionDigest: "a".repeat(64), policyDigest: "b".repeat(64) });
+      chat.startTurn({ trigger: "user" });
+      chat.recordUserMessage("What stands in the long file?");
+      chat.startStep();
+      chat.recordAssistantBlock({ blockIndex: 0, blockKind: "text", stopReason: "end_turn", content: "A repeated line." });
+      chat.endStep({ stopReason: "end_turn", usage: null });
+      chat.endTurn({ reason: "complete" });
+      chat.sealTurn();
+      chat.startTurn({ trigger: "user" });
+      chat.recordUserMessage("What is the last line?");
+      process.send(chat.sessionId);
+      process.stdin.on("end", () => process.exit(0)).resume();
+    `, at.workspace], { stdio: ["pipe", "ignore", "inherit", "ipc"] });
+    const input = writer.stdin!, exited = once(writer, "exit");
+    try {
+      const [id] = await Promise.race([once(writer, "message"), exited]);
+      if (typeof id !== "string") throw new Error("The writer stopped before sending its chat number.");
+      const store = new NativeTaskDescriptors(at.workspace);
+      const parent = chatNumber(at.workspace, id, listUsers(at.workspace)[0]!.userId, {
+        tools: "workspace", toolsDigest: at.operator.toolsDigest, toolNames: ["bash"]
+      });
+      if (newTools) {
+        appendFileSync(toolsConfigPath(at.workspace), "\n# current rules\n");
+        signToolsConfig(at.workspace);
+      }
+      const copy = () => at.request(at.taskPath(parent, "fork"), { body: { clientRequestId: randomUUID(),
+        expectedRevision: 1, whole: true, ...(newTools ? { newTools: true, replaces: true } : {}) } });
+      expect(await copy()).toMatchObject({ status: 409, body: { code: "NATIVE_TURN_BUSY" } });
+      expect(store.list(true).map(row => row.taskId)).toEqual([parent]);
+      input.end();
+      await exited;
+      const response = await copy();
+      expect(response.status, JSON.stringify(response.body)).toBe(202);
+      const child = response.body.data as NativeTaskView;
+      expect((await at.poll(child.taskId)).events.filter(event => event.kind === "user").map(event => event.text))
+        .toEqual(["What stands in the long file?", "What is the last line?"]);
+      if (newTools) {
+        expect(store.read(parent)?.continuedBy).toBe(child.taskId);
+        expect(store.read(child.taskId)?.toolsDigest).toBe(loadVerifiedToolsConfigSnapshot(at.workspace).digestSha256);
+      }
+    } finally {
+      if (!input.writableEnded) input.end();
+      await exited;
+    }
+  });
+
+  test("a changed record stops listing, searching and continuing a terminal chat", async () => {
+    const at = await start({ alone: true }), { id } = terminalChat(at.workspace);
+    expect((await listed(at)).chats[0]?.number).toBe(id);
+    const ledger = openLedger(at.workspace);
+    try {
+      for (const name of ["protect_evidence_immutable", "no_update_evidence"]) ledger.db.exec(`DROP TRIGGER IF EXISTS ${name}`);
+      expect(ledger.db.prepare("UPDATE evidence_events SET writer_sig = 'changed' WHERE session_id = ? AND event_type = 'user/message'").run(id).changes).toBe(1);
+    } finally { ledger.close(); }
+    for (const response of [await at.request(TERMINAL + AGENT), await at.request("/api/v1/chats/search" + AGENT, { body: { words: "long file" } }), await goOn(at, id)]) {
+      expect(response).toMatchObject({ status: 409, body: { code: "NATIVE_TAMPERED", error: expect.stringContaining("amc session check") } });
+      expect(JSON.stringify(response.body)).not.toContain("What stands in the long file?");
+    }
+  });
+
+  test.each(["terminal", "page", "removed"])("going on from the terminal or page with an unanswered picture (%s)", async source => {
+    const at = await start({ alone: true }), { id, session } = terminalChat(at.workspace, { provider: "stub", open: true });
+    const image = imageInput();
+    session.startTurn({ trigger: "user" });
+    session.recordUserMessage("What is this?");
+    session.recordUserAttachment({ kind: "image", filename: image.filename, mimeType: image.mediaType, content: image.bytes });
+    session.endTurn({ reason: "complete" });
+    session.sealTurn();
+    session.releaseWithoutClosing();
+    const parent = source === "terminal" ? null : chatNumber(at.workspace, id, listUsers(at.workspace)[0]!.userId);
+    const store = new NativeTaskDescriptors(at.workspace);
+    if (source === "removed") {
+      const message = at.history(id).events.find(row => row.event_type === "user/message")!;
+      const ledger = openLedger(at.workspace);
+      try { ledger.pruneEventPayloadColumns([message.id], Date.now()); } finally { ledger.close(); }
+    }
+    const response = parent === null ? await goOn(at, id) : await at.request(at.taskPath(parent, "fork"), {
+      body: { clientRequestId: randomUUID(), expectedRevision: 1, whole: true }
+    });
+    if (source === "removed") {
+      expect(response).toMatchObject({ status: 409, body: { code: "NATIVE_FORK_TAMPERED" } });
+      expect(store.list(true).map(row => row.taskId)).toEqual([parent]);
+      return;
+    }
+    expect(response.status, JSON.stringify(response.body)).toBe(202);
+    const copy = response.body.data as NativeTaskView;
+    expect(copy.state).toBe("idle");
+    if (parent !== null) expect(store.read(copy.taskId)?.forkedFrom).toMatchObject({ taskId: parent, stepsStay: true });
+    const rows = at.history(copy.sessionId!).events;
+    expect(rows.filter(row => row.event_type === "user/message")).toHaveLength(2);
+    expect(rows.some(row => row.event_type === "tool/call" || row.event_type === "user/attachment")).toBe(false);
+  });
+
   test("a person alone reads one and goes on in it with all of its steps", async () => {
     const at = await start({ alone: true }), model = await lmStudioStandIn();
     try {
@@ -151,4 +258,20 @@ test("a signed setup keeps helpers at the level of the chat", async () => {
   expect(result).toMatchObject({ status: 409, body: { code: "NATIVE_SETUP_LOOSER" } });
   expect(JSON.stringify(result.body)).toContain("How hard helpers think");
   expect(new NativeTaskDescriptors(at.workspace).list(true)).toEqual([]);
+});
+
+test("the public chat API describes a record refusal before reading, searching or continuing", () => {
+  const paths = chatsOperations();
+  for (const [path, method] of [[TERMINAL, "get"], [TERMINAL + "/{session}/go-on", "post"], ["/api/v1/chats/search", "post"]] as const) {
+    expect(paths[path]?.[method]?.responses).toHaveProperty("409");
+  }
+  expect(paths[TERMINAL + "/{session}/go-on"]?.post?.responses).toHaveProperty("202");
+});
+
+test("the public chat API distinguishes asking for all steps from seeing which ones stayed behind", () => {
+  expect(nativeTaskEndpoints()["/api/v1/native-tasks/{taskId}/fork"]?.post?.responses).toHaveProperty("202");
+  const schemas = nativeTaskSchemas();
+  expect(schemas.NativeTaskFork).toMatchObject({ properties: { whole: { const: true }, words: { const: true }, stepsStay: { const: true }, newTools: { const: true } } });
+  expect(schemas.NativeTask).toMatchObject({ properties: { stepsStayed: { const: true } } });
+  expect(schemas.NativeTask).not.toMatchObject({ required: expect.arrayContaining(["stepsStayed"]) });
 });

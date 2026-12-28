@@ -37,6 +37,12 @@ vi.mock("../src/skills/pluginGitFetch.js", async importOriginal => {
     : real.withFetchedPlugin(source, home, workspace, use, internal)) as typeof real.withFetchedPlugin };
 });
 
+const warning = vi.hoisted(() => vi.fn());
+vi.mock("../src/enforce/evidenceEmitter.js", async original => ({ ...await original<object>(), emitGuardEvent: warning }));
+const { readAddress, fetchFrom } = await import("../src/skills/gitAddress.js");
+const destination = vi.hoisted(() => vi.fn());
+vi.mock("../src/net/outgoing.js", async original => ({ ...await original<object>(), checkWayOut: destination }));
+
 const { checkGitPluginSource, withFetchedPlugin } = await import("../src/skills/pluginGitFetch.js");
 const { registerSkillsCommands } = await import("../src/cli-skills-commands.js");
 const { readSkillTrust } = await import("../src/skills/skillTrustStore.js");
@@ -128,7 +134,8 @@ describe("URL and commit check (before any git call)", () => {
     ["https://host/re po.git", "spaces, control characters"], ["https://host/repo.git\n", "spaces, control characters"],
     ["https://hóst/repo.git", "non-ASCII"], ["https://host/r\u0000", "control characters"], ["", "empty or longer"], [`https://h/${"a".repeat(2050)}`, "empty or longer"],
     ["https:///repo.git", "a host AMC cannot record as written"], ["https://host\\evil/repo.git", "a host AMC cannot record as written"],
-    ["https://[::1/repo.git", "not a valid URL"]
+    ["https://[::1/repo.git", "not a valid URL"],
+    ["https://localhost/repo.git", "public"], ["https://127.0.0.1/repo.git", "public"], ["https://[::1]/repo.git", "public"]
   ])("refuses %j", (url, words) => {
     expect(() => checkGitPluginSource(url, SHA)).toThrow(words);
     expect(spawn.calls).toEqual([]);
@@ -136,6 +143,10 @@ describe("URL and commit check (before any git call)", () => {
 
   it.each(["main", "v1.0.0", "0123456", SHA.toUpperCase(), "a".repeat(64), `${SHA}\n`])("refuses commit %j", commit => {
     expect(() => checkGitPluginSource("https://host/repo.git", commit)).toThrow("--commit needs the full 40-character lowercase commit id");
+  });
+
+  it("asks for the newest version when no commit is supplied", () => {
+    expect(checkGitPluginSource("https://host.example.test/r.git")).toEqual({ url: "https://host.example.test/r.git", host: "host.example.test", commit: "" });
   });
 
   it("accepts an https URL and names its host", () => {
@@ -195,6 +206,19 @@ describe("fetch from a local repository", () => {
         GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", GIT_PROTOCOL_FROM_USER: "0" });
     }
     expect(temp.startsWith(join(amcHome, "state", "plugin-git-"))).toBe(true);
+  });
+
+  it("checks the repository destination and passes the checked address to Git", async () => {
+    const source = { url: "https://host.example.test/r.git", commit: "a".repeat(40) };
+    spawn.override = call => call.args.includes("fetch") ? { ...call, cmd: process.execPath, args: ["-e", "process.exit(128)"] } : call;
+    destination.mockResolvedValueOnce({ addresses: ["127.0.0.1"], decision: { allowed: false } });
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow(/public/);
+    expect(spawn.calls.some(call => call.args.includes("fetch"))).toBe(false);
+    destination.mockResolvedValueOnce({ addresses: ["8.8.8.8"], decision: { allowed: true } });
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow(/git fetch failed/);
+    expect(spawn.calls.find(call => call.args.includes("fetch"))?.options.env).toMatchObject({
+      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.curloptResolve", GIT_CONFIG_VALUE_0: "host.example.test:443:8.8.8.8"
+    });
   });
 
   it("the default (command line) path allows https and no other protocol", async () => {
@@ -456,5 +480,51 @@ describe("amc skills add-plugin --git", () => {
     await amc("skills", "add-plugin");
     expect(err.join("\n")).toContain("Give a local plugin folder, or --git");
     expect(spawn.calls).toEqual([]);
+  });
+});
+
+describe("the repository address on the page", () => {
+  const url = "https://host.example.test/r.git";
+  const privateAddress = "AMC needs a public repository address. It takes nothing from an address inside your network. Nothing was changed.";
+
+  it("asks the company proxy to resolve the name and records who checked it", async () => {
+    const proxy = "http://proxy.example.test:8080", repo = repository(pluginFiles());
+    vi.stubEnv("HTTPS_PROXY", proxy);
+    vi.stubEnv("https_proxy", proxy);
+    destination.mockResolvedValueOnce({ addresses: [], throughProxy: true, decision: { allowed: true } });
+    // Capture the HTTPS invocation, then give Git the local fixture for the transfer.
+    spawn.override = call => call.args.includes("fetch") ? {
+      ...call, args: call.args.map(arg => arg === url ? repo.bare : arg.replace("protocol.https.allow", "protocol.file.allow")),
+      options: { ...call.options, env: { ...call.options.env, GIT_ALLOW_PROTOCOL: "file" } }
+    } : call;
+    expect(await fetchFrom(readAddress(url, repo.commit), ws, async fetched => fetched.commit)).toBe(repo.commit);
+    const fetch = spawn.calls.find(call => call.args.includes("fetch"))!;
+    expect(fetch.args).toContain(url);
+    expect(fetch.options.env?.https_proxy).toBe(proxy);
+    expect(fetch.options.env).not.toHaveProperty("GIT_CONFIG_KEY_0");
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ workspace: ws, moduleCode: "NETWORK",
+      reason: "The proxy looked up this address. AMC did not check it.",
+      meta: { host: "host.example.test", port: 443, lookedUp: "looked up by the proxy" } }));
+  });
+
+  it("names the unresolved host to Git callers and suggests checking the connection on the page", async () => {
+    destination.mockResolvedValue({ addresses: [], unresolved: true, decision: { allowed: false } });
+    const source = readAddress(url, "");
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow("git fetch failed: could not resolve host host.example.test");
+    await expect(fetchFrom(source, ws, vi.fn())).rejects.toThrow("AMC does not reach this address. Check it, and check the connection of this computer and its proxy.");
+    expect(gitVerbs()).not.toContain("fetch");
+  });
+
+  it.each(["10.0.0.5", "office.internal"])("explains why %s is private at entry and at fetch", async host => {
+    const address = "https://" + host + "/tools.git";
+    expect(() => readAddress(address, "")).toThrow(privateAddress);
+    await expect(fetchFrom({ url: address, commit: "" }, ws, vi.fn())).rejects.toThrow(privateAddress);
+    expect(spawn.calls).toEqual([]);
+  });
+
+  it("stops before fetching when a public name resolves inside the network", async () => {
+    destination.mockResolvedValueOnce({ addresses: ["10.0.0.5"], decision: { allowed: false } });
+    await expect(fetchFrom(readAddress(url, ""), ws, vi.fn())).rejects.toThrow(privateAddress);
+    expect(gitVerbs()).not.toContain("fetch");
   });
 });

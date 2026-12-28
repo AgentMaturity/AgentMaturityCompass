@@ -1,10 +1,10 @@
 /**
  * The words of a chat, copied so that another AI can go on: what its person wrote, and the answers that were finished.
  *
- * `./forkConversation.ts` copies a conversation exactly, so it has to refuse what belongs to one AI company. Google reads
- * back its own part of a Gemini answer only behind the request that made it, in the same session, and Ollama binds its
- * tool calls in the same way (src/llm/request/requestSources.ts). A copy in a new session has no such request. Words need
- * none: they go along as plain text, between any two AIs, without the thinking, the old instructions and the marks of the
+ * `./forkConversation.ts` copies a conversation exactly, so it has to refuse what belongs to one AI. Google reads back its
+ * own part of a Gemini answer only behind the request that made it, in the same session, and a copy has no such request. A
+ * tool call of Ollama goes back only to the model that made it (src/llm/request/requestSources.ts). Words need none of
+ * this: they go along as plain text, between any two AIs, without the thinking, the old instructions and the marks of the
  * old AI. A tool call, a file, a picture or a sound is no text, so a conversation that holds one is refused, unless the
  * person was told that these stay in the old chat (`stepsStay`).
  */
@@ -32,13 +32,14 @@ const turnOf = (row: EvidenceEvent): number | null => extractEnvelope(row.meta_j
 
 /**
  * Gives a message of the person its number in the chat, counted from 1, and null to a row that belongs to the message
- * before it. In a turn only the first row of the person begins a message; a copied message stands outside a turn.
+ * before it. In a turn only the first row of the person begins a message. A copied message stands outside a turn, so its
+ * second part, for example a picture beside the words, says itself that it belongs to it (./forkConversation.ts).
  */
 export function messageCounter(): (row: EvidenceEvent) => number | null {
   let count = 0, last: number | null = null;
   return row => {
     const turn = turnOf(row);
-    if (turn !== null && turn === last) return null;
+    if (turn === null ? (JSON.parse(row.meta_json) as { sameMessage?: unknown }).sameMessage === true : turn === last) return null;
     last = turn;
     return ++count;
   };
@@ -55,11 +56,13 @@ function textOf(workspace: string, row: EvidenceEvent): string {
 }
 const onlyWords = (): never => historyRefuse("UNSUPPORTED_FORMAT", "This part of the chat used tools, files, pictures or sound, and AMC can copy only words. Go on from an earlier message, or start a new chat.");
 
-/** The turns whose answer the person got to the end, or to the length that they allowed. */
+/** The endings after which every text of an answer is whole: its end, the length or the steps that the person allowed, and
+ *  "blocked", where it hands the person a question or a plan (src/agent/handOver.ts). A stopped one can end in the middle of a word. */
+const WHOLE_ANSWER: readonly string[] = ["complete", "max_tokens", "max_steps", "blocked"];
 function finishedTurns(rows: readonly EvidenceEvent[]): ReadonlySet<number> {
   return new Set(rows.flatMap(row => {
     const ending = row.event_type === "turn/end" ? readTurnEndMeta(row.meta_json) : null;
-    return ending?.reason === "complete" || ending?.reason === "max_tokens" ? [ending.turn] : [];
+    return ending !== null && WHOLE_ANSWER.includes(ending.reason) ? [ending.turn] : [];
   }));
 }
 

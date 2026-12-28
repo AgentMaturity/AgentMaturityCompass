@@ -24,7 +24,7 @@ function went({ reads, went: list }) {
   return html`<section class="block" id="went"><h2>What went out</h2><p class="soft">In the last 30 days, as the signed records say. A record names the place, not the words. An add-on that you took from an address, a try of the way out and a look for a newer version are not counted here.</p>${inside}</section>`;
 }
 
-export const render = (s) => html`${lede("AMC sends nothing to its maker.", "What leaves goes where you send it.", "It does not look for new versions by itself. Your chats, records, keys and settings lie on this computer.")}
+export const render = (s) => html`${lede("AMC sends nothing to its maker.", "What leaves goes where you send it.", "It looks for a new version by itself only when you chose that. Your chats, records, keys and settings lie on this computer.")}
   <section class="block"><h2>Ways out</h2><ul class="s-rows">${s.ways.map(way(s))}</ul></section>
   ${went(s)}
   <section class="block"><h2>What AMC does not see</h2><p>Programs beside AMC send on their own, for example Claude Code or a tool program on this computer. An AI company keeps what it got by its own rules.</p>

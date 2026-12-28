@@ -1,8 +1,9 @@
-import type { NativeValidationStatus } from "../agent/nativeValidation.js";
+import type { NativeValidationCheckResult, NativeValidationStatus } from "../agent/nativeValidation.js";
+import { parseNativeValidationResult } from "../agent/nativeValidationResult.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
 import { turnCheckFrom, type TurnCheckRow } from "../agent/turnVerification.js";
 import { TERMINAL_STATES } from "../actions/receiptStates.js";
-import { parseExecutionStatus } from "../execution/executionContract.js";
+import { parseExecutionStatus, type ExecutionStatus } from "../execution/executionContract.js";
 
 /** Only the fields chat actually displays, not a fabricated full run summary. */
 export interface NativeChatChildSummary {
@@ -10,7 +11,9 @@ export interface NativeChatChildSummary {
   readonly driverStatus: "idle" | "failed";
   readonly assistantText: readonly string[];
   readonly endings: readonly { readonly reason: TurnEndReason; readonly turn?: number }[];
-  readonly validation?: { readonly status: NativeValidationStatus };
+  readonly validation?: { readonly status: NativeValidationStatus; readonly turn?: number; readonly checks?: readonly NativeValidationCheckResult[] };
+  /** How far the answer and its actions came. Absent when AMC cannot read it. */
+  readonly execution?: ExecutionStatus;
   readonly usage?: unknown;
   readonly diagnostics?: unknown;
   /** HP-04: the child's turn check rows, re-admitted field by field. */
@@ -87,9 +90,10 @@ export function parseNativeChatResult(input: {
   if (row.validation !== undefined) {
     const value = object(row.validation);
     if (!value || typeof value.status !== "string" || !VALIDATION.has(value.status)) return invalid();
-    validation = { status: value.status as NativeValidationStatus };
+    const whole = parseNativeValidationResult(value);
+    validation = { status: value.status as NativeValidationStatus, ...(whole === null || whole.turn === null ? {} : { turn: whole.turn, checks: whole.checks }) };
   }
-  const assistantText = row.assistantText as string[];
+  const assistantText = row.assistantText as string[], execution = parseExecutionStatus(row.execution);
   const previous = input.previousSummary;
   if (input.forkFrom === null && previous?.sessionId === row.sessionId
       && (assistantText.length < previous.assistantText.length
@@ -103,6 +107,7 @@ export function parseNativeChatResult(input: {
     sessionId: row.sessionId, driverStatus: row.driverStatus,
     assistantText: [...assistantText], endings,
     ...(validation === undefined ? {} : { validation }),
+    ...(execution === null ? {} : { execution }),
     ...(row.usage === undefined ? {} : { usage: row.usage }),
     ...(row.diagnostics === undefined ? {} : { diagnostics: row.diagnostics }),
     ...(Array.isArray(row.turnChecks) ? { turnChecks: row.turnChecks.flatMap(item => { const parsed = turnCheckFrom(item, object(item)?.eventId); return parsed === null ? [] : [parsed]; }) } : {}),

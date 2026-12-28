@@ -203,6 +203,8 @@ describe("in a real chat", () => {
       const { chat } = await write("notes/one.txt", { person: typing("s") });
       expect(prompts[2]).toContain("s (yes, and all small changes in this chat)");
       expect(prompts.slice(2)).toEqual([prompts[2], prompts[2]]);
+      expect([...logs.join(" ").matchAll(/With ([a-z]),/g)].map(match => match[1]))
+        .toEqual([...prompts[2]!.matchAll(/([a-z]) \(/g)].map(match => match[1]));
       expect(logs.join(" ").replace(/\s+/g, " ")).toContain("Commands, sending, deleting and moving still ask.");
       expect((await write("notes/two.txt", { chat })).asked).toBe(0);
       const said: string[] = [], say = (line: string) => { said.push(line); };

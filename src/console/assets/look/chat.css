@@ -263,6 +263,16 @@
   min-height: calc(100cqh + 16px);
 }
 
+/* The line that follows it takes its room from it. So it stands in sight above the message box, and still nothing jumps. */
+.c-turn.is-last:has(+ .c-mark) {
+  min-height: calc(100cqh - 120px);
+}
+
+.c-turn.is-last + .c-mark {
+  min-height: 90px;
+  scroll-margin-bottom: 12px;
+}
+
 .c-you {
   justify-self: end;
   max-width: min(560px, 88%);
@@ -699,6 +709,22 @@
 
 .c-dock {
   padding: 4px 0 18px;
+  anchor-name: --c-dock;
+}
+
+/* A short note stands above the message box, not on its buttons. In a new chat it keeps its place at the bottom of the
+   window. It does so too while a request waits: its answers stand above the box then, and nothing may lie on them. */
+@supports (left: anchor(center)) {
+  @media (min-width: 861px) {
+    body:not(:has(.c-vote)) > #toast {
+      bottom: calc(anchor(--c-dock top, 16px) + 12px);
+      left: anchor(--c-dock center, 50%);
+    }
+
+    body:has(.c-reading .btn:not([hidden])):not(:has(.c-vote)) > #toast {
+      bottom: calc(anchor(--c-dock top, 16px) + 66px);
+    }
+  }
 }
 
 /* Buttons for reading. They stand over the end of the conversation and take no height. */
@@ -772,6 +798,11 @@
 .c-ideas,
 .c-kinds {
   justify-content: center;
+}
+
+/* In front of the shadow of the message box, which would make them look switched off. */
+.c-ideas {
+  position: relative;
 }
 
 .c-kinds .pill[aria-pressed=true] {

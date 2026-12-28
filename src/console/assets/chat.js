@@ -10,24 +10,25 @@ import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
-import { admissionActs, ask, halt } from "./chat/ask.js";
+import { admissionActs, ask, halt, refuse } from "./chat/ask.js";
 import { bindWhole, wholeChat } from "./chat/forThisChat.js";
 import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
-import { every, everyActs, everyKeys, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
+import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
-import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
+import { aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
-import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
+import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
+import { copyActs } from "./chat/copyFolder.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
@@ -82,6 +83,7 @@ import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as besideActs, hearBeside } from "./chat/beside.js";
+import { hearWindows } from "./chat/windows.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
 import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
@@ -137,8 +139,9 @@ async function load() {
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
-    if (!open?.helperId) throw error;
-    return { ...state, ...stateFor(state, null), notice: programProblem(error) };
+    const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE"; // the other chats and a new one stay in reach
+    if (!open?.helperId && !unchecked) throw error;
+    return { ...state, ...stateFor(state, null), notice: unchecked ? error.message : programProblem(error) };
   }
 }
 
@@ -330,9 +333,10 @@ function mount(main, api) {
     if (id === "codex" || agent() !== api.state.agent || id === "new" && location.search.includes("folder=1")) location.reload();
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
-  }, { signal });
+  /** The page can be old: the person comes back to it, or another window changed a chat. */
+  const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
+  document.addEventListener("visibilitychange", again, { signal });
+  hearWindows(again, signal, KEY);
   // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
@@ -381,7 +385,7 @@ function typed(box, api, event) {
   pageTyped(event, api);
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="offers"], [data-act="at-take"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="offers"], [data-act="at-take"], [data-act="at-helper"]')];
 
 /** Up and Down go from the search field of a box through the lines below it, and back. */
 function stepThrough(event) {
@@ -436,7 +440,9 @@ const acts = {
   ...setupActs,
   ...answerActs, ...standActs, ...besideActs, ...toldActs,
   ...programActs,
-  ...menuActs,
+  ...menuActs, ...copyActs,
+  // The copy of this chat is gone. The words wait in a new chat, so the person sees where it works before they go out.
+  "copy-new": (_, button, api) => { helpActs.back(_, button, api); return menuActs["new-access"](_, button, api); },
   ...tuneActs,
   ...helperActs,
   ...backgroundActs,
@@ -475,7 +481,8 @@ const acts = {
     if (!await mayGo(api)) return;
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
-    if (isEvery(field().value)) return every(api, field().value);
+    if (isGoal(field().value)) return goal(api, field().value);
+    if (isEvery(field().value)) return api.state.goOn && !everyLine(api.state) ? refuse(api, "AMC goes on by itself in this chat now. Press “Stop going on” first.") : every(api, field().value);
     if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);
     if (!api.state.ai && field().value.trim()) return firstSend(api);
     if (!now(api.state).busy && form?.dataset?.act !== "idea") noticeWish(api, field().value);
@@ -494,6 +501,7 @@ const acts = {
   stop: (_, __, api) => halt(api),
   async open(id, _, api) {
     api.shut();
+    if (opensAfter(api, id)) return;
     try { await openChat(api, id); } catch (error) {
       if (!id.startsWith("program:")) throw error;
       problem(api, error);
@@ -501,6 +509,7 @@ const acts = {
   },
   async new(_, __, api) {
     api.shut();
+    if (opensAfter(api, "new")) return;
     const { open, chat } = api.state, words = over(chat?.task) && draft(open);
     if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
     if (over(chat?.task)) moveList(open, "new"); // its waiting messages too: a closed chat has no place for them

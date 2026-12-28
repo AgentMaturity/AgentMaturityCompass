@@ -51,6 +51,8 @@ import { approvalModeGatedClasses, approvalModeNarrowing } from "../approvals/ap
 import { chatOutputFilter, hiddenInOutput } from "../shield/redaction/ownWords.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
 import { agentRulesGuard, managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
+import { copyGuard, copyTools } from "../tools/chatCopy.js";
+import { copyTop } from "../toolhub/copyPlaces.js";
 import { managedFloorEvidence, managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_AUTHORIZE_CLASSES, ToolPipeline } from "../tools/toolPipeline.js";
@@ -154,12 +156,15 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   let ledgerHandle: ReturnType<typeof openLedger> | null = null;
   // Opened on the first journaled call (P1-03), which also recovers what crashed runs left. One that cannot open denies that call `journal_unavailable` and is tried again on the next.
   let journal: ActionJournal | null = null;
-  const readiness = checkToolsetReadiness(workspace, { ...(toolNames ? { toolNames } : {}), additionalCapabilities: [
+  // In a copy of the folder its fixed list counts here too, so AMC makes no shell for such a chat.
+  const listed = options.folderCopy === undefined ? toolNames : [...copyTools()].filter(name => toolNames?.includes(name) !== false);
+  const readiness = checkToolsetReadiness(workspace, { ...(listed ? { toolNames: listed } : {}), additionalCapabilities: [
     ...(options.additionalCapabilities ?? []), ...(options.subagents ? NATIVE_DELEGATION_CAPABILITIES : [])
   ], ...(options.unconfinedShell === undefined ? {} : { unconfinedShell: options.unconfinedShell }),
   ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }) });
   const registry = new ToolRegistry();
   if (toolNames) registry.restrict({ allow: new Set([...toolNames, ...(options.chosenBesideList ?? []).filter(name => (options.additionalCapabilities ?? []).some(one => one.name === name))]) }); // for the registry's lifetime: late registrations must obey it too
+  if (options.folderCopy !== undefined) registry.restrict({ allow: copyTools() });
   let pipeline!: ToolPipeline;
   const background = composeNativeBackground({ workspace, sessionId: () => options.sessionId,
     pipeline: () => pipeline, confinedShell: () => readiness.shell.decision === "confined",
@@ -191,8 +196,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const checkpoint = skills.wrapCheckpoint(fileCheckpoints(() => recorder?.retainFileCheckpoint === undefined ? null : recorder as FileCheckpointWriter));
   for (const tool of fsTools({ ledger, checkpoint })) registry.define(tool);
   registry.define(applyPatchTool({ ledger, checkpoint }));
-  registry.define(lsTool());
-  for (const tool of searchTools()) registry.define(tool);
+  registry.define(lsTool(options.folderCopy));
+  for (const tool of searchTools(options.folderCopy)) registry.define(tool);
   const admittedCatalog = (scope: string, snapshot = loadVerifiedToolsConfigSnapshot(workspace), strict = true) => {
     if (scope !== agentId) throw new ToolLoadoutError("UNAUTHORIZED");
     if (!snapshot.signatureValid || !snapshot.config || (options.expectedToolsDigest !== undefined
@@ -406,7 +411,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(webSearchTool({ record: recordNative, ...(webSearchProvider ? { provider: webSearchProvider } : {}) }));
   registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({
     sessionId: currentSessionId, record: recordNative,
-    ...(options.askUser ? { answerer: options.askUser, needs: [...(commandsOff(workspace) ? ["command"] as const : []), "page"] as const,
+    ...(options.askUser ? { answerer: options.askUser, needs: [...(commandsOff(workspace) && options.folderCopy === undefined ? ["command"] as const : []), "page"] as const,
       hasWeb: toolNames?.includes("web_fetch") !== false && (!compiled || compiledPolicyShows(compiled, "web_fetch")) } : {})
   }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
@@ -468,6 +473,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // HP-22: after compiled-policy, so its receipt (which names the floor) exists before the floor denies anything.
   registry.guard("managed-floor", managedFloorGuard(toolsThisPass));
   registry.guard("agent-rules", agentRulesGuard);
+  // Every chat: its signed record says where it works, also when a program opens it again that was not told so.
+  registry.guard("chat-copy", copyGuard(workspace, options.folderCopy, () => recorder?.readEvents?.() ?? []));
   registry.guard("prompt-injection", promptInjectionGuard());
   registry.guard("runtime-firewall", runtimeFirewallGuard(workspace));
   // CLI binds the native writer after constructing the toolset; forks can
@@ -482,7 +489,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     execution.name === "web_search" ? { ...execution.arguments, url: webSearchProvider?.origin } : governedToolArguments(execution);
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
-    options.expectedToolsDigest, governedArguments, toolsThisPass));
+    options.expectedToolsDigest, governedArguments, toolsThisPass, options.folderCopy === undefined ? undefined : copyTop(workspace, options.folderCopy)));
   registry.guard("write-content", writeContentGuard(toolsThisPass)); // HL-06: tools.contentGuard, from the same snapshot
   registry.guard("native-tool-identity", execution => {
     const identity = nativeIdentities.get(execution.name);
@@ -584,7 +591,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // HP-08: plan_exit exists only in a plan-mode turn; it records the plan and ends the turn, and changes no mode.
   if (options.planMode === true && recorder !== undefined) registry.define(planExitTool((row) => recorder.recordProjectedEvidence(row)));
   const planModeWithheld = options.planMode ? applyPlanMode(registry) : null;
-  const seam = pipelineToolSeam({ registry, pipeline, agentId, answered: background.answered });
+  const seam = pipelineToolSeam({ registry, pipeline, agentId, folderCopy: options.folderCopy, answered: background.answered });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => activeShells.size > 0 || shellCleanup.size > 0 || background.hasOwnedWork() || delegates.hasOwnedWork();
   // HP-29 review M4: the skill close check runs after delegates and background work have stopped.

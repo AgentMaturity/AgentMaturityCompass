@@ -307,16 +307,18 @@ export function renderCommandInventoryMarkdown(entries: CliCommandInventoryEntry
 /** The short task list `amc --help` and `amc help` print; each row only when its command is registered. */
 const START_ROWS: ReadonlyArray<[path: string, shown: string, description: string]> = [
   ["", "", "Chat with an AI in this folder."],
-  ["menu", "menu", "Choose what to do from a list."],
-  ["up", "up / amc down", "Start or close AMC."],
+  ["up", "up / amc down", "Open AMC in your browser, or close it."],
   ["ask", "ask", "Ask one question and get only the answer."],
-  ["agent-loop chat", "agent-loop chat", "Chat with an agent."],
+  ["menu", "menu", "Choose what to do from a list."],
+  ["account", "account", "Make your account and keep your chats."],
+  ["rules", "rules", "See and change what an AI may do here."],
+  ["usage", "usage", "See what your chats used and what they cost."],
+  ["login status", "login status", "See if Claude Code or Codex is signed in."],
+  ["connect", "connect", "Watch an agent that works in another program."],
   ["look", "look", "See what AMC knows about your agent."],
-  ["login status", "login status", "Check helper sign-ins."],
-  ["connect", "connect", "Watch an agent."],
-  ["doctor", "doctor", "Check this folder."],
-  ["domain pack list", "domain pack list", "Find questions by field."],
-  ["user init", "user init", "Set up a first owner."]
+  ["domain pack list", "domain pack list", "See the questions for your line of work."],
+  ["init", "init", "Set up a folder with your own choices."],
+  ["doctor", "doctor", "Check whether AMC works in this folder."]
 ];
 
 export function renderGroupedHelp(program: Command): string {

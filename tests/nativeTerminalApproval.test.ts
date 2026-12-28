@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import * as approvalWays from "../src/rules/alwaysHere.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
@@ -17,6 +18,8 @@ import { approvalRequestBindingDigest, listApprovalDecisions, markApprovalConsum
 import { evaluateApprovalQuorum } from "../src/approvals/approvalQuorum.js";
 import { getApprovalInboxItem } from "../src/approvals/approvalInbox.js";
 import { denialWords, REASON_LOOKS_SECRET, REASON_TOO_LONG } from "../src/approvals/seam/denialWords.js";
+import * as depth from "../src/setup/terminalChoices.js";
+import * as rules from "../src/rules/alwaysHere.js";
 import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractiveApprovals.js";
 import { describeReportedCall } from "../src/setup/nativeApprovalPreview.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -35,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   if (tty === undefined) delete (process.stdin as { isTTY?: boolean }).isTTY; else Object.defineProperty(process.stdin, "isTTY", tty);
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -44,7 +48,7 @@ type CallArguments = string | Readonly<Record<string, unknown>>;
 const callFor = (toolName: string, args: CallArguments) => ({ toolName,
   ...(typeof args === "string" ? { rawArguments: args } : { arguments: args }) });
 
-function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_LOW", args: CallArguments = WRITE, toolName = "fs.write", policy?: ActionPolicy) {
+function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_LOW", args: CallArguments = WRITE, toolName = "fs.write", policy?: ActionPolicy, kept = false) {
   const workspace = mkdtempSync(join(tmpdir(), "amc-terminal-approval-")); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   writeRuntimeFirewallPolicy({ workspace, mode: "warn" }); // without it AMC refuses the call before it asks anybody
@@ -53,18 +57,19 @@ function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_
   const intentPayload = callFor(toolName, args);
   const created = createApprovalForIntent({ workspace, agentId: "default", intentId: approvalId, toolName, actionClass,
     requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium", intentPayload, initiator: cliInitiator(),
+    ...(kept && { files: [{ path: "notes.txt", op: "create" as const, beforeSha256: null }] }),
     ...(toolName === "mcp_sampling" ? { quorumFloor: { requiredApprovals: 1 } } : {}) });
   return { workspace, approvalId, approvalRequestId: created.request.approvalRequestId, intentHash: sha256Hex(canonicalize(intentPayload)), toolName };
 }
 const childFixture = () => Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
 
-async function review(f: ReturnType<typeof fixture>, args: CallArguments, typed: string | null, words: string[] = [""]) {
-  const child = childFixture(), logs: string[] = [], errors: string[] = [];
+async function review(f: ReturnType<typeof fixture>, args: CallArguments, typed: string | null, words: string[] = [""], event: { helper?: string; harnessCheck?: string } = {}, spawnargs: string[] = []) {
+  const child = Object.assign(childFixture(), { spawnargs }), logs: string[] = [], errors: string[] = [];
   const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (prompt: string) => prompt.startsWith("Why not") ? words.shift() ?? null : "cancel");
   const helper = createNativeInteractiveApprovals({ child, workspace: f.workspace, entry: "unused-cli.js", question, answer,
     log: line => logs.push(line), error: line => errors.push(line) });
   child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: f.approvalId,
-    approvalRequestId: f.approvalRequestId, call: callFor(f.toolName, args) });
+    approvalRequestId: f.approvalRequestId, call: callFor(f.toolName, args), ...event });
   await vi.waitFor(() => expect(answer.mock.calls.length + question.mock.calls.length + errors.length).toBeGreaterThan(0));
   if (typed === "n") await vi.waitFor(() => expect(logs.join("\n")).toMatch(/Refused\. Recorded|Stopping this turn/));
   await helper.close();
@@ -171,10 +176,13 @@ describe("terminal approval at the chat terminal", () => {
     expect(shownAll.logs).toContain("mode: 0777");
     expect(shownAll.answer).toHaveBeenCalled();
     const long = JSON.stringify({ path: "notes.txt", content: Array.from({ length: 130 }, (_, i) => `line ${i}`).join("\n") });
+    const advice = vi.spyOn(approvalWays, "ownYesWay").mockReturnValue("Set the rule here.");
     const cut = await review(fixture("WRITE_LOW", long), long, "y");
     expect(cut.logs).toContain("more lines are not shown here");
     expect(cut.logs).toContain("cannot be allowed from this terminal alone");
     expect(cut.answer).not.toHaveBeenCalled();
+    expect(advice).not.toHaveBeenCalled();
+    expect(cut.logs).not.toContain("Set the rule here.");
     expect(cut.question.mock.calls[0]?.[0]).toContain("approve, deny, or cancel");
     expect(cut.rows).toEqual([]);
   });
@@ -275,4 +283,50 @@ describe("what the prompt shows", () => {
     expect(oddFolder.lines).toContain('  workdir: {"path":"/"}');
     expect(oddFolder.lines.some(line => line.startsWith("Folder:"))).toBe(false);
   });
+});
+
+it.each([[120000, "2 minutes"], [90000, "90 seconds"], [1000, "1 second"]] as const)(
+  "the command preview gives an exact limit for %i milliseconds", (timeoutMs, words) => {
+    const preview = describeReportedCall(process.cwd(), { toolName: "bash", arguments: { command: "ls", timeoutMs } });
+    expect(preview.lines).toContain("AMC stops it after " + words + " at the latest.");
+    expect(preview.lines.join(" ")).not.toContain("timeoutMs");
+  });
+
+it.each([5, 1500, 0, "120000"])("the command preview lists the original timeout %j", timeoutMs => {
+  const preview = describeReportedCall(process.cwd(), { toolName: "bash", arguments: { command: "ls", timeoutMs } });
+  expect(preview.lines).toContain("  timeoutMs: " + timeoutMs);
+  expect(preview.lines.join(" ")).not.toContain("AMC stops it");
+});
+
+it.each([
+  [{}, [], "The agent wants to:"],
+  [{ helper: "goal-round" }, ["--goal-rounds", "2"], "The agent wants to:"],
+  [{ helper: "reader" }, [], 'The helper "reader" wants to:'],
+  [{ harnessCheck: "types" }, [], 'AMC wants to run the check "types" of this folder']
+] as const)("the terminal identifies who requests a step %j", async (event, args, heading) => {
+  const r = await review(fixture(), WRITE, null, [], event, [...args]);
+  expect(r.logs.split("\n")[0]).toContain(heading);
+});
+
+it("a change to a file kept out of a goal explains what a yes ends", async () => {
+  const r = await review(fixture("WRITE_LOW", WRITE, "fs.write", undefined, true), WRITE, null, [],
+    { helper: "goal-round" }, ["--goal-rounds", "2", "--goal-hands-off", "notes.txt"]);
+  expect(r.logs).toContain("You said that notes.txt must stay as it is. With a yes, the goal ends as not reached.");
+});
+
+it.each([true, false])("the Pro setting controls the command reader detail (Pro %s)", async pro => {
+  vi.spyOn(depth, "seesAll").mockReturnValue(pro);
+  const args = { command: "sh x.sh" };
+  const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
+  expect(r.logs).toContain("AMC cannot see what this script does");
+  expect(r.logs.includes("AMC could not read this command (")).toBe(pro);
+});
+
+it("a command that is only partly shown offers no way to approve it alone", async () => {
+  const suggest = vi.spyOn(rules, "ownYesWay").mockReturnValue("Make my own yes enough");
+  const args = { command: "echo " + "a".repeat(2500) };
+  const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
+  expect(r.logs).toContain("cannot show in full");
+  expect(suggest).not.toHaveBeenCalled();
+  expect(r.logs).not.toContain("Make my own yes enough");
 });

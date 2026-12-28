@@ -18,7 +18,7 @@ import { assertOrgPairsCurrent, captureOrgPairs, orgPairBytes, type OrgPairsSnap
 import { workspaceTrustVerdict } from "../security/workspaceTrust.js";
 import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
 import { loadVerifiedToolsConfigSnapshot, prepareToolsConfigPair, toolsConfigPath, toolsSchemaIssue } from "../toolhub/toolhubValidators.js";
-import { toolsConfigSchema, type ToolsConfig } from "../toolhub/toolsSchema.js";
+import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -72,8 +72,8 @@ export interface ListChangeInput {
   readonly lastWeek?: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => Promise<LastWeek>;
   /** What the owner read about the last seven days before signing. The signed row holds the numbers. */
   readonly weekOf?: (digest: string) => WeekCounts | undefined;
-  /** What the words say about a call of a tool that comes on, when a second change follows and alters the answer. */
-  readonly outcomeOf?: () => string;
+  /** What the words say about a call of a tool that comes on, when a second change follows and alters the answer. Undefined: the usual words. */
+  readonly outcomeOf?: (tool: ToolDefinition) => string | undefined;
   /** The own yes that the owner signs right after this change, so the words do not say that an older one ends. */
   readonly signsNext?: readonly OwnYesKind[];
 }
@@ -123,7 +123,7 @@ function plan({ workspace, edit, outcomeOf, from = [], signsNext = [] }: ListCha
   const now = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const, tools: then, toolsDigest: sha256Hex(next) }, { ends, stays } = ownYesReturns(now, config, then);
   const rules = now.approvals === null || ends.length === 0 ? now : { ...now, approvals: withoutOwnYes(now.approvals, ends) };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind]));
-  const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(OWN_YES_TOOLS.has(tool.name) ? kindOutcomes(rules, [tool.actionClass], tool.name)[0]! : kinds.get(tool.actionClass)!)));
+  const { words } = changeWords(config, then, (tool) => outcomeOf?.(tool) ?? (tool.context?.kind === "mcp" ? "" : shortOutcome(OWN_YES_TOOLS.has(tool.name) ? kindOutcomes(rules, [tool.actionClass], tool.name)[0]! : kinds.get(tool.actionClass)!)));
   const weaker = [...new Set([...lessStrict(config, then).map((point) => weakerWords(point, config, then)), ...stays.map(staysWords)])], told = ends.filter((kind) => !signsNext.includes(kind));
   const seen = { words: [...(words.length > 0 ? words : ["Only a note or an example changes."]), ...(told.length > 0 ? previewOwnYes(twoAgain(workspace, told)).words : []), ...fromWords(from)], weaker };
   return { held, before, next, ...seen, ends, lists: [config, then], digest: sha256Hex(canonicalize({ ...seen, ...(from.length > 0 ? { from } : {}), before: digestSha256, next: sha256Hex(next) })) };
@@ -131,14 +131,16 @@ function plan({ workspace, edit, outcomeOf, from = [], signsNext = [] }: ListCha
 
 const twoAgain = (workspace: string, kinds: readonly OwnYesKind[]) => ({ rules: rulesInForce(workspace), kinds, on: false, fenced: true });
 
+/** The chat in which the person signs goes on by itself. Every other one offers this button (src/console/assets/chat/whole.js, `newRules`). */
+const GO_ON = "does not go on by itself, open it and press “Go on under the new rules”. When AMC cannot copy a chat, you can still read it.";
 /** What else happens: questions and chats that end, and places that have to hear of the new list. */
 function alsoChanges(workspace: string, before: string, lists: Planned["lists"]): string[] {
   let chats: string[] = [];
   const goesOn = onlyQuestionsDiffer(...lists), waiting = questionsThatEnd(workspace, 1);
   if (!goesOn) try {
     const open = new NativeTaskDescriptors(workspace).list().filter((task) => task.tools === "workspace" && !task.closed && task.toolsDigest === before).length;
-    chats = open === 0 ? [] : [`${open === 1 ? "1 open chat stops here" : `${open} open chats stop here`}. Start a new chat to go on under the new rules.`];
-  } catch { chats = ["A chat that is open now may have to be started again, because the list of tools changes."]; }
+    chats = open === 0 ? [] : [`${open === 1 ? "1 open chat began under the old rules. If it" : `${open} open chats began under the old rules. If one`} ${GO_ON}`];
+  } catch { chats = [`Open chats may stop here, because the list of tools changes. If one ${GO_ON}`]; }
   const trust = workspaceTrustVerdict(workspace);
   return [...(goesOn ? waiting === 0 ? [] : [`${waiting === 1 ? "One open question is" : `${waiting} open questions are`} looked at again under the new rules.`] : endWords(waiting)), ...chats, "Rules for one agent stay as they are when they are stricter.",
     ...(trust.state === "trusted" && trust.reason === "consented" ? ["Trust this folder again afterwards. In a terminal: amc trust workspace"] : []),

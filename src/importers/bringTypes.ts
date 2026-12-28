@@ -27,6 +27,8 @@ export interface BringSource {
   readonly notes?: readonly string[];
   /** Its program takes `${NAME}` as it stands there and fills in nothing. */
   readonly literal?: true;
+  /** The folder of the plugin that brings this tool program. Claude Code puts it where `${CLAUDE_PLUGIN_ROOT}` stands, and so does AMC. */
+  readonly plugin?: string;
 }
 /** Something that does not come along, and why. */
 export interface Stays { readonly what: string; readonly why: string }

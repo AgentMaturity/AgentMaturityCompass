@@ -45,6 +45,7 @@ import { bridgeConfigPath, initBridgeConfig } from "./bridge/bridgeConfigStore.j
 import { initModelTaxonomy, modelTaxonomyPath } from "./bridge/modelTaxonomy.js";
 import { initOpsPolicy, opsPolicyPath } from "./ops/policy.js";
 import { initTrustConfig, trustConfigPath } from "./trust/trustConfig.js";
+import { assertYesHolds } from "./trust/yesEnded.js";
 import { initForecastPolicy } from "./forecast/forecastEngine.js";
 import { forecastPolicyPath } from "./forecast/forecastStore.js";
 import { canonPath, initCanon } from "./canon/canonLoader.js";
@@ -280,6 +281,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   const paths = getWorkspacePaths(workspace, opts.agentId);
   // Only a new workspace starts the WITNESSING_ENABLED pair (decided before init writes anything).
   const isNew = workspaceIsNew(workspace), storeExisted = evidenceStoreExists(workspace); // head anchor: decided before the ledger exists
+  if (isNew) assertYesHolds(workspace); // no signature would hold here, and a folder that is half made stays so
   // HP-19: noted before any key or signature exists, so a run killed part-way never leaves a signed, un-noted folder.
   if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
   const starting = startsWithWorkingRules(workspace, opts);
@@ -470,7 +472,7 @@ export function runDoctor(workspace = process.cwd()): {
   } else if (agentSig.signatureExists) {
     lines.push(`WARNING agent config signature invalid (${activeAgent}): ${agentSig.reason}`);
   } else {
-    lines.push(`WARNING agent config missing for ${activeAgent}. Run \`amc agent add\`.`);
+    lines.push(`WARNING agent config missing for ${activeAgent}. Run \`amc agent add --id ${activeAgent}\`.`);
   }
 
   let gatewayConfigured = false;

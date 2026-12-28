@@ -55,11 +55,13 @@ vi.mock("../src/cli-instructions-commands.js", () => ({ instructionLines: () => 
 vi.mock("../src/settings/settingsStore.js", () => ({ changeSettings: io.save, settingsOf: () => ({ get: io.get }) }));
 vi.mock("../src/you/aboutYouPerson.js", () => ({ terminalPerson: () => "pat" }));
 vi.mock("../src/toolhub/pullRequestDraft.js", () => ({ pullRequestDraft: io.draft }));
-vi.mock("../src/setup/whereItStands.js", () => ({ whereItStands: () => null }));
+vi.mock("../src/setup/whereItStands.js", async original => ({ ...await original<object>(), whereItStands: () => null }));
 vi.mock("../src/setup/nativeChatReceipt.js", () => ({ receiptOf: () => null }));
 vi.mock("../src/setup/nativeChatSummary.js", () => ({ usageInWords: () => "4 tokens" }));
 vi.mock("../src/session/chatRows.js", () => ({ listChats: io.list, renameChat: io.name }));
-vi.mock("../src/rules/rulesCli.js", () => ({
+vi.mock("../src/rules/listView.js", async original => ({ ...await original<object>(), rulesView: () => ({ rows: [] }) }));
+vi.mock("../src/rules/rulesCli.js", async original => ({
+  ...await original<object>(),
   showLines: () => ["rule one"],
   tryLines: io.trial,
   shellLine: (action: string, words: string) => "amc rules " + action + " " + words
@@ -70,7 +72,7 @@ vi.mock("../src/settings/register.js", () => ({
   settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
 }));
 vi.mock("../src/setup/terminalChoices.js", () => ({ seesAll: () => false }));
-vi.mock("../src/extensions/hookDesk.js", () => ({ readHooks: io.hooks }));
+vi.mock("../src/extensions/hookDesk.js", () => ({ readHooks: io.hooks, readHooksHere: io.hooks }));
 vi.mock("../src/extensions/whenItCounts.js", () => ({ HOOKS_COUNT: "Trust first" }));
 vi.mock("../src/tools/builtin/askUserTool.js", async () => import("../src/utils/terminalEscape.js"));
 
@@ -91,6 +93,7 @@ function chat(...answers: string[]) {
     style: "short",
     tools: "workspace",
     summary: null,
+    switches: () => [],
     amc,
     change,
     send,
@@ -395,13 +398,14 @@ test("verify distinguishes a short check from incomplete or untrusted full outpu
 test("hooks distinguish disabled local hooks and required organisation hooks", async () => {
   const { view, lines } = chat();
   io.hooks
-    .mockReturnValueOnce({ why: "none", hooks: [], organisation: null, state: "none" })
+    .mockReturnValueOnce({ why: "none", hooks: [], organisation: null, state: "none", mine: { state: "none" } })
     .mockReturnValue({
       why: "local",
-      hooks: [{ sentence: "read", misses: null, off: true }],
+      hooks: [{ sentence: "read", misses: null, stopped: null, off: true }],
+      mine: { state: "none" },
       state: "active",
       allOff: false,
-      organisation: { why: "policy", hooks: [{ sentence: "log", misses: { words: "missing program" } }] }
+      organisation: { why: "policy", hooks: [{ sentence: "log", misses: { words: "missing program" }, stopped: null }] }
     });
   await hooks.run("", view);
   expect(lines).not.toContain("Trust first");

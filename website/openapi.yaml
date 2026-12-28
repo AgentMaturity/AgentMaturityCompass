@@ -2704,6 +2704,11 @@ components:
             plan asks again."
           enum:
             - ask-all
+        folderCopy:
+          type: string
+          pattern: ^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$
+          description: The copy of the folder that this chat works in for good. It changes files only there and runs no
+            commands. Without it the chat works in the folder itself.
         smallChanges:
           type: boolean
           description: Let small changes to files run without a question in this chat from the first message on. Only
@@ -2793,6 +2798,8 @@ components:
                   - toolsDigest
               - required:
                   - toolNames
+              - required:
+                  - folderCopy
               - required:
                   - mcp
               - required:
@@ -3205,7 +3212,8 @@ components:
         whole:
           type: boolean
           description: Copy the whole conversation with its steps, for the same AI or another one. Of a very long result
-            the copy has the short form that the AI saw.
+            the copy has the short form that the AI saw. When AMC cannot copy the steps, the questions and the
+            finished answers go along, and the steps stay in the old chat.
           enum:
             - true
         stepsStay:
@@ -3480,6 +3488,11 @@ components:
           type: string
           pattern: ^[a-f0-9]{64}$
           description: The chat that goes on in place of this one. This one takes no more messages.
+        stepsStayed:
+          description: Only the questions and the finished answers of the chat in forkedFrom went along. Its steps and
+            pictures stayed there.
+          enum:
+            - true
         tookOver:
           type: object
           additionalProperties: false
@@ -3669,6 +3682,11 @@ components:
           uniqueItems: true
           description: Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting
             this list keeps the full signed scope.
+        folderCopy:
+          type: string
+          pattern: ^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$
+          description: The copy of the folder that this chat works in for good. It changes files only there and runs no
+            commands. Without it the chat works in the folder itself.
         mcp:
           type: array
           maxItems: 16
@@ -3745,6 +3763,29 @@ components:
               type: integer
               minimum: 0
               nullable: true
+            check:
+              type: object
+              additionalProperties: false
+              required:
+                - status
+                - reason
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - no-changes
+                    - changed-and-checked-pass
+                    - changed-and-checked-fail
+                    - changed-unchecked
+                reason:
+                  type: string
+                  nullable: true
+                testsChanged:
+                  type: boolean
+                  description: The answer changed files that the checks use.
+                  enum:
+                    - true
+              description: What the checks of the folder said after the last answer.
         validationSelection:
           oneOf:
             - $ref: "#/components/schemas/NativeTaskValidationSelection"
@@ -4194,6 +4235,12 @@ components:
           type: integer
           minimum: 1
           description: Messages omitted from the latest request to the small AI.
+        rulesOut:
+          type: boolean
+          description: The program of this chat started without signed instructions of its agent, because AMC could not
+            use them.
+          enum:
+            - true
         hosts:
           type: array
           items:
@@ -5771,6 +5818,9 @@ components:
           type: integer
           minimum: 0
           nullable: true
+        thinks:
+          type: string
+          description: How hard it thinks, in the words of the setting. Left out when the AI decides.
         unchecked:
           type: string
       description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so
@@ -6978,6 +7028,16 @@ components:
                 - lmstudio
                 - vllm
                 - llamacpp
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+          properties:
+            action:
+              description: Every model server that AMC knows, each with its models. models is null when it does not answer,
+                and an empty list when it runs and holds none.
+              enum:
+                - programs
         - type: object
           additionalProperties: false
           required:
@@ -22896,8 +22956,8 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/connections/keys:
     post:
-      summary: See, save, test or remove the key of one AI company, ask what is left there, list its models, test
-        the search service, or start a sign-in with OpenRouter
+      summary: See, save, test or remove the key of one AI company, ask what is left there, list its models, see
+        which model servers run on this computer, test the search service, or start a sign-in with OpenRouter
       tags:
         - Studio
         - A4 Forge
@@ -22932,9 +22992,10 @@ paths:
               $ref: "#/components/schemas/A4CompanyKeys"
       responses:
         "200":
-          description: Local owner or first person before account setup. A local operator may ask for the models only.
-            The companies and whether a key is saved, the search service and what keeps agents from using it, a
-            test result, what is left, the models, or the page to open. No answer holds a key.
+          description: Local owner or first person before account setup. A local operator may ask only for the models
+            and for what runs on this computer. The companies and whether a key is saved, the search service and
+            what keeps agents from using it, a test result, what is left, the models, what runs on this
+            computer, or the page to open. No answer holds a key.
           content:
             application/json:
               schema:

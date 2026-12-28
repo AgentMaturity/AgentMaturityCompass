@@ -1,12 +1,12 @@
 /**
- * The limit that a person sets for himself for one month: what his chats and pictures in this workspace cost since the first day, by
+ * The limit that a person sets for himself for one month: what his chats, pictures and searches in this workspace cost since the first day, by
  * the calendar of this computer. It is a wish of one person and no rule, so the signed limits of the workspace stay.
  */
 import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { ABOUT } from "../agent/runLimits.js";
 import { aboutCost, requestsOf } from "../budgets/aboutUsage.js";
 import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
-import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { UNPAID_PROVIDERS } from "../llm/studioProviders.js";
 import { foldUsageReport } from "../observability/usageReport.js";
 import { knowsPrice } from "../settings/chat/limits.js";
 import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
@@ -14,10 +14,9 @@ import type { EvidenceEvent } from "../types.js";
 import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { searchesUsd, withSearches } from "../budgets/searchCost.js";
 import { picturesUsd } from "./monthPictures.js";
 
-/** Nobody pays these by use: they run on this computer, or a plan covers them. */
-const FREE: ReadonlySet<string> = new Set(["stub", "ondevice", "codex", "chatgpt", ...STUDIO_LOCAL_PROVIDERS]);
 /** The smallest amount that `--stop max-cost-usd` can name. */
 const SMALLEST = 0.000001;
 
@@ -46,11 +45,12 @@ function monthOf(workspace: string, person: string, rows: readonly EvidenceEvent
   for (const { event_type, session_id, meta_json } of rows) if (event_type === "agent_delegation_started" && owners.has(session_id))
     owners.set(String((JSON.parse(meta_json) as { childSessionId?: unknown }).childSessionId), owners.get(session_id)!);
   const atTheTerminal = terminalPerson(workspace), since = monthStart(now);
-  let usd = picturesUsd(workspace, rows, person, since), uncounted = 0, estimated = 0;
+  // There is no sign-in at a terminal, so its chats belong to the person whose computer this is.
+  const mine = (sessionId: string): boolean => (owners.has(sessionId) ? owners.get(sessionId) : atTheTerminal) === person;
+  let usd = picturesUsd(workspace, rows, person, since) + searchesUsd(rows, mine, since), uncounted = 0, estimated = 0;
   const requests = requestsOf(rows);
   for (const { key, cost } of foldUsageReport(rows, { since, until: now, by: "session", includeEval: true }, "signed-rows (unanchored)").buckets) {
-    // There is no sign-in at a terminal, so its chats belong to the person whose computer this is.
-    if ((owners.has(key) ? owners.get(key) : atTheTerminal) !== person) continue;
+    if (!mine(key)) continue;
     if (cost.status === "invalid") throw new Error("A request of this month does not check out.");
     const about = aboutCost(workspace, requests, cost);
     usd += about.attributedSubtotalUsd ?? 0;
@@ -60,7 +60,7 @@ function monthOf(workspace: string, person: string, rows: readonly EvidenceEvent
   return { since, usd, estimated, uncounted };
 }
 
-const paidRows = (workspace: string): readonly EvidenceEvent[] => sentRequests(readDisplayEvents(workspace), FREE);
+const paidRows = (workspace: string): readonly EvidenceEvent[] => sentRequests(readDisplayEvents(workspace), UNPAID_PROVIDERS);
 
 /** For display, or null when AMC cannot count it. */
 export function personMonth(workspace: string, person: string, now = Date.now()): PersonMonth | null {
@@ -84,11 +84,11 @@ interface Room { readonly limit: number; readonly left: number; /** What the cha
 /** Null without a limit, and for an AI that nobody pays by use. `sessionId` null: a new chat. */
 function roomFor(workspace: string, person: string | null, provider: string, sessionId: string | null, now: number): Room | null {
   const limit = monthLimit(person, workspace);
-  if (limit === null || FREE.has(provider)) return null;
+  if (limit === null || UNPAID_PROVIDERS.has(provider)) return null;
   try {
     const rows = paidRows(workspace), left = limit - monthOf(workspace, person!, rows, now).usd;
     if (sessionId === null) return { limit, left, sofar: 0 };
-    const { attributedSubtotalUsd, status } = aboutCost(workspace, requestsOf(rows), projectNativeCost(rows, sessionId));
+    const { attributedSubtotalUsd, status } = withSearches(rows, sessionId, aboutCost(workspace, requestsOf(rows), projectNativeCost(rows, sessionId)));
     return { limit, left, sofar: status === "complete" ? attributedSubtotalUsd : null };
   } catch { throw new NativeTaskServiceError("MONTH_UNCOUNTED", 409, MONTH_UNCOUNTED); }
 }
@@ -148,5 +148,5 @@ export function monthLine(workspace: string, person: string | null, ai?: Ai): st
   if (month === null) return "Your limit for a month: AMC could not count this month.";
   return `Your limit for a month: ${month.estimated > 0 ? "about " : ""}${month.usd.toFixed(2)} of ${dollars(limit)} dollars used since ${new Date(month.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.${
     month.uncounted > 0 ? ` ${month.uncounted} requests have no known price and are not in it.` : ""}${
-    ai && !FREE.has(ai.provider) && !knowsPrice(ai) ? " AMC does not know what this AI costs, so it cannot count it." : ""}`;
+    ai && !UNPAID_PROVIDERS.has(ai.provider) && !knowsPrice(ai) ? " AMC does not know what this AI costs, so it cannot count it." : ""}`;
 }

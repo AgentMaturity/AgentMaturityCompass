@@ -7,6 +7,7 @@ import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, 
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
+import { notPrivate } from "./private.js";
 import { wholeSent, withWhole } from "./forThisChat.js";
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
@@ -187,6 +188,7 @@ async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, stays ? undefined : sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
   if (sent.open !== "new" && !stays) void pinAlong(api, sent.open, task.taskId);
+  if (sent.goes === "whole" && task.stepsStayed) api.toast("AMC could not copy the steps of this chat, so they stayed in the old one. Your questions and the finished answers came along.", { stay: true });
   moveList(sent.open, task.taskId);
   if (sent.open === "new") dropChoices();
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
@@ -206,6 +208,12 @@ async function arrived(api, sent, task) {
   address(task.taskId, "replaceState");
   if (written) await catchUp(api); // the answer ended before AMC could say that it begins
   else if (stop) await halt(api);
+  const { wish } = api.state;
+  if (wish?.after !== sent.id) return;
+  api.set({ wish: null });
+  if (wish.id === "new") notPrivate();
+  await openChat(api, wish.id).catch(() => api.toast("AMC could not open the other chat. Press it once more.", { stay: true }));
+  if (wish.id === "new" && api.state.open === "new") field()?.focus();
 }
 
 async function failed(api, sent, kind, more, next = sent) {
@@ -223,7 +231,7 @@ async function failed(api, sent, kind, more, next = sent) {
     return api.toast("Another window is using this chat. You see now what was said there. Your words wait in the field.", { stay: true });
   }
   const pictures = sent.files.some(({ type }) => type), pdf = sent.files.some(({ mimeType }) => mimeType === PDF);
-  api.draw({ sent: next, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures, pdf, programs: sent.mcp?.names.length > 0 }), fresh: true });
+  api.draw({ sent: next, wish: null, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures, pdf, programs: sent.mcp?.names.length > 0 }), fresh: true });
 }
 
 /** The routes for keys write "CODE: sentence". A person gets the sentence. */

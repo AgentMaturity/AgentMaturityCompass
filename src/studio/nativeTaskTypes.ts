@@ -61,6 +61,8 @@ export interface NativeTaskStart {
   readonly wayBefore?: "ask-all";
   /** A person lets small changes run without a question from the first message on (src/studio/chatSmallChanges.ts). */
   readonly smallChanges?: true;
+  /** The name of the copy of the folder that the chat works in (src/studio/chatCopyFolder.ts). */
+  readonly folderCopy?: string;
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
@@ -205,6 +207,8 @@ export interface NativeTaskHistory {
 }
 export interface NativeTaskView {
   readonly leftOut?: number;
+  /** Signed instructions of the agent were there and AMC could not use them, so the program of this chat started without them. */
+  readonly rulesOut?: true;
   /** While an answer is being written: since when AMC waits for the AI, or when it asks again. */
   readonly waiting?: import("./nativeTaskWaiting.js").NativeTaskWaiting;
   /** Every host that got a question of this chat, from its signed record. Absent before the first question and for made-up answers. */
@@ -225,9 +229,12 @@ export interface NativeTaskView {
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest: string | null;
   readonly toolNames?: readonly string[];
+  /** The copy of the folder that the chat works in; absent, it works in the folder itself. */
+  readonly folderCopy?: string;
   /** The tool programs the chat began with. `out`: it did not start this time, and the chat goes on without it. */
   readonly mcp?: readonly (import("../mcp/chatMcpRecord.js").ChatMcp[number] & { readonly out?: true })[];
-  readonly completion?: import("../agent/taskCompletion.js").TaskCompletion;
+  readonly completion?: import("../agent/taskCompletion.js").TaskCompletion & { readonly check?: { readonly status: import("../agent/turnVerification.js").TurnCheckRow["status"];
+    readonly reason: string | null; readonly testsChanged?: true } };
   readonly validationSelection: NativeTaskValidationSelection | null;
   readonly validation: NativeValidationResult;
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
@@ -252,6 +259,8 @@ export interface NativeTaskView {
   readonly archived: boolean;
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
   readonly forkedFrom?: string; readonly continuedBy?: string;
+  /** Only the words of the chat in `forkedFrom` went along. Its steps and pictures stayed there. */
+  readonly stepsStayed?: true;
   /** Without a question another AI answered this message, because this one did not. The settings of the person allowed it. */
   readonly tookOver?: { readonly provider: NativeTaskProvider; readonly message: number };
   /** The numbers of the messages that went out without a press. */

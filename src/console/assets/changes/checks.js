@@ -35,8 +35,8 @@ function findView({ found, problem }) {
     <div class="actions">${!problem && btn("Add a check", { to: "./ai-rules#checks" })}${btn("Close", { act: "amc-shut", go: true })}</div>`;
   return html`<h2 tabindex="-1">Use these checks?</h2>
     <p>AMC found them in this project. It runs them when you press "Run my checks", and after each answer that changed files.</p>
-    <form data-act="h-checks-add"><fieldset class="h-pick"><legend>Checks of this folder</legend><ul role="list">${found.map(({ id, command, script, from }) => html`<li><label><input type="checkbox" name="check" value="${id}" checked>
-      <span><strong>${command}</strong><span>${script ? html`Now: <code>${script}</code>` : `From ${from}`}</span></span></label></li>`)}</ul></fieldset>
+    <form data-act="h-checks-add"><fieldset class="h-pick"><legend>Checks of this folder</legend><ul role="list">${found.map(({ id, command, script, from, note }) => html`<li><label><input type="checkbox" name="check" value="${id}"${!note && html` checked`}>
+      <span><strong>${command}</strong><span>${script ? html`Now: <code>${script}</code>` : `From ${from}`}${note && html`<br>${note}`}</span></span></label></li>`)}</ul></fieldset>
       <p>They can change files in this folder, as commands of the AI can. They cannot reach the internet.</p>
       <p>This changes the signed rules of the folder. A chat that is open now takes no more questions then. Open it: AMC offers a copy that goes on, or a new chat.</p>
       <label for="h-checks-word">Your password</label><input id="h-checks-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">

@@ -11,12 +11,14 @@ import { SURFACES } from "../chat/surfaces/words.js";
 
 const MOST = 8, OF_A_KIND = 3; // so many chats or settings that the pages keep some room
 const wordsOf = (text) => String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** They say nothing about what somebody looks for: "test my agent". */
+const LITTLE = new Set(["a", "an", "the", "my", "it", "to", "of", "for", "how", "what", "where", "do", "does", "i", "is", "are", "can"]);
 
 /** The pages that have every typed word at the start of one of their own words. First what somebody calls exactly this, then a match in the name. */
 export function search(typed, pages, limit = MOST) {
-  const wanted = wordsOf(typed);
+  const all = wordsOf(typed), some = all.filter((word) => !LITTLE.has(word)), wanted = some.length > 0 ? some : all;
   const has = (text) => { const own = wordsOf(text); return wanted.every((word) => own.some((mine) => mine.startsWith(word))); };
-  const hits = pages.filter((page) => isCalled(page.also, typed) || has(`${page.name} ${page.text ?? ""} ${page.words ?? ""}`));
+  const hits = pages.filter((page) => isCalled(page.also, typed) || has(`${page.name} ${page.text ?? ""} ${page.words ?? ""} ${page.also ?? ""}`));
   const rank = (page) => isCalled(page.also, typed) ? 0 : has(page.name) ? 1 : 2;
   return [0, 1, 2].flatMap((at) => hits.filter((page) => rank(page) === at)).slice(0, limit);
 }
@@ -33,7 +35,7 @@ const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><
 export function openFind({ me, typing = true } = {}) {
   const doing = actions(me), [places, ...others] = sections(), own = surfaces();
   const all = typing ? [places, ["Do", doing], ["AMC beside the chat", own], ...others] : [places, ...others];
-  const kinds = { doing, surfaces: own, chats: [], agents: [], settings: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
+  const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
   show(html`<label class="find-in">${ico("search", 24)}<input id="find-in" type="text" role="combobox" enterkeyhint="go" autocomplete="off"
       autocapitalize="off" spellcheck="false" aria-label="Find" aria-expanded="true" aria-controls="found" aria-autocomplete="list"
       placeholder="What do you want to do or find?" ${typing && html`autofocus`}></label>

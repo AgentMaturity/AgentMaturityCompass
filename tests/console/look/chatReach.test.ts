@@ -24,6 +24,8 @@ const more = async (page: Page, name?: RegExp) => { await press(page, "More for 
 const both = async (page: Page) => { await more(page, /^Ask another AI/); await press(page, /^GPT-5\.5/); };
 const CODE = "Use this:\n\n```ts\n// One line for each person\nexport const letters = people.map((person) => `Dear ${person.name}, the clinic is closed.`).filter((letter) => letter.length > 12);\n```\n\n| Day | Letters |\n| --- | ---: |\n| Monday | 12 |";
 const failing = () => clinic({ say: () => ({ text: "", end: "error", code: "QUOTA" }) });
+// Hold the answer after the first withheld piece for the entire measurement.
+const held = () => clinic({ say: () => ({ text: HOURS, heldAt: 60, waitAt: 72, pace: 30 }) });
 const quick = () => clinic({ say: () => ({ text: SHORT, pace: 0 }) });
 
 const CHAT: Record<string, State> = {
@@ -37,7 +39,7 @@ const CHAT: Record<string, State> = {
   },
   "words that wait": {
     show: async (page) => { await ask(page); await page.locator("#c-held").waitFor(); },
-    chats: () => clinic({ say: () => ({ text: HOURS.repeat(40), heldAt: 60, pace: 30 }) })
+    chats: held
   },
   "two messages that wait, while an answer is written": {
     show: async (page) => {
@@ -45,7 +47,7 @@ const CHAT: Record<string, State> = {
       for (const words of ["And on 24 December?", "Write it as a letter. ".repeat(12)]) { await page.locator("#c-in").fill(words); await page.locator("#c-in").press("Enter"); }
       await page.getByText("2 messages wait").waitFor();
     },
-    chats: () => clinic({ say: () => ({ text: HOURS.repeat(40), heldAt: 60, pace: 30 }) })
+    chats: held
   },
   "code in an answer, and a long question": { show: (page) => page.getByText("Show all of it").waitFor(), chats: () => { const chats = clinic(); chats.add(["One line of a log\n".repeat(20), CODE]); return chats; } },
   "a recap after a break": {
@@ -59,7 +61,15 @@ const CHAT: Record<string, State> = {
   "a new chat": { show: (page) => page.getByRole("button", { name: "Plan my week" }).waitFor(), at: "?chat=new" },
   "which AI": { show: (page) => press(page, /^Which AI answers/) },
   "all AIs of a company": { show: async (page) => { await press(page, /^Which AI answers/); await press(page, "All AIs of Anthropic"); await box(page).getByRole("button", { name: /Opus/ }).first().waitFor(); } },
-  "what it may use": { show: (page) => press(page, /^What it may use/), chats: () => clinic({ folder: true }), at: "?chat=new" },
+  "what it may use": {
+    show: async (page) => {
+      const own = page.getByRole("button", { name: /^What it may use/ });
+      if (await own.isVisible()) return own.click();
+      await press(page, "More for your message"); // in a small window the row has no room for it
+      return press(page, /What the AI may use in this chat/);
+    },
+    chats: () => clinic({ folder: true }), at: "?chat=new"
+  },
   "add something": { show: (page) => press(page, "Add a file, a picture or a skill"), chats: () => clinic({ skills: SKILLS }) },
   "a file in the message": {
     show: async (page) => {
@@ -102,7 +112,7 @@ const WAYS: Record<string, State> = {
   "the name of an AI": { show: key("together", "good", async (page) => { await press(page, "Together"); await lock(page); await heading("Which AI of Together?")(page); }), keys: {} },
   "AMC cannot open its keys": { show: way(/^Paste a key/, heading("AMC cannot open your keys.")), keys: { locked: true } },
   "where a key comes from": { show: way(/^Paste a key/, (page) => press(page, "Where do I get one?")), keys: {} },
-  "an AI on this computer": { show: way(/^Use an AI on this computer/, heading("AMC looked and found Ollama.")), keys: { running: ["ollama", "llamacpp"] } },
+  "an AI on this computer": { show: way(/^Another AI on this computer/, heading("AMC looked and found Ollama.")), keys: { running: ["ollama", "llamacpp"] } },
   "no AI on this computer": { show: way(/^Use an AI on this computer/, heading("Nothing found.")), keys: {} },
   "OpenRouter": { show: way(/^Connect OpenRouter/), keys: {} },
   "OpenRouter, AMC waits": { show: way(/^Connect OpenRouter/, async (page) => { await press(page, "Connect OpenRouter"); await heading("AMC waits for you.")(page); }), keys: { signIn: { state: "waiting", asks: 99, ends: "connected" } } },

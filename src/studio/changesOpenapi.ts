@@ -3,6 +3,7 @@ import { flag, full, integer, list, only, protectedEndpoints, text, type Paths }
 
 const orNull = (type: string, description: string) => ({ type: [type, "null"], description });
 const chat = { ...text, pattern: "^[a-f0-9]{64}$", description: "The number of the chat." };
+const folderCopy = orNull("string", "The copy of the folder that the chat works in. The paths then count from the top of the copy.");
 const kind = { ...text, enum: ["new", "changed", "removed"] };
 const lines = {
   path: text, kind,
@@ -18,7 +19,7 @@ const facts = full({ answer: integer, at: orNull("integer", "When the answer was
   checks: { type: ["string", "null"], enum: ["passed", "failed", null], description: "The result of the checks after the last change. Null when there is none." } });
 const checks = full({ checks: list(full({ id: text, title: text, command: text, stage: { ...integer, description: "When a check fails, the ones of a later stage are left out." }, seconds: { ...integer, description: "After this time AMC stops it." } })),
   rules: { ...text, description: "Stands for the signed rules. The next request names it." }, problem: orNull("string", "Why none of them can start here."),
-  found: { ...list(full({ id: text, command: text, script: orNull("string", "What the project puts behind this name now."), from: text })), description: "What AMC finds in the project while no check is set." }, mark: { ...text, description: "Stands for what was found." } });
+  found: { ...list({ ...full({ id: text, command: text, script: orNull("string", "What the project puts behind this name now."), from: text, note: { ...text, description: "What to know before the yes. Only at a check that can change files." } }), required: ["id", "command", "script", "from"] }), description: "What AMC finds in the project while no check is set." }, mark: { ...text, description: "Stands for what was found." } });
 const refused = {
   "400": { description: "AMC did not understand the address." },
   "403": { description: "Not the person of the chat, not at this computer, or a program." },
@@ -30,12 +31,12 @@ export function changesOperations(): Paths {
     { method: "GET", path: "/changes", sessionOnly: true, summary: "Read what a chat changed in the files",
       description: "The list comes from the signed record of the chat and holds the changes of AMC's own file tools. otherSteps counts steps that may have changed something else.",
       query: { chat, answer: { ...integer, minimum: 1, description: "One answer, by its number in the chat." }, agentId: text }, requiredQuery: ["chat"],
-      data: full({ answer: orNull("integer", "Null for the whole chat."), files: list(chatFile), otherSteps: integer, facts: list(facts), working: { ...flag, description: "The AI still works." }, git: { ...flag, description: "This folder is a Git folder." }, head: orNull("string", "The newest row of the record behind this list."), copyOf: orNull("string", "The chat that this one was copied from. Its changes stand in its own list."),
+      data: full({ answer: orNull("integer", "Null for the whole chat."), files: list(chatFile), otherSteps: integer, facts: list(facts), working: { ...flag, description: "The AI still works." }, git: { ...flag, description: "This folder is a Git folder." }, head: orNull("string", "The newest row of the record behind this list."), copyOf: orNull("string", "The chat that this one was copied from. Its changes stand in its own list."), folderCopy, copyGone: { ...flag, description: "Somebody took that copy of the folder away." },
         back: { ...full({ session: text, toTurn: integer }), type: ["object", "null"], description: "For amc session rewind: the chat in the record, and the last turn that stays." } }),
       responses: { ...refused, "409": { description: "AMC could not check the record of the chat, or it grew meanwhile." } } },
     { method: "GET", path: "/changes/git", sessionOnly: true, summary: "Read all open changes of the Git folder",
       description: "Also those that a command or a person made. Git runs inside the fence of AMC, without hooks.",
-      query: { chat, agentId: text }, requiredQuery: ["chat"], data: full({ files: list(file), more: { ...flag, description: "There are more files than the list holds." } }),
+      query: { chat, agentId: text }, requiredQuery: ["chat"], data: full({ files: list(file), more: { ...flag, description: "There are more files than the list holds." }, folderCopy }),
       responses: { ...refused, "409": { description: "The chat has no folder, the folder is no Git folder, or this computer has no fence." } } },
     { method: "GET", path: "/changes/put-back", sessionOnly: true, summary: "Read what putting the files of an answer back would do",
       description: "Only for an owner who signed in at this computer. It changes nothing.",
@@ -51,7 +52,7 @@ export function changesOperations(): Paths {
     { method: "GET", path: "/changes/files", sessionOnly: true, summary: "List the files of the folder in which a chat works",
       description: "One folder, or a search by name in all of them. No link is followed. Without hidden, files that start with a dot or that .gitignore names are counted in left.",
       query: { chat, agentId: text, in: { ...text, description: "The folder to list. Without it, the top." }, find: { ...text, description: "Words of the name, in place of in." }, hidden: { ...text, enum: ["1"] } }, requiredQuery: ["chat"],
-      data: full({ in: text, entries: list(full({ path: text, name: text, kind: { ...text, enum: ["folder", "file", "other"] }, size: orNull("integer", "Bytes."), changed: { ...flag, description: "This chat changed it." } })), more: flag, left: integer }),
+      data: full({ in: text, entries: list(full({ path: text, name: text, kind: { ...text, enum: ["folder", "file", "other"] }, size: orNull("integer", "Bytes."), changed: { ...flag, description: "This chat changed it." } })), more: flag, left: integer, folderCopy }),
       responses: { ...refused, "409": { description: "The chat has no folder, or the place is not in it." } } },
     { method: "GET", path: "/changes/files/text", sessionOnly: true, summary: "Read a file of the folder in which a chat works",
       description: "Up to 256 KB of text, with keys hidden. A file that usually holds keys, one that the rules close to the AI and one without text come without it.",

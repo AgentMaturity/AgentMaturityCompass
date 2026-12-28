@@ -492,10 +492,10 @@ if (typeof document !== "undefined") {
  * A request that got no answer at all. One lost request does not mean AMC stopped: the health read decides. When
  * /healthz answers, the notice says only that one request failed; when it does not, "AMC is not running".
  */
-export async function reportNoAnswer(doc = typeof document === "undefined" ? null : document, fetcher = globalThis.fetch) {
+export async function reportNoAnswer(doc = typeof document === "undefined" ? null : document, fetcher = globalThis.fetch, slow = false) {
   let running = false;
   try { running = Boolean((await fetcher("/healthz", { cache: "no-store" }))?.ok); } catch { running = false; }
-  showShellNotice(running ? "requestFailed" : "offline", doc);
+  if (!running || !slow) showShellNotice(running ? "requestFailed" : "offline", doc);
   return running;
 }
 

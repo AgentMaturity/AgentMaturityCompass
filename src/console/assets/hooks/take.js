@@ -6,10 +6,12 @@ import { change, get, loadMine, notice, unavailable, writes } from "../mine/comm
 import { takePassword } from "../skills/actions.js";
 import { secret } from "../skills/view.js";
 import { MOMENTS } from "./facts.js";
-import { look, newHookActs, newHooksAreHere } from "./form.js";
+import { asCheck, look, newHookActs, newHooksAreHere } from "./form.js";
 
 export const loadTake = ({ me }) => loadMine(me, "hooks", async () => ({ ...await get("hooks/import"), typed: {} }));
 
+/** What runs then can be a check too. */
+const AFTER = ["PostToolUse", "Stop"];
 const SAYS = { fits: "It fits", changed: "It fits with a change", no: "It does not fit" };
 /** What becomes of it, for a listener too: the tick is the name of the hook, the rest stands below it. */
 function card(hook, ticked) {
@@ -19,6 +21,7 @@ function card(hook, ticked) {
     <div id="${id}"><p><strong>${SAYS[hook.verdict]}.</strong> ${hook.notes.join(" ")}</p></div>
     <pre class="k-out" tabindex="0" aria-label="What it runs">${hook.line ?? "AMC does not show this line. It looks as if it holds a key."}</pre>
     ${facts([["From", `${hook.program}, ${hook.place}`], hook.tools && ["Tools there", hook.tools]])}
+    ${hook.ready && AFTER.includes(hook.event) && html`<p>${asCheck}</p>`}
     ${hook.ready && html`<p>${link("./hooks?new=1", "Make the ready hook for changed files instead")}</p>`}</li>`;
 }
 const undo = ({ last, readOnly }) => last && !readOnly && html`<section class="pane k-decide"><div><h2>${last.hooks === 1 ? "You took over 1 hook" : `You took over ${last.hooks} hooks`}</h2>

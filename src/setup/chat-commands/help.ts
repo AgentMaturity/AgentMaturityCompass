@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { wrapLine } from "../../utils/terminalMarkdown.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { FIRST_KEYS, inWords, keysFor, readChatKeys, type ChatKeys } from "../nativeChatKeys.js";
 import type { ChatCommand } from "./command.js";
@@ -8,7 +9,7 @@ const keyLines = (now: ChatKeys): readonly string[] => [`Enter sends. ${inWords(
   "While the AI works: Enter tells the AI now, Tab waits,",
   "Up takes a waiting message back, Esc stops the work.",
   "@name adds a file or a picture of this folder.",
-  "!npm test runs a command of yours inside the fence.", "Shift+Tab: ask as usual, plan first, ask less or more.", `${inWords(keysFor("thinking", now))} shows or hides what the AI thinks.`, "Ctrl+C empties the box or stops the work. Twice leaves."];
+  "!npm test runs your command. It changes only this folder.", "Shift+Tab: ask as usual, plan first, ask less or more.", `${inWords(keysFor("thinking", now))} shows or hides what the AI thinks.`, "Ctrl+C empties the box or stops the work. Twice leaves."];
 
 /** The lines of /help. Each fits a window of 60 letters. */
 export function helpLines(commands: readonly ChatCommand[], all: boolean, now: ChatKeys = FIRST_KEYS): string[] {
@@ -19,7 +20,7 @@ export function helpLines(commands: readonly ChatCommand[], all: boolean, now: C
   });
   const others = shown.flatMap(one => (one.also ?? []).map(name => `/${name} is /${one.name}`));
   return [...groups, "Keys", ...keyLines(now).map(line => `  ${line}`), "",
-    ...(all ? [`Other names: ${others.join(", ")}.`] : ["/help all shows every command."])];
+    ...(all ? wrapLine(`Other names: ${others.join(", ")}.`, 60) : ["/help all shows every command."])];
 }
 
 export const help: ChatCommand = {

@@ -4,7 +4,7 @@ The AI can read the files of one folder, change them and run commands there. You
 
 ## Start
 
-**In the browser.** Open a terminal in the folder and type `amc up`. Make your account with `amc account` when AMC asks for one. Then open **Chat**, press **What it may use** and choose **A folder**.
+**In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**. The button below the box says what the AI may use. If it says **Only this chat** or **The web**, press it and choose **A folder**.
 
 **In a terminal.** Go to the folder, type `amc chat` and choose an AI. It may read the folder and asks you before it changes a file.
 
@@ -23,11 +23,13 @@ In the browser, press **Way of working** below the box.
 
 In the terminal chat, `/mode` changes the way.
 
-When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends. **Always, in this folder** makes a rule for it, and **Yes, and tell it …** gives the AI a sentence with your yes. [More about approvals](APPROVALS.md).
+When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends. **Always, in this folder** makes a rule for it, and **Yes, and tell it …** gives the AI a sentence with your yes. In the terminal chat, the line under the question names every key that works, and `?` explains each one. [More about approvals](APPROVALS.md).
 
 ## Commands
 
-In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. On the page, AMC asks for the owner's password each time. The chat goes on, and AMC asks you before the command runs. In the terminal chat, `f` does the same where one yes is enough.
+In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. On the page, AMC asks for the owner's password each time. The chat goes on, and AMC asks you before the command runs.
+
+In the terminal chat, type `f`. If you work alone, one paper says what changes, also that your own yes is enough from then on. You sign it with `y` and need no account. AMC asks you once more before the command runs. Where more people work, and in a workspace from `amc init --regulated`, an owner opens commands on the page.
 
 You can also switch commands on before you begin:
 
@@ -36,13 +38,13 @@ You can also switch commands on before you begin:
 
 AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
 
-The first time the AI wants to make a commit and Git does not know your name in the folder, the question says so. **Commit under your name…** shows the name and the address from your own Git settings. Press **Use this name**, and commits in your chats carry it. In the terminal chat, type `c`. You change the name in **Settings**, under **Your name in commits of an AI**.
+The first time the AI wants to make a commit and Git does not know your name in the folder, the question says so. **Commit under your name…** shows the name and the address from your own Git settings. Press **Use this name**, and commits in your chats carry it. In the terminal chat, type `c`. You change the name in **Settings**, under **Your name in commits of an AI**. `amc settings reset code.chat-name` takes it back.
 
 ## Web pages
 
 In a new folder, all web sites are closed. When the AI needs a page, it shows you the address in the chat. An owner presses **Open this site here…**, reads what changes and signs. The chat goes on. AMC asks you before each page and shows its whole address, because an address can carry words out of your folder. All other sites stay closed.
 
-If you work alone, tick **My own yes is enough to open web pages**. Without it, two people have to say yes.
+If you work alone, tick **My own yes is enough to open web pages**. Without it, two people have to say yes. In the terminal chat, `f` opens the site, and the paper says that your own yes is enough. A yes that you signed on the page counts in the terminal too.
 
 A question can say “AMC only tries this out here, so the page would not open.” Then a yes would not reach the internet. **Open web pages here…** changes that, once an owner signs. AMC then asks about the page again.
 
@@ -60,11 +62,30 @@ A question can say “AMC only tries this out here, so the page would not open.�
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
 
+## Work in a copy of the folder
+
+Let a chat try something while your own files stay as they are, or let two chats work side by side, each in a copy of its own. The folder needs Git and at least one commit. On Windows AMC does not offer this yet.
+
+| | In the browser | In the terminal chat |
+| --- | --- | --- |
+| Start a chat in a copy | **What it may use**, then **A copy of the folder** | `/worktree`, or `/worktree new-prices` with a name of your own |
+| Bring its changes into your folder | **What changed**, then **Take the changes over…** | `/worktree take` |
+| Keep its changes on a branch | **Commit these files…** on that page | `/commit` |
+| Remove the copy | **Remove the copy…** on that page | `/worktree remove` |
+
+On the page, the last three steps need the password of an owner.
+
+The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself.
+
+Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
+
+AMC removes a copy only when a commit holds every change in it. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
+
 ## Let the AI look at a picture
 
 Name the picture that lies in the folder, for example "look at shot.png". The AI reads it with its file tool, and AMC sends the picture with the next request. A picture that a tool program gives back goes the same way.
 
-A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. A file that is closed to the AI stays closed.
+A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. In the list of AIs, **Reads pictures** marks the ones that can. For an AI on this computer the mark comes from Ollama, LM Studio or llama.cpp. A file that is closed to the AI stays closed.
 
 ## Tell the AI how you work here
 

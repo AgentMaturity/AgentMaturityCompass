@@ -52,7 +52,7 @@ The vault is only as private as its passphrase. AMC can keep it in these places:
 
 The trade-off is plain: any process running as the same OS user can read the remembered file, the Keychain item and `.amc/local-vault-passphrase`.
 
-Opt-outs: `amc up --no-remember` (prompt each time), `AMC_VAULT_REMEMBER=0` (no store is read or written; `amc up`, `amc setup` and `amc init --skip-vault` then need `AMC_VAULT_PASSPHRASE`), `amc vault forget` (removes this workspace's entry, from the old path too), and `AMC_VAULT_REMEMBER_FILE=<path>` (forces the file store at that path).
+Opt-outs: `amc up --no-remember` (prompt each time), `AMC_VAULT_REMEMBER=0` (no store is read or written; `amc up`, `amc setup` and `amc init --skip-vault` then need `AMC_VAULT_PASSPHRASE`), `amc vault forget` (removes this workspace's entry, from the old path too, and the remembered key of the [key store](#one-key-store-several-workspaces)), and `AMC_VAULT_REMEMBER_FILE=<path>` (forces the file store at that path).
 
 ## Who the remembered passphrase unlocks for
 
@@ -118,7 +118,7 @@ The vault is the `file` key provider: the default, for development, and the only
 
 ## Saved model keys
 
-A key of an AI company can come in two ways: `amc credentials set OPENAI_API_KEY` reads it at a masked prompt or from standard input, and the local route `POST /api/v1/a4/connections/keys` takes it for the Studio page. For OpenRouter that route can also start a sign-in: you approve a key for AMC on OpenRouter's own page, where AMC asks for a spending limit (10 US dollars) and an end (after 90 days) unless you choose others. All use the same store and the same rules. AMC first asks the company whether it accepts the key. A key the company refuses is not saved, and an older key stays in use. AMC saves the key and says that it is not tested when it cannot reach the company, when a rule of your organization or this workspace stops the test, when you are in a folder that holds AMC's own files (such as your home folder), and for Together and Fireworks, for which AMC has no test. The key goes to its own company only. A key for another service needs a name of its own, for example `amc credentials set MY_SERVICE_KEY`; it is saved without a test. A key in an environment variable is used first, and AMC does not change it. AMC can also ask your own password program for a key each time and keep none: see [A key from your password program](KEY_PROGRAM.md). It saves nothing under a name that opens a password store, for example `BW_SESSION`.
+A key of an AI company can come in two ways: `amc credentials set OPENAI_API_KEY` reads it at a masked prompt or from standard input, and the local route `POST /api/v1/a4/connections/keys` takes it for the Studio page. For OpenRouter that route can also start a sign-in: you approve a key for AMC on OpenRouter's own page, where AMC asks for a spending limit (10 US dollars) and an end (after 90 days) unless you choose others. All use the same store and the same rules. In the terminal you can also type the company: `amc credentials set openai`. AMC then says which name it takes for the key. AMC first asks the company whether it accepts the key. A key the company refuses is not saved, and an older key stays in use. AMC saves the key and says that it is not tested when it cannot reach the company, when a rule of your organization or this workspace stops the test, when you are in a folder that holds AMC's own files (such as your home folder), and for Together and Fireworks, for which AMC has no test. The key goes to its own company only. A key for another service needs a name of its own, for example `amc credentials set MY_SERVICE_KEY`; it is saved without a test. A key in an environment variable is used first, and AMC does not change it. AMC can also ask your own password program for a key each time and keep none: see [A key from your password program](KEY_PROGRAM.md). It saves nothing under a name that opens a password store, for example `BW_SESSION`.
 
 Supply an operator passphrase through a private `AMC_CREDENTIALS_PASSPHRASE_FILE`. If you use a single workspace, AMC can also use the vault passphrase from `AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE`. The dedicated file takes precedence. Keep the unlock material outside the project and the credential directory. When you run AMC from a trusted interactive terminal, it can use the verified workspace unlock for that command. If you did not save the passphrase, the credential commands can ask for it again. Automation needs an explicit source. A missing passphrase stops a new write.
 
@@ -126,11 +126,24 @@ The operator store defaults to `$AMC_HOME/.credentials.yaml`. Its name stays the
 
 ### One key store, several workspaces
 
-All your workspaces on this computer share one key store. One passphrase opens it: the one AMC had when it made the store, with your first key. Unless you chose another, that is the vault passphrase of the workspace you were in, and `amc up` gives each workspace a passphrase of its own. AMC started in a second workspace cannot open the store then. It says: "This workspace cannot open the keys saved on this computer." You can still chat there with the stand-in model, with a model server on this computer, or with a key from an environment variable.
+All your workspaces on this computer share one key store. Save a key once, and each of them can use it.
 
-The short way is to open AMC in the workspace where you saved your first key. The Mac app always opens its own workspace. To reach keys that you saved in another one, start AMC there from the terminal with `amc up`.
+One passphrase opens the store: the one AMC had when it made the store, with your first key. Unless you chose another, that is the vault passphrase of the workspace you were in. When you give that workspace a new one with `amc vault passphrase`, it opens the store from then on, and the old one no longer does. Start AMC again where it runs. When you use your keys there, AMC remembers the key that opens the store. Your other workspaces open the store with it.
 
-To use your keys in every workspace, give the key store a passphrase of its own:
+- **When AMC remembers it:** only if the vault passphrase of that first workspace is in the remembered store or in `.amc/local-vault-passphrase`.
+- **Where it stands:** in the macOS Keychain (service `amc-key-store`), or in `vault-credentials.json` with the remembered passphrases. It opens the key store and no vault.
+- **Who can use it:** you in your own terminal, and the AMC that you start with `amc up`. In a workspace that AMC set up by itself, also `amc ask` and an editor without a terminal. The rules and their limits are those of a [remembered passphrase](#who-the-remembered-passphrase-unlocks-for).
+- **What it means for you:** a program that runs as your user can read it, as it can read a remembered passphrase. Whoever has it and the key store can read your keys.
+- **How to remove it:** `amc vault forget`. It comes back when you use your keys in the first workspace again. With `AMC_VAULT_REMEMBER=0` AMC neither keeps it nor uses it.
+
+A workspace can still say: "This workspace cannot open the keys saved on this computer." Then AMC does not have that key yet, or you removed it. Do this:
+
+1. Open AMC in the workspace where you saved your first key, and type `amc credentials list` there.
+2. Start AMC again in the other workspace.
+
+Until then you can still chat there. Use the stand-in model, a model server on this computer, or a key from an environment variable.
+
+If the keys stay closed, AMC did not keep the passphrase of the first workspace: you type it each time, or a variable holds it. Give the key store a passphrase of its own then:
 
 1. Stop AMC in every workspace: `amc down`
 2. Make a file with a new passphrase that only you can read. Keep it outside your projects and outside the folder of the key store: `(umask 077 && openssl rand -base64 32 > ~/amc-keys-passphrase)`

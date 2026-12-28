@@ -10,7 +10,7 @@ import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import { usageInWords } from "./nativeChatSummary.js";
 import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
-import { aiInWords, costsNothing, whoGetsWords, whoSaysYes, type ChatFacts } from "./starterWords.js";
+import { aiInWords, costsNothing, inCopyWords, whoGetsWords, whoSaysYes, type ChatFacts } from "./starterWords.js";
 
 const inTry = <T>(work: () => T, otherwise: T): T => { try { return work(); } catch { return otherwise; } };
 
@@ -55,7 +55,7 @@ function filled(reading: ChatContextReading | null): string {
 function limits(toolset: ToolsetReadiness | null): string | null {
   if (toolset === null) return null;
   const where = toolset.writeScope.length === 0 ? "It may change no file" : toolset.writeScope.some(path => ["**", "./**", "**/*", "./**/*"].includes(path)) ? "It may change files in this folder" : `It may change files only in ${toolset.writeScope.join(", ")}`;
-  return `${where}. ${!toolset.shell.offered ? "It cannot run commands here." : toolset.shell.boundary === null ? "Commands run outside the fence, with all your rights." : "Commands run inside a fence of your computer."}`;
+  return `${where}. ${!toolset.shell.offered ? "It cannot run commands here." : !toolset.commandsOn ? "Commands are off in this folder." : toolset.shell.boundary === null ? "Commands run outside the fence, with all your rights." : "Commands run inside a fence of your computer."}`;
 }
 
 export interface ShortStatus {
@@ -75,6 +75,7 @@ export function shortStatus({ facts, toolset, summary, context, commands }: Shor
   return [
     { say: `AI: ${aiInWords(route)}. ${whoGetsWords(facts)}` },
     { say: `Folder: ${workspace}` },
+    ...(facts.folderCopy === undefined ? [] : [{ say: inCopyWords(facts.folderCopy) }]),
     { say: `Your yes: ${plan ?? whoSaysYes(route)}` },
     ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
     { say: `How full: ${filled(context)}` },

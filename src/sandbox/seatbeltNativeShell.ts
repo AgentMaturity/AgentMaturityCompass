@@ -99,12 +99,14 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
     "(version 1)",
     ";; Reads stay open except the deny-list below.",
     "(allow default)",
-    // Before every other rule about reading, because the last one counts: what is closed below stays closed here too.
-    ...(input.homeReading === undefined ? [] : [`(deny file-read-data file-read-xattr ${subpaths(input.homeReading.closed)})`,
-      `(allow file-read-data file-read-xattr ${subpaths([...input.homeReading.open, input.privateTmp, ...homes])})`]),
+    // One rule that opens nothing: for reading a file, a rule for file-read-data counts before each one for file-read*, also before those below that close files.
+    ...(input.homeReading === undefined ? [] : [
+      `(deny file-read-data file-read-xattr (require-all (require-any ${subpaths(input.homeReading.closed)}) (require-not (require-any ${subpaths([...input.homeReading.open, input.privateTmp, ...homes])}))))`]),
     "(deny file-write*)",
     `(allow file-write* ${subpaths([...input.writableRoots, input.privateTmp, ...homes])} (literal "/dev/null"))`,
     `(deny file-read* file-write* ${subpaths(denied)})`,
+    // The folder of AMC itself, nothing in it: a list of the workspace shows its size and its times, so `ls -la` ends as usual.
+    `(allow file-read-metadata (literal "${sbplString(join(input.workspace, ".amc"))}"))`,
     ...seatbeltHiddenNames(input.workspace, input.names ?? []),
     ...(closed.length + files.length === 0 ? [] : [`(deny file-write* ${[subpaths(closed), ...files.map(path => `(literal "${sbplString(path)}")`)].filter(Boolean).join(" ")})`]),
     ";; A terminal of the person holds what the person types. Only one that the command made itself is open.",

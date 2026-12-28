@@ -1,3 +1,4 @@
+import { talk } from "../../../src/console/assets/chat/talk.js";
 import { neededPaper } from "../../../src/console/assets/chat/needed.js";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -37,7 +38,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
       await page.locator("#c-in").fill("And masks?");
       await picture(page, "new-rules-1440-dark");
       await button(page, "Go on under the new rules").click();
-      await page.getByText("From here the new rules count.").first().waitFor();
+      await page.locator(".c-scroll").getByText("From here the new rules count.").waitFor();
       expect(chats.sent.find(({ path }) => path.endsWith("/fork"))!.body).toEqual({ clientRequestId: expect.any(String), expectedRevision: 1, whole: true, newTools: true, replaces: true });
       await words(page, "Gloves cost 4.").waitFor();
       expect(await page.locator(".c-scroll").innerText()).toContain("1 step");
@@ -57,12 +58,44 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
       expect(await button(page, "Go on under the new rules").count()).toBe(0);
       await button(page, "More for this chat").click();
       await button(page, "New chat from here").click();
-      await page.getByText("its words and its steps").waitFor();
+      await page.getByText("the steps where AMC can copy them").waitFor();
       await button(page, "New chat from here").click();
-      await page.getByText("A new chat from here.").first().waitFor();
+      await page.locator(".c-scroll").getByText("A new chat from here.").waitFor();
       expect(chats.sent.at(-1)!.body).toEqual({ clientRequestId: expect.any(String), expectedRevision: 1, whole: true });
       await words(page, "Gloves cost 4.").waitFor();
     }, { chats });
+  });
+
+  test.each([1, 250])("the copy notice stays in view after an answer of %i lines", size => {
+    const { chats, id } = withFolder(NOW);
+    const text = "Gloves cost 4.\n".repeat(size).trim();
+    const original = chats.chats.get(id)!;
+    Object.assign(original.events.at(-1)!, { text });
+    chats.instead = (action, body) => {
+      if (action !== "fork") return;
+      const copy = chats.add(["What does the price list say?", text], { title: "Copied list", provider: "anthropic", model: CLAUDE.model });
+      Object.assign(copy.view, { stepsStayed: true, forkedFrom: id, clientRequestId: body.clientRequestId });
+      return { status: 202, body: { ok: true, data: copy.view } };
+    };
+    return withChat(browser, async ({ page }) => {
+      await button(page, "More for this chat").click();
+      await button(page, "New chat from here").click();
+      await button(page, "New chat from here").click();
+      const link = page.locator("#nativeTaskTranscript").getByRole("button", { name: "Open the old chat" });
+      await link.waitFor();
+      expect(await link.count()).toBe(1);
+      await expect.poll(() => link.evaluate(node => {
+        const rect = node.getBoundingClientRect(), frame = node.closest(".c-scroll")!.getBoundingClientRect();
+        return rect.top >= frame.top && rect.bottom <= frame.bottom;
+      })).toBe(true);
+      await page.reload();
+      await link.waitFor();
+      expect(await page.locator("#nativeTaskTranscript").innerText()).toContain("The steps stayed there.");
+      await link.click();
+      await page.waitForURL(url => url.searchParams.get("chat") === id);
+      await page.locator("#nativeTaskTranscript").getByText("What does the price list say?").waitFor();
+      expect(new URL(page.url()).searchParams.get("chat")).toBe(id);
+    }, { chats, at: "?chat=" + id });
   });
 
   test("AMC says why it copies nothing, and the chat stays", () => {
@@ -86,4 +119,16 @@ test.each([{ command: "make check" }, { page: "https://example.org/help" }])("on
   expect(render("VIEWER", true)).not.toContain("<button");
   expect(render("VIEWER", true)).toContain("Check this");
   expect(neededPaper({ task: { handed: { kind: "question", questions: [{ question: "Which?" }] } } })).toBe("");
+});
+
+test("a reloaded copy links to the original steps once, unless another copy notice is showing", () => {
+  const draw = (stepsStayed: boolean, next = "") => String(talk({ task: { forkedFrom: "source", stepsStayed }, turns: [], next }));
+  const line = "This chat began with the questions and the finished answers of another one. The steps stayed there.";
+  const page = draw(true);
+  expect(page).toContain(line);
+  expect(page.match(/Open the old chat/g)).toHaveLength(1);
+  expect(page).toContain("source");
+  expect(draw(false)).not.toContain(line);
+  expect(draw(true, "A new chat from here.")).not.toContain(line);
+  expect(draw(true, "A new chat from here.").match(/c-mark/g)).toHaveLength(1);
 });

@@ -12,7 +12,7 @@ import { moment } from "./turns.js";
 
 const KEPT = "Your words are kept.";
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
-const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
+const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }], ON = ["Go on in a new chat", { act: "go-on-new" }];
 const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
 const WITHOUT = ["Ask without tool programs", { act: "ask-plain" }];
 const HOUSE = ["Open House rules", { to: "./house-rules" }], HOOKS = ["Open Hooks", { to: "./hooks" }];
@@ -20,7 +20,7 @@ const NETWORK = ["Set up the company network", { to: "./settings#computer" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
 
-/** kind: ({ ai, other, text, why, returnsAt, pictures, closed }) => [what happened, what is true now and what to do, the one
+/** kind: ({ ai, other, text, why, returnsAt, pictures, closed, longer }) => [what happened, what is true now and what to do, the one
  *  press that helps] */
 const FAILS = {
   aiRules: ({ owner }) => [rulesNotice, KEPT, owner ? HOUSE : CHOOSE],
@@ -96,12 +96,13 @@ const FAILS = {
     `${KEPT} Close a chat for good that you do not need. Then try again.`, AGAIN],
   long: () => ["That is too much for one message.", `${KEPT} Make them shorter, or send a part of them.`, CHANGE],
   four: () => ["Four chats are being answered right now.", `${KEPT} They can go when one of the four is done.`, AGAIN],
-  restarted: ({ closed }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed
-    ? "This chat cannot go on, but a new one can take them." : "Ask again to get a whole answer."}`, closed ? NEW : AGAIN],
+  restarted: ({ closed, longer }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed
+    ? `This chat cannot go on, but a new one can take ${longer ? "all that was said" : "them"}.` : "Ask again to get a whole answer."}`, !closed ? AGAIN : longer ? ON : NEW],
   agentRules: () => ["AMC could not check the rules of this agent.",
     html`Run <code>amc verify all</code>. If you restored the store on purpose or accepted a repair, run
       <code>amc session accept-head --reason "&lt;why&gt;"</code> yourself in a terminal with the vault passphrase or an owner sign-in.
       If the agent is still refused, an owner must check and save its rules again.`, HOUSE],
+  planRules: () => ["AMC cannot read the rules of this agent.", `${KEPT} Nothing was sent, because this chat may not start without them. The plan of the agent writes them anew when it is carried out: Job first, then Rules.`, ["Open Agents", { to: "./fleet" }]],
   hook: () => ["One of your hooks refused this question.", "Look at it on the page Hooks. Nothing was sent.", HOOKS],
   hooksWait: () => ["AMC cannot use the hooks here as they are now.", "Look at them on the page Hooks. Nothing was sent.", HOOKS],
   rule: () => ["A rule of this workspace stopped the answer.", "The record says which rule it was.",
@@ -127,8 +128,9 @@ const FAILS = {
     `${KEPT} Its settings may come from somebody else. Look at them first. Then send your words again.`, ["Look at it and decide…", { act: "fo-trust" }]],
   neverClosed: () => ["The record of this folder has a part that was never closed.", html`${KEPT} AMC starts no chat before it is closed. In a terminal,
     <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
-  broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC starts no chat until that is solved. In a terminal, <code>amc verify</code> shows what is wrong.`, AGAIN],
+  broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC sends nothing to an AI until that is solved. In a terminal, <code>amc session check</code> shows what is wrong and what you can do.`, AGAIN],
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
+  copy: ({ why }) => ["AMC cannot use the copy of the folder here.", `${why ?? ""} ${KEPT}`.trim(), ["Take my words into a new chat", { act: "copy-new" }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
@@ -143,7 +145,7 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
-  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way",
+  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way", COPY_REFUSED: "copy", NATIVE_COPY_REFUSED: "copy",
   NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
   NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
@@ -179,7 +181,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
-  [/^AMC_EVIDENCE_INTEGRITY:/, "broken"],
+  [/^AMC_EVIDENCE_INTEGRITY:/, "broken"], [/^The agent's (prompt pack|A4 context plugin) /, "planRules"],
   [/a chat here needs it/, "programs"], [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];
@@ -188,6 +190,8 @@ const NEVER_BEGAN = [
 const noAddresses = (words) => typeof words === "string" && words.includes("cannot check the file .amc/ais.yaml");
 
 const neverClosed = (words) => typeof words === "string" && words.includes("has a part that was never closed");
+/** Every sentence of AMC about a record that does not check out names this command. A new chat would end in the same way. */
+const brokenRecord = (words) => typeof words === "string" && words.includes("amc session check");
 
 /** The cards of a bad end that do not know the reason, and the words of AMC that say the same as one of them. */
 export const NO_REASON = ["unknown", "unstarted", "restarted"];
@@ -206,6 +210,7 @@ export function kindOf(error, ai) {
   if (error?.message?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error?.message)) return "addresses";
   if (neverClosed(error?.message)) return "neverClosed";
+  if (brokenRecord(error?.message)) return "broken";
   if (!error?.status && !error?.code) return "amc";
   if (error.status === 401) return "out";
   if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
@@ -217,9 +222,11 @@ export function kindOf(error, ai) {
 /** How the last answer of a chat ended badly, or null when it did not. */
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
+  if (task.continuedBy) return null; // it goes on in the next chat, so there is nothing to try again here
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
   if (neverClosed(error)) return "neverClosed";
+  if (brokenRecord(error)) return "broken";
   if (failure) {
     if (task.fast && ["AI_BUSY", "AI_CANNOT"].includes(failure.code)) return "slow";
     return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
@@ -236,14 +243,15 @@ export function endedBadly(task, turn) {
   }
   if (state === "failed") return end ? "unknown" : "restarted";
   if (end === "error") return "unknown";
-  return end === "complete" && turn && !turn.say && turn.steps.length === 0 ? "empty" : null;
+  if (end !== "complete" || !turn || turn.say || turn.steps.length > 0) return null;
+  return error ? "restarted" : "empty"; // an error: AMC stopped in the middle, and the end is the one of the answer before
 }
 
 /** The one sentence that says what happened. */
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);

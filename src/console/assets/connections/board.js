@@ -51,10 +51,10 @@ function money({ usage, by = "company", now }) {
       ${days.map(d => html`<i class="${d.usd == null ? "unknown" : ""}" style="grid-column:${Number(d.key.slice(-2))};--v:${high && d.usd/high}"
         data-tip="${d.key} · ${amount(d)}"></i>`)}</div><div class="l-axis">${first}</div></div>`}
     <p class="l-foot soft">${usage.total.estimate && "Estimates use AMC’s price list. "}${usage.total.unknownRequests > 0 && "Some prices are missing. "}
-    Test runs, work AMC only watches and questions from your own programs are left out.</p>
+    Web searches, pictures, test runs, work AMC only watches and questions from your own programs are left out.</p>
     <div class="pro l-by">${seg("by", by, byKind, "Show the cost by")}
     ${table([byKind.find(([k]) => k === by)[1], "Questions", "This month", "Share of known cost"], rows.map(r => [
-      r.key, r.requests, amount(r), usage.total.usd > 0 && Number.isFinite(r.usd) ? `${Math.round(100*r.usd/usage.total.usd)}%` : "Unknown"]))}
+      r.key, r.requests, amount(r), r.usd === 0 && !r.unknownRequests ? "None" : usage.total.usd > 0 && Number.isFinite(r.usd) ? `${Math.round(100*r.usd/usage.total.usd)}%` : "Unknown"]))}
     ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
 }
 

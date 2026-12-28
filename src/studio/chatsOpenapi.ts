@@ -13,6 +13,7 @@ const row = full({ number: session, name: text, ai: { anyOf: [full({ provider: t
   state: { ...text, enum: ["open", "busy", "stopped", "closed"], description: "busy: it is open in a terminal. stopped: its last answer was cut off. closed: it takes no more messages." } });
 const notHere = { "404": { description: "The person has no such chat of the terminal, or it goes on in the browser already." } };
 const nobody = { "403": { description: "Nobody signed in at this computer." } };
+const broken = { "409": { description: "The record of the folder does not check out, so AMC reads no chat of the terminal." } };
 
 const old = { ...text, description: "The number of the old chat, as the list gives it." }, bool = { type: "boolean" };
 const oldRow = { program: { ...text, enum: ["claude-code", "codex", "pi", "chatgpt", "claude"] }, title: text, at: { ...integer, description: "When the last message was written. 0: the file does not say." }, folder: text, cut: { ...bool, description: "The beginning was too long and is not here." } };
@@ -61,19 +62,19 @@ export function chatsOperations(): Paths {
       responses: { ...nobody, ...kept, "400": { description: "Without a clear yes AMC deletes nothing." }, "500": { description: "AMC did not get to the end. The answer says whether words can be gone." } } },
     { method: "GET", path: "/chats/terminal", summary: "List the chats that were begun in the terminal", sessionOnly: true, query: { agentId: text },
       description: "Only where one account is active: the record of such a chat does not say who wrote it. Reads all records of the workspace, so ask once and not again and again.",
-      data: full({ chats: { type: "array", items: row }, notes: { type: "array", items: { ...text, description: "What the person should know about chats that are not here." } } }), responses: nobody },
+      data: full({ chats: { type: "array", items: row }, notes: { type: "array", items: { ...text, description: "What the person should know about chats that are not here." } } }), responses: { ...nobody, ...broken } },
     { method: "GET", path: "/chats/terminal/{session}", parameters: { session }, summary: "Read a chat of the terminal", sessionOnly: true, query: { agentId: text },
-      data: full({ chat: row, events: { type: "array", items: { type: "object" }, description: "As the events of a native task." }, droppedEvents: integer }), responses: { ...nobody, ...notHere } },
+      data: full({ chat: row, events: { type: "array", items: { type: "object" }, description: "As the events of a native task." }, droppedEvents: integer }), responses: { ...nobody, ...notHere, ...broken } },
     { method: "POST", path: "/chats/terminal/{session}/go-on", parameters: { session }, summary: "Go on with a chat of the terminal in a new chat", sessionOnly: true, nativeIntent: true, query: { agentId: text },
       description: "Copies the whole conversation with its steps, for the same AI. The chat of the terminal does not change. The same clientRequestId gives the same copy.", status: 202,
       body: only({ clientRequestId: { ...text, format: "uuid" } }), data: { type: "object", description: "The new chat, as a native task." },
-      responses: { ...nobody, ...notHere, "409": { description: "The chat is open in a terminal, was cut off, has an AI that works only there, or holds something that AMC cannot copy. AMC copied nothing." } } },
+      responses: { ...nobody, ...notHere, "409": { description: "The chat is open in a terminal, was cut off, has an AI that works only there, or holds something that AMC cannot copy, or the record of the folder does not check out. AMC copied nothing." } } },
     { method: "POST", path: "/chats/search", summary: "Find words in what was said in the person's own chats", sessionOnly: true, nativeIntent: true, query: { agentId: text },
       description: "Looks for about three seconds, the newest chat first, and keeps nothing of the search. To go on, send the same words with after.",
       body: { ...object({ words: { ...text, minLength: 2, maxLength: 200 }, after: { ...text, description: "The value of after in the answer before." } }, ["words"]), additionalProperties: false },
       data: full({ hits: { type: "array", items: full({ number: text, name: text, at: integer, line: { ...text, description: "Up to 160 characters around the words, with secrets hidden." } }) },
         after: { type: ["string", "null"], description: "Set when the time was over before all chats were looked at." },
         unread: { ...integer, description: "How many chats held words that AMC could not read." } }),
-      responses: { ...nobody, "400": { description: "Fewer than 2 or more than 200 letters." } } }
+      responses: { ...nobody, ...broken, "400": { description: "Fewer than 2 or more than 200 letters." } } }
   ]);
 }

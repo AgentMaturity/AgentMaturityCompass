@@ -27,7 +27,7 @@ the checks described below.
 | Tool | Action class | Refuses when |
 | --- | --- | --- |
 | `web_fetch` | `NETWORK_EXTERNAL` | The signed policy does not list it or cannot be verified. The URL's exact origin is not on its signed origins. The host fails the egress decision (for example, it resolves to a private address that is not listed). The URL carries credentials or a secret-looking value. The response is a redirect. The body exceeds the cap. A receipt or egress decision cannot be recorded. |
-| `web_search` | `NETWORK_EXTERNAL` | No provider is configured (there is no default). The signed policy does not list it. A provider request goes to an origin that is not on its signed origins, that differs from the provider's declared `origin`, or that fails the egress decision. The provider makes more than 3 requests. Together the requests exceed the cap. |
+| `web_search` | `NETWORK_EXTERNAL` | No provider is configured (there is no default). The signed policy does not list it. A provider request goes to an origin that is not on its signed origins, that differs from the provider's declared `origin`, or that fails the egress decision. The words hold a secret-looking value. The provider makes more than 3 requests. Together the requests exceed the cap. |
 | `ask_user` | `READ_ONLY` | No answerer is composed. The answerer returns nothing, throws, or times out. The answer is not signed with the workspace **auditor** key. The answer is bound to a different question or session. The answer is not one of the offered choices. |
 | `todo` | `READ_ONLY` | The existing record fails signature verification, is bound to another session or agent, or is not the record the session ledger names. The session id is unsafe. |
 | `plan` | `READ_ONLY` | Same as `todo`. Plan records have their own record kind, file and receipt type. |
@@ -105,7 +105,8 @@ A chat has the tools of the signed list. For one chat a person can take some awa
 ## Egress
 
 Every outbound request of both web tools goes through one governed GET
-(`nativeToolBreadth/governedFetch.ts`). Before any socket is opened:
+(`nativeToolBreadth/governedFetch.ts`), except a search by Claude or OpenAI (see
+below). Before any socket is opened:
 
 1. The URL's exact origin must be on the tool's signed origins.
 2. The host must pass `decideEgress` (`src/enforce/egressAllowlist.ts`), the same
@@ -124,6 +125,13 @@ Every outbound request of both web tools goes through one governed GET
    the connection.
 
 A denial names the check that failed (`origin allowlist: …` or `egress allowlist: …`).
+
+A search by Claude or OpenAI (`src/tools/companySearch.ts`) is one POST to the fixed
+address of that company, with the key that is saved for it. Its origin must be on the
+signed origins of `web_search`. The rules for AI companies and for places count as
+they do for a question of a chat. The `NATIVE_WEB_EGRESS` row is written before the
+question goes out. It names no address, because the question takes the same way as
+every question to that company, also through a proxy.
 
 There is no workspace-wide egress allowlist on `main` for in-process tools: the
 shell's signed `nativeSandbox.egress.allowHosts` governs only the shell, and
@@ -195,7 +203,8 @@ rows go through the native session writer when one is bound, else the raw ledger
 | --- | --- | --- |
 | `NATIVE_WEB_FETCH` | before content is returned | URL, origin, connected address, status, content type, bytes, `format` (`markdown`, `text`, `html` or `raw`), `renderedBytes` and `renderComplete` (rendered bodies), `contentSha256` (the body as received), `deliveredSha256` (what the model saw), redaction counts, the signed policy digest |
 | `NATIVE_WEB_SEARCH` | before results are returned | provider id, `querySha256`, each request's origin, address, status, bytes and `contentSha256`, result count, `deliveredSha256`, redaction counts, policy digest |
-| `NATIVE_WEB_EGRESS` | before each connection | host, port, decision, reason, the address to connect to (one row per egress decision, in addition to the call receipt) |
+| `NATIVE_WEB_EGRESS` | before each connection | host, port, decision, reason, the address to connect to (one row per egress decision, in addition to the call receipt). For a search by an AI company: `request`, its number in the call, and `usd`, the most that it can cost |
+| `NATIVE_WEB_SEARCH_COST` | when an AI company has answered a search | host, `request` and `usd`, what that search cost by the numbers of the company. Without this row the most counts |
 | `NATIVE_ASK_USER` | before the answer is returned | question id, `questionSha256`, `answerSha256` (never the answer text) |
 | `NATIVE_TODO`, `NATIVE_PLAN` | before the record file is written | `recordSha256`, revision |
 

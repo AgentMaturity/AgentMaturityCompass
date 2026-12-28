@@ -195,10 +195,14 @@ function ask(program: KeyProgram, { file, folders }: Start): string {
 async function askBeside(program: KeyProgram, { file, folders }: Start): Promise<string> {
   const [path, ...words] = program.argv;
   const answered = await new Promise<Answered>(done => {
-    let stdout = "", timedOut = false, ended = false;
+    let stdout = "", bytes = 0, timedOut = false, ended = false;
     const child = spawn(file, words, { ...started(path!, folders), stdio: ["ignore", "pipe", "ignore"] }), timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); finish(null); }, MOST_MS);
     const finish = (status: number | null, error?: NodeJS.ErrnoException) => { if (ended) return; ended = true; clearTimeout(timer); child.stdout.destroy(); done({ error, timedOut, status, stdout }); };
-    child.stdout.setEncoding("utf8").on("data", (part: string) => { stdout += part; if (stdout.length > MOST_READ) { child.kill("SIGKILL"); finish(null); } });
+    child.stdout.setEncoding("utf8").on("data", (part: string) => {
+      bytes += Buffer.byteLength(part);
+      if (bytes > MOST_READ) { child.kill("SIGKILL"); finish(null); return; }
+      stdout += part;
+    });
     child.once("error", error => { finish(null, error); });
     child.once("close", status => { finish(status); });
   });

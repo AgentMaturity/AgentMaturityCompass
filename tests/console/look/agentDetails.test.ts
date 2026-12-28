@@ -34,7 +34,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner gives the agent 
   await page.setViewportSize({ width: 1440, height: 900 });
   await name.fill("Anna");
   await name.press("Enter");
-  await page.getByText("Saved. AMC signed the change.").waitFor();
+  await page.locator("#main").getByText("Saved. AMC signed the change.").waitFor();
   await expect.poll(() => page.locator("h1").innerText()).toContain("Anna");
   await page.reload();
   await expect.poll(() => page.locator("#agentDetails").innerText()).toContain("Anna");

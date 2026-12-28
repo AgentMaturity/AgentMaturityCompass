@@ -44,7 +44,8 @@ import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
 import { backgroundCall, startOfBackground } from "../jobs/backgroundCommand.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
-import { coerceToolArguments } from "../tools/toolArguments.js";
+import { copyNamed } from "../tools/chatCopy.js";
+import { settledArguments } from "../tools/toolArguments.js";
 import { commitWithoutName } from "../sandbox/commitName.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -201,7 +202,7 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
   let failure: { firstError?: string; records: number } | undefined;
   let result: ReturnType<typeof loadListableSessionHistory>;
   try {
-    result = loadListableSessionHistory(workspace, (firstError, records) => { failure = { firstError, records }; });
+    result = loadListableSessionHistory(workspace, ([firstError], { events }) => { failure = { firstError, records: events.length }; });
   } catch (error) {
     rememberCheck(workspace, { whole: false, records: 0, ...failure, ok: error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? false : null,
       texts: "not-read" });
@@ -297,15 +298,17 @@ const TYPE_WORDS: Readonly<Record<string, string>> = { string: "text", integer: 
   array: "a list", object: "an object", null: "empty", omitted: "left out" };
 const typeWords = (type: string): string => TYPE_WORDS[type] ?? type.replace(/^name /, "the name ");
 
-/** HP-14, for an approver: which fields AMC converted before anyone saw the call, in words. */
-function adjustedWords(coercions: Coercions): string {
-  return `AMC converted part of this call before anyone was asked, because the agent sent it in a slightly different form: ${
-    coercions.map((item) => `${item.field} (sent as ${typeWords(item.from)}, read as ${typeWords(item.to)})`).join(", ")}. What is shown here is what will run.`;
+/** HP-14, for an approver: which fields AMC converted before anyone saw the call, in words. The copy that a chat works in is no other form of the call. */
+function adjustedWords(coercions: Coercions): string[] {
+  const copy = copyNamed(coercions), converted = coercions.filter(({ from }) => from !== "folder");
+  return [...(copy === undefined ? [] : [`This chat works in "${copy}", a copy of this folder. Your own files stay as they are.`]),
+    ...(converted.length === 0 ? [] : [`AMC converted part of this call before anyone was asked, because the agent sent it in a slightly different form: ${
+      converted.map((item) => `${item.field} (sent as ${typeWords(item.from)}, read as ${typeWords(item.to)})`).join(", ")}. What is shown here is what will run.`])];
 }
 
 /**
  * HP-14: the call as it runs, when its approval row says AMC coerced it: the recorded model text coerced again by the
- * tool's own rules. It is shown only if that repeats exactly the coercions the row recorded; the digest check follows.
+ * tool's own rules, and in a chat that works in a copy of the folder placed there again. It is shown only if that repeats exactly the coercions the row recorded; the digest check follows.
  */
 function coercedCall(workspace: string, call: { toolName: string; rawArguments: string }, recorded: unknown):
   { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
@@ -313,7 +316,7 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
   let args: unknown;
   try { args = JSON.parse(call.rawArguments); } catch { args = null; }
   const again = args !== null && typeof args === "object" && !Array.isArray(args)
-    ? coerceToolArguments(nativeToolDefinition(workspace, call.toolName), args as Record<string, unknown>) : null;
+    ? settledArguments(nativeToolDefinition(workspace, call.toolName), call.toolName, args as Record<string, unknown>, copyNamed(recorded)) : null;
   if (again === null || canonicalize(again.coercions) !== canonicalize(recorded)) {
     return { unavailable: "AMC adjusted this call's arguments, and that adjustment could not be repeated here, so the call is not shown" };
   }
@@ -479,7 +482,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
     const step = { sessionId: askedRow(events, request)!.session_id, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: true };
-    const notes = [...(call.check === undefined ? [] : [`This is the check "${call.check}". A person set it, not the AI.`]), ...(call.adjusted === undefined ? [] : [adjustedWords(call.adjusted)]),
+    const notes = [...(call.check === undefined ? [] : [`This is the check "${call.check}". A person set it, not the AI.`]), ...(call.adjusted === undefined ? [] : adjustedWords(call.adjusted)),
       ...(readingEndedYes(workspace, request, step) ? [AFTER_YES] : [])];
     // Approve is offered only for a call shown whole (M3), as the terminal allows a local decision only then.
     return { ...shown, digest, approveHere: shown.complete, ...(notes.length === 0 ? {} : { adjusted: notes.join(" ") }) };

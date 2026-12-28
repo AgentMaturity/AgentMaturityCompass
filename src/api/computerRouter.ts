@@ -1,18 +1,20 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { leaving } from "../computer/leaving.js";
-import { newerVersion } from "../computer/newerVersion.js";
+import { newerVersion, weeklyNewer } from "../computer/newerVersion.js";
 import { possibleRepairs, repair } from "../doctor/doctorRepairs.js";
 import { helpReport } from "../doctor/helpReport.js";
 import { changedMeanwhile, StepRefusal } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 /** The AMC on this computer, for the owner who signed in here (docs/DOCTOR.md): what it can put right by itself, a report for somebody who helps, the question for a newer version, and the way to leave. */
 const chosen = z.strictObject({ ids: z.array(z.string().max(40)).min(1).max(20) });
-const nothing = z.strictObject({});
+/** `weekly`: a page asks by itself, for a person who chose that. Then AMC looks at most once in seven days. */
+const look = z.strictObject({ weekly: z.literal(true).optional() });
 const NOTHING = "Nothing was changed.";
 
 export async function handleComputerRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
@@ -34,9 +36,9 @@ export async function handleComputerRoute(pathname: string, method: string, req:
     }
     // A POST, because it goes out of this computer: no picture or link on another page can start it.
     if (pathname === "/api/v1/computer/newer" && method === "POST") {
-      await ownerInput(req, context, nothing, "AMC asked nobody.");
+      const { weekly } = await ownerInput(req, context, look, "AMC asked nobody.");
       assertOwner();
-      apiSuccess(res, await newerVersion(workspace));
+      apiSuccess(res, weekly ? await weeklyNewer(workspace, browserPerson(context.nativeTasks?.principalId)) : await newerVersion(workspace));
       return true;
     }
     if (pathname === "/api/v1/computer/leaving" && method === "GET") { apiSuccess(res, leaving(workspace)); return true; }

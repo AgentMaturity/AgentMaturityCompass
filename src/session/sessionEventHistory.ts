@@ -472,7 +472,7 @@ function unreadableSessionReason(code: SessionHistoryRefusal, findingReason?: st
  * verify is returned in \`unreadable\` with its rows left out of \`history\`, instead of refusing every other session.
  * A caller must show each unreadable session, never drop it and never present it as verified.
  */
-export function loadListableSessionHistory(workspace: string, failed?: (error: string | undefined, count: number) => void):
+export function loadListableSessionHistory(workspace: string, failed?: HistoryFailed):
   { history: SessionEventHistory; unreadable: readonly UnreadableSession[] } {
   const { history, unreadable } = loadHistory({ workspace }, { scope: "list", failed });
   return { history, unreadable };
@@ -494,7 +494,9 @@ export function inspectSessionOrphans(options: SessionEventHistoryOptions, trust
 }
 
 type HistoryScope = "strict" | "workspace" | "list" | "export" | "continuation";
-type HistoryLoadOptions = { readonly trust?: TrustContext; readonly failed?: (error: string | undefined, count: number) => void } & (
+/** Hears why the store did not check out, with what stands in it. The refusal follows, so nothing of this is ever a verdict. */
+type HistoryFailed = (findings: readonly string[], stored: Pick<SessionEventHistory, "events" | "sessions">) => void;
+type HistoryLoadOptions = { readonly trust?: TrustContext; readonly failed?: HistoryFailed } & (
   | { readonly scope?: "strict"; readonly readLimits?: HistoryReadLimits; readonly target?: never }
   | { readonly scope: Exclude<HistoryScope, "strict" | "workspace">; readonly target?: string; readonly readLimits?: HistoryReadLimits }
 );
@@ -637,7 +639,7 @@ function loadHistory(options: SessionEventHistoryOptions, { scope = "strict", tr
     }
     const result = (options.verifyPayloads ? verifyStoredSessionEvents : verifyStoredSessionEventMetadata)(reader.workspace, all, pin);
     if (!result.ok || result.trustRoot.monitorFingerprint === null) {
-      failed?.(result.errors[0], all.length);
+      failed?.(result.errors, { events: opened, sessions: records });
       historyRefuse("TAMPERED", "Persisted evidence failed native signature, chain or requested payload verification; no rows were returned.");
     }
     // Bounded scoped rereads are for a signed quarantine. Ordinary scoped exports may isolate an orphan without one.

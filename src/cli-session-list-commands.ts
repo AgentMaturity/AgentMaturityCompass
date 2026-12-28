@@ -10,8 +10,9 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { sayKeptToPlan } from "./cli-session-plan-command.js";
 import { resolveAgentId } from "./fleet/paths.js";
-import { assertChatPerson, chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
+import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
+import { faultWords } from "./session/recordFaults.js";
 import { resumeSession } from "./session/sessionResume.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
 import { isPrivateChat, PRIVATE_COPY } from "./setup/nativeChatOpening.js";
@@ -75,6 +76,18 @@ export function chatLines(list: ChatList, options: { readonly words?: string; re
     ...list.notes
   ];
 }
+/** The chats, or null when the record of the folder does not check out and AMC said so. A program (`json`) gets the exact reason as an error. */
+export function chatsOrWhy(workspace: string, agentId: string, json = false): ChatList | null {
+  try { return listChats(workspace, agentId); }
+  catch (error) {
+    if (json || !(error instanceof NoChatList)) throw error;
+    console.error(chalk.red("AMC cannot show your chats, because the record of this folder does not check out."));
+    for (const line of faultWords(error.findings, error.events, { named: chatNames(error.rows) })) console.error(line);
+    process.exitCode = 1;
+    return null;
+  }
+}
+
 /** The same chats for a program. */
 export const chatData = (list: ChatList, options: { readonly words?: string; readonly away?: boolean; readonly limit?: number }): readonly ChatRow[] =>
   (options.words ? chatsNamed(list.rows, options.words) : options.away ? list.rows.filter(row => row.away) : list.rows).slice(0, options.limit ?? 20);
@@ -172,7 +185,8 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     try {
       assertChatPerson(workspace);
       await openVaultForChats(workspace);
-      await act(listChats(workspace, resolveAgentId(workspace, agent)), workspace);
+      const list = chatsOrWhy(workspace, resolveAgentId(workspace, agent));
+      if (list !== null) await act(list, workspace);
     } catch (error) {
       console.error(chalk.red(oneLineText(error instanceof Error ? error.message : String(error), 1024)));
       process.exitCode = 1;

@@ -1,6 +1,7 @@
 import { displayEvidenceIdentifier as displayIdentifier } from "../session/evidenceIdentifier.js";
 import { readReportedModel } from "../session/reportedModel.js";
 import { projectNativeCost, renderNativeCost, type NativeCostProjection } from "../budgets/nativeCostProjection.js";
+import { searchesUsd } from "../budgets/searchCost.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { EvidenceEvent } from "../types.js";
 
@@ -40,6 +41,8 @@ export interface NativeRequestCache {
 export interface NativeRunUsage {
   /** Optional on historical summaries; estimates remain separate from observed tokens and budgets. */
   readonly cost?: NativeCostProjection;
+  /** What the searches cost that a company made with a key, beside the requests above. Missing: none did. */
+  readonly searchesUsd?: number;
   readonly scope: "recorded-session";
   readonly status: "recorded" | "partial" | "unavailable" | "invalid";
   readonly requests: number;
@@ -178,12 +181,12 @@ export function projectNativeRunUsage(events: readonly EvidenceEvent[], sessionI
     cacheInput = sum(cacheInput, values.cacheReadTokens, event.id);
     if (values.cacheWriteTokens !== null) cacheInput = sum(cacheInput, values.cacheWriteTokens, event.id);
   }
-  const requests = headers.size;
+  const requests = headers.size, searches = searchesUsd(events, id => id === sessionId);
   const providerRequests = requests - syntheticRequests;
   const invalid = issues.length > 0;
   if (invalid) for (const key of TOKEN_FIELDS) { totals[key].observedTokens = null; totals[key].reportedRequests = 0; }
   return {
-    cost: projectNativeCost(events, sessionId, now),
+    cost: projectNativeCost(events, sessionId, now), ...(searches === 0 ? {} : { searchesUsd: searches }),
     scope: "recorded-session",
     status: invalid ? "invalid" : reportedRequests === 0 ? "unavailable" : completeRequests < providerRequests ? "partial" : "recorded",
     requests, syntheticRequests, reportedRequests, completeRequests,

@@ -22,8 +22,8 @@ export function accountEvent(type: string): boolean {
 /** Who did it is for owners only. */
 const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_SWITCHED", "SKILL_TOOL_ADDED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
   "HOOKS_DECIDED", "HOOKS_SWITCHED", "HOOKS_DECISION_FAILED", "HOOK_TRIED", "HOOKS_IMPORTED", "HOOKS_IMPORT_UNDONE",
-  "ADDON_FETCH", "ADDON_DECIDED", "ADDON_DECISION_FAILED", "SKILL_ADDED", "SKILL_GIVEN",
-  "PICTURE_INTENDED", "PICTURE_MADE", "PICTURE_NOT_MADE", "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "FOLDER_AMC_STARTED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED",
+  "ADDON_FETCH", "ADDON_DECIDED", "ADDON_DECISION_FAILED", "SKILL_ADDED", "SKILL_GIVEN", "KEY_PROGRAM_CHOSEN", "KEY_PROGRAM_FAILED",
+  "PICTURE_INTENDED", "PICTURE_MADE", "PICTURE_NOT_MADE", "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "FOLDER_COPY_MADE", "FOLDER_COPY_NOT_REMOVED", "FOLDER_COPY_NOT_TAKEN_OVER", "FOLDER_COPY_REMOVED", "FOLDER_COPY_REMOVE_INTENDED", "FOLDER_COPY_TAKEN_OVER", "FOLDER_COPY_TAKE_OVER_INTENDED", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "FOLDER_AMC_STARTED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED",
   "INSTRUCTION_FILE_CHANGED", "INSTRUCTION_FILE_NOT_CHANGED", "INSTRUCTION_FILE_SWITCHED", "INSTRUCTION_FILE_NOT_SWITCHED"]);
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
@@ -95,6 +95,8 @@ export const sentences: Readonly<Record<string, string>> = {
   LEGAL_HOLD_PLACED: "An owner placed a legal hold on records.",
   LEGAL_HOLD_ENDED: "An owner ended a legal hold on records.",
   MCP_SERVER_STEP: "An owner requested a step for a tool program.",
+  KEY_PROGRAM_CHOSEN: "An owner chose a password program that AMC asks for a key.",
+  KEY_PROGRAM_FAILED: "AMC did not begin to ask a password program for a key.",
   MONITOR_KEY_CONFIRMED_BY_OWNER: "An owner confirmed the signing key of this folder.",
   MONITOR_KEY_NOT_CONFIRMED: "AMC could not save the confirmation of the signing key.",
   TOOL_PLACE_CHANGED: "An owner requested a change to where agents can use tools.",
@@ -367,6 +369,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "NATIVE_TOOL_ACTIVATED": "A tool was switched on.",
   "NATIVE_WEB_EGRESS": "AMC recorded a request to the web.",
   "NATIVE_WEB_SEARCH": "AMC recorded the web search for an answer.",
+  "NATIVE_WEB_SEARCH_COST": "AMC recorded what a web search cost.",
   "NETWORK_EGRESS_BLOCKED": "AMC blocked an outgoing connection.",
   "NO_CODE_ACTION_CAPTURED": "AMC recorded an action from a visual workflow.",
   "NO_CODE_EXECUTION_INGESTED": "AMC received a report from a visual workflow.",

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
 import { physicalPathWithMissingSuffix } from "../src/utils/pathSafety.js";
-import { AMCNativeClient, AMCNativeRefusedError, AMCNativeUnresponsiveError, type AMCNativeSession, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
+import { AMCNativeClient, AMCNativeRefusedError, AMCNativeUnresponsiveError, type AMCNativeTurn } from "../src/sdk/nativeAgentClient.js";
 import { nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
 import { TRUST_LIST_NEXT_STEP } from "../src/session/startRefusal.js";
 import { nativeSdkLaunch, studioPersonWaitCheck, studioTurn } from "../src/sdk/nativeSdkLaunch.js";
@@ -23,35 +23,17 @@ import { projectNativeRunUsage } from "../src/agent/nativeRunUsage.js";
 import type { NativeTaskActor, NativeTaskInputPart, NativeTaskService, NativeTaskStartRequest } from "../src/studio/nativeTaskTypes.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { wavBytes } from "./fixtures/nativeSignedAudio.js";
+import { nativeClientFixture } from "./helpers/nativeClientFixture.js";
+import * as leases from "../src/studio/nativeTaskLeases.js";
+import * as revocations from "../src/leases/leaseStore.js";
+const { capabilities, pending, clients, client } = nativeClientFixture;
+let runtimeCapabilities: Readonly<Record<string, unknown>>;
 // Control-flow unit tests: only the child client and history projection are doubles.
 // Actual descriptor signing/deduplication is retained. These are NOT native runtime,
 // writer-resume or evidence acceptance; real signed media projection is covered separately.
 const actor: NativeTaskActor = { principalId: "p10:operator", agentId: "default", demo: false };
-const capabilities = { promptCapabilities: { image: true, audio: true }, _meta: { "dev.agentmaturity.amc": {
-  orderedImageInput: "amc-image-input@2", audioInput: { format: "amc-audio-input@1", encoderId: "gemini-generate-content", encoderVersion: 2, mimeTypes: ["audio/wav"] }
-} } };
 let root: string, home: string, current: projection.NativeTaskProjection, serial = 0;
 const services: NativeTaskService[] = [];
-const pending: Array<{ resolve(): void; reject(error: Error): void; cancel: ReturnType<typeof vi.fn>;
-  steer: ReturnType<typeof vi.fn<AMCNativeTurn["steer"]>>; settled: boolean }> = [];
-let runtimeCapabilities: Readonly<Record<string, unknown>>;
-function turn(): AMCNativeTurn {
-  let resolve!: () => void, reject!: (error: Error) => void;
-  const result = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
-  const cancel = vi.fn(), steer = vi.fn<AMCNativeTurn["steer"]>(async () => ({ status: "consumed", turn: 1, requestEventId: "request-1" }));
-  pending.push({ resolve, reject, cancel, steer, settled: false });
-  return { result, cancel, steer } as unknown as AMCNativeTurn;
-}
-function client() {
-  const session = { sessionId: "p10-synthetic-session", prompt: vi.fn<AMCNativeSession["prompt"]>(() => turn()),
-    promptParts: vi.fn<AMCNativeSession["promptParts"]>(() => turn()), promptAudioParts: vi.fn<AMCNativeSession["promptAudioParts"]>(() => turn()),
-    release: vi.fn(async () => {}) };
-  const value = { capabilities: runtimeCapabilities, processClosed: false, session,
-    newSession: vi.fn(async () => session), resumeSession: vi.fn(async (_sessionId: string) => session),
-    close: vi.fn(async () => { value.processClosed = true; }) };
-  return value;
-}
-const clients: ReturnType<typeof client>[] = [];
 function service(overrides: NodeJS.ProcessEnv = {}, credentialsFile = join(home, "credentials.yaml")): NativeTaskService {
   const result = createNativeTaskService({ workspace: root, credentialsHome: home, credentialsFile,
     environment: { HOME: home, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: "p10-synthetic-only",
@@ -80,7 +62,7 @@ beforeEach(() => {
     nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, endingTurn: null, spentUsd: null, memory: { size: null, used: null, shortened: [], long: [], placed: null }, lastCheck: undefined, closed: false, approvals: [], approvalError: null };
   vi.spyOn(projection, "readNativeTaskProjection").mockImplementation(() => current);
   vi.spyOn(AMCNativeClient, "start").mockImplementation(async () => {
-    const value = client(); clients.push(value); return value as unknown as AMCNativeClient;
+    const value = client(runtimeCapabilities); clients.push(value); return value as unknown as AMCNativeClient;
   });
 });
 afterEach(async () => {
@@ -111,7 +93,7 @@ describe("P10 native task media lifecycle", () => {
   });
   test("a session start refused for evidence integrity shows its code and next step on the task, never its findings", async () => {
     vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
-      const value = client(); clients.push(value);
+      const value = client(runtimeCapabilities); clients.push(value);
       value.newSession.mockRejectedValueOnce(new AMCNativeRefusedError(-32603,
         "Workspace evidence failed verification, so AMC refused; run amc verify in the workspace to see every finding", { code: "AMC_EVIDENCE_INTEGRITY" }));
       return value as unknown as AMCNativeClient;
@@ -123,7 +105,7 @@ describe("P10 native task media lifecycle", () => {
   });
   test("a session start refused by an unusable AMC home trust list shows its code and the renewal step on the task, never a path", async () => {
     vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
-      const value = client(); clients.push(value);
+      const value = client(runtimeCapabilities); clients.push(value);
       value.newSession.mockRejectedValueOnce(new AMCNativeRefusedError(-32603, "The AMC home trust list on this machine cannot be used (TRUST_LIST_EXPIRED), so AMC refused.",
         { code: "TRUST_LIST_EXPIRED" }));
       return value as unknown as AMCNativeClient;
@@ -208,7 +190,6 @@ describe("P10 native task media lifecycle", () => {
     vi.mocked(projection.readNativeTaskProjection).mockImplementationOnce(() => { throw new Error("history moved"); });
     expect(check("p10-synthetic-session", wait)).toBe(false);
   });
-
   test("M1-4: a lifetime stop withdraws what is still pending after the runtime is gone, and says only that", async () => {
     const withdrawn: string[] = [];
     vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(({ approvalId }) => {
@@ -226,7 +207,6 @@ describe("P10 native task media lifecycle", () => {
       expect(withdrawn).toEqual(["apprreq_stranded"]);
     } finally { vi.useRealTimers(); }
   });
-
   test("M1-4: a lifetime stop that needs the forced close still withdraws, from a fresh read, and says what it withdrew", async () => {
     const withdrawn: string[] = [];
     vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(({ approvalId }) => {
@@ -246,7 +226,6 @@ describe("P10 native task media lifecycle", () => {
       expect(withdrawn).toEqual(["apprreq_stranded"]);
     } finally { vi.useRealTimers(); }
   }, 30_000);
-
   test("setup names each unmet workspace-tool condition instead of one generic sentence", async () => {
     writeFileSync(join(root, ".amc", "budgets.yaml.sig"), "not a signature");
     const config = await service().configuration(actor);
@@ -254,7 +233,6 @@ describe("P10 native task media lifecycle", () => {
     expect(config.scope.message).toContain("Workspace tools are unavailable: ");
     expect(config.scope.message).toContain("the budgets signature does not verify");
   });
-
   test("a folder this machine never trusted is refused at start with the reason and the command, before any runtime starts", async () => {
     vi.stubEnv("AMC_HOME", mkdtempSync(join(tmpdir(), "amc-p10-clone-home-"))); // the same workspace, read as a clone
     const refused = await service().start(actor, input());
@@ -268,7 +246,6 @@ describe("P10 native task media lifecycle", () => {
     expect(consented.state).toBe("running");
     expect(vi.mocked(AMCNativeClient.start).mock.calls[0]![0].env?.AMC_TRUST_WORKSPACE).toBe("1");
   });
-
   test("moving the keys leaves the operator's trust home and provider allowlist unchanged", async () => {
     const keys = join(root, "private-keys");
     mkdirSync(keys, { mode: 0o700 });
@@ -301,7 +278,6 @@ describe("P10 native task media lifecycle", () => {
       expect(env?.OPENAI_API_KEY).toBeUndefined();
     },
   );
-
   test("pins a relative Studio checkpoint override before changing the child cwd", async () => {
     const home = process.env.HOME!, dedicated = join(home, "service-checkpoints"), relativeHome = relative(process.cwd(), home);
     await service({ HOME: relativeHome, USERPROFILE: relativeHome, AMC_CONTROL_CHECKPOINT_DIR: relative(process.cwd(), dedicated) }).start(actor, input());
@@ -311,7 +287,6 @@ describe("P10 native task media lifecycle", () => {
     expect(env?.HOME).toBe(home);
     expect(env?.USERPROFILE).toBe(home);
   });
-
   test("a workspace containing the parent's HOME still refuses the task before any child starts", async () => {
     vi.stubEnv("HOME", root);
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
@@ -320,7 +295,6 @@ describe("P10 native task media lifecycle", () => {
     });
     expect(AMCNativeClient.start).not.toHaveBeenCalled();
   });
-
   test("admission snapshots before await, dispatches audio once, and stores only the signed identity hash", async () => {
     const s = service(), parts: NativeTaskInputPart[] = [{ type: "audio", mimeType: "audio/wav", data: wavBytes().toString("base64") },
       { type: "text", text: "private original prompt  " }, { type: "image", mimeType: "image/png", data: IMAGE_PNG_BASE64 }];
@@ -340,7 +314,6 @@ describe("P10 native task media lifecycle", () => {
     expect((await s.start(actor, retry)).revision).toBe(1); expect(clients[0]!.session.promptAudioParts).toHaveBeenCalledTimes(1);
     await finish(); expect(s.poll(actor, task.taskId).task.state).toBe("idle");
   });
-
   test("lost follow-up acknowledgements survive release and observer restart without replay", async () => {
     const s = service(), request = input(), first = await s.start(actor, request); await finish();
     const followup = { clientRequestId: randomUUID(), expectedRevision: 1, input: request.input! };
@@ -358,7 +331,6 @@ describe("P10 native task media lifecycle", () => {
     expect(clients[1]!.resumeSession).toHaveBeenCalledWith(first.sessionId, { withoutHistory: true });
     expect(clients[1]!.newSession).not.toHaveBeenCalled(); expect(clients[1]!.session.promptAudioParts).not.toHaveBeenCalled();
   });
-
   test("startup cancellation prevents original attachments reaching any prompt API", async () => {
     const s = service(), request = input();
     const starting = s.start(actor, request);
@@ -370,7 +342,6 @@ describe("P10 native task media lifecycle", () => {
     }
     await s.start(actor, request); expect(AMCNativeClient.start).not.toHaveBeenCalled();
   });
-
   test("running cancellation is a request, not a signed completion or replay grant", async () => {
     const s = service(), request = input(), task = await s.start(actor, request);
     expect(s.cancel(actor, task.taskId, 1).state).toBe("cancel-requested"); expect(pending[0]!.cancel).toHaveBeenCalledTimes(1);
@@ -383,7 +354,6 @@ describe("P10 native task media lifecycle", () => {
     await s.resume(actor, task.taskId, 1);
     expect(clients[1]!.session.promptAudioParts).not.toHaveBeenCalled();
   });
-
   test("rejects unsupported media before signing an admission, and rechecks negotiation before a new turn", async () => {
     const s = service(), request = input();
     await expect(s.start(actor, { ...request, provider: "gemini" })).rejects.toMatchObject({ code: "NATIVE_INPUT_UNSUPPORTED" });
@@ -396,7 +366,6 @@ describe("P10 native task media lifecycle", () => {
     expect(new NativeTaskDescriptors(root).read(task.taskId)).toEqual(before);
     expect(clients[0]!.session.promptAudioParts).toHaveBeenCalledTimes(1);
   });
-
   test("failed initial negotiation creates no session or provider prompt", async () => {
     runtimeCapabilities = { promptCapabilities: { audio: true, image: true } };
     const task = await service().start(actor, input());
@@ -404,7 +373,6 @@ describe("P10 native task media lifecycle", () => {
     expect(clients[0]!.newSession).not.toHaveBeenCalled(); expect(clients[0]!.session.promptAudioParts).not.toHaveBeenCalled();
     expect(task.history.status).toBe("not-started"); expect(task.verification).toBe("not-verified");
   });
-
   test("history authentication failure clears prior media, approval and validation views", async () => {
     const s = service(), task = await s.start(actor, input()); await finish();
     vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => { throw new Error("synthetic source mismatch"); });
@@ -415,7 +383,6 @@ describe("P10 native task media lifecycle", () => {
     await expect(s.resume(actor, task.taskId, 1)).rejects.toMatchObject({ code: "NATIVE_EVIDENCE_UNAVAILABLE" });
     expect(clients).toHaveLength(1);
   });
-
   test("discovery offers explicit Gemini versions but demo remains text-only stub", async () => {
     const s = service(), options = await s.configuration(actor);
     expect(options.providers.find(provider => provider.id === "gemini-audio")).toMatchObject({ credential: { ref: "GEMINI_API_KEY", configured: true },
@@ -454,7 +421,6 @@ describe("P10 native task media lifecycle", () => {
     await expect(s.start(actor, ask(64_001))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
     expect((await s.start(actor, ask(64_000))).maxTokens).toBe(64_000);
   });
-
   test("a chat works for an hour and defaults to the terminal token limit for the same model", async () => {
     const s = service();
     const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string } = {}): NativeTaskStartRequest =>
@@ -571,6 +537,41 @@ describe("a chat goes on without a button", () => {
     await answered(s, taskId); return taskId;
   }
 
+  test.each(["writer", "process", "both"])("a stop names what needs cleanup until the next stop (%s)", async fault => {
+    const s = service(), id = await chat(s), child = clients[0]!;
+    const writer = "The native writer did not release cleanly. Inspect signed evidence before attempting recovery.";
+    const program = "Native process cleanup did not complete cleanly.";
+    if (fault !== "process") child.session.release.mockRejectedValueOnce(new Error("writer"));
+    if (fault !== "writer") child.close.mockRejectedValueOnce(new Error("program"));
+    const stopped = await s.release(actor, id, 1);
+    expect(stopped.cleanup).toEqual(fault === "both" ? [writer, program] : [fault === "writer" ? writer : program]);
+    expect(stopped.error).toBe(fault === "writer" ? writer : program);
+    expect((await s.release(actor, id, 1)).cleanup).toBeUndefined();
+  });
+  test.each([false, true])("a permission stays visible until recovery (lifetime stop %s)", async lifetime => {
+    const original = leases.nativeTaskLeases;
+    vi.spyOn(leases, "nativeTaskLeases").mockImplementationOnce((...args) => ({
+      ...original(...args), runtimeLease(entry) { entry.leaseId = "lease_fixture"; return null; }
+    }));
+    const revoke = vi.spyOn(revocations, "revokeLease").mockImplementationOnce(() => { throw new Error("offline"); });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = service(), { taskId } = await s.start(actor, input());
+      if (lifetime) {
+        pending[0]!.cancel.mockImplementation(() => finish());
+        await vi.advanceTimersByTimeAsync(180 * MINUTE);
+        await vi.waitFor(() => expect(state(s, taskId)).toBe("released"));
+      } else { await answered(s, taskId); await s.release(actor, taskId, 1); }
+      const stopped = s.poll(actor, taskId).task;
+      expect(stopped.cleanup).toEqual([expect.stringMatching(/^The task's temporary permission could not be revoked/)]);
+      if (lifetime) expect(stopped.error).toContain("AMC ends the program behind a chat after 3 hours");
+      else expect(stopped.error).toBe(stopped.cleanup![0]);
+      const resumed = await s.resume(actor, taskId, 1);
+      expect(resumed.state).toBe("idle");
+      expect(resumed.cleanup).toBeUndefined();
+      expect(revoke).toHaveBeenCalledTimes(2); expect(revocations.revokedLeaseIdSet(root).has("lease_fixture")).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
   test("after a release, after an answer that failed and after AMC was restarted", async () => {
     const s = service(), id = await chat(s);
     await s.release(actor, id, 1);
@@ -609,7 +610,7 @@ describe("a chat goes on without a button", () => {
       expect(state(s, id)).toBe("released");
       let started!: () => void;
       vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
-        const value = client(); clients.push(value);
+        const value = client(runtimeCapabilities); clients.push(value);
         value.resumeSession.mockImplementationOnce(async () => { await new Promise<void>(done => { started = done; }); return value.session; });
         return value as unknown as AMCNativeClient;
       });
@@ -679,13 +680,13 @@ describe("a chat goes on without a button", () => {
     const s = service(), id = await chat(s);
     await s.release(actor, id, 1);
     const refuse = (error: Error) => vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
-      const value = client(); clients.push(value); value.resumeSession.mockRejectedValueOnce(error);
+      const value = client(runtimeCapabilities); clients.push(value); value.resumeSession.mockRejectedValueOnce(error);
       return value as unknown as AMCNativeClient;
     });
     for (const [reason, why] of [
       ["LIVE_WRITER", "It is open in another AMC window or in a terminal. Close it there, then try again."],
       ["CONFIGURATION_MISMATCH", "The instructions, tools or settings of this agent have changed since the chat began, and a chat keeps the ones it began with. Start a new chat to go on."],
-      ["TAMPERED", "Its record does not check out. Run amc verify to see what is wrong, or start a new chat."],
+      ["TAMPERED", "Its record does not check out. In a terminal, amc session check shows what is wrong and what you can do."],
       ["A_REASON_NOBODY_KNOWS", "AMC could not start the program behind it. Try again, or start a new chat."]
     ] as const) {
       refuse(new AMCNativeRefusedError(-32602, "verified session resume was refused", { reason }));
@@ -695,7 +696,7 @@ describe("a chat goes on without a button", () => {
     }
     vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => { throw new Error("broken evidence"); });
     await expect(say(s, id, 1)).rejects.toMatchObject({ code: "NATIVE_EVIDENCE_UNAVAILABLE", statusCode: 409,
-      message: "AMC could not check the record of this chat, so it did not go on with it. Run amc verify to see what is wrong, or start a new chat." });
+      message: "AMC could not check the record of this chat, so it did not go on with it. In a terminal, amc session check shows what is wrong and what you can do." });
     vi.mocked(projection.readNativeTaskProjection).mockImplementation(() => current);
     expect(await say(s, id, 1)).toMatchObject({ state: "running", revision: 2 });
   });
@@ -735,7 +736,7 @@ describe("a chat goes on without a button", () => {
     await expect(reading).rejects.toMatchObject({ statusCode: 409 });
     expect(await released).toMatchObject({ state: "released", error: null });
     expect(clients).toHaveLength(1);
-    const late = client();
+    const late = client(runtimeCapabilities);
     let ready!: () => void;
     const started = new Promise<void>(resolve => { ready = resolve; });
     let go!: () => void;

@@ -6,6 +6,7 @@ import { keyStore } from "./keyStandIn.js";
 import { cutOff, faint, outOfReach, tooSmall } from "./measure.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
+const GPT4 = { ...GPT, model: "gpt-4o", name: "GPT-4o" };
 const HAIKU = { provider: "anthropic", model: "claude-haiku-5-5", name: "Claude Haiku 5.5", leaves: null, pictures: true };
 const DEEPSEEK = { provider: "deepseek", model: "deepseek-v4", name: "DeepSeek V4", leaves: null, pictures: false };
 const EFFORT = "How hard the AI thinks";
@@ -15,7 +16,13 @@ const FOLDER = { tools: "workspace", toolsDigest: "f".repeat(64) } as const;
 const button = (page: Page) => page.getByRole("button", { name: "How the AI works in this chat" });
 const box = (page: Page) => page.getByRole("dialog");
 const levels = (page: Page) => box(page).getByRole("combobox", { name: EFFORT });
-const pressed = (page: Page) => box(page).getByRole("group", { name: EFFORT }).locator("[aria-pressed=true]").innerText();
+const choices = (page: Page) => levels(page).locator("option").allInnerTexts();
+const levelOnBar = (page: Page) => page.locator('[data-act="tune"] span:not(.sr)').allTextContents();
+const chooseLevel = async (page: Page, value: string, label: string) => {
+  await levels(page).selectOption({ value });
+  await expect.poll(() => page.locator("#live").textContent()).toBe(`${EFFORT}: ${label}.`);
+  expect(await levels(page).inputValue()).toBe(value);
+};
 const last = (page: Page) => page.locator(".c-turn.is-last");
 const marked = (page: Page) => page.locator("[data-act=tune].on").count();
 const openBox = async (page: Page) => { await button(page).click(); await box(page).getByRole("heading").first().waitFor(); };
@@ -38,24 +45,26 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   test("the box shows what the chosen AI takes, and says why something is missing", () => withChat(browser, async ({ page, trouble }) => {
     await openBox(page);
-    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "Steps for one answer", HELPERS, "Tool programs"]);
-    expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides", "No thinking"]);
-    expect([await pressed(page), await box(page).getByText("A change counts for this chat.").count()]).toEqual(["The AI decides", 1]);
+    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "How it answers", "Use what AMC knows about me", "Tool programs"]);
+    expect(await choices(page)).toEqual(["The AI decides (Medium)", "A little", "Medium", "Hard", "Very hard", "As hard as it can"]);
+    expect([await levels(page).inputValue(), await box(page).getByText("A change counts for this chat.").count()]).toEqual(["auto", 1]);
+    await box(page).locator("#set-chat-effort-row").getByText("This AI does not have every level.").waitFor();
     expect(await box(page).getByRole("link", { name: "All settings" }).getAttribute("href")).toBe("./settings#chat");
     expect(await box(page).getByRole("button", { name: "Use for all new chats" }).count()).toBe(0); // nothing is chosen yet
     await shut(page);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("How the AI works in this chat");
+    await expect.poll(() => button(page).evaluate(control => control === document.activeElement)).toBe(true);
 
     await pick(page, /^Which AI answers/, /^qwen3:4b/);
     await openBox(page);
-    expect(await levels(page).locator("option").allInnerTexts()).toEqual(["The AI decides", "No thinking", "A little", "Medium", "Hard", "As hard as it can"]);
-    await box(page).getByText("AMC does not know which levels this model has. Choose one for this chat to try it.").waitFor();
+    expect(await choices(page)).toEqual(["The AI decides", "No thinking", "A little", "Medium", "Hard", "As hard as it can"]);
+    await box(page).locator("#set-chat-effort-row").getByText("AMC does not know which levels this model has. Choose one for this chat to try it.").waitFor();
     await shut(page);
 
     await pick(page, /^Which AI answers/, /^GPT-5.5/);
     await openBox(page);
-    expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides"]);
-    await box(page).getByText("AMC cannot set this for this AI yet. The AI decides by itself.").waitFor();
+    expect(await choices(page)).toEqual(["The AI decides (Medium)", "No thinking", "A little", "Medium", "Hard", "Very hard", "As hard as it can"]);
+    expect(await levels(page).inputValue()).toBe("auto");
+    await box(page).locator("#set-chat-effort-row").getByText("AMC does not know which levels this model has. Choose one for this chat to try it.").waitFor();
     expect(trouble).toEqual([]);
   }, { at: "?chat=new" }));
 
@@ -70,16 +79,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     return withChat(browser, async ({ page, trouble }) => {
       await openBox(page);
       expect(await marked(page)).toBe(0);
-      await levels(page).selectOption("Hard");
-      await expect.poll(() => page.locator("#live").textContent()).toBe(`${EFFORT}: Hard.`);
+      await chooseLevel(page, "high", "Hard");
       expect(await page.evaluate(() => document.activeElement?.id)).toBe("set-chat-effort");
-      expect([await levels(page).inputValue(), await marked(page)]).toEqual(["high", 1]);
+      await expect.poll(() => levelOnBar(page)).toEqual(["Hard"]);
       await picture(page, "tune-1440-dark");
       await shut(page);
       await ask(page, "How many boxes do we need?");
       await answered(page);
       expect(took(chats)).toEqual([["native-tasks", { "chat.effort": "high" }]]);
-      expect(await marked(page)).toBe(0); // the record of the chat holds it now
+      expect(await marked(page)).toBe(0);
+      expect(newest(chats).settings).toEqual({ "chat.effort": "high" });
+      await expect.poll(() => levelOnBar(page)).toEqual(["Hard"]);
       await openBox(page);
       expect(await levels(page).inputValue()).toBe("high");
       await shut(page);
@@ -92,16 +102,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   test("the box holds the steps for one answer, also those of a chat that began with fewer", () => {
     const chats = saying(), steps = (page: Page) => box(page).getByRole("spinbutton", { name: "Steps for one answer" });
+    chats.settings.values = { "look.depth": "pro" };
     return withChat(browser, async ({ page, trouble }) => {
       await openBox(page);
-      expect(await steps(page).inputValue()).toBe("64");
-      await steps(page).fill("128");
+      expect(await steps(page).inputValue()).toBe("128");
+      await steps(page).fill("192");
       await steps(page).press("Enter");
-      await expect.poll(() => page.locator("#live").textContent()).toBe("Steps for one answer: 128.");
+      await expect.poll(() => page.locator("#live").textContent()).toBe("Steps for one answer: 192.");
       await shut(page);
       await ask(page, "How many boxes do we need?");
       await answered(page);
-      expect(took(chats)).toEqual([["native-tasks", { "chat.steps": 128 }]]);
+      expect(took(chats)).toEqual([["native-tasks", { "chat.steps": 192 }]]);
       Object.assign(newest(chats), { settings: {}, maxSteps: 8 }); // a chat from before: its record names the number, and nobody chose one
       await page.reload();
       await answered(page);
@@ -129,28 +140,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       return withChat(browser, async ({ page }) => {
         await pick(page, /^What it may use/, line);
         await openBox(page);
-        await box(page).getByRole("button", { name: "No thinking" }).click();
-        await expect.poll(() => pressed(page)).toBe("No thinking");
-        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("No thinking");
+        await chooseLevel(page, "high", "Hard");
+        expect(await page.evaluate(() => document.activeElement?.id)).toBe("set-chat-effort");
         await shut(page);
         await ask(page, "When do we close?");
         await answered(page);
-        expect(chats.sent[0]!.body).toMatchObject({ ...body, settings: { "chat.effort": "off" } });
+        expect(chats.sent[0]!.body).toMatchObject({ ...body, settings: { "chat.effort": "high" } });
       }, { chats, at: "?chat=new" });
     });
   }
 
-  test("helpers: the switch stands still without a folder, works with one, and the choice goes out with the question", () => {
+  test("helpers appear only with a folder and the choice goes out with the question", () => {
     const chats = clinic({ folder: true, say: () => ({ text: SHORT }) }), helpers = (page: Page) => box(page).getByRole("switch", { name: HELPERS });
     const why = "Helpers read the files of a folder. Start a chat with a folder first.";
     return withChat(browser, async ({ page, trouble }) => {
       await openBox(page);
-      expect([await helpers(page).getAttribute("aria-checked"), await helpers(page).isDisabled(), await box(page).getByText(why).count()]).toEqual(["false", true, 1]);
+      expect(await helpers(page).count()).toBe(0);
       await shut(page);
       await pick(page, /^What it may use/, /^A folder/);
       await openBox(page);
       await box(page).getByText("Each one asks the AI by itself, and that costs extra.").waitFor();
       expect(await box(page).getByText(why).count()).toBe(0);
+      expect([await helpers(page).getAttribute("aria-checked"), await helpers(page).isEnabled()]).toEqual(["false", true]);
       await helpers(page).focus();
       await page.keyboard.press("Space");
       await expect.poll(() => page.locator("#live").textContent()).toBe(`${HELPERS}: On.`);
@@ -195,24 +206,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     return withChat(browser, async ({ page, trouble }) => {
       await openBox(page);
       await box(page).getByText("A change counts from your next message.").waitFor();
-      await box(page).getByRole("button", { name: "No thinking" }).click();
-      expect(await marked(page)).toBe(1);
+      await chooseLevel(page, "high", "Hard");
+      await expect.poll(() => levelOnBar(page)).toEqual(["Hard"]);
       await shut(page);
       expect(chats.sent).toEqual([]);
       await ask(page, "Is the pharmacy open?");
       await answered(page);
       const [copy, turn] = chats.sent.slice(-2);
-      expect([copy!.path, copy!.body]).toMatchObject([`/api/v1/native-tasks/${old}/fork`, { settings: { "chat.effort": "off" }, words: true, replaces: true, provider: "anthropic", model: CLAUDE.model }]);
+      expect([copy!.path, copy!.body]).toMatchObject([`/api/v1/native-tasks/${old}/fork`, { settings: { "chat.effort": "high" }, words: true, replaces: true, provider: "anthropic", model: CLAUDE.model }]);
       expect([turn!.path, turn!.body.prompt]).toEqual([`/api/v1/native-tasks/${newest(chats).taskId}/turn`, "Is the pharmacy open?"]);
       expect(await page.locator(".c-you").allInnerTexts()).toHaveLength(3); // the words of before stand there too
       expect([await page.locator(".c-open").count(), await marked(page)]).toEqual([5, 0]); // one chat in the list, not two
       await openBox(page);
-      expect(await pressed(page)).toBe("No thinking");
+      expect(await levels(page).inputValue()).toBe("high");
       await shut(page);
       await page.reload();
       await page.locator(".c-turn").first().waitFor();
       await openBox(page);
-      expect(await pressed(page)).toBe("No thinking");
+      expect(await levels(page).inputValue()).toBe("high");
       expect(trouble).toEqual([]);
     }, { chats });
   });
@@ -223,21 +234,41 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       await openBox(page);
       expect(await levels(page).inputValue()).toBe("high");
       await shut(page);
-      await pick(page, /^Which AI answers/, /^GPT-5.5/);
+      await pick(page, /^Which AI answers/, /^GPT-4o/);
       await openBox(page);
       expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides"]);
+      await box(page).getByText("AMC cannot set this for this AI yet. The AI decides by itself.").waitFor();
       await shut(page);
       await ask(page, "And masks?");
       await answered(page);
-      expect([newest(chats).provider, newest(chats).settings]).toEqual(["openai", undefined]);
-    }, { chats, knows: [HAIKU, GPT], at: `?chat=${view.taskId}` });
+      expect([newest(chats).provider, newest(chats).model, newest(chats).settings]).toEqual(["openai", GPT4.model, undefined]);
+    }, { chats, knows: [HAIKU, GPT4], at: `?chat=${view.taskId}` });
   });
 
-  for (const [what, more, patch] of [
-    ["a folder", FOLDER, { folder: true }],
-    ["another agent", { agentId: "reminder-writer-a4" }, { agent: "reminder-writer-a4" }]
-  ] as const) test(`a chat with ${what} keeps its settings, says so, and leads to a new chat`, () => {
-    const chats = clinic(patch), { view } = chats.add(["What is in it?", "Two files."], { provider: "ollama", model: QWEN.model, settings: { "chat.effort": "low" }, ...more });
+  test("a folder chat continues with the same files and a new thinking level", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) });
+    const { view } = chats.add(["What is in it?", "Two files."], { provider: "ollama", model: QWEN.model, settings: { "chat.effort": "low" }, ...FOLDER });
+    return withChat(browser, async ({ page }) => {
+      await openBox(page);
+      await box(page).getByText("A change counts from your next message.").waitFor();
+      expect([await levels(page).inputValue(), await levels(page).isEnabled()]).toEqual(["low", true]);
+      await chooseLevel(page, "high", "Hard");
+      await shut(page);
+      expect(chats.sent).toEqual([]);
+      await ask(page, "Read the first one.");
+      await answered(page);
+      const [copy, turn] = chats.sent.slice(-2);
+      expect(copy).toMatchObject({ path: `/api/v1/native-tasks/${view.taskId}/fork`, body: { words: true, replaces: true, settings: { "chat.effort": "high" } } });
+      expect(newest(chats)).toMatchObject({ ...FOLDER, settings: { "chat.effort": "high" } });
+      expect(turn).toMatchObject({ path: `/api/v1/native-tasks/${newest(chats).taskId}/turn`, body: { prompt: "Read the first one." } });
+      await openBox(page);
+      expect(await levels(page).inputValue()).toBe("high");
+    }, { chats, at: `?chat=${view.taskId}` });
+  });
+
+  test("a chat with another agent keeps its settings, says so, and leads to a new chat", () => {
+    const chats = clinic({ agent: "reminder-writer-a4" });
+    const { view } = chats.add(["What is in it?", "Two files."], { provider: "ollama", model: QWEN.model, settings: { "chat.effort": "low" } });
     return withChat(browser, async ({ page }) => {
       await openBox(page);
       await box(page).getByText("This chat keeps the settings it started with.").waitFor();
@@ -246,7 +277,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       await page.getByRole("heading", { level: 1 }).waitFor();
       await openBox(page);
       expect(await levels(page).isDisabled()).toBe(false);
-    }, { chats, at: `?chat=${view.taskId}${"agent" in patch ? `&agent=${patch.agent}` : ""}` });
+    }, { chats, at: `?chat=${view.taskId}&agent=${chats.agent}` });
   });
 
   test("while the AI writes nothing can be changed, and the box says when", () => {
@@ -254,6 +285,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     return withChat(browser, async ({ page }) => {
       await ask(page, "Is the pharmacy open?");
       await expect.poll(() => newest(chats).state).toBe("running");
+      await expect.poll(() => [...chats.chats.values()].at(-1)?.goOn).toBeTypeOf("function");
       await openBox(page);
       await box(page).getByText("The AI is writing. You can change this after the answer.").waitFor();
       expect(await box(page).getByRole("combobox", { name: EFFORT }).isDisabled()).toBe(true);
@@ -262,7 +294,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       [...chats.chats.values()].at(-1)!.goOn!();
       await answered(page);
       await openBox(page);
-      expect(await box(page).getByRole("button", { name: "No thinking" }).isEnabled()).toBe(true);
+      expect(await levels(page).isEnabled()).toBe(true);
+      await chooseLevel(page, "high", "Hard");
     }, { chats });
   });
 
@@ -270,16 +303,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   test("As usual takes a choice back, and the opposite of the usual choice can be chosen too", () => {
     const chats = saying();
-    chats.settings.values = { "chat.effort": "off" };
+    chats.settings.values = { "chat.effort": "low" };
     return withChat(browser, async ({ page }) => {
       await openBox(page);
-      expect([await pressed(page), await box(page).getByRole("button", { name: `As usual: ${EFFORT}` }).count()]).toEqual(["No thinking", 0]);
-      await box(page).getByRole("button", { name: "The AI decides" }).click();
-      await expect.poll(() => pressed(page)).toBe("The AI decides");
-      await box(page).getByRole("button", { name: `As usual: ${EFFORT}` }).click();
-      await expect.poll(() => pressed(page)).toBe("No thinking");
-      expect([await marked(page), await page.evaluate(() => document.activeElement?.textContent)]).toEqual([0, "No thinking"]);
-      await box(page).getByRole("button", { name: "The AI decides" }).click();
+      const usual = box(page).getByRole("button", { name: `As usual: ${EFFORT}` });
+      expect([await levels(page).inputValue(), await usual.count()]).toEqual(["low", 0]);
+      await chooseLevel(page, "auto", "The AI decides (Medium)");
+      await usual.click();
+      await expect.poll(() => levels(page).inputValue()).toBe("low");
+      await expect.poll(() => levelOnBar(page)).toEqual(["A little"]);
+      expect([await usual.count(), await page.evaluate(() => document.activeElement?.id)]).toEqual([0, "set-chat-effort"]);
+      await chooseLevel(page, "auto", "The AI decides (Medium)");
       await shut(page);
       await ask(page, "When do we close?");
       await answered(page);
@@ -291,18 +325,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     const chats = saying();
     return withChat(browser, async ({ page }) => {
       await openBox(page);
-      await box(page).getByRole("button", { name: "No thinking" }).click();
+      await chooseLevel(page, "high", "Hard");
       await box(page).getByRole("button", { name: "Use for all new chats" }).click();
       await page.locator("#toast").getByText("New chats start with these settings now.").waitFor();
       await box(page).waitFor({ state: "hidden" });
-      expect([chats.settings.asked, chats.settings.values]).toEqual([[{ method: "PATCH", values: { "chat.effort": "off" } }], { "chat.effort": "off" }]);
+      expect([chats.settings.asked, chats.settings.values]).toEqual([[{ method: "PATCH", values: { "chat.effort": "high" } }], { "chat.effort": "high" }]);
       await ask(page, "When do we close?");
       await answered(page);
-      expect(took(chats)).toEqual([["native-tasks", { "chat.effort": "off" }]]);
+      expect(took(chats)).toEqual([["native-tasks", { "chat.effort": "high" }]]);
       await page.getByRole("button", { name: "New chat" }).first().click();
       await page.getByRole("heading", { level: 1 }).waitFor();
       await openBox(page);
-      expect([await pressed(page), await marked(page)]).toEqual(["No thinking", 0]);
+      expect([await levels(page).inputValue(), await marked(page)]).toEqual(["high", 0]);
+      await expect.poll(() => levelOnBar(page)).toEqual(["Hard"]);
     }, { chats, at: "?chat=new" });
   });
 
@@ -313,9 +348,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       await openBox(page);
       const why = 'Your usual choice "Hard" does not count here.';
       expect([await levels(page).inputValue(), await box(page).locator("#set-chat-effort-row .s-note").innerText()]).toEqual(["auto", `${why} AMC does not know which levels this model has. Choose one for this chat to try it.`]);
-      await levels(page).selectOption("Hard");
-      await expect.poll(() => marked(page)).toBe(1);
-      expect(await box(page).innerText()).not.toContain(why); // now it does
+      await chooseLevel(page, "high", "Hard");
+      await expect.poll(() => levelOnBar(page)).toEqual(["Hard"]);
+      expect(await box(page).innerText()).not.toContain(why);
     }, { chats, knows: [QWEN], at: "?chat=new" });
   });
 
@@ -335,34 +370,38 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     const chats = saying();
     return withChat(browser, async ({ page }) => {
       await openBox(page);
-      await levels(page).selectOption("Hard");
+      await chooseLevel(page, "high", "Hard");
       await shut(page);
-      await pick(page, /^Which AI answers/, /^GPT-5.5/);
+      await pick(page, /^Which AI answers/, /^GPT-4o/);
       await page.locator("#toast").getByText(`GPT does not have “Hard” for “${EFFORT}”.`).waitFor();
+      await expect.poll(() => levelOnBar(page)).toEqual([]);
       expect(await marked(page)).toBe(0);
       await ask(page, "How many boxes do we need?");
       await answered(page);
+      expect(chats.sent[0]!.body.model).toBe(GPT4.model);
       expect("settings" in chats.sent[0]!.body).toBe(false);
-    }, { chats, knows: [QWEN, GPT], at: "?chat=new" });
+    }, { chats, knows: [QWEN, GPT4], at: "?chat=new" });
   });
 
-  test("an AI that thinks only with a folder drops the choice when the folder goes", () => {
+  test("DeepSeek keeps the chosen thinking level when the folder goes", () => {
     const chats = clinic({ folder: true, keys: keyStore({ saved: ["deepseek"] }), say: () => ({ text: SHORT }) });
     return withChat(browser, async ({ page }) => {
       await openBox(page);
-      await box(page).getByText("DeepSeek can think only in a chat that uses a folder.").waitFor();
-      expect(await levels(page).isDisabled()).toBe(true);
+      expect(await choices(page)).toEqual(["The AI decides", "No thinking", "A little", "Hard", "As hard as it can"]);
+      expect(await levels(page).isEnabled()).toBe(true);
       await shut(page);
       await pick(page, /^What it may use/, /^A folder/);
       await openBox(page);
-      await levels(page).selectOption("Hard");
+      await chooseLevel(page, "high", "Hard");
       await shut(page);
       await pick(page, /^What it may use/, /^Only this chat/);
-      await page.locator("#toast").getByText(`DeepSeek does not have “Hard” for “${EFFORT}”.`).waitFor();
-      expect(await marked(page)).toBe(0);
+      await openBox(page);
+      expect(await levels(page).inputValue()).toBe("high");
+      await shut(page);
       await ask(page, "How many boxes do we need?");
       await answered(page);
-      expect("settings" in chats.sent[0]!.body).toBe(false);
+      expect(chats.sent[0]!.body).toMatchObject({ tools: "none", provider: "deepseek", settings: { "chat.effort": "high" } });
+      expect(chats.sent[0]!.body).not.toHaveProperty("toolsDigest");
     }, { chats, knows: [DEEPSEEK], at: "?chat=new" });
   });
 
@@ -421,16 +460,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     chats.instead = (name, body) => (name === "start" && body.provider === "ollama" ? { status: 503, body: { ok: false, code: "NATIVE_NOT_READY", error: "NATIVE_NOT_READY: AMC starts." } } : undefined);
     return withChat(browser, async ({ page }) => {
       await openBox(page);
-      await levels(page).selectOption("Hard");
+      await chooseLevel(page, "high", "Hard");
       await shut(page);
       await ask(page, "How many boxes do we need?");
       await page.locator(".c-fail").waitFor();
-      await pick(page, /^Which AI answers/, /^GPT-5.5/);
+      await pick(page, /^Which AI answers/, /^GPT-4o/);
       await box(page).getByRole("button", { name: "Ask GPT" }).click();
       await page.locator("#toast").getByText(`GPT does not have “Hard” for “${EFFORT}”.`).waitFor();
       await answered(page);
+      expect(chats.sent.at(-1)!.body.model).toBe(GPT4.model);
       expect("settings" in chats.sent.at(-1)!.body).toBe(false);
-    }, { chats, knows: [QWEN, GPT], at: "?chat=new" });
+    }, { chats, knows: [QWEN, GPT4], at: "?chat=new" });
   });
 
   test("a first answer that failed: the AI that takes over gets the choice when it has it", () => {
@@ -467,18 +507,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
   }
 
   test("without an account the usual choice of the browser goes out where AMC knows the level, and nowhere else", async () => {
-    for (const [ai, expected] of [[HAIKU, { "chat.effort": "high" }], [QWEN, undefined], [GPT, undefined]] as const) {
+    for (const [ai, provider, expected] of [[HAIKU, "anthropic", "high"], [QWEN, "ollama", "auto"], [GPT, "openai-responses", "high"]] as const) {
       await firstDay(browser, { saved: ["anthropic", "openai"], running: ["ollama"] }, async ({ page, chats, trouble }) => {
         await page.evaluate((known) => { localStorage.setItem("amc-settings", '{"chat.effort":"high"}'); localStorage.setItem("amc-chat-ais", known); }, JSON.stringify([ai]));
         await page.reload();
         await page.locator("#c-in").waitFor();
         await openBox(page);
-        expect([ai.provider, await marked(page), await box(page).getByRole("combobox", { name: EFFORT }).count() ? await levels(page).inputValue() : "one choice"])
-          .toEqual([ai.provider, 0, { anthropic: "high", ollama: "auto", openai: "one choice" }[ai.provider]]);
+        expect([await levels(page).inputValue(), await marked(page)]).toEqual([expected, 0]);
         await shut(page);
         await ask(page, "How many boxes do we need?");
         await answered(page);
-        expect([ai.provider, chats.sent.at(-1)!.body.settings]).toEqual([ai.provider, expected]);
+        const sent = chats.sent.at(-1)!.body;
+        expect([sent.provider, sent.model, sent.settings]).toEqual([provider, ai.model, expected === "auto" ? undefined : { "chat.effort": expected }]);
         expect(trouble).toEqual([]);
       }, { role: "FIRST" });
     }
@@ -497,21 +537,26 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   /* ---- everybody can use it ---- */
 
-  for (const [depth, sight] of [["simple", "all of it is in sight"], ["pro", "all of it can be reached"]] as const) test(`in a low window the box finds a place where ${sight}, ${depth}`, () => {
+  for (const depth of ["simple", "pro"]) test(`the settings scroll inside the window and every control is reachable, ${depth}`, () => {
     const chats = saying();
     chats.settings.values = { "chat.effort": "high", "look.depth": depth }; // the most words: why the usual choice does not count
     return withChat(browser, async ({ page }) => {
       for (const [width, height] of [[1024, 700], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const) {
         await page.setViewportSize({ width, height });
         await openBox(page);
-        if (depth === "pro") await box(page).locator(".c-tuned").scrollIntoViewIfNeeded(); // more rows than a low window holds
+        expect(await box(page).getByRole("spinbutton", { name: "Steps for one answer" }).count()).toBe(depth === "pro" ? 1 : 0);
         const seen = await box(page).evaluate((element) => {
-          const { top, bottom } = element.getBoundingClientRect();
-          element.querySelector(".pop-in")!.scrollTop = 10_000; // what is inside scrolls
-          return { inTheWindow: top >= 0 && bottom <= innerHeight, lastLine: element.querySelector(".c-tuned")!.getBoundingClientRect().bottom <= bottom };
+          const { top, bottom } = element.getBoundingClientRect(), inside = element.querySelector(".pop-in")!;
+          const first = element.querySelector("h2")!, lastRow = element.querySelector(".c-tuned")!;
+          inside.scrollTop = 0;
+          const start = first.getBoundingClientRect();
+          inside.scrollTop = inside.scrollHeight;
+          const end = lastRow.getBoundingClientRect();
+          return { inTheWindow: top >= 0 && bottom <= innerHeight, scrolls: inside.scrollTop > 0 && getComputedStyle(inside).overflowY === "auto",
+            firstLine: start.top >= top && start.bottom <= bottom, lastLine: end.top >= top && end.bottom <= bottom };
         });
-        expect([width, height, seen]).toEqual([width, height, { inTheWindow: true, lastLine: true }]);
-        if (height >= 900) expect(await box(page).evaluate((element) => { const inside = element.querySelector(".pop-in")!; return inside.scrollHeight - inside.clientHeight; })).toBe(0);
+        expect(seen, `${width} x ${height}`).toEqual({ inTheWindow: true, scrolls: true, firstLine: true, lastLine: true });
+        expect(await outOfReach(page)).toEqual([]);
         await shut(page);
       }
     }, { chats, knows: [QWEN], at: "?chat=new" });
@@ -519,7 +564,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   for (const [colorScheme, width] of [["dark", 1440], ["light", 390], ["light", 1024], ["dark", 390]] as const) {
     test(`everybody can read it and press it: ${colorScheme}, ${width}`, () => {
-      const chats = saying(), { view } = chats.add(["What is in it?", "Two files."], { provider: "ollama", model: QWEN.model, ...FOLDER });
+      const chats = saying(), { view } = chats.add(["What is in it?", "Two files."], { provider: "ollama", model: QWEN.model, setup: "Read notes", ...FOLDER });
       chats.folder = true;
       return withChat(browser, async ({ page, console }) => {
         const { AxeBuilder } = await import("@axe-core/playwright"), wrong: string[] = [];
@@ -532,19 +577,23 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
             ...(await cutOff(page)).map((what) => `cut off ${what}`), ...(await faint(page)).map((what) => `faint ${what}`), ...(await outOfReach(page)).map((what) => `out of reach ${what}`)].map((what) => `${state}: ${what}`));
         };
         await openBox(page);
-        await levels(page).selectOption("Hard");
+        await chooseLevel(page, "off", "No thinking");
         await look("a choice");
         await shut(page);
-        await look("the mark");
+        await expect.poll(() => levelOnBar(page)).toEqual(["No thinking"]);
+        await look("the level");
         await pick(page, /^Which AI answers/, /^Claude Opus/);
-        await page.locator("#toast").waitFor({ state: "visible" });
+        await page.locator("#toast").getByText(`Claude does not have “No thinking” for “${EFFORT}”.`).waitFor();
         await page.locator("#toast").waitFor({ state: "hidden" }); // it goes by itself, and would lie over the box
         await openBox(page);
-        await look("few levels");
+        expect(await choices(page)).not.toContain("No thinking");
+        await look("Claude levels");
         await shut(page);
         await page.goto(`${console}/chat?chat=${view.taskId}`);
         await page.locator(".c-turn").first().waitFor();
         await openBox(page);
+        await box(page).getByText("This chat keeps the settings it started with.").waitFor();
+        expect(await levels(page).isDisabled()).toBe(true);
         await look("a fixed chat");
         expect(wrong).toEqual([]);
       }, { chats, knows: [QWEN, CLAUDE], at: "?chat=new", options: { colorScheme, viewport: { width, height: { 390: 844, 1024: 700, 1440: 900 }[width] } } });

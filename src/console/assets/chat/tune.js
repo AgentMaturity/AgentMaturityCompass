@@ -31,6 +31,7 @@ const withUsual = (one) => { const { control, usual } = one, { values, default: 
 
 /** The faster way of an AI (src/llm/fastRules.ts). It costs more, so it is no setting that somebody could keep: it counts for one new chat. */
 const FAST = "fast";
+const SIZE = "ai.memory-size";
 const fastRow = (fast) => (fast ? [{ id: FAST, title: "Faster, for more money", pro: true, takesEffect: "At once", control: { kind: "switch", default: false }, value: false,
   help: `The same AI answers sooner. Its company takes ${fast.times} times the usual price in this chat.`, from: fast.why ? "ai" : "default", note: fast.why ?? "" }] : []);
 const fastNow = (one, task) => ({ ...one, value: task.fast === true, from: "ai",
@@ -127,7 +128,7 @@ function content(view, rows) {
   const fine = all.filter(isFine), used = document.querySelector("#c-tune details")?.open || fine.some(({ id, value }) => value !== null || id in (view.tune ?? {}));
   return html`${about}<ul class="s-rows">${all.filter((one) => !isFine(one)).map((one) => row(one, "tune"))}</ul>
     ${fine.length > 0 && html`<details class="c-work pro"${used && html` open`}><summary>Fine values</summary><ul class="s-rows">${fine.map((one) => row(one, "tune"))}</ul></details>`}${programs(view)}
-    <div class="c-tuned"><p>${view.task && along(view, view.task) === "written" && "The words of this chat go on in a new one with your choice. The steps and pictures stay here, and so do the files as they are. "}${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
+    <div class="c-tuned"><p>${view.task && along(view, view.task) === "written" && "Your questions and the finished answers go on in a new chat with your choice. The steps and pictures stay here, and so do the files as they are. "}${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}${view.tune?.["chat.effort"] && view.ai?.model && btn(`Always with ${nameOf(view.ai)}`, { act: "tune-always" })}<a href="./settings#chat">All settings</a></div>`;
 }
 
@@ -142,6 +143,9 @@ async function rowsHere(state) {
   // The record of every chat names its steps, also when nobody chose them.
   return has ? rows.map((one) => one.id === FAST ? fastNow(one, task) : recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? ofSetup(one) : one);
 }
+
+/** Whether the AI of this chat may send out helpers, from the next message on. */
+export const mayUseHelpers = async (state) => shown(state, await rowsHere(state)).some(({ id, value }) => id === "chat.helpers" && value === true);
 
 /**
  * The next higher level that this AI has and may use here, for the last question once more (two.js). null: it thinks as
@@ -229,6 +233,10 @@ export const tuneActs = {
   "tune-back": (id, _, api) => use(api, id, undefined),
   async "tune-keep"(_, __, api) {
     const { [FAST]: _fast, ...kept } = withoutPrivate(api.state.tune);
+    if (kept[SIZE]) { // a chat shows the size of its own AI only, and those of the others stay
+      const all = withoutAccount() ? chosenHere()[SIZE] : (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === SIZE)?.value;
+      kept[SIZE] = { ...all, ...kept[SIZE] };
+    }
     await keepChoices(kept);
     last = { of: "", rows: [] };
     api.shut();

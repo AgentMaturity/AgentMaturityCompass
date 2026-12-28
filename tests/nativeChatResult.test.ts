@@ -100,3 +100,39 @@ it.each([
   expect(message).toContain(words);
   expect(message).not.toMatch(/password program|private company response/);
 });
+
+describe("receipt endings in an answer", () => {
+  const execution = (receiptStates: string[]) => ({
+    sessionId: "known-session", receiptStates, recheckFailures: [],
+    phases: { admission: "succeeded", "model-completion": "succeeded", "side-effect-completion": "failed", "evidence-verification": "pending" }
+  });
+  const completion = { reason: "effects-unsettled" };
+  const unknown = (extra: Record<string, unknown>) => {
+    const result = parse(summary(extra));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.summary).not.toHaveProperty("everyEndKnown");
+  };
+
+  it("keeps usage, diagnostics and readable turn checks with a refused action", () => {
+    const check = { turn: 1, status: "no-changes", changes: 0, verifyOnStop: "on", eventId: "check-1" };
+    const usage = { inputTokens: 10, outputTokens: 5 }, diagnostics = { retries: 0 };
+    const result = parse(summary({ usage, diagnostics, completion, execution: execution(["denied"]),
+      turnChecks: [null, { ...check, eventId: 42 }, check] }));
+    expect(result).toMatchObject({ ok: true, summary: { usage, diagnostics, turnChecks: [check], everyEndKnown: true } });
+  });
+  it.each([-1, 0.5, "0"])("rejects an unreadable unsigned row count (%j)", unsignedRows => {
+    expect(parse(summary({ unsignedRows, completion, execution: execution(["completed"]) }))).toMatchObject({ ok: false, code: "RESULT_INVALID" });
+  });
+  it("recognises a known end for each completed, denied or cancelled action", () => {
+    expect(parse(summary({ completion, execution: execution(["completed", "denied", "cancelled"]) })))
+      .toMatchObject({ ok: true, summary: { everyEndKnown: true } });
+  });
+  it.each(["outcome_unknown", "evidence_incomplete", "requested", "authorized", "started", "integrity_failed"])(
+    "leaves the outcome open when one receipt is %s", state => {
+      unknown({ completion, execution: execution(["completed", state, "denied"]) });
+    });
+  it.each([undefined, null, [], execution([]), { receiptStates: ["completed"] }, { ...execution(["completed"]), phases: {} }])(
+    "requires a readable execution with receipts (%j)", value => { unknown({ completion, execution: value }); });
+  it.each([undefined, null, [], { reason: 1 }, { reason: "turn-incomplete" }])(
+    "requires the reason effects-unsettled (%j)", value => { unknown({ completion: value, execution: execution(["denied"]) }); });
+});

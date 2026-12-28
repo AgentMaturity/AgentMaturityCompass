@@ -56,7 +56,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       expect(await box(page).innerText()).toContain(lamp.text);
       await picture(page, "used-1440-dark");
       await box(page).getByRole("button", { name: "Forget" }).click();
-      await page.getByText("Forgotten. This chat keeps the words it was given.").waitFor();
+      await page.locator("#toast").getByText("Forgotten. This chat keeps the words it was given.").waitFor();
       expect(await page.locator(".c-used").count()).toBe(0);
       expect(chats.sent.map(({ path }) => path.split("/v1/")[1])).toEqual([`about-you/lines/${lamp.id}`]);
     }, { chats });
@@ -83,7 +83,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
   for (const colorScheme of ["dark", "light"] as const) test(`an answer opens as a page, to print and to save: ${colorScheme}`, () => withChat(browser, async ({ page }) => {
     await page.evaluate(() => { document.querySelector(".c-scroll")!.scrollTop = 0; });
     await page.getByRole("button", { name: "More for answer 1" }).click();
-    expect(await box(page).getByRole("button").count()).toBe(2); // an AI changes only its last answer
+    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual([
+      "Let an agent do this", "Read it aloud", "Open as a page", "What was this AI told?", "Start a new chat from here"
+    ]);
     await box(page).getByRole("button", { name: /^Open as a page/ }).click();
     expect(await box(page).getByRole("article").innerText()).toContain("Our holiday opening hours");
     await page.waitForTimeout(400);
@@ -144,21 +146,26 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
   });
 
   test("a reload of a new chat keeps the AI, the folder and the steps, another AI keeps the steps, and the first question ends it", () => {
-    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) });
+    const settings = new SettingsStandIn({ values: { "look.depth": "pro" } });
+    const chats = clinic({ folder: true, settings, say: () => ({ text: SHORT }) });
     return withChat(browser, async ({ page }) => {
       await press(page, /^What it may use/);
       await box(page).getByRole("button", { name: /^A folder/ }).click();
-      await press(page, /^What it may use/);
-      await box(page).locator('[name="maxSteps"]').fill("5");
-      await box(page).getByRole("button", { name: "Use these settings" }).click();
+      await press(page, /^How the AI works in this chat/);
+      const steps = box(page).getByRole("spinbutton", { name: "Steps for one answer" });
+      await steps.fill("5");
+      await steps.press("Enter");
+      await expect.poll(() => page.locator("#live").textContent()).toBe("Steps for one answer: 5.");
+      await page.keyboard.press("Escape");
       await field(page).fill("Read the notes");
       await press(page, /^Which AI answers/);
-      await box(page).getByRole("button", { name: /^GPT-5.5/ }).click();
+      await box(page).getByRole("button", { name: /^GPT-5\.5/ }).click();
+      await page.getByRole("button", { name: "Which AI answers: GPT-5.5" }).waitFor();
       await page.reload();
       await page.getByRole("button", { name: "What it may use: a folder" }).waitFor();
       expect(await page.locator(".c-pill.who").innerText()).toContain("GPT-5.5");
       await field(page).press("Enter");
-      await expect.poll(() => chats.sent.find(({ path }) => path.endsWith("/native-tasks"))?.body).toMatchObject({ provider: "openai", tools: "workspace", maxSteps: 5, prompt: "Read the notes" });
+      await expect.poll(() => chats.sent.find(({ path }) => path.endsWith("/native-tasks"))?.body).toMatchObject({ provider: "openai-responses", tools: "workspace", settings: { "chat.steps": 5 }, prompt: "Read the notes" });
       await complete(page);
       await press(page, "New chat");
       await page.getByRole("button", { name: "What it may use: only this chat" }).waitFor();
@@ -179,16 +186,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     return withChat(browser, async ({ page }) => {
       await picture(page, "change-1440-dark");
       await press(page, "Change question 3");
-      await page.getByText("You changed a question here. The old chat stays as it is.").waitFor();
-      expect(await page.locator(".c-turn").count()).toBe(2);
+      await page.getByText("What stands before it goes into a new chat. This chat stays as it is.", { exact: true }).waitFor();
+      expect(await page.locator(".c-turn").count()).toBe(4);
       await expect.poll(() => field(page).inputValue()).toBe("Three");
       expect(await field(page).evaluate((one) => one === document.activeElement)).toBe(true);
-      expect(chats.sent.map(({ path, body }) => [path.split("/").at(-1), body.words, body.upTo])).toEqual([["fork", true, 2]]);
-      expect(await page.locator(".c-open").count()).toBe(7);
+      expect(chats.sent).toEqual([]);
+      expect(await page.locator(".c-open").count()).toBe(6);
       await field(page).fill("Three, but better");
       await page.keyboard.press("Enter");
+      await expect.poll(() => chats.sent.map(({ path, body }) => [path.split("/").at(-1), body.words, body.upTo, body.replaces, body.prompt]))
+        .toEqual([["fork", true, 2, undefined, undefined], ["turn", undefined, undefined, undefined, "Three, but better"]]);
       await complete(page);
-      expect(await last(page).locator(".c-you").innerText()).toContain("Three, but better");
+      expect(await page.locator(".c-open").count()).toBe(7);
+      expect(await page.locator(".c-you").allInnerTexts()).toEqual(["One", "Two", "Three, but better"].map(text => expect.stringContaining(text)));
     }, { chats });
   });
 
@@ -197,13 +207,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     return withChat(browser, async ({ page }) => {
       await page.evaluate(() => { document.querySelector(".c-scroll")!.scrollTop = 0; });
       await press(page, "Change question 1");
-      await page.getByRole("heading", { name: "What do you need?" }).waitFor();
+      await page.getByText("It begins a new chat. This chat stays as it is.", { exact: true }).waitFor();
       await expect.poll(() => field(page).inputValue()).toBe("One");
       expect(await page.locator(".c-pill.who").innerText()).toContain("Claude Opus 5.6");
-      await page.locator("#toast").getByText("The old chat stays as it is.").waitFor();
       expect(chats.sent).toEqual([]);
       await page.reload();
       await expect.poll(() => field(page).inputValue()).toBe("One");
+      expect(chats.sent).toEqual([]);
+      await field(page).fill("");
+      await press(page, "Change question 1");
+      await field(page).fill("One again");
+      await field(page).press("Enter");
+      await expect.poll(() => chats.sent.map(({ path }) => path.split("/").at(-1))).toEqual(["fork", "turn"]);
+      expect(chats.sent[0]!.body).toMatchObject({ words: true, upTo: 0, provider: CLAUDE.provider, model: CLAUDE.model });
+      expect(chats.sent[0]!.body.replaces).toBeUndefined();
+      await complete(page);
+      expect(await page.locator(".c-you").allInnerTexts()).toEqual([expect.stringContaining("One again")]);
     }, { chats, knows: [GPT, CLAUDE] });
   });
 
@@ -212,12 +231,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     chats.add(["One", "First.", "Read this" + "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n" + JSON.stringify([{ name: "hours.txt", text: "x" }]), "Read."], { at: Date.now(), title: "A file" });
     return withChat(browser, async ({ page }) => {
       await press(page, "Change question 2");
-      await page.locator("#toast").getByText("Add the file again, then send your words.").waitFor();
+      await page.getByRole("group", { name: "You change an earlier question" }).getByText("Add the file again: AMC does not keep files for a second try.").waitFor();
+      expect(chats.sent).toEqual([]);
       expect(await field(page).inputValue()).toBe("Read this");
     }, { chats });
   });
 
-  test("no question changes while an answer is written, or after work with a folder", async () => {
+  test("questions wait while the AI writes and can be edited after folder work", async () => {
     const chats = clinic({ say: () => ({ text: "A slow answer.", waitAt: 3 }), folder: true }), hours = [...chats.chats.keys()].at(-1)!;
     const work = chats.add(["Compare the files", "Done.", "And now?", "Nothing."], { at: Date.now() - 1000, title: "Work", tools: "workspace", toolsDigest: "f".repeat(64) });
     work.events.splice(1, 0, { kind: "tool", cursor: 9, toolCallId: "r", text: "fs.read", status: "completed", evidence: "committed" } as never);
@@ -233,9 +253,26 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     }, { chats, at: `?chat=${hours}` });
     await withChat(browser, async ({ page }) => {
       await page.getByText("Nothing.").waitFor();
-      expect(await change(page).count()).toBe(0);
+      expect(await change(page).count()).toBe(2);
+      await press(page, "Change question 2");
+      await page.getByText("This chat stays as it is, and so do the files in the folder.").waitFor();
+      expect(await field(page).inputValue()).toBe("And now?");
+      await press(page, "Leave it as it was");
+      expect(await field(page).inputValue()).toBe("");
       await last(page).getByRole("button", { name: /^More for answer/ }).click();
-      expect(await box(page).innerText()).toContain("This chat used a folder or a picture. AMC can copy only words.");
+      expect(await box(page).getByRole("button", { name: /^Start a new chat from here/ }).innerText())
+        .toContain("It gets the words up to here, with the text of attached files. Steps and pictures stay in this one");
+      chats.instead = (action, body) => {
+        if (action !== "fork") return;
+        const copy = chats.add(["Compare the files", "Done.", "And now?", "Nothing."], { title: "Copy of Work" });
+        Object.assign(copy.view, { stepsStayed: true, forkedFrom: work.view.taskId, clientRequestId: body.clientRequestId });
+        return { status: 202, body: { ok: true, data: copy.view } };
+      };
+      await box(page).getByRole("button", { name: /^Start a new chat from here/ }).click();
+      const transcript = page.locator("#nativeTaskTranscript");
+      await transcript.getByRole("button", { name: "Open the old chat" }).waitFor();
+      expect(await transcript.getByRole("button", { name: "Open the old chat" }).count()).toBe(1);
+      expect(await transcript.innerText()).toContain("The steps stayed in the old chat.");
     }, { chats, at: `?chat=${work.view.taskId}` });
   });
 
@@ -359,7 +396,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     return withChat(browser, async ({ page }) => {
       await page.getByRole("heading", { level: 1, name: /^Write a short text for our patients/ }).waitFor(); // the first words name the chat
       await last(page).getByRole("button", { name: /^More for answer/ }).click();
-      expect(await box(page).getByRole("button").allInnerTexts()).toHaveLength(3);
+      expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual([
+        "In another language", "Try again", "Let an agent do this", "Read it aloud", "Open as a page", "What was this AI told?"
+      ]);
       await page.keyboard.press("Escape");
       await press(page, "Name, save or remove this chat");
       expect(await box(page).getByRole("button", { name: /name/ }).count()).toBe(0);
@@ -386,7 +425,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
 
   test("an AMC that names chats but cannot delete their words offers the name, and promises no deleting", () => withChat(browser, async ({ page }) => {
     await press(page, "Name, save or remove this chat");
-    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Pin it to the top", "Project", "Mark as unread", "Save it as a file", "Put it away", "Close for good"]);
+    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual([
+      "Give it another name", "Open in a new window", "Pin it to the top", "Project", "Make an agent from this chat", "Mark as unread",
+      "Find words in this chat", "Copy a link to this chat", "Save it as a file", "Put it away", "Close for good"
+    ]);
   }, { chats: clinic({ marks: null }) }));
 
   test("Find hides what does not fit, and leads to the chat", () => withChat(browser, async ({ page }) => {
@@ -411,7 +453,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await field(page).fill("Shorter, for the door.");
       await field(page).press("Enter");
       await complete(page);
-      expect(chats.sent.map(({ path, body }) => [path.split("/").at(-1), body.provider, body.replaces])).toEqual([["fork", "openai", true], ["turn", undefined, undefined]]);
+      expect(chats.sent.map(({ path, body }) => [path.split("/").at(-1), body.provider, body.replaces])).toEqual([["fork", "openai-responses", true], ["turn", undefined, undefined]]);
       expect(await page.locator(".c-open").count()).toBe(5);
       expect(chats.chats.get(id)!.view.continuedBy).toBeTruthy();
       expect(await page.locator(".c-mark").innerText()).toContain("From here GPT answers. OpenAI got the chat up to this point.");
@@ -433,7 +475,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
   });
 
   test("a folder: the chat says what the AI may do, and a chat keeps what it began with", () => {
-    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) });
+    const settings = new SettingsStandIn({ values: { "look.depth": "pro" } });
+    const chats = clinic({ folder: true, settings, say: () => ({ text: SHORT }) });
     return withChat(browser, async ({ page }) => {
       await press(page, /^What it may use/);
       await picture(page, "may-1440-dark");

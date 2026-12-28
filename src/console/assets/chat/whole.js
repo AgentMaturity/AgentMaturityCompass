@@ -8,22 +8,34 @@ import { now, openChat, put } from "./flow.js";
 import { pinAlong } from "./marks.js";
 import { act, canForget, canMove, goOnHere, terminalChats } from "./server.js";
 import { agent } from "./taskAddress.js";
-import { over, stepsStay } from "./turns.js";
+import { over, stepsStay, wordsOnly } from "./turns.js";
 
 const tries = new Map(); // the number of a request whose answer got lost, by the number of the chat: a second press makes no second copy
 
 /** Says why no copy was made, with the way that is left. */
 const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${btn("Close", { act: "amc-shut" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}`);
 
-/** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. True: the copy is open. */
+/** Shows the line that an open copy begins with: `words`, and what stayed behind when it has only the words. `turns`: what was to be copied from the chat `id`. */
+export function beginsWith(api, words, turns, id) {
+  const more = wordsOnly(now(api.state).turns) && ["steps", "pictures"].filter((what) => turns.some((turn) => turn[what].length > 0)).join(" and ");
+  const said = more ? `${words} This chat has your questions and the finished answers. The ${more} stayed in the old chat.` : words;
+  const line = more ? html`${said} ${btn("Open the old chat", { act: "open", val: id, quiet: true })}` : words;
+  api.draw({ next: line });
+  field()?.closest(".c-talk")?.querySelector(".c-mark:last-child")?.scrollIntoView({ block: "nearest" }); // under a long answer it is out of sight
+  if (more) api.toast(said);
+  return line;
+}
+
+/** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. Returns the line that
+ *  the copy begins with, once it is open. */
 export async function copyWhole(api, send, { replaces = false, next: words }) {
-  const { chat, changing } = api.state, id = chat.task.taskId, me = api.me;
+  const { chat, changing } = api.state, id = chat.task.taskId, me = api.me, { turns } = now(api.state);
   if (changing) return;
   const current = () => !api.state.signedOut && api.me === me && api.state.chat === chat;
   if (!tries.has(id)) tries.set(id, newNumber());
   api.shut();
   api.draw({ changing: true });
-  api.toast("AMC copies the chat with all its steps. This takes some seconds.");
+  api.toast("AMC copies the chat. This takes some seconds.");
   let copy;
   try {
     copy = await send(tries.get(id));
@@ -49,14 +61,11 @@ export async function copyWhole(api, send, { replaces = false, next: words }) {
   api.set({ chats: put(api.state.chats, copy, replaces && id) });
   await openChat(api, copy.taskId, replaces ? "replaceState" : "pushState");
   if (api.state.signedOut || api.me !== me || api.state.open !== copy.taskId || api.state.chat?.task.taskId !== copy.taskId || over(api.state.chat.task)) return;
-  api.draw({ next: words });
-  api.toast(words);
-  return true;
+  const line = beginsWith(api, words, turns, id);
+  if (line === words) api.toast(words);
+  return line;
 }
 
-const STEPS_STAY = "AMC cannot copy the steps of this AI yet.";
-/** Before the question of "New chat from here". Returns whether the chat cannot be copied. */
-export const cannotFork = (api) => { const stays = stepsStay(now(api.state)); if (stays) noCopy(api, `${STEPS_STAY} This chat stays as it is.`); return stays; };
 /** "New chat from here" in the menu of a chat with a folder. */
 export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true }),
   { next: "A new chat from here. The old one stays as it is." });
@@ -79,23 +88,23 @@ export const openNow = ({ task, can }) => {
 };
 
 /** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
-export const newRules = (view) => !openNow(view) && rulesChanged(view) && (stepsStay(view) ? html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began,
-  so it cannot go on. ${STEPS_STAY} You can still read this chat.</p><div class="actions">${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
-  It can go on in a copy with all its steps. The copy takes its place in the list. It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
-  <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`);
+export const newRules = (view) => !openNow(view) && rulesChanged(view) && html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
+  It can go on in a copy with ${stepsStay(view) ? "your questions and the finished answers. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list. It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
+  <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`;
 
 /** The chats of the terminal come after the others. Only an account on this computer gets them. */
 export async function addTerminal(api) {
   if (api.state.readOnly || !canForget(api.state.sorted)) return;
-  const { tasks, notes } = await terminalChats().catch(() => ({ tasks: [], notes: ["AMC could not read the chats of the terminal. Load the page again."] }));
-  if (api.state.signedOut || tasks.length + notes.length === 0) return;
-  api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes });
+  const { tasks, notes, problem } = await terminalChats().catch((error) => error.code === "NATIVE_TAMPERED" ? { tasks: [], notes: [], problem: error.message }
+    : { tasks: [], notes: ["AMC could not read the chats of the terminal. Load the page again."] });
+  if (api.state.signedOut || (tasks.length + notes.length === 0 && !problem)) return;
+  api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes, terminalProblem: problem });
 }
 
 /** Stands in place of the message bar below a chat of the terminal. */
-export const terminalEnd = ({ task, turns, changing }) => { const stays = stepsStay({ task, turns }); return html`<div class="pane c-over"><p>This chat was begun in the terminal. ${stays
-    ? `${STEPS_STAY} So this chat goes on only in the terminal.` : "To go on here, AMC copies it with all its steps. The one in the terminal stays as it is."}</p><div class="actions">${btn("Copy the command for the terminal", { act: "amc-copy", icon: "copy",
-    val: `amc session open ${task.taskId}${agent() === "default" ? "" : ` --agent ${agent()}`}` })}${!stays && btn("Go on here", { act: "go-on-here", go: true, icon: "chat", off: changing })}</div></div>`; };
+export const terminalEnd = ({ task, turns, changing }) => html`<div class="pane c-over"><p>This chat was begun in the terminal. To go on here, AMC copies it${
+    stepsStay({ task, turns }) && " with your questions and the finished answers. The steps stay there"}. The one in the terminal stays as it is.</p><div class="actions">${btn("Copy the command for the terminal", { act: "amc-copy", icon: "copy",
+    val: `amc session open ${task.taskId}${agent() === "default" ? "" : ` --agent ${agent()}`}` })}${btn("Go on here", { act: "go-on-here", go: true, icon: "chat", off: changing })}</div></div>`;
 
 export const wholeActs = {
   "go-on-here": (_, __, api) => copyWhole(api, (clientRequestId) => goOnHere(api.state.chat.task.taskId, clientRequestId),

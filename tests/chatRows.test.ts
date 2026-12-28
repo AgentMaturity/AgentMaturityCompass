@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { publishFirstPerson } from "../src/auth/authApi.js";
 import { createUserRecord } from "../src/auth/userSchema.js";
-import { chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatRow } from "../src/session/chatRows.js";
+import { NoChatList, chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatRow } from "../src/session/chatRows.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { resumeSession } from "../src/session/sessionResume.js";
 import { SessionService } from "../src/session/sessionService.js";
@@ -112,4 +112,30 @@ it("finds a chat by the first letters of its number, its name or some words, and
   expect(() => chatBy(rows, "gard")).toThrow("Two chats have this name or these words. Type the letters of one: 3f2a1, 3f2a2");
   for (const typed of ["", "zzz", "holiday"]) expect(() => chatBy(rows, typed)).toThrow("No chat begins with these letters or has this name. To see your chats, type: amc sessions list");
   expect(chatsNamed(rows, "WINTER garden").map(({ number }) => number)).toEqual(["3f2a22222"]);
+});
+
+it.each([["Find tomatoes", "Goal: Find tomatoes"], ["", "New chat"]])("names the goal from the first round with %s", (words, title) => {
+  const goal = new SessionService(at.folder, openSessionEventStore(at.folder));
+  goal.open({ ...identity, sessionId: "my-goal" });
+  goal.recordLoopEvent({ kind: "delegation-started", childRunAs: "goal-round", childSessionId: "first-round",
+    governedAs: "default", depth: 1, packetId: "goal-round-one" });
+  goal.releaseWithoutClosing();
+  terminalChat(words ? [words] : [], { sessionId: "first-round" });
+  const { rows } = list();
+  expect(rows.map(row => row.name)).toEqual([title]);
+  if (words) expect(chatBy(rows, "tomatoes").sessionId).toBe("my-goal");
+});
+
+it.each(["line", "time", "signature", "file"])("refuses a chat list with a damaged %s", kind => {
+  vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+  const id = terminalChat(["Private question"]);
+  expect(names()).toEqual(["Private question"]);
+  const path = join(at.folder, ".amc", "jsonl", "events.jsonl");
+  const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+  const index = lines.findIndex(line => line.includes(id) && line.includes("user/message"));
+  expect(index).toBeGreaterThanOrEqual(0);
+  const row = JSON.parse(lines[index]!) as object;
+  lines[index] = kind === "line" ? "{" : JSON.stringify({ ...row, ...(kind === "time" ? { ts: "yesterday" } : { writer_sig: "" }) });
+  writeFileSync(path, kind === "file" ? "not a record" : lines.join("\n") + "\n");
+  expect(list).toThrow(NoChatList);
 });

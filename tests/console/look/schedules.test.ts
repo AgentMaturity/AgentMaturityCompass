@@ -9,7 +9,7 @@ import { BUSY_MAC, OWNER, picture, pageIsThere, startBrowser, withLook, type Loo
 const HOUR = 3_600_000, DAY = 24 * HOUR, DIGEST = "d".repeat(64);
 const plan = (more: Partial<PlanCard> = {}): PlanCard => ({
   id: "plan-aaaaaaaaaaaa", question: "Give me three ideas for lunch.", agentId: "default", ownerUserId: OWNER.userId, provider: "openai", model: "gpt-made-up", when: { kind: "days", days: [1, 2, 3, 4, 5], hour: 8, minute: 5 },
-  timeZone: "Europe/Berlin", until: Date.now() + 20 * DAY, times: 20, maxTokens: 4096, state: "on", next: Date.now() + DAY, why: null, runs: [], editable: true, signed: "id: plan-aaaaaaaaaaaa\n", fingerprint: "f".repeat(64), ...more
+  timeZone: "Europe/Berlin", until: Date.now() + 20 * DAY, times: 20, maxTokens: 4096, reads: null, state: "on", next: Date.now() + DAY, why: null, runs: [], editable: true, signed: "id: plan-aaaaaaaaaaaa\n", fingerprint: "f".repeat(64), ...more
 });
 
 pageIsThere("schedules");
@@ -30,7 +30,7 @@ describe("a plan in words and in the fields of the form", () => {
   test("what a person opens to change comes back unchanged", () => {
     for (const when of [{ kind: "once", at: Math.ceil(Date.now() / 60_000 + 5000) * 60_000 }, { kind: "days", days: [2], hour: 9, minute: 15 }, { kind: "days", days: [1, 3], hour: 9, minute: 15 }, { kind: "every", ms: 5 * HOUR }] satisfies PlanCard["when"][]) {
       const card = plan({ when, timeZone: when.kind === "every" ? null : "Asia/Tokyo" }), fields = fieldsOf(card), data = new FormData();
-      for (const [name, value] of Object.entries(fields)) if (value !== null && !["id", "days"].includes(name)) data.set(name, String(value));
+      for (const [name, value] of Object.entries(fields)) if (value !== null && value !== false && !["id", "days"].includes(name)) data.set(name, String(value));
       data.set("ai", "0");
       const body = planBody.parse({ ...(bodyOf(data, { fields, ais: [card], digest: DIGEST }) as object), password: "" }), draft = draftPlan(body, OWNER.userId);
       expect(draft).toMatchObject({ id: card.id, goal: card.question, dispatch: { provider: "openai", model: "gpt-made-up", maxTokens: 4096 } });
@@ -58,7 +58,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the page Schedules", 
   const open = async (address: string, server: Server, run: (look: Look & { page: Page }) => Promise<void>, { width = 1440, roles = ["OWNER"] } = {}) => {
     const answer = async (route: Route) => {
       const request = route.request(), path = new URL(request.url()).pathname, body = request.postDataJSON() as Record<string, unknown> | null;
-      const list = () => ({ digest: DIGEST, plans: server.plans, off: server.off, mostTimes: 32, mostTokens: 16384, ais: [{ id: "openai", needsModel: true, models: [], usualTokens: 4096 }] });
+      const list = () => ({ digest: DIGEST, plans: server.plans, off: server.off, mostTimes: 32, mostTokens: 16384, files: { folder: "shop", why: null, usualSteps: 24, mostSteps: 64 }, ais: [{ id: "openai", needsModel: true, models: [], usualTokens: 4096 }] });
+      if (request.method() === "GET" && path === "/api/v1/schedules/all") {
+        return route.fulfill({ json: { ok: true, data: { studio: [], online: [], tests: { damaged: false, seen: "", plans: [] } } } });
+      }
       if (!body) return route.fulfill({ json: { ok: true, data: list() } });
       server.sent.push({ path, body });
       const refuse = (status: number, code: string, error: string) => route.fulfill({ status, json: { ok: false, code, error } });
@@ -78,7 +81,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the page Schedules", 
       await look.page.goto(`${look.console}/${address}`);
       await look.page.locator("main h1").waitFor();
       await run(look);
-    }, { viewport: { width, height: width < 500 ? 844 : 900 }, colorScheme: width < 500 ? "light" : "dark" }, { me: { ...OWNER, roles } });
+    }, { locale: "en-GB", viewport: { width, height: width < 500 ? 844 : 900 }, colorScheme: width < 500 ? "light" : "dark" }, { me: { ...OWNER, roles } });
   };
   const press = (page: Page, name: string | RegExp) => page.getByRole("button", { name }).first().click();
   /** Measured when the page has come in: until then its parts still move. */
@@ -149,7 +152,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the page Schedules", 
   test("where no plan can run the page says why, and no button promises one; a person who is no owner reads who can", async () => {
     await open("schedules", { plans: [plan()], off: "AMC cannot check the record of an answer yet. In a terminal in this folder, type amc trust pin-monitor.", sent: [] }, async ({ page }) => {
       await page.getByText("No plan runs here now.").waitFor();
-      expect(await page.locator(".p-off code").innerText()).toBe("amc trust pin-monitor");
+      await page.getByRole("button", { name: "Confirm the key…" }).waitFor();
+      expect(await page.locator(".p-off code").textContent()).toBe("amc trust pin-monitor");
       expect(await page.getByText(/^(Plan a question|Start now|Change)$/).count()).toBe(0);
       expect(await page.getByRole("button", { name: /^(Pause|Remove)/ }).count()).toBe(2);
       await fits(page);

@@ -171,7 +171,7 @@ export function applyStarterProfile(workspace: string, kind: StarterProfileKind,
 
 /** Coding: a chat that asks before each edit or command. Regulated: a run under the two-approver preset. */
 const nextCommandFor = (kind: StarterProfileKind): string => kind === "coding"
-  ? "amc agent-loop chat --provider stub --tools workspace --approval-mode default"
+  ? "amc chat"
   // The stand-in calls a tool only when asked in this form (UX-28), so the line reaches the regulated approval wait.
   : `amc agent-loop run '{"tool":"fs.write","arguments":{"path":"hello.txt","content":"hi"}}' --provider stub --tools workspace --preset regulated`;
 
@@ -297,8 +297,8 @@ function printReport(workspace: string, report: StarterProfileReport): void {
     const used = SITE_SETS.filter((set) => setFits(workspace, set));
     if (used.length > 0) console.log(`  This folder uses ${used.map(({ title }) => title).join(" and ")}. Commands can load from there after: amc sandbox sites add ${used.map(({ id }) => id).join(" ")}`);
   }
-  console.log(`Monitor key fingerprint (record it outside the workspace; verification pins it): ${report.monitorFingerprint}`);
-  console.log(`  export AMC_EXPECTED_MONITOR_FINGERPRINT=${report.monitorFingerprint}`);
+  console.log("Confirm the key of this folder once: amc trust pin-monitor. AMC then notices when somebody puts other records here.");
+  console.log(`  For scripts, keep this line outside the folder: export AMC_EXPECTED_MONITOR_FINGERPRINT=${report.monitorFingerprint}`);
   if (plan) {
     const facts = [...new Set(plan.unresolved.flatMap((r) => r.missingFacts))].join(", ");
     console.log(`Layer 0 control plan ${plan.status}, signed, not active: ${plan.applicable} controls apply`
@@ -318,7 +318,8 @@ function printReport(workspace: string, report: StarterProfileReport): void {
     console.log("  APPROVER or OWNER users); add a reviewer with: amc user add --username <name> --role APPROVER");
   }
   console.log(`Next: ${report.nextCommand}`);
-  console.log("  The stub provider is a synthetic demonstration: no model runs, and its output is never a real-model result.");
+  console.log(report.kind === "coding" ? "  AMC asks which AI you want. To try the chat with made-up answers first: amc chat --provider stub"
+    : "  The stub provider is a synthetic demonstration: no model runs, and its output is never a real-model result.");
   console.log("  TypeScript SDK quickstart: docs/sdk/TYPESCRIPT_SDK.md");
   for (const line of publicAnchorInitHint(workspace)) console.log(line);
 }

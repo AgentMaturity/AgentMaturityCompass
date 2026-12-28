@@ -15,8 +15,9 @@ const rules = vi.hoisted(() => {
   const preview = { words: ["One change"], also: ["Check first"], weaker: ["Runs a command"], digest: "reviewed" };
   const save = vi.fn((input: { checkOwner: () => void }) => { input.checkOwner(); return preview; });
   const sentence = { id: "one", file: "AGENTS.md", line: 7, text: "Never run git reset", targets: ["git reset"] };
-  return { config, current, save, sentence, edit: vi.fn(() => (_doc: unknown, list: unknown) => list), trust: vi.fn(() => ({ loaded: true })), fixed: vi.fn(() => false) };
+  return { config, current, save, sentence, edit: vi.fn(() => (_doc: unknown, list: unknown) => list), trust: vi.fn(() => ({ loaded: true })), fixed: vi.fn(() => false), alone: vi.fn((): string | null => null) };
 });
+vi.mock("../../src/studio/regulatedWorkspace.js", () => ({ regulatedWorkspace: () => false }));
 vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: rules.config, digestSha256: "hash" }) }));
 vi.mock("../../src/security/workspaceTrust.js", () => ({ folderContentVerdict: rules.trust }));
 vi.mock("../../src/rules/ruleCoverage.js", () => ({
@@ -34,9 +35,10 @@ vi.mock("../../src/rules/keptNames.js", () => ({ closedIn: () => [], LOOKING: []
 vi.mock("../../src/rules/ruleControls.js", () => ({ redacted: (s: string) => s }));
 vi.mock("../../src/rules/listChange.js", async () => ({ ListRefusal: (await import("../../src/rules/listRefusal.js")).ListRefusal, planFixesList: rules.fixed, changeList: rules.save }));
 vi.mock("../../src/rules/commandQuestions.js", () => ({ askRefusal: () => null, keepsQuestion: () => null, CLOSE_NAMES_FIRST: "close" }));
-vi.mock("../../src/rules/commandsOn.js", () => ({ commandsRefusal: () => null, rulesNow: () => ({ approvals: {} }), letCommandsRun: rules.save }));
+vi.mock("../../src/rules/callRule.js", () => ({ OWN_YES_TOOLS: new Set(["bash"]), commandsFenced: () => true }));
+vi.mock("../../src/rules/commandsOn.js", () => ({ commandsRefusal: () => null, rulesNow: () => ({ approvals: {} }), letCommandsRun: rules.save, ownYesView: vi.fn(), FENCED: "Commands run in a fence." }));
 vi.mock("../../src/rules/pagesOn.js", () => ({ letPagesOpen: rules.save }));
-vi.mock("../../src/rules/ownYes.js", () => ({ oneIsEnough: () => false }));
+vi.mock("../../src/rules/ownYes.js", () => ({ oneIsEnough: () => false, ownYesOn: () => false, ownYesRefusal: rules.alone }));
 vi.mock("../../src/rules/commandSites.js", () => ({ editCommandSites: rules.edit, aboutSites: vi.fn(), PACKAGES_RUN: "Packages run" }));
 vi.mock("../../src/vault/operatorContext.js", () => ({ AGENT_ENV_MARKERS: [], interactiveOperator: () => ({ ok: true }) }));
 vi.mock("../../src/you/personalFile.js", () => ({ THIS_COMPUTER: "terminal" }));
@@ -103,7 +105,7 @@ test("terminal rules distinguish previews, confirmation and removal", async () =
   expect(change.tried?.(list, list)).toBe("preview");
   expect(await signChange(root, change, say, async () => false)).toBeNull();
   await signChange(root, change, say, ask);
-  expect(ask).toHaveBeenCalledWith("Less strict: Runs a command Allow this?");
+  expect(ask.mock.calls).toEqual([["Less strict: Runs a command Sign this change?"]]);
   expect(rules.save.mock.calls.at(-1)?.[0]).toMatchObject({ approve: "reviewed", confirmed: ["Runs a command"] });
 });
 
@@ -113,10 +115,30 @@ test("a chat asks before signing and warns when a second person must agree", asy
   expect(canAlways(root, { command: "pwd", workdir: "." })).toBe(true);
   rules.fixed.mockReturnValueOnce(true);
   expect(canOpenSites(root)).toBe(false);
-  expect(staysOffHere(root, "command")).toContain("Two people");
+  rules.alone.mockReturnValueOnce("Your organisation asks two people for commands.");
+  expect(await staysOffHere(root, {})).toContain("two people for commands. An owner opens this on the page What an AI may do.");
+  expect(await staysOffHere(root, {})).toBeNull();
   expect(await signAlways(root, "pwd", say, async () => false)).toBe(false);
   expect(await signSites(root, "npm", say, yes)).toBe(true);
   expect(await signNeed(root, { page: "https://example.org" }, say, yes)).toBe(true);
   expect(await signNeed(root, {}, say, yes)).toBe(true);
   expect(say).toHaveBeenCalledWith("Less strict: Runs a command");
+});
+
+test.each([-1, 0, 1, 2])("rules allow asks once per change and signs only after all answers are yes (no at %i)", async refusal => {
+  const weaker = ["Runs a command", "Reads a file", "Contacts a site"];
+  rules.save.mockClear().mockReturnValueOnce({ words: [], also: [], weaker, digest: "reviewed" });
+  const prompts: string[] = [];
+  const result = await signChange(at.project, changeFor(at.project, { list: "skip", text: "git fetch" }), vi.fn(),
+    async prompt => prompts.push(prompt) - 1 !== refusal);
+  expect(prompts).toEqual(["Less strict: Runs a command Allow this?", "Less strict: Reads a file Allow this?",
+    "Less strict: Contacts a site Sign this change?"].slice(0, refusal < 0 ? 3 : refusal + 1));
+  expect(rules.save.mock.calls[0]![0]).not.toHaveProperty("approve");
+  if (refusal >= 0) {
+    expect(result).toBeNull();
+    expect(rules.save).toHaveBeenCalledTimes(1);
+  } else {
+    expect(rules.save).toHaveBeenCalledTimes(2);
+    expect(rules.save.mock.calls[1]![0]).toMatchObject({ approve: "reviewed", confirmed: weaker });
+  }
 });

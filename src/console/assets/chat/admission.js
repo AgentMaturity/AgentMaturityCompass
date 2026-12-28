@@ -5,6 +5,7 @@ import { startOptions } from "./send.js";
 import { taskView } from "./poll.js";
 import { chats, options, read } from "./server.js";
 import { agent } from "./taskAddress.js";
+import { tellWindows } from "./windows.js";
 import { html } from "../look/html.js";
 
 const scope = () => ({ workspaceScope: location.pathname, agentId: agent(), adminToken: getAdminToken(),
@@ -26,11 +27,12 @@ export async function admit(api, sent, submission, retry = false) {
     const view = taskView(await apiNativeRequest(submission.url, { method: "POST", body: submission.body,
       nativeCsrfToken: submission.csrfToken, signal: AbortSignal.timeout(120000) }));
     if (!nativeSubmissionAcknowledged(submission, view, true)) throw new Error("This answer belongs to another message.");
+    tellWindows();
     return view;
   } catch (error) {
     // AMC looks for the earlier request first, and for a pause of the chat after that. So with this refusal AMC does not have the message.
     if (definiteNativeSubmissionRefusal(error, retry) || error?.code === "NATIVE_CHAT_PAUSED") throw error;
-    if (api.state.sent?.id === sent.id) api.draw({ pending: submission, checking: false, retryReady: false,
+    if (api.state.sent?.id === sent.id) api.draw({ pending: submission, wish: null, checking: false, retryReady: false,
       notice: "Submission outcome unknown. Refresh status to see whether AMC took it.", admissionError: error.message });
     return null;
   }
