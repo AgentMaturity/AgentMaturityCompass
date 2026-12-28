@@ -48,7 +48,7 @@ vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: () => (
 vi.mock("inquirer", () => ({ default: { prompt: async () => ({ go: false }) } }));
 vi.mock("../src/credentials/credentialsPaths.js", () => ({ resolveAmcHome: () => process.env.AMC_HOME }));
 vi.mock("../src/ops/audit.js", () => ({ appendOpsAuditEvent: io.audit }));
-vi.mock("../src/skills/gitAddress.js", () => ({ readAddress: () => ({ host: "example.org", url: "fixture", commit: "abc" }) }));
+vi.mock("../src/skills/gitAddress.js", () => ({ readAddress: () => ({ host: "example.org", url: "fixture", commit: "" }) }));
 vi.mock("../src/skills/pluginDesk.js", () => ({ fetchRow: () => ({ auditType: "fetch", payload: {} }) }));
 vi.mock("../src/skills/pluginGitFetch.js", () => ({ withFetchedPlugin: io.fetch }));
 vi.mock("../src/skills/skillFetch.js", () => ({
@@ -85,7 +85,6 @@ vi.mock("../src/settings/settingsStore.js", () => ({
   }
 }));
 vi.mock("../src/settings/startSettings.js", () => ({ USUAL_HERE: { id: "usual" } }));
-vi.mock("../src/settings/settingTypes.js", () => ({ inWords: (_: unknown, value: number) => String(value) }));
 vi.mock("../src/settings/handEdit.js", () => ({ settingsText: vi.fn(), settingsFromText: vi.fn() }));
 vi.mock("../src/setup/nativeChatEditor.js", () => ({ editWords: vi.fn() }));
 vi.mock("../src/settings/otherPrograms.js", () => ({
@@ -183,12 +182,14 @@ test("skill previews require a separate decision for taking only the chosen file
   const skill = { name: "one", folder: "one", why: null, about: "text" };
   io.look.mockReturnValue({
     skills: [skill, { ...skill, name: "two", folder: "two" }, { ...skill, name: "bad", why: "invalid" }],
-    more: 1
+    more: 1, version: "a".repeat(40), date: "2026-12-18T20:00:00Z"
   });
   io.ask.mockResolvedValueOnce("blocked");
   await expect(run("skills", "get", "source")).rejects.toThrow("blocked");
   expect(io.fetch).not.toHaveBeenCalled();
-  expect(await run("skills", "get", "source")).toContain("Say which ones");
+  const preview = await run("skills", "get", "source");
+  expect(preview).toContain("Say which ones");
+  expect(preview).toContain("Version " + "a".repeat(40) + ", made on 2026-12-18");
   await expect(run("skills", "get", "source", "bad")).rejects.toThrow("Nothing was changed");
   expect(io.plan).not.toHaveBeenCalled();
   io.plan.mockReturnValue({
@@ -196,7 +197,7 @@ test("skill previews require a separate decision for taking only the chosen file
     left: []
   });
   expect(await run("skills", "get", "source", "one", "--path", "sub")).toContain("skills review one");
-  expect(io.plan).toHaveBeenCalledWith({}, expect.objectContaining({ folder: "sub" }), ["one"], root);
+  expect(io.plan).toHaveBeenCalledWith({}, expect.objectContaining({ folder: "sub", commit: "a".repeat(40) }), ["one"], root);
   expect(io.ask.mock.calls.at(-1)?.[1]).toBe("take");
   expect(io.audit).toHaveBeenLastCalledWith(expect.objectContaining({ auditType: "take", payload: { by: "terminal", username: null } }));
   expect(io.apply).toHaveBeenCalledOnce();
