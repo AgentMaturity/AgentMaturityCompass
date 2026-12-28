@@ -1,3 +1,4 @@
+import { hooksView } from "../../../src/console/assets/hooks/view.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
@@ -139,3 +140,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     expect(sent).toEqual([["form", { form }, "undefined"], ["form", { form }, "undefined"], ["add", { form, mark }, "string"], ["undo", {}, "string"]]);
   });
 }
+
+test("personal hooks offer Try it only where they can run", () => {
+  const page = (leftOut: string | null) => String(hooksView({ ...list, state: "none", hooks: [], changed: null, files: [], organisation: null,
+    mine: { ...list, state: "works", leftOut, here: !leftOut, changed: null, hooks: [{ ...hook, stopped: "The program stands in a project." }] } }));
+  expect(page(null)).toContain("Try it");
+  expect(page(null)).toContain("The program stands in a project.");
+  for (const why of ["Your organisation switched hooks of people off", "This project is regulated"]) {
+    expect(page(why)).toContain(why);
+    expect(page(why)).not.toContain("Try it");
+  }
+});
