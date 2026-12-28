@@ -2,7 +2,7 @@
 // are looked at is nextMove's (a4Start.js). This file only finds the words, from what the server says. Unknown is said.
 import { clock, day as date } from "../look/dates.js";
 import { STAGE_SHORT as QUARTERS, itemTitle } from "../a4Plain.js";
-import { missingText } from "./partQuestions.js";
+import { filesChanged, missingText } from "./partQuestions.js";
 import { retryMove } from "../a4PlanStep.js";
 import { answerSummary } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
@@ -187,8 +187,8 @@ export function lastClosed({ project, stage, gates }) {
 }
 /** Switching the rules on failed, and the agent stands at the next part already. The way to try again is still on this part. */
 export const tryAgain = (ctx) => ctx.stage !== ctx.project.stage && ctx.project.stage !== "retired" && !ctx.project.hold ? retryMove(ctx) : null;
-/** A rule or a file that this plan was made with is another one now, and the next move is a new version. */
-export const outOfDate = ({ readiness }, move) => move.act?.label === "Change an answer" && list(readiness?.items).some(({ id, status }) => id === "resources.current" && status === "BLOCKED");
+/** The next move is a new version, because a rule or a file is another one now. */
+export const outOfDate = ({ readiness }, move) => move.act?.label === "Change an answer" && filesChanged(readiness);
 /** The two lines at the top. */
 export function headline(ctx, move) {
   if (ctx.project.stage === "retired") return QUIET.retired();
@@ -205,7 +205,7 @@ export function boxText(ctx, move) {
   const { project, stage, readiness } = ctx, gate = openGate(ctx), press = move.act?.press;
   if (secondAsk(ctx, move)) return secondText(ctx, move);
   if (runWords(move)) return runWords(move).text;
-  if (outOfDate(ctx, move)) return "Save it, and AMC makes a new version with the rules and files of today. You go through its steps once more.";
+  if (outOfDate(ctx, move)) return `${stage === "aspire" ? "" : "It can stay as it is. "}AMC then makes a new version with the rules and files of today. You go through its steps once more.`;
   if (heldBack(ctx, gate)) return ""; // the move says what is missing
   if (gate?.status === "PENDING") return [Number.isSafeInteger(gate.required) && `${gate.approvals ?? 0} of ${gate.required} said yes.`,
     gate.expiresTs && `The request ends on ${day(gate.expiresTs)}.`, whoCan(ctx, gate), "A change ends the request, and you ask again."].filter(Boolean).join(" ");

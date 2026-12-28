@@ -66,14 +66,16 @@ export function partQuestions(state) {
   return live(state);
 }
 
-/** An unseen default or an optional answer from the long form never goes into this request. */
+/** A rule or a file that the plan was made with is another one now. */
+export const filesChanged = readiness => (readiness?.items ?? []).some(({ id, status }) => id === "resources.current" && status === "BLOCKED");
+/** An unseen default or an optional answer from the long form never goes into this request. After a rule or a file changed, an answer counts as it is: saved again, it makes the new version. */
 export function partAnswers(state) {
-  const out = [];
+  const out = [], again = filesChanged(state.readiness);
   for (const q of partQuestions(state)) {
     if (!state.seen.includes(q.id)) continue;
     for (const questionId of q.keys) {
       const value = state.values[questionId] ?? null;
-      if (JSON.stringify(value) !== JSON.stringify(state.saved[questionId] ?? null)) out.push({ questionId, value });
+      if (again && value !== null && state.saved[questionId] !== undefined || JSON.stringify(value) !== JSON.stringify(state.saved[questionId] ?? null)) out.push({ questionId, value });
     }
   }
   return out;

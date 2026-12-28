@@ -204,7 +204,7 @@ function step(ctx, { move, plain }) {
   const votes = here && (second === "vote" || Boolean(move.act?.focus?.startsWith(".a4-approvals")));
   const reason = closed && list(closed.decisions).at(-1), asks = second === "wait" || gate?.status === "PENDING" && !votes && !heldBack(ctx, gate) && askedByMe(ctx, gate);
   const paused = ctx.project.hold && ctx.project.stage !== "retired";
-  const title = paused ? "Paused" : outOfDate(ctx, move) ? "Change an answer" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : titleOf(ctx, gate)) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
+  const title = paused ? "Paused" : outOfDate(ctx, move) ? ctx.stage === "aspire" ? "Change an answer" : "Save an answer again" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : titleOf(ctx, gate)) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
     : ctx.project.step !== "asked" ? "" : move.act?.press === "understand" && !ctx.stageRevision ? "Start this part" : move.act ? "" : "Somebody else is next")));
   const again = closed && ctx.stage === "aspire" && move.act?.focus?.startsWith("form[data-a4-answers]");
   const text = paused ? "Nothing can change until an owner starts it again, with a reason." : own?.[1] ?? (again ? "A new answer makes a new plan. Then you ask for approval again." : (here && boxText(ctx, move)) || move.now);
