@@ -25,7 +25,8 @@ function coloured(output) {
 }
 
 /** `id` of this answer: with it an open step and the focus survive the next drawing of the page. `task`: with a chat that works in the
- *  folder, a step leads to its file. `again`: the last answer of a chat that goes on, so the person can ask for a step once more. */
+ *  folder, a step leads to its file. `again`: the last answer of a chat that goes on, so the person can ask for a step once more.
+ *  @param {object | null} [task] */
 export function steps(list, finished = false, id = "", task = null, again = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
@@ -40,7 +41,7 @@ export function steps(list, finished = false, id = "", task = null, again = fals
         again && step.id && step.refused?.again && askAgain(step)}</li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
-    ${finished && list.some(siteClosed) && html`<p class="c-reach">A command could not reach a web site, because it is closed. ${again && owner(getCurrentUser())
+    ${finished && !task?.folderCopy && list.some(siteClosed) && html`<p class="c-reach">A command could not reach a web site, because it is closed. ${again && owner(getCurrentUser())
       ? html`<button type="button" class="btn quiet" data-act="reach-open">Open the site…</button>` : html`<a class="link" href="./ai-rules#reach">See which one</a>`}</p>`}
     ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`} ${again && list.some(step => step.refused?.again) && html`open`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }

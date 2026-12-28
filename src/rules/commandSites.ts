@@ -144,9 +144,12 @@ export function wantedSites(workspace: string, reached: readonly ReachedSite[]):
   const wanted = new Set<string>();
   for (const { site, port, by, stopped } of reached) {
     if (by === "web-tool" || stopped === 0 || wanted.size >= 8) continue;
+    // A command can ask for one exact host. Only an owner typing a rule may choose a suffix.
+    if (!Number.isInteger(port) || port < 1 || port > 65_535 || site.startsWith(".") || site.includes(":")) continue;
     const usual = port === 80 ? 80 : 443; // an entry without a port covers both
     try {
-      const entry = commandSite(port === usual ? site : `${site}:${port}`);
+      if (siteName(site) !== site) continue;
+      const entry = port === usual ? site : `${site}:${port}`;
       if (!decideTarget(egressEntry(site)!.host, port, usual, [], now.egress?.allowHosts ?? []).allowed) wanted.add(entry);
     } catch { /* An address inside the own network, or a name that no site can have. AMC offers none of them. */ }
   }
