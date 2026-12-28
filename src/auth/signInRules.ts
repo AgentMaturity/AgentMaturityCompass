@@ -6,7 +6,7 @@ import { listVerifiedUsers, mutateUsersConfigAsync, signInRule } from "./authApi
 import { factorGeneration } from "./ownerFactor.js";
 import { endOlderSignIns, revokeUserSessions } from "./sessionRecords.js";
 import { recordUserChange, sessionActor } from "./userAudit.js";
-import type { SignInRule } from "./userSchema.js";
+import { signInHours, type SignInRule } from "./userSchema.js";
 
 /** The hours that People offers. The last two are 7 days and 30 days. */
 const RULE_HOURS = [1, 8, 24, 168, 720] as const;
@@ -15,7 +15,7 @@ export interface SignInRules { readonly hours: number; readonly secondStep: bool
 
 function rulesNow(workspace: string): SignInRules {
   const rule = signInRule(workspace);
-  return { hours: rule?.hours ?? 8, secondStep: rule?.secondStep ?? false };
+  return { hours: signInHours(rule), secondStep: rule?.secondStep ?? false };
 }
 
 export function readSignInRules(ctx: SigningRequest): SignInRules {
@@ -48,11 +48,11 @@ export async function changeSignInRules(ctx: SigningRequest, input: z.infer<type
   }
   const now = signInRule(workspace);
   if (Object.entries(input).some(([key, value]) => now?.[key as keyof SignInRule] !== value)) {
-    const signIn = await mutateUsersConfigAsync(workspace, current => {
+    const { signIn, retireAfter } = await mutateUsersConfigAsync(workspace, current => {
       const next = { ...current!.signIn, ...input };
-      return { config: { ...current!, updatedTs: Date.now(), signIn: next }, result: next };
+      return { config: { ...current!, updatedTs: Date.now(), signIn: next }, result: { signIn: next, retireAfter: Math.min(signInHours(current!.signIn), signInHours(next)) } };
     }, { actor, assertAuthorized });
-    endOlderSignIns(workspace, Math.min(now?.hours ?? Infinity, signIn.hours ?? Infinity));
+    endOlderSignIns(workspace, retireAfter);
     if (input.secondStep) {
       for (const user of listVerifiedUsers(workspace).users) if (!user.roles.includes("OWNER") && !user.secondStep) revokeUserSessions(workspace, user.userId);
     }

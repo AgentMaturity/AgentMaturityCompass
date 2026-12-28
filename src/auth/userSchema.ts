@@ -49,6 +49,7 @@ const signInRuleSchema = z.object({
   secondStep: z.boolean().optional()
 });
 export type SignInRule = z.infer<typeof signInRuleSchema>;
+export const signInHours = (rule?: SignInRule): number => rule?.hours ?? 8;
 
 export const usersFileSchema = z.object({
   v: z.literal(1),
