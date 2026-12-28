@@ -40,7 +40,7 @@ test("the earliest paper opens its own call, and history and search remain reach
         path === "/approvals/requests" ? { status: 200, body: { agentId: "default", integrity: valid, returned: 0, totalMatched: 0, requests: [] } } :
         path.endsWith("/annotations") ? { status: 200, body: { schema: "amc.annotation-inbox/v1", items: [], next: null, unavailable: 0 } } : false;
       await page.goto(base + "/approvals");
-      await page.getByText("Three things need you.").waitFor();
+      await page.getByRole("heading", { level: 1, name: "Three things need you.", exact: true }).waitFor();
       await page.locator(".d-time").first().waitFor();
       expect(await page.locator(".d-time").first().textContent()).toBe("12 minutes left");
       for (const width of [1440, 1366, 1024, 1920, 720]) {
@@ -48,9 +48,9 @@ test("the earliest paper opens its own call, and history and search remain reach
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
       await page.getByRole("button", { name: "You asked" }).click();
-      await page.getByText("You wait for 3 answers.").waitFor();
+      await page.getByRole("heading", { level: 1, name: "You wait for 3 answers.", exact: true }).waitFor();
       await page.getByRole("button", { name: "Decided", exact: true }).click();
-      await page.getByText("What you decided.").waitFor();
+      await page.getByRole("heading", { level: 1, name: "What you decided.", exact: true }).waitFor();
       await page.getByText("Search and filter").click();
       await page.locator("#approvalSearch").click();
       await page.locator("#approvalActivityIntegrity").waitFor();
@@ -89,7 +89,7 @@ test("a yes and a no bind the reviewed fingerprint even under a workspace prefix
       await page.locator("#d-save").click();
       expect((await sent).postDataJSON()).toEqual({ reason: "<img src=x onerror=alert(1)>", decision: step === "yes" ? "APPROVE_EXECUTE" : "DENY",
         expectedRequestDigestSha256: detail.requestBindingDigestSha256 });
-      await page.getByText(step === "yes" ? /One more person must/ : "You said no.").first().waitFor();
+      await page.locator("#main").getByText(step === "yes" ? /One more person must/ : "You said no.").waitFor();
       await page.locator('[data-place="approvals"] .count').first().waitFor({ state: "detached" });
       if (step === "no") {
         await page.getByText("This request is closed. The record shows what happened.").waitFor();
@@ -151,7 +151,7 @@ test("a reader can decline an unavailable call through Studio and see the decisi
     await page.locator("[data-deny]").click();
     await page.locator("#why").fill("I cannot read the call.");
     await page.locator("#d-save").click();
-    await page.getByText("You said no.", { exact: true }).waitFor();
+    await page.locator("#main").getByText("You said no.", { exact: true }).waitFor();
     const view = await page.request.get(base + "/approvals/requests/" + request.approvalRequestId + "/view");
     expect(await view.json()).toMatchObject({ status: "DENIED", decisions: [{ reason: "I cannot read the call." }] });
   });
@@ -173,7 +173,7 @@ test("a changed signing statement never reaches the password step", async () => 
       await page.getByRole("button", { name: "Sign to decide" }).click();
       await page.locator('.approval-sign input[name="reason"]').fill("I read the whole call.");
       await page.getByRole("button", { name: "Show what I will sign" }).click();
-      await page.getByText("It changed while you were reading. Open it again.").waitFor();
+      await page.locator("#main").getByText("It changed while you were reading. Open it again.").waitFor();
       expect(await page.locator("[type=password],[data-approve]").count()).toBe(0);
       expect(seen).toEqual([]);
     });

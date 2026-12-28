@@ -20,10 +20,13 @@ export async function words(page: Page): Promise<Seen[]> {
   const style = await page.addStyleTag({ content: "*, ::before, ::after, ::placeholder { color: transparent !important; caret-color: transparent !important; transition: none !important; }" });
   const behind = decode(await page.screenshot({ scale: "css" }));
   await style.evaluate((element) => { (element as HTMLElement).remove(); });
-  return found.map(({ what, large, ink, box, aside }) => {
+  return found.map(({ what, large, ink, box, aside, covered }) => {
+    const hidden = covered.length ? new Set(covered) : null;
     const ratios: number[] = [];
     for (let y = Math.max(0, Math.floor(box.y)); y < Math.min(behind.height, box.y + box.h); y += 1) {
-      for (let x = Math.max(0, Math.floor(box.x)); x < Math.min(behind.width, box.x + box.w); x += 2) ratios.push(contrast(ink, behind.at(x, y)));
+      for (let x = Math.max(0, Math.floor(box.x)); x < Math.min(behind.width, box.x + box.w); x += 2) {
+        if (!hidden?.has(y * behind.width + x)) ratios.push(contrast(ink, behind.at(x, y)));
+      }
     }
     ratios.sort((a, b) => a - b);
     return { what, large, ratio: round(ratios[Math.floor(ratios.length * aside)] ?? 21) };
@@ -80,18 +83,20 @@ export const cutOff = (page: Page): Promise<string[]> => page.evaluate(() => {
 });
 
 /** Controls that nobody can press, also after scrolling to them: outside the window, or under something else. */
-export const outOfReach = (page: Page): Promise<string[]> => page.evaluate(async () => {
+export const outOfReach = (page: Page): Promise<string[]> => page.evaluate(async function measure(retries: number): Promise<string[]> {
   const wrong: string[] = [];
   for (const control of (document.querySelector("dialog[open]") ?? document).querySelectorAll<HTMLElement>("a[href]:not(.skip), button, input, textarea, select")) {
     if (!control.checkVisibility()) continue;
     control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     await new Promise(requestAnimationFrame);
+    // A redraw replaces the whole list. Start the walk again so every control in the new drawing is checked.
+    if (!control.isConnected && retries > 0) return [...wrong, ...await measure(retries - 1)];
     const { x, y, width, height } = control.getBoundingClientRect(), top = document.elementFromPoint(x + width / 2, y + height / 2);
     const free = top && (control.contains(top) || top.closest("label")?.control === control);
     if (!free || x < -1 || x + width > innerWidth + 1) wrong.push(`${control.getAttribute("aria-label") ?? (control.textContent!.trim() || control.id)} at ${Math.round(x)}, ${Math.round(y)}`);
   }
   return wrong;
-});
+}, 2);
 
 const round = (ratio: number): number => Math.round(ratio * 100) / 100;
 
@@ -105,8 +110,10 @@ function contrast(a: Colour, b: Colour): number {
 }
 
 /** Runs in the page: the words that nothing covers, with their colour and their place. */
-function collectWords(): { what: string; large: boolean; ink: [number, number, number]; box: Box; aside: number }[] {
-  const pen = document.createElement("canvas").getContext("2d")!;
+function collectWords(): { what: string; large: boolean; ink: [number, number, number]; box: Box; aside: number; covered: number[] }[] {
+  const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  const note = document.querySelector("#toast:not([hidden])");
+  const bounds = note?.getBoundingClientRect();
   const inkOf = (colour: string): [number, number, number] => {
     pen.fillStyle = colour;
     pen.fillRect(0, 0, 1, 1);
@@ -118,9 +125,18 @@ function collectWords(): { what: string; large: boolean; ink: [number, number, n
     if (w < 2 || h < 2 || x + w / 2 < 0 || y + h / 2 < 0 || x + w / 2 > innerWidth || y + h / 2 > innerHeight || element.closest(".sr")) return;
     // Covered, or cut off by a list that scrolls. A word that only half shows counts when a person has scrolled to it.
     if ([0.2, 0.5, 0.8].some((part) => !element.contains(document.elementFromPoint(x + w / 2, y + h * part)))) return;
+    // A rounded note can cover just the end of a word. Keep measuring all pixels outside the note.
+    const covered: number[] = [];
+    if (note && bounds && !note.contains(element) && x < bounds.right && x + w > bounds.left && y < bounds.bottom && y + h > bounds.top) {
+      for (let row = Math.max(0, Math.floor(y)); row < y + h; row += 1) {
+        for (let col = Math.max(0, Math.floor(x)); col < x + w; col += 2) {
+          if (note.contains(document.elementFromPoint(col + 0.5, row + 0.5))) covered.push(row * innerWidth + col);
+        }
+      }
+    }
     const { fontSize, fontWeight } = getComputedStyle(element);
     const size = Number.parseFloat(fontSize);
-    found.push({ what: what.trim().slice(0, 40), large: icon || size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700), ink: inkOf(colour), box: { x, y, w, h }, aside: icon ? 0.5 : 0.02 });
+    found.push({ what: what.trim().slice(0, 40), large: icon || size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700), ink: inkOf(colour), box: { x, y, w, h }, aside: icon ? 0.5 : 0.02, covered });
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

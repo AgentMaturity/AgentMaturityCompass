@@ -22,7 +22,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         }
         await page.locator(".l-plug").filter({ hasText: "Anthropic" }).click();
         await page.getByRole("button", { name: "Test the key" }).click();
-        await page.getByText("Anthropic accepts this key.").waitFor();
+        await page.locator("#main").getByText("Anthropic accepts this key.").waitFor();
         await page.getByRole("link", { name: "Put them in order" }).click();
         await page.locator(".l-ais").waitFor();
         await page.getByText("Codex on this Mac").waitFor();
@@ -31,7 +31,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         const sent = page.waitForRequest(r => r.url().endsWith("/integrations/test"));
         await page.getByRole("button", { name: "Send a test message" }).click();
         expect((await sent).postDataJSON()).toEqual({ channelId: "ops" });
-        await page.getByText(/AMC sent a test message/).waitFor();
+        await page.locator("#main").getByText(/AMC sent a test message/).waitFor();
         expect(trouble).toEqual([]);
         answers.me = null;
         await page.reload();
@@ -102,7 +102,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         await button.waitFor();
         expect(asked).toEqual([]);
         await button.click();
-        await page.getByText("leaves $7.50 of $10.00").waitFor();
+        await page.locator("#main").getByText("leaves $7.50 of $10.00").waitFor();
         expect(asked).toEqual([{ action: "left", provider: "openrouter" }]);
         expect(await page.getByRole("link", { name: "Open OpenRouter's page" }).getAttribute("href")).toBe("https://openrouter.ai/settings/credits");
         expect(trouble).toEqual([]);

@@ -52,7 +52,7 @@ screen("settings", ".y-win", () => ({ instead }), async ({ page }) => {
   await part(page, "This computer");
   await page.getByText("clinic", { exact: true }).waitFor();
   await press(page, "Check this AMC");
-  await page.getByText("One check needs a look.").waitFor();
+  await page.locator("#set-part").getByText("One check needs a look.").waitFor();
   await part(page, "The workspace");
   await page.getByRole("heading", { name: "The workspace" }).waitFor();
   expect(await page.locator("#set-part .y-lines a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))))
@@ -226,7 +226,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     await box.getByRole("button", { name: "Put everything back" }).click();
     await page.getByRole("button", { name: "What I changed 0" }).waitFor();
     expect(settings.asked.at(-1)).toEqual({ method: "DELETE" });
-    expect([settings.values, await page.evaluate(() => ({ ...localStorage })), await page.locator("html").getAttribute("data-theme")]).toEqual([{}, {}, "dark"]);
+    expect([settings.values, await page.evaluate(() => ({ ...localStorage })), await page.locator("html").getAttribute("data-theme")]).toEqual([
+      {}, { "amc-left": "settings", "amc-visit / owner": expect.stringMatching(/^\{"seen":\d+\}$/) }, "dark"
+    ]);
     expect(trouble).toEqual([]);
   }));
 
@@ -370,7 +372,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     await press(page, "Put everything back");
     await page.getByRole("dialog").getByRole("button", { name: "Put everything back" }).click();
     await page.getByRole("button", { name: "What I changed 0" }).waitFor();
-    expect([settings.asked, await page.evaluate(() => ({ ...localStorage }))]).toEqual([[], {}]);
+    expect([settings.asked, await page.evaluate(() => ({ ...localStorage }))]).toEqual([[], { "amc-left": "settings" }]);
     expect(trouble).toEqual([]);
   }, { me: NOBODY }));
 
@@ -443,11 +445,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
   }, { at: "#records" }));
 
   test("when somebody else was faster the owner sees what counts now, and nothing of theirs is lost", () => open(async ({ page, settings }) => {
+    await page.waitForLoadState("networkidle"); // The record sections redraw the form as each reply arrives.
     settings.seen = "c".repeat(64);
     settings.shared = { "records.copy-warning": 5 };
     await page.locator("#set-records-copy-warning").fill("2");
     await page.locator("#set-records-copy-warning").press("Enter");
     await page.locator("#toast").getByText("Somebody changed these settings while you read them. Look at them again.").waitFor();
+    expect(settings.asked).toEqual([{ method: "POST", values: { "records.copy-warning": 2 }, seen: "a".repeat(64) }]);
     expect([await page.locator("#set-records-copy-warning").inputValue(), settings.shared]).toEqual(["5", { "records.copy-warning": 5 }]);
   }, { at: "#records" }));
 
@@ -464,9 +468,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
   test("the search also finds what has a page or a button of its own, and what AMC does not have", () => open(async ({ page, trouble }) => {
     const field = page.getByRole("searchbox"), titles = () => page.locator("#set-part .y-lines h3").allInnerTexts();
     await field.fill("storage");
-    await expect.poll(titles).toEqual(["Space for records"]);
+    await expect.poll(titles).toEqual(["Space for records", "Where the records are"]);
     await press(page, "Measure space");
-    await page.getByText("Records, stored files, archives and logs use 1,000 bytes.").waitFor(); // the answer stands in the search too
+    await page.locator("#set-part").getByText("Records, stored files, archives and logs use 1,000 bytes.").waitFor(); // the answer stands in the search too
     expect(await field.inputValue()).toBe("storage");
     await field.fill("yolo");
     await expect.poll(titles).toEqual(["Allow everything"]);

@@ -260,7 +260,9 @@ main:has(> .c-made) .s-open span {
 
 /* On phones the icon and name share a line so all nine tools fit below the message bar. */
 @media (max-width: 640px) {
-  .c-start:has(.s-dock) { gap: 8px; padding-bottom: 0; }
+  .c-start:has(.s-dock) { gap: 4px; padding-bottom: 0; }
+  .c-start:has(.s-dock) .c-bar { box-shadow: inset 0 1px 0 var(--lip); }
+  .s-dock { gap: 4px; }
   .s-tile { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; min-height: 44px; }
   .s-state { top: 3px; right: 3px; left: auto; }
 }
