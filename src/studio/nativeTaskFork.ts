@@ -50,15 +50,24 @@ export const noCopyWords = (code: unknown): string =>
   code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds sound, a picture without an answer, or an answer of an AI whose chats AMC cannot copy."
     : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
 
-/** All of a chat for `ai`, read before a new one exists: with its steps, or as words when it has no steps or AMC cannot copy them. Those then stay in the old chat. */
+const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };
+/** An answer whose process is gone is not written any more. The new chat then starts without it. */
+function assertNobodyWrites(copy: PreparedForkWords, rows: readonly EvidenceEvent[]): void {
+  if (copy.openTurn) try { assertSessionOwnerAvailable(rows.at(-1)!); } catch { unfinished(); }
+}
+
+/** All of a chat for `ai`, read before a new one exists: with its steps, or as words when it has no steps, when AMC cannot copy them, or when its last answer broke off. The steps then stay in the old chat. */
 function wholeCopy(workspace: string, rows: readonly EvidenceEvent[], ai: Pick<NativeTaskDescriptor, "provider" | "model">): Pick<CopyMode, "whole" | "words"> {
   try { prepareForkConversation(workspace, selectForkPrefix(rows).rows, ai); return { whole: true }; }
   catch (error) {
     if (!(error instanceof SessionHistoryRefused)) throw error;
-    if (error.code !== "UNSUPPORTED_FORMAT") throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
+    if (error.code !== "UNSUPPORTED_FORMAT" && error.code !== "UNSEALED") throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
     for (const words of [{}, { stepsStay: true }] as const) {
-      try { if (!prepareForkWords(workspace, rows, words).openTurn) return { words }; }
-      catch (again) { if (!(again instanceof SessionHistoryRefused)) throw again; }
+      let copy: PreparedForkWords;
+      try { copy = prepareForkWords(workspace, rows, words); }
+      catch (again) { if (again instanceof SessionHistoryRefused) continue; throw again; }
+      assertNobodyWrites(copy, rows);
+      return { words };
     }
     throw new NativeTaskServiceError(`FORK_${error.code}`, 409, "AMC cannot copy this chat: some of its words are not in its record any more.");
   }
@@ -98,7 +107,6 @@ export interface ForkHooks {
   chatAi(ai: ChatAi, chat: ChatOfAi): ChatAi;
 }
 
-const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };
 /** An answer of this chat is being written, or its message is about to be sent. */
 const answering = (entry: Entry): boolean => !!entry.turn || !!entry.work || ["starting", "running", "cancel-requested"].includes(entry.state);
 
@@ -159,8 +167,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       if (!(error instanceof SessionHistoryRefused)) throw error;
       throw new NativeTaskServiceError(`FORK_${error.code}`, 409, error.message.slice(error.code.length + 2));
     }
-    // An answer whose process is gone is not written any more. The new chat then starts without it.
-    if (copy.openTurn) try { assertSessionOwnerAvailable(events.at(-1)!); } catch { unfinished(); }
+    assertNobodyWrites(copy, events);
     // When retrying the very first question the copied prefix is empty. Its destination must still be allowed.
     const failed = old.descriptor.lastFailure?.revision === old.descriptor.revision;
     if (copy.messages || failed) await assertMayRead(old.descriptor, failed ? events : copy.rows, target);
