@@ -106,7 +106,7 @@ test("the person of the chat lists, finds and reads the files of the folder, and
   const file = (path: string, options = {}) => f.request(`/api/v1/changes/files/text?chat=${chat}&path=${encodeURIComponent(path)}`, { identity: "other", ...options });
   const out = await list("&in=workspace/output");
   expect(out.status, JSON.stringify(out.body)).toBe(200);
-  expect(out.body.data).toEqual({ in: "workspace/output", more: false, left: 1, entries: ["a.txt", "b.txt"].map((name) => ({ path: `workspace/output/${name}`, name, kind: "file", size: expect.any(Number), changed: true })) });
+  expect(out.body.data).toEqual({ folderCopy: null, in: "workspace/output", more: false, left: 1, entries: ["a.txt", "b.txt"].map((name) => ({ path: `workspace/output/${name}`, name, kind: "file", size: expect.any(Number), changed: true })) });
   // The search runs in its worker, as in the program that people have.
   expect((await list("&find=OUTPUT%20b.t")).body.data.entries).toEqual([{ path: "workspace/output/b.txt", name: "b.txt", kind: "file", size: null, changed: true }]);
   expect((await list("&in=workspace/output&hidden=1")).body.data.entries.map(({ name }: { name: string }) => name)).toEqual([".env", "a.txt", "b.txt"]);

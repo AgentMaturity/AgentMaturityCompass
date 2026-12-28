@@ -10,8 +10,10 @@ vi.mock("../../src/auth/authApi.js", () => ({ usersConfigPath: () => "no-account
 vi.mock("../../src/auth/firstPerson.js", () => ({ firstPerson: () => null }));
 vi.mock("../../src/leases/regulatedProfile.js", () => ({ regulatedLeaseProfile: () => ({ regulated: false }) }));
 vi.mock("../../src/fleet/paths.js", () => ({ resolveAgentId: () => "default" }));
-vi.mock("../../src/session/sessionRewind.js", () => ({ pathsDeniedByPolicy: () => (_name: string, file: string) => file.endsWith("private") }));
-vi.mock("../../src/session/sessionRewindChanges.js", () => ({ ChangesRefused: class extends Error {} }));
+vi.mock("../../src/session/sessionRewind.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/session/sessionRewind.js")>(), pathsDeniedByPolicy: () => (_name: string, file: string) => file.endsWith("private") }));
+vi.mock("../../src/session/sessionRewindChanges.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/session/sessionRewindChanges.js")>(), ChangesRefused: class extends Error {} }));
 vi.mock("../../src/settings/settingsStore.js", () => ({ settingsOf: () => ({ get: () => "zed" }) }));
 vi.mock("../../src/studio/chatDraft.js", () => ({ directChatPerson: () => true, personalChat: ops.chat }));
 vi.mock("../../src/studio/chatChanges.js", () => ({ chatChanges: () => ({ files: [] }), forPage: (files: unknown) => files, stillWorking: ops.working,
@@ -20,8 +22,9 @@ vi.mock("../../src/studio/folderFiles.js", () => ({ folderList: (_w: string, _pa
   folderFile: () => ({ text: "Words" }), findFiles: () => ({ matches: ["notes"] }) }));
 vi.mock("../../src/studio/folderChecks.js", () => ({ runCheck: ops.check, folderChecks: () => ["lint"],
   addChecks: (_w: string, chat: () => unknown, _input: unknown, _owner: unknown, valid: () => boolean) => ({ chat: chat(), valid: valid() }) }));
-vi.mock("../../src/studio/putFilesBack.js", () => ({ busy: new Set(), putBackList: () => ["notes"],
-  putFilesBack: (_w: string, chat: () => unknown, _input: unknown, _owner: unknown, valid: () => boolean) => ({ chat: chat(), valid: valid() }) }));
+vi.mock("../../src/studio/putFilesBack.js", async importOriginal => ({ ...await importOriginal<typeof import("../../src/studio/putFilesBack.js")>(),
+  busy: new Set(), putBackList: () => ({ files: [{ path: "notes" }], stays: [] }),
+  putFilesBack: (_w: string, chat: () => unknown, input: { files: string[] }, _owner: unknown, valid: () => boolean) => ({ chat: chat(), valid: valid(), files: input.files.map(path => ({ path })) }) }));
 vi.mock("../../src/toolhub/commitChange.js", () => ({ commitPlan: () => ({ files: ["notes"] }), commitChange: ops.commit }));
 vi.mock("../../src/toolhub/fencedGit.js", () => ({ GitRefused: class extends Error {} }));
 vi.mock("../../src/toolhub/gitChanges.js", () => ({ openGitChanges: ops.git }));
@@ -45,7 +48,7 @@ test("folder actions check chat ownership, hide closed files and mark changes in
   expect((await read("/files")).status).toBe(409);
   expect((await send("?chat=" + chat + "&chat=" + chat)).status).toBe(400);
   expect((await read("")).json?.data.git).toBe(false);
-  expect((await send("/files?chat=" + chat + "&hidden=1")).json?.data).toEqual({ changed: ["notes"], hidden: true });
+  expect((await send("/files?chat=" + chat + "&hidden=1")).json?.data).toEqual({ changed: ["notes"], hidden: true, folderCopy: null });
   expect((await send("/files?chat=" + chat + "&find=n")).json?.data.matches).toEqual(["notes"]);
   expect((await send("/files/text?chat=" + chat + "&path=notes")).json?.data.text).toBe("Words");
   ops.git.mockImplementationOnce(async (_workspace, { closed }) => ({ files: ["notes", "private"].filter(name => !closed(name)) }));
@@ -68,8 +71,8 @@ test("a commit checks again after confirmation and releases the folder even when
 
 test("restore and check requests are bound to this chat and its reviewed files", async () => {
   ops.chat.mockReturnValue(found);
-  expect((await read("/put-back")).json?.data).toEqual(["notes"]);
-  expect((await send("/put-back", { chat, password: "typed", files: ["notes"], head: chat })).json?.data).toEqual({ chat: found, valid: true });
+  expect((await read("/put-back")).json?.data).toEqual({ files: [{ path: "notes" }], stays: [] });
+  expect((await send("/put-back", { chat, password: "typed", files: ["notes"], head: chat })).json?.data).toEqual({ chat: found, valid: true, files: [{ path: "notes" }] });
   expect((await read("/checks")).json?.data).toEqual(["lint"]);
   expect((await send("/checks/add", { chat, password: "typed", ids: ["lint"], mark: chat })).json?.data.chat).toEqual(found);
   ops.check.mockResolvedValue({ passed: true });
