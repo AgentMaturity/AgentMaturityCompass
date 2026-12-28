@@ -8,7 +8,7 @@ import { interactiveOperator, operatorRefusalText } from "../../vault/operatorCo
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 /** What works in the folder itself, so a chat in a copy cannot have it. Tool programs that are on by themselves stay out without a word. */
-const BESIDE = ["--delegate", "--validate", "--preset", "--unsafe-unconfined-shell"];
+const BESIDE = ["--delegate", "--validate", "--preset"];
 
 function assertPerson(workspace: string, nothing: string): void {
   const operator = interactiveOperator({ workspace });
