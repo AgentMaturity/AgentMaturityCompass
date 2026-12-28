@@ -56,7 +56,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc advisory list` | List advisories for scope | `--scope <scope>`<br>`--id <targetId>` | - |
 | `amc advisory show` | Show one advisory by ID | - | - |
 | `amc agent` | Agent registry operations | - | - |
-| `amc agent add` | Add an agent: what it does, its name and its AI. Or preview a local native preset for separate approval | `--name <text>`<br>`--job <text>`<br>`--ai <id>`<br>`--address <url>`<br>`--id <id>`<br>`--details`<br>`--json`<br>`--practice-target <agentId>`<br>`--conversation-target <agentId>`<br>`--model <id>`<br>`--approve-target <digest>`<br>`--revoke-target <id>`<br>`--from-observed <agentId>`<br>`--owner <name>`<br>`--preset <id>`<br>`--description <text>`<br>`--clone-preset <source>`<br>`--approve-preset <digest>` | - |
+| `amc agent add` | Add an agent: what it does, its name and its AI. Or preview a local native preset for separate approval | `--name <text>`<br>`--job <text>`<br>`--ai <id>`<br>`--address <url>`<br>`--key <name>`<br>`--id <id>`<br>`--details`<br>`--json`<br>`--practice-target <agentId>`<br>`--conversation-target <agentId>`<br>`--model <id>`<br>`--approve-target <digest>`<br>`--revoke-target <id>`<br>`--from-observed <agentId>`<br>`--owner <name>`<br>`--preset <id>`<br>`--description <text>`<br>`--clone-preset <source>`<br>`--approve-preset <digest>` | - |
 | `amc agent diagnose` | Lease-auth self-run diagnostic (agent-triggered, evidence-scored server-side) | `--token-file <file>`<br>`--studio <url>` | - |
 | `amc agent harness` | Run the autonomous improvement harness loop | `--type <type>`<br>`--iterations <n>`<br>`--target <score>` | - |
 | `amc agent list` | List fleet agents | - | - |
@@ -1164,8 +1164,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc prompt verify` | Verify prompt policy, pack, lint and scheduler signatures | - | - |
 | `amc proof` | Domain Proof Lane source-to-rule checks | - | - |
 | `amc proof check` | Check a claim against a declared source-to-rule manifest and emit an amcproof artifact | `--domain <domain>`<br>`--manifest <path>`<br>`--input <path>`<br>`--out <path>`<br>`--json` | - |
-| `amc provider` | Provider template operations | - | - |
-| `amc provider add` | Assign or update provider template for an agent | `--agent <agentId>` | - |
+| `amc provider` | The AIs that an agent can use | - | - |
+| `amc provider add` | Give an agent another AI, or its AI another address | `--agent <agentId>`<br>`--details` | - |
 | `amc provider list` | List provider templates | - | - |
 | `amc python-sdk` | Inspect or export the Python SDK for agents and Bridge calls | `--out <directory>`<br>`--endpoints`<br>`--coverage` | - |
 | `amc quality-report` | Show quality report | `--agent <agentId>`<br>`--window <days>`<br>`--json` | - |

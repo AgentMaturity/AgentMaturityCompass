@@ -3687,6 +3687,11 @@ components:
           pattern: ^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$
           description: The copy of the folder that this chat works in for good. It changes files only there and runs no
             commands. Without it the chat works in the folder itself.
+        copyGone:
+          type: boolean
+          description: The copy that this chat worked in is gone. A person can still read the chat, but it does not go on.
+          enum:
+            - true
         mcp:
           type: array
           maxItems: 16
@@ -4912,6 +4917,20 @@ components:
               type: integer
               minimum: 0
           description: "On the result of a step that ran without a question: who said yes for the whole chat, and when."
+        ended:
+          type: object
+          additionalProperties: false
+          required:
+            - words
+            - fine
+          properties:
+            words:
+              type: string
+            fine:
+              type: boolean
+          description: "On the result of a command that ended with another number than 0, when AMC knows what that
+            means: words for a person. fine: the command did what it can do here, for example a search that found
+            nothing. The status stays failed."
         message:
           type: integer
           minimum: 1
@@ -5824,6 +5843,17 @@ components:
               type: string
             status:
               type: string
+            ended:
+              type: object
+              additionalProperties: false
+              required:
+                - words
+                - fine
+              properties:
+                words:
+                  type: string
+                fine:
+                  type: boolean
           nullable: true
         tokens:
           type: integer
@@ -5908,6 +5938,12 @@ components:
                     description: The end of what it printed, with keys hidden.
                   cut:
                     type: boolean
+            gaveWay:
+              type: array
+              items:
+                type: string
+              description: "Only for a chat that AMC ended because another one needed the place: the commands that ran until
+                then."
     ChatHelpersResponse:
       type: object
       additionalProperties: false
@@ -18423,7 +18459,8 @@ paths:
   /v1/native-tasks/files:
     get:
       summary: List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out
-        files that can hold keys or passwords. FILES_UNREADABLE if the search failed.
+        files that can hold keys or passwords. FILES_UNREADABLE if the search failed, COPY_GONE if the copy is
+        not there any more.
       tags:
         - Studio
         - Native Tasks
@@ -18440,6 +18477,12 @@ paths:
             pattern: ^[a-z0-9][a-z0-9_-]*$
           description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
             and agent.
+        - name: copy
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The copy of the folder that the chat works in. Without it the names are those of the folder itself.
       responses:
         "200":
           description: Current owned task state or operation outcome; no-store.
@@ -19144,8 +19187,8 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/{taskId}/background:
     get:
-      summary: List the commands of a chat that run on in the background, with the end of what each one printed.
-        Empty while the chat is not open
+      summary: "List the commands of a chat that run on in the background, with the end of what each one printed.
+        For a chat that rests: what became of them, until its next message"
       tags:
         - Studio
         - Native Tasks

@@ -1177,8 +1177,8 @@ AMC provides 1,638 public CLI command paths in the live command inventory.
 | 1158 | `amc prompt verify` | Verify prompt policy, pack, lint and scheduler signatures |
 | 1159 | `amc proof` | Domain Proof Lane source-to-rule checks |
 | 1160 | `amc proof check` | Check a claim against a declared source-to-rule manifest and emit an amcproof artifact |
-| 1161 | `amc provider` | Provider template operations |
-| 1162 | `amc provider add` | Assign or update provider template for an agent |
+| 1161 | `amc provider` | The AIs that an agent can use |
+| 1162 | `amc provider add` | Give an agent another AI, or its AI another address |
 | 1163 | `amc provider list` | List provider templates |
 | 1164 | `amc python-sdk` | Inspect or export the Python SDK for agents and Bridge calls |
 | 1165 | `amc quality-report` | Show quality report |
@@ -2185,6 +2185,7 @@ Add an agent: what it does, its name and its AI. Or preview a local native prese
 | `--job <text>` | - |
 | `--ai <id>` | - |
 | `--address <url>` | - |
+| `--key <name>` | - |
 | `--id <id>` | - |
 | `--details` | - |
 | `--json` | - |
@@ -10981,12 +10982,13 @@ Check a claim against a declared source-to-rule manifest and emit an amcproof ar
 
 #### `amc provider add`
 
-Assign or update provider template for an agent
+Give an agent another AI, or its AI another address
 
 
 | Option | Description |
 |--------|-------------|
 | `--agent <agentId>` | - |
+| `--details` | - |
 
 #### `amc python-sdk`
 
