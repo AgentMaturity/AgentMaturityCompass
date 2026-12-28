@@ -9,10 +9,10 @@ import { MOST_SEARCHES, WEB_AUDIT, searchFee, type Continuation } from "./webLim
 import type { WebReply } from "./claudeSearch.js";
 
 const unsafe = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/gu;
-const clean = (value: string, secret: string | null): string =>
+export const clean = (value: string, secret: string | null): string =>
   redactSecrets(scrubCredential(value.replace(unsafe, ""), secret), () => "[hidden]").redacted;
 
-function address(value: unknown, secret: string | null): string | null {
+export function address(value: unknown, secret: string | null): string | null {
   if (typeof value !== "string" || value.length > 2000 || !/^https?:\/\//i.test(value)
     || clean(value, secret) !== value || /[\s\\]/u.test(value)) return null;
   try {

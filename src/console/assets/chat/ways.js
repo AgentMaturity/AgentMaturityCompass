@@ -34,6 +34,8 @@ export const underField = (view, may) => wayOf(view).under(may);
 /** Tool programs have a way too, also without a folder. */
 export const hasWay = ({ folder, mcp }) => Boolean(folder) || mcp?.names.length > 0;
 export const wayFor = (view) => (hasWay(view) ? view.way : undefined);
+/** What the button says. */
+export const wayWords = (view) => { const { name, short = name } = wayOf(view); return short; };
 
 /** The way that counts once a plan is done: whoever wanted a question before every step gets it, also when they chose it after the plan and from the usual start of a new chat. */
 export const afterPlan = (state) => [state.way, state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
@@ -53,8 +55,8 @@ const canWork = (view, way) => way === "usual" || (!noWays(view) && Boolean(view
 const noSmall = (view) => noWays(view) || (view.can.scope.smallChanges ? "" : view.can.scope.noSmallChanges ?? "AMC cannot offer this here.");
 
 export function wayPill(view) {
-  const { icon, name, short = name } = wayOf(view);
-  return pill("way", short, `Way of working: ${name}`, { icon,
+  const { icon, name } = wayOf(view);
+  return pill("way", wayWords(view), `Way of working: ${name}`, { icon,
     off: view.busy ? "“Send it now” goes to the answer that is being written, and that one keeps its way." : asking(view) === "plan" && "The set-up of this chat only reads and plans. It changes nothing." });
 }
 

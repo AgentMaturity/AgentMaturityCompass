@@ -216,8 +216,8 @@ export function startTitle({ agent: id, agents }, person) {
   return name ? `What should ${name} do?` : `What do you need${person ? ", " + person : ""}?`;
 }
 
-/** The agents this person can see. Without them the page shows ids. */
-export const readAgents = me => read("inventory", { me }).then(({ inventory }) => inventory?.agents, () => undefined);
+/** The agents this person can see. Without them the page shows ids. The list is only for people with an account. */
+export const readAgents = async me => me?.thisComputer ? undefined : read("inventory", { me }).then(({ inventory }) => inventory?.agents, () => undefined);
 
 function greet(api) {
   const heading = document.getElementById("nativeTasksTitle");

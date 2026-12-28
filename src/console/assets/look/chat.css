@@ -709,6 +709,22 @@
 
 .c-dock {
   padding: 4px 0 18px;
+  anchor-name: --c-dock;
+}
+
+/* A short note stands above the message box, not on its buttons. In a new chat it keeps its place at the bottom of the
+   window. It does so too while a request waits: its answers stand above the box then, and nothing may lie on them. */
+@supports (left: anchor(center)) {
+  @media (min-width: 861px) {
+    body:not(:has(.c-vote)) > #toast {
+      bottom: calc(anchor(--c-dock top, 16px) + 12px);
+      left: anchor(--c-dock center, 50%);
+    }
+
+    body:has(.c-reading .btn:not([hidden])):not(:has(.c-vote)) > #toast {
+      bottom: calc(anchor(--c-dock top, 16px) + 66px);
+    }
+  }
 }
 
 /* Buttons for reading. They stand over the end of the conversation and take no height. */

@@ -4,6 +4,7 @@
  */
 import { basename } from "node:path";
 import type { ToolsetReadiness } from "../agent/agentToolset.js";
+import { endOfModel } from "../llm/companyModels.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { IN_ITS_CLOUD, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { hostOf, ownPlace, usualBase } from "../llm/workspaceAis.js";
@@ -95,7 +96,17 @@ const proLines = (facts: ChatFacts): string[] => {
   return chatScope({ route, options: { tools: facts.typedTools, delegate: facts.delegate }, goesTo: whoGetsWords(facts), presetId: preset, extensions, checks, plan, month: monthLine(workspace, terminalPerson(workspace), route), sessionId, forkFrom });
 };
 
-export const factLines = (facts: ChatFacts, pro: boolean): string[] => pro ? proLines(facts) : simpleLines(facts);
+const SOON_MS = 60 * 86_400_000;
+/** One line when the company of this AI switches it off within 60 days, or already did. The page Chat says it too (chat/aiFacts.js). */
+function endLine({ provider, model }: Pick<ChatRoute, "provider" | "model">): string[] {
+  const ends = endOfModel(provider, model), company = companyName(provider);
+  if (ends === null || (ends !== true && Date.parse(ends) - Date.now() >= SOON_MS)) return [];
+  if (ends === true) return [`${company} will switch ${model} off. /model takes another AI.`];
+  const day = new Date(`${ends}T12:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  return [`${company} ${ends < new Date().toISOString().slice(0, 10) ? "switched" : "switches"} ${model} off on ${day}. /model takes another AI.`];
+}
+
+export const factLines = (facts: ChatFacts, pro: boolean): string[] => [...(pro ? proLines(facts) : simpleLines(facts)), ...endLine(facts.route)];
 
 /** How to type. `newLine`: the key of this person that starts a new line, or null in a terminal that cannot redraw a line. That one has fewer keys. */
 export function keyLines(pro: boolean, newLine: string | null): string[] {

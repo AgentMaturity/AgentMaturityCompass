@@ -7,7 +7,7 @@ import { BUSY_MAC, pageIsThere, startBrowser, withLook } from "./standIn.js";
 pageIsThere("changes");
 const chat = "a".repeat(64);
 const entry = (path: string, more = {}) => ({ path, name: path.split("/").at(-1)!, kind: "file", size: 2_048, changed: false, ...more });
-const files = { folder: "", find: "", hidden: false, file: null, failure: "", list: { in: "", more: false, left: 3, entries: [entry("notes", { kind: "folder", size: null }), entry("<b>.md", { changed: true }), entry("away", { kind: "other", size: null })] } };
+const files = { plain: false, folder: "", find: "", hidden: false, file: null, failure: "", list: { in: "", more: false, left: 3, entries: [entry("notes", { kind: "folder", size: null }), entry("<b>.md", { changed: true }), entry("away", { kind: "other", size: null })] } };
 
 test("a file is named for the AI as the terminal reads it, and sizes are short", () => {
   expect([mention("src/app.ts"), mention("my notes.md")]).toEqual(["@src/app.ts", '@"my notes.md"']);

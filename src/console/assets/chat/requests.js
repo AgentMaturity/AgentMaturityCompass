@@ -5,6 +5,8 @@ import { callPaper } from "../approvals/call.js";
 import { choices, factsFor } from "../approvals/decision.js";
 import { changed, digest, outcome, when } from "../approvals/facts.js";
 import { loadScreen } from "../approvals/page.js";
+import { PATH } from "../aiRules/ownYes.js";
+import { readApi } from "../hpKit.js";
 import { mustUncover } from "../look/coverRule.js";
 import { html } from "../look/html.js";
 import { number } from "../home/facts.js";
@@ -72,21 +74,38 @@ export function waitingLine(task, decisions, stale) {
   return mine ? "waits for your yes" : "waits for a yes";
 }
 
-function afterYes({ record: r, q, me }, facts, ended) {
-  const available = q?.canDecide, count = Array.isArray(available) ? available.length : available;
+const deciders = q => Array.isArray(q?.canDecide) ? q.canDecide.length : q?.canDecide;
+/** The part of the rules in which the own yes of an owner stands, for each tool that it can count for. */
+const OWN_YES = { bash: "commands", web_fetch: "sites", web_search: "sites" };
+/** Nobody can say yes, and the own yes of this owner could be enough ("sign": only a signature on its page changes that), or is
+ *  enough since then ("ask": a question keeps the number of people that it began with). Where work is regulated AMC offers no chat
+ *  that asks before everything (chatWay.ts), and it never advises one person in place of two there. */
+async function ownYesWay({ me, q, record: { request } }, can) {
+  const part = OWN_YES[request.toolName];
+  if (!part || !can?.scope?.ways?.includes("ask-all") || !owner(me) || !q?.askedBy?.you || deciders(q) !== 0) return false;
+  const { on, refusal } = (await readApi(PATH))[part]?.ownYes ?? {};
+  return refusal === null && (on ? "ask" : "sign");
+}
+
+/** Who can decide, and what a yes does. */
+function afterYes({ record: r, q, me, alone }, facts, ended) {
+  const count = deciders(q);
   const known = Number.isInteger(count) && count >= 0;
   const outcomeText = outcome({ sentence: r.sentence || q?.sentence, afterYes: r.afterYes || q?.afterYes });
   const sentence = r.status === "PENDING" && r.afterYes === "runs" ? outcomeText.replace("It runs when ", "It can run when ") : outcomeText;
-  if (ended || r.status !== "PENDING" || !q || ["unknown", "blocked"].includes(q.you)) return html`<p>${sentence}</p>`;
+  if (ended || r.status !== "PENDING" || !q || ["unknown", "blocked"].includes(q.you)) return html`<p>${facts.requirement} ${sentence}</p>`;
   const needed = r.request.requireDistinctUsers === false ? 1 : facts.required - facts.received;
   const short = known ? count < needed : sentence.includes("Too few people here may say yes");
   const note = sentence.replace("Too few people here may say yes, so it cannot run yet. Invite someone.", "").trim();
-  const context = note && html`<p>${note}</p>`;
+  const context = html`<p>${facts.requirement} ${note}</p>`;
   if (!short) return context;
   const several = facts.required > 1;
   const other = q.askedBy?.you && r.request.requireDistinctUsers && facts.required === 2 && !facts.received;
   const why = other ? "Two other people must say yes" : "Too few people here can say yes";
   if (!owner(me)) return html`${context}<p>${why}. Ask an owner to invite someone or review the approval rule.</p>`;
+  if (alone === "ask") return html`${context}<p>Your own yes is enough here now. AMC asked this before that, so stop this answer and ask again.</p>`;
+  if (alone) return html`${context}<p>You work here alone, so your own yes can be enough. On the page What an AI may do, press “Make my own yes enough”. After that, stop this answer and ask again.</p>
+    <div class="actions"><a class="btn" href="./ai-rules" target="_blank" rel="noopener">What an AI may do</a><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a></div>`;
   // House rules keep two people once a rule asks for two, so no button here may offer less.
   return html`${context}<p>${why}. ${several ? "Invite someone, or say no and write what the AI shall do instead."
     : "Invite someone who can approve this."}${several && facts.yes && " Your yes counts here."}</p>
@@ -123,7 +142,6 @@ function card(task, p, slot) {
     ${p.helper && html`<p>The helper <bdi>${p.helper}</bdi> asks for this. A helper asks each time.</p>`}
     ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now, !facts || call?.plain?.length > 0)}
     ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}
-      ${facts.requirement && html`<p>${facts.requirement}</p>`}
       ${afterYes(s, facts, ended)}`}
     <p class="pro">${id} · ${p.actionClass} · ${p.riskTier} · ${p.requestDigestSha256}</p>
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
@@ -168,6 +186,16 @@ export function requests({ task, decisions = {}, stale }) {
 const current = (api, slot) => !api.state.signedOut && api.state.open === slot.taskId
   && api.state.chat?.task.revision === slot.revision && api.state.decisions?.[slot.id] === slot;
 
+/** The answers lie over the end of a long question. How far to go on until they cover nothing of it, as long as its headline
+ *  stays in sight. The paper goes before the headline, but its first line stays too. */
+function covered(card, area) {
+  const at = (one) => one.getBoundingClientRect(), votes = card.querySelector(".c-vote"), paper = card.querySelector(".paper");
+  if (!votes || !paper) return 0;
+  const go = (under, first) => Math.max(0, Math.min(under, first - at(area).top - 12));
+  return Math.max(go(at(card).bottom - at(votes).bottom, at(card).top), go(at(paper).bottom + 12 - at(votes).top, at(paper).top))
+    * area.offsetHeight / at(area).height; // "Text size" makes what is measured larger, and not what is scrolled
+}
+
 let left = -1; // where the last revealed question left the conversation
 function update(api, slot, patch) {
   if (!current(api, slot)) return;
@@ -182,6 +210,7 @@ function update(api, slot, patch) {
       const fits = card.offsetHeight + 24 <= area.clientHeight;
       const target = fits ? card : card.querySelector(".paper") ?? card;
       target.scrollIntoView({ block: target.offsetHeight > area.clientHeight ? "start" : "nearest" });
+      if (!fits) area.scrollTop += covered(card, area);
       left = area.scrollTop;
     }
   }
@@ -198,9 +227,9 @@ export function readRequests(api) {
     void loadScreen(api.me, { screen: "call", id }).then(screen => {
       const { facts } = permission(screen, p, task.agentId);
       update(api, slot, facts ? { screen } : { error: changed });
-      if (facts) void readEarlier(screen.record).then(earlier => {
+      if (facts) void Promise.all([readEarlier(screen.record), ownYesWay(screen, api.state.can).catch(() => false)]).then(([earlier, alone]) => {
         const now = api.state.decisions?.[id];
-        if (earlier && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier } });
+        if ((earlier || alone) && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier, alone } });
       });
     }).catch(error => update(api, slot, { error: message(error) }));
   }

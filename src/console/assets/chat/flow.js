@@ -6,7 +6,7 @@ import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
 import { COMPANIES, PLAN, forNew, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
-import { draft, keepDraft, write } from "./bar.js";
+import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
@@ -213,37 +213,67 @@ export async function learnMore(api) {
   if (api.state.chat === chat && api.state.open === id) api.draw({ times: ends.map((end) => end?.at ?? null), ends, sum: sum ?? null, ...(!api.state.sent && { used: lines }), fresh: false });
 }
 
-/** @param {string} id of the chat, or "new" */
-export async function openChat(api, id, how = "pushState") {
+/** What the person has in hand for the next message of the open chat, as far as it is not what every chat begins with. */
+function inHand(state) {
+  const first = stateFor(state, state.chat), { files, change, tune, ai, way, beforePlan, web } = state;
+  return { typed: field()?.value ?? first.typed, files, change, tune, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
+}
+
+/** @param {string} id of the chat, or "new"
+ *  @param {boolean} [again] the open chat is read again, and what the person has in hand stays */
+export async function openChat(api, id, how = "pushState", again = false) {
   if (Object.values(api.state.decisions ?? {}).some(item => item.sending)) return api.toast("Wait for AMC to confirm your answer.");
-  if (api.state.pending || api.state.changing || api.state.steering || api.state.sent && !api.state.sent.there && !api.state.fail)
-    return api.toast("Wait for AMC to confirm the message or refresh status.");
+  if (api.state.pending) return api.toast("AMC does not know yet whether your question arrived. Press “Refresh status” first.");
+  if (api.state.changing || api.state.steering || api.state.sent && !api.state.sent.there && !api.state.fail)
+    return api.toast("One moment. AMC still takes your last step.");
   const request = ++opening, original = api.state.sent;
   const chat = id === "new" ? null : await read(id, 0, api.state.chat);
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
-  const next = stateFor(api.state, chat);
+  const next = { ...stateFor(api.state, chat), ...(again && inHand(api.state)) };
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
-  write(""); // else the frame would carry the words into the next chat
+  if (!again) write(""); // else the frame would carry the words into the next chat
   api.draw(next);
   address(id, how);
   await learnMore(api);
 }
 
-/** The list again, and the open chat when another window went on with it, paused it or ended its pause. */
+/** A press on another chat while AMC still takes the question. The chat opens as soon as AMC has it (ask.js, `arrived`). When the
+ *  question does not arrive, nothing opens: the person sees first what happened. */
+export function opensAfter(api, id) {
+  const { sent, fail, pending, changing, steering } = api.state;
+  if (!sent || sent.there || fail || pending || changing || steering) return false;
+  api.set({ wish: { after: sent.id, id } });
+  api.toast(`One moment. AMC takes your question first, then ${id === "new" ? "a new chat" : "the other chat"} opens.`);
+  return true;
+}
+
+/** The list again, and the open chat when another window went on with it, named it, paused it, ended its pause or put it away. */
 export async function refresh(api) {
-  if (api.state.stale || api.state.pending || api.state.changing || api.state.sent) return;
+  const answering = Object.values(api.state.decisions ?? {}).some(({ sending }) => sending);
+  if (api.state.stale || api.state.pending || api.state.changing || api.state.sent || answering) return;
   const before = api.state.chat, request = opening;
   const { tasks, error } = await allChats(api.me, api.state.archived);
   if (api.state.chat !== before || request !== opening) return;
   const all = [...tasks, ...(error ? api.state.chats?.filter(task => task.helperId) ?? [] : [])].filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   if (api.state.signedOut) return;
   if (!error && api.state.listNotice) api.set({ listNotice: "" });
-  const { open, chat } = api.state, seen = all.find(({ taskId }) => taskId === open);
-  if (api.state.submitting || now(api.state).busy || !seen || (seen.revision === chat?.task.revision && seen.state === chat.task.state && seen.pausedByPerson === chat.task.pausedByPerson)) return api.draw({ chats: all });
+  const { open, chat, chats } = api.state, seen = all.find(({ taskId }) => taskId === open), gone = !seen && chats?.some(({ taskId }) => taskId === open);
+  if (seen && chat && (seen.title ?? null) !== (chat.task.title ?? null)) api.set({ chat: { ...chat, task: { ...chat.task, title: seen.title } } });
+  if (api.state.submitting || now(api.state).busy || !seen && !gone || seen && seen.revision === chat?.task.revision && seen.state === chat.task.state && seen.pausedByPerson === chat.task.pausedByPerson) return api.draw({ chats: all });
   api.set({ chats: all });
-  await openChat(api, open, "replaceState");
+  await openChat(api, open, "replaceState", true).catch(async (failure) => {
+    if (failure?.status !== 404) throw failure;
+    // The words of the chat were deleted. What the person writes now was not, unless it changes one of its messages. Words
+    // for a private chat never go into another one.
+    const begun = api.state.change || isPrivate({ task: chat?.task }) ? "" : field()?.value;
+    await openChat(api, "new", "replaceState");
+    if (api.state.open !== "new") return; // the page waits for AMC and has said so
+    keepDraft(open, "");
+    if (begun && field()?.value === "") { write(begun); keepDraft("new", begun); }
+    api.toast("This chat was deleted in another window.", { stay: true });
+  });
 }
 
 /* ---- the answer comes back ---- */

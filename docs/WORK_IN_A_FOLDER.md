@@ -4,7 +4,7 @@ The AI can read the files of one folder, change them and run commands there. You
 
 ## Start
 
-**In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**, press **What it may use** and choose **A folder**.
+**In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**. The button below the box says what the AI may use. If it says **Only this chat** or **The web**, press it and choose **A folder**.
 
 **In a terminal.** Go to the folder, type `amc chat` and choose an AI. It may read the folder and asks you before it changes a file.
 
@@ -66,7 +66,7 @@ Putting back covers the files that the AI changed with its own file tools. It do
 
 Name the picture that lies in the folder, for example "look at shot.png". The AI reads it with its file tool, and AMC sends the picture with the next request. A picture that a tool program gives back goes the same way.
 
-A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. A file that is closed to the AI stays closed.
+A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. In the list of AIs, **Reads pictures** marks the ones that can. For an AI on this computer the mark comes from Ollama, LM Studio or llama.cpp. A file that is closed to the AI stays closed.
 
 ## Tell the AI how you work here
 

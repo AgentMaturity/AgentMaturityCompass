@@ -1,10 +1,15 @@
 // More about the AIs on the page Connections: what is left at a company, the place and the name in the menu, a server of the firm, and the search service.
+import { ask as askRules, PATH, why } from "../aiRules/ownYes.js";
+import { review } from "../aiRules/view.js";
 import { chosen } from "../choices.js";
+import { sameTurn, signing } from "../chat/always.js";
 import { keys, myAis, options, signKept } from "../chat/server.js";
+import { readApi } from "../hpKit.js";
 import { html } from "../look/html.js";
 import { madeUp, modelOf, known, nameOf, onThisComputer } from "../chat/ais.js";
 import { address, btn } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
+import { stillHere } from "../self/reads.js";
 import { amount, family, when } from "./facts.js";
 
 /** Only OpenRouter and DeepSeek tell AMC. The others show it on their own page, and AMC does not guess. */
@@ -121,21 +126,57 @@ async function addressBackYes(provider, _, api) {
   if (api.me) api.draw({ ...now, ...(!saved && api.state.open && { removed: `Questions go to ${name} itself again.` }), result: `Questions go to ${name} itself again.${saved ? "" : ` AMC has no key from ${name}.`}` });
 }
 
-/* ---- a search service for every AI that uses tools ---- */
+/* ---- who searches the web for every AI that uses tools ---- */
 
+/** The companies that search with a saved key, by the name of their AI, and the site that the signed list then names. */
+const SEARCHERS = { anthropic: { name: "Claude", maker: "Anthropic", site: "api.anthropic.com" }, openai: { name: "OpenAI", maker: "OpenAI", site: "api.openai.com" } };
+const withKey = (s) => Object.keys(SEARCHERS).filter((id) => s.keys.companies.some((one) => one.id === id && one.saved === true && !one.host));
 const searchForm = () => document.querySelector('form[data-act="searchAt"]')?.elements.namedItem("address").value.trim() ?? "";
 /** Claude and OpenAI search themselves in a chat of words. Every other AI, and every AI in a folder, needs this. */
 export function webSearch(s) {
   if (!mayName(s) || !s.keys.search) return "";
-  const { address: at, problem } = s.keys.search;
-  return html`<section class="pro block" id="web-search"><h2>Web search</h2>
-    <p>Claude and OpenAI search the web themselves. For every other AI, and for work in a folder, AMC can ask a SearXNG server that you or your firm trust. AMC comes with none.</p>
-    <form data-act="searchAt"><label for="search-at">Address of the search service</label><input class="l-input" id="search-at" name="address" value="${at}" placeholder="https://search.example.org"
-      maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" required><div class="actions"><button class="btn">${at ? "Save" : "Use this service"}</button>${
-    at && html`${btn("Test it", { act: "searchTest" })}${btn("Stop using it", { act: "searchOff", quiet: true })}`}</div></form>
-    ${at && html`<p data-result>${problem || "Agents may search with it. Each search asks first, as House rules say."} ${problem && html`<a class="link" href="${problem.includes("House rules") ? "./house-rules" : "./ai-rules"}">Open that page</a>`}</p>
-      <p>How many results an agent gets, and how long it waits, stand in <a class="link" href="./settings">Settings</a>.</p>`}</section>`;
+  const { address: at, company, problem, words } = s.keys.search, can = withKey(s), free = can.filter((id) => id !== company || problem);
+  return html`<section class="block" id="web-search"><h2>Web search</h2>
+    <p>Every AI here can look things up on the web, also while it works in a folder. You choose who searches for it.</p>
+    <p>${at ? problem || words : can.length ? `${can.map((id) => SEARCHERS[id].name).join(" or ")} gets the words of each search. A search costs about one cent, and your saved key pays.`
+      : "Claude or OpenAI can do it with a key from there. A search costs about one cent."}</p>
+    <div class="actions">${free.map((id) => btn(`Use ${SEARCHERS[id].name}`, { act: "searchWith", val: id }))}
+      ${!can.length && btn("Paste a key", { to: "./connect?what=ai&way=key" })}${at && btn("Stop using it", { act: "searchOff", quiet: true })}</div>
+    <form class="pro" data-act="searchAt"><label for="search-at">My own server: the address of a SearXNG server that you or your firm trust</label><input class="l-input" id="search-at" name="address" value="${company ? "" : at}" placeholder="https://search.example.org"
+      maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" required><div class="actions"><button class="btn">${at && !company ? "Save" : "Use this server"}</button>${
+    at && !company && btn("Test it", { act: "searchTest" })}${at && !company && problem && html`<a class="btn quiet" href="${problem.includes("House rules") ? "./house-rules" : "./ai-rules"}">Open that page</a>`}</div></form>
+    ${at && html`<p class="pro">How many results an agent gets, and how long it waits, stand in <a class="link" href="./settings">Settings</a>.</p>`}</section>`;
 }
+
+/** The words, the price and whose yes counts, before the owner reads the paper. */
+const searchQuestion = (id, own) => { const { name, maker } = SEARCHERS[id]; return html`<form class="c-rule" data-act="searchRead" data-val="${id}"><h2 tabindex="-1">Let ${name} search for every AI here?</h2>
+  <p>${maker} gets the words of each search, for everybody in this workspace. The AI gets titles, addresses and a few sentences back.</p>
+  <p>AMC asks before each search and shows its words, as House rules say.</p>
+  <p>A search costs about one cent, and your key from ${maker} pays. Its price list of 28 December 2026 says 10 dollars for 1,000 searches. The rest is the text that it reads. ${maker} can change its prices.</p>
+  ${own && !own.on && (own.refusal === null ? html`<label class="y-warning">You work here alone. Without this tick two people have to say yes, so no AI can search yet.
+    <span><input type="checkbox" name="ownYesWeb" value="1"> My own yes is enough to search and to open web pages</span></label>` : html`<p>${own.refusal}</p>`)}
+  <div class="actions"><button class="btn go" type="submit">Read what changes</button>${btn("Cancel", { act: "amc-shut", quiet: true })}</div></form>`; };
+/** Taking a site off the list makes AMC stricter, so the press is the answer. A list without it stays as it is. */
+async function closeSite(api, id) {
+  const change = { site: { name: SEARCHERS[id].site, on: false, for: "search" } };
+  try { const { digest } = await askRules(api, { change }); await askRules(api, { change, approve: digest, confirmed: [] }); }
+  catch (error) { if (error.code !== "NOTHING_TO_CHANGE") throw error; }
+}
+/** After the signature of the list: the choice itself, then the site of the company from before. */
+async function searchNow(api, id) {
+  const { name } = SEARCHERS[id], before = api.state.keys.search.company;
+  api.toast("AMC signs your choice. This takes a few seconds.");
+  try { await signKept("web.search", () => id); }
+  catch (error) { return api.toast(`${name} does not search yet. Press Use ${name} again. ${why(error)}`, { stay: true }); }
+  const now = await again();
+  if (api.me) api.draw({ ...now, result: now.keys.search.problem ? "AMC signed it. Something is left to do, under Web search." : `${name} searches for every AI here now.` });
+  if (before && before !== id) await closeSite(api, before);
+}
+/** @param {(api: any, value: string, target: any) => Promise<unknown>} work */
+const said = (work) => async (value, target, api) => {
+  try { if (await stillHere(api)) await work(api, value, target); }
+  catch (error) { api.shut(); if (api.me) api.toast(why(error), { stay: true }); }
+};
 
 function askSearch(_, __, api) {
   const typed = searchForm();
@@ -145,15 +186,35 @@ function askSearch(_, __, api) {
     html`${btn("Use it", { act: "searchYes" })}${btn("Leave it", { act: "amc-shut", quiet: true })}`);
 }
 const signSearch = async (api, address, result) => {
+  const before = api.state.keys.search.company;
   api.shut();
   await signKept("web.search", () => address);
   const now = await again();
   if (api.me) api.draw({ ...now, result: result(now.keys.search) });
+  if (before) await closeSite(api, before);
 };
 const searchActs = {
+  searchWith: said(async (api, id) => {
+    const { sites } = await readApi(PATH);
+    if (api.me) api.show(searchQuestion(id, sites?.ownYes), { label: `Let ${SEARCHERS[id].name} search`, look: "ask" });
+  }),
+  searchRead: said(async (api, id, form) => {
+    const change = { pages: SEARCHERS[id].site, ownYesWeb: new FormData(form).has("ownYesWeb"), search: true };
+    let seen;
+    try { seen = await askRules(api, { change }); }
+    catch (error) {
+      if (error.code !== "NOTHING_TO_CHANGE") throw error;
+      return api.ask(`Let ${SEARCHERS[id].name} search now?`, "The signed rules allow it already. Your choice is all that is left to sign.",
+        html`${btn("Sign my choice", { act: "searchChoose", val: id })}${btn("Cancel", { act: "amc-shut", quiet: true })}`);
+    }
+    api.set({ ruled: { change, seen, id, current: sameTurn(api) } });
+    api.show(html`<div class="c-rule">${review(seen, change)}</div>`, { label: "Read what changes", look: "ask" });
+  }),
+  ...signing((api) => searchNow(api, api.state.ruled.id)),
+  searchChoose: said((api, id) => { api.shut(); return searchNow(api, id); }),
   searchAt: askSearch,
   searchYes: (_, __, api) => signSearch(api, searchForm(), ({ problem }) => problem ? "AMC signed the address. Something is left to do, under Web search." : "Agents can search with it now."),
-  searchOff: (_, __, api) => signSearch(api, "", () => "No agent searches with this service any more."),
+  searchOff: said((api) => signSearch(api, "", () => "Nobody searches for the AIs here any more. House rules stay as they are.")),
   searchTest: async (_, __, api) => { const { words } = await keys("search-test"); if (api.me) api.draw({ result: words }); }
 };
 

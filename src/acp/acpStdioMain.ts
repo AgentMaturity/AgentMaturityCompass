@@ -29,7 +29,7 @@ import { effortFlags, type Effort } from "../llm/reasoningParams.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
-import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { LocalCredentialsService, type LocalCredentialsOptions } from "../credentials/localCredentialsService.js";
 import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { AdapterRegistry, type LlmRouteConfig } from "../llm/adapter/adapterRegistry.js";
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
@@ -75,6 +75,7 @@ import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
 import { keptChats } from "./acpSessionList.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
+import { companySearch } from "../tools/companySearch.js";
 import { bindAcpSteering } from "./acpSteering.js";
 import { browserAboutYou, type AboutYouInChat } from "../you/aboutYouChat.js";
 
@@ -422,11 +423,14 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // whichever session built it.
   const registry = new AdapterRegistry();
   registry.register(route);
-  const key = keyForAgent(init.workspace, init.agentId, route);
-  const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false, needs: [key === null ? null : credentialRef(key)],
+  const openKeys = (how: Pick<LocalCredentialsOptions, "needs" | "allowLocked">): LocalCredentialsService => new LocalCredentialsService({ projectDir: init.workspace, watch: false, ...how,
     includeDotenv: init.credentialsMode !== "operator-only", projectEnvAdmitted,
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
+  const key = keyForAgent(init.workspace, init.agentId, route);
+  const credentials = openKeys({ needs: [key === null ? null : credentialRef(key)] });
+  // Claude or OpenAI searches with the key that is saved here (src/tools/companySearch.ts). It is no part of a chat's identity, so a chat goes on when an owner changes it.
+  const searches = webSearchProvider ?? (tools === "workspace" && init.trialReview === undefined ? companySearch(init.workspace, init.agentId, () => openKeys({ allowLocked: true })) : undefined);
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to
@@ -507,7 +511,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),
-      ...(webSearchProvider === undefined ? {} : { webSearchProvider })
+      ...(searches === undefined ? {} : { webSearchProvider: searches })
     });
 
   if (init.reviewerSessionTokenFile !== undefined && !approval) throw new Error("--reviewer-session-token-file requires a signed approval gate.");

@@ -17,11 +17,14 @@ import type { AgentDefinition } from "../agent/agentDefinitions.js";
 import { collectOption, integerOption, type AgentLoopCliIo, type RunOptions } from "../cli-agent-options.js";
 import { goalCheckPlan, handsOffPathProblem } from "../autonomy/goalChecks.js";
 import { completionForReport, goalRunReceiptStates, reportExitCode, runExitCode, withOutputFormatOption, type RunOutput } from "./agentLoopOutputOptions.js";
+import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import { ipcAskUserAnswerer } from "../setup/nativeInteractiveAskUser.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
 import type { WebSearchProvider } from "../tools/builtin/webSearchTool.js";
+import { companySearch } from "../tools/companySearch.js";
 import { describeUntrustedContent } from "../prompt/context/untrustedContentEvidence.js";
 import { ruleTargetSummaryLines } from "../rules/ruleTargetLog.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
@@ -75,7 +78,7 @@ export interface BreadthRun {
 }
 
 /** Validates the breadth flags against the composed tool mode; null after a reported refusal. */
-export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context: { readonly toolMode: string; readonly wantsDelegation: boolean;
+export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context: { readonly toolMode: string; readonly wantsDelegation: boolean; readonly agentId: string;
   readonly definitions?: ReadonlyMap<string, AgentDefinition>; readonly cancelAfterMs?: number; readonly output?: RunOutput; readonly hasValidation?: boolean }): BreadthRun | null {
   const refuse = (message: string): null => { io.error(chalk.red(message)); io.fail(); return null; };
   if (opts.interactiveAskUser && (typeof process.send !== "function" || !process.connected)) {
@@ -87,6 +90,9 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   if ((opts.interactiveAskUser || webSearchProvider !== undefined) && context.toolMode !== "workspace") {
     return refuse("--interactive-ask-user and --web-search-searxng configure workspace tools; add --tools workspace.");
   }
+  // The company that an owner chose for searches, with the key that this run finds (src/tools/companySearch.ts).
+  if (context.toolMode === "workspace") webSearchProvider ??= companySearch(process.cwd(), context.agentId, () => new LocalCredentialsService({ projectDir: process.cwd(), watch: false, allowLocked: true, projectEnvAdmitted,
+    ...(opts.credentialsHome === undefined ? {} : { homeDir: opts.credentialsHome }), ...(opts.credentialsFile === undefined ? {} : { path: opts.credentialsFile }) }));
   const maxRounds = opts.goalRounds === undefined ? undefined : integerOption(io, "--goal-rounds", opts.goalRounds, 0);
   if (maxRounds === null) return null;
   if (maxRounds !== undefined && (maxRounds < 1 || maxRounds > 100)) return refuse("--goal-rounds must be an integer from 1 through 100; it is the hard ceiling.");

@@ -27,7 +27,7 @@ type PlanState = "disconnected" | "waiting" | "connected" | "denied" | "expired"
 const UNTESTED = ["together", "fireworks"];
 export const MODEL_SERVERS: Record<string, string> = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
 const PORTS: Record<string, number> = { ollama: 11434, lmstudio: 1234, vllm: 8000, llamacpp: 9931 };
-const FIELDS: Record<string, string[]> = { status: [], left: ["provider"], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], remove: ["provider", "confirmed"],
+const FIELDS: Record<string, string[]> = { status: [], left: ["provider"], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], programs: [], remove: ["provider", "confirmed"],
   begin: ["provider", "limitUsd", "days", "confirmed"] };
 const ENDED = { connected: "OpenRouter accepts this key.", denied: "You said no on OpenRouter's page, so nothing was connected.",
   expired: "The time for the sign-in with OpenRouter is over.", failed: "OpenRouter gave no key to AMC." };
@@ -106,12 +106,13 @@ const replaces = (store: KeyStore, id: string, { confirmed }: Body, account: boo
 export function answerKeys(store: KeyStore, body: Body, role: string): [number, unknown] {
   const { key, ...asked } = body;
   store.asked.push(asked);
-  if (!["OWNER", "FIRST", ...(body.action === "models" ? ["OPERATOR"] : [])].includes(role)) return no(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
+  if (!["OWNER", "FIRST", ...(["models", "programs"].includes(body.action) ? ["OPERATOR"] : [])].includes(role)) return no(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
   const fields = FIELDS[body.action];
   if (!fields || Object.keys(body).some((field) => field !== "action" && !fields.includes(field))) return no(400, "A4_INVALID_REQUEST", "The request has a wrong form.");
   if (body.action === "status") return ok(status(store));
   if (body.action === "left") return ok({ provider: body.provider, name: nameOf(body.provider!), known: true, words: "The limit of this key leaves $7.50 of $10.00 each month.",
     page: AI_COMPANIES.find(({ id }) => id === body.provider)!.usagePage, askedAt: new Date().toISOString() });
+  if (body.action === "programs") return ok({ programs: Object.keys(MODEL_SERVERS).map((provider) => ({ provider, models: store.running.includes(provider) ? MODELS[provider] ?? [] : null, suggested: MODELS[provider]?.[0]?.id ?? null })) });
   const id = body.provider ?? "";
   if (store.locked && !MODEL_SERVERS[id]) return no(423, "A4_KEY_STORE_LOCKED", LOCKED);
   const kept = ["save", "begin"].includes(body.action) && replaces(store, id, body, role === "OWNER");

@@ -148,9 +148,9 @@ test("a command says in words what it does, with the AI's purpose and its time l
   expect(page).toContain("<li>package.json says: &lt;img src=x onerror=alert(1)&gt;</li>");
   expect(page).toContain("<li><strong>Careful: It deletes something.</strong></li>");
   expect(page).toContain("The AI wrote: Run &lt;b&gt;all&lt;/b&gt; tests");
-  expect(page).toContain("AMC stops it after 2 minutes.");
-  expect(shown({ paper: { ...paper, stopsAfterMs: 1000 } })).toContain("AMC stops it after 1 second.");
-  expect(shown({ paper: { ...paper, stopsAfterMs: 90500 } })).toContain("AMC stops it after 91 seconds.");
+  expect(page).toContain("AMC stops it after 2 minutes at the latest.");
+  expect(shown({ paper: { ...paper, stopsAfterMs: 1000 } })).toContain("AMC stops it after 1 second at the latest.");
+  expect(shown({ paper: { ...paper, stopsAfterMs: 90500 } })).toContain("AMC stops it after 91 seconds at the latest.");
   // A call without these sentences looks as before, and a call that AMC withholds shows none.
   expect(shown({ plain: undefined })).not.toContain("d-plain");
   expect(shown({ withheld: ["secret"] })).not.toContain("d-plain");
