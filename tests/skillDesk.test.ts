@@ -6,6 +6,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchFrom, readAddress } from "../src/skills/gitAddress.js";
+import * as git from "../src/skills/pluginGitFetch.js";
+import { lookAtSkills, planFolder, planTaking, refuseTaking, skillCards, skillFolders } from "../src/skills/skillFetch.js";
+import { packSkill } from "../src/skills/skillGive.js";
+import { fetchRow, planPluginKeeping, planPluginRemoval, planPluginSwitch, readPlugins, whatIsIn } from "../src/skills/pluginDesk.js";
 import { importSkillFolder } from "../src/importers/configImport.js";
 import { setMode } from "../src/mode/mode.js";
 import { SKILLS_COUNT } from "../src/extensions/whenItCounts.js";
@@ -399,5 +404,116 @@ describe("a way of working kept from a chat", () => {
     expect(refusal(() => keep({ name: "../up" }))).toMatchObject([400, "SKILL_UNREADABLE", expect.stringContaining("name")]);
     expect(refusal(() => keep({ text: "x".repeat(70_000) }))).toEqual([400, "SKILL_UNREADABLE", saved("Its text is larger than 64 KiB.")]);
     expect(existsSync(join(amcHome, "skills"))).toBe(false);
+  });
+});
+
+describe("taking and giving skills", () => {
+  const url = "https://code.example/team/notes.git", commit = "b".repeat(40);
+  const source = readAddress(url, commit);
+  const entry = (path: string, mode = "100644"): git.TreeEntry => ({ path, size: 70, mode });
+  const fetched = (tree: string): git.FetchedPlugin => ({ tree, files: 2, bytes: 140, mark: "c".repeat(64), place: vi.fn(() => tree), check: vi.fn() });
+
+  it("reads the folder of a pinned file link and requires one unambiguous version", () => {
+    expect(readAddress(url + "/-/blob/" + commit.toUpperCase() + "/two%20words/SKILL.md?raw=1", "")).toEqual({ ...source, folder: "two words" });
+    expect(readAddress(url + "/tree/main/skills/", commit).folder).toBe("skills");
+    expect(() => readAddress(url + "/commit/" + commit, "a".repeat(40))).toThrow(/different versions/);
+    expect(() => readAddress(url, "main")).toThrow(/exact version/);
+    expect(() => readAddress("http://code.example/team", commit)).toThrow(/https/);
+    expect(() => readAddress("https://ada@code.example/team", commit)).toThrow(/name or a password/);
+  });
+
+  it("keeps one fetch in flight and shows only the reason for refusal", async () => {
+    const fetch = vi.spyOn(git, "withFetchedPlugin").mockRejectedValueOnce(new Error("git fetch certificate problem at private-path"))
+      .mockRejectedValueOnce(new Error("private-path"));
+    try {
+      const read = () => fetchFrom(source, workspace, async copy => copy.mark);
+      const first = read();
+      await expect(read()).rejects.toMatchObject({ code: "ADDON_BUSY" });
+      await expect(first).rejects.toThrow(/does not trust the certificate/);
+      await expect(read()).rejects.toThrow(/^AMC could not take this\. Nothing was changed\.$/);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally { fetch.mockRestore(); }
+  });
+
+  it("previews plain skill files and copies only a chosen folder after a decision", () => {
+    refuseTaking(workspace);
+    const tree = join(base, "tree"), copy = fetched(tree), choice = skillCards(source);
+    const folder = skill(tree, "letter", "", "Write a letter.", { "guide.md": "Use a greeting." });
+    const entries = [entry("letter/SKILL.md"), entry("letter/guide.md"), entry("other/SKILL.md", "120000"), entry("gone/SKILL.md")];
+    expect(choice.files(entries).map(one => one.path)).toEqual(["letter/SKILL.md", "gone/SKILL.md"]);
+    expect(lookAtSkills(copy, source, choice, workspace).skills).toMatchObject([
+      { name: "letter", about: "About letter.", why: null }, { name: "gone", why: "AMC could not read its SKILL.md." }
+    ]);
+    expect(skillFolders(source, ["letter"]).files(entries)).toEqual(entries.slice(0, 2));
+    const item = planTaking(copy, source, ["letter"], workspace).taken[0]!;
+    expect(item.step.row.payload).toMatchObject({ address: url, commit, folder: "letter", treeSha256: item.digest });
+    expect(listSkills(workspace).skills).toHaveLength(0);
+    item.step.run();
+    expect(card("letter").state).toBe("waiting");
+    expect(readFileSync(join(amcHome, "skills/letter/guide.md"))).toEqual(readFileSync(join(folder, "guide.md")));
+    expect(planTaking(copy, source, ["letter"], workspace).left[0]?.why).toMatch(/remove the other one first/);
+  });
+
+  it("refuses a missing choice, an unsafe folder or duplicate file names", () => {
+    expect(() => skillCards({ folder: "../other" })).toThrow(/cannot read this folder/);
+    expect(() => skillCards(source).files([])).toThrow(/no skill/);
+    expect(() => skillFolders(source, ["absent"]).files([])).toThrow(/not there/);
+    const file = (path: string) => ({ path, bytes: Buffer.from("hello") });
+    expect(() => planFolder("note", [file("../note")], workspace)).toThrow(/cannot read the name/);
+    expect(() => planFolder("note", [file("skill.md"), file("SKILL.md")], workspace)).toThrow(/same name/);
+    expect(() => planFolder("note", [], workspace)).toThrow(/no file SKILL.md/);
+  });
+
+  it("leaves private files behind and gives the exact reviewed text with a location warning", () => {
+    const bytes = Buffer.from("---\nname: letter\ndescription: Write a letter.\n---\nWrite to ada@example.org.\n");
+    const plan = planFolder("notes", [{ path: "SKILL.md", bytes }, { path: ".env", bytes: Buffer.from("local") }], workspace);
+    const item = plan.taken[0]!;
+    expect(item.notes.join(" ")).toContain(".env");
+    item.step.run();
+    const packed = packSkill(workspace, "letter", item.digest);
+    expect(packed.file).toBe("SKILL.md");
+    expect(packed.bytes).toEqual(bytes);
+    expect(packed.warnings[0]).toContain("SKILL.md, line 5");
+    expect(packed.warnings.join(" ")).not.toContain("ada@");
+    expect(() => packSkill(workspace, "letter", "stale")).toThrow(/changed/);
+    expect(() => packSkill(workspace, "unknown")).toThrow(/no skill/);
+  });
+
+  it("includes companion files in a zip and refuses a file holding a key", () => {
+    const folder = skill(join(amcHome, "skills"), "note", "", "Write.", { "guide.md": "Read me." });
+    const packed = packSkill(workspace, "note");
+    expect(packed).toMatchObject({ file: "note.zip", row: { auditType: "SKILL_GIVEN", payload: { files: 2 } } });
+    expect(packed.bytes.includes("note/guide.md")).toBe(true);
+    writeFileSync(join(folder, "guide.md"), "https://user:password@example.org/");
+    expect(() => packSkill(workspace, "note")).toThrow(/key \(guide.md, line 1\)/);
+  });
+
+  it("shows what a plugin brings and switches only the reviewed copy", async () => {
+    const tree = join(base, "plugin"), copy = fetched(tree);
+    mkdirSync(join(tree, ".claude-plugin"), { recursive: true });
+    const manifest = join(tree, ".claude-plugin/plugin.json");
+    writeFileSync(manifest, JSON.stringify({ name: "letters", hooks: ["one"], agents: ["a", "b"] }));
+    skill(join(tree, "skills"), "note");
+    expect(fetchRow(source, "claude-plugin").payload).toMatchObject({ address: url, commit });
+    const preview = whatIsIn(copy, source);
+    expect(preview.skills).toEqual([{ name: "note", about: "About note." }]);
+    expect(preview.leaves).toContain("1 hook and 2 helpers");
+    expect(() => planPluginKeeping(copy, source, "stale", workspace)).toThrow(/other files/);
+    const keep = planPluginKeeping(copy, source, preview.mark, workspace);
+    expect(await readPlugins(workspace)).toEqual([]);
+    keep.run();
+    const [plugin] = await readPlugins(workspace);
+    expect(plugin).toMatchObject({ state: "on", address: url, version: commit, wait: 1 });
+    expect(() => whatIsIn(copy, source)).toThrow(/exactly this version/);
+    expect(() => planPluginSwitch(workspace, "letters", true, "ada", "stale")).toThrow(/another version/);
+    planPluginSwitch(workspace, "letters", true, "ada", plugin!.mark).run();
+    expect(await readPlugins(workspace)).toMatchObject([{ state: "off", wait: 0 }]);
+    expect(() => planPluginSwitch(workspace, "letters", true, "ada")).toThrow(/off already/);
+    writeFileSync(manifest, JSON.stringify({ name: "letters" }));
+    expect(await readPlugins(workspace)).toMatchObject([{ state: "changed" }]);
+    planPluginRemoval(workspace, "letters", "ada").run();
+    expect(await readPlugins(workspace)).toEqual([]);
+    expect(existsSync(manifest)).toBe(true);
+    expect(() => planPluginRemoval(workspace, "letters", "ada")).toThrow(/no added plugin/);
   });
 });
