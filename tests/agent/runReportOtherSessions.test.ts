@@ -105,7 +105,7 @@ test.each([true, false])("session check names the waiting chats and only passes 
   try {
     const { words, code } = await checkChat(workspace, sessionId);
     expect(words).toContain(confirmed ? "Checked:" : "Half checked:");
-    for (const other of others) expect(words).toContain(`still waits for chat ${other.sessionId}`);
+    for (const other of others) expect(words).toContain(`still waits for the chat “New chat” (${other.sessionId.slice(0, 4)})`);
     if (confirmed) expect(code).toBe(0);
     else expect(code).not.toBe(0);
   } finally {
@@ -122,7 +122,7 @@ test.each([true, false])("session check distinguishes a sound chat from open and
     const { words, code } = await checkChat(workspace, sessionId);
     expect(words).toContain(confirmed ? "Not checked to the end: AMC found no fault" : "Half checked:");
     expect(words).toContain("somebody set them aside");
-    expect(words).toContain(`still waits for chat ${other.sessionId}`);
+    expect(words).toContain(`still waits for the chat “New chat” (${other.sessionId.slice(0, 4)})`);
     expect(words).not.toContain("This record does not check out");
     expect(code).not.toBe(0);
   } finally { other.close({ reason: "completed" }); }

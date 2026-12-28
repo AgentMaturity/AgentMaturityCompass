@@ -43,7 +43,7 @@ vi.mock("../src/runtime/firewall.js", () => ({
   nextRuntimeFirewallPolicy: (_: unknown, levels: unknown) => levels,
   evaluateRuntimeFirewall: io.decide
 }));
-vi.mock("../src/computer/newerVersion.js", () => ({ newerVersion: io.newer }));
+vi.mock("../src/computer/newerVersion.js", () => ({ newerVersion: io.newer, newestBeside: vi.fn() }));
 vi.mock("../src/computer/leaving.js", () => ({ leaving: io.leaving, inMegabytes: () => "1 MB" }));
 const root = process.env.AMC_HOME!;
 const temp = () => mkdtempSync(join(root, "doctor-"));

@@ -115,7 +115,7 @@ test("the end of Setup gives an owner both ways to chat and explains the two fur
   const show = (allowed: boolean) => dress({ ...setup, allowed: { ask: { allowed } } },
     { move: { end: true, people: true }, state: "done", plain: "", html: {} });
   const page = show(true);
-  for (const words of ["Your agent is set up.", "Talk to it", "Start a chat with a folder", "Two other people have to say yes",
+  for (const words of ["Your agent is set up.", "Talk to it", "Start a chat with a folder", "Three other people have to say yes to both, and before that two to the sign-off of Setup",
     "you can no longer say yes to your own plans", "Change my answers"]) expect(page).toContain(words);
   expect(show(false)).not.toContain("Change my answers");
 });

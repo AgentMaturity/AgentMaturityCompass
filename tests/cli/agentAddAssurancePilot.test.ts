@@ -178,6 +178,7 @@ test.each(["short", "details", "script"])("agent add takes the job, name and AI 
     vi.stubEnv("AMC_HOME", join(workspace, "home"));
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    if (mode !== "script") process.stdin.isTTY = true; // questions need a person at a terminal
     const answers = { agentName: "Notes", primaryTasks: "Draft notes", templateId: "openai" };
     const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue(mode === "script" ? {} : answers);
     const flags = mode === "details" ? ["--details"] : mode === "script" ? ["--name", "Notes", "--job", "Draft notes", "--ai", "openai"] : [];
