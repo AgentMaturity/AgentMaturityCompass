@@ -27,7 +27,7 @@ import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
-import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
+import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
@@ -334,7 +334,7 @@ function mount(main, api) {
   /** The page can be old: the person comes back to it, or another window changed a chat. */
   const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
   document.addEventListener("visibilitychange", again, { signal });
-  hearWindows(again, signal);
+  hearWindows(again, signal, KEY);
   // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);

@@ -8,9 +8,12 @@ const others = typeof BroadcastChannel === "undefined" || typeof document === "u
 /** This window changed a chat. */
 export const tellWindows = () => others?.postMessage("changed");
 
-/** `read`: reads the chats again. The own window does not hear itself. */
-export function hearWindows(read, signal) {
+/** `read`: reads the chats again. The own window does not hear itself. `kept`: where the browser keeps the marks of a person
+ *  without an account (marks.js). The browser tells the other windows of a change there by itself. */
+export function hearWindows(read, signal, kept) {
   let soon;
-  others?.addEventListener("message", () => { clearTimeout(soon); soon = setTimeout(() => { read(); }, TOGETHER); }, { signal });
+  const hear = () => { clearTimeout(soon); soon = setTimeout(() => { read(); }, TOGETHER); };
+  others?.addEventListener("message", hear, { signal });
+  addEventListener("storage", ({ key }) => { if (key === kept) hear(); }, { signal });
   signal.addEventListener("abort", () => clearTimeout(soon));
 }
