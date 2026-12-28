@@ -18,6 +18,7 @@ import { programWords, warningsFor } from "./words.js";
 const UNKNOWN = "AMC has no words for this program. Read the command itself.";
 const UNREAD = "AMC cannot read this command whole. Say no when you do not know it.";
 const PARTLY = "AMC cannot tell everything that this command does. Read it before you answer.";
+const SCRIPT = "AMC cannot see what this script does. Read it first if you do not know it.";
 const NO_FENCE = "It can reach the internet and every file of yours.";
 const NO_RULES = "AMC cannot read its own rules for commands, so it cannot say what this command can reach.";
 const WEB = "It opens one web page. The address itself can carry words out of this folder, so read all of it.";
@@ -111,7 +112,7 @@ function commandWords(workspace: string, command: string, folder: string): strin
     moved ||= ["cd", "pushd", "popd", "ssh"].includes(basename(bare(part)[0] ?? ""));
   }
   const parts = [...seen], kept = parts.length <= MOST ? parts : [...parts.slice(0, MOST), "This command does more than AMC lists here. Read it whole."];
-  return [...kept, ...(reading.unread === null ? [] : [reading.commands.length === 0 ? UNREAD : PARTLY])];
+  return [...kept, ...(reading.unread === null ? [] : [reading.unread.includes(" without -c,") ? SCRIPT : reading.commands.length === 0 ? UNREAD : PARTLY])];
 }
 
 /** The sentences for this call; none for a tool whose name says it already. Never throws, and never holds up a question. */

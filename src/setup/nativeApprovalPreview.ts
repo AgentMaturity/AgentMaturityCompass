@@ -28,6 +28,8 @@ export interface ReportedCall {
   readonly afterWeb?: true;
 }
 
+/** How the line begins that says why the reader of commands stopped. */
+export const NOT_READ = "AMC could not read this command";
 /** Past this the run reports no arguments, and the prompt says the call cannot be shown. */
 const MAX_REPORTED_CALL_BYTES = 256 * 1024;
 const MAX_SHOWN_LINES = 120;
@@ -186,7 +188,7 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
     const unread = readShellCommand(command).unread;
     return { title: "Run a shell command", used, lines: [
       ...shownLines(command, shown, 40, MAX_COMMAND_CHARS).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
-      ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
+      ...(unread === null ? [] : [`${NOT_READ} (${unread}), so it could not check it against the deny rules.`]),
       ...(call.afterWeb === undefined ? [] : [AFTER_WEB]),
       ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
