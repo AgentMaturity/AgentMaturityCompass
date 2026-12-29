@@ -6,6 +6,7 @@ import { shippedLockDigest } from "../../src/a4/adaptPolicy.js";
 import { loadAdmittedCatalog } from "../../src/catalog/admission/gate.js";
 import { loadActiveCompiledPolicy } from "../../src/catalog/compiler/activate.js";
 import { defaultCatalogRoot, loadCatalog } from "../../src/catalog/loader.js";
+import * as lockfile from "../../src/catalog/lockfile.js";
 import { catalogManifestSchema } from "../../src/catalog/schema.js";
 import { A4Project, a4Workspace } from "../a4/a4Harness.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -61,6 +62,26 @@ test("two readers parse one catalog and own separate maps and nested records", (
   expect(parse).toHaveBeenCalledTimes(2);
 });
 
+test("the digest is calculated once for the same files and again for changed ones", () => {
+  const path = join(copy.root, control), text = readFileSync(path, "utf8");
+  const calculated = vi.spyOn(lockfile, "buildCatalogLock");
+  try {
+    const first = shippedLockDigest();
+    // What a reader does with its own copy never reaches the digest.
+    loadAdmittedCatalog().controls.clear();
+    expect(shippedLockDigest()).toBe(first);
+    expect(calculated).toHaveBeenCalledTimes(1);
+    writeFileSync(path, text.replace(/^title:.*$/m, "title: Updated"));
+    const second = shippedLockDigest();
+    expect(second).not.toBe(first);
+    expect(shippedLockDigest()).toBe(second);
+    expect(calculated).toHaveBeenCalledTimes(2);
+    writeFileSync(path, text);
+    expect(shippedLockDigest()).toBe(first);
+    expect(calculated).toHaveBeenCalledTimes(3);
+  } finally { calculated.mockRestore(); }
+});
+
 test("the next read sees edited, added, removed and linked files", () => {
   const path = join(copy.root, control);
   const text = readFileSync(path, "utf8");
@@ -91,6 +112,11 @@ test.each(["reviewed", "qualified"])("a %s claim gets two independent loads at e
   for (const round of [1, 2]) {
     const admitted = loadAdmittedCatalog();
     expect(admitted.issues.some(issue => issue.code === "ADM_SUPPORT_DOWNGRADED")).toBe(true);
+    expect(copy.reads).toBe(2 * round);
+  }
+  // The digest rests on the admission of this moment too.
+  for (const round of [3, 4]) {
+    shippedLockDigest();
     expect(copy.reads).toBe(2 * round);
   }
 });

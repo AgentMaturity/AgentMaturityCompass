@@ -162,7 +162,21 @@ function emptyCatalog(root: string): LoadedCatalog {
 }
 
 // The stored copy never leaves the loader. Freezing a Map would still allow set, delete and clear.
-let shipped: { stamps: string[]; catalog: LoadedCatalog } | undefined;
+interface Shipped { readonly stamps: string[]; readonly catalog: LoadedCatalog; lockDigest?: string }
+let shipped: Shipped | undefined;
+/** The stored copy behind each catalog that a reader got. */
+const storedFor = new WeakMap<LoadedCatalog, Shipped>();
+const handedOut = (cat: LoadedCatalog, stored: Shipped): LoadedCatalog => { storedFor.set(cat, stored); return cat; };
+
+/**
+ * The lock digest of `cat` as the loader gave it. It stays beside the stored copy, so it is calculated once until the look
+ * at the files, which every load makes, finds a change. It comes from the stored copy: what a reader changed in its own
+ * never reaches it. A catalog that is not stored is calculated each time, also one whose admission changed a pack.
+ */
+export function lockDigestFor(cat: LoadedCatalog, calculate: (cat: LoadedCatalog) => string): string {
+  const stored = storedFor.get(cat);
+  return stored === undefined ? calculate(cat) : stored.lockDigest ??= calculate(stored.catalog);
+}
 
 /** Capture the sorted paths and nanosecond file identities before reading any content. */
 function fileStamps(root: string, files: string[]): string[] | undefined {
@@ -196,7 +210,7 @@ export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
   }
   const stamps = opts.root === undefined && issues.length === 0 ? fileStamps(root, files) : undefined;
   if (stamps && shipped?.catalog.root === root && stamps.length === shipped.stamps.length &&
-      stamps.every((stamp, i) => stamp === shipped?.stamps[i])) return structuredClone(shipped.catalog);
+      stamps.every((stamp, i) => stamp === shipped?.stamps[i])) return handedOut(structuredClone(shipped.catalog), shipped);
   if (opts.root === undefined) shipped = undefined;
   const present = new Set(files);
   for (const required of ["catalog.yaml", "vocabulary.yaml", "producers.yaml", "publisher-hosts.yaml"]) {
@@ -252,6 +266,7 @@ export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
   if (stamps && issues.length === 0 && [...cat.packs.values()].every(({ manifest }) =>
     manifest.support === "experimental" || manifest.support === "retired")) {
     shipped = { stamps, catalog: structuredClone(cat) };
+    return handedOut(cat, shipped);
   }
   return cat;
 }
