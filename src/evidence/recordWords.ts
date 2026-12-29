@@ -43,7 +43,7 @@ export function agentActivity(event: string, meta: Fields): RecordKind | null {
   return kind === "action" || kind === "chat" || requests.has(type) ? kind : null;
 }
 
-const knocks = /^(?:TOOL_CALL|TOOLHUB_GOVERNED_CALL|KILL_SWITCH|AGENT_RULES|REQUEST_FIELD|GATEWAY|NETWORK|BRIDGE|LEASE|ACP_DELEGATE|PROGRAM_PERMISSION|RESIDENCY_ROUTE|DATA_FLOW|PROTECTED_DATA_EGRESS)_(?:\w+_)?(?:DENIED|REFUSED|BLOCKED)$/;
+const knocks = /^(?:TOOL_CALL|TOOLHUB_GOVERNED_CALL|ACTION_DISPATCH|MANAGED_MODEL|KILL_SWITCH|AGENT_RULES|REQUEST_FIELD|GATEWAY|NETWORK|BRIDGE|LEASE|ACP_DELEGATE|PROGRAM_PERMISSION|RESIDENCY_ROUTE|DATA_FLOW|PROTECTED_DATA_EGRESS)_(?:\w+_)?(?:DENIED|REFUSED|BLOCKED)$/;
 /**
  * A step of an agent that did not run, or a request of its program that AMC did not let through: the rules or a person said no. Every
  * number of refusals counts these. It leaves out the other rows of a refused step in a chat, a notice of AMC that could not go out, and
@@ -312,6 +312,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "PASSPORT_POLICY_CONFIGURED": "The rules for agent passports were set.",
   "PROMPT_SCHEDULER_CONFIGURED": "The times for checking prompts were set.",
   "TOOLHUB_GOVERNED_CALL_DENIED": "The rules of the agent did not allow an action.",
+  "ACTION_DISPATCH_DENIED": "AMC did not let an action begin.",
   "GATEWAY_OPERATION_DENIED": "AMC refused a request at the gateway.",
   "GATEWAY_PAYLOAD_TOO_LARGE": "A request was too large for the gateway.",
   "GUARD_CHECK": "AMC recorded a rule check.",
