@@ -25,6 +25,7 @@ import {
 } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { ed25519KeyId } from "../trust/trustList.js";
 import { SIGNING_ALGORITHMS, signingKeyId } from "./algorithmPolicy.js";
 import { KEY_PROVIDER_IDS } from "./provider.js";
@@ -177,7 +178,7 @@ export function keysetCommittedMark(workspace: string): { sequence: number; sha2
 /** Files every P1-08 key set comes with: one of them without keyset.json means the key set was removed. */
 const PURPOSE_FILES = [...LOCAL_PURPOSES.map(purpose => `.amc/keys/${purpose}.pub`), ".amc/keys/revocations.signed.json"];
 const adoptedKey = (workspace: string) => highWaterKey("keyset-adopted", workspaceScope(workspace));
-const warnedAdoptions = new Set<string>();
+const warnedAdoptions = new Map<string, string>();
 const adoptionNotes: string[] = [];
 
 /**
@@ -191,13 +192,15 @@ function adoptUnanchored(workspace: string, keyset: Keyset): void {
   const note = `${workspaceScope(workspace)}#${keyset.generation}`;
   if (warnedAdoptions.has(note)) return;
   // Printed when the process exits, after any verdict, so a verifier's first stderr line stays its verdict.
-  if (warnedAdoptions.size === 0) process.once("exit", () => { for (const line of adoptionNotes) console.warn(line); });
-  warnedAdoptions.add(note);
+  if (warnedAdoptions.size === 0) process.once("exit", () => { for (const line of warnedAdoptions.values()) console.warn(line); });
+  warnedAdoptions.set(note, `[amc] This computer accepted the keys in "${oneLineText(workspace, workspace.length)}" for the first time. `
+    + "Someone who can edit this folder could have replaced them. "
+    + "Run `amc keys list` here and in a copy you trust. Check that the keys match.");
   adoptionNotes.push(`[amc] key set generation ${keyset.generation} of ${workspace} adopted unanchored (trust on first use): this machine never committed it, `
     + "so a workspace writer could have replaced it. Pin keys (a trust list, --pubkey, --expect-monitor) for a verdict that must not depend on it.");
 }
 
-/** The adoption notes this process will print on exit (for a receipt or a verify report to include now). */
+/** The adoption notes for receipts and verification reports. */
 export function keysetAdoptionNotes(): readonly string[] {
   return adoptionNotes;
 }

@@ -301,7 +301,8 @@ describe("review round 2: a machine that never committed the key set", () => {
     expect(keysetAnchoring(root).state).toBe("none");
     getSigningPublicKeyPem(root, "receipt");
     expect(keysetAnchoring(root)).toEqual({ state: "adopted-unanchored", generation: 1 });
-    expect(keysetAdoptionNotes().join("\n")).toMatch(/adopted unanchored \(trust on first use\)/); // printed on exit
+    expect(keysetAdoptionNotes()).toContain(`[amc] key set generation 1 of ${root} adopted unanchored (trust on first use): this machine never committed it, `
+      + "so a workspace writer could have replaced it. Pin keys (a trust list, --pubkey, --expect-monitor) for a verdict that must not depend on it.");
     const keyset = JSON.parse(readFileSync(join(root, ".amc", "keys", "keyset.json"), "utf8"));
     writeFileSync(join(root, ".amc", "keys", "keyset.json"), canonicalize({ ...keyset, statements: ["0".repeat(64)] }));
     expect(() => getSigningPublicKeyPem(root, "receipt")).toThrow(/FORK_DETECTED/);
