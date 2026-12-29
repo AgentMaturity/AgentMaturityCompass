@@ -1,3 +1,4 @@
+import { choiceLabel } from "../console/assets/a4Choices.js";
 import { runSentences } from "./recordSentences.js";
 import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { decisionTypes, personAnswered, type RecordStrength } from "./recordStrength.js";
@@ -9,6 +10,12 @@ export type RecordKind = "chat" | "action" | "decision" | "change" | "other";
 
 export function name(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= 256 ? value : null;
+}
+
+/** A tool in a sentence: the words that every page has for a tool of AMC, and the name of any other one as it is. */
+function toolIn(tool: string): string {
+  const words = choiceLabel("tools", tool, true);
+  return words === tool ? tool : `“${words}”`;
 }
 
 export function object(value: unknown): Fields {
@@ -539,8 +546,8 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   if (type === "KILL_SWITCH_ACTIVATED" && meta.mode === "stop_all" && object(meta.scope).kind === "workspace") {
     sentence = "A stop took effect for the whole workspace.";
   }
-  if (type === "tool/call" && name(meta.toolName)) sentence = "An agent asked to use " + name(meta.toolName) + ".";
-  if (type === "TOOL_CALL_DENIED" && name(meta.toolName)) sentence = "AMC refused a request to use " + name(meta.toolName) + ".";
+  if (type === "tool/call" && name(meta.toolName)) sentence = "An agent asked to use " + toolIn(meta.toolName as string) + ".";
+  if (type === "TOOL_CALL_DENIED" && name(meta.toolName)) sentence = "AMC refused a request to use " + toolIn(meta.toolName as string) + ".";
   if (type.startsWith("agent_delegation_")) sentence = helperTask(type, meta);
   if (type === "assistant/block" && meta.blockKind === "text") sentence = "AMC recorded what the AI answered.";
   if (type === "assistant/block" && meta.blockKind === "thinking") sentence = "AMC recorded what the AI thought.";
