@@ -303,3 +303,40 @@ describe("a personal formatter chooses each program separately", () => {
     expect(() => planNewHook(folder, own(), true)).toThrow(/put its folder first in AMC's PATH\. Nothing was changed\./);
   });
 });
+
+it("the keep-away preview names other programs and explains the limits of a search", () => {
+  const { shown } = planNewHook(folder, keep);
+  expect(shown.writes[1]!.text).toContain("folder_read|skill.load|mcp_*|acp_delegate*");
+  expect(shown.warnings).toContainEqual(expect.stringContaining("search in a whole folder"));
+  expect(shown.warnings).toContainEqual(expect.stringContaining("another AI program is refused"));
+});
+
+it("a new hook tries the same file as a named attachment", async () => {
+  const { keptAwayByHooks } = await import("../src/extensions/keptAway.js");
+  const shown = add({ kind: "keep", names: ["hooks-test.txt"] });
+  const blocked = join(folder, "hooks-test.txt"), allowed = join(folder, "visible.txt");
+  for (const path of [blocked, allowed]) writeFileSync(path, "some words\n");
+  const trial = await planHookTry(folder, "PreToolUse:1", shown.mark).run();
+  expect(trial).toMatchObject({ answer: "refused", exitCode: 2, tool: "fs.write" });
+  expect(await keptAwayByHooks(folder, "default", [blocked, allowed])).toEqual(new Set([blocked]));
+});
+
+it.each([
+  ["PermissionRequest", "fs.write", "hooks-test.txt"],
+  ["PostToolUse", "fs.write", "empty"],
+  ["UserPromptSubmit", null, "absent"],
+  ["Stop", null, "absent"]
+] as const)("trying a %s hook shows which files it gets without writing them", async (event, tool, messages) => {
+  const text = [
+    "cat >/dev/null",
+    'case "${AMC_HOOK_FILES-absent}" in',
+    '  "") echo empty >&2 ;;',
+    '  absent) echo absent >&2 ;;',
+    '  *) echo "${AMC_HOOK_FILES##*/}" >&2 ;;',
+    "esac"
+  ].join("\n");
+  const shown = add(own({ event, runs: { by: "script", language: "sh", text } }));
+  const tried = await planHookTry(folder, `${event}:1`, shown.mark).run();
+  expect(tried).toMatchObject({ exitCode: 0, tool, messages });
+  expect(existsSync(join(folder, "hooks-test.txt"))).toBe(false);
+});

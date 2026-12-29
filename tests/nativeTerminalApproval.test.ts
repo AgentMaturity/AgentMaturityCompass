@@ -330,3 +330,34 @@ it("a command that is only partly shown offers no way to approve it alone", asyn
   expect(suggest).not.toHaveBeenCalled();
   expect(r.logs).not.toContain("Make my own yes enough");
 });
+
+it("the last line of a terminal question shows hours and minutes", async () => {
+  const { describeAsk } = await import("../src/setup/nativeInteractiveApprovals.js");
+  const { getApprovalInboxItem } = await import("../src/approvals/approvalInbox.js");
+  const { workspace, approvalRequestId } = fixture();
+  const item = getApprovalInboxItem({ workspace, approvalRequestId, agentId: "default" })!;
+  expect(describeAsk(workspace, item, null, null).at(-1)).toMatch(/Asks until \d{1,2}:\d{2}\. Request /);
+});
+
+it.each(["chat", "goal", "amc approvals"])("the question for a background job explains its time in %s", async place => {
+  const { backgroundCall } = await import("../src/jobs/backgroundCommand.js");
+  const job = backgroundCall({ command: "make report", timeoutMs: 90_000 });
+  const f = fixture("WRITE_HIGH", job.arguments, "bash");
+  const call = { ...callFor("bash", job.arguments), backgroundMs: job.timeoutMs };
+  let lines: string;
+  if (place === "amc approvals") {
+    const { answerWaiting } = await import("../src/approvals/answerLoop.js");
+    const audit = await import("../src/evidence/sessionAudit.js");
+    vi.spyOn(audit, "askedStep").mockReturnValue({ call, sessionId: "command", mayStand: false, background: true });
+    const shown: string[] = [];
+    await answerWaiting({ workspace: f.workspace, signIn: null, page: null, watch: false,
+      io: { stop: new AbortController().signal, letter: async () => "q", words: async () => null, log: line => { shown.push(line); } } });
+    lines = shown.join("\n");
+  } else {
+    const event = { call, ...(place === "goal" && { helper: "goal-round" }) };
+    lines = (await review(f, job.arguments, null, [], event, place === "goal" ? ["--goal-rounds", "2"] : [])).logs;
+  }
+  expect(lines).toContain("Runs on in the background, for up to 2 minutes, while the AI goes on.");
+  if (place === "amc approvals") expect(lines).not.toContain("It stops");
+  else expect(lines).toContain(place === "goal" ? "It stops when the goal ends." : "It stops when this answer ends.");
+});

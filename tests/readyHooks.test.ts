@@ -146,3 +146,17 @@ describe("a formatter for all folders", () => {
     });
   }
 });
+
+it.each([
+  ["fs.read", undefined, 2],
+  ["folder_read", "/other/./private/key", 2],
+  ["folder_read", "/other/./public/key", 0],
+  ["acp_delegate", undefined, 2],
+  ["bash", undefined, 0]
+] as const)("the ready guard checks %s with files %s", (tool_name, files, expected) => {
+  const hook = keepAwayHook(["private/key"]);
+  const input = nativeCommandHookInput("PreToolUse", { sessionId: null, cwd: folder }, { tool_name, tool_input: {}, tool_input_truncated: false });
+  const result = spawnSync("sh", ["-c", hook.script], { cwd: folder, input: JSON.stringify(input),
+    env: { PATH: process.env.PATH, AMC_WORKSPACE: folder, ...(files && { AMC_HOOK_FILES: files }) } });
+  expect(result.status, result.stderr.toString()).toBe(expected);
+});
