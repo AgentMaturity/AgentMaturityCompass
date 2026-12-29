@@ -63,6 +63,16 @@ test("an answer about a switch that AMC does not have finds the words people use
     ["sandbox", "Commands without the fence"], ["insecure", "Ignore certificates"], ["publish", "Share a chat by link"]]) expect([typed, found(typed!)]).toEqual([typed, title]);
   for (const { title, text } of NEVER) expect(`${title} ${text}`).not.toMatch(/guarantee|tamper-proof|proven|immutable|certified|compliant|powerful|unlock|—|\bwe\b|\bour\b/i);
 });
+test("the list for the network people names the port of each address, and says 443 for all only where that is true", () => {
+  const { more } = PARTS.find(({ id }) => id === "network") as unknown as { more: (data: object) => unknown };
+  const shown = (...addresses: object[]) => String(more({ addresses }));
+  const usual = { name: "Mistral", host: "api.mistral.ai", port: 443 }, own = { name: "OpenAI", host: "ai.example.org", port: 8443 };
+  for (const text of ["All of them use port 443.", 'data-val="Mistral: api.mistral.ai, port 443"']) expect(shown(usual)).toContain(text);
+  expect(shown(usual, own)).not.toContain("All of them");
+  for (const text of ["<td>8443</td>", "Mistral: api.mistral.ai, port 443\nOpenAI: ai.example.org, port 8443"]) expect(shown(usual, own)).toContain(text);
+  expect(shown()).toContain("Nothing here needs the internet yet.");
+  expect(shown()).not.toMatch(/443|Copy the list|Connect an AI/);
+});
 test("the try of the fence has a button for people who may start it, and shows what happened", () => {
   const at = (data?: object, me: object = person) => ({ me, view: settingsView(null), kept: new SettingsStandIn().sharedView(), here: {}, at: { part: "rules", one: "" }, data: { fence: data } });
   for (const data of [undefined, { busy: true, sentence: "This takes a few seconds…", tries: [] }, { sentence: "<b>The fence holds.", tries: [{ id: "look", title: "<b>List", result: "worked", sentence: "This worked." }] }, { sentence: "There is no fence.", tries: [] }])

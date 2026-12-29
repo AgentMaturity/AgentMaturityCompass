@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readAgents, fileReview, folderOptions, suggestions, taskSetup } from "../../../src/console/assets/chat/setup.js";
 import { record } from "../../../src/console/assets/chat/record.js";
-import { now, opensAfter } from "../../../src/console/assets/chat/flow.js";
+import { aiFor, lastBegun, now, opensAfter } from "../../../src/console/assets/chat/flow.js";
 import { copyActs } from "../../../src/console/assets/chat/copyFolder.js";
 import { use } from "../../../src/console/assets/chat/menus.js";
 import { startOptions } from "../../../src/console/assets/chat/send.js";
@@ -119,6 +119,26 @@ test("a new chat and its AI menu point to the same list when the agent’s AI mo
     expect(page).toContain('href="./house-rules#allowed-ais"');
     expect(page).not.toContain("The rules here do not allow it");
   }
+});
+
+test.each(["the order", "this browser", "the newest chat"])("a new chat says that the AI of %s moved before a paid one answers", async from => {
+  const { start } = await import("../../../src/console/assets/look/frame.js");
+  await import("../../../src/console/assets/chat.js");
+  const { render } = vi.mocked(start).mock.calls[0]![0] as unknown as { render: (state: object) => unknown };
+  const addressChange = "LM Studio has a different address from the one on the list. An owner can renew the list.";
+  const moved = { provider: "lmstudio", model: "firm" }, paid = { provider: "openrouter", model: "big" };
+  const kept = { "this browser": [moved, paid], "the newest chat": [] }[from] ?? [paid];
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === "amc-chat-ais" ? JSON.stringify(kept) : null });
+  const shown = (offer: object) => {
+    const options = { ...can, owner: true, start: { ais: from === "the order" ? [moved] : [] }, providers: [{ id: "openrouter", credential: { configured: true } }, { id: "lmstudio", local: true, ...offer }] };
+    const chats = from === "the newest chat" ? [{ ...moved, taskId: "one", title: "One", agentId: "default", state: "idle", createdAt: 1, updatedAt: 1 }] : [];
+    const state = { can: options, agent: "default", chats, open: "new", times: [], files: [], greeting: "Alex", agents: [], chat: null, sent: null, fail: null, folder: null, web: false };
+    return String(render({ ...state, ai: aiFor(options, lastBegun(state), undefined) }));
+  };
+  const page = shown({ refused: "rules", addressChange });
+  expect(page).toContain(`<p class="small" role="status">${addressChange} <a class="link" href="./house-rules#allowed-ais">Open House rules</a></p>`);
+  expect(page).toContain("OpenRouter");
+  expect(shown({})).not.toContain("Open House rules");
 });
 
 async function folderPage(kind: string | null, patch: object = {}) {

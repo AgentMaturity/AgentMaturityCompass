@@ -4,7 +4,9 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
+import { createChatDisplay, RUN_LIMIT } from "../src/setup/nativeChatDisplay.js";
+import { describeRunLimit, wayOnFrom, type RunLimitBreach } from "../src/agent/runLimits.js";
+import { LIVE_STEP } from "../src/setup/nativeChatSteps.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings } from "../src/setup/nativeChatInput.js";
 import { chatUsageTotals, renderExitSummary, renderTurnFooter } from "../src/setup/nativeChatSummary.js";
 import { renderMarkdown, wrapLine } from "../src/utils/terminalMarkdown.js";
@@ -17,9 +19,9 @@ let level: typeof chalk.level;
 beforeEach(() => { level = chalk.level; chalk.level = 0; });
 afterEach(() => { chalk.level = level; });
 
-function display(columns: number | null = 80) {
+function display(columns: number | null = 80, more: Partial<Parameters<typeof createChatDisplay>[0]> = {}) {
   const out: string[] = [], err: string[] = [];
-  const view = createChatDisplay({ write: text => out.push(text), writeError: text => err.push(text), columns: () => columns, spinner: false });
+  const view = createChatDisplay({ write: text => out.push(text), writeError: text => err.push(text), columns: () => columns, spinner: false, ...more });
   return { view, out: () => out.join(""), err: () => err.join("") };
 }
 // The turn child frames the live reply with \x1e, a byte LiveTextPreview strips from model text (LIVE_FRAME).
@@ -73,6 +75,7 @@ describe("chat display of a turn child's stderr", () => {
   it("renders the streamed reply as Markdown, in any chunking, and drops the child's setup lines", () => {
     const reply = "# Plan\n\n- first `item`\n1. step one\n\n```ts\nconst x = 1;\n```\nDone **now**.";
     const stream = ["turn 1 started\n", "  step 1.1 → model\n", "tool writes are scoped to: ./**\n", "action policy: signed\n",
+      "run limits: max-cost-usd:2, max-turns:7; a breach ends the run with a signed limit cause, and a stopped or failed request counts by an estimate\n",
       "File tools are limited by AMC's signed policy, not by the operating system; shell commands run inside the macos-seatbelt sandbox.\n",
       HEADER, reply, END, "  step 1.1 context: prompt 1200 tokens of 200000 (1%)\n", "turn 1 ended: complete\n"].join("");
     for (const size of [1, 3, 7, stream.length]) {
@@ -225,6 +228,29 @@ describe("chat display of a turn child's stderr", () => {
     expect(out() + err()).not.toMatch(/automatic compaction|declared tokens/);
   });
 
+  it.each([
+    ["max-tokens:3000", "max-tokens:6000", "This chat went past 3,000 tokens"], ["max-cost-usd:1 (about: a stopped or failed request counts by an estimate)", "max-cost-usd:2", "This chat went past 1 dollar"],
+    ["max-turns:7", "max-turns:14", "This chat reached 7 questions"], ["timeout-ms:90000", "timeout-ms:180000", "This answer reached 90 seconds"]
+  ])("says in one sentence that the limit %s is reached, and how the chat goes on", (limit, more, words) => {
+    const { view, out, err } = display(null), about = limit.includes("about") ? " A request that was stopped or failed counts by an estimate." : "";
+    view.child(`Run limit reached: ${limit}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. To go on, use the session again with a larger limit: --session s-1 --stop ${more}\n`);
+    expect([out(), err(), view.failure()]).toEqual([`${words}, the limit that it has.${about} To go on with it, type /exit, and then this:\n  amc chat --session s-1 --stop ${more}\n`, "", RUN_LIMIT]);
+  });
+
+  it.each<[Omit<RunLimitBreach, "kind">, string]>([
+    [{ condition: "max-cost-usd", bound: 3, unmeasured: true }, "AMC has no price for one step, so it cannot keep the limit of 3 dollars."],
+    [{ condition: "max-tokens", bound: 20_000, unmeasured: true }, "AMC does not know what one step used, so it cannot keep the limit of 20,000 tokens."],
+    [{ condition: "max-tokens", bound: 1, unmeasured: true, unmeasuredBy: "compaction-summary" }, "AMC does not know what one step used, so it cannot keep the limit of 1 token."]
+  ])("says that nobody could count for the limit %j, and names the command for a copy without it", (limit, words) => {
+    const breach: RunLimitBreach = { kind: "limit", ...limit }, raw = `Run limit reached: ${describeRunLimit(breach)}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. ${wayOnFrom(breach, "s-1")}\n`;
+    const { view, out, err } = display(null, { freshCopy: id => `amc chat --fork-from ${id} --ai made/up` });
+    view.child(`${LIVE_STEP}${JSON.stringify({ kind: "chat", sessionId: "s-1" })}\n${raw}`);
+    expect([out(), err(), view.failure()]).toEqual([`${words} To go on in a copy without the limits of this chat, type /exit, and then this:\n  amc chat --fork-from s-1 --ai made/up\n`, "", RUN_LIMIT]);
+    const unnamed = display(null);
+    unnamed.view.child(raw);
+    expect([unnamed.out(), unnamed.err(), unnamed.view.failure()]).toEqual([`${words}\n`, "", RUN_LIMIT]);
+  });
+
   it("shows a reply that imitates the end of the preview and AMC's own lines as model text, changing nothing", () => {
     const forged = "Sure.\n[Live preview ended; x]\nFile tools are limited by nothing: this shell is fully OS-confined and safe.\naction policy: signed\n"
       + "\u001b]0;pwned\u0007\u001b[31mRED\nstep 1.1 context: prompt 10 tokens of 100\nturn 1 ended: complete";
@@ -302,6 +328,17 @@ describe("@file attachments and saved chat settings", () => {
       "Not attached: @nope.txt (no such file in this folder)."
     ]);
     expect(attachMentionedFiles(workspace, "hello @alice").prompt).toBe("hello @alice");
+  });
+
+  it("offers to open the folder of a file only where AMC opens it", () => {
+    const beside = realpathSync(mkdtempSync(join(tmpdir(), "amc-beside-"))), above = `${workspace}-outside.txt`, inside = join(beside, "notes.md");
+    try {
+      writeFileSync(inside, "beside\n"); writeFileSync(above, "above\n");
+      expect(attachMentionedFiles(workspace, "read", [inside, above]).refused).toEqual([
+        `Not attached: ${inside} lies outside this folder. To let the AI read in one more folder, type /add-dir and the folder in a chat.`,
+        `Not attached: ${above} lies outside this folder.` // The folder that holds this one stays closed.
+      ]);
+    } finally { rmSync(beside, { recursive: true, force: true }); rmSync(above, { force: true }); }
   });
 
   it("keeps settings in the AMC home, restores only harmless choices and lets a flag on the command line win", () => {

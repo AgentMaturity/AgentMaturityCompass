@@ -28,6 +28,7 @@ import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
 import { tellsWhenDone } from "../../toolhub/checkSuggestions.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { failedChecks, watchedChange } from "../nativeChatSteps.js";
+import { stopsInWords } from "../nativeChatScope.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { readLine } from "./find.js";
 
@@ -156,9 +157,8 @@ async function taken({ workspace, question, say }: ChatCommandView, before: Read
 
 /** The limits that hold over all rounds, from the settings of the person or of this chat. */
 function limitWords(switches: readonly string[]): string {
-  const of = (name: string) => switches.map(one => new RegExp(`^${name}:([\\d.]+)$`).exec(one)?.[1]).find(Boolean), dollars = of("max-cost-usd"), tokens = of("max-tokens");
-  const limits = [...(dollars === undefined ? [] : [`${dollars} dollars`]), ...(tokens === undefined ? [] : [`${Number(tokens).toLocaleString("en-US")} tokens`])];
-  return limits.length === 0 ? "" : ` It stops at ${limits.join(" or ")}.`;
+  const { chat } = stopsInWords(switches.filter(one => /^max-(?:cost-usd|tokens):/.test(one)));
+  return chat === null ? "" : ` It stops at ${chat}.`;
 }
 
 /** Why AMC cannot watch a file with this name, or null. A word that is no file at all is told as one that AMC does not understand. */

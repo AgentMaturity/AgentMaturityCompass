@@ -13,9 +13,9 @@ These response fields are optional. Check for each field before displaying it.
 | Request | What a client can show |
 | --- | --- |
 | `GET /auth/me` | `osUser` names the computer account running AMC. It appears for an owner signed in on that computer. |
-| `GET /api/v1/native-tasks/options` | `earlier` describes permissions in an older folder. `earlierPaths: true` means the review offers new file paths. |
+| `GET /api/v1/native-tasks/options` | `earlier` describes permissions in an older folder. `earlierPaths: true` means the review offers new file paths. `stricter` describes permissions where the signed rules are strict on purpose, so offer no review there. |
 | `GET /api/v1/policy/ai-rules` | `earlier` explains what the AI can do until an owner signs the working rules. |
-| `GET /api/v1/policy/allowed-ais` | `ais[].addressChange` means the AI now uses another host. Task options show the same warning in `providers[].addressChange`. Ask an owner to check and renew the signed list. |
+| `GET /api/v1/policy/allowed-ais` | `address` names an address that is not the usual one, and `addressBefore` the one on the signed list after a move. `ais[].addressChange` means the AI now uses another address than the list names. Task options show the same warning in `providers[].addressChange`. Ask an owner to check and renew the signed list. A `POST` with new `ais` sends back in `addresses` each address that the page showed. AMC saves nothing when one of them has changed by then. |
 | `GET /api/v1/console/house-rules` | `noRuleSet: true` means the checked record shows no rule set was used. A null `ruleSet` alone leaves that question open. |
 | `GET /api/v1/chats/terminal/{session}` and native tasks | Each row of `memory.answersLeftOut` names a `message` and a `count` of earlier answers omitted. With `shortForm: true`, AMC omitted the summary and the count can be zero. The record keeps the full chat. |
 | Chat lists, search and helpers | `readFolders` maps chat numbers to folder names. Search hits and a helper’s `lastStep` can include `readFolder` while access remains open. |
@@ -26,7 +26,7 @@ For `POST /passport/verify`, send `file` with a workspace path or `data` with th
 | Code or reason | What to do |
 | --- | --- |
 | `AMC_RECORDS_BUSY_BEFORE_SEND` | Another program is writing this folder’s records. AMC sent nothing to an AI for this request. Wait and retry. |
-| `AMC_RECORDS_BUSY` | Another program is writing the records. Check the chat record before asking again. |
+| `AMC_RECORDS_BUSY` | Another program is writing the records. The question may already have gone to the AI. Look on the page **Evidence** before asking again. |
 | `COPY_BUSY` | Wait for other work to finish. Check whether the copy already exists before making another. |
 | `COPY_TOO_LARGE` | Run `amc backup preview` and check the [copy limits](BACKUPS.md). |
 | `COPY_TIMEOUT` | The archive operation ran out of time. Retry when the disk is less busy. |

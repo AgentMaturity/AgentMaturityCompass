@@ -41,7 +41,8 @@ vi.mock("../../src/net/tryWayOut.js", () => ({ tryWayOut: accounts.probe }));
 vi.mock("../../src/pairing/ownNetworks.js", () => ({ ownNetworks: () => [{ cidr: "192.168.7.0/24" }] }));
 vi.mock("../../src/studio/studioLifecycle.js", () => ({ assertPortFree: vi.fn() }));
 vi.mock("../../src/net/ownerFile.js", () => ({ ownHand: () => undefined, signOwnerFile: accounts.sign }));
-vi.mock("../../src/integrations/integrationStore.js", () => ({ loadIntegrationsConfig: () => ({ integrations: { channels: [{ id: "one", type: "slack_webhook", enabled: true }] } }) }));
+vi.mock("../../src/integrations/integrationStore.js", () => ({ loadIntegrationsConfig: () => ({ integrations: { channels: [{ id: "one", type: "slack_webhook", enabled: true },
+  { id: "two", type: "webhook", url: "http://alerts.example.org/amc", enabled: true }, { id: "three", type: "webhook", url: "http://localhost:9000/amc", enabled: true }] } }) }));
 
 ownHome();
 const ana = createUserRecord({ username: "Ana", roles: ["OWNER"], passwordHash: "fixture" });
@@ -158,12 +159,18 @@ test("an owner changing a password needs the linked phone and gets a new sign-in
   expect(accounts.give).toHaveBeenCalledOnce();
 });
 
-test("the network list names the host where this workspace sends questions", async () => {
-  vi.spyOn(workspaceAis, "placeOf").mockReturnValue({ baseUrl: "https://firm.example.org/ai", keyName: "FIRM_AI_API_KEY", own: true });
-  const reply = await send("network");
-  expect(reply.json?.data.addresses).toContainEqual({ name: "OpenAI", host: "firm.example.org" });
-  expect(reply.body).not.toContain("api.openai.com");
-  expect(reply.body).not.toContain("FIRM_AI_API_KEY");
+test("the network list names host and port of every address elsewhere, and nothing on this computer", async () => {
+  const messages = [{ name: "Messages (one)", host: "hooks.slack.com", port: 443 }, { name: "Messages (two)", host: "alerts.example.org", port: 80 }];
+  const place = vi.spyOn(workspaceAis, "placeOf");
+  const listed = async (baseUrl: string) => {
+    place.mockReturnValue({ baseUrl, keyName: "FIRM_AI_API_KEY", own: true });
+    const reply = await send("network");
+    for (const word of ["api.openai.com", "FIRM_AI_API_KEY", "bonn", "9000"]) expect(reply.body).not.toContain(word);
+    return reply.json?.data.addresses;
+  };
+  expect(await listed("https://firm.example.org:8443/bonn")).toEqual([{ name: "OpenAI", host: "firm.example.org", port: 8443 }, ...messages]);
+  expect(await listed("https://firm.example.org/bonn")).toEqual([{ name: "OpenAI", host: "firm.example.org", port: 443 }, ...messages]);
+  expect(await listed("http://127.0.0.1:4240/v1")).toEqual(messages);
 });
 
 test("opening to another device requires an offered network, a free port and pairing", async () => {

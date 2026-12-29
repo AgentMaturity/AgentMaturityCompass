@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { registerAutomationCommands } from "../../src/cli-automation-commands.js";
 import { ensureSigningKeys } from "../../src/crypto/keys.js";
+import { keysetAnchoring } from "../../src/keys/keyset.js";
 import { workspaceTrustVerdict } from "../../src/security/workspaceTrust.js";
+import { initToolsConfig } from "../../src/toolhub/toolhubValidators.js";
 import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
 
 const prompt = vi.hoisted(() => vi.fn());
@@ -23,6 +25,7 @@ test.each(["yes", "no", "changed", "known", "not listed"])("bare amc asks a pers
     clearAgentMarkersForTest();
     for (const variable of ["AMC_NO_MENU", "CI", "GITHUB_ACTIONS", "AMC_TRUST_WORKSPACE"]) vi.stubEnv(variable, "");
     ensureSigningKeys(local);
+    initToolsConfig(local);
     writeFileSync(join(local, "AGENTS.md"), "Confirm before making a change.");
     if (folder !== local) cpSync(local, folder, { recursive: true });
     if (answer === "not listed") writeFileSync(join(folder, ".amc/agents"), "This is no folder.");
@@ -48,11 +51,15 @@ test.each(["yes", "no", "changed", "known", "not listed"])("bare amc asks a pers
     } finally { process.stdin.isTTY = input; process.stdout.isTTY = output; }
     const admitted = answer === "yes" || answer === "known";
     expect(chat).toHaveBeenCalledTimes(Number(admitted));
+    // Only a yes takes the keys of the folder over.
+    expect(keysetAnchoring(folder).state).toBe({ yes: "adopted-unanchored", known: "committed" }[answer] ?? "none");
     expect(workspaceTrustVerdict(folder).state).toBe(admitted ? "trusted" : "first-use");
     if (answer === "known" || answer === "not listed") expect(prompt).not.toHaveBeenCalled();
     else {
       expect(prompt).toHaveBeenCalledWith([expect.objectContaining({ default: false, message: "Trust this folder on this computer?" })]);
-      expect(said.mock.calls.flat().join("")).toContain("AGENTS.md");
+      const words = said.mock.calls.flat().join("");
+      expect(words).toContain("AGENTS.md");
+      expect(words).toContain("\nCheck .amc/tools.yaml first. Its rules would apply with your rights.\n"); // The folder has no .amc/agents.yaml.
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

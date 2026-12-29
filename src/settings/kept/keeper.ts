@@ -55,6 +55,8 @@ interface Definition<C> extends Omit<Keeper, "open" | "refusal"> {
   /** The digest of these bytes, where it is not the one of the whole file. */
   readonly digestOf?: (bytes: Buffer) => string;
   readonly parse: (bytes: Buffer) => C;
+  /** Throws where a value that is new in `after` cannot be used. The file stays readable with one that it holds already. */
+  readonly fits?: (before: C, after: C) => void;
   readonly weakenings: (before: C, after: C) => readonly string[];
   readonly sign: (workspace: string, bytes: Buffer, seen: string, signing: Signing) => Promise<unknown>;
   readonly refusal?: Keeper["refusal"];
@@ -65,7 +67,7 @@ function valueAt(config: unknown, [step, ...rest]: readonly string[]): SettingVa
   return typeof config === "object" && config !== null ? valueAt((config as Readonly<Record<string, unknown>>)[step], rest) : null;
 }
 
-export function keeper<C>({ read, digestOf = sha256Hex, parse, weakenings, sign, refusal = () => null, ...file }: Definition<C>): Keeper {
+export function keeper<C>({ read, digestOf = sha256Hex, parse, fits = () => undefined, weakenings, sign, refusal = () => null, ...file }: Definition<C>): Keeper {
   /** A switch that the file does not name stands as AMC came with it. */
   const unset = (id: string): SettingValue | null => { const { control } = file.settings[id]!; return control.kind === "switch" ? control.default : null; };
   const steps = (id: string): string[] => file.settings[id]!.at.split(".");
@@ -83,15 +85,16 @@ export function keeper<C>({ read, digestOf = sha256Hex, parse, weakenings, sign,
       const now = read(workspace);
       if (now === null) return null;
       const before = parse(now.bytes);
+      const withThese = (changes: KeptValues): C => { const after = parse(changed(now.bytes, changes)); fits(before, after); return after; };
       return {
         digest: now.digest,
         // A file from before a setting was there does not name it. Then AMC works with the first value.
         values: Object.fromEntries(Object.entries(file.settings).map(([id, { control }]) => [id, valueAt(before, steps(id)) ?? control.default])),
-        weaker: changes => Object.keys(changes).filter(id => weakenings(before, parse(changed(now.bytes, { [id]: changes[id]! }))).length > 0),
+        weaker: changes => Object.keys(changes).filter(id => weakenings(before, withThese({ [id]: changes[id]! })).length > 0),
         looser: () => Object.entries(file.settings).filter(([id, { control }]) => weakenings(parse(changed(now.bytes, { [id]: control.default })), before).length > 0).map(([id]) => id),
         signedAt: now.signedAt,
         after: changes => digestOf(changed(now.bytes, changes)),
-        sign: async (changes, signing) => { await sign(workspace, changed(now.bytes, changes), now.digest, signing); }
+        sign: async (changes, signing) => { withThese(changes); await sign(workspace, changed(now.bytes, changes), now.digest, signing); }
       };
     }
   };

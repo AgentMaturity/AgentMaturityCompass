@@ -12,6 +12,7 @@ import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import { startingToolsConfig } from "../src/setup/startingRules.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { SessionService } from "../src/session/sessionService.js";
+import * as copyFolder from "../src/studio/chatCopyFolder.js";
 import { placeInCopy } from "../src/session/chatCopyRow.js";
 import { IN_COPY } from "../src/cli/copyOption.js";
 import { copyTop } from "../src/toolhub/copyPlaces.js";
@@ -69,6 +70,15 @@ test.each(["--delegate", "--validate=tests", "--preset", "program"])("a chat wit
   await expect(chat.run("garden")).rejects.toThrow(/Start amc chat without them/);
   expect(list).not.toHaveBeenCalled();
   expect(chat.change).not.toHaveBeenCalled();
+});
+
+test("/worktree says that the agent's own rules leave no copy before it asks for Git", async () => {
+  rmSync(join(workspace, ".git"), { recursive: true });
+  const own = vi.spyOn(copyFolder, "whyNotInCopy").mockReturnValueOnce("This agent may use files in one folder only, so it cannot work in a copy.");
+  try {
+    await expect(terminal().run("garden")).rejects.toThrow("This agent may use files in one folder only, so it cannot work in a copy. No copy was made.");
+    await expect(terminal().run("garden")).rejects.toThrow(/needs Git/);
+  } finally { own.mockRestore(); }
 });
 
 test.each([null, "garden", ""])("a choice from the worktree list selects %s", async chosen => {

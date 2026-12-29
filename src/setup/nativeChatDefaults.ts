@@ -197,7 +197,9 @@ export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "s
   const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, mine, asked)));
   const kept = typed.session === undefined ? copyStops(usual.stop, copied) : joinStops(usual.stop, loadChatSettings(workspace, typed.session)?.stop?.split(" "));
   const chosen = copied && typed.set ? programOptions(ai.provider, asked).stop : undefined;
-  const stop = joinStops(typed.stop, joinStops(chosen, kept));
+  // What an organisation set is the most that counts, also beside a larger one that was typed or kept.
+  const most = programOptions(ai.provider, recordedChoices(chatChoices(ai, settingsFrom({})))).stop;
+  const stop = joinStops(copyStops(most, typed.stop), joinStops(chosen, kept));
   const holds = contextWindow ?? (ai.provider === "ollama" && autoCompact === false && typed.session === undefined ? usual.contextWindow?.toString() : undefined);
   if (contextWindow !== undefined || compactThreshold !== undefined || keepRecentSteps !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow: holds, compactThreshold, keepRecentSteps, autoCompact, stop };
   return { stop, contextWindow: typed.session === undefined ? usual.contextWindow?.toString() : undefined, compactThreshold: usual.compactThreshold?.toString(), keepRecentSteps: usual.keepRecentSteps?.toString(), autoCompact: usual.autoCompact };

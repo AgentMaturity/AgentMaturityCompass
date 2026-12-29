@@ -5,6 +5,7 @@ import { beforeEach, afterEach, test, expect, vi } from "vitest";
 import { registerRulesCommands } from "../src/cli-rules-commands.js";
 import { registerFenceCommands } from "../src/cli-fence-commands.js";
 import { ListRefusal } from "../src/rules/listRefusal.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 const io = vi.hoisted(() => ({
   view: vi.fn(),
@@ -124,6 +125,16 @@ test("show and try do not sign and folders disclose a closed grant", async () =>
   io.view.mockReturnValue({ digest: null });
   expect(JSON.parse(await run("rules", "folders", "--json")).code).toBe("RULES_NOT_TRUSTED");
   expect(io.sign).not.toHaveBeenCalled();
+});
+test("a question without an answer ends every change in one plain sentence", async () => {
+  for (const words of ["rules never echo", "rules folders add docs", "sandbox sites add example.org", "sandbox servers on"]) {
+    process.exitCode = 0;
+    io.sign.mockRejectedValueOnce(unanswered());
+    expect(await run(...words.split(" ")), words).toBe(UNANSWERED);
+    expect(process.exitCode, words).toBe(1);
+  }
+  io.sign.mockRejectedValueOnce(unanswered());
+  expect(JSON.parse(await run("rules", "never", "echo", "--json"))).toMatchObject({ ok: false, message: UNANSWERED });
 });
 test("changes require a person and distinguish exact commands from prefixes", async () => {
   io.person.mockReturnValueOnce("No person here");

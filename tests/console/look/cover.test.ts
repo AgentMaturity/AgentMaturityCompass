@@ -263,6 +263,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
     });
   });
 
+  const ts = Date.now(), others = ["olga", "petra", "kiosk", "jonas", "ruth"];
+  const owner = { ...OWNER, username: "maya", ownerNotices: [{ kind: "new-owner", ts, username: "olga", osUser: "kiosk" }, { kind: "new-password", ts, username: "olga", by: "petra" }] };
+  const stops = {
+    "/api/v1/runtime/kill-switch": { active: true, unverifiable: 0, kills: [{ killId: "stop1", scope: { kind: "workspace", id: "workspace" }, mode: "stop_all",
+      reason: "Look at the invoices", issuedBy: "jonas", issuedTs: ts, signature: "signed" }] },
+    "/api/v1/fleet/freeze/status": { active: true, agentId: "default", incidentIds: ["one"], incidents: [{ incidentId: "one", createdTs: ts, reason: "A wrong file", frozenBy: "ruth (at a terminal)" }] }
+  };
+  for (const to of ["users", "home", "chat"]) test(`the messages at the top name nobody under the cover on ./${to}`, () =>
+    withLook(browser, async ({ page, console: base }) => {
+      const named = async () => {
+        await page.locator("#ownerNotices").waitFor();
+        await page.locator(".stop-band").filter({ hasText: "A wrong file" }).waitFor();
+        const words = await page.locator("body").innerText();
+        return others.filter(one => words.includes(one));
+      };
+      await page.goto(`${base}/${to}`);
+      expect(await named()).toEqual(others);
+      await cover(page);
+      expect(await named()).toEqual([]);
+      expect(await page.locator("#ownerNotices").innerText()).toContain("[name] is an owner now");
+      expect(await page.locator(".stop-band").innerText()).toMatch(/\. \[name\] did this at .+ \[name\] did this at /s);
+      await page.reload();
+      expect(await named()).toEqual([]);
+      await page.locator("#cover-sign").click();
+      expect(await named()).toEqual(others);
+    }, {}, { me: owner, instead: path => (path in stops ? { status: 200, body: { ok: true, data: stops[path as keyof typeof stops] } } : false) }));
+
   for (const [section, pages] of sections()) test(`the other pages in ${section} open`, () =>
     openAll(pages.map(({ to }) => to).filter(to => !namedPages.has(to))));
   test("every part of the settings opens, and the form of a plan", () =>

@@ -9,7 +9,7 @@ import { copyPassword, inspectable, newCopyPassword, nobodyToAsk } from "./cli/c
 import { copyFolder, listCopies, newPlace, readBack } from "./ops/backup/copyDesk.js";
 import { readContainedStream } from "./utils/containedFs.js";
 import { boundedRead } from "./utils/boundedRead.js";
-import { backupBusy, BackupReadError, BackupSizeError } from "./ops/backup/backupLimits.js";
+import { BackupReadError } from "./ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "./security/safeTarArchive.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
@@ -168,8 +168,9 @@ export function registerCopyCommands(backup: Command): void {
     .action(async (opts: { workspace?: string; out?: string }) => {
       try { await create(opts); }
       catch (error) {
-        if (backupBusy(error) || error instanceof BackupSizeError || error instanceof BackupReadError || error instanceof ArchiveTimeout) return wrong(inspectable(error));
-        wrong(inspectable(error) + " Check the folder and passwords, then try again with a new file outside this folder.");
+        // A whole sentence names its own next step. Only the bare words of a fault need one.
+        const why = inspectable(error);
+        wrong(why.endsWith(".") ? why : `${why}. Check the folder and passwords, then try again with a new file outside this folder.`);
       }
     });
   backup.command("try").description("See whether a copy of this workspace opens and is whole").argument("<file>", "a name from amc backup list, or a path to a copy").action(tryOne);

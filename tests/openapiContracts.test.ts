@@ -19,6 +19,13 @@ describe("full OpenAPI contract", () => {
     for (const method of [path.get, path.post]) expect(method).toMatchObject({ security: [{ sessionCookie: [] }] });
     for (const name of ["x-amc-native-intent", "x-amc-native-csrf", "Origin"])
       expect(path.post).toMatchObject({ parameters: expect.arrayContaining([expect.objectContaining({ name, required: true })]) });
+    const schema = ["responses", "200", "content", "application/json", "schema", "properties", "data", "properties"];
+    for (const rows of ["ais", "choices"]) {
+      expect(path.get).toHaveProperty([...schema, rows, "items", "properties"], expect.objectContaining({ address: expect.any(Object), addressBefore: expect.any(Object) }));
+      expect(path.get).toHaveProperty([...schema, rows, "items", "required"], expect.not.arrayContaining(["address"]));
+    }
+    expect(path.post).toHaveProperty(["requestBody", "content", "application/json", "schema", "oneOf", 0], expect.objectContaining({ additionalProperties: false,
+      required: ["expectedRegistrySha256", "clientRequestId", "ais"], properties: expect.objectContaining({ addresses: expect.objectContaining({ additionalProperties: { type: "string" } }) }) }));
   });
   test("personal program chats take only a local session and require native mutation headers", () => {
     const { paths } = generateFullOpenApiSpec();

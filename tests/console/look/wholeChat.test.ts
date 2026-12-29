@@ -4,7 +4,7 @@ import { neededPaper } from "../../../src/console/assets/chat/needed.js";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ChatStandIn } from "./chatStandIn.js";
-import { CLAUDE, clinic, withChat } from "./clinic.js";
+import { CLAUDE, clinic, drafts, holdReplacement, withChat } from "./clinic.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 /** A chat with a folder goes on in a copy that has all of its steps. */
@@ -350,7 +350,7 @@ function refusedTurn() {
   return { chats, id, question: "What sizes of gloves are there?" };
 }
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "another chat and back", "reload"])("the refused question waits in the copy during a slow opening (%s)", async leave => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "another chat and back", "reload", "a stopped reload"])("the refused question waits in the copy during a slow opening (%s)", async leave => {
   const browser = await startBrowser(), { chats, id, question } = refusedTurn();
   try {
     await withChat(browser, async ({ page }) => {
@@ -372,8 +372,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "ano
         const copy = await reading;
         await page.waitForURL(url => url.searchParams.get("chat") === copy);
         expect(await box.inputValue()).toBe("");
-        if (leave === "reload") await page.reload({ waitUntil: "commit" });
-        else {
+        if (leave.endsWith("reload")) {
+          // The page that is left runs on until AMC has sent the new one, and it still hears from AMC.
+          await page.route("**/console/chat?*", async route => { release(); await new Promise(resolve => { setTimeout(resolve, 500); }); await route.fallback(); }, { times: 1 });
+          if (leave === "reload") await page.reload({ waitUntil: "commit" });
+          else await page.evaluate(() => { location.reload(); setTimeout(() => window.stop(), 300); });
+        } else {
           await box.fill(next);
           expect(await button(page, "Send").isDisabled()).toBe(true);
           await box.press("Enter");
@@ -392,9 +396,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "ano
           }
         }
       } finally { release(); }
-      await words(page, "Gloves cost 4.").waitFor();
-      expect(await box.inputValue()).toBe(leave === "reload" ? question : question + "\n\n" + next);
-      expect(chats.sent.filter(row => row.path.endsWith("/turn"))).toHaveLength(1);
+      const goesOut = leave === "a stopped reload"; // the page stays, so nothing came between
+      await words(page, goesOut ? "This is a made-up answer." : "Gloves cost 4.").waitFor();
+      expect(await box.inputValue()).toBe(goesOut ? "" : leave === "reload" ? question : question + "\n\n" + next);
+      expect(chats.sent.filter(row => row.path.endsWith("/turn"))).toHaveLength(goesOut ? 2 : 1);
     }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
   } finally { await browser.close(); }
 }, BUSY_MAC);
@@ -427,6 +432,78 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["changed", "cleared"
       ]);
       expect(await box.inputValue()).toBe(draft);
       expect(await page.evaluate(`import("./assets/chat/bar.js").then(({ draft }) => [draft("${id}"), draft("${copy}")])`)).toEqual(["", draft]);
+    }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "a mistake, then the list", "a mistake, then the same press", "a reload"])("the words stand in the copy before it is open (%s)", async how => {
+  const browser = await startBrowser(), { chats, id, question } = refusedTurn(), fails = how.startsWith("a mistake"), next = "And the price of masks?";
+  try {
+    await withChat(browser, async ({ page }) => {
+      const box = page.locator("#c-in"), press = button(page, "Go on under the new rules"), row = (chat: string) => page.locator(`.c-list .c-open[data-native-task-id="${chat}"]`);
+      const forks = () => chats.sent.filter(({ path }) => path.endsWith("/fork")).length;
+      await box.fill(question);
+      await box.press("Enter");
+      await press.waitFor();
+      const { reading, release } = await holdReplacement(page, id, fails);
+      let copy: string;
+      try {
+        await press.click();
+        copy = await reading;
+        expect(await drafts(page, id, copy)).toEqual([question, question]);
+        await box.fill(next);
+        const both = `${question}\n\n${next}`;
+        expect(await drafts(page, id, copy)).toEqual([both, both]); // the old one keeps them until the copy stands open
+        if (how === "another chat") {
+          await page.locator(".c-list .c-open", { hasText: "Holiday opening hours" }).first().click();
+          await page.getByRole("heading", { level: 1, name: "Holiday opening hours" }).waitFor();
+          expect(await box.inputValue()).toBe("");
+        } else if (how === "a reload") {
+          await page.reload({ waitUntil: "commit" });
+          await button(page, "Open the next chat").waitFor();
+        }
+      } finally { release(); }
+      if (fails) {
+        await page.locator('[data-act="new-rules"]:enabled').waitFor();
+        expect(await box.inputValue()).toBe(next);
+      }
+      const again = how === "a mistake, then the same press";
+      await (again ? press : how === "a reload" ? button(page, "Open the next chat") : row(copy)).click();
+      await page.waitForURL(url => url.searchParams.get("chat") === copy);
+      if (again) await words(page, "This is a made-up answer.").waitFor(); // the question went out in the copy, as after a first press
+      else await words(page, "Gloves cost 4.").waitFor();
+      const left = again ? next : `${question}\n\n${next}`;
+      expect(await box.inputValue()).toBe(left);
+      expect(await drafts(page, id, copy)).toEqual(["", left]);
+      expect(forks()).toBe(1);
+      expect(chats.sent.filter(({ path }) => path.endsWith("/turn")).map(({ path }) => path.split("/").at(-2))).toEqual(again ? [id, copy] : [id]);
+    }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a message that waits goes along under the new rules", async () => {
+  const browser = await startBrowser(), { chats, id } = withFolder(NOW, { say: (question) => ({ text: `This is the answer to: ${question}`, waitAt: 12 }) });
+  try {
+    await withChat(browser, async ({ page }) => {
+      const box = page.locator("#c-in"), list = page.getByRole("group", { name: "Messages that wait" }), chat = chats.chats.get(id)!;
+      await box.fill("One");
+      await box.press("Enter");
+      await page.locator("#c-live").getByText("This is").waitFor();
+      await box.fill("Two");
+      await button(page, "After this answer").click();
+      await list.waitFor();
+      chat.view = { ...chat.view, toolsDigest: BEFORE };
+      await expect.poll(() => typeof chat.goOn).toBe("function");
+      chat.goOn!();
+      const press = button(page, "Go on under the new rules");
+      await press.waitFor();
+      expect(await list.innerText()).toMatch(/1 message waits\s+It waits for you\.\s+Two/);
+      await press.click();
+      await page.getByText("From here the new rules count.", { exact: true }).first().waitFor();
+      expect(await list.innerText()).toMatch(/1 message waits\s+It waits for you\.\s+Two/);
+      await button(page, "Send it").click();
+      await expect.poll(() => chats.sent.filter(({ path }) => path.endsWith("/turn")).map(({ path, body }) => [path.split("/").at(-2) === id, body.prompt])).toEqual([[true, "One"], [false, "Two"]]);
+      await list.waitFor({ state: "detached" });
     }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
   } finally { await browser.close(); }
 }, BUSY_MAC);
