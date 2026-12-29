@@ -55,7 +55,7 @@ export interface ChatDisplay {
 const LIVE_HEADER = new RegExp(`^${LIVE_FRAME}Live reply · session \\S+ · provisional`);
 const LIVE_END = `\n${LIVE_FRAME}[Live preview `;
 const LIVE_CLOSED = new RegExp(`^${LIVE_FRAME}\\[Live preview (ended|truncated)`);
-const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/, /^delegat(es|ion) (have|run|is offered|limited|may|receive|are scoped|stop conditions)\b/];
+const SETUP = [/^run limits: /, /^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/, /^delegat(es|ion) (have|run|is offered|limited|may|receive|are scoped|stop conditions)\b/];
 /** A line about the set-up of a run, which the chat says itself at its start. */
 /** What `failure()` says when the chat reached a limit that somebody set for it. */
 export const RUN_LIMIT = "RUN_LIMIT";
@@ -84,6 +84,16 @@ function shorterWords(notice: string): string | null {
   } AMC could not make it shorter by itself, because your own messages and the last steps stay as they are.${
     notice.endsWith(" (local chat)") ? " If the next question has no room, the AI no longer gets its oldest answers." : ""
   } /compact makes a short form, and /new starts a new chat.`;
+}
+/** Why the chat stopped at a limit that somebody set for it, and the command that goes on with it. No larger number helps where nobody could count. */
+function limitReached(line: string): { readonly words: string; readonly way: string | undefined } | null {
+  const [, what, most, about, unknown] = /^Run limit reached: ([a-z-]+):([\d.]+)(?: \((?:(about)\b|(a ))[^)]*\))?\. /.exec(line) ?? [];
+  if (what === undefined) return null;
+  const tokens = what === "max-tokens", amount = tokens ? `${Number(most).toLocaleString("en-US")} tokens` : `${most} dollars`;
+  if (unknown !== undefined) return { words: `AMC does not know what one of the steps ${tokens ? "used" : "cost"}, so it cannot hold this chat to its limit of ${amount}. /new starts a new chat.`, way: undefined };
+  const reached = what === "max-turns" ? "This chat reached its number of answers." : what === "timeout-ms" ? "This answer reached its longest time."
+    : `This chat went past ${amount}, the limit that it has.${about === undefined ? "" : " A request that was stopped or failed counts by an estimate."}`;
+  return { words: `${reached} To go on with it, type /exit, and then this:`, way: / larger limit: (--session \S+ --stop \S+)$/.exec(line)?.[1] };
 }
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const WAITS = "Waiting for the AI";
@@ -263,13 +273,11 @@ export function createChatDisplay(options: {
     const refused = /^(CONFIGURATION_MISMATCH|LIVE_WRITER|SEALED|MISSING|TAMPERED): /.exec(text);
     if (refused) { clear(); failure = refused[1]!; return; }
     if (/^UNRECOVERED: .*: session is not stale /.test(text)) { clear(); failure = BROKE_OFF_JUST_NOW; return; }
-    const limit = /^Run limit reached: max-(tokens|cost-usd):([\d.]+)(?: \((about)[^)]*\))?\. .*larger limit: (--session \S+ --stop \S+)$/.exec(text);
-    if (limit) {
+    const limit = limitReached(text);
+    if (limit !== null) {
       clear(); failure = RUN_LIMIT;
-      const [, what, most, about, way] = limit;
-      wrapLine(`This chat went past ${what === "tokens" ? `${Number(most).toLocaleString("en-US")} tokens` : `${most} dollars`}, the limit that it has.${
-        about ? " A request that was stopped or failed counts by an estimate." : ""} To go on with it, type /exit, and then this:`, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
-      out(`  amc chat ${way}\n`); // in one piece, so that it can be copied
+      wrapLine(limit.words, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
+      if (limit.way !== undefined) out(`  amc chat ${limit.way}\n`); // in one piece, so that it can be copied
       return;
     }
     const notice = /^ {2}step \S+ automatic compaction: (.+)$/.exec(text);

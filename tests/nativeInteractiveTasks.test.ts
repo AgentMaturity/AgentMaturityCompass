@@ -195,7 +195,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       expect(copy?.binary).toBe("amc");
       expect(copy?.argv.slice(0, 2)).toEqual(["agent-loop", "chat"]);
       const next = await terminal(root, copy!.argv.slice(2), [
-        { waitFor: "you> ", send: "again\r" }, { waitFor: "you> ", send: "/exit\r" }
+        { waitFor: "you> ", send: "again\r" }, { waitFor: "you> ", send: "/status all\r" }, { waitFor: "you> ", send: "/exit\r" }
       ]);
       expect(next.code, next.output).toBe(0);
       expect(next.output).toContain("other:4b · reply recorded");
@@ -205,7 +205,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       expect(asked[0]).not.toContain('"role":"tool"');
       expect(readNativeSessionEvents(root, parent)).toEqual(before);
       for (const pair of ["--max-steps 7", "--stop max-tokens:12000", "--command-minutes 3", "--command-output-kb 16"]) expect(command).toContain(pair);
-      expect(next.output).toContain("run limits: max-tokens:12000");
+      expect(next.output).toContain("Run limits: max-tokens:12000.");
     } finally { server.closeAllConnections(); server.close(); }
   }, 220_000);
 

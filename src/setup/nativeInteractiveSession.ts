@@ -653,7 +653,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       repeats.answered(ending?.reason === "complete" && !outcome.truncated && !noAnswer);
       const check = checkEnd(summary, ending, outcome);
       check.lines.forEach(say);
-      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: changedUnchecked(cwd, summary, ending?.turn) }));
+      if (!limited || ending !== undefined) say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: changedUnchecked(cwd, summary, ending?.turn) }));
       const thought = chatDisplay.unseenThoughts();
       if (thought !== null) say(chalk.dim(`The AI thought for ${thought} second${thought === 1 ? "" : "s"}. ${process.env.TERM === "dumb" ? "/show thinking" : thinkingKey()} shows it.`));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.

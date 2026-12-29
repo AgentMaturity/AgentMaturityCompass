@@ -59,6 +59,26 @@ test("/status counts the open chat before and after the first answer in a copy a
   } finally { start.mockRestore(); }
 }, 60_000);
 
+test("a question after a reached limit gets the reason in plain words and no report", async () => {
+  const make = display.createChatDisplay;
+  const start = vi.spyOn(display, "createChatDisplay").mockImplementationOnce(options => {
+    const view = make(options);
+    let asked = 0;
+    amcPrints(argv => {
+      if (argv.includes("run") && ++asked === 2) view.child("Run limit reached: max-turns:1. The signed loop/cancel row names it; queued work was dropped and no more is admitted. To go on, use the session again with a larger limit: --session session-1 --stop max-turns:2\n");
+      return undefined;
+    });
+    amcEnds(argv => argv.includes("run") && asked === 2 ? 4 : undefined);
+    return view;
+  });
+  try {
+    const talked = await chat("Hello", "And now?");
+    expect(talked.lines.filter(line => line.includes("reply recorded")), "only the first question has an answer").toHaveLength(1);
+    expect(talked.said).toContain("Stopped. What was done until here is recorded. /inspect shows it.");
+    expect(talked.said).not.toMatch(/Recorded session usage|Task completion|no recorded ending/);
+  } finally { start.mockRestore(); }
+}, 60_000);
+
 test("a chat is found by a word of its name, shows its last words, and goes on", async () => {
   seed("letters", "Write a letter to the bank", "Dear bank,"); seed("invoice", "The March invoice\u001b[2J\n\n  is \"wrong\"", "It says **12**.");
   const talked = await chat("/resume INVOICE march", "And now?");

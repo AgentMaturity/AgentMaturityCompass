@@ -10,6 +10,7 @@ import { chatUsageTotals, renderExitSummary, renderTurnFooter } from "../src/set
 import { renderMarkdown, wrapLine } from "../src/utils/terminalMarkdown.js";
 import { colourCode } from "../src/utils/terminalCode.js";
 import { toolsetConfinementNotice } from "../src/agent/agentToolset.js";
+import { describeRunLimit, wayOnFrom, type RunLimitBreach } from "../src/agent/runLimits.js";
 import { LIVE_FRAME, LiveTextPreview, type LiveTextPreviewEvent } from "../src/llm/adapter/liveTextPreview.js";
 
 // Plain colour so assertions read the words; colour itself is chalk's (NO_COLOR, TERM=dumb and a pipe turn it off).
@@ -223,6 +224,23 @@ describe("chat display of a turn child's stderr", () => {
     expect(out()).toContain("AMC made the older part shorter and asks again.");
     expect(out()).toContain("Older pictures left the memory of the AI");
     expect(out() + err()).not.toMatch(/automatic compaction|declared tokens/);
+  });
+
+  const onward = " To go on with it, type /exit, and then this:\n  amc chat --session 3f2a --stop";
+  it.each<[Omit<RunLimitBreach, "kind">, string]>([
+    [{ condition: "max-tokens", bound: 4000 }, `This chat went past 4,000 tokens, the limit that it has.${onward} max-tokens:8000`],
+    [{ condition: "max-cost-usd", bound: 2, about: true }, `This chat went past 2 dollars, the limit that it has. A request that was stopped or failed counts by an estimate.${onward} max-cost-usd:4`],
+    [{ condition: "max-turns", bound: 1 }, `This chat reached its number of answers.${onward} max-turns:2`],
+    [{ condition: "deadline", bound: 100 }, `This answer reached its longest time.${onward} timeout-ms:200`],
+    [{ condition: "max-tokens", bound: 900, unmeasured: true }, "AMC does not know what one of the steps used, so it cannot hold this chat to its limit of 900 tokens. /new starts a new chat."],
+    [{ condition: "max-cost-usd", bound: 2, unmeasured: true }, "AMC does not know what one of the steps cost, so it cannot hold this chat to its limit of 2 dollars. /new starts a new chat."]
+  ])("says in plain words that the chat reached the limit %j", (reached, words) => {
+    const { view, out, err } = display(null), breach = { kind: "limit", ...reached } as const;
+    view.child(`run limits: max-turns:1; a breach ends the run with a signed limit cause\nRun limit reached: ${describeRunLimit(breach)}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. ${wayOnFrom(breach, "3f2a")}\n`);
+    view.end();
+    expect(out()).toBe(`${words}\n`);
+    expect(err()).toBe("");
+    expect(view.failure()).toBe("RUN_LIMIT");
   });
 
   it("shows a reply that imitates the end of the preview and AMC's own lines as model text, changing nothing", () => {
