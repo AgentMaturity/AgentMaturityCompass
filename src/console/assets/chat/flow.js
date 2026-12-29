@@ -238,12 +238,13 @@ export async function learnMore(api) {
 
 /** What the person has in hand for the next message of the open chat, as far as it is not what every chat begins with. */
 function inHand(state) {
-  const first = stateFor(state, state.chat), { files, change, tune, ai, way, beforePlan, web } = state;
-  return { typed: field()?.value ?? first.typed, files, change, tune, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
+  const first = stateFor(state, state.chat), { files, change, tune, ai, way, beforePlan, web, declined } = state;
+  return { typed: field()?.value ?? first.typed, files, change, tune, declined, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
 }
 
 /** @param {string} id of the chat, or "new"
- *  @param {boolean} [again] the open chat is read again, and what the person has in hand stays
+ *  @param {boolean | { can: object, start?: object }} [again] the open chat is read again, and what the person has in hand stays.
+ *    With `can` the rules changed: what AMC can do now counts from the moment when the chat is read too. `start`: what a new chat keeps on top
  *  @param {boolean} [instead] this chat takes the place of the open one, and what the person typed until now goes along */
 export async function openChat(api, id, how = "pushState", again = false, instead = false) {
   if (Object.values(api.state.decisions ?? {}).some(item => item.sending)) return api.toast("Wait for AMC to confirm your answer.");
@@ -258,7 +259,9 @@ export async function openChat(api, id, how = "pushState", again = false, instea
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const { open } = api.state, typed = instead && open !== id && (draft(open) || field()?.value);
   if (typed) { keepDraft(id, typed); keepDraft(open, ""); }
-  const next = { ...stateFor(api.state, chat), ...(typed && { typed }), ...(again && inHand(api.state)) };
+  const hand = again && inHand(api.state);
+  if (again.can) api.set({ can: again.can });
+  const next = { ...stateFor(api.state, chat), ...(typed && { typed }), ...hand, ...again.start };
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   if (!again) write(""); // else the frame would carry the words into the next chat

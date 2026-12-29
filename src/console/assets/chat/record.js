@@ -11,6 +11,7 @@ import { serverWords } from "./fails.js";
 import { failFor, leave, learnMore, now, openChat, put } from "./flow.js";
 import { requests } from "./requests.js";
 import { onlyPrograms } from "./servers.js";
+import { fromAddress } from "./setups.js";
 import { changedFiles } from "./workFacts.js";
 import { changesLink, filesLink } from "./workView.js";
 import { forkWhole } from "./whole.js";
@@ -235,10 +236,15 @@ export async function rulesAgain(api) {
   const free = () => { const { state } = api; return !state.signedOut && !state.readOnly && !state.stale && !state.pending && !state.changing && !state.steering && !state.sent
     && !state.two && !now(state).busy && !Object.values(state.decisions ?? {}).some(({ sending }) => sending); };
   if (document.hidden || !free()) return;
-  const { chat, can: { scope: was } } = api.state, can = await options();
+  const { chat, setup, can: { scope: was } } = api.state, can = await options();
   if (!free() || api.state.chat !== chat || can.scope?.digest === was?.digest && can.scope?.ready === was?.ready) return;
-  api.set({ can });
-  await openChat(api, api.state.open, "replaceState", true);
+  const start = !chat && setup ? await sameSetup(api, can, setup) : {};
+  if (free() && api.state.chat === chat && api.state.setup === setup) await openChat(api, api.state.open, "replaceState", { can, start });
+}
+/** A new chat keeps its set-up under the new rules, or AMC says why it cannot. What the person chose on top of it stays too. */
+async function sameSetup(api, can, { name }) {
+  const { tune: _own, notice, ...start } = await fromAddress({ ...api.state, can }, name);
+  return { ...start, ...(notice && { notice }) };
 }
 
 export const recordActs = {
