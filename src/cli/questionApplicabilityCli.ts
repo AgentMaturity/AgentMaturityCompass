@@ -30,7 +30,7 @@ export function markQuestionApplicability(
   } catch (error: unknown) {
     const message = toErrorMessage(error);
     console.error(chalk.red(/vault|locked|passphrase|key/i.test(message)
-      ? "This change is signed with the vault, and the vault is locked. Unlock it with amc vault unlock, then run this again."
+      ? "AMC signs this change with the keys of this folder, and they are locked. Type it at a terminal, where AMC asks for them, or set AMC_VAULT_PASSPHRASE_FILE."
       : message));
     process.exit(1);
   }

@@ -16,6 +16,7 @@ import { serveDashboard } from "./dashboard/serve.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { pathExists, readUtf8 } from "./utils/fs.js";
+import { isVaultLockedError } from "./vault/vaultLockedError.js";
 import { runAttackPlugins, listAttackPlugins, renderAttackPluginReport } from "./redteam/attackPlugins.js";
 import { runRedTeam, renderRedTeamMarkdown, listStrategies, redTeamExtras, withRedTeamExtras, type RedTeamExtraOptions } from "./redteam/index.js";
 import { registerTransparencyReportCommands } from "./transparency/transparencyReportCli.js";
@@ -1116,6 +1117,7 @@ export function registerLateStageCliCommands({
         console.log(out.badge);
         printClaimResult(unverifiedClaim("passport:badge", 1), { stderr: true });
       } catch (error) {
+        if (isVaultLockedError(error)) throw error; // a person at a terminal is asked for the key store (src/vault/operatorContext.ts)
         console.error(chalk.yellow(`No badge for agent '${agentId}': ${toErrorMessage(error)}`));
         console.error(chalk.gray("Record an assessment first (amc run), then run amc badge again."));
         process.exitCode = 1;

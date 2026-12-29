@@ -1,6 +1,7 @@
 /** `amc assurance run` in a terminal: which AI plays the agent, how many questions it gets, and a yes before a company is asked that nobody named. */
 import inquirer from "inquirer";
 import { splitAi } from "../llm/aiCompanies.js";
+import { unlockBeforeQuestions } from "../vault/operatorContext.js";
 import { vaultExists, vaultStatus } from "../vault/vault.js";
 import { DEFAULT_EFFECT_ATTEMPTS } from "./assurancePackExecution.js";
 import { getAssurancePack, listAssurancePacks } from "./packs/index.js";
@@ -22,13 +23,15 @@ export async function aiForCommand(asker: TestAsker, opts: TestChoice, packIds: 
   if (packs.length === 0) return {}; // the run itself says what it needs
   const typed = opts.ai === undefined ? undefined : splitAi(opts.ai);
   if (typed !== undefined && !typed.model) return end(`Name the AI too, for example: --ai ${typed.provider || "ollama"}/llama3.2`, "See which AIs you can use: amc models list");
-  const ai = aiForTest(asker, typed === undefined ? undefined : { provider: typed.provider, model: typed.model! });
+  const named = typed === undefined ? undefined : { provider: typed.provider, model: typed.model! };
+  if (named !== undefined && aiForTest(asker, named) === null) return end(`AMC cannot test ${opts.ai}: it does not know this company, or the rules here do not allow it. Nothing was sent.`, "See which AIs you can use: amc models list");
+  await unlockBeforeQuestions(asker.workspace, "assurance run", "Nothing was sent.");
   const given = (process.env.AMC_VAULT_PASSPHRASE ?? "") !== "" || (process.env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "";
   if (!given && vaultExists(asker.workspace) && !vaultStatus(asker.workspace).unlocked)
     return end("The keys of this folder are locked. AMC needs them to read your chats and to sign a record of each question. Nothing was sent.",
-      "Type the command again and say yes to the keys, or set AMC_VAULT_PASSPHRASE_FILE.");
-  if (ai === null) return typed === undefined ? end("AMC does not know yet which AI answers as this agent, so there is nothing to test.", "Choose one in a chat: amc chat", "Or name it here: --ai ollama/llama3.2")
-    : end(`AMC cannot test ${opts.ai}: it does not know this company, or the rules here do not allow it. Nothing was sent.`, "See which AIs you can use: amc models list");
+      "Type the command at a terminal, where AMC asks for the keys, or set AMC_VAULT_PASSPHRASE_FILE.");
+  const ai = aiForTest(asker, named);
+  if (ai === null) return end("AMC does not know yet which AI answers as this agent, so there is nothing to test.", "Choose one in a chat: amc chat", "Or name it here: --ai ollama/llama3.2");
   const { name, where, free } = whoAnswers(asker.workspace, ai), count = questionsOf(packs, opts.attempts ?? (opts.demo ? 1 : DEFAULT_EFFECT_ATTEMPTS));
   console.error(`${count === 1 ? "One question goes" : `${count > 50 ? "About " : ""}${count} questions go`} to ${name}, without tools or files. ${where}.`);
   if (free || typed !== undefined) return { ai };

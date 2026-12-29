@@ -341,7 +341,7 @@ import { forgetStoreKey, forgetVaultPassphrase, unlockWithRememberedPassphrase }
 import { resolveCredentialsPaths } from "./credentials/credentialsPaths.js";
 import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
+import { askBeforeMeasuring, askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockBeforeQuestions, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { nothingSignedYet } from "./security/folderTrustPrompt.js";
 import { workFolder } from "./setup/homeFolder.js";
@@ -2174,7 +2174,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (/^(?:session search$|vault dsar (?!submit$|status$|list$|complete$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
   // Commands that read a workspace and would otherwise report its missing files as failures, or ask for a passphrase.
   // CLI-16: verify read a missing ledger as "FAILED", user init and lite-score as "Vault locked", connect threw a raw "Gateway config not found".
-  if (/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect|lite-score)$/.test(path) && !isWorkspaceInitialized(process.cwd())) {
+  if (/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect|lite-score|badge)$/.test(path) && !isWorkspaceInitialized(process.cwd())) {
     console.error(chalk.red(workspaceInitHint(process.cwd(), "No AMC workspace here (no .amc directory).")));
     process.exit(1);
   }
@@ -3202,6 +3202,7 @@ program
     // ── Auto mode: score from actual evidence in the ledger ──
     if (opts.auto) {
       const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
+      if (process.env.AMC_NO_SIGN !== "1") await unlockBeforeQuestions(process.cwd(), "quickscore --auto", "Nothing was measured.");
       try {
         ensureWorkspaceReadyForAgent(process.cwd(), agentId);
         const report = await runDiagnostic({ workspace: process.cwd(), window: "30d", agentId });
@@ -3599,6 +3600,7 @@ program
     const explanation = explainDiagnosticQuestion(questionId);
     if (opts.notApplicable !== undefined || opts.applicable) {
       const { markQuestionApplicability } = await import("./cli/questionApplicabilityCli.js");
+      await unlockBeforeQuestions(process.cwd(), "explain", "Nothing changed.");
       markQuestionApplicability(process.cwd(), activeAgent(program), explanation, opts.applicable ? null : opts.notApplicable ?? null);
       return;
     }
@@ -5429,7 +5431,8 @@ program
         return gate;
       };
       const previousNoSign = process.env.AMC_NO_SIGN;
-      const state = ensureInstantWorkspace(workspace, agentId);
+      let state = ensureInstantWorkspace(workspace, agentId);
+      if (state.vault.noSign && previousNoSign !== "1" && await askBeforeMeasuring(workspace, "run")) state = { ...state, vault: { ...state.vault, noSign: false, reason: null } };
       if (state.vault.noSign) {
         process.env.AMC_NO_SIGN = "1";
       }

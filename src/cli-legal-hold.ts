@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import chalk from "chalk";
+import { unlockBeforeQuestions } from "./vault/operatorContext.js";
 
 export interface LegalHoldCommandOptions {
   issue: boolean;
@@ -26,6 +27,9 @@ export async function runLegalHoldCommand(opts: LegalHoldCommandOptions, workspa
     console.log(chalk.red("Use --issue with --tenant/--reason/--issued-by, --release <id>, or --list."));
     return;
   }
+  // With closed keys the register says only that it cannot be read, so AMC asks for them before it looks there.
+  const signs = opts.init || opts.release !== undefined || Boolean(opts.issue && opts.tenant && opts.reason && opts.issuedBy);
+  if (signs) await unlockBeforeQuestions(workspace, "legal-hold", "Nothing changed.");
 
   if (opts.init) {
     const registry = await import("./residency/legalHoldRegistry.js");
