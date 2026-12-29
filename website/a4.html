@@ -126,7 +126,7 @@ footer{padding:2rem 0;color:var(--muted);font-size:.85rem;text-align:center}
       <title id="dg-title">The four A4 stages and their gates</title>
       <desc id="dg-desc">A brief enters Aspire. Each stage, Aspire, Assemble, Adapt and Activate, has a direction gate before its build and a completion gate after it; passing the completion gate opens the next stage. Activate ends in a recorded deployment, which in version 1 is only a same-host restart of the Studio that built the agent. A dotted line beside all four stages marks the one signed, hash-chained project record that every step is written to.</desc>
       <line class="chain" x1="24" y1="70" x2="24" y2="560"/>
-      <text class="s" x="34" y="600">signed, hash-chained project record</text>
+      <text class="s" x="34" y="606">signed, hash-chained project record</text>
       <rect class="end" x="140" y="10" width="300" height="40" rx="6"/>
       <text x="290" y="35" text-anchor="middle">Your brief: people's answers</text>
       <path class="line" d="M290 50 V70"/>
@@ -164,7 +164,7 @@ footer{padding:2rem 0;color:var(--muted);font-size:.85rem;text-align:center}
       <path class="line" d="M250 530 V550"/>
       <rect class="end" x="140" y="550" width="300" height="40" rx="6"/>
       <text x="290" y="575" text-anchor="middle">Recorded deployment</text>
-      <text class="s" x="290" y="625" text-anchor="middle">v1: same-host restart only; real targets are P2-40</text>
+      <text class="s" x="290" y="625" text-anchor="middle">v1: same-host restart only; real targets are planned</text>
     </svg>
   </figure>
 </div>
@@ -235,7 +235,7 @@ footer{padding:2rem 0;color:var(--muted);font-size:.85rem;text-align:center}
     <li>The approved brief, build plan, compiled control plan and (when Activate can run) the signed release package, deployment plan and the operator's receipts.</li>
     <li>A record you can check yourself. <code>amc a4 verify</code> recomputes every fingerprint and signature against a trust list you choose. <code>amc a4 export</code> writes the records into a signed <code>.amcbundle</code> file that someone without your keys can check.</li>
   </ul>
-  <p class="note">Any laptop install runs Studio outside Compose or Helm. There, a project ends after Adapt: Activate records its release draft and then refuses the release approval with <code>A4_NOT_READY: not ready: deployment.same_host</code>. Installing a package into another workspace is planned (P2-40).</p>
+  <p class="note">Any laptop install runs Studio outside Compose or Helm. There, a project ends after Adapt: Activate records its release draft and then refuses the release approval with <code>A4_NOT_READY: not ready: deployment.same_host</code>. Installing a package into another workspace is planned.</p>
 </div>
 </section>
 
@@ -277,11 +277,11 @@ amc down</pre>
 <div class="w">
   <h2 id="not-yet">What it does not do yet</h2>
   <ul class="plain">
-    <li><strong>No claims checked by someone independent.</strong> That needs a record signed by someone outside the workspace whom the operator trusts (P2-24, P3-21). Until then every A4 claim is self-reported.</li>
-    <li><strong>No real deployment target.</strong> Version 1 records only a restart, on the same machine, of the Compose- or Helm-hosted Studio that built the agent (P2-40). Compose is documented but has not passed AMC's qualification checks. Helm passed them, but only locally. The image is pinned by tag, not by digest.</li>
-    <li><strong>No expert-reviewed regulation.</strong> Adapt's legal records stay experimental until a named expert approves them (D-08). Reporting deadlines are listed for reference, not enforced (P3-23).</li>
+    <li><strong>No claims checked by someone independent.</strong> That needs a record signed by someone outside the workspace whom the operator trusts. Until then every A4 claim is self-reported.</li>
+    <li><strong>No real deployment target.</strong> Version 1 records only a restart, on the same machine, of the Compose- or Helm-hosted Studio that built the agent. Compose is documented but has not passed AMC's qualification checks. Helm passed them, but only locally. The image is pinned by tag, not by digest.</li>
+    <li><strong>No expert-reviewed regulation.</strong> Adapt's legal records stay experimental until a named expert approves them. Reporting deadlines are listed for reference, not enforced.</li>
     <li><strong>No test of how the agent behaves.</strong> A build on the stand-in model shows the tools ran. It says nothing about how the agent behaves with a real model.</li>
-    <li><strong>No update enforcement.</strong> The release's update policy is signed and recorded. Nothing enforces it yet (P2-34).</li>
+    <li><strong>No update enforcement.</strong> The release's update policy is signed and recorded. Nothing enforces it yet.</li>
     <li><strong>Not every step is on the command line.</strong> Creating a project, the stage steps and approvals that put changes into use run in Studio or through the API.</li>
   </ul>
 </div>

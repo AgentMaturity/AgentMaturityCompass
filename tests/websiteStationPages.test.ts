@@ -63,6 +63,8 @@ describe("the ways into AMC that the website names", () => {
     expect(plan).toEqual(["Give an agent a job", ideas, "Write the plan", "Job", "Setup", "Rules", "Go live", "Change my answers", "Ask for approval", "Add this person"]);
     const program = assets("home/view.js", "a4TrialView.js", "a4Plain.js", "make/briefView.js", "make/plan.js", "make/planWords.js", "a4View.js");
     for (const label of [...guided, ...plan.filter(name => name !== ideas)]) expect(program, label).toContain(label);
+    // A reader cannot look up a number of the work plan, such as P2-40.
+    expect(page.match(/\b(?:P\d|D)-\d\d\b/g)).toBeNull();
   });
 });
 
