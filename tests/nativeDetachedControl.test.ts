@@ -118,3 +118,18 @@ test("a failed admission can be retried, cancellation works with dispatch disabl
     expect((await f.request(f.taskPath(id))).status).toBe(409);
   } finally { await f.close(); }
 }, 90_000);
+
+test("a finished background task outside a plan stays under queue control", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, detached: true });
+  try {
+    const start = await f.request(API, { body: { ...f.input("Summarize two fictional orders."), detached: true } });
+    expect(start.status).toBe(202);
+    const id = start.body.data.taskId as string, queue = taskQueue(f.workspace);
+    await expect.poll(() => queueTerminal(queue.read(id)!.state), { interval: 500, timeout: 55_000 }).toBe(true);
+    const { task } = await f.poll(id);
+    expect(task.queue?.plan).toBeUndefined();
+    expect(await f.request(API + "/" + id + "/fork?agentId=default", { body: {
+      expectedRevision: task.revision, clientRequestId: crypto.randomUUID(), whole: true
+    } })).toMatchObject({ status: 409, body: { code: "NATIVE_DETACHED_CONTROL" } });
+  } finally { await f.close(); }
+}, 120_000);

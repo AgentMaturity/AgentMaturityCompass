@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { acts } from "../../../src/console/assets/aiRules/acts.js";
 import { ownYesQuestion } from "../../../src/console/assets/aiRules/ownYes.js";
 import { commandsForm, review, view } from "../../../src/console/assets/aiRules/view.js";
@@ -7,6 +7,9 @@ import { view as home } from "../../../src/console/assets/home/view.js";
 import { view as houseView } from "../../../src/console/assets/houseRules/view.js";
 import { rules as part } from "../../../src/console/assets/preferences/parts/rules.js";
 import { data, screen } from "./selfBrowser.js";
+
+beforeEach(() => { vi.stubGlobal("location", new URL("http://localhost/console/ai-rules")); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
 const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], oneYes: false, lookFirst: false, ownYes: { on: false, refusal: null as string | null, ask: false } };
@@ -237,4 +240,14 @@ test("the search paper asks for permission to search the web", () => {
   const page = String(review({ words: ["Allow api.openai.com"], weaker: [], also: [] }, { pages: "api.openai.com", search: true, ownYesWeb: false }));
   expect(page).toContain("Let agents search the web?");
   expect(page).not.toContain("Open web pages here?");
+});
+
+test.each([true, false])("the checks page links back only with a chat address (%s)", linked => {
+  const chat = "d".repeat(64);
+  vi.stubGlobal("location", { search: linked ? "?chat=" + chat + "&agent=desk" : "?agent=desk", hash: "#checks" });
+  try {
+    const page = draw({});
+    expect(page.includes("Back to the chat")).toBe(linked);
+    if (linked) expect(page).toContain("./chat?agent=desk&amp;chat=" + chat);
+  } finally { vi.unstubAllGlobals(); }
 });
