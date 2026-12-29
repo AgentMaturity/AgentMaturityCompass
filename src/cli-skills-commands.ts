@@ -4,6 +4,7 @@ import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
 import { basename, resolve, sep } from "node:path";
 import type { Command } from "commander";
+import { checkpointRootInWorkspace } from "./catalog/compiler/activate.js";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
 import { acceptBatch, checkBatch } from "./skills/skillBatch.js";
@@ -126,11 +127,12 @@ async function review(name: string, opts: { accept?: string; reject?: string; js
   const tree = entry.governance.treeSha256;
   const decision = opts.accept !== undefined ? "accepted" : opts.reject !== undefined ? "rejected" : null;
   if (decision === null) {
-    showForReview(skill, entry, opts.json === true);
-    if (opts.json === true) return;
-    if (tree === null) return;
-    if (waits(entry) && personHere()) await acceptShown(await yesTo(entry, false) === true ? [entry] : [], person);
-    else console.log(`${waits(entry) ? `To use it: amc skills accept ${clean(name)}\n` : ""}To accept or stop exactly this version: amc skills review ${clean(name)} --accept ${tree}, or the same with --reject`);
+    const unread = showForReview(skill, entry, opts.json === true);
+    if (opts.json === true || tree === null) return;
+    const asks = waits(entry) && !heldBack(entry), closed = asks && personHere() ? noRecordsHere(process.cwd()) : null;
+    if (closed !== null) console.log(closed);
+    else if (asks && personHere()) await acceptShown(await yesTo(entry, false) === true ? [{ entry, unread }] : [], person);
+    else console.log(`${asks ? `To use it: amc skills accept ${clean(name)}\n` : ""}To accept or stop exactly this version: amc skills review ${clean(name)} --accept ${tree}, or the same with --reject`);
     return;
   }
   if (opts.accept !== undefined && opts.reject !== undefined) throw new Error("Give --accept or --reject, not both.");
@@ -142,11 +144,12 @@ async function review(name: string, opts: { accept?: string; reject?: string; js
   console.log(opts.json ? JSON.stringify({ ok: true, review: record }, null, 2) : `Recorded: ${decision} ${clean(name)} at digest ${tree}. A change to any of its files needs a new review.`);
 }
 
-function showForReview(skill: NonNullable<HeldSkill["skill"]>, entry: GovernedSkill | HeldSkill, json: boolean): void {
+/** Shows a skill, and names the files of it that AMC did not print. */
+function showForReview(skill: NonNullable<HeldSkill["skill"]>, entry: GovernedSkill | HeldSkill, json: boolean): readonly string[] {
   const scan = scanSkill(skill);
   const findings = scan === null ? "none" : describeUntrustedFindings(scan.findings);
   const files = (skill.directory === undefined ? scanSkillFiles([{ path: basename(skill.sourcePath), bytes: readFileSync(skill.sourcePath) }], basename(skill.sourcePath)) : scanSkillTree({ directory: skill.directory }))?.files ?? [];
-  if (json) { console.log(JSON.stringify({ ...summary(entry), scan: findings, files, description: skill.description, body: skill.body }, null, 2)); return; }
+  if (json) { console.log(JSON.stringify({ ...summary(entry), scan: findings, files, description: skill.description, body: skill.body }, null, 2)); return []; }
   console.log(line(entry));
   console.log(`What it is for: ${clean(skill.description)}`);
   console.log("----- its text, as it stands -----");
@@ -155,10 +158,19 @@ function showForReview(skill: NonNullable<HeldSkill["skill"]>, entry: GovernedSk
   console.log(scan === null ? "AMC looked for known tricks in this text and found none. It cannot see everything." : `AMC's scan found: ${findings}. Read those places first.`);
   // Review L4: every file the digest covers, with its size and its own scan result.
   for (const file of files) console.log(`File ${clean(file.path)}: ${file.bytes} bytes, ${file.kind}${file.kind === "text" ? `, scan: ${file.findings.length === 0 ? "none" : file.findings}` : " (not scanned)"}`);
-  if (skill.directory !== undefined && files.length > 1) console.log(`Read the other files too, in ${clean(skill.directory)}. Your yes covers all of them.`);
+  const unread = files.map(file => file.path).filter(path => path !== basename(skill.sourcePath)), one = unread.length === 1;
+  if (skill.directory !== undefined && unread.length > 0) console.log(`AMC did not show ${one ? "1 more file" : `${unread.length} more files`}: ${unread.map(clean).join(", ")}. Read ${one ? "it" : "them"} in ${clean(skill.directory)}. Your yes covers ${one ? "it" : "them"} too.`);
+  return unread;
 }
 
+/** AMC's scan found something in it, or could not read all of it. Such a skill gets its yes alone and by its fingerprint, never together with others. */
+const heldBack = (entry: HeldSkill): boolean => entry.state === "quarantined";
+/** A skill that stood on the screen, and what of it did not. */
+interface Shown { readonly entry: HeldSkill; readonly unread: readonly string[] }
 const personHere = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
+/** Why AMC can write no yes into the records of this folder, said before the first question. Null: it can. */
+export const noRecordsHere = (workspace: string): string | null => checkpointRootInWorkspace(workspace)
+  ? "AMC keeps no records in a folder that holds AMC's own files, such as your home folder. Go to a folder that you work in, and type the same there." : null;
 
 /** The answer to one skill that was shown. Null: the person stops here. */
 async function yesTo(entry: HeldSkill, more: boolean): Promise<boolean | null> {
@@ -173,28 +185,31 @@ async function yesTo(entry: HeldSkill, more: boolean): Promise<boolean | null> {
 
 /** `amc skills review` without a name: each one that waits is shown and gets a yes or a no. One passphrase covers the ones with a yes. */
 async function reviewAll(person: PersonCheck): Promise<void> {
-  const waiting = catalogHere().held.filter(waits), chosen: HeldSkill[] = [];
+  const waiting = catalogHere().held.filter(waits), chosen: Shown[] = [];
   if (waiting.length === 0 || !personHere()) { list({ inbox: true }); return; }
+  const closed = noRecordsHere(process.cwd());
+  if (closed !== null) throw new Error(closed);
   for (const [at, entry] of waiting.entries()) {
     console.log(`\n${at + 1} of ${waiting.length}`);
     if (entry.skill === undefined || entry.governance.treeSha256 === null) { console.log(line(entry)); continue; }
-    showForReview(entry.skill, entry, false);
-    const yes = await yesTo(entry, waiting.length > 1);
+    if (heldBack(entry)) { console.log(`${line(entry)}\nRead it alone and decide: amc skills review ${clean(entry.name)}`); continue; }
+    const unread = showForReview(entry.skill, entry, false), yes = await yesTo(entry, waiting.length > 1);
     if (yes === null) break;
-    if (yes) chosen.push(entry);
+    if (yes) chosen.push({ entry, unread });
   }
   await acceptShown(chosen, person);
 }
 
-/** Records the yes for exactly the versions that were shown. One that changed since is left out. */
-async function acceptShown(shown: readonly HeldSkill[], person: PersonCheck): Promise<void> {
+/** Records the yes for exactly the versions that were shown. One that changed since is left out. The row says that a text was read only when AMC printed all of it. */
+async function acceptShown(shown: readonly Shown[], person: PersonCheck): Promise<void> {
   const workspace = process.cwd();
   if (shown.length === 0) { console.log("Nothing was recorded. What waits still waits."); return; }
-  const names = shown.map(one => clean(one.name)).join(", ");
+  const names = shown.map(({ entry }) => clean(entry.name)).join(", ");
   console.log(`\nYou said yes to ${names}.`);
   const refused = await person(workspace, "", `accept ${names}`, "amc skills review");
   if (refused !== null) throw new Error(refused);
-  const { left, accepted } = await acceptBatch(workspace, shown.map(one => ({ name: one.name, digest: one.governance.treeSha256! })), acceptOne(workspace, true));
+  const { left, accepted } = await acceptBatch(workspace, shown.map(({ entry }) => ({ name: entry.name, digest: entry.governance.treeSha256! })),
+    (skill, step) => acceptOne(workspace, shown.some(({ entry, unread }) => entry.name === skill && entry.governance.treeSha256 === step.digest && unread.length === 0))(skill, step));
   if (accepted.length > 0) console.log(`Accepted: ${accepted.map(clean).join(", ")}. In a chat, type / and the name. A change to any of their files needs a new yes.`);
   for (const { why } of left) fail(clean(why));
 }

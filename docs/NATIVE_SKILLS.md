@@ -124,9 +124,10 @@ closes cleanly; if a session process dies, the next session in that workspace co
 that differs and removes it before anything loads.
 
 Reviewing. `amc skills review` goes through all skills that wait for you. It prints the text of each one (control characters
-escaped), what the scan found and every file, and asks: `y`, `n` or `q`. At the end you type the vault passphrase once, and it
-counts for the ones with a yes. `amc skills review <name>` does this for one skill, and `amc skills accept <name>` is the short
-way for a skill that you know. `amc skills inbox` lists the ones that wait. Without a terminal `amc skills review <name>` prints
+escaped) and what the scan found, names every other file of it, and asks: `y`, `n` or `q`. At the end you type the vault passphrase
+once, and it counts for the ones with a yes. `amc skills review <name>` does this for one skill, and `amc skills accept <name>` is the
+short way for a skill that you know. A skill that AMC holds back gets no such question: read it with `amc skills review <name>`, and
+accept exactly that version with the command that AMC prints below its text. `amc skills inbox` lists the ones that wait. Without a terminal `amc skills review <name>` prints
 the text, the digest and the exact command for that version: `--accept <digest>` or `--reject <digest>`. A digest that is not the
 current one is refused.
 Review, sign, add-plugin and `import --write` need you at an interactive terminal (no AI-agent marker, the workspace
@@ -441,7 +442,8 @@ meeting-notes` takes the ones that you know already, without showing their texts
 
 On the page and with `amc skills accept` this works only for a skill that waits, that AMC could read whole and in which its scan
 found nothing. AMC cannot see everything, and it says so before you type the password. Each skill gets a signed row of its own
-that says whether its text was shown (`textOpened`), and its card says "from the list". Every other skill has to be opened and read
+that says whether AMC showed all of its text (`textOpened`), and its card says "from the list". In the terminal AMC prints the
+main text only, so a skill with more files has `textOpened: false` there. Every other skill has to be opened and read
 first. When one changes while you decide, AMC leaves it out, accepts the others and names both.
 
 The page also finds a skill by a word, and shows only the ones that wait, are in use or are stopped, or that come from one place.
