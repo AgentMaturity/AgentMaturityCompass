@@ -15,6 +15,7 @@ import { PasswordRefusedError } from "../auth/passwordFromOwner.js";
 import { OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGNATURE_NAME_PATH } from "../studio/nativeAdmission.js";
 import { AI_COMPANY_IDS, aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { loadIntegrationsConfig } from "../integrations/integrationStore.js";
+import { hostOf, isHere } from "../leaves/leaves.js";
 import { trustThisComputer } from "../net/certificates.js";
 import { readCompanyNetwork, shownProxy } from "../net/companyNetwork.js";
 import { macNetwork } from "../net/macNetwork.js";
@@ -24,6 +25,7 @@ import { checkedDraft, draftInput, DraftRefusal, draftStart, openedDraft, openIn
 import { organisationView } from "../managed/organisationView.js";
 import { checkDevices, otherDevices, saveDevices } from "../pairing/otherDevices.js";
 import { aiRoute } from "../residency/allowedAis.js";
+import { portOf } from "../residency/destinationMatch.js";
 import { SettingsError } from "../settings/settingsStore.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
@@ -41,14 +43,19 @@ async function companies({ nativeTasks }: OwnerRouteContext): Promise<AiCompanyI
   return keys.filter(({ configured }) => configured === true).map(({ id }) => id).filter(isCompany);
 }
 
-/** What the people who look after the network have to let through: made from what is set up here. */
-function addresses(workspace: string, ais: readonly AiCompanyId[]): { name: string; host: string }[] {
-  const rows = ais.flatMap((id) => { const route = aiRoute(workspace, id); return route === null ? [] : [{ name: route.name, host: route.host }]; });
+/** What the people who look after the network have to let through: made from what is set up here. What answers on this computer needs no way out. */
+function addresses(workspace: string, ais: readonly AiCompanyId[]): { name: string; host: string; port: number }[] {
+  const rows: { name: string; host: string; port: number }[] = [];
+  const add = (name: string, address: string): void => {
+    const host = hostOf(address);
+    if (!isHere(host)) rows.push({ name, host, port: portOf(new URL(address)) });
+  };
+  for (const id of ais) { const route = aiRoute(workspace, id); if (route !== null) add(route.name, route.baseUrl); }
   try {
     for (const channel of loadIntegrationsConfig(workspace).integrations.channels) {
       if (!channel.enabled) continue;
-      if (channel.type === "slack_webhook") rows.push({ name: `Messages (${channel.id})`, host: "hooks.slack.com" });
-      else if ("url" in channel) rows.push({ name: `Messages (${channel.id})`, host: new URL(channel.url).hostname });
+      if (channel.type === "slack_webhook") add(`Messages (${channel.id})`, "https://hooks.slack.com");
+      else if ("url" in channel) add(`Messages (${channel.id})`, channel.url);
     }
   } catch { /* no messages are set up here */ }
   return rows;
