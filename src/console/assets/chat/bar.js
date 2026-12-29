@@ -98,7 +98,7 @@ export function allowed({ folder, folderCopy, web, mcp }) {
   if (web) return { icon: "globe", name: "The web", says: "the web" };
   if (!mcp?.names.length) return { icon: "chat", name: "Only this chat", says: "only this chat" };
   const name = mcp.names.length === 1 ? nameOfServer(mcp.names[0]) : `${mcp.names.length} tool programs`;
-  return { icon: "connections", name, says: `this chat and ${name}` };
+  return { icon: "connections", name: "No folder", says: `this chat and ${name}` };
 }
 
 /** So many letters have room beside each other under the field. The edges and the mark of a button take the room of six. */
