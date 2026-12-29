@@ -231,7 +231,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
     const { byItself = parsed.data.takeOver, ...wish } = parsed.data; // nobody pressed for this copy
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, asked, stepsStay } = wish;
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, asked, stepsStay, again } = wish;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
@@ -288,8 +288,8 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, hooks.chatAi({ ...ai, agentId: parent.agentId }, { ...parent, ...tools }), parsed.data.settings)), effort = next.settings?.["chat.effort"];
       const keepsLength = sameAi && effort === parent.settings?.["chat.effort"] && parsed.data.settings?.["chat.max-tokens"] === undefined;
-      // An earlier question in other words: the old chat stays in the list too, so the first message of its own names the copy. A later copy that takes its place keeps that name.
-      const before = parent.forkedFrom?.named, named = words && !replaces ? upTo || undefined : before !== undefined && (upTo ?? before) >= before ? before : undefined;
+      // An earlier question in other words: the old chat stays in the list too, so the first message of its own names the copy. A later copy that takes its place keeps that name, and so does the same question to another AI.
+      const before = parent.forkedFrom?.named, named = words && !replaces && !again ? upTo || undefined : before !== undefined && (upTo ?? before) >= before ? before : undefined;
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.folderCopy ? { folderCopy: parent.folderCopy } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
