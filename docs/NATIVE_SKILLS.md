@@ -51,13 +51,19 @@ own with the same name takes their place, and then AMC adds no change to the que
 
 ## Skills from other programs, tiers and reviews
 
+**Where a skill of your own belongs.** A skill is a folder with a file `SKILL.md`. Put it into `~/.amc/skills/<name>` for all
+folders, or into `.amc/skills/<name>` for one folder. One in `~/.amc/skills` waits for your yes; `amc skills review` shows it
+and asks. `amc skills list` names both places.
+
 AMC also reads the skills other programs use, where they are: `~/.agents/skills` (the home folder that Codex, Cursor,
-Gemini CLI and others share), `~/.claude/skills` (Claude Code's) and, in a folder you have trusted, the project's
-`.claude/skills` beside each `.amc/skills` AMC reads. The `commands` folder beside each
-of the two `.claude/skills` is read too, so `/name` starts a command of Claude Code where it is, after one review. AMC reads it
+Gemini CLI and others share), `~/.pi/agent/skills` (pi's), `~/.claude/skills` (Claude Code's) and, in a folder you have
+trusted, the project's `.pi/skills` and `.claude/skills` beside each `.amc/skills` AMC reads. The folder of commands beside each
+of them is read too (`commands` in a folder of Claude Code, `prompts` in one of pi), so `/name` starts a command where it is,
+after one review. AMC reads it
 apart: a skill wins over a command of its name, and a link among the commands costs no skill. `~/.agents/commands` is not read.
-These skills never shadow AMC's own: the order, lowest first, is `~/.agents/skills`, `~/.claude/skills`, the
-skills of plugins you added, the project's `.claude/skills`, then AMC's own folders as described above. When two skills
+These skills never shadow AMC's own: the order, lowest first, is `~/.agents/skills`, `~/.pi/agent/skills`, `~/.amc/skills`,
+`~/.claude/skills`, the skills of plugins you added, the project's `.pi/skills`, its `.claude/skills`, then AMC's own folders as
+described above. When two skills
 share a name the later one wins and the listing names the one it hides. Each new root is read on its own, with the same
 limits and the same refusal of symbolic links, so a broken or linked `~/.claude/skills` cannot hide AMC's own skills; it
 is listed as unreadable. A linked skill inside a folder is listed and refused on its own; its neighbours stay.
@@ -82,7 +88,7 @@ Who loads what:
 - A skill from the project's own `.amc/skills` or `.agents/skills` (in a trusted folder) loads as it did before, whatever
   its tier, unless it carries a mark (below) or the organisation floor sets `extensions.unreviewedSkills: false`, in
   which case only signed skills load.
-- Every other skill (from AMC's home, `~/.agents/skills`, `~/.claude/skills`, a project's `.claude/skills`, a plugin) and
+- Every other skill (from AMC's home, `~/.amc/skills`, the folders of another program, a plugin) and
   every marked skill loads only when it is signed or reviewed. Until then `amc skills list` and `amc agent-loop run --list-skills` show it as not
   loaded, with the reason; the model is told nothing about it, not its name, its description or its text, and `/name`
   tells you why it does not load and how to review it.
@@ -103,10 +109,10 @@ it (the mark is written before the file is), when it changes during a session by
 `amc import --skills-and-settings --write` copied it in, and when it came from a plugin.
 
 A skill written or changed during a session never loads in that same session. When a session starts, AMC records every
-skill it can find with its digest: each `.amc`, `.agents` or `.claude` folder holding `skills` or `commands` anywhere
+skill it can find with its digest: each `.amc`, `.agents`, `.claude` or `.pi` folder holding `skills` or `commands` (`prompts` in one of pi) anywhere
 under the workspace (any letter case; `node_modules`, `.git` and common build folders are skipped; links are not
 followed), the folders above the workspace up to its Git root, AMC's home, a `--credentials-home` folder, `~/.agents`,
-`~/.claude` and added plugins. The search stops at 8 folder levels, 4,000 folders or 2,048 skills; if it stops early, the session
+`~/.pi/agent`, `~/.amc`, `~/.claude` and added plugins. The search stops at 8 folder levels, 4,000 folders or 2,048 skills; if it stops early, the session
 records that and `amc session show` says so. Every way a skill loads (the model's `skill.load`, a person's `/name` on
 any surface, a delegated sub-agent's `skill.load`, which uses its parent's start, and `paths` offers) compares the skill
 with that start at the moment it loads: a skill that was not there, or is different now, is refused for the rest of
@@ -282,7 +288,7 @@ email address, a phone number or the like, AMC names the place first and you dec
 
 ### Importing from Claude Code or Codex
 
-The skills in `~/.claude/skills` and `~/.agents/skills` need no copy: AMC reads them where they are and they wait for your
+The skills in `~/.claude/skills`, `~/.pi/agent/skills` and `~/.agents/skills` need no copy: AMC reads them where they are and they wait for your
 review. A copy in AMC's home stays as it is when the other program changes or removes its own.
 
 `amc import <folder> --skills-and-settings` reads a Claude Code folder (`~/.claude` or a project's `.claude`) or a
@@ -443,7 +449,7 @@ with the name and the fingerprints, never the text.
 
 ## Command files, frontmatter fields and `$ARGUMENTS`
 
-Beside every `skills` root, a `commands` directory (`.amc/commands`, `.agents/commands`, `<AMC home>/commands`, and `.claude/commands` of a trusted project and of the home folder) holds command files: `<name>.md` invoked as `/name`, and `<ns>/<name>.md` (one level deep) invoked as `/ns:name`. A command file is a skill without a directory: same frontmatter, same catalog, same digests, same layering. `name` may be omitted (the file name is the name; a stated name must match it) and `description` defaults to the body's first line. A command file may also have no frontmatter at all, as Claude Code's often do; one that a person would still read as having a block is a listed problem, so nothing it forbids is lost without a word: its first line is a `---` line (after blank lines, HTML comments and invisible characters), or a line in it begins with `disallowed-tools`, `disable-model-invocation`, `user-invocable` or `paths`, in any case and with or without quotes. Names are `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` segments; chat accepts `/ns:name` in lowercase. A command that collides with a skill in the same layer is reported, not silently chosen; a later layer's command overrides an earlier layer's skill of the same name as usual.
+Beside every `skills` root, a `commands` directory (`.amc/commands`, `.agents/commands`, `<AMC home>/commands`, `~/.amc/commands`, and `.claude/commands` and pi's `prompts` of a trusted project and of the home folder) holds command files: `<name>.md` invoked as `/name`, and `<ns>/<name>.md` (one level deep) invoked as `/ns:name`. A command file is a skill without a directory: same frontmatter, same catalog, same digests, same layering. `name` may be omitted (the file name is the name; a stated name must match it) and `description` defaults to the body's first line. A command file may also have no frontmatter at all, as Claude Code's often do; one that a person would still read as having a block is a listed problem, so nothing it forbids is lost without a word: its first line is a `---` line (after blank lines, HTML comments and invisible characters), or a line in it begins with `disallowed-tools`, `disable-model-invocation`, `user-invocable` or `paths`, in any case and with or without quotes. Names are `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` segments; chat accepts `/ns:name` in lowercase. A command that collides with a skill in the same layer is reported, not silently chosen; a later layer's command overrides an earlier layer's skill of the same name as usual.
 
 Frontmatter is YAML (block lists work) with Claude Code's field names. When YAML cannot read a block, or reads a text field as something other than a string, the field is read as the rest of its line instead, the way the earlier parser did, so `description: Deploy: ships the app`, `*important* tool` and `#1 helper` keep loading; `- item` continuation lines still form a list. A repeated key is a problem under both readers.
 
@@ -460,7 +466,14 @@ Frontmatter is YAML (block lists work) with Claude Code's field names. When YAML
 
 A list field that cannot be read is a reported problem, never an empty list. So is a field that narrows the skill (`disallowed-tools`, `disable-model-invocation`, `user-invocable`, `paths`) when its name is written in any other way: with capital letters, with `_` or a space for `-`, with a quote too few or an invisible character. A field name that mixes Latin letters with those of another script is a problem too, because it can look like one of these.
 
-Arguments after `/name` are substituted into the body in one pass, Claude Code's dialect: `$ARGUMENTS` (the whole text), `$0`, `$1`, `$ARGUMENTS[N]` (0-based, quote-aware words), `$name` for declared arguments, `${AMC_SKILL_DIR}`, `${AMC_WORKSPACE}` (Claude Code's `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PROJECT_DIR}` mean the same two), and `\$` for a literal dollar. Values are inserted literally and never expanded again; an undeclared `$word` stays as written. The arguments are also the user prompt of the turn, as before; a bare `/name` still uses the description, fills the paths and leaves every other placeholder as written (an `awk '{print $1}'` example survives; the frame still names a directory skill's directory). The text is tokenized into words only when a `$N` or `$name` placeholder needs them, and quotes that do not balance fall back to whitespace words, so a prompt is never refused for an apostrophe or its length. Limits, applied only to what is substituted: 16 KiB of arguments, 32 words, 1 MiB rendered. Substitution and its digests apply on every surface that resolves `/name`: `agent-loop run`, chat, and the shared ACP/SDK/Studio session.
+Arguments after `/name` are substituted into the body in one pass, Claude Code's dialect: `$ARGUMENTS` (the whole text), `$0`, `$1`, `$ARGUMENTS[N]` (0-based, quote-aware words), `$name` for declared arguments, `${AMC_SKILL_DIR}`, `${AMC_WORKSPACE}` (Claude Code's `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PROJECT_DIR}` mean the same two), and `\$` for a literal dollar. 
+**Where the counting begins.** `$0` is the first word in Claude Code's way today. pi, Codex and older commands of Claude Code
+call the first word `$1`. AMC looks at the command file: one that uses `$1` and names neither `$0` nor `$ARGUMENTS[0]` counts
+from 1, and one that names `$0` counts from 0. So "Greet $1 in the way of $2" with `/greet Ann loud` becomes "Greet Ann in the
+way of loud". A `SKILL.md` always counts from 0. A file in pi's `prompts` can also say `$@` (all words), `${@:2}` (from the
+second word on) and `${@:2:3}` (three words from the second on). In any other file these stay as written.
+
+Values are inserted literally and never expanded again; an undeclared `$word` stays as written. The arguments are also the user prompt of the turn, as before; a bare `/name` still uses the description, fills the paths and leaves every other placeholder as written (an `awk '{print $1}'` example survives; the frame still names a directory skill's directory). The text is tokenized into words only when a `$N` or `$name` placeholder needs them, and quotes that do not balance fall back to whitespace words, so a prompt is never refused for an apostrophe or its length. Limits, applied only to what is substituted: 16 KiB of arguments, 32 words, 1 MiB rendered. Substitution and its digests apply on every surface that resolves `/name`: `agent-loop run`, chat, and the shared ACP/SDK/Studio session.
 
 The attribution frame stays true after substitution: it names the file and its sha256, the operator-supplied arguments and their sha256, and the rendered text's sha256, and states that the substituted text is user data. When only paths or `\$` were replaced, it says no operator argument was inserted and still gives the rendered text's sha256. For a directory skill it also names the directory and lists the skill's other files (see "A skill's other files"); nothing but `SKILL.md` is read into the prompt.
 

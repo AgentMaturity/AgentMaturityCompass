@@ -9,7 +9,7 @@ import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan
 import { changedMeanwhile } from "../studio/localOwner.js";
 import { isClosedPath } from "../toolhub/closedPaths.js";
 import { addressesIn, describeAddresses, rememberAddresses, type SkillAddresses } from "./skillAddresses.js";
-import { finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
+import { commandFolderIn, finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
 import { readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
 import { strangeToolWords } from "./claudeToolNames.js";
 import { isReadyPlace } from "./readyTasks.js";
@@ -160,7 +160,7 @@ const oneLine = (text: string): string => text.replace(/\p{Cf}/gu, "").replace(/
 export const foundIn = (findings: string): string => findings.replace(/ \[[^\]]*\]/g, "");
 
 /** What a folder in the path of a copied skill says about the program it was copied from. */
-const PROGRAMS: Readonly<Record<string, string>> = { ".claude": "Claude Code", ".codex": "Codex", ".cursor": "Cursor", ".gemini": "Gemini CLI", ".agents": "the shared folder ~/.agents" };
+const PROGRAMS: Readonly<Record<string, string>> = { ".claude": "Claude Code", ".pi": "pi", ".codex": "Codex", ".cursor": "Cursor", ".gemini": "Gemini CLI", ".agents": "the shared folder ~/.agents" };
 const programOf = (path: string): string => path.split(/[\\/]/).map(part => Object.hasOwn(PROGRAMS, part) ? PROGRAMS[part] : undefined).find(one => one !== undefined) ?? "another folder";
 
 /** What this computer remembers about its skills, read once for a list. */
@@ -218,7 +218,10 @@ class Memory {
       case "plugin": return `The plugin ${name.split(":")[0]}`;
       case "agents-home": return "The shared folder ~/.agents";
       case "claude-home": return "Claude Code's folder";
+      case "pi-home": return "pi's folder";
+      case "amc-dot-home": return "Your folder ~/.amc";
       case "claude-project": return "This project, its .claude folder";
+      case "pi-project": return "This project, its .pi folder";
       default: return place.startsWith(this.home + sep) ? "AMC's own folder" : "This project";
     }
   }
@@ -297,8 +300,8 @@ function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillRea
 /** Whether this project has a folder for skills or commands at all. Without one there is nothing to trust the project for. */
 function bringsSkills(workspace: string): boolean {
   try {
-    return workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true }).some(root => [dirname(root), join(dirname(dirname(root)), ".claude")]
-      .some(place => existsSync(join(place, "skills")) || existsSync(join(place, "commands"))));
+    return workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true }).some(root => [dirname(root), ...[".claude", ".pi"].map(one => join(dirname(dirname(root)), one))]
+      .some(place => existsSync(join(place, "skills")) || existsSync(join(place, commandFolderIn(place)))));
   } catch { return true; }
 }
 
