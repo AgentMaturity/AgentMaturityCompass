@@ -74,3 +74,5 @@ export function mcpFolders() {
     }
   };
 }
+
+export { PROGRAM as localMcpProgram };
