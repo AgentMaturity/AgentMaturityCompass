@@ -240,7 +240,7 @@ export async function rulesAgain(api) {
   clearTimeout(later);
   if (document.hidden) return;
   if (!free()) {
-    if (now(api.state).busy) later = setTimeout(() => void rulesAgain(api).catch(() => undefined), 500);
+    if (!api.state.signedOut && now(api.state).busy) later = setTimeout(() => void rulesAgain(api).catch(() => undefined), 500);
     return;
   }
   const { chat, setup, can: { scope: was } } = api.state, can = await options();
