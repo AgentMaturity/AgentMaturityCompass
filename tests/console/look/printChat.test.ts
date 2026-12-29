@@ -40,7 +40,7 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("a chat on paper", {
     // One answer opened as a page is printed alone, as before.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator(".is-last [data-act=more]").click();
-    await page.getByRole("button", { name: /page/i }).click();
+    await page.getByRole("button", { name: /^Open as a page/ }).click();
     await page.locator(".c-sheet[open]").waitFor();
     await page.emulateMedia({ media: "print" });
     expect(await page.evaluate(() => getComputedStyle(document.querySelector(".world")!).display)).toBe("none");

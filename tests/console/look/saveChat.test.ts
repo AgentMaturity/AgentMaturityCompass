@@ -31,7 +31,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a whole chat as a fil
     const chats = clinic(), { view } = chats.add(["What does <b onclick=x> do?", "It makes words **bold**.", "And <i>?", "It leans them."], { title: "Tags of a page" });
     return withChat(browser, async ({ page }) => {
       await open(page);
-      expect(await box(page).getByRole("button").locator("strong:visible").allInnerTexts()).toEqual(["Text (Markdown)", "Print or save as PDF"]);
+      expect(await box(page).getByRole("button").locator("strong:visible").allInnerTexts()).toEqual(["Text (Markdown)", "Print or save as PDF", "Save as a Word file"]);
       const text = await saved(page, /^Text/);
       expect(text.name).toBe("Tags of a page.md");
       for (const words of ["# Tags of a page", "What does <b onclick=x> do?", "It makes words **bold**.", "And <i>?", "It leans them."]) expect(text.text).toContain(words);

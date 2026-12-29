@@ -107,6 +107,7 @@
       "backup create",
       "backup list",
       "backup open",
+      "backup preview",
       "backup print",
       "backup restore",
       "backup try",

@@ -58,7 +58,7 @@ function sqlite(runtime?: string): typeof Database {
   return Driver;
 }
 
-function reader(file: string, live: boolean, runtime?: string): Database.Database {
+function reader(file: string, live: boolean, runtime?: string, privateStore?: () => string): Database.Database {
   const Driver = sqlite(runtime);
   const options = { readonly: true, fileMustExist: true };
   if (!live) {
@@ -68,13 +68,14 @@ function reader(file: string, live: boolean, runtime?: string): Database.Databas
       if ((error as NodeJS.ErrnoException).code !== "SQLITE_CANTOPEN") throw error;
     }
   }
-  return new Driver(file, options);
+  // A backup must not let a WAL reader create sidecars in the source.
+  return new Driver(privateStore?.() ?? file, options);
 }
 
-function inspectStore(workspace: string, runtime?: string): number {
+function inspectStore(workspace: string, runtime?: string, privateStore?: () => string): number {
   const live = Boolean(head(workspace, store + "-wal")?.length);
   if (live) containedExists(workspace, store + "-shm");
-  const db = reader(join(workspace, store), live, runtime);
+  const db = reader(join(workspace, store), live, runtime, privateStore);
   try {
     if (schemaIsCurrent(db)) return -1;
     if (!hasTable(db, "schema_migrations")) return 0;
@@ -102,18 +103,18 @@ const completed = new Map<string, { dev: number; ino: number }>();
 const current: UpdateProbe = Object.freeze({ store: "current", marked: true, reviewed: false, notice: null });
 const unknown: UpdateProbe = Object.freeze({ store: "unknown", marked: false, reviewed: false, notice: null });
 
-export function probeUpdate(workspace: string, includeChats: boolean, runtime?: string): UpdateProbe {
+export function probeUpdate(workspace: string, includeChats: boolean, runtime?: string, privateStore?: () => string): UpdateProbe {
   try {
     const file = resolve(workspace, store);
     const stat = lstatSync(file, { throwIfNoEntry: false });
-    const prior = completed.get(file);
+    const prior = privateStore ? undefined : completed.get(file);
     if (prior && stat && stat.dev === prior.dev && stat.ino === prior.ino) return current;
     if (prior) completed.delete(file);
     if (!stat && ["-wal", "-shm", "-journal"].some(suffix => containedExists(workspace, store + suffix))) return unknown;
     if (head(workspace, store + "-journal")?.length) return unknown;
     const header = head(workspace, store);
     if (header !== null && header.subarray(0,16).toString() !== "SQLite format 3\0") return unknown;
-    const version = header === null ? null : inspectStore(workspace, runtime);
+    const version = header === null ? null : inspectStore(workspace, runtime, privateStore);
     const mark = readContainedOrNull(workspace, updateMark, 32)?.toString();
     if (stat && version === -1 && mark === "done\n") {
       completed.set(file, { dev: stat.dev, ino: stat.ino });

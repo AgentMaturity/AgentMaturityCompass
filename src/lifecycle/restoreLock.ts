@@ -17,7 +17,7 @@ export function assertNoRestore(workspace: string): void {
   }
 }
 
-function assertNoParentRestore(root: string): void {
+export function assertNoParentRestore(root: string): void {
   for (let parent = dirname(root); ; parent = dirname(parent)) {
     assertNoRestore(parent);
     if (dirname(parent) === parent) return;

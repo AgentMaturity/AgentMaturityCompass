@@ -2,10 +2,11 @@ import { join } from "node:path";
 import { writeFileAtomic } from "../../utils/fs.js";
 import { verifyOpsPolicySignature } from "../policy.js";
 import { verifyTransparencyMerkle } from "../../transparency/merkleIndexStore.js";
-import { verifyTransparencyLog, appendTransparencyEntry } from "../../transparency/logChain.js";
+import { verifiedTransparencyLog, verifyTransparencyLog, appendTransparencyEntry } from "../../transparency/logChain.js";
 import { verifyLedgerForRestore, verifyLedgerIntegrity } from "../../ledger/ledgerVerification.js";
 import { ledgerIssuanceVerdict } from "../../ledger/ledgerIssuanceVerdict.js";
 import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
+import { probeUpdate } from "../../setup/updateProbe.js";
 import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
 import type { BackupManifest } from "./backupSchema.js";
 import { appendOpsAuditEvent } from "../audit.js";
@@ -25,7 +26,9 @@ export function sealRestore(stage: string, target: string, report: VerifierRepor
   if (!opsSig.valid) {
     warnings.push(`ops policy invalid after restore: ${opsSig.reason ?? "unknown"}`);
   }
-  const tlog = verifyTransparencyLog(stage);
+  const state = probeUpdate(stage, true);
+  const earlier = state.store === "earlier" || state.notice !== null;
+  const tlog = earlier ? verifiedTransparencyLog(stage, { readOnly: true }) : verifyTransparencyLog(stage);
   if (!tlog.ok) warnings.push(...tlog.errors.map((row) => `transparency: ${row}`));
   const merkle = verifyTransparencyMerkle(stage);
   if (!merkle.ok) warnings.push(...merkle.errors.map((row) => `merkle: ${row}`));
@@ -51,6 +54,10 @@ export function sealRestore(stage: string, target: string, report: VerifierRepor
     );
   }
   const result = { copy: checked.headAnchor?.status === "copy", warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
+  if (earlier) {
+    warnings.push("INFO: The records keep their earlier format. The signed copy itself is the record.");
+    return { ...result, copy: true, publishHead: () => false, stagedEventHash: "" };
+  }
   if (readingOnly) return { ...result, publishHead: () => false, stagedEventHash: "" };
   let stagedEventHash = "";
   const publishHead = stageRestoreAuditHead(stage, target, () => {

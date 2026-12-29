@@ -1,5 +1,6 @@
 """Run the installed entry with a real terminal. Never echo the private addresses to the test runner."""
 from pathlib import Path
+import json
 import fcntl, struct, termios
 import os, pty, re, select, socket, subprocess, sys, time
 
@@ -73,6 +74,7 @@ if "CHECK_ENDED_IN" in os.environ:
         assert snapshot() == before, args
     sys.exit(0)
 
+original_pass_dates = None
 try:
     first_up = os.environ.get("FIRST_UP") == "1"
     if not first_up:
@@ -80,17 +82,22 @@ try:
     started = run("up")
     os.environ.pop("AMC_OPEN_CHAT", None)
     if first_up:
-        assert b"To score this folder: amc run" in started
+        assert b"Measure now: amc run --score-only" in started
         assert b"AMC Full Assessment" not in started and b"Vault passphrase:" not in started
     assert started.count(b"AMC starts on this computer.") == 1
     assert b"Folder: ~/AMC" in started and (first_up or b"remote session" in started) and b"amc down" in started
     link = re.compile(rb"/console/chat#start=([a-zA-Z0-9_-]{32})")
     first = link.search(started)
     assert first and b"setup code" not in started
+    if first_up:
+        meta = Path.home() / "AMC/.amc/studio/admin.token.meta.json"
+        original_pass_dates = meta.read_text()
+        issued = int(time.time() * 1000) - 7_200_000
+        meta.write_text(json.dumps({**json.loads(original_pass_dates), "issuedTs": issued, "expiresTs": issued + 3_600_000}))
     repeated = run("up")
-    assert b"To score this folder: amc run" in repeated
+    assert b"Measure now: amc run --score-only" in repeated
     assert b"AMC Full Assessment" not in repeated
-    assert b"not checked yet" in repeated and b"waiting for approval" in repeated
+    assert b"AMC has not measured this agent yet." in repeated and b"Nothing waits for your yes." in repeated
     port = os.environ["AMC_STUDIO_PORT"].encode()
     assert b"ssh -L " + port + b":127.0.0.1:" + port in repeated
     assert b"Then open the link above there." in repeated
@@ -107,6 +114,8 @@ try:
             output = path.read_bytes()
             assert all(secret not in output for secret in (first[1], again[1], owner[1]))
 finally:
+    if original_pass_dates is not None:
+        meta.write_text(original_pass_dates)
     stopped = run("down")
     if b"Could not read the command line" in stopped:
         print("pid inspection refused")

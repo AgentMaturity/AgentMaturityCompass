@@ -17,7 +17,7 @@ export function keepingOperations(): Paths {
   return protectedEndpoints("Records and copies", [
     { method: "GET", path: "/keeping/copies", sessionOnly: true, summary: "List the copies of this workspace that AMC made here", data: full(copies), responses: refused },
     { method: "POST", path: "/keeping/copies", sessionOnly: true, nativeIntent: true, summary: "Make a locked copy of the workspace and read it back",
-      body: only({ password: { ...text, description: "Locks the copy. It stands in no answer and no record." } }), data: full({ made: full({ ...card, files: integer }), ...copies }),
+      body: only({ password: { ...text, description: "Locks the copy. It stands in no answer and no record." } }), data: full({ made: object({ ...card, files: integer, beforeUpdate: flag }, [...Object.keys(card), "files"]), ...copies }),
       responses: { ...refused, "400": { description: "The password is too short." } } },
     { method: "POST", path: "/keeping/copies/try", sessionOnly: true, nativeIntent: true, summary: "Open a copy with its password and compare its files. Changes nothing", body: only({ file: text, password: text }),
       data: full({ file: text, files: integer, madeTs: integer, current: { ...flag, description: "False when the copy is older than the rules and holds that count now. AMC then takes it out for reading only." } }),

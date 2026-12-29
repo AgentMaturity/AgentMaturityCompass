@@ -621,9 +621,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     withChat(browser, async ({ page }) => {
       await field(page).fill("/");
       const menu = page.getByRole("dialog", { name: "What do you want to do?" });
-      await menu.locator("[data-seek]").fill("translate");
+      const search = menu.locator("[data-seek]");
+      await search.fill("translate");
       expect(await menu.locator('.c-offer[data-val="language"]:visible').count()).toBe(ready ? 1 : 0);
+      await search.press("Escape");
+      expect(await search.inputValue()).toBe("");
       await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
       await page.keyboard.press("Control+k");
       await page.locator("#find-in").fill("translate");
       await page.locator("#hit-in-chat-language").waitFor();

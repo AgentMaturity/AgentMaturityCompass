@@ -166,7 +166,8 @@ int main(void) {
     // The first look has nothing to compare with. The next one gets what the first one saw, and its news are shown.
     [app refreshStatus];
     assert([page.given[@"before"] isEqual:NSNull.null] && [page.given[@"status"] isEqual:page.status]);
-    assert([page.given[@"want"] isEqual:(@{@"ready": @"away", @"needs": @YES, @"names": @NO, @"front": @NO, @"at": @"http://127.0.0.1:3232/console/home", @"first": @YES})]);
+    assert([page.given[@"want"] isEqual:(@{@"ready": @"away", @"needs": @YES, @"names": @NO, @"front": @NO,
+      @"quiet": @"", @"progress": @"never", @"at": @"http://127.0.0.1:3232/console/home", @"first": @YES})]);
     assert(AMCWork && AMCWorkKind == NSActivityUserInitiatedAllowingIdleSystemSleep);
     page.look = @{@"seen": @{@"who": @"owner"}, @"news": @[@{@"id": @"chat-one-1", @"page": @"chat?chat=chat-one-1", @"title": @"", @"text": @"Your answer is ready."}]};
     [app refreshStatus];

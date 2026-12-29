@@ -123,9 +123,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
       card("wipes", "waiting", "This project"), card("old-one", "refused", "This project")];
     const byItself = { tool: "listed", onlyWhenAsked: false, told: 1, leftOut: [] }, sent: unknown[] = [];
     await page.route("**/api/v1/skills", route => route.fulfill({ json: { ok: true, data: { skills, notes: [], byItself } } }));
+    const waiting = skills.filter(skill => skill.fitsTheList);
+    for (const skill of waiting) {
+      const text = `Write the ${skill.name}.`;
+      const files = [{ path: "SKILL.md", text, kind: "text", bytes: text.length, found: "" }];
+      await page.route(`**/api/v1/skills/${skill.name}?digest=${skill.digest}`, route => route.fulfill({ json: { ok: true, data: { skill, files } } }));
+    }
     await page.route("**/api/v1/skills/decisions", async route => {
-      const { password, skills: chosen } = route.request().postDataJSON() as { password: string; skills: { name: string }[] };
-      sent.push([chosen.map(one => one.name), password.length > 0]);
+      const { password, ...decision } = route.request().postDataJSON() as { password: string; skills: object[]; shown: boolean };
+      sent.push({ ...decision, password: password.length > 0 });
       const now = skills.map(one => one.name === "minutes" ? { ...one, state: "ready", fitsTheList: false, fromList: true } : one);
       await route.fulfill({ json: { ok: true, data: { skills: now, notes: [], byItself, accepted: ["minutes"], left: [{ name: "plans", why: "plans changed meanwhile, so AMC did not accept it. Open the list again." }] } } });
     });
@@ -146,15 +152,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     expect(await page.locator("[data-tick]").count()).toBe(2);
     await page.getByText("Open this one and read it.").waitFor();
     await page.getByRole("checkbox", { name: "Tick minutes" }).check();
-    await page.getByRole("button", { name: "Use the one I ticked" }).waitFor();
+    await page.getByRole("button", { name: "Read the one I ticked" }).waitFor();
     await page.getByRole("button", { name: "Tick all" }).click();
     await fits(page);
-    await page.getByRole("button", { name: "Use the 2 I ticked" }).click();
-    await page.getByText("You did not open these texts. AMC found nothing odd in them, but it cannot see everything.").waitFor();
+    await page.getByRole("button", { name: "Read the 2 I ticked" }).click();
+    await page.getByRole("heading", { name: "Read these 2 skills" }).waitFor();
+    await page.getByText("AMC found nothing odd in these texts, but it cannot see everything.").waitFor();
+    expect(await page.locator(".q-texts pre").allInnerTexts()).toEqual(["Write the minutes.", "Write the plans."]);
+    expect(sent).toEqual([]);
     await page.locator("#q-word").fill(randomUUID());
-    await page.locator("#q-word").press("Enter");
+    await page.getByRole("button", { name: "Use these 2" }).click();
     await page.getByText("minutes is ready. plans changed meanwhile").waitFor();
-    expect(sent).toEqual([[["minutes", "plans"], true]]);
+    expect(sent).toEqual([{ skills: waiting.map(({ name, digest }) => ({ name, digest })), shown: true, password: true }]);
   });
   mineBrowser("Change a skill with a blank, and keep the words after a refusal", async ({ page, console: base }) => {
     const card = { state: "ready", name: "offer", from: "AMC's own folder", about: "Write an offer.", digest: "c".repeat(64), start: "/offer", hint: null, files: 2, why: "Ready.", acceptedBy: "asha", acceptedUser: null, acceptedAt: null };

@@ -1141,6 +1141,16 @@
       "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission."
     },
     {
+      "siteId": "src/ops/backup/beforeUpdate.ts:writeFileSync:f719538edf88a9cc:1",
+      "path": "src/ops/backup/beforeUpdate.ts",
+      "line": 73,
+      "call": "writeFileSync",
+      "source": "writeFileSync(target, buffer.subarray(0, count));",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "Before the first update, AMC copies the records of an older folder into a private folder of this computer, so that it can read them without changing the folder. The words do not change. Like the other steps that write a copy, it is not yet bound to signed storage admission."
+    },
+    {
       "siteId": "src/ops/otelExporter.ts:fetch:97311452f01c79be:1",
       "path": "src/ops/otelExporter.ts",
       "line": 333,

@@ -87,7 +87,11 @@ describe("a PDF in the message bar", () => {
       can: { providers, scope: { ready: true, tools: [] }, limits: { maxPromptBytes: media.maxTextBytes }, pdfWords: true } };
     const set = (patch: object) => Object.assign(state, patch);
     const read = vi.spyOn(server, "pdfWords").mockResolvedValue(asWords);
-    return { read, state, box, set, draw: vi.fn(set), toast: vi.fn(), shut: vi.fn() };
+    const api = { read, state, box, set, say: vi.fn(), toast: vi.fn(), shut: vi.fn(), draw: vi.fn((patch: object) => {
+      set(patch);
+      queueMicrotask(() => pdfsFor(api));
+    }) };
+    return api;
   }
 
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout"] }); });
@@ -113,7 +117,10 @@ describe("a PDF in the message bar", () => {
     expect(api.state.files).toMatchObject(pictures.map((image, index) => ({
       name: "minutes, page " + (index + 1) + ".jpg", mimeType: "image/jpeg", data: image
     })));
-    expect(api.toast).toHaveBeenCalledWith("“minutes.pdf” holds no words, so its first 2 of 3 pages go along as pictures.", { stay: true });
+    const note = "“minutes.pdf” holds no words, so its first 2 of 3 pages go along as pictures.";
+    expect(api.say).toHaveBeenCalledExactlyOnceWith(note);
+    expect(String(bar(api.state, true))).toContain(note);
+    expect(api.toast).not.toHaveBeenCalled();
   });
 
   test("a change of AI replaces the waiting PDF with its words", async () => {

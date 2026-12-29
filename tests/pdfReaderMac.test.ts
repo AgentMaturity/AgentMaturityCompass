@@ -54,7 +54,7 @@ if (process.platform === "darwin") {
 function run([file, most, other, url]) {
   const own = $.NSData.dataWithContentsOfFile(file);
   const outside = $.NSData.dataWithContentsOfFile(other);
-  const wrote = $.NSFileManager.defaultManager.createFileAtPathContentsAttributes(file + ".copy", own, null);
+  const wrote = $.NSFileManager.defaultManager.createFileAtPathContentsAttributes(file + ".copy", own, $());
   const task = $.NSTask.alloc.init;
   task.launchPath = "/usr/bin/true";
   const launched = task.launchAndReturnError(Ref());

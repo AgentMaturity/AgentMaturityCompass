@@ -120,9 +120,9 @@ it("follows a file through the hooks of the call that wrote it, and through nobo
 });
 
 it("a search shows a guard each included file even without a starting path", () => {
-  expect(filesBefore(folder, call("grep", { include: "{a,b}", pattern: "value" }))).toEqual([folder + "/.", at("a"), at("b")]);
+  expect(filesBefore(folder, call("grep", { include: "{a,b}", pattern: "value" }))).toEqual([folder + "/.", at("{a,b}"), at("a"), at("b")]);
   mkdirSync(at("src"));
-  expect(filesBefore(folder, call("glob", { path: "src", pattern: "*.ts" }))).toEqual([at("src"), at("src/*.ts")]);
+  expect(filesBefore(folder, call("glob", { path: "src", pattern: "*.ts" }))).toEqual([at("src"), at("src/*.ts"), at("*.ts")]);
 });
 
 it("a guard sees both the copy path and the path in the original folder", () => {

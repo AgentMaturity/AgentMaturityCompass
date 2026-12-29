@@ -128,9 +128,34 @@ it.each(["waiting", "trusted", "linked"])("folderThings counts Claude settings a
     ".claude/settings.json": JSON.stringify({ permissions: { deny: ["Bash(git push:*)"] },
       hooks: { PreToolUse: [{ matcher: "Edit", hooks: [{ type: "command", command: "sh guard.sh" }] }] } })
   });
-  if (source !== project) symlinkSync(join(source, ".claude"), join(project, ".claude"), "dir");
+  if (source !== project) {
+    symlinkSync(join(source, ".claude"), join(project, ".claude"), "dir");
+    expect(folderThings(project)).toEqual({ trusted: false, helpers: 0, skills: 0, commands: 0, hooks: 0, rules: 0, settings: false });
+  }
   if (kind !== "waiting") trustFolderForTest(project);
   const count = kind === "linked" ? 0 : 1, openedSettings = kind === "trusted" ? 1 : 0;
   expect(folderThings(project)).toEqual({ trusted: kind !== "waiting", helpers: count, skills: count, commands: count,
     hooks: openedSettings, rules: openedSettings, settings: kind === "waiting" });
+});
+
+it("counts personal Claude files in the home folder", () => {
+  const personal = join(home, "personal");
+  putFiles(personal, {
+    "agents/reader.md": "Read.",
+    "skills/format/SKILL.md": "Format.",
+    "commands/sort.md": "Sort.",
+    "settings.json": JSON.stringify({ permissions: { deny: ["Bash(git push:*)"] } })
+  });
+  symlinkSync(personal, join(home, ".claude"), "dir");
+  trustFolderForTest(home);
+  expect(folderThings(home)).toEqual({ trusted: true, helpers: 1, skills: 1, commands: 1, hooks: 0, rules: 1, settings: false });
+});
+
+it("counts project hooks from Codex on their own", () => {
+  const project = join(home, "work");
+  putFiles(project, { ".codex/hooks.json": JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: "apply_patch", hooks: [{ type: "command", command: "sh guard.sh" }] }] }
+  }) });
+  trustFolderForTest(project);
+  expect(folderThings(project)).toEqual({ trusted: true, helpers: 0, skills: 0, commands: 0, hooks: 1, rules: 0, settings: false });
 });

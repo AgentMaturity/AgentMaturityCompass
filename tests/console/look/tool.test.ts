@@ -144,6 +144,10 @@ test.each(names)("%s opens in place with one sign-in and only its own reads and 
     if (!mounted) expect(doc.querySelector(".back")?.textContent).toBe("All tools");
   }, { timeout: 3000 });
   expect(doc.getElementById(mounted ? "main" : "app")).toBe(app);
+  if (page === "assurance") {
+    expect(app.textContent).toContain("An owner or operator can open Shield in Chat, choose an AI and start a test.");
+    expect(app.querySelector(".empty-state > a")?.getAttribute("href")).toBe("./chat?agent=default&surface=shield&ask=ai");
+  }
   if (page === "harness") {
     const compare = app.querySelector('form[aria-label="Compare two harness records"]')!;
     expect(compare.querySelectorAll("select").map(select => select.querySelector("option")?.textContent)).toEqual(["No record yet", "No record yet"]);

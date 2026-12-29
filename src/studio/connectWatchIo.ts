@@ -14,7 +14,7 @@ import type { WatchOfferDeps } from "./connectWatch.js";
  */
 async function installObserveHook(workspace: string, provider: "claude-code" | "codex", agentId: string): Promise<string[]> {
   const bridgeBase = requireStudioBridgeBase(workspace, undefined);
-  await confirmRememberedUnlock(workspace, "connect hooks install");
+  await confirmRememberedUnlock(workspace, "connect hooks install", true);
   if (!vaultStatusNow(workspace).unlocked) await unlockVaultInteractive(workspace);
   const result = installHookIntegration({ workspace, provider, mode: "observe", agentId, bridgeBase });
   return [

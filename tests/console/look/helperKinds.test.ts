@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Browser, Page, Route } from "@playwright/test";
+import type { Browser, Locator, Page, Route } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { listHelperKinds, planHelperKind, planHelperSwitch, type HelperKindWords } from "../../../src/agent/agentDefinitionWriter.js";
 import { claudeHelpers } from "../../../src/agent/agentDefinitionImport.js";
@@ -45,7 +45,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
   const box = (page: Page) => page.getByRole("dialog");
   const press = (page: Page, name: string | RegExp) => page.getByRole("button", { name }).click();
   const line = (page: Page, name: string) => page.locator(".y-lines li").filter({ has: page.getByRole("heading", { name, exact: true }) });
-  const fits = async (page: Page) => { await page.locator("#toast").waitFor({ state: "hidden" }); for (const measure of [cutOff, outOfReach, tooSmall, faint]) expect(await measure(page)).toEqual([]); };
+  const fits = async (page: Page, saveAll?: Locator) => {
+    await page.locator("#toast").waitFor({ state: "hidden" });
+    for (const measure of [cutOff, outOfReach, tooSmall]) expect(await measure(page)).toEqual([]);
+    // The walk ends on Close. Read the long list from the top, then measure the whole save button at the bottom.
+    if (saveAll) await box(page).locator(".pop-in").evaluate(panel => { panel.scrollTop = 0; });
+    expect(await faint(page)).toEqual([]);
+    if (saveAll) {
+      expect(await saveAll.isEnabled()).toBe(true);
+      await saveAll.scrollIntoViewIfNeeded();
+      expect(await faint(page)).toEqual([]);
+    }
+  };
 
   test("a new one with three fields: what is wrong stands in the box, the words stay, and then it is there", () => open(async ({ page, folder }) => {
     await press(page, "New");
@@ -101,7 +112,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
     writeFileSync(join(folder, ".claude", "agents", "broken.md"), "No lines at the top.");
     await press(page, "From Claude Code");
     await box(page).getByText("AMC could not read the lines at its top.").waitFor();
-    await fits(page);
+    await fits(page, box(page).getByRole("button", { name: "Save all 2", exact: true }));
     await box(page).getByRole("button", { name: "Change it first critic" }).click();
     await box(page).getByText("This helper wanted to work without asking. AMC leaves that out.").waitFor();
     await box(page).getByText("A helper in AMC sends out no helpers.").waitFor();

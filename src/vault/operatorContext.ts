@@ -94,7 +94,7 @@ const READS = new Set(["sandbox sites", "sandbox servers", "rules folders", "rul
   "workorder list", "workorder show", "workorder verify", "integrations source observe", "pass list"]);
 
 /** Governance paths that first look what is there. They ask when something will be signed (askBeforeSigning), so a look needs no keys. */
-const LATER = new Set(["bring", "mcp bring", "mcp review", ...["bring", "never", "ask", "allow", "only", "remove", "folders add", "folders remove"].map(name => `rules ${name}`),
+const LATER = new Set(["bring", "mcp bring", "mcp review", ...["bring", "update", "never", "ask", "allow", "only", "remove", "folders add", "folders remove"].map(name => `rules ${name}`),
   "sandbox sites add", "sandbox sites remove", ...["on", "off", "add", "remove"].map(word => `sandbox servers ${word}`)]);
 
 /** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
@@ -131,6 +131,7 @@ export async function confirmRememberedUnlock(workspace: string, path: string, n
   }
   if (path === "account") throw new Error(ACCOUNT_DECLINED);
   saidNo = true;
+  if (now) stopBeforeQuestions(path);
   process.stderr.write(`${chalk.gray("Vault left locked.")}\n`);
 }
 
@@ -156,6 +157,20 @@ export async function unlockSavedForReading(workspace: string, env: NodeJS.Proce
   if (saved.length > 0 && vaultOpensWith(workspace, saved)) unlockVault(workspace, saved);
 }
 
+/** These commands collect more answers for a signed change. A preview can still run with closed keys. */
+const SIGNED_QUESTIONS = new Set([
+  "user init", "user add", "user revoke", "workorder create", "target set", "studio lan enable", "studio lan disable",
+  "backup create", "backup restore", "backup open", "vault passphrase", "vault rotate-keys", "keys rotate", "keys revoke"
+]);
+
+type SigningOptions = { dryRun?: boolean; spareCode?: boolean };
+function stopBeforeQuestions(path: string, options: SigningOptions = {}): void {
+  if (!saidNo) return;
+  // Password recovery explains why a spare code needs the keys before it asks for the code.
+  if (SIGNED_QUESTIONS.has(path) || (path === "user password" && !options.spareCode)
+    || ((path === "connect hooks install" || path === "connect hooks remove") && !options.dryRun)) throw new Error(answerYes(path));
+}
+
 /**
  * A governance command that signs, run by an interactive operator whose vault is still locked (nothing in the environment,
  * nothing remembered, or the remembered one declined is excluded: declined stays locked), asks for the passphrase once
@@ -163,8 +178,9 @@ export async function unlockSavedForReading(workspace: string, env: NodeJS.Proce
  * continues locked, so a command that signs nothing still runs. The vault is unlocked in this process only, never through
  * the environment. Agents (marker or agent mode) and shells without a terminal keep the refusal.
  */
-export async function askToUnlockForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function askToUnlockForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv = process.env, options?: SigningOptions): Promise<void> {
   if (signsWithVault(path)) await askForSigning(workspace, path, env);
+  stopBeforeQuestions(path, options);
 }
 
 /**

@@ -87,7 +87,7 @@ let names = [];
  *  because "Will" and "Mark" are words too. */
 export function learnNames(me, space = "") {
   const full = String(me?.fullName ?? "").trim();
-  const known = [me?.thisComputer ? "" : me?.username, full, me?.settings?.["account.shown-name"]?.trim(), space, ...(me?.ownerNotices ?? []).map(({ osUser }) => osUser)];
+  const known = [me?.thisComputer ? "" : me?.username, me?.osUser, full, me?.settings?.["account.shown-name"]?.trim(), space, ...(me?.ownerNotices ?? []).map(({ osUser }) => osUser)];
   names = [whole(known.filter((word) => typeof word === "string" && word), "giu"),
     whole(full.split(/\s+/).filter((word) => word.length > 2), "gu")].filter(Boolean);
 }

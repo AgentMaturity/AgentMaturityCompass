@@ -130,11 +130,12 @@ function importSkills(source: string, write: boolean): ConfigImportReport["skill
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, 256) : [];
 
 /** Read Claude Code settings files and say what each would mean; never apply any of it. */
-export function readSettings(source: string): { settings: ConfigImportReport["settings"]; deny: string[] } {
+export function readSettings(root: string, subfolder?: ".claude"): { settings: ConfigImportReport["settings"]; deny: string[] } {
+  const source = subfolder ? join(root, subfolder) : root;
   const settings: { file: string; finding: string }[] = [], deny: string[] = [];
   for (const file of ["settings.json", "settings.local.json"]) {
     let bytes: Buffer | null;
-    try { bytes = readContainedOrNull(source, file, IMPORT_LIMITS.settingsBytes); }
+    try { bytes = readContainedOrNull(root, subfolder ? `${subfolder}/${file}` : file, IMPORT_LIMITS.settingsBytes); }
     catch (error) { settings.push({ file, finding: `not read: ${error instanceof Error ? error.message : String(error)}` }); continue; }
     if (bytes === null) continue;
     let parsed: Record<string, unknown>;
@@ -149,7 +150,7 @@ export function readSettings(source: string): { settings: ConfigImportReport["se
       if (parsed[key] !== undefined) settings.push({ file, finding: `${key}: no equivalent applied (set it up in AMC directly if you want it)` });
     }
   }
-  if (existsSync(join(source, "config.toml"))) settings.push({ file: "config.toml", finding: "Codex settings found; none mapped (AMC has no equivalent it would apply)" });
+  if (!subfolder && existsSync(join(source, "config.toml"))) settings.push({ file: "config.toml", finding: "Codex settings found; none mapped (AMC has no equivalent it would apply)" });
   return { settings, deny: [...new Set(deny)] };
 }
 

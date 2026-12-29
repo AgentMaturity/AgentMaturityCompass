@@ -15,9 +15,8 @@
  * of every file the generation replaced; what the generation had written is kept in `gen-<N>/discarded/`, never deleted.
  */
 import { lstatSync, mkdirSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { z } from "zod";
-import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { withAmcConfigPublicationLock } from "../config/configPublicationLock.js";
@@ -118,7 +117,8 @@ const rotationsRel = (generation: number) => `.amc/keys/rotations/gen-${generati
 // Pre-images and discarded files hold key material (an older vault, older public keys), so they live in AMC home, out of
 // a workspace writer's reach; only the manifest, which names files and modes, stays in the workspace.
 const amcHome = () => {
-  const home = resolveAmcHome({ env: process.env });
+  // Keep recovery files with the generation marks, including when the vault is a temporary copy.
+  const home = dirname(dirname(highWaterPath()));
   mkdirSync(home, { recursive: true, mode: 0o700 }); // the contained helpers need an existing root
   return home;
 };
