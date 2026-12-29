@@ -65,6 +65,21 @@ export async function handlePassportRoute(
     return true;
   }
 
+  // GET /api/v1/passports/file — the newest passport of an agent as the signed file for somebody else. Only an owner hands it out.
+  if (pathname === "/api/v1/passports/file" && method === "GET") {
+    const agentId = new URL(req.url ?? pathname, "http://localhost").searchParams.get("agentId") ?? "default";
+    const [{ passportFile }, { appendOpsAuditEvent }] = await Promise.all([import("../surfaces/read/passport.js"), import("../ops/audit.js")]);
+    const file = passportFile(workspace, agentId);
+    if (file === null) {
+      apiError(res, 404, "This agent has no passport that checks out now. Make a new one.");
+      return true;
+    }
+    appendOpsAuditEvent({ workspace, auditType: "PASSPORT_EXPORTED", severity: "LOW", agentId, payload: { sha256: sha256Hex(file) } });
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${agentId.replace(/[^A-Za-z0-9._-]/g, "-")}.amcpass"`,
+      "cache-control": "no-store", "x-content-type-options": "nosniff" }).end(file);
+    return true;
+  }
+
   const verifyParams = pathParam(pathname, "/api/v1/passport/:id/verify");
   if (verifyParams && method === "GET") {
     const result = passportVerifyPublicForApi({

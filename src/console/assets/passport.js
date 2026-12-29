@@ -51,13 +51,13 @@ export async function renderPassportPage(params) {
     warnings.push(`<div class='card status-warn'><strong>For information only.</strong> This passport does not meet the bar for claims: ${reasons || "some checks were not met"}.</div>`);
   }
 
-  const maturity = typeof passport?.maturity?.overall === "number" ? passport.maturity.overall.toFixed(1) : "UNKNOWN";
+  const maturity = typeof passport?.maturity?.overall === "number" ? `${passport.maturity.overall.toFixed(1)} of 5` : "No level yet";
   const assurance = typeof passport?.checkpoints?.lastAssuranceCert?.riskAssuranceScore === "number"
     ? String(Math.round(passport.checkpoints.lastAssuranceCert.riskAssuranceScore))
-    : "UNKNOWN";
+    : "Not measured yet";
   const value = typeof passport?.valueDimensions?.valueScore === "number"
     ? String(Math.round(passport.valueDimensions.valueScore))
-    : "UNKNOWN";
+    : "Not measured yet";
   const risks = [
     passport?.strategyFailureRisks?.ecosystemFocusRisk,
     passport?.strategyFailureRisks?.clarityPathRisk,
@@ -65,7 +65,7 @@ export async function renderPassportPage(params) {
     passport?.strategyFailureRisks?.riskAssuranceRisk,
     passport?.strategyFailureRisks?.digitalDualityRisk
   ].filter((row) => typeof row === "number");
-  const riskSummary = risks.length > 0 ? String(Math.round(risks.reduce((sum, row) => sum + row, 0) / risks.length)) : "UNKNOWN";
+  const riskSummary = risks.length > 0 ? String(Math.round(risks.reduce((sum, row) => sum + row, 0) / risks.length)) : "Not measured yet";
 
   params.root.innerHTML = [
     ...warnings,
@@ -77,7 +77,7 @@ export async function renderPassportPage(params) {
       ${moreInfo("What the signature shows", "<p>The signature shows who made it and that it has not changed since; it does not make the score true.</p>")}
       ${passport ? `<div class="grid">
         ${tile("Status", renderBadgeChip({ status: passport.status?.label === "INFORMATIONAL" ? "INFO" : passport.status?.label ?? "UNTRUSTED", badge: passport.status?.label ?? "UNTRUSTED" }))}
-        ${tile("Maturity", esc(`${maturity}/5`))}
+        ${tile("Level", esc(maturity))}
         ${tile("Assurance", esc(assurance))}
         ${tile("Value", esc(value))}
         ${tile("Risk avg", esc(riskSummary))}

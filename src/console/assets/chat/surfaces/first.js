@@ -1,9 +1,9 @@
 // The first screen of the pages Assurance and Passport: the question, the answer and the next step of the card beside the
 // chat (src/surfaces/read). Everything else of the page stands below it.
-import { apiGet, apiPost } from "../../api.js";
+import { apiGet } from "../../api.js";
 import { fill, html } from "../../look/html.js";
 import { btn } from "../../look/kit.js";
-import { failed, RUNS } from "./runs.js";
+import { failed, runStep, RUNS } from "./runs.js";
 import { surfaceOf } from "./words.js";
 
 /** Gives the card back, or null. `to`: where a step leads that would lead to this same page. `after`: draws the rest of the page again. */
@@ -24,7 +24,7 @@ export async function firstScreen(place, surface, agent, { to = {}, after }) {
     busy = what;
     draw();
     const step = card.steps.find((one) => one.run === what);
-    try { await apiPost(RUNS[what].to(agent), RUNS[what].body(agent, step)); note = ""; } catch (error) { note = failed(error, what); }
+    try { note = (await runStep(what, agent, step))?.saved ?? ""; } catch (error) { note = failed(error, what); }
     busy = false;
     await read().catch(() => undefined);
     if (!place.isConnected) return;

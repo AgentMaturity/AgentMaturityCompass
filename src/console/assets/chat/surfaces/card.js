@@ -2,7 +2,6 @@
 // facts, what to do next, and a way to ask the AI about it. The chat goes on beside it.
 //
 // The answer, the facts and the steps come from AMC as text. This file adds only what a step does, and who may do it.
-import { apiPost } from "../../api.js";
 import { bookmark } from "../../look/boxes.js";
 import { clock, day } from "../../look/dates.js";
 import { fill, html } from "../../look/html.js";
@@ -17,7 +16,7 @@ import { leaveSlash } from "../slash.js";
 import { agent, agentName } from "../taskAddress.js";
 import { mayUseHelpers } from "../tune.js";
 import { cardOf, readCard } from "./cards.js";
-import { failed, may, RUNS, whoMay } from "./runs.js";
+import { failed, may, RUNS, runStep, whoMay } from "./runs.js";
 import { SURFACES, surfaceOf, textOf } from "./words.js";
 
 let shown = null; // { surface, aside, of, back, text }: the card beside the chat, its agent, the button that opened it, what is drawn
@@ -156,8 +155,9 @@ async function run(what, _, api) {
   try {
     if (!await stillHere(api)) return forgetCard(); // another person signed in meanwhile: nothing runs in their name
     const step = cardOf(surface)?.steps.find(({ run }) => run === what) ?? {}; // the step that the person read
-    const answer = await apiPost(RUNS[what].to(of), RUNS[what].body(of, step));
-    if (answer?.ok === false) note = "AMC could not finish this. Open the whole page to see more.";
+    const answer = await runStep(what, of, step);
+    if (answer?.saved) note = answer.saved;
+    else if (answer?.ok === false) note = "AMC could not finish this. Open the whole page to see more.";
     else if (answer?.structured?.signed === false) note = "The measurement ran, but AMC could not sign it, so it does not count.";
   } catch (error) { note = failed(error, what); }
   if (running !== mine) return; // the session ended meanwhile

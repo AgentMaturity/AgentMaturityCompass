@@ -350,7 +350,7 @@ export function passportBadgeForApi(params: {
 }
 
 function renderPassportBadge(passport: ReturnType<typeof inspectPassportArtifact>["passport"], ledgerNotClean = false) {
-  const maturity = typeof passport.maturity.overall === "number" ? passport.maturity.overall.toFixed(1) : "UNKNOWN";
+  const maturity = typeof passport.maturity.overall === "number" ? `${passport.maturity.overall.toFixed(1)}/5` : "no level yet";
   const assurance = typeof passport.checkpoints.lastAssuranceCert.riskAssuranceScore === "number"
     ? String(Math.round(passport.checkpoints.lastAssuranceCert.riskAssuranceScore))
     : "UNKNOWN";
@@ -359,7 +359,7 @@ function renderPassportBadge(passport: ReturnType<typeof inspectPassportArtifact
     : "UNKNOWN";
   const badge = [
     ledgerNotClean ? "AMC INFO self-issued (ledger not verified now)" : `AMC ${badgeStatus(passport.status.label)} self-issued`,
-    `maturity=${maturity}/5`,
+    `maturity=${maturity}`,
     `assurance=${assurance}`,
     `risks=${riskSummary(passport)}`,
     `value=${value}`,

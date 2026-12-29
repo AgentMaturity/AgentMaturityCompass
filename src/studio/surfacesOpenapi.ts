@@ -9,7 +9,7 @@ const card = full({
   brief: { ...text, description: "At most four words for a list." }, says: { ...text, description: "The answer in one or two sentences." },
   facts: { ...list(full({ label: text, value: text })), maxItems: 6 },
   steps: { ...list(object({ label: text, command: { ...text, description: "What a person types after amc." }, page: { ...text, description: "The page of the console that does it." },
-    run: { ...text, enum: ["score", "shield", "comply", "passport"], description: "AMC can do it from the chat. Afterwards read the card again." },
+    run: { ...text, enum: ["score", "shield", "comply", "passport", "passport-file"], description: "AMC can do it from the chat. Afterwards read the card again. passport-file hands out the file (GET /passports/file)." },
     ai: { ...full({ provider: text, model: text }), description: "Only the test of Shield: the AI that gets the questions. Send it along as the ai of POST /assurance/run." } }, ["label"])), maxItems: 3 },
   page: { ...text, description: "The page of the console with everything about it." },
   at: { type: ["integer", "null"], description: "When it was measured, in milliseconds. Null: nothing was measured." }
