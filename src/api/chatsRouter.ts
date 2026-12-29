@@ -16,7 +16,7 @@ import { LONGEST_SEARCH, searchChats } from "../studio/nativeTaskSearch.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "../studio/nativeTaskTypes.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { takeOut } from "../you/takeOut.js";
-import { listChats, NoChatList, type ChatList, type ChatRow } from "../session/chatRows.js";
+import { listChats, NoChatList, terminalName, type ChatList, type ChatRow } from "../session/chatRows.js";
 import { assertNativeExecutionIdentity } from "../studio/nativeAdmission.js";
 import { readNativeTaskProjection } from "../studio/nativeTaskProjection.js";
 import { bringOldChats, deleteOldChats, MOST_OLD_CHATS, oldChat, oldChatId, oldChats, oldChatShape, searchOldChats } from "../studio/oldChats.js";
@@ -110,7 +110,7 @@ export async function handleChatsRoute(
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
       const task = await native.service.fromTerminal(me, session, clientRequestId, { chat: () => oneOfTerminal(me, session),
         admit: ({ provider, tools }) => assertNativeExecutionIdentity({ actor: native.admissionActor, provider, tools }) });
-      const { name } = chatMarks(person).marks[session] ?? {};
+      const name = terminalName(workspace, person)(session);
       apiSuccess(res, name ? native.service.title(me, task.taskId, { title: name }) : task, 202);
     } else if (pathname === BROUGHT && method === "GET") {
       apiSuccess(res, oldChats(person));

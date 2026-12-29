@@ -1,4 +1,4 @@
-import { listChats, renameChat } from "../../session/chatRows.js";
+import { listChats, nameStays, renameChat } from "../../session/chatRows.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
 
@@ -17,5 +17,7 @@ export const rename: ChatCommand = {
     const list = listChats(workspace, agentId), row = list.rows.find(chat => chat.sessionId === sessionId);
     if (row === undefined) throw new Error(list.notes[0] ?? "AMC does not find this chat in your list, so it cannot name it.");
     say(`This chat is now called: “${escapeTerminalControls(renameChat(workspace, list, row, name === '""' ? "" : name))}”`);
+    const stays = nameStays(workspace, row);
+    if (stays) say(stays);
   }
 };
