@@ -45,7 +45,7 @@ import { agent, agentLabel, agentName, sample, chatLocation } from "./chat/taskA
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
-import { CHECKS, observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { CHECKS, observe, loadReviews, projectLink, record, recordActs, rulesAgain } from "./chat/record.js";
 import { NO_REASON, serverWords } from "./chat/fails.js";
 import { pageActs, pageTyped } from "./chat/pages.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
@@ -346,9 +346,10 @@ function mount(main, api) {
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
   /** The page can be old: the person comes back to it, or another window changed a chat. */
-  const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
+  const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).then(() => rulesAgain(api)).catch(() => undefined); };
   document.addEventListener("visibilitychange", again, { signal });
   hearWindows(again, signal, KEY);
+  addEventListener("amc-house-changed", ({ detail }) => { if (detail?.type === "HOUSE_RULES_CHANGED") void rulesAgain(api).catch(() => undefined); }, { signal });
   if (api.state.late) { // AMC was busy when the page asked for the helper chats, so the page asks once more
     const soon = setTimeout(again, 5000);
     signal.addEventListener("abort", () => clearTimeout(soon), { once: true });

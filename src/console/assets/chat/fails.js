@@ -139,6 +139,8 @@ const FAILS = {
     `${KEPT} Write / alone to see what there is. The AI gets words that do not begin with /.`, CHANGE],
   choice: ({ why }) => [why || "AMC cannot use a choice that you made for this chat.", KEPT, ["Change it", { act: "tune" }]],
   webRefused: () => ["The AI company refused the web search.", "Check your key and search settings or ask without the web.", PLAIN],
+  newRules: ({ copy, begun }) => begun ? ["The rules for this folder changed since this chat began.", ...(copy ? [`${KEPT} The chat can go on in a copy, and they go out there. The copy takes its place in the list.`, ["Go on under the new rules", { act: "new-rules" }]] : [`${KEPT} A new chat can take them.`, NEW])]
+    : ["The rules for this folder changed since you chose it.", `${KEPT} Your chat begins with the new ones.`, ["Send them now", { act: "again" }]],
   folder: () => ["The AI cannot use the folder right now.", `${KEPT} They can go without the folder.`,
     ["Ask without the folder", { act: "ask-plain" }]],
   unknown: ({ ai }) => [`No answer came from ${madeUp(ai) ? "AMC" : companyOf(ai)}.`, KEPT, AGAIN]
@@ -156,7 +158,7 @@ const KINDS = {
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", CHAT_MOVED_ON: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
   NATIVE_FAST_UNAVAILABLE: "slow", NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", NATIVE_WEB_SITES: "choice", NATIVE_VALUE_REFUSED: "choice", NATIVE_SKILL_NOT_STARTED: "skill", WEB_REFUSED: "webRefused",
-  NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
+  NATIVE_SCOPE_CHANGED: "newRules", NATIVE_WORKSPACE_NOT_TRUSTED: "untrusted", NATIVE_RESIDENCY_REFUSED: "rules",
   AMC_EVIDENCE_INTEGRITY: "broken", NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
   NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",
   NATIVE_OPERATION_BUSY: "window", NATIVE_INPUT_UNSUPPORTED: "cannot", NATIVE_INPUT_NOT_NEGOTIATED: "cannot",

@@ -8,7 +8,7 @@ import { onWeb, setupProblem, withWork } from "./setup.js";
 import { writing } from "./live.js";
 import { act, options, read } from "./server.js";
 import { serverWords } from "./fails.js";
-import { failFor, leave, learnMore, now, put } from "./flow.js";
+import { failFor, leave, learnMore, now, openChat, put } from "./flow.js";
 import { requests } from "./requests.js";
 import { onlyPrograms } from "./servers.js";
 import { changedFiles } from "./workFacts.js";
@@ -224,6 +224,18 @@ export async function recheck(_, __, api) {
   }
 }
 
+/** An owner can change the rules of this folder on another page or in the terminal while this page is open. The page reads them again, and the
+ *  chat with them: a chat can go on under a list where only the questions about commands changed, and AMC says that in the chat. */
+export async function rulesAgain(api) {
+  const free = () => { const { state } = api; return !state.signedOut && !state.readOnly && !state.stale && !state.pending && !state.changing && !state.steering && !state.sent
+    && !state.two && !now(state).busy && !Object.values(state.decisions ?? {}).some(({ sending }) => sending); };
+  if (document.hidden || !free()) return;
+  const { chat, can: { scope: was } } = api.state, can = await options();
+  if (!free() || api.state.chat !== chat || can.scope?.digest === was?.digest && can.scope?.ready === was?.ready) return;
+  api.set({ can });
+  await openChat(api, api.state.open, "replaceState", true);
+}
+
 export const recordActs = {
   async "cancel-start"(_, __, api) {
     const { chat, readOnly, stale, changing } = api.state;
@@ -254,6 +266,8 @@ export function observe(api, signal) {
       !api.state.changing && !api.state.sent && !api.state.stale && !signal.aborted;
     waiting = true;
     try {
+      await rulesAgain(api).catch(() => undefined); // the reading of the chat says what is wrong
+      if (!current()) return;
       const next = await read(chat.task.taskId, 0, chat);
       if (!current() || next.task.revision < chat.task.revision || next.task.updatedAt < chat.task.updatedAt) return;
       if (JSON.stringify(next.task) === JSON.stringify(chat.task)) return;

@@ -17,7 +17,7 @@ import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
 import { dropChoices } from "./kept.js";
 import { archive, deliver, tuned, webMoves } from "./send.js";
-import { act, modelsOf } from "./server.js";
+import { act, modelsOf, options, read } from "./server.js";
 import { goesWithout, takeAlong } from "./servers.js";
 import { carried, chosenFor, fitTo, uncounted } from "./tune.js";
 import { along, startsOver, turnsOf, wordsOnly } from "./turns.js";
@@ -165,6 +165,7 @@ async function go(api, sent) {
       return go(api, { ...sent, mcp: { names: [] } });
     }
     if (error?.code === PAUSED) return takenBack(api, sent);
+    if (error?.code === "NATIVE_SCOPE_CHANGED") return underNewRules(api, sent, error);
     await failed(api, sent, kindOf(error, sent.ai), { why: error?.message && sentence(error) });
   }
 }
@@ -181,6 +182,20 @@ function takenBack(api, sent) {
   if (!here) return false;
   api.draw({ sent: null, chat: { ...chat, task: { ...chat.task, pausedByPerson: true } } });
   return staysPaused(api);
+}
+
+/** The rules of the folder are other ones than this page knew. It reads them first, so that the card can say how the words go out. */
+async function underNewRules(api, sent, error) {
+  const can = await options().catch(() => null), chat = can && api.state.chat && await read(sent.open, 0, api.state.chat).catch(() => null), begun = Boolean(api.state.chat);
+  if (!can || begun && !chat) return failed(api, sent, "folder", { why: sentence(error) });
+  if (!stillHere(api, sent)) return failed(api, sent, "newRules", {});
+  const folder = !begun && sent.folder && can.scope?.ready ? can.scope.digest : null, { toolNames, validation, ...settings } = sent.settings ?? {};
+  api.set({ can, ...(begun ? { chat } : { folder }) });
+  if (!begun && !folder) return failed(api, sent, "folder", { why: sentence(error) });
+  // Tools and checks that the person chose from the old list are looked at by AMC again, and it knows this number already.
+  const left = toolNames?.filter((name) => can.scope.chatTools?.includes(name));
+  return failed(api, sent, "newRules", { begun }, begun ? sent : { ...sent, id: newNumber(), copy: newNumber(), folder,
+    settings: { ...settings, ...(left?.length > 0 && { toolNames: left }), ...(validation?.configSha256 === can.validation?.configSha256 && validation && { validation }) } });
 }
 
 async function arrived(api, sent, task) {
