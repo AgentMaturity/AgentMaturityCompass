@@ -15,7 +15,7 @@ import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { chatWaySchema } from "./chatWay.js";
-import { isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
+import { chatNotHere, isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { isCopyName } from "../toolhub/copyPlaces.js";
 import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
@@ -174,7 +174,7 @@ export class NativeTaskDescriptors {
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw new NativeTaskServiceError("TASK_STORE_UNTRUSTED", 409, "The native task descriptor directory is not usable."); }
   }
   private path(taskId: string): string {
-    if (!/^[a-f0-9]{64}$/.test(taskId)) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
+    if (!/^[a-f0-9]{64}$/.test(taskId)) throw chatNotHere();
     return join(this.directory, `${taskId}.json`);
   }
   read(taskId: string, known?: string[]): NativeTaskDescriptor | null {

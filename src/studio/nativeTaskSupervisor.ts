@@ -18,7 +18,7 @@ import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { authenticatedHistory, readNativeTimeline } from "./nativeTaskProjection.js";
-import { isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
+import { chatNotHere, isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
   type NativeTaskView } from "./nativeTaskTypes.js";
 import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueSource, type QueueState } from "./taskQueueStore.js";
 import { workflowRunner } from "./nativeWorkflow.js";
@@ -438,7 +438,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   function manual(actor: NativeTaskActor, id: string, allow: boolean | "retirement" = false) {
     const d = descriptors.read(id);
     if (actor.thisComputer && d?.detached)
-      throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
+      throw chatNotHere();
     const after = allow === true || (allow === "retirement" && !d?.sessionId && !!d?.retiringLeaseIds?.length);
     if (d?.detached && d.principalId === actor.principalId && d.agentId === actor.agentId && (!after || !queueTerminal(checked(d).state)))
       throw new NativeTaskServiceError("DETACHED_CONTROL", 409, "Studio controls this detached task. Cancel it or wait for the signed result.");
