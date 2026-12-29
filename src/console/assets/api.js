@@ -13,11 +13,11 @@ import { showOwnerNotices } from "./ownerNotices.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
 import { COVERED, refusal } from "./look/coverRule.js";
 
-// A sandbox can expose the property but throw when its getter runs.
-export async function installConsoleWorker(scope = "./") {
-  if (window.top !== window || window.origin === "null" || !("serviceWorker" in navigator)) return;
+// A sandbox can expose the property but throw when its getter runs. A page that leads to another one leaves this to that page.
+export async function installConsoleWorker() {
+  if (navigationPending() || window.top !== window || window.origin === "null" || !("serviceWorker" in navigator)) return;
   try {
-    await navigator.serviceWorker.register(`${scope}assets/sw.js`, { scope });
+    await navigator.serviceWorker.register("./assets/sw.js", { scope: "./" });
   } catch {
     // Offline access is optional.
   }
