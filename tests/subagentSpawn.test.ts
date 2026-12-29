@@ -244,15 +244,16 @@ const event = (id: string, type: string, meta: object): EvidenceEvent =>
   ({ id, event_type: type, meta_json: JSON.stringify({ turn: 1, ...meta }) } as EvidenceEvent);
 const delegate = (id: string, meta: object | null) => [
   event("call-" + id, "tool/call", { toolCallId: id, toolName: "delegate" }),
-  ...(meta === null ? [] : [event("start-" + id, "agent_delegation_started", meta)]),
+  ...(meta === null ? [] : [event("start-" + id, "agent_delegation_started", { byCall: id, ...meta })]),
   event("result-" + id, "tool/result", { toolCallId: id, outcome: "OK" })
 ];
 
 it("the check after a delegation depends on every helper that started", () => {
   const reading = delegate("a", { readsOnly: true });
   expect(computeTurnVerification(reading, 1)).toMatchObject({ status: "no-changes", changes: 0 });
-  expect(computeTurnVerification([...reading, ...delegate("b", {})], 1)).toMatchObject({ status: "changed-unchecked", changes: 2 });
-  expect(computeTurnVerification(delegate("c", null), 1).status).toBe("changed-unchecked");
+  expect(computeTurnVerification([...reading, ...delegate("b", {})], 1)).toMatchObject({ status: "changed-unchecked", changes: 1, lastChangeEventId: "result-b" });
+  expect(computeTurnVerification(delegate("c", null), 1)).toMatchObject({ status: "changed-unchecked", changes: 1 });
+  expect(computeTurnVerification(delegate("e", { readsOnly: true, byCall: "another" }), 1)).toMatchObject({ status: "changed-unchecked", changes: 1 });
   expect(computeTurnVerification(delegate("d", { childRunAs: "reader" }), 1).status).toBe("changed-unchecked");
 });
 
