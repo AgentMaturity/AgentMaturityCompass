@@ -14,7 +14,7 @@ const card = full({
   digest: orNull("Of exactly this version, with all its files. Null when AMC cannot read it whole; then nobody can decide about it."),
   acceptedBy: orNull("Who accepted exactly this version."), acceptedUser: orNull("The id of that person's account, for a decision on the page."), acceptedAt: orNull("When it was accepted."),
   onlyWhenAsked: orNull("What keeps an AI from starting it by itself: `file` (its own file), `all` (the switch for all skills) or `skill` (the one for this skill). Null when an AI may start it."),
-  fitsTheList: { ...flag, description: "It waits, AMC read it whole and found nothing, so an owner may accept it from the list." }, fromList: { ...flag, description: "This version was accepted from the list, without its text being opened." }
+  fitsTheList: { ...flag, description: "It waits, AMC read it whole and found nothing, so an owner may accept it from the list." }, fromList: { ...flag, description: "This version was accepted from the list, perhaps without its text being opened." }
 });
 const limits = full({
   closedTools: { ...stringList, description: "Tools that close for the rest of the chat when it starts, with everything that would lead around them." },
@@ -66,9 +66,9 @@ export function skillsOperations(): Paths {
       description: "Counts for all skills on this computer. Opening also adds the tool `skill.load` to the signed list of tools of this workspace when it is missing there.",
       body: object({ byItself: mayStart, password }, ["byItself"]), responses: { ...refused, "409": { description: "The list of tools does not verify or changed, AMC runs without signing, or it cannot read its records." } } },
     { method: "POST", path: "/skills/decisions", ...write, summary: "Accept several skills from the list",
-      description: "For skills that wait, that AMC read whole and in which it found nothing. Each one gets a signed row that says its text was not opened. One that changed meanwhile is left out, and the others stay accepted.",
+      description: "For skills that wait, that AMC read whole and in which it found nothing. Each one gets a signed row that says whether its text was shown before (`shown`). One that changed meanwhile is left out, and the others stay accepted.",
       data: full({ ...listed, accepted: { ...stringList, description: "The names it accepted." }, left: list(full({ name: text, why: text })) }),
-      body: object({ skills: { ...list(object({ name: text, digest: version })), minItems: 1, maxItems: 50 }, password }),
+      body: object({ skills: { ...list(object({ name: text, digest: version })), minItems: 1, maxItems: 50 }, shown: { ...flag, enum: [true], description: "The page showed every text and file of them." }, password }, ["skills", "password"]),
       responses: { ...refused, "409": { description: `${changed} Or one of them has to be opened and read first.` } } },
     { method: "GET", path: "/skills/{name}", sessionOnly: true, query: { digest: version }, summary: "Read one skill whole before a decision", data: paper,
       responses: { ...unknown, "400": refused["400"], "409": { description: changed } } },

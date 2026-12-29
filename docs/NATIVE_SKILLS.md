@@ -123,9 +123,12 @@ session keeps the start of its first run. The start is also kept in `<AMC home>/
 closes cleanly; if a session process dies, the next session in that workspace compares what it left, marks every skill
 that differs and removes it before anything loads.
 
-Reviewing. `amc skills inbox` lists the skills waiting for a person. `amc skills review <name>` prints the skill's text
-(control characters escaped), its scan findings and its digest, and the exact command to accept or reject that version:
-`amc skills review <name> --accept <digest>` or `--reject <digest>`. A digest that is not the current one is refused.
+Reviewing. `amc skills review` goes through all skills that wait for you. It prints the text of each one (control characters
+escaped), what the scan found and every file, and asks: `y`, `n` or `q`. At the end you type the vault passphrase once, and it
+counts for the ones with a yes. `amc skills review <name>` does this for one skill, and `amc skills accept <name>` is the short
+way for a skill that you know. `amc skills inbox` lists the ones that wait. Without a terminal `amc skills review <name>` prints
+the text, the digest and the exact command for that version: `--accept <digest>` or `--reject <digest>`. A digest that is not the
+current one is refused.
 Review, sign, add-plugin and `import --write` need you at an interactive terminal (no AI-agent marker, the workspace
 not in agent mode, input from a terminal, as `amc trust workspace` checks), and then you type the word asked for
 (`accept`, `reject`, `sign`, `add`, `import`) and then the vault passphrase at the command's own hidden prompt (refused
@@ -399,14 +402,15 @@ an owner adds it with one press or one command, as the next section says.
 
 ## Take many skills into use at once
 
-When you come with many skills of your own, you do not have to accept them one by one. On the page **Skills**, choose
-**Waiting**, tick the ones you know and press **Use the ones I ticked**. One password counts for all of them, up to 50 at once.
-In the terminal it is `amc skills accept weekly-report meeting-notes`.
+When you come with many skills of your own, you do not have to accept them one by one. On the page **Skills**, tick the ones you
+want and press **Read the ones I ticked**. AMC shows you every text and file of them in one box, and one password below counts for
+all, up to 50 at once. In the terminal, `amc skills review` goes through all that wait. `amc skills accept weekly-report
+meeting-notes` takes the ones that you know already, without showing their texts.
 
-This works only for a skill that waits, that AMC could read whole and in which its scan found nothing. You did not open these
-texts, and AMC cannot see everything, so the page says that before you type the password. Each skill gets a signed row of its own
-that says its text was not opened, and its card says "from the list". Every other skill has to be opened and read first. When one
-changes while you decide, AMC leaves it out, accepts the others and names both.
+On the page and with `amc skills accept` this works only for a skill that waits, that AMC could read whole and in which its scan
+found nothing. AMC cannot see everything, and it says so before you type the password. Each skill gets a signed row of its own
+that says whether its text was shown (`textOpened`), and its card says "from the list". Every other skill has to be opened and read
+first. When one changes while you decide, AMC leaves it out, accepts the others and names both.
 
 The page also finds a skill by a word, and shows only the ones that wait, are in use or are stopped, or that come from one place.
 
@@ -416,7 +420,7 @@ A question that starts a skill stands in the chat as you typed it, such as `/let
 
 ## Your skills in the terminal chat
 
-`/skills` lists the skills that work, with a number each. Type the number and your words, and AMC sends them as `/name words`. `/skills letter` lists the ones with that word. `/skills waiting` names the ones that wait for you, why, and the command that shows each one. The chat decides nothing about a skill: decide on the page **Skills**, or with `amc skills review <name>` in another terminal.
+`/skills` lists the skills that work, with a number each. Type the number and your words, and AMC sends them as `/name words`. `/skills letter` lists the ones with that word. `/skills waiting` names the ones that wait for you, why, and the command that shows each one. The chat decides nothing about a skill: decide on the page **Skills**, or with `amc skills review` in another terminal.
 
 A skill that is new or changed counts in the next chat. "Only when I ask" counts at once. **Read again** on the page reads the folders anew. A skill of yours with the name `skills` or `hooks` does not start in the terminal chat, because AMC's own command has that name.
 

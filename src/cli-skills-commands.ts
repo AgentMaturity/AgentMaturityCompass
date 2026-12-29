@@ -2,12 +2,12 @@ import { changedLines, registerSkillCarryCommands } from "./cli-skills-carry.js"
 import { houseChanged } from "./org/houseEvents.js";
 import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
-import { basename, resolve } from "node:path";
+import { basename, resolve, sep } from "node:path";
 import type { Command } from "commander";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
 import { acceptBatch, checkBatch } from "./skills/skillBatch.js";
-import { listSkillsForPage } from "./skills/skillDesk.js";
+import { listSkillsForPage, sentence } from "./skills/skillDesk.js";
 import { planByItself, planOneByItself } from "./skills/skillByItself.js";
 import { readClaudePluginManifest } from "./skills/claudePlugins.js";
 import { changedSince, checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
@@ -15,12 +15,15 @@ import { scanSkill } from "./skills/skillPrompt.js";
 import { StepRefusal } from "./studio/localOwner.js";
 import { scanSkillFiles, scanSkillTree } from "./skills/skillTreeScan.js";
 import { skillSignatureText } from "./skills/skillSignature.js";
+import { isReadyPlace } from "./skills/readyTasks.js";
+import type { SkillStep } from "./skills/skillSteps.js";
 import { governedSkillCatalog, type GovernedSkill, type GovernedSkillCatalog, type HeldSkill } from "./skills/skillTiers.js";
 import { SKILL_SIGNATURE_FILE } from "./skills/skillTree.js";
 import { pathBudget } from "./skills/skillPathGlob.js";
 import { fetchRow, leavesAlone, planPluginRemoval, planPluginSwitch, readPlugins } from "./skills/pluginDesk.js";
 import { setPluginAside } from "./skills/skillsRemoved.js";
-import { agentDecisionRefusal, pluginDecisionRefusal, readSkillTrust, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
+import { agentDecisionRefusal, pluginDecisionRefusal, readSkillTrust, realSkillPath, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
+import { stateRootHome } from "./utils/machineStateRoots.js";
 import { workspaceSkillRoots } from "./skills/skillTurn.js";
 import { appendOpsAuditEvent } from "./ops/audit.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -30,7 +33,8 @@ import { confirmOperatorFactor, interactiveOperator, operatorRefusalText } from 
 /**
  * HP-29 / HP-30: `amc skills list | inbox | review | sign | add-plugin [--git <url> --commit <sha>]`. Reading commands work anywhere; the three that
  * record a decision (review, sign, add-plugin) are refused in an agent's process. The skill's own text is printed only
- * by `review`, to the person at the terminal, with control characters escaped.
+ * by `review`, to the person at the terminal, with control characters escaped. Without a name `review` goes through all
+ * that wait, and one passphrase at the end covers the ones with a yes.
  */
 const catalogHere = (): GovernedSkillCatalog => governedSkillCatalog(workspaceSkillRoots(process.cwd(), resolveAmcHome()));
 const clean = (text: string): string => escapeTerminalControls(text);
@@ -40,14 +44,17 @@ const clean = (text: string): string => escapeTerminalControls(text);
  * `amc session rewind` use: no agent marker, not agent mode, stdin a terminal), after the word asked for is typed and the
  * vault passphrase is typed at this command's own prompt (confirmOperatorFactor). Flags and pipes never answer. A
  * same-user process with a pseudo-terminal that knows the passphrase still passes (HP-49).
+ * No word ("") is asked for when the person said yes at this command already.
  */
 export interface PersonCheck { (workspace: string, word: string, what: string, command?: string): Promise<string | null> }
 export const personConfirms: PersonCheck = async (workspace, word, what, command = `amc skills ${word}`) => {
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) return `${what} needs an interactive terminal with no agent marker, and ${operatorRefusalText(operator)}. Nothing was recorded.`;
-  const { readTypedLine } = await import("./setup/codingAdoption.js");
-  const answer = await readTypedLine(`Type ${word} to ${what}; anything else changes nothing: `);
-  if (answer?.trim() !== word) return "Not confirmed. Nothing was recorded.";
+  if (word !== "") {
+    const { readTypedLine } = await import("./setup/codingAdoption.js");
+    const answer = await readTypedLine(`Type ${word} to ${what}; anything else changes nothing: `);
+    if (answer?.trim() !== word) return "Not confirmed. Nothing was recorded.";
+  }
   // The shared gate for trust-state changes: the vault passphrase typed at this command's prompt, never from the environment.
   try { await confirmOperatorFactor(workspace, command, { ask: (await import("./vault/vaultCli.js")).promptPassphrase }); return null; }
   catch (error) { return `${error instanceof Error ? error.message : String(error)} Nothing was recorded.`; }
@@ -58,28 +65,52 @@ function fail(error: unknown): void {
   process.exitCode = 1;
 }
 
+const HELD: Readonly<Record<HeldSkill["state"], string>> = { unreviewed: "waits for your yes", quarantined: "is held back", rejected: "was stopped", "changed-this-session": "changed just now", floor: "is not allowed here", unreadable: "cannot be used" };
+const WORKS: Readonly<Record<GovernedSkill["governance"]["tier"], string>> = { builtin: "comes with AMC", signed: "works, it is signed", reviewed: "works, you accepted it", unreviewed: "works, it belongs to this folder" };
+const ORIGIN = { "agent-authored": "new or changed during a chat", imported: "brought along", plugin: "" } as const;
+
 function line(entry: GovernedSkill | HeldSkill, overBudget: ReadonlySet<string> = new Set()): string {
-  const g = entry.governance;
-  const budget = overBudget.has(entry.name) ? "; its paths globs are past the catalog's size budget, so the model is never offered it by paths" : "";
-  const state = "state" in entry ? `not loaded (${entry.state}): ${entry.reason}` : `loads (${g.tier})`;
-  const shadows = g.shadows.length === 0 ? "" : `; shadows ${g.shadows.map(clean).join(", ")}`;
-  const fetched = g.source === undefined ? "" : `; fetched from ${clean(g.source)}`;
-  const asked = "state" in entry || g.onlyWhenAsked === undefined ? "" : g.onlyWhenAsked === "file" ? "; only when you ask (its file says so)" : "; only when you ask";
-  return `${clean(entry.name)}: ${state}${asked} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${fetched}${shadows}${budget}]`;
+  const g = entry.governance, name = clean(entry.name);
+  if ("state" in entry) {
+    const why = clean(sentence(entry.reason.replace(/ A person reviews it with: .*$/, "")));
+    return `${name} ${HELD[entry.state]}.${entry.state === "unreviewed" && !entry.reason.includes("signature") ? "" : ` ${why}`} ${place(entry)}`;
+  }
+  const asked = g.onlyWhenAsked === undefined ? "" : g.onlyWhenAsked === "file" ? ", only when you ask (its file says so)" : ", only when you ask";
+  const budget = overBudget.has(entry.name) ? " Too many skills name files, so an AI does not hear of this one by itself." : "";
+  return `${name} ${WORKS[g.tier]}${asked}.${budget}${g.tier === "builtin" ? "" : ` ${place(entry)}`}`;
+}
+
+/** `~` for the home folder and `./` for this one, as a person writes it. */
+function short(path: string): string {
+  const under = (folder: string): string | null => path.startsWith(folder + sep) ? path.slice(folder.length + 1) : null;
+  const here = under(realSkillPath(process.cwd())), home = under(realSkillPath(stateRootHome()));
+  return here !== null ? `./${here}` : home !== null ? `~/${home}` : path;
+}
+
+/** Where it stands, where it came from, and which other ones of its name do not count. */
+function place({ governance: g, sourcePath }: GovernedSkill | HeldSkill): string {
+  const others = g.shadows.filter(one => !isReadyPlace(one));
+  return `[${[clean(short(sourcePath)), g.origin === null ? "" : ORIGIN[g.origin], g.source === undefined ? "" : `fetched from ${clean(g.source)}`,
+    others.length === 0 ? "" : `it counts, and not ${others.map(one => clean(short(one))).join(", ")}`].filter(Boolean).join("; ")}]`;
 }
 
 const summary = (entry: GovernedSkill | HeldSkill): Record<string, unknown> => ({ name: entry.name, sourcePath: entry.sourcePath,
   ...("state" in entry ? { state: entry.state, reason: entry.reason } : { state: "loads" }), ...entry.governance });
 
+const NOTHING_WAITS = "No skill waits for you.";
+const waits = (one: GovernedSkill | HeldSkill): one is HeldSkill => "state" in one && (one.state === "unreviewed" || one.state === "quarantined" || one.state === "changed-this-session");
+/** Where a person puts a skill of their own. The page Skills and docs/START_HERE.md name the same two places. */
+const YOUR_OWN = "A skill of your own is a folder with a file SKILL.md. Put it into ~/.amc/skills for all folders, or into .amc/skills for this one.";
+
 function list(opts: { json?: boolean; inbox?: boolean }): void {
-  const catalog = catalogHere();
-  const waiting = catalog.held.filter(one => one.state === "unreviewed" || one.state === "quarantined" || one.state === "changed-this-session");
-  const entries: (GovernedSkill | HeldSkill)[] = opts.inbox ? waiting : [...catalog.skills, ...catalog.held];
+  const catalog = catalogHere(), waiting = catalog.held.filter(waits);
+  const entries: readonly (GovernedSkill | HeldSkill)[] = opts.inbox ? waiting : [...catalog.skills, ...catalog.held];
   if (opts.json) { console.log(JSON.stringify({ skills: entries.map(summary) }, null, 2)); return; }
-  if (entries.length === 0) { console.log(opts.inbox ? "Nothing waits for a review." : "No skills found."); return; }
   const { over } = pathBudget(catalog.skills);
   for (const entry of entries) console.log(line(entry, over));
-  if (opts.inbox) console.log("Review one with: amc skills review <name>");
+  if (waiting.length > 0) console.log(`${waiting.length === 1 ? "One waits" : `${waiting.length} wait`} for you. To read ${waiting.length === 1 ? "it" : "them one after the other"} and say yes or no: amc skills review`);
+  else if (opts.inbox) console.log(NOTHING_WAITS);
+  if (!opts.inbox) console.log(YOUR_OWN);
 }
 
 function find(name: string): { readonly skill: NonNullable<HeldSkill["skill"]>; readonly entry: GovernedSkill | HeldSkill } {
@@ -94,7 +125,14 @@ async function review(name: string, opts: { accept?: string; reject?: string; js
   const { skill, entry } = find(name);
   const tree = entry.governance.treeSha256;
   const decision = opts.accept !== undefined ? "accepted" : opts.reject !== undefined ? "rejected" : null;
-  if (decision === null) { showForReview(skill, entry, opts.json === true); return; }
+  if (decision === null) {
+    showForReview(skill, entry, opts.json === true);
+    if (opts.json === true) return;
+    if (tree === null) return;
+    if (waits(entry) && personHere()) await acceptShown(await yesTo(entry, false) === true ? [entry] : [], person);
+    else console.log(`${waits(entry) ? `To use it: amc skills accept ${clean(name)}\n` : ""}To accept or stop exactly this version: amc skills review ${clean(name)} --accept ${tree}, or the same with --reject`);
+    return;
+  }
   if (opts.accept !== undefined && opts.reject !== undefined) throw new Error("Give --accept or --reject, not both.");
   if (tree === null) throw new Error("This skill has no tree digest (too large or unreadable), so it cannot be reviewed.");
   if ((opts.accept ?? opts.reject) !== tree) throw new Error(`The digest you gave is not this skill's current digest (${tree}). Run amc skills review ${name} again and read it as it is now.`);
@@ -107,20 +145,66 @@ async function review(name: string, opts: { accept?: string; reject?: string; js
 function showForReview(skill: NonNullable<HeldSkill["skill"]>, entry: GovernedSkill | HeldSkill, json: boolean): void {
   const scan = scanSkill(skill);
   const findings = scan === null ? "none" : describeUntrustedFindings(scan.findings);
-  const tree = entry.governance.treeSha256;
   const files = (skill.directory === undefined ? scanSkillFiles([{ path: basename(skill.sourcePath), bytes: readFileSync(skill.sourcePath) }], basename(skill.sourcePath)) : scanSkillTree({ directory: skill.directory }))?.files ?? [];
   if (json) { console.log(JSON.stringify({ ...summary(entry), scan: findings, files, description: skill.description, body: skill.body }, null, 2)); return; }
   console.log(line(entry));
-  console.log(`Scan findings: ${findings}`);
-  console.log(`Description: ${clean(skill.description)}`);
-  console.log("----- skill text (as written; control characters escaped) -----");
+  console.log(`What it is for: ${clean(skill.description)}`);
+  console.log("----- its text, as it stands -----");
   console.log(clean(skill.body));
-  console.log("----- end of skill text -----");
+  console.log("----- end of its text -----");
+  console.log(scan === null ? "AMC looked for known tricks in this text and found none. It cannot see everything." : `AMC's scan found: ${findings}. Read those places first.`);
   // Review L4: every file the digest covers, with its size and its own scan result.
   for (const file of files) console.log(`File ${clean(file.path)}: ${file.bytes} bytes, ${file.kind}${file.kind === "text" ? `, scan: ${file.findings.length === 0 ? "none" : file.findings}` : " (not scanned)"}`);
-  if (skill.directory !== undefined) console.log(`Read the other files in ${clean(skill.directory)} before you accept; the digest covers all of them.`);
-  if (tree !== null) console.log(`To accept this exact version: amc skills review ${clean(skill.name)} --accept ${tree}\nTo reject it: amc skills review ${clean(skill.name)} --reject ${tree}`);
+  if (skill.directory !== undefined && files.length > 1) console.log(`Read the other files too, in ${clean(skill.directory)}. Your yes covers all of them.`);
 }
+
+const personHere = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
+
+/** The answer to one skill that was shown. Null: the person stops here. */
+async function yesTo(entry: HeldSkill, more: boolean): Promise<boolean | null> {
+  const { readTypedLine } = await import("./setup/codingAdoption.js");
+  for (;;) {
+    const answer = (await readTypedLine(`May an AI use ${clean(entry.name)}? y (yes), n (not now)${more ? " or q (stop here)" : ""}, then Enter: `))?.trim().toLowerCase();
+    if (answer === "y" || answer === "yes") return true;
+    if (answer === "n" || answer === "no") return false;
+    if (answer === undefined || answer === "q") return null;
+  }
+}
+
+/** `amc skills review` without a name: each one that waits is shown and gets a yes or a no. One passphrase covers the ones with a yes. */
+async function reviewAll(person: PersonCheck): Promise<void> {
+  const waiting = catalogHere().held.filter(waits), chosen: HeldSkill[] = [];
+  if (waiting.length === 0 || !personHere()) { list({ inbox: true }); return; }
+  for (const [at, entry] of waiting.entries()) {
+    console.log(`\n${at + 1} of ${waiting.length}`);
+    if (entry.skill === undefined || entry.governance.treeSha256 === null) { console.log(line(entry)); continue; }
+    showForReview(entry.skill, entry, false);
+    const yes = await yesTo(entry, waiting.length > 1);
+    if (yes === null) break;
+    if (yes) chosen.push(entry);
+  }
+  await acceptShown(chosen, person);
+}
+
+/** Records the yes for exactly the versions that were shown. One that changed since is left out. */
+async function acceptShown(shown: readonly HeldSkill[], person: PersonCheck): Promise<void> {
+  const workspace = process.cwd();
+  if (shown.length === 0) { console.log("Nothing was recorded. What waits still waits."); return; }
+  const names = shown.map(one => clean(one.name)).join(", ");
+  console.log(`\nYou said yes to ${names}.`);
+  const refused = await person(workspace, "", `accept ${names}`, "amc skills review");
+  if (refused !== null) throw new Error(refused);
+  const { left, accepted } = await acceptBatch(workspace, shown.map(one => ({ name: one.name, digest: one.governance.treeSha256! })), acceptOne(workspace, true));
+  if (accepted.length > 0) console.log(`Accepted: ${accepted.map(clean).join(", ")}. In a chat, type / and the name. A change to any of their files needs a new yes.`);
+  for (const { why } of left) fail(clean(why));
+}
+
+const acceptOne = (workspace: string, textOpened: boolean) => async (skill: string, step: SkillStep): Promise<boolean> => {
+  await carryOut({ auditType: "SKILL_DECIDED", payload: { skill, decision: "accept", treeSha256: step.digest, places: step.places, textOpened } }, "SKILL_DECISION_FAILED", () => {
+    for (const sourcePath of step.places) recordSkillReview({ name: skill, sourcePath, treeSha256: step.digest, decision: "accepted" }, workspace);
+  });
+  return true;
+};
 
 async function sign(name: string, opts: { key: string; pubkey: string }, person: PersonCheck): Promise<void> {
   const refusal = agentDecisionRefusal(process.cwd());
@@ -270,9 +354,7 @@ async function acceptMany(names: readonly string[], person: PersonCheck): Promis
   if (refused !== null) throw new Error(refused);
   const accepted: string[] = [];
   const { left } = await acceptBatch(workspace, wanted, async (skill, step) => {
-    await carryOut({ auditType: "SKILL_DECIDED", payload: { skill, decision: "accept", treeSha256: step.digest, places: step.places, textOpened: false } }, "SKILL_DECISION_FAILED", () => {
-      for (const sourcePath of step.places) recordSkillReview({ name: skill, sourcePath, treeSha256: step.digest, decision: "accepted" }, workspace);
-    });
+    await acceptOne(workspace, false)(skill, step);
     accepted.push(clean(skill));
     return true;
   }).finally(() => { // also when a later one stopped the command
@@ -312,9 +394,12 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
     .action((opts: { json?: boolean }) => { try { list(opts); } catch (error) { fail(error); } });
   skills.command("inbox").description("Skills waiting for a person's review (new, imported, written by an agent, quarantined)").option("--json", "JSON output")
     .action((opts: { json?: boolean }) => { try { list({ ...opts, inbox: true }); } catch (error) { fail(error); } });
-  skills.command("review <name>").description("Show a skill's text and scan result; --accept or --reject records your decision for that exact version")
+  skills.command("review [name]").description("Read the skills that wait for you one after the other and say yes or no; with a name, only that one. --accept or --reject records your decision for that exact version")
     .option("--accept <digest>", "accept the version with this tree digest").option("--reject <digest>", "reject the version with this tree digest").option("--json", "JSON output")
-    .action(async (name: string, opts: { accept?: string; reject?: string; json?: boolean }) => { await review(name, opts, person).catch(fail); });
+    .action(async (name: string | undefined, opts: { accept?: string; reject?: string; json?: boolean }) => {
+      if (name === undefined && (opts.accept ?? opts.reject) !== undefined) return fail(new Error("Name the skill: amc skills review <name> --accept <digest>"));
+      await (name === undefined ? opts.json ? Promise.resolve(list({ json: true, inbox: true })) : reviewAll(person) : review(name, opts, person)).catch(fail);
+    });
   skills.command("accept <names...>").description("Accept several skills at once, only where AMC read every file and found nothing")
     .action(async (names: string[]) => { await acceptMany(names, person).catch(fail); });
   skills.command("by-itself <on|off> [name]").description("Let an AI start skills by itself, or only when you type a name; for all skills, or for one")
