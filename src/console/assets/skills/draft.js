@@ -3,11 +3,11 @@ import { skillFromChat } from "../keptSkill.js";
 export const slug = name => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "");
 
-/** A long text stays one field: hundreds of lines with a field each are slow and hard to read. */
+/** A long text stays one field: hundreds of lines with a field each are slow and hard to read. So does a text with an empty line in it, such as a letter. */
 const MOST_LINES = 80;
 /** From a skill that stands there: its own words, or a copy with a name of its own. */
 export function draftFrom(name, { own, about, text, blanks }) {
-  const lines = text.split("\n"), whole = lines.length > MOST_LINES;
+  const lines = text.split("\n"), whole = lines.length > MOST_LINES || /\n\s*\n/.test(text.trim());
   return { name: own ? name : "my-" + slug(name), about, steps: whole ? [text] : lines, whole, blanks };
 }
 
