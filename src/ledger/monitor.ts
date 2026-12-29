@@ -63,6 +63,12 @@ function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return out;
 }
 
+/** Gives the input back when the program has ended: a stream that still flows would keep `amc` running at a terminal. */
+export function stopReadingInput(handler: (chunk: Buffer) => void): void {
+  process.stdin.off("data", handler);
+  if (process.stdin.listenerCount("data") === 0) process.stdin.pause();
+}
+
 async function spawnMonitoredProcess(params: {
   workspace: string;
   runtime: RuntimeName;
@@ -228,9 +234,7 @@ async function spawnMonitoredProcess(params: {
       // A spawn that never started still opened a session. Sealing it here is
       // the difference between a run that failed and a session that simply
       // stops mid-chain with no explanation.
-      if (params.stdinMode !== "close") {
-      process.stdin.off("data", stdinHandler);
-    }
+      if (params.stdinMode !== "close") stopReadingInput(stdinHandler);
       ledger.appendEvidence({
         sessionId,
         runtime: params.runtime,
@@ -247,9 +251,7 @@ async function spawnMonitoredProcess(params: {
       ledger.sealSession(sessionId);
       throw error;
     }
-    if (params.stdinMode !== "close") {
-      process.stdin.off("data", stdinHandler);
-    }
+    if (params.stdinMode !== "close") stopReadingInput(stdinHandler);
 
     ledger.appendEvidence({
       sessionId,

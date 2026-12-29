@@ -20,7 +20,7 @@ import { guardCheck } from "./guardrails/guardEngine.js";
 import { openLedger, verifyLedgerIntegrity } from "./ledger/ledger.js";
 import { recordsHoldInMovedFolder } from "./ledger/ledgerVerification.js";
 import { recordRecoverySample } from "./ops/metrics/recoveryMetrics.js";
-import { startMonitor, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
+import { startMonitor, stopReadingInput, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { compareRuns, compareModels, explainDiagnosticReportStatus, generateReport, loadRunReport, resolveRunReport, runDiagnostic } from "./diagnostic/runner.js";
 import { aliasesForRun, listRunAliases, removeRunAlias, saveRunAlias } from "./diagnostic/runAliases.js";
@@ -1209,7 +1209,7 @@ async function wrapWithBridgeToken(params: {
     child.on("error", rejectPromise);
     child.on("close", (code) => resolvePromise(code ?? 1));
   }).finally(() => {
-    process.stdin.off("data", stdinHandler);
+    stopReadingInput(stdinHandler);
   });
   stdoutLines.flush();
   stderrLines.flush();
