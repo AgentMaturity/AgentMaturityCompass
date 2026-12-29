@@ -18,16 +18,19 @@
  * context, recent files are read again through the tool seam (`compactionFollowUp.ts`).
  */
 import { compactionHook } from "../commandHookEvents.js";
+import { PICTURE_TOKENS } from "../../budgets/pictureTokens.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import type { SettledStream } from "../../llm/adapter/streamRecorder.js";
 import { isLlmError, LLM_FAILURE_CODE } from "../../llm/llmFailure.js";
 import { CUT_THE_ANSWER } from "../../llm/modelAbilities.js";
+import { isLoopbackHttp } from "../../llm/loopbackHttp.js";
+import { IN_ITS_CLOUD } from "../../llm/studioProviders.js";
 import { RequestEncodingError } from "../../llm/request/requestSpec.js";
 import { COMPACTION_PLAN_AUDIT } from "../../session/compactionRecovery.js";
 import { extractEnvelope, type TokenUsage } from "../../session/sessionTypes.js";
 import { describeLiveEntries, describeMeasuredLiveEntries, type LiveSurfaceEntry } from "../../session/surfaceCompaction.js";
 import { workspaceSelfTrust } from "../../trust/trustContext.js";
-import { compactionReceipt, fenceModelSummary, MODEL_SUMMARY_ROLE, PROMPT_TOKENS_FORMULA, SUMMARY_CLAIM_KIND, selectCompactionEntries,
+import { ANSWER_LEFT_OUT, compactionReceipt, fenceModelSummary, MODEL_SUMMARY_ROLE, PROMPT_TOKENS_FORMULA, SUMMARY_CLAIM_KIND, selectCompactionEntries,
   type AutomaticCompaction } from "../../session/surfaceCompactionValidation.js";
 import { foldSurfaceEntries } from "../../session/surfaceProjection.js";
 import type { EvidenceEvent } from "../../types.js";
@@ -82,11 +85,13 @@ function oldestCompletedTurns<T extends LiveSurfaceEntry>(live: readonly T[], at
  * split runs and are never summarized: the user's own instructions stay
  * verbatim and keep their authority; only the agent's work is paraphrased.
  */
-function summarizableRuns<T extends LiveSurfaceEntry>(range: readonly T[]): readonly (readonly T[])[] {
+function summarizableRuns<T extends LiveSurfaceEntry>(range: readonly T[], answersOnly = false): readonly (readonly T[])[] {
   const runs: T[][] = [];
   let current: T[] = [];
   for (const entry of range) {
-    if (entry.role === "assistant" || entry.role === "tool") { current.push(entry); continue; }
+    const include = answersOnly ? entry.role === "assistant" && (entry.kind === "text" || entry.kind === "thinking")
+      : entry.role === "assistant" || entry.role === "tool";
+    if (include) { current.push(entry); continue; }
     if (current.length > 0) runs.push(current);
     current = [];
   }
@@ -140,7 +145,7 @@ export class AutoCompactor {
   private pending: { readonly eventIds: readonly string[]; readonly promptTokens: number } | null = null;
 
   /** `onUsage` sees each summary step's usage, so run limits count summary requests too. */
-  constructor(private config: CompactionConfig & { readonly contextWindowTokens: number }, private readonly init: StepRunnerInit,
+  constructor(private config: CompactionConfig, private readonly init: StepRunnerInit,
     private readonly onUsage: (usage: TokenUsage | null) => void = () => undefined) {}
 
   private enter(turn: number): void {
@@ -151,9 +156,16 @@ export class AutoCompactor {
   /** HP-09: after a move to a fallback route, measure pressure against that route's window; per-turn counts stay. */
   retarget(contextWindowTokens: number): void { this.config = { ...this.config, contextWindowTokens }; }
 
+  private localChat(): boolean {
+    const route = this.init.route.failover?.current(this.init.route) ?? this.init.route;
+    return CUT_THE_ANSWER.includes(route.providerId) && !IN_ITS_CLOUD.test(route.model)
+      && route.pinned !== undefined && URL.canParse(route.pinned.baseUrl) && isLoopbackHttp(new URL(route.pinned.baseUrl));
+  }
+
   /** Whether `error` is a provider context-window refusal this turn may still compact for: at most once per turn. */
   canRecover(error: unknown, turn: number): boolean {
-    return isLlmError(error) && error.code === LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED && this.overflowTurn !== turn;
+    return isLlmError(error) && error.code === LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED && this.overflowTurn !== turn
+      && (this.config.contextWindowTokens !== null || this.localChat());
   }
 
   /**
@@ -180,17 +192,40 @@ export class AutoCompactor {
       failureCode: LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED };
     await compactionHook(this.init.tools.extensionHooks, "PreCompact", "overflow", { turn, step }, signal); // HP-28
     const pruned = this.prune(trigger, 0), dropped = dropRestoredContext(session, trigger);
-    const edited = [...pruned, ...dropped], eventIds = edited.length === 0 ? [] : [...edited, ...this.dropThoughts(turn, trigger)];
+    const tryAnswers = pruned.length + dropped.length === 0 && this.localChat();
+    const limited = tryAnswers && !admit();
+    const answers = tryAnswers && !limited ? this.leaveAnswers(turn, trigger, at) : [];
+    const edited = [...pruned, ...dropped, ...answers], eventIds = edited.length === 0 ? [] : [...edited, ...this.dropThoughts(turn, trigger)];
     await compactionHook(this.init.tools.extensionHooks, "PostCompact", "overflow", { turn, step, removed: eventIds.length }, signal);
-    if (eventIds.length === 0) end("compaction found nothing it could remove, so the turn ends");
+    const limit = "a run limit or the step limit leaves no room to ask again, so the turn ends";
+    if (eventIds.length === 0) end(limited ? limit : "compaction found nothing it could remove, so the turn ends");
     this.count += 1;
-    if (!admit()) end("a run limit or the step limit leaves no room to ask again, so the turn ends", eventIds);
+    if (answers.length > 0) notify(`The AI no longer sees ${answers.length} earlier answer${answers.length === 1 ? "" : "s"}. The record and the chat on screen keep every answer.`, eventIds);
+    if (!admit()) end(limit, eventIds);
     const restored = await restoreFilesAfterCompaction(this.init, turn, step, pruned, signal);
     recordOverflowDecision(session, { turn, step, failureEventId: failure!.id, decision: "retry", compactionEventIds: eventIds,
       reason: "the request was too large for the model's context window; AMC compacted the context and asks once more",
       restoredFilesEventId: restored });
-    notify(`the request was too large for the model's context window; ${pruned.length} tool output(s) pruned, `
+    if (answers.length === 0) notify(`the request was too large for the model's context window; ${pruned.length} tool output(s) pruned, `
       + `${dropped.length} earlier restored file text(s) removed; asking once more`, eventIds);
+  }
+
+  /** Aim for three quarters of the window (about four text bytes per token), or of the refused text if smaller.
+   * A draft fork's copied answers have no turn. Keep the current turn, all user words and tool pairs intact. */
+  private leaveAnswers(turn: number, trigger: Trigger, at: ReadonlyMap<string, Position>): readonly string[] {
+    const { session } = this.init;
+    const live = describeMeasuredLiveEntries(session.workspace, session.readStoredEvents(), { trust: workspaceSelfTrust(session.workspace) });
+    let bytes = live.reduce((sum, entry) => sum + (entry.kind === "image" ? 4 * PICTURE_TOKENS : entry.bytes ?? 0), 0);
+    const target = Math.min(bytes * 0.75, trigger.contextWindowTokens === null ? Infinity : trigger.contextWindowTokens * 3);
+    const ids: string[] = [];
+    for (const run of summarizableRuns(live, true)) {
+      if (bytes <= target) break;
+      if (run.length > 256 || !run.some(entry => entry.kind === "text") ||
+        run.some(entry => entry.bytes === null || at.get(entry.originEventId)?.turn === turn)) continue;
+      ids.push(session.dropSurfaceRange({ originEventIds: run.map(entry => entry.originEventId), automatic: { trigger }, reason: ANSWER_LEFT_OUT }).eventId);
+      bytes -= run.reduce((sum, entry) => sum + entry.bytes!, 0);
+    }
+    return ids;
   }
 
   /**
@@ -201,6 +236,7 @@ export class AutoCompactor {
     continues = false): Promise<number> {
     this.enter(turn);
     const { session } = this.init, window = this.config.contextWindowTokens;
+    if (window === null) return 0;
     const notify: Notify = (message, eventIds = []) => { this.init.notify({ kind: "compaction", turn, step, message, eventIds }); };
     const pressure = measurePromptPressure(usage, window);
     if (this.pending !== null) {

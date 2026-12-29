@@ -1,6 +1,7 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { keptAwayByHooks } from "../../extensions/keptAway.js";
+import { field } from "../../llm/programAway.js";
 import { handoffDraftRun, writeHandoffDraft } from "../../session/handoffDraft.js";
 import { handoffFlags } from "../../session/handoffNote.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
@@ -14,6 +15,7 @@ import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { droppedPath } from "../nativeChatFiles.js";
 import { attachAllowedFiles, readBounded } from "../nativeChatInput.js";
+import { parseNativeChatResult } from "../nativeChatResult.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { size } from "./context.js";
 import { chatParts, type ChatPart } from "./parts.js";
@@ -169,14 +171,25 @@ async function byTheAi(chat: ChatCommandView, sessionId: string, keep: string): 
   let path = join(DRAFTS, `${sessionId}.md`), out = {};
   for (let n = 2; existsSync(join(workspace, path)); n += 1) { path = join(DRAFTS, `${sessionId}-${n}.md`); out = { out: path }; }
   const all = switches(), of = (flag: string, name: string) => all.includes(flag) ? { [name]: all[all.indexOf(flag) + 1]! } : {};
-  const route = { ...of("--provider", "provider"), ...of("--model", "model"), ...of("--base-url", "baseUrl"), ...of("--credential", "credential"), ...of("--credentials-home", "credentialsHome"), ...of("--credentials-file", "credentialsFile") };
+  const route = { ...of("--provider", "provider"), ...of("--model", "model"), ...of("--base-url", "baseUrl"), ...of("--context-window", "contextWindow"),
+    ...of("--credential", "credential"), ...of("--credentials-home", "credentialsHome"), ...of("--credentials-file", "credentialsFile") };
   say(`This asks ${provider === "stub" ? "the stand-in AI" : escapeTerminalControls(model ?? provider)} one question, in a copy of the chat. ${copy === "written" ? "It reads what you both wrote, not the steps with tools. " : ""}It can take a minute.`);
   // The chat starts the run itself, not through `session note-draft`, so that Ctrl-C reaches the program that asks the AI.
   const { args, input } = handoffDraftRun(sessionId, route, { keep, words: copy === "written" ? copy : copy === "words" });
   const ran = await amc(args, input);
   if (ran.cancelRequested) { say(NOTHING); return; }
-  try { writeHandoffDraft(workspace, sessionId, { ...out, route, log: () => {} }, () => ({ status: ran.code, stdout: ran.stdout, stderr: "" })); }
-  catch { error(`AMC has no short form of this chat. ${NOTHING} ${byHand}`); return; }
+  try {
+    const { leftOut } = writeHandoffDraft(workspace, sessionId, { ...out, route, log: () => {} }, () => ({ status: ran.code, stdout: ran.stdout, stderr: "" }));
+    if (leftOut) say(`The AI wrote this short form without ${leftOut} earlier answer${leftOut === 1 ? "" : "s"}. The record and the chat on screen keep every answer.`);
+  } catch {
+    const result = parseNativeChatResult({ stdout: ran.stdout, truncated: ran.truncated, requestedSessionId: null, forkFrom: sessionId });
+    const failed = result.ok && result.summary.endings.at(-1)?.reason === "error" ? result.summary.diagnostics : null;
+    const last: unknown = Array.isArray(failed) ? failed.at(-1) : null;
+    const large = provider === "ollama" && field(field(last, "guidance"), "code") === "CONTEXT_WINDOW_EXCEEDED";
+    const reason = large ? "This chat is too long for this AI. Raise ai.memory-size or choose another AI with /model." : "AMC has no short form of this chat.";
+    error(`${reason} ${NOTHING} ${byHand}`);
+    return;
+  }
   for (;;) {
     let note: string;
     try { ({ note } = handoffFlags({ continueFrom: sessionId, note: join(workspace, path) }, workspace)!); }

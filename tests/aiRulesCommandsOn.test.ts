@@ -339,9 +339,9 @@ test.each([[1, "1 open chat began under the old rules. If it"], [2, "2 open chat
 
 async function inChat(workspace: string, command: typeof chatRules, switches: string[] = []): Promise<string> {
   const lines: string[] = [], say = (line: string): void => { lines.push(line); };
-  const route = { provider: "stub", model: "fixture", tools: "workspace", approvalMode: "default", guide: { agentId: "default" } } as ChatRoute;
+  const route = { provider: "stub", model: "fixture", tools: "workspace", approvalMode: "default", guide: { agentId: "default" }, options: { workspace }, maxSteps: "2", maxTokens: "256" } as ChatRoute;
   const status = () => shortStatus({ facts: { workspace, route, typedTools: "workspace", preset: null, delegate: false, unconfined: false,
-    extensions: [], checks: [], plan: null, sessionId: null, forkFrom: null, folderCopy: undefined }, toolset: checkToolsetReadiness(workspace), summary: null, context: null, commands: null });
+    extensions: [], checks: [], plan: null, sessionId: null, forkFrom: null, folderCopy: undefined }, toolset: checkToolsetReadiness(workspace), summary: null, context: { promptTokens: 125, windowTokens: null }, commands: null });
   await command.run("", { workspace, switches: () => switches, log: say, say, own: { status } } as unknown as ChatCommandView);
   return lines.join("\n");
 }
@@ -351,6 +351,7 @@ test.each(["off", "on", "list"])("status and rules agree when the command settin
   const dir = mode === "off" ? folder() : folder({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools,
     mode === "on" ? command : { ...command, allow: { ...command.allow, commands: ["git status"] } }] } });
   const status = await inChat(dir, chatStatus), rules = await inChat(dir, chatRules);
+  expect(status).toContain("ai.memory-size");
   expect(status).toContain(mode === "off" ? "Commands are off in this folder." : "Commands run inside a fence of your computer.");
   expect(rules).toMatch(mode === "off" ? /Run commands +No. Commands are off in this folder/ : /Run commands +Yes/);
   expect(rules.includes("Only what begins with this may run: git status")).toBe(mode === "list");
