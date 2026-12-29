@@ -67,6 +67,20 @@ const BROKEN_FIRST = "Session start refused. AMC_EVIDENCE_INTEGRITY: ", BROKEN_S
 /** Whether a program says with this text that the record does not check out. Another cause has a step of its own in it. */
 export const saysRecordBroken = (text: string): boolean => text.startsWith(BROKEN_FIRST) && text.includes(BROKEN_STEP);
 export const isSetupLine = (line: string): boolean => { const text = stripVTControlCharacters(line).trimEnd(); return SETUP.some(pattern => pattern.test(text)); };
+/**
+ * What the person reads when AMC made a chat shorter by itself, or could not. The other notices of this kind are for a script:
+ * a step whose size nobody measured, or a short form that was not needed.
+ */
+function shorterWords(notice: string): string | null {
+  if (/^prompt measured .*; (?:[1-9]\d* tool output\(s\) pruned|\d+ tool output\(s\) pruned, 1 summary)/.test(notice)) return "AMC made the older part of this chat shorter, so that the AI can go on. Your own messages stay word for word.";
+  if (notice.endsWith("; asking once more")) return "This chat was too long for this AI. AMC made the older part shorter and asks again.";
+  if (/^\d+ older picture\(s\) left /.test(notice)) return "Older pictures left the memory of the AI, so that the new ones fit.";
+  const full = /^prompt measured (\d+) of (\d+) declared tokens; (?:nothing was eligible|0 tool output)/.exec(notice);
+  if (full === null) return null;
+  const share = Math.round(Number(full[1]) / Number(full[2]) * 100);
+  return `${share > 100 ? "This chat is longer than this AI can hold at once, so the AI no longer sees its beginning." : `This chat fills ${share}% of what this AI can hold at once.`
+  } AMC could not make it shorter by itself, because your own messages and the last steps stay as they are. /compact makes a short form, and /new starts a new chat.`;
+}
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const WAITS = "Waiting for the AI";
 
@@ -215,6 +229,7 @@ export function createChatDisplay(options: {
     if (next !== null) busy(next);
   };
 
+  let toldShorter = ""; // several steps of one answer can say the same
   const say = (raw: string) => { clear(); options.writeError(`${wrapLine(escapeExceptColour(raw), options.columns()).join("\n")}\n`); };
   const onLine = (raw: string) => {
     const frame = readStepLine(raw);
@@ -251,6 +266,12 @@ export function createChatDisplay(options: {
       wrapLine(`This chat went past ${what === "tokens" ? `${Number(most).toLocaleString("en-US")} tokens` : `${most} dollars`}, the limit that it has.${
         about ? " A request that was stopped or failed counts by an estimate." : ""} To go on with it, type /exit, and then this:`, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
       out(`  amc chat ${way}\n`); // in one piece, so that it can be copied
+      return;
+    }
+    const notice = /^ {2}step \S+ automatic compaction: (.+)$/.exec(text);
+    if (notice) {
+      const words = shorterWords(notice[1]!);
+      if (words !== null && words !== toldShorter) { endLine(); toldShorter = words; wrapLine(words, options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); }
       return;
     }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
@@ -334,7 +355,7 @@ export function createChatDisplay(options: {
       return showThoughts;
     },
     unseenThoughts: () => unseen.length === 0 ? null : Math.max(1, Math.round(thoughtMs / 1000)),
-    beginTurn: () => { unseen = []; thinksSince = null; thoughtMs = 0; answered = false; live = ""; reading = null; record = null; failure = null; failing = false; ended = new Set(); open.clear(); },
+    beginTurn: () => { toldShorter = ""; unseen = []; thinksSince = null; thoughtMs = 0; answered = false; live = ""; reading = null; record = null; failure = null; failing = false; ended = new Set(); open.clear(); },
     liveText: () => live,
     failure: () => failure,
     context: () => reading,

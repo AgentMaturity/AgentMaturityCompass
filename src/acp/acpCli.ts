@@ -14,6 +14,7 @@ import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { registerAcpHostCommands } from "./client/acpHostsCli.js";
 import { compactionFromFlags } from "../agent/compaction/promptPressure.js";
 import { AGENT_RULES_UNREADABLE, agentRulesNote, withAgentRules } from "../prompt/context/agentRulesContext.js";
+import { USUAL_INSTRUCTION } from "../prompt/promptTemplates.js";
 import type { RunOptions } from "../cli-agent-options.js";
 
 /**
@@ -81,7 +82,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--no-auto-summary", "Prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "Turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--agent-id <id>", "Agent identity recorded in the ledger", "default")
-    .option("--system-prompt <text>", "System prompt for each session", "You are a careful assistant.")
+    .option("--system-prompt <text>", "System prompt for each session, in place of AMC's own rules for an ordinary chat")
     .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact"> & {
       provider: string;
       model?: string;
@@ -115,7 +116,7 @@ export function registerAcpCommands(program: Command): void {
       inputBytes?: string;
       stop?: string[];
       agentId: string;
-      systemPrompt: string;
+      systemPrompt?: string;
     }) => {
       let handle;
       const initiator = process.env[NATIVE_TASK_INITIATOR_ENV];
@@ -142,7 +143,7 @@ export function registerAcpCommands(program: Command): void {
         const leaseToken = takeNativeTaskLease();
         const taskId = takeNativeTaskSteeringId();
         // A chat of the page brings the agent's rules along, or knows why not (src/studio/nativeTaskContext.ts). An editor or a program does not.
-        const instructions = composedPrompt || (taskId === undefined ? withAgentRules(process.cwd(), opts.agentId, opts.systemPrompt) : opts.systemPrompt);
+        const usual = opts.systemPrompt ?? USUAL_INSTRUCTION, instructions = composedPrompt || (taskId === undefined ? withAgentRules(process.cwd(), opts.agentId, usual) : usual);
         if (instructions === null) throw new Error(AGENT_RULES_UNREADABLE);
         if (taskId === undefined) agentRulesNote(process.cwd(), opts.agentId).forEach((note) => process.stderr.write(`amc acp: ${note}\n`));
         const compaction = compactionFromFlags(opts);

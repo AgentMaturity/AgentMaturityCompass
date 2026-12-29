@@ -1,5 +1,5 @@
 /** What the settings about long chats do to the program that runs a chat. */
-import { abilitiesOf } from "../../llm/modelAbilities.js";
+import { abilitiesOf, ROOM_FOR_A_CHAT } from "../../llm/modelAbilities.js";
 import { createModelMetadataSnapshot } from "../../llm/modelCatalog.js";
 import { TURN_GUARD_DEFAULTS } from "../../agent/turnGuards.js";
 import { hasOwnLength } from "../../llm/chatOutputLimit.js";
@@ -16,11 +16,11 @@ export function saidSize({ provider, model }: Pick<ChatAi, "provider" | "model">
   return model === null || !Object.hasOwn(sizes, model) || inOwnList(provider, model) ? null : Number(sizes[model]);
 }
 
-/** The size that the list of its company named when AMC last read it, as an entry of the setting. A chat begins with it when neither AMC nor the person knows one. */
+/** The size that its company or its program named when AMC last asked, as an entry of the setting. A chat begins with it when neither AMC nor the person knows one. */
 function listedSize({ provider, model }: Pick<ChatAi, "provider" | "model">): Readonly<Record<string, string>> | null {
   const reads = model === null || inOwnList(provider, model) ? null : abilitiesOf(provider, model)?.reads;
   const entry = { [String(model)]: String(reads) };
-  return reads && fits(settingAt("ai.memory-size").control, entry) ? entry : null;
+  return reads && reads >= ROOM_FOR_A_CHAT && fits(settingAt("ai.memory-size").control, entry) ? entry : null;
 }
 
 /** Whether AMC can say what one request to this AI costs. Two prices for one day (a peak) are none that it can add up. */

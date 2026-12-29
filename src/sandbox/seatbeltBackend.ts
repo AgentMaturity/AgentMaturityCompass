@@ -165,7 +165,7 @@ export function seatbeltBackend(): SandboxBackend {
           exitCode: runnerFailed ? null : outcome.exitCode,
           timedOut: outcome.terminatedBy === "timeout",
           cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text,
+          stdout: egress ? egress.withoutProxyNote(outcome.stdout.text, proxy) : outcome.stdout.text,
           stderr: egress ? egress.withRefusals(stderr, proxy) : stderr,
           writableRoots
         };

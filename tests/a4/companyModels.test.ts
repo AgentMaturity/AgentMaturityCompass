@@ -6,7 +6,9 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chatMaxTokens } from "../../src/llm/chatOutputLimit.js";
-import { abilitiesOf } from "../../src/llm/modelAbilities.js";
+import { paramsFor } from "../../src/cli-agent-options.js";
+import { ollamaHolds } from "../../src/llm/companyModels.js";
+import { abilitiesOf, littleRoom } from "../../src/llm/modelAbilities.js";
 import { AI_COMPANIES, companyKeyName, type AiCompanyId } from "../../src/llm/aiCompanies.js";
 import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -223,6 +225,31 @@ test("LM Studio can report picture support after an earlier version had no answe
   fresh = true;
   expect((await models(f, "lmstudio")).body.data).toMatchObject({ models: [{ pictures: true }] });
   expect(companies.asked.filter(one => one.path === "/api/v1/models")).toHaveLength(2);
+});
+
+test("each program on this computer says how much of a chat it holds, and AMC asks Ollama for that much", async () => {
+  const f = a4Workspace({ solo: true });
+  companies.answer = ({ path }) => ({ body: path === "/api/tags" ? { models: [{ name: "short", details: { format: "gguf" } }] }
+    : path === "/api/show" ? { model_info: { "general.architecture": "made-up", "made-up.context_length": 9000 } }
+    : path === "/api/v1/models" ? { models: [{ key: "loaded", loaded_instances: [{ config: { context_length: 4096 } }] }] }
+    : { data: [{ id: "loaded", max_model_len: 9000 }] } });
+  for (const provider of ["ollama", "lmstudio", "vllm"]) expect((await models(f, provider)).status).toBe(200);
+  expect([abilitiesOf("ollama", "short")?.reads, abilitiesOf("lmstudio", "loaded")?.reads, abilitiesOf("vllm", "loaded")?.reads]).toEqual([9000, 4096, 9000]);
+  expect(paramsFor("ollama", 500, { model: "short" })).toMatchObject({ options: { num_ctx: 9000 } });
+  expect(paramsFor("ollama", 500, { model: "short", contextWindow: "32000" })).toMatchObject({ options: { num_ctx: 32_000 } });
+  expect(paramsFor("ollama", 500, { model: "nobody-asked" }).options).toEqual({ num_predict: 500 });
+  expect(littleRoom("lmstudio", "loaded")).toContain("4,096 tokens");
+  expect([littleRoom("ollama", "short"), littleRoom("vllm", "loaded"), littleRoom("lmstudio", "nobody-asked")]).toEqual([null, null, null]);
+});
+
+test("Ollama holds more on a computer with more memory, never more than the model can, and a number in the model's own file counts", () => {
+  const says = (most: number, more = {}) => ({ model_info: { "general.architecture": "made-up", "made-up.context_length": most }, ...more });
+  expect([4, 8, 16, 36, 128].map((gigabytes) => ollamaHolds(says(131_072), gigabytes))).toEqual([8192, 8192, 16_384, 36_864, 65_536]);
+  expect(ollamaHolds(says(4096), 64)).toBe(4096);
+  expect(ollamaHolds(says(131_072, { parameters: "temperature 0.7\nnum_ctx                        24000\nstop \"x\"" }), 64)).toBe(24_000);
+  expect(ollamaHolds(says(131_072, { parameters: "num_ctx 2048" }), 16)).toBe(16_384);
+  expect(ollamaHolds(says(131_072, { remote_model: "made-up:120b" }), 16)).toBe(131_072);
+  expect(ollamaHolds({}, 64)).toBeNull();
 });
 
 test("one list asks about at most 32 models and can retry a busy program", async () => {

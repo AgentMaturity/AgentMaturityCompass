@@ -34,6 +34,8 @@ Share a case file and send its check code separately. The recipient can check th
 - `latest` includes a failed run if it was the most recent. Read `null` as “not measured”. Keep it separate from a measured zero.
 - A second `amc audit request approve` exits 1. The server refuses a browser approval if the person could not see the full call. Only an owner on this computer can send a test message.
 - `POST /api/v1/policy/ai-rules` needs the owner's password to switch commands on and answers 403 without it. A paper for a web site answers 409 when its list changed after the owner read it. `amc session check <chat>` exits 0 for a sound chat while other chats of the folder are open.
+- Every chat gets a short instruction from AMC: answer in the form the person asks for, say when something is not known, and claim only what a tool did. Your own `--system-prompt` takes its place. A signed prompt policy that names version 1 or 2 keeps that text. See [Prompt policy](PROMPT_POLICY.md).
+- AMC tells Ollama how much of a chat to hold, by the memory of this computer. A larger number needs more memory. **How much my own AIs can hold** in Settings, or `amc settings set ai.memory-size "qwen3:8b = 32000"`, sets another one.
 - `amc status` and `amc usage` speak in sentences. A script reads `/readyz` and `amc usage --json`. `amc alerts test` exits 1 when the signed alert rules of a folder are gone.
 - Without a rule of an owner a sign-in lasts 8 hours at most. An owner can allow up to 30 days on **People and roles**.
 - At a terminal AMC makes a rule less strict only where one person owns the folder alone. Everywhere else an owner signs that on the page.
