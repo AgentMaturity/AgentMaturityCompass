@@ -204,7 +204,13 @@ it.each(["1234abcd", "unknown", "1234"])("session show uses a unique short numbe
     process.chdir(workspace);
     const program = new Command().exitOverride();
     registerSessionCommands(program);
-    await program.parseAsync(["session", "show", typed, "--json"], { from: "user" });
+    const shown = program.parseAsync(["session", "show", typed, "--json"], { from: "user" });
+    if (typed === "1234") {
+      await expect(shown).rejects.toThrow("Two chats begin with 1234. Type more letters.");
+      expect(out).not.toHaveBeenCalled();
+      return;
+    }
+    await shown;
     if (typed === "1234abcd") {
       expect(error).not.toHaveBeenCalled();
       expect(JSON.parse(String(out.mock.calls[0]?.[0]))).toMatchObject({ sessionId: first });
