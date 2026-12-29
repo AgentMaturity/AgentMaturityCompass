@@ -345,7 +345,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "copyGone", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
+    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "copyGone", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson", "stop", "near"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

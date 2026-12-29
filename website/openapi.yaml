@@ -3446,8 +3446,6 @@ components:
         - validationSelection
         - validation
         - validationOutputs
-        - stop
-        - near
         - maxSteps
         - maxTokens
         - state
@@ -13740,6 +13738,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '422': { description: This check reads the source of AMC itself and gives no result for another folder }
 
   /v1/regulatory/owasp-llm:
     get:
@@ -13752,6 +13751,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '422': { description: This check reads the source of AMC itself and gives no result for another folder }
 
   /v1/regulatory/readiness:
     get:
@@ -16839,6 +16839,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '422': { description: This check reads the source of AMC itself and gives no result for another folder }
 
   /v1/security/gaming-resistance:
     get:
@@ -38004,6 +38005,126 @@ paths:
           description: Nobody signed in at this computer.
         "409":
           description: The record of the folder does not check out, so AMC reads no chat of the terminal.
+  /v1/copies/work:
+    get:
+      summary: Read what is new in the copy of a chat
+      tags:
+        - Copies of the folder
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: Only for an owner who signed in at this computer. It changes nothing.
+      parameters:
+        - in: query
+          name: chat
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+            description: The number of the chat.
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Read what is new in the copy of a chat
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                        pattern: ^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$
+                      branch:
+                        type: string
+                        description: The branch of the copy in Git.
+                      files:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            path:
+                              type: string
+                            kind:
+                              type: string
+                              enum:
+                                - new
+                                - changed
+                                - removed
+                          required:
+                            - path
+                            - kind
+                        description: What the folder would get.
+                      stays:
+                        type: array
+                        items:
+                          type: string
+                        description: Files that usually hold keys. They stay in the copy.
+                      more:
+                        type: boolean
+                        description: There are more files than the list holds.
+                      removeMark:
+                        type: string
+                        description: Needed for removal when the copy has uncommitted work.
+                      mark:
+                        type: string
+                        description: Stands for this state of the copy. The next request names it.
+                      open:
+                        type: array
+                        items:
+                          type: string
+                        description: What no commit holds, and nobody took over yet.
+                      leftOut:
+                        type: array
+                        items:
+                          type: string
+                        description: "What no commit takes: Git leaves it out, or it usually holds keys."
+                      taken:
+                        type: array
+                        items:
+                          type: string
+                        description: "What no commit holds, but the folder got: a person took it over, or the folder holds the same
+                          words."
+                      since:
+                        type: array
+                        items:
+                          type: string
+                        description: Of these, what the folder holds with other words by now, or no more.
+                    required:
+                      - name
+                      - branch
+                      - files
+                      - stays
+                      - more
+                      - removeMark
+                      - mark
+                      - open
+                      - leftOut
+                      - taken
+                      - since
+        "400":
+          description: AMC did not understand the request.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not at this computer, a program, or an account that may not do this.
+        "404":
+          description: AMC could not find this chat.
+        "409":
+          description: The chat works in the folder itself, the AI still works, or the copy is gone.
   /v1/copies/take-over:
     post:
       summary: Take the work of a copy over into the folder
@@ -38049,6 +38170,7 @@ paths:
                   type: string
                 mark:
                   type: string
+                  description: "The mark from GET /copies/work: the state of the copy that the person looked at."
                 leave:
                   type: array
                   items:

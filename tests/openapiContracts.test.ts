@@ -354,6 +354,8 @@ describe("full OpenAPI contract", () => {
         expect(action.parameters, path).toContainEqual(expect.objectContaining({ in: "header", name, required: true }));
       }
     }
+    expect(routes["/v1/copies/take-over"].post.requestBody.content["application/json"].schema.properties.mark.description).toContain("GET /copies/work");
+    expect(routes["/v1/copies/work"].get.responses["200"].content["application/json"].schema.properties.data.required).toContain("mark");
     for (const path of ["/auth/me", "/passport/verify"]) {
       expect(routes[path].servers.map((server: { url: string }) => new URL(server.url).pathname)).toEqual(["/", "/"]);
     }
@@ -448,6 +450,11 @@ test("a running Studio answers only with fields that the published contract name
       const answer = await studio.get(address!, "OWNER");
       expect(answer.status, address).toBe(200);
       expect(unnamed(JSON.parse(answer.text), paths[path!].get.responses["200"].content["application/json"].schema, address!)).toEqual([]);
+    }
+    for (const path of ["/v1/regulatory/eu-ai-act", "/v1/regulatory/owasp-llm", "/v1/security/sleeper-detection", "/v1/security/gaming-resistance"]) {
+      const answer = await studio.get("/api" + path, "OWNER"); // a folder that does not hold the source of AMC
+      expect(answer.status, path).toBe(422);
+      expect(paths[path].get.responses, path).toHaveProperty("422");
     }
   } finally { await fixture.cleanUp(); }
 }, 60_000);

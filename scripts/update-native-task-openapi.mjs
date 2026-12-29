@@ -146,7 +146,7 @@ const workspacePaths = publicPaths({
   "/api/v1/policy/ai-rules": { get: studio["/api/v1/policy/ai-rules"].get },
   ...Object.fromEntries([
     "/api/v1/console/house-rules", "/api/v1/chats/terminal", "/api/v1/chats/terminal/{session}",
-    "/api/v1/chats/search", "/api/v1/copies/take-over", "/api/v1/keeping/copies",
+    "/api/v1/chats/search", "/api/v1/copies/work", "/api/v1/copies/take-over", "/api/v1/keeping/copies",
     "/api/v1/keeping/copies/try", "/api/v1/keeping/copies/plan", "/api/v1/keeping/copies/plan/end"
   ].map(route => [route, studio[route]]))
 });
