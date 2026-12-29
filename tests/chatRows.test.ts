@@ -16,6 +16,16 @@ ownFolder();
 const list = () => listChats(at.folder, "default");
 const names = () => list().rows.map(row => row.name);
 
+it("keeps the record of a terminal chat that ended before the first question", () => {
+  const me = account(COMPUTER_ACCOUNT), id = terminalChat([], { closed: true });
+  const label = "A question that did not start";
+  for (const rows of [list().rows, listChats(at.folder, "default", { signedIn: me }).rows]) {
+    expect(chatBy(rows, id)).toMatchObject({ sessionId: id, name: label, begun: "terminal", messages: 0 });
+  }
+  markChats(me, { [id]: { name: "Notebook" } });
+  expect(names()).toEqual(["Notebook"]);
+});
+
 it("shows both kinds of chats once, by name, newest first, and leaves helpers and other agents out", () => {
   const me = account(COMPUTER_ACCOUNT), inTerminal = terminalChat(["Write the March invoice"], { closed: true });
   const inBrowser = browserChat(me, ["How do I water tomatoes?", "And in winter?"]);
@@ -167,7 +177,7 @@ it("a shared folder explains where terminal names stay only for a terminal chat"
   expect(nameStays(at.folder, chatBy(rows, "page"))).toBe("");
 });
 
-it.each(["first words", "given name", "empty parent", "deleted parent"])("the terminal and the picker agree through two short forms (%s)", async kind => {
+it.each(["first words", "given name", "empty parent", "deleted parent", "note alone", "record of the note alone"])("the terminal and the picker agree through two short forms (%s)", async kind => {
   const { recordHandoffNote } = await import("../src/session/handoffNote.js");
   const { namedChats } = await import("../src/setup/nativeInteractiveNavigation.js");
   const first = terminalChat(kind === "empty parent" ? [] : ["Grow beans"], { closed: kind === "deleted parent" });
@@ -175,18 +185,20 @@ it.each(["first words", "given name", "empty parent", "deleted parent"])("the te
     const chats = list();
     renameChat(at.folder, chats, chatBy(chats.rows, first), "Garden");
   }
-  function next(parent: string, id: string, text: string): void {
+  function next(parent: string, id: string, text?: string): void {
     const session = new SessionService(at.folder, openSessionEventStore(at.folder));
     session.open({ ...identity, sessionId: id, parent: { sessionId: parent, finalEventHash: "a".repeat(64), seq: 1 } });
     session.startTurn({ trigger: "user" });
-    recordHandoffNote(session, "A short form", parent);
-    session.recordUserMessage(text);
+    if (text === undefined && kind === "record of the note alone") {
+      session.recordProjectedEvidence({ eventType: "audit", payload: "{}", meta: { auditType: "HANDOFF_NOTE_ATTACHED", parentSessionId: parent } });
+    } else recordHandoffNote(session, "A short form", parent);
+    if (text !== undefined) session.recordUserMessage(text);
     session.endTurn({ reason: "complete" });
     session.sealTurn();
     session.releaseWithoutClosing();
   }
   next(first, "next-one", "Water them");
-  next("next-one", "next-two", "Pick them");
+  next("next-one", "next-two", kind === "note alone" || kind === "record of the note alone" ? undefined : "Pick them");
   if (kind === "deleted parent") {
     const { deleteChatWords } = await import("../src/studio/nativeTaskDelete.js");
     const { NativeTaskDescriptors } = await import("../src/studio/nativeTaskDescriptors.js");
@@ -195,7 +207,7 @@ it.each(["first words", "given name", "empty parent", "deleted parent"])("the te
       { account: THIS_COMPUTER, descriptors: new NativeTaskDescriptors(at.folder) });
     expect(list().rows.some(row => row.number === first)).toBe(false);
   }
-  const expected = kind === "first words" ? "Grow beans" : kind === "given name" ? "Garden" : "Water them";
+  const expected = kind === "given name" ? "Garden" : kind === "empty parent" || kind === "deleted parent" ? "Water them" : "Grow beans";
   for (const number of ["next-one", "next-two"]) {
     expect(list().rows.find(row => row.number === number)?.name).toBe(expected);
     expect(namedChats(at.folder, "default").find(row => row.chat.sessionId === number)?.name).toBe(expected);
