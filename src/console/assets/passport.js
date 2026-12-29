@@ -64,7 +64,11 @@ function takeFiles(apiPost) {
   pick.addEventListener("change", async () => {
     const [file] = pick.files;
     if (!file) return;
-    if (file.size > 700_000) { says.textContent = "This file is too large for a passport."; return; }
+    if (file.size === 0 || file.size > 700_000) {
+      says.textContent = file.size === 0 ? "This file is empty. Ask the sender for it again." : "This file is too large for a passport.";
+      pick.value = ""; // the same file can be chosen again
+      return;
+    }
     says.textContent = "AMC checks the file now.";
     pick.disabled = true;
     try {
@@ -76,7 +80,7 @@ function takeFiles(apiPost) {
         ${signer ? `<p class="muted pro">Key of the signer: <code>${esc(signer)}</code></p>` : ""}`;
     } catch (error) { says.textContent = String(error); }
     pick.disabled = false;
-    pick.value = ""; // the same file can be chosen again
+    pick.value = "";
   });
 }
 
