@@ -34,7 +34,7 @@ What a lock does not do: somebody who can open the files of this computer can st
 
 When an owner invites you, adds your account on the page or sets a new password for you, the owner knows that password. So it does not count as yours. At your next sign-in AMC asks you for one of your own, before anything else. Then you are where you wanted to go. The new password has to differ from the one you were given.
 
-Until then this sign-in can do two things: choose an own password, or sign out. A yes or a no with it counts nowhere. Every other request gets 401 with the code `OWN_PASSWORD_FIRST`, also from a program that uses the sign-in. In a terminal AMC says the same. There `amc user password <you>` sets an own password: type the new one twice, then the one you were given. **People and roles** shows **No own password yet** beside the name.
+Until then this sign-in can do two things: choose an own password, or sign out. A yes or a no with it counts nowhere. Every other request gets 401 with the code `OWN_PASSWORD_FIRST`, also from a program that uses the sign-in. In a terminal AMC says the same, and `amc up` gives the address for signing in instead of a link. There `amc user password <you>` sets an own password: type the new one twice, then the one you were given. **People and roles** shows **No own password yet** beside the name.
 
 AMC asks nothing of an account that somebody made in the terminal with `amc user add`, or that an older AMC made. That changes when an owner sets a new password for it. People who sign in through a company or in a hosted workspace have no password here, so nothing changes for them.
 
