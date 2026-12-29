@@ -146,15 +146,16 @@ describe("an owner switches the working rules on, and back", () => {
   }, 240_000);
 
   it("names the wider reach too while work is stopped, and when a yes runs no change here", async () => {
-    const stopped = earlier(), without = earlier(), tried = earlier(), policy = defaultActionPolicy();
-    for (const dir of [stopped, tried]) writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    const stopped = earlier(), without = earlier(), tried = earlier(), nobody = earlier(), policy = defaultActionPolicy(), { approvalPolicy } = defaultApprovalPolicy();
+    for (const dir of [stopped, tried, nobody]) writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
     for (const workspace of [stopped, without]) createFreezeIncident({ workspace, agentId: "default", ruleId: "test-stop", previousRunId: "first", currentRunId: "second",
       deltas: { overallDrop: 1, integrityDrop: 0, correlationDrop: 0, maxLayerDrop: 0 }, actionClasses: ["READ_ONLY", "WRITE_LOW"], reason: "test" });
     initActionPolicy(tried, { ...policy, actions: policy.actions.map((rule) => rule.actionClass === "WRITE_LOW" ? { ...rule, allowExecute: false } : rule) });
+    initApprovalPolicy(nobody, { approvalPolicy: { ...approvalPolicy, actionClasses: { ...approvalPolicy.actionClasses, WRITE_LOW: { ...approvalPolicy.actionClasses.WRITE_LOW!, requiredApprovals: 0 } } } });
     const change = "The list of tools then lets the AI change every file of this folder, not only ./workspace/output/.", closed = "Files that usually hold secrets are closed.";
     expect(await reach(stopped)).toEqual(["The list of tools then lets the AI read and search every file of this folder, not only ./workspace/.", change, closed]);
     expect(await reach(without), "no tool worked here until now").toEqual(["The list of tools then lets the AI read, search and change every file of this folder.", closed]);
-    expect(await reach(tried)).toEqual(["The AI may then read and search every file of this folder without a question, not only ./workspace/.", change, closed]);
+    for (const dir of [tried, nobody]) expect(await reach(dir)).toEqual(["The AI may then read and search every file of this folder without a question, not only ./workspace/.", change, closed]);
   }, 240_000);
 
   it("names the places of a list that somebody wrote, once its tools begin to work, and claims no closed file", async () => {
@@ -163,6 +164,9 @@ describe("an owner switches the working rules on, and back", () => {
     expect(await reach(dir)).toEqual(["The AI may then read every file of this folder without a question.", "The AI may then search ./reports/ without a question.", "The AI may then change ./drafts/*.md after a yes."]);
     writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
     expect(await reach(dir), "with the firewall on it reaches these places already").toEqual([]);
+    const other = earlier();
+    toolsStore.initToolsConfig(other, { tools: { ...tools, allowedTools: [{ ...only("fs.edit", "./drafts/*.md"), actionClass: "WRITE_HIGH" }] } });
+    expect(await reach(other), "under another kind AMC does not say who is asked").toEqual(["The list of tools then lets the AI change ./drafts/*.md."]);
   }, 240_000);
 
   it("says that secret files are closed only when every tool for files keeps away from them, also a search without names of its own", async () => {

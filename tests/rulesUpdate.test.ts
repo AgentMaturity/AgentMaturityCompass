@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -14,12 +14,13 @@ import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import { rules } from "../src/setup/chat-commands/rules.js";
-import { startingToolsConfig } from "../src/setup/startingRules.js";
+import { startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { beforeCommandUpdate, withCommandUpdates } from "../src/setup/updateNotice.js";
 import { updateMark, updateMessage } from "../src/setup/updateProbe.js";
 import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
-import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initToolsConfig, signToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { listText, PASSWORD } from "./helpers/aiRules.js";
@@ -169,9 +170,14 @@ test("a script in an earlier folder updates the records only with the digest of 
     await beforeCommandUpdate("rules update", command);
     return await cli("update", ...args);
   });
-  const { digest } = JSON.parse(await script("--json"));
+  const { digest } = JSON.parse(await script("--json")), passphrase = join(dir, "passphrase");
   expect(JSON.parse(await script("--yes", "a".repeat(64), "--json"))).toEqual({ ok: false, code: "RULES_CHANGED", message: "The rules changed while you read this. Look at the changes again." });
   expect([version(), policy(), told.join(""), process.exitCode]).toEqual([20, before, "", 1]);
+  // The keys of an earlier folder stay closed at the start of a command, so the file with the passphrase opens them only now.
+  writeFileSync(passphrase, "earlier-rules-test\n", { mode: 0o600 });
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", passphrase);
+  lockVault(dir);
   expect(JSON.parse(await script("--yes", digest, "--json"))).toMatchObject({ ok: true, signed: true, digest });
   expect(version()).toBe(21);
   expect(told.join("").split(updateMessage), "told once, without a question").toHaveLength(2);
@@ -191,6 +197,14 @@ test("an owner sees that a hand-written list stays, and reads again after a chan
   changedList();
   await chat(() => "yes");
   expect(listText(dir)).toBe(mine);
+});
+
+test("a folder with a list from an earlier AMC gets the notice also when a yes works there already", async () => {
+  enable();
+  initActionPolicy(dir, withWorkingYes(defaultActionPolicy()));
+  copyFileSync(new URL("./fixtures/default-tool-lists/2026-12-23.yaml", import.meta.url), join(dir, ".amc/tools.yaml"));
+  signToolsConfig(dir);
+  expect((await cli("show")).split("\n")[0]).toBe("This folder keeps the rules of an earlier AMC. amc rules update shows what would change.");
 });
 
 const ON_PAGE = "The terminal cannot make the rules of this folder less strict. An owner can choose Review working rules on the agent's rules page.";

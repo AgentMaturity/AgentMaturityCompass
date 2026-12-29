@@ -74,6 +74,8 @@ test("a folder for regulated work says what counts there, and nothing sends its 
     expect(seen.said.includes(now)).toBe(list.tools.allowedTools.some(tool => tool.name === "skill.load"));
     expect((await card()).steps[0]).toEqual({ label: "Change what it may do", page: "./ai-rules", command: "rules show" });
   }
+  const alone = await talk(runNativeInteractiveSession, at, [], { provider: "anthropic", model: "claude-opus-5" });
+  expect(alone.said, "a chat without the folder").not.toMatch(/signed list|file changes|hold secrets/);
 });
 
 test("Enforce records the review as a rules command before asking the owner", async () => {
