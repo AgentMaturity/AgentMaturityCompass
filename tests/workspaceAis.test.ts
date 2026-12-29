@@ -1,10 +1,14 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import YAML from "yaml";
 import { directRoute } from "../src/assurance/directRoute.js";
 import { keyPlaceFor } from "../src/llm/companyKeys.js";
 import { addressRefusal, agentKeyId, agentKeyName, AIS_FILE, broughtAis, checkedAddress, keyForAgent, keyAtOwnAddress,
   ownAddresses, parseAis, proposedAgentKey, searchOrigin, shownHost } from "../src/llm/workspaceAis.js";
+import { signFileWithAuditor } from "../src/org/orgSigner.js";
+import { aiDestinations } from "../src/residency/allowedAis.js";
+import type { KeptValues } from "../src/settings/kept/keeper.js";
 import { changeKept, keptView } from "../src/settings/keptSettings.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 import { at } from "./settings/home.js";
@@ -62,4 +66,33 @@ test("only a local service may use HTTP and each key belongs to one destination"
   expect(() => parse({ openai: baseUrl })).toThrow(/Name the key/);
   expect(() => parse({ openai: baseUrl + " OPENAI_API_KEY" })).toThrow(/FIRM/);
   expect(() => parse({ openai: baseUrl + " " + key, anthropic: "https://other.org " + key })).toThrow(/belongs/);
+});
+
+test("AMC takes only an address that also fits on the list of allowed AIs", () => {
+  const typed = (address: string) => () => checkedAddress("openai", address);
+  for (const [address, words] of [["https://ai_gate.example.org", /The sign _ cannot stand/], ["https://ai.example.org.", /dot at the end/],
+    ["https://*.example.org", /star/], ["https://-ai.example.org", /begins and ends/], ["https://ai..example.org", /begins and ends/],
+    [`https://${"long.".repeat(51)}org`, /253/], ["https://ai.example.org/a%2Fb", /%2F/], ["https://ai.example.org//b", /one slash/]] as const)
+    expect(typed(address), address).toThrow(words);
+  for (const [address, kept] of [["https://AI-1.Example.org:8443/a_b/", "https://ai-1.example.org:8443/a_b"], ["https://b\u00fccher.example.org", "https://xn--bcher-kva.example.org"],
+    ["https://10.0.0.5:8443", "https://10.0.0.5:8443"], ["https://[2001:db8::1]", "https://[2001:db8::1]"], ["https://gate", "https://gate"]] as const)
+    expect(typed(address)(), address).toBe(kept);
+});
+
+test("a saved address that does not fit on the list stays in force and does not hold up another change", async () => {
+  const workspace = at.project, file = join(workspace, AIS_FILE), old = `https://ai_gate.example.org ${key}`;
+  trustFolderForTest(workspace);
+  writeFileSync(file, YAML.stringify({ ais: { version: 1, addresses: { openai: old } } }));
+  signFileWithAuditor(workspace, file);
+  const change = (values: KeptValues, confirmed = true) => changeKept({ workspace, ownerId: "owner", checkOwner: () => undefined, confirmed, values,
+    seen: keptView(workspace).files.find(one => one.file === AIS_FILE)!.seen });
+  expect(ownAddresses(workspace)).toMatchObject([{ address: "https://ai_gate.example.org" }]);
+  await change({ "web.open-pages": true });
+  await change({ "ai.addresses": { openai: old, anthropic: `https://firm.example.org ${mine}` } });
+  const before = readFileSync(file, "utf8");
+  // The sentence comes before the question whether the owner wants a less strict AMC.
+  await expect(change({ "ai.addresses": { openai: old, anthropic: `https://ai_two.example.org ${mine}` } }, false)).rejects.toThrow(/The sign _ .* Nothing changed\./);
+  await expect(change({ "ai.agent-keys": { "shop/openai": `FIRM_AI_TWO_API_KEY https://ai_three.example.org` } })).rejects.toThrow(/The sign _/);
+  expect(readFileSync(file, "utf8")).toBe(before);
+  expect(() => aiDestinations([{ provider: "openai", jurisdiction: "US" }], "US", [], workspace)).toThrow(/address of OpenAI.*The sign _/);
 });

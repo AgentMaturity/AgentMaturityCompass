@@ -5,6 +5,7 @@ import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { companyName, mainAi } from "../you/aboutYouCompanies.js";
 import { canonicalize } from "../utils/json.js";
+import { unlistable } from "./destinationMatch.js";
 import { isDeviceDestination } from "./deviceDestination.js";
 import { OFFLINE_REHEARSAL, type DestinationRecordV1, type DestinationRegistryV1 } from "./types.js";
 
@@ -52,8 +53,11 @@ function destinations(rows: readonly AiDeclaration[], place: string, vocabulary:
   const groups = new Map<string, DestinationRecordV1>();
   for (const { provider, jurisdiction, basis } of rows) {
     const host = hostOf(provider);
-    if (!host || host.includes("*") || !providers.some(p => p === provider) || (STUDIO_LOCAL_PROVIDERS.some(p => p === provider) && !here(host)))
+    if (!host || !providers.some(p => p === provider) || (STUDIO_LOCAL_PROVIDERS.some(p => p === provider) && !here(host)))
       throw new AiRuleError("A4_AI_ROUTE", "AMC cannot check this AI’s address. Check the address in Connections or choose another AI.");
+    const problem = unlistable(new URL("https://" + host));
+    if (problem !== null)
+      throw new AiRuleError("A4_AI_ROUTE", `The list cannot hold the address of ${nameOf(provider)}. ${problem} Change the address in Connections or choose another AI.`);
     if (jurisdiction !== place && !/^[A-Z]{2}$/.test(jurisdiction) && !vocabulary.includes(jurisdiction))
       throw new AiRuleError("A4_AI_LOCATION", "Use a two-letter country code or a place AMC knows.");
     if (jurisdiction !== place && here(host))

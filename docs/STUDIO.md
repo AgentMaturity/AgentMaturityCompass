@@ -51,6 +51,7 @@ In the browser, choose "Pro" and open **Connections**, then **Your AIs**. **A se
 - Such a server has a key of its own. Its name is `FIRM_AI_API_KEY`, or one like `FIRM_AI_CLAUDE_API_KEY` when there are several. AMC takes no other name there, so it never sends the server a key that belongs to something else, and never sends the key of the server to the company.
 - **Make a picture** works only with OpenAI itself. Where the questions for OpenAI go to such a server, AMC says so and sends nothing.
 - The address must begin with `https://`. Only a program on this computer may use `http://127.0.0.1`. Such a program can work without a key when it speaks the way of OpenAI.
+- The name of the server holds only letters, digits, dots and hyphens. AMC refuses any other name, for example one with `_`, because the signed list of the AIs that may be asked cannot hold it.
 - AMC takes no list of models from a server that has none. Type the name of the model then.
 - Web search, reviewed examples and tests of an agent do not work with another address yet. AMC says so and sends nothing.
 - When the workspace has a signed list of the AIs that may be asked, the new address must stand there too. AMC does not add it.
