@@ -99,6 +99,14 @@ describe("AMC public editorial identity", () => {
     }
   });
 
+  test("a shared link to the EU AI Act post names the dates of its text", () => {
+    const post = read("website/blog/eu-ai-act-agents.html");
+    const shared = post.match(/property="og:description" content="([^"]*)"/)?.[1] ?? "";
+    for (const date of ["December 2027", "August 2028"]) expect(shared).toContain(date);
+    // Who checks a system depends on its class (Art. 43), so no post says that somebody else always has to.
+    expect(post).not.toMatch(/deadline approaching|verification mandatory/i);
+  });
+
   test("uses semantic landmarks and bounded mobile content primitives", () => {
     const stylesheet = read("website/blog/editorial.css");
     expect(stylesheet).toContain("overflow-wrap: anywhere");
