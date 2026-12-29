@@ -161,6 +161,7 @@
 }
 .page .stat-row, .page .check-counts { display: flex; flex-wrap: wrap; gap: 24px; list-style: none; padding: 0; }
 .page .stat-row strong, .page .check-counts strong { display: block; font-size: 21px; }
+.page .check-counts > span { margin: 0; }
 .page .ink-bars { display: grid; gap: 14px; padding: 0; list-style: none; }
 .page .ink-bars li { display: grid; grid-template-columns: minmax(100px, 30%) 1fr auto; align-items: center; gap: 14px; }
 .page .bar-track { height: 10px; border-radius: var(--r-ctl); background: var(--sunk); overflow: hidden; }
