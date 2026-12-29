@@ -57,7 +57,7 @@ export function recordCount(workspace: string): number {
  * Only a workspace-wide read may publish a result. Never forward a raw diagnostic or a path.
  * The read behind the list of sessions sees no texts and no missing end, and a locked vault hides texts from any check.
  * So a failure stays until a whole check passes. A pass of the seals alone does not replace the answer of a whole check, nor one that
- * looked at the end.
+ * looked at the end, unless it read fewer records than that check did.
  */
 export function rememberCheck(workspace: string, input: {
   whole: boolean; records: number; texts: ChainCheck["texts"]; ok: ChainCheck["ok"]; head?: { position: number; newer: number }; note?: "no-note" | "unread-note"; firstError?: string; words?: string; keyPinned?: boolean;
@@ -70,9 +70,10 @@ export function rememberCheck(workspace: string, input: {
   const elsewhere = resolveSessionStoreBackend(workspace) !== "sqlite", head = elsewhere ? undefined : input.head;
   const quick = input.head === undefined && input.note === undefined;
   const most = Math.max(last?.most ?? 0, input.records, head ? head.position + head.newer : 0);
+  const fewer = last !== undefined && (input.records < last.check.records || (quick && last.check.why === "fewer"));
   if (ok !== false && !(ok && input.whole)
-    && (last?.check.ok === false || (!input.whole && last?.whole && (ok || last.check.ok === null))
-      || (ok && quick && last?.check.ok && last.check.end !== "not-checked"))) {
+    && (last?.check.ok === false || (!input.whole && last?.whole && ((ok && !fewer) || last.check.ok === null))
+      || (ok && quick && !fewer && last?.check.ok && last.check.end !== "not-checked"))) {
     checks.set(key(workspace), { ...last, most });
     return;
   }
@@ -82,7 +83,7 @@ export function rememberCheck(workspace: string, input: {
     : "AMC could not finish the check. Run amc verify in the workspace folder.");
   const end = head?.position === most ? "fits" : head && head.position + head.newer === most ? "newer" : "not-checked";
   checks.set(key(workspace), { whole: input.whole, most, check: { checkedAt: Date.now(), records: input.records, texts: input.texts, end,
-    why: end !== "not-checked" || ok !== true ? null : elsewhere ? "other-store" : head ? "fewer" : input.note ?? "quick", newer: head ? most - head.position : null, ok, keyPinned, problem: ok === true ? null : { recordId, words } } });
+    why: end !== "not-checked" || ok !== true ? null : elsewhere ? "other-store" : head || fewer ? "fewer" : input.note ?? "quick", newer: head ? most - head.position : null, ok, keyPinned, problem: ok === true ? null : { recordId, words } } });
 }
 
 interface StoreAnswer {
