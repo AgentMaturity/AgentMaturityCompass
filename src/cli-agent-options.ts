@@ -29,6 +29,7 @@ import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
 import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
 import { fastByFlag } from "./llm/fastRules.js";
 import { withFineFlags, type FineFlags } from "./llm/fineValues.js";
+import { abilitiesOf } from "./llm/modelAbilities.js";
 import { withFineOptions } from "./cli/fineFlags.js";
 import { routeExtras } from "./cli/routeExtras.js";
 import { withinHighest } from "./llm/highestEffort.js";
@@ -395,7 +396,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "thinkingSummary" | "tools" | "model" | "fast" | keyof FineFlags> & {
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "thinkingSummary" | "tools" | "model" | "fast" | "contextWindow" | keyof FineFlags> & {
   /** Where the run is, for the highest level of thinking there. */
   readonly workspace?: string | undefined;
   /** Whose signed limits count there. */
@@ -425,10 +426,11 @@ function plainParams(providerId: string, maxTokens: number, options: ParamsOptio
   if (providerId === "groq" && GROQ_THINKS_ALOUD.test(options.model ?? "")) return { max_tokens: maxTokens, reasoning_format: "parsed", ...reasoning };
   if (providerId === "ondevice" || openaiCompatibleRouteFor(providerId) !== null) return { max_tokens: maxTokens, ...reasoning };
   switch (providerId) {
-    case "ollama":
-      // The native contract validates the bound and maps it to options.num_predict.
-      // No OpenAI compatibility params or fabricated usage/cache options are sent.
-      return ollamaParams({ max_tokens: maxTokens, ...reasoning });
+    case "ollama": {
+      // The contract maps the bound to options.num_predict. Without num_ctx Ollama drops the beginning of a long chat in silence.
+      const holds = Number(options.contextWindow ?? abilitiesOf(providerId, options.model ?? "")?.reads ?? 0);
+      return ollamaParams({ max_tokens: maxTokens, ...reasoning, ...(holds > 0 ? { options: { ...reasoning.options as object | undefined, num_ctx: holds } } : {}) });
+    }
     case "gemini": case "gemini-audio": {
       const config = reasoning.generationConfig as Record<string, unknown> | undefined;
       return geminiParams({ generationConfig: { maxOutputTokens: maxTokens, ...config } });

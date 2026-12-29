@@ -32,7 +32,7 @@ export async function modelsOf(route: Pick<A4Route, "workspace">, provider: AiCo
 function withFacts(provider: AiCompanyId | LocalServer, listed: CompanyModels): KnownModels {
   // What the model can do is the company's word; whether AMC can send it pictures is AMC's.
   const sendsPictures = nativeTaskInputCapabilities(provider).maxImages > 0;
-  return { ...listed, models: listed.models.map((model) => ({ ...model, ...factsOf(provider, model.id, model.reads),
+  return { ...listed, models: listed.models.map((model) => ({ ...model, ...factsOf(provider, model.id, model.reads ?? (isLocal(provider) ? abilitiesOf(provider, model.id)?.reads : null)),
     pictures: sendsPictures ? model.pictures ?? abilitiesOf(provider, model.id)?.pictures ?? null : false })) };
 }
 
