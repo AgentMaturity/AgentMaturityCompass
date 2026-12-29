@@ -224,6 +224,19 @@ describe("the start summary: digests, save-time validation, and a pointer indepe
     expect(verdict.chain.errors[0]).toMatch(/^This machine's record of the store at its last verified start cannot be read, so sessions lost since cannot be checked\./);
   });
 
+  test("a mark that cannot be read refuses the start, because AMC cannot say what is missing", () => {
+    const workspace = workspaceAt();
+    controlSession(workspace, "known");
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = 'known'").run());
+    const read = highWater.readHighWater;
+    vi.spyOn(highWater, "readHighWater").mockImplementation((key, ...rest) => {
+      if (key.startsWith("session-start-pointer:")) throw new Error("not readable");
+      return read(key, ...rest);
+    });
+    expect(check(workspace).chain).toEqual({ ok: false, errors: ["This machine's record of the store cannot be read, so sessions lost since cannot be checked."] });
+  });
+
   test("after a person accepts an older head, sessions it dropped are named once and sessions start again", async () => {
     const workspace = workspaceAt();
     startAndClose(workspace);
