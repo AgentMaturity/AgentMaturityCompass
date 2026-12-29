@@ -47,6 +47,9 @@ function folderAbove(cwd: string): string | null {
   return null;
 }
 
+/** These options name a file from the folder they were typed in, so the command stays there. */
+const NAMES_A_FILE = /^--(?:validation-config|extension|credentials-home|credentials-file|mcp-config|lease-file)(?:=|$)/;
+
 /** Where the command works, or null for the folder it was typed in. A person at a terminal hears it from home, and is asked before a second AMC begins below a first one. */
 export async function workFolder(command: string, cwd = process.cwd()): Promise<string | null> {
   const own = homeFolder(command, cwd), person = ["chat","menu","up"].includes(command) && process.stdout.isTTY === true && interactiveOperator({ workspace: cwd }).ok;
@@ -54,7 +57,7 @@ export async function workFolder(command: string, cwd = process.cwd()): Promise<
     if (person && command !== "up") console.log(`You are in your home folder, so AMC works in ~/${basename(own)}. For a project, type amc in its folder.`); // amc up names its folder itself
     return own;
   }
-  const above = person && !existsSync(join(cwd, ".amc")) ? folderAbove(cwd) : null;
+  const above = person && !existsSync(join(cwd, ".amc")) && !process.argv.some(word => NAMES_A_FILE.test(word)) ? folderAbove(cwd) : null;
   if (above === null) return null;
   try {
     const { there } = await (await import("inquirer")).default.prompt<{ there: boolean }>([{ type: "confirm", name: "there", default: true,
