@@ -22,13 +22,13 @@ export function search(typed, pages, limit = MOST) {
   const wanted = subject(typed), whole = wanted.join(" ");
   const has = (text) => { const own = wordsOf(text); return wanted.every((word) => own.some((mine) => mine.startsWith(word))); };
   const called = ({ also }) => isCalled(also, typed) || (whole !== "" && String(also ?? "").split(" ").some((name) => subject(name).join(" ") === whole));
-  const hits = pages.filter((page) => called(page) || has(`${page.name} ${page.text ?? ""} ${page.words ?? ""} ${page.also ?? ""}`));
+  const hits = pages.filter((page) => called(page) || has(`${page.name} ${page.text ?? ""} ${page.readFolder ?? ""} ${page.words ?? ""} ${page.also ?? ""}`));
   const rank = (page) => called(page) ? 0 : has(page.name) ? 1 : 2;
   return [0, 1, 2].flatMap((at) => hits.filter((page) => rank(page) === at)).slice(0, limit);
 }
 
-function row({ to, act, val, id, name, named, text, icon, keys }) {
-  const inside = html`${ico(icon)}<span><strong${named && html` data-named`}>${name}</strong>${text && html`<small>${text}</small>`}</span>${keys}`;
+function row({ to, act, val, id, name, named, text, readFolder, icon, keys }) {
+  const inside = html`${ico(icon)}<span><strong${named && html` data-named`}>${name}</strong>${text && html`<small>${text}${readFolder && html` · Read in <bdi data-named>${readFolder}</bdi>`}</small>`}</span>${keys}`;
   const option = html`role="option" aria-selected="false" tabindex="-1" id="hit-${id ?? (to ? to.slice(2) : `${act}-${val}`)}"`;
   return to ? html`<a ${option} href="${address(to)}">${inside}</a>`
     : html`<button type="button" ${option} data-act="${act}" data-val="${val}">${inside}</button>`;
