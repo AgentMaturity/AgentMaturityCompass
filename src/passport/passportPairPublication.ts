@@ -1,9 +1,9 @@
 import YAML from "yaml";
-import { assertOrgPairsCurrent, captureOrgPairs, orgPairBytes, prepareOrgPairsAsync, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
+import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes, prepareOrgPairsAsync, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { defaultPassportPolicy, passportPolicySchema, type PassportPolicy } from "./passportPolicySchema.js";
 import { passportJsonSchema } from "./passportSchema.js";
 import { PASSPORT_POLICY_CONFIGURED, witnessConfiguration } from "../transparency/configWitness.js";
-import { passportPolicyPath, passportLatestCachePath, type savePassportCache } from "./passportStore.js";
+import { passportPolicyPath, passportPolicySigPath, passportLatestCachePath, type savePassportCache } from "./passportStore.js";
 import { capturePassportDirectories, passportRequiredDirectories, passportPublicationFailure, type PassportPublicationOptions } from "./passportPublication.js";
 
 export async function preparePassportPolicyAsync(workspace: string, input: PassportPolicy, options: PassportPublicationOptions = {}, previous?: OrgPairsSnapshot) {
@@ -27,11 +27,15 @@ export async function savePassportPolicyAsync(workspace: string, policy: Passpor
   const saved = (await preparePassportPolicyAsync(workspace, policy, options)).publish();
   witnessConfiguration(workspace, PASSPORT_POLICY_CONFIGURED, saved.path); return saved;
 }
-/** Existing policy body reads require no fresh signing authority. Only a missing body creates the default pair. */
-export async function loadPassportPolicyAttemptAsync(workspace: string, options: PassportPublicationOptions = {}) {
+/** Only explicit init can complete an unsigned default. Readers leave every existing policy alone. */
+export async function loadPassportPolicyAttemptAsync(workspace: string, options: PassportPublicationOptions = {},
+  mode: "read" | "init" = "read"): Promise<{ policy: PassportPolicy; assertCurrent(): void }> {
   const caller = { ...options }; caller.beforePublish?.(); caller.assertInputsCurrent?.();
-  const path = passportPolicyPath(workspace), before = captureOrgPairs([path]), bytes = orgPairBytes(before, path);
-  if (bytes !== null) return { policy: passportPolicySchema.parse(YAML.parse(bytes.toString("utf8"))), assertCurrent() {
+  const path = passportPolicyPath(workspace), sigPath = passportPolicySigPath(workspace);
+  const before = captureOrgFiles([path, sigPath], workspace), bytes = orgPairBytes(before, path);
+  const unsignedDefault = mode === "init" && orgPairBytes(before, sigPath) === null
+    && bytes?.equals(Buffer.from(YAML.stringify(defaultPassportPolicy())));
+  if (bytes !== null && !unsignedDefault) return { policy: passportPolicySchema.parse(YAML.parse(bytes.toString("utf8"))), assertCurrent() {
     caller.beforePublish?.(); caller.assertInputsCurrent?.(); assertOrgPairsCurrent(before);
   } };
   const prepared = await preparePassportPolicyAsync(workspace, defaultPassportPolicy(), caller, before);
