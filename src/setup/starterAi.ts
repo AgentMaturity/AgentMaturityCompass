@@ -4,6 +4,7 @@
  */
 import { basename } from "node:path";
 import inquirer from "inquirer";
+import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { AI_COMPANIES, type AiCompanyId } from "../llm/aiCompanies.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
@@ -13,8 +14,10 @@ import { myAis, type MyAis } from "../llm/myAis.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { checkedAddress, hostOf, placeOf, usualBase } from "../llm/workspaceAis.js";
 import { chatStartOf } from "../studio/chatStart.js";
+import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
+import { pathExists } from "../utils/fs.js";
 import { aiName } from "../you/aboutYouCompanies.js";
-import { terminalPerson } from "../you/aboutYouPerson.js";
+import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
 import { listChats } from "./nativeInteractiveNavigation.js";
@@ -130,10 +133,17 @@ async function newKey(ask: StarterAsk, without: readonly AiCompanyId[]): Promise
 /** `at`: it was asked at another address than the usual one, and no owner named one for this folder. `folder`: where the person used that address, as in {@link Found}. */
 interface LastAi { readonly ai: { readonly provider: string; readonly model: string }; readonly at?: string; readonly folder?: string }
 
-/** The AI that the last new chat here began with, when it is a real one and the rules allow it. Another AI that a person took in a chat counts for that chat. */
+/** The chats that somebody else began on the page. With one account here, each chat is one of this person. */
+function ofOthers(workspace: string): ReadonlySet<string | null> {
+  if (!pathExists(usersConfigPath(workspace)) || listVerifiedUsers(workspace).users.length < 2) return new Set();
+  const me = terminalPerson(workspace);
+  return new Set([...new NativeTaskDescriptors(workspace).scan()].flatMap(({ principalId, sessionId }) => browserPerson(principalId) === me ? [] : [sessionId]));
+}
+
+/** The AI that this person's last new chat here began with, when it is a real one and the rules allow it. Another AI that a person took in a chat counts for that chat. */
 function lastAi({ workspace, agentId }: StarterAsk, refused: ReadonlySet<string>): LastAi | null {
   try {
-    const last = listChats(workspace, agentId).map(({ ai, address, begun = { at: 0, ai, address } }) => ({ address: begun.address, ai: begun.ai ?? null, at: begun.at }))
+    const others = ofOthers(workspace), last = listChats(workspace, agentId).filter(({ chat }) => !others.has(chat.sessionId)).map(({ ai, address, begun = { at: 0, ai, address } }) => ({ address: begun.address, ai: begun.ai ?? null, at: begun.at }))
       .filter(({ ai }) => ai !== null).sort((one, other) => other.at - one.at)[0];
     if (last === undefined || last.ai === null || last.ai.provider === "stub" || refused.has(last.ai.provider)) return null;
     const now = last.address === undefined ? null : placeOf(workspace, last.ai.provider);
