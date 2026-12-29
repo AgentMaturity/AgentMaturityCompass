@@ -157,6 +157,13 @@ export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolea
     (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"));
 }
 
+/** Why a chat stays shut. Only its own person hears what became of it. */
+export function notSeen(actor: NativeTaskActor, d: NativeTaskDescriptor): NativeTaskServiceError {
+  return new NativeTaskServiceError("TASK_NOT_FOUND", 404, d.wordsDeletedAt === undefined || d.principalId !== actor.principalId
+    ? "This chat was not found. Check the account and agent you chose."
+    : d.settings?.["chat.private"] ? "This chat was private and has ended. Its words are gone. You can begin a new one here." : "You deleted the words of this chat. You can begin a new one here.");
+}
+
 export function nativeTaskId(principalId: string, requestId: string): string {
   return sha256Hex(canonicalize(["amc/studio-native-task-id/v1", principalId, requestId]));
 }

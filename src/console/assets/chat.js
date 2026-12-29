@@ -143,9 +143,10 @@ async function load() {
   } catch (error) {
     // Without a number in the address nobody asked for this chat, so a new one begins. The list still has it.
     if (error.code === TOO_LONG && open) return { ...state, ...stateFor(state, null), full: params.has("chat") && id };
-    const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE"; // the other chats and a new one stay in reach
-    if (!open?.helperId && !unchecked) throw error;
-    return { ...state, ...stateFor(state, null), notice: unchecked ? error.message : programProblem(error) };
+    // The other chats and a new one stay in reach, also when the address names a chat that has ended.
+    const closed = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE" || error?.status === 404 && !open?.helperId;
+    if (!open?.helperId && !closed) throw error;
+    return { ...state, ...stateFor(state, null), notice: closed ? error.message : programProblem(error) };
   }
 }
 

@@ -45,7 +45,7 @@ import { chatStart } from "./chatStart.js";
 import { folderChatMode, planMode } from "./folderChatApproval.js";
 import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, notSeen, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
 import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js"; import { assertFolderCopy, copyView, namesInCopy } from "./chatCopyFolder.js";
 import { handedKind, handedView } from "./handedOver.js";
@@ -99,7 +99,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   function assertOwner(actor: NativeTaskActor, d: NativeTaskDescriptor): void {
     assertActor(actor);
     if (!visible(actor, d))
-      throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "This chat was not found. Check the account and agent you chose.");
+      throw notSeen(actor, d);
   }
   function remember(d: NativeTaskDescriptor): Entry {
     let entry = entries.get(d.taskId);
