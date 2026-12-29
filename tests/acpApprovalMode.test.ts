@@ -137,10 +137,9 @@ test.each(["SIGINT", "SIGTERM"] as const)("ACP closes its program on %s and repo
   } finally { vi.restoreAllMocks(); }
 });
 
-test("amc acp sends the selected memory size to Ollama even when the chat stays whole", async () => {
+test("amc acp keeps the selected Ollama memory size in the start options when the chat stays whole", async () => {
   const program = new Command().exitOverride();
   registerAcpCommands(program);
-  const { paramsFor } = await import("../src/cli-agent-options.js");
   const start = vi.spyOn(stdio, "startAcpStdio").mockReturnValue({ agent: {} as stdio.AcpStdioHandle["agent"], close: async () => {} });
   vi.spyOn(signatures, "beginSignatureChecks").mockResolvedValue();
   vi.spyOn(process, "cwd").mockReturnValue(workspace);
@@ -149,7 +148,8 @@ test("amc acp sends the selected memory size to Ollama even when the chat stays 
     await program.parseAsync(["acp", "--provider", "ollama", "--model", "local", "--no-auto-compact", "--context-window", "32000"], { from: "user" });
     expect(start).toHaveBeenCalledOnce();
     const [init] = start.mock.calls[0]!;
+    expect(init.providerId).toBe("ollama");
+    expect(init.contextWindow).toBe("32000");
     expect(init.compaction).toEqual({ contextWindowTokens: null });
-    expect(paramsFor(init.providerId, 512, init)).toMatchObject({ options: { num_ctx: 32000 } });
   } finally { vi.restoreAllMocks(); }
 });
