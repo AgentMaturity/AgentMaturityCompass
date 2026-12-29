@@ -19,6 +19,7 @@ export function consoleReportOperations(): Paths {
       data: object({ limits: object({}), approvals: object({}), tools: object({}), places: object({}), filter: object({}),
         signatures: { ...object({}), description: "Which acts need a signature, with which words and roles, and where these rules were last set." },
         kinds: { type: ["array", "null"], items: object({}), description: "The nine kinds of action: what a yes leads to, and the note beside the rule. Null: AMC cannot check the signed rules." },
+        noRuleSet: { ...flag, const: true, description: "Present only when the verified record shows no rule set was used." },
         ruleSet: { type: ["object", "null"] }, files: items }, ["limits","approvals","tools","places","filter","ruleSet","kinds","files"]) },
     { method: "GET", path: "/console/evolve/runs", summary: "Review recent improvement trials and pending proposals",
       data: object({ runs: items, proposals: items, total: integer, ignoredRows: integer, rollbackCheck: text }), responses: unavailable },

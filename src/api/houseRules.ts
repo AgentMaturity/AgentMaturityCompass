@@ -17,7 +17,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { getPolicyPack } from "../policyPacks/builtInPacks.js";
 import { diffPolicyPack } from "../policyPacks/packDiff.js";
-import { tailTransparencyEntries } from "../transparency/logChain.js";
+import { transparencyLogPath, verifiedTransparencyLog } from "../transparency/logChain.js";
 import { sha256Hex } from "../utils/hash.js";
 import { rulesNow } from "../rules/commandsOn.js";
 import { asksForTwoAgain } from "../rules/ownYes.js";
@@ -74,15 +74,20 @@ function places(workspace: string) {
 }
 
 function lastRuleSet(workspace: string) {
+  const unknown = { ruleSet: null };
   try {
-    const entry = tailTransparencyEntries(workspace, Number.MAX_SAFE_INTEGER).reverse().find(row => row.type === "POLICY_PACK_APPLIED");
-    if (!entry?.artifact.id || !AGENT_ID.test(entry.agentId)) return null;
+    if (!existsSync(transparencyLogPath(workspace))) return unknown;
+    const log = verifiedTransparencyLog(workspace, { readOnly: true });
+    if (!log.ok) return unknown;
+    const entry = log.entries.filter(row => row.type === "POLICY_PACK_APPLIED").at(-1);
+    if (!entry) return { ruleSet: null, noRuleSet: true };
+    if (!entry.artifact.id || !AGENT_ID.test(entry.agentId)) return unknown;
     const pack = getPolicyPack(entry.artifact.id);
-    if (!pack) return null;
+    if (!pack) return unknown;
     const diff = diffPolicyPack({ workspace, packId: pack.id, agentId: entry.agentId });
-    return { id: pack.id, name: pack.name, at: entry.ts, agentId: entry.agentId,
-      changedSince: diff.files.filter(file => file.changed).map(file => basename(file.path)) };
-  } catch { return null; }
+    return { ruleSet: { id: pack.id, name: pack.name, at: entry.ts, agentId: entry.agentId,
+      changedSince: diff.files.filter(file => file.changed).map(file => basename(file.path)) } };
+  } catch { return unknown; }
 }
 
 function snapshot(workspace: string) {
@@ -96,7 +101,7 @@ function snapshot(workspace: string) {
     mode: firewall.integrity !== "trusted" || !firewall.policy ? null : firewall.policy.enabled ? firewall.policy.mode : "disabled" };
   const action = verifiedActionPolicy(workspace) ? "signed" : unavailable(actionPolicyPath(workspace));
   const destinations = places(workspace);
-  return { limits: budget, approvals: approval, tools, places: destinations, filter, ruleSet: lastRuleSet(workspace), kinds: ruleKinds(workspace), signatures: signatureRules(workspace),
+  return { limits: budget, approvals: approval, tools, places: destinations, filter, ...lastRuleSet(workspace), kinds: ruleKinds(workspace), signatures: signatureRules(workspace),
     files: [
       { path: ".amc/budgets.yaml", state: budget.state, signWith: "amc budgets sign" },
       { path: ".amc/approval-policy.yaml", state: approval.state, signWith: null },

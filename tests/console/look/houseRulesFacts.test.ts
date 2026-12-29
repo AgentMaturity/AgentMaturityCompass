@@ -24,6 +24,10 @@ test("show the stored number, including zero, without claiming the signature was
 });
 test("the last rule set may differ from the rules now", () => {
   expect(lastSet(null)).toContain("cannot identify");
+  const show = (extra: object) => String(view({ me: person, house: { ...house, ruleSet: null, ...extra } }));
+  expect(show({ noRuleSet: true })).toContain("No rule set was used in this folder yet.");
+  for (const extra of [{}, { noRuleSet: false }, { noRuleSet: "true" }])
+    expect(show(extra)).toContain("AMC cannot identify a previous rule set.");
   expect(lastSet({ name: "Example", at: 100, agentId: "default", changedSince: ["budgets.yaml"] })).toContain("Different now — budgets.yaml.");
   expect(destinations({ state: "signed", hosts: ["a.b"], limited: true })).toContain("a.b");
   expect(destinations({ state: "missing", limited: false })).toContain("no limit");
