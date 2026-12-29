@@ -267,3 +267,17 @@ describe("session show", () => {
     expect(JSON.stringify(row)).not.toContain("Body.");
   });
 });
+
+it("a file tool marks a whole skill or one pi prompt before writing outside the roots open in the chat", () => {
+  const before = vi.fn(() => marks().sort());
+  const write = markSkillWrites(before, () => []);
+  const run = { ...exec("notes"), name: "fs.write" };
+  const files = [".pi/agent/skills/notes/SKILL.md", ".pi/agent/prompts/letter.md", ".amc/skills/books/notes.txt",
+    "project/.pi/skills/agenda/SKILL.md", "project/.pi/prompts/weekly.md"];
+  const expected: string[] = [];
+  for (const [index, file] of files.entries()) {
+    write(run, file, null, Buffer.from("Write a letter."));
+    expected.push(join(workspace, file.includes("/skills/") ? file.slice(0, file.lastIndexOf("/")) : file));
+    expect(before.mock.results[index]?.value).toEqual(expected.sort());
+  }
+});
