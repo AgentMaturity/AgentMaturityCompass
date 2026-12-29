@@ -20,10 +20,10 @@ export const title = tone(dark ? chalk.bold.hex(AMC_VISUAL_IDENTITY.colors.accen
 export const warning = tone(dark ? chalk.hex(AMC_VISUAL_IDENTITY.colors.warning) : chalk.yellow);
 export const error = tone(dark ? chalk.hex(AMC_VISUAL_IDENTITY.colors.danger) : chalk.red);
 export const bold = tone(chalk.bold);
-/** A safety level or a verdict: held, to be looked at, or not. The words stand beside it, so the colour only helps. */
-export const safety = (level: string, text: string): string =>
-  chalk.bold((/^(?:L[345]|CLEAN)$/.test(level) ? success : /^(?:L[12]|REVIEW)$/.test(level) ? warning : error)(text));
 export const dim = tone(text => text);
+/** A safety level or a verdict: held, to be looked at, or not. The words stand beside it, so the colour only helps. Another word has none. */
+export const safety = (level: string, text: string): string => bold((/^(?:L[345]|CLEAN)$/.test(level) ? success
+  : /^(?:L[12]|REVIEW)$/.test(level) ? warning : /^(?:L0|BLOCK)$/.test(level) ? error : dim)(text));
 export const colors = { g: success, g2: dim, amber: warning, red: error, dim, muted: dim };
 
 function width(): number {
