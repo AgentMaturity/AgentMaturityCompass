@@ -68,8 +68,8 @@ function dropCopies(scope: CommandScope, workspaces: readonly string[] = [...sco
     if (folder) rmSync(folder, { recursive: true, force: true });
     scope.copies.delete(workspace);
   }
-  // Node hands over a signal that came during a copy in the next turn, so the listeners stand until then.
-  setImmediate(() => { if (!scope.copies.size) for (const signal of ENDS) process.off(signal, scope.interrupted); });
+  // Node hands over a signal that came during a copy when it next waits for events, so the listeners stand for one whole turn.
+  setImmediate(() => setImmediate(() => { if (!scope.copies.size) for (const signal of ENDS) process.off(signal, scope.interrupted); }));
 }
 
 const noRoom = (error: unknown): boolean => /^(ENOSPC|EDQUOT)$/.test(String((error as NodeJS.ErrnoException | undefined)?.code));

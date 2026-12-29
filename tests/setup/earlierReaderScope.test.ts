@@ -124,7 +124,7 @@ test("a preview shares a private read of committed records and closes it at the 
 
 test.each([["chat", "done\n", 0], ["history", "done\n", 0], ["history", "pending\n", 1]] as const)(
   "amc %s in a new folder whose records still lie in the log, mark %j, holds %i copies of them", async (path, mark, count) => {
-  const { workspace, file } = example(), temporary = join(workspace, "../temporary"), turn = () => new Promise(resolve => setImmediate(resolve));
+  const { workspace, file } = example(), temporary = join(workspace, "../temporary"), turn = () => new Promise(resolve => setImmediate(() => setImmediate(resolve))); // the listeners stand for one whole turn
   rmSync(file);
   mkdirSync(temporary);
   for (const name of ["CI", "AMC_CONTAINER", "KUBERNETES_SERVICE_HOST"]) vi.stubEnv(name, undefined);
