@@ -45,8 +45,8 @@ export function typed({ control }: Pick<Setting, "control">, words: readonly str
     case "list": return [...words];
     case "map": {
       // "name = value" and "name=value", one or several, also with a comma between them.
-      const entries = text.split("=").map(part => part.trim()).join("=").split(/[\s,]+/u).filter(Boolean);
-      return entries.length > 0 && entries.every(entry => entry.includes("=")) ? Object.fromEntries(entries.map(entry => [entry.split("=", 1)[0]!, entry.slice(entry.indexOf("=") + 1)])) : text;
+      const entries = text.trim().split(/[\s,]+(?=[^\s,=]+\s*=)/u).map(entry => entry.split("=").map(part => part.trim()).join("="));
+      return entries.length > 0 && entries.every(entry => entry.includes("=") && !/[\s,]/u.test(entry)) ? Object.fromEntries(entries.map(entry => [entry.split("=", 1)[0]!, entry.slice(entry.indexOf("=") + 1)])) : text;
     }
     default: return text;
   }

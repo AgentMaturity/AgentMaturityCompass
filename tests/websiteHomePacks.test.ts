@@ -34,6 +34,12 @@ describe("the home page's industry packs", () => {
     }
   });
 
+  test.each([["hospital", "patient-lifecycle"], ["an online shop", "freight-3pl-warehouse"], ["teacher", "k12-pm3"], ["restaurant", "farm-to-fork"], ["lawyer", "petition-to-law"]])(
+    "the everyday word %s leads to %s", async (word, id) => {
+      const { matchIndustryPacks } = await import("../src/console/assets/industrySearch.js") as { matchIndustryPacks: (rows: unknown, query: string) => { item: { id: string } }[] };
+      expect(matchIndustryPacks(industryStarters(), word).map(({ item }) => item.id)).toContain(id);
+    });
+
   test("website/industry-packs.json is exactly what the pack registry renders (npm run gen-website-packs)", () => {
     expect(read("website/industry-packs.json")).toBe(renderWebsitePacks());
   });

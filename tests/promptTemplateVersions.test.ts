@@ -72,3 +72,16 @@ test("a workspace whose signed policy names version 1 keeps that text to the let
   expect(texts(now.providerFiles).map(text => text.replace("_northstar_v2", "_northstar_v1").replace(`${EXCEPTION}\n`, ""))).toEqual(texts(old.providerFiles));
   expect(verifies(kept)).toMatchObject({ ok: true, templateId: expect.stringMatching(/_northstar_v1$/) });
 });
+
+test("the signed pack lists every rule that an AI of this agent reads when one company keeps an older version", () => {
+  const current = loadPromptPolicy(workspace), mixed = structuredClone(current);
+  mixed.promptPolicy.templates = JSON.parse(JSON.stringify(mixed.promptPolicy.templates).replace(/_northstar_v\d/g, "_northstar_v3")) as typeof mixed.promptPolicy.templates;
+  mixed.promptPolicy.templates.providerOverrides.openai = "openai_northstar_v2";
+  promptPolicyApplyForApi({ workspace, policy: mixed, reason: "one company keeps the words before", actor: "test-owner" });
+  const { pack, providerFiles } = buildPromptPackForApi({ workspace, agentId: "default" }), [openai = "", ...others] = texts(providerFiles);
+  const readIn = (text: string) => pack.northstar.constraints.filter((rule) => text.includes(`- ${rule}`));
+  expect(openai).toContain("Non-negotiable constraints:");
+  for (const text of [openai, ...others]) expect(readIn(text).length).toBeGreaterThan(3);
+  expect(new Set([...readIn(openai), ...others.flatMap(readIn)])).toEqual(new Set(pack.northstar.constraints));
+  promptPolicyApplyForApi({ workspace, policy: current, reason: "as before", actor: "test-owner" });
+});

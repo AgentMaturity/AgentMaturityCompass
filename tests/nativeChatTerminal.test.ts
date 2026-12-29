@@ -198,13 +198,16 @@ describe("chat display of a turn child's stderr", () => {
     view.child(notice("the provider reported no usage for this step, so prompt size was not measured and automatic compaction did not run"));
     view.child(notice("no summary: no completed earlier turn or finished step outside the kept recent steps holds assistant or tool content"));
     expect(out()).toBe("");
-    view.child(notice(none) + notice(none));
+    view.child(notice(none) + notice("prompt measured 12843 of 9000 declared tokens; 0 tool output(s) pruned, 0 summary written"));
     expect(out().match(/no longer sees its beginning/g)).toHaveLength(1);
     expect(out()).toContain("/compact makes a short form");
     view.beginTurn();
     view.child(notice("prompt measured 7830 of 9000 declared tokens; nothing was eligible for automatic compaction"));
     expect(out()).toContain("This chat fills 87% of what this AI can hold at once.");
+    expect(out()).not.toContain("made the older part");
+    view.child(notice("prompt measured 7830 of 9000 declared tokens; 0 tool output(s) pruned, 1 summary written"));
     view.child(notice("prompt measured 7830 of 9000 declared tokens; 2 tool output(s) pruned, 0 summary written"));
+    expect(out().match(/AMC made the older part of this chat shorter/g)).toHaveLength(1);
     view.child(notice("the request was too large for the model's context window; 1 tool output(s) pruned, 0 earlier restored file text(s) removed; asking once more"));
     view.child(notice("3 older picture(s) left the memory of the AI, so that the new ones fit into one request"));
     expect(out()).toContain("AMC made the older part of this chat shorter, so that the AI can go on.");

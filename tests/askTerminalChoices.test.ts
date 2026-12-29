@@ -28,7 +28,7 @@ vi.mock("../src/setup/nativeChatDefaults.js", async original => ({ ...await orig
   chatCommandLimits: () => ({}),
   chatDefaults: () => ({ tools: "workspace" }),
   chatRoom: () => "500",
-  usualLimits: () => ({}),
+  usualLimits: () => ({ contextWindow: "21000" }),
   usualSteps: () => 4,
   usualThinking: () => ({ flags: {} })
 }));
@@ -157,7 +157,7 @@ test("a slash in piped text stays data and a shape produces one JSON value", asy
   io.shape.mockResolvedValue({ value: { ok: true }, problem: null, result: { exitCode: 0, record: null } });
   await runAsk(["-"], { tell: true, shape: "object", image: ["diagram.png"], instructions: "brief" }, host);
   expect(io.shape).toHaveBeenCalledWith(
-    expect.objectContaining({ images: [join(root, "diagram.png")], question: "Text from the pipe:\n[/example]\nInstructions: brief" })
+    expect.objectContaining({ flags: { contextWindow: "21000" }, images: [join(root, "diagram.png")], question: "Text from the pipe:\n[/example]\nInstructions: brief" })
   );
   expect(host.write).toHaveBeenCalledExactlyOnceWith('{"ok":true}\n');
   expect(io.tell).toHaveBeenCalledOnce();
