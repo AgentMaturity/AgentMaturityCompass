@@ -40,7 +40,7 @@ async function readPdf(file, { most, largest, sees }) {
     const why = plainErrorText(error);
     throw new OfficeProblem(error.code === "NATIVE_PDF_NO_WORDS" ? `${why} ${sees ? "Send a page as a picture." : "This AI cannot see pictures."}` : why);
   });
-  if (!pictures) return asText(file, text, most, read < pages ? `The first ${read} of ${pages} pages. Only their words go along` : `${pages === 1 ? "1 page" : `${pages} pages`}. Only its words go along`);
+  if (!pictures) return asText(file, text, most, read < pages ? `The first ${read} pages. Only their words go along` : `${pages === 1 ? "1 page" : `${pages} pages`}. Only its words go along`);
   const name = file.name.replace(/\.pdf$/i, "").slice(0, 150);
   return { pictures: pictures.map((data, at) => new File([Uint8Array.from(atob(data), (sign) => sign.charCodeAt(0))], `${name}, page ${at + 1}.jpg`, { type: "image/jpeg" })),
     said: `“${file.name}” holds no words, so ${read < pages ? `its first ${read} of ${pages} pages go` : pages === 1 ? "its page goes" : "its pages go"} along as ${pages === 1 ? "a picture" : "pictures"}.` };

@@ -1,6 +1,6 @@
 /**
  * The words of a PDF, for an AI that takes no PDF. A program of this computer reads them: PDFKit through osascript on a Mac,
- * pdftotext on Linux when it is installed. The file comes from a stranger, so the reader sees this one file and the system and
+ * pdftotext on Linux when it and bwrap are installed. The file comes from a stranger, so the reader sees this one file and the system and
  * nothing else. It writes nothing, has no network, starts no other program and ends after ten seconds. AMC keeps nothing of the
  * file, and no word of it reaches a log or an error text.
  */
@@ -29,7 +29,7 @@ const NO_WORDS = "This PDF holds no words. Its pages may be pictures, as from a 
 
 export interface PdfWords {
   readonly text: string;
-  /** How many pages the PDF has, and how many of them AMC read. */
+  /** How many pages the PDF has, and how many of them AMC read. On Linux AMC counts one page more than it reads, and no further. */
   readonly pages: number;
   readonly read: number;
 }

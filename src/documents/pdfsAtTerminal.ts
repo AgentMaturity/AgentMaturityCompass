@@ -38,7 +38,7 @@ export async function filesForAi(paths: readonly string[], provider: string, see
       const { text, pages, read } = await pdfWords(loadNativeImageFiles([path], provider, true)[0]!.bytes), size = Buffer.byteLength(text);
       if ((room -= size) < 0) throw new PdfProblem(`It holds ${Math.ceil(size / 1024)} KB of words, and one question takes ${MOST_WORDS / 1024} KB. Save the pages that you need as a PDF of their own.`);
       texts.push(attachedText(`${basename(path)} (its words)`, text));
-      notes.push(`Attached ${name}. Only its words go along (${read < pages ? `the first ${read} of ${pages} pages` : pages === 1 ? "1 page" : `${pages} pages`}).`);
+      notes.push(`Attached ${name}. Only its words go along (${read < pages ? `the first ${read} pages` : pages === 1 ? "1 page" : `${pages} pages`}).`);
     } catch (error) {
       if (!(error instanceof PdfProblem || error instanceof NativeImageInputError)) throw error;
       const scan = error instanceof PdfProblem && error.noWords && sees;
