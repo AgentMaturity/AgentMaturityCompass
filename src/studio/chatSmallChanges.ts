@@ -3,7 +3,7 @@
  * box, for a new chat or for one that runs. The signed yes names this chat and this person (src/approvals/standing/grant.ts).
  * It counts only for whoever may say yes to such a change alone, once an owner allowed it for the folder.
  */
-import { giveSmallChangesAhead, smallChangesAheadRefusal, StandingRefusal } from "../approvals/standing/grant.js";
+import { endYesesOfChat, giveSmallChangesAhead, smallChangesAheadRefusal, StandingRefusal } from "../approvals/standing/grant.js";
 import type { StandingYes } from "../approvals/standing/record.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -52,4 +52,9 @@ export async function letSmallChangesRunIn(workspace: string, principalId: strin
   const chat = [...new NativeTaskDescriptors(workspace).scan()].find((one) => one.sessionId === sessionId && one.principalId === principalId);
   if (chat === undefined) throw new StandingRefusal("This chat is not open, or it is not yours.");
   return letSmallChangesRun(workspace, { principalId, agentId: chat.agentId }, chat);
+}
+
+/** Every yes that was given for this chat ends now, each with its row in the record. `principalId`: whoever ends it, by the choice to be asked before everything or because the chat takes no more messages. */
+export async function endYesesHere(workspace: string, { sessionId, principalId }: Pick<NativeTaskDescriptor, "sessionId" | "principalId">): Promise<void> {
+  if (sessionId !== null) await endYesesOfChat(workspace, sessionId, activeUserRecord(workspace, browserPerson(principalId) ?? "")?.username ?? principalId);
 }

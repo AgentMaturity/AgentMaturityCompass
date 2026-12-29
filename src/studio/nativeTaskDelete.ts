@@ -4,6 +4,8 @@
  * and `amc verify` still accepts the record. Legal holds, keeping times of the law or the organisation, and the rule that
  * AMC deletes nothing where it cannot sign count as they always do. docs/CHATS.md says what stays.
  */
+import { endYesesOfChat } from "../approvals/standing/grant.js";
+import { activeUserRecord } from "../auth/authApi.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import { getMode } from "../mode/mode.js";
@@ -167,6 +169,7 @@ export async function deleteChatWords(workspace: string, chat: ChatToDelete, opt
   if (own.at(-1)!.event_type !== "session/close") refuse("DELETE_NOT_CLOSED", "This chat is still open. Close it for good first. AMC deleted nothing.");
   try { await runRetentionForStudioAsync({ workspace, dryRun: false, sessionIds: sessionsOf(chat) }, options.still ?? (() => undefined)); }
   catch (error) { throw failure(error); }
+  for (const sessionId of sessionsOf(chat)) await endYesesOfChat(workspace, sessionId, activeUserRecord(workspace, options.account)?.username ?? options.account);
   appendOpsAuditEvent({ workspace, auditType: WORDS_DELETED, agentId: chat.agentId, subjectId: chat.number,
     payload: { chat: chat.number, messages, account: options.account } });
   const { descriptors } = options, deleted = [chat.number, ...chat.earlier.map(part => part.taskId)];

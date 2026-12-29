@@ -11,6 +11,7 @@ import { assertNativeExecutionIdentity, NativeAdmissionError, type NativeAdmissi
 import type { LocalOwner } from "../studio/localOwner.js";
 import { apiError, apiInternalError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
+import { endYesesHere } from "../studio/chatSmallChanges.js";
 import { openPage, openPageSchema, pageAccess } from "../studio/openPage.js";
 import { pdfForPage, pdfWordsSchema } from "../documents/pdfForPage.js";
 import { readsPdfHere } from "../documents/pdfWords.js";
@@ -393,6 +394,8 @@ export async function handleNativeTasksRoute(
       : action === "resume" ? await native.service.resume(actor, taskId, expectedRevision)
       : action === "archive" ? await native.service.archive(actor, taskId, expectedRevision)
       : await native.service.verify(actor, taskId, expectedRevision);
+    // The chat can have been closed somewhere else, for example by the repair of a broken record. It is put away by now, whatever comes of this.
+    if (action === "archive") await endYesesHere(context.workspace, { sessionId: result.sessionId, principalId: actor.principalId }).catch(() => undefined);
     apiSuccess(res, result, action === "cancel" ? 202 : 200);
     return true;
   } catch (error) { sendFailure(res, error); return true; }
