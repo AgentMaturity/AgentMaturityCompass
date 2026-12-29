@@ -207,13 +207,16 @@ test("Stop while waiting for a model keeps the question in the field and never s
   expect(draft("new")).toBe("Do not send");
 });
 
-test("only the same program with the same destination can reuse consent", () => {
+test("local programs keep the chat here and a new cloud destination needs consent", () => {
   for (const provider of ["lmstudio", "vllm", "llamacpp", "ollama"]) {
     const local = { provider, leaves: null };
     expect(leavesNow({ turns: [local, local] }, local)).toBe("");
-    expect(leavesNow({ turns: [local, ai] }, local)).not.toBe("");
+    expect(leavesNow({ turns: [local, ai] }, local)).toBe(provider === "ollama" ? "So far no company got this chat from AMC." : "");
+    const cloud = { provider, leaves: true };
+    expect(leavesNow({ turns: [cloud, cloud] }, cloud)).toBe("");
+    expect(leavesNow({ turns: [cloud, ai] }, cloud)).not.toBe("");
     expect(leavesNow({ turns: [local] }, { provider: "openai" })).not.toBe("");
-    expect(leavesNow({ turns: [{ provider, leaves: false }] }, { provider, leaves: true })).not.toBe("");
+    expect(leavesNow({ turns: [{ provider, leaves: false }] }, cloud)).not.toBe("");
   }
 });
 

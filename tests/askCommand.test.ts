@@ -150,9 +150,10 @@ describe("amc ask", () => {
     const answer = JSON.parse(good.out) as Record<string, unknown>;
     expect(Object.keys(answer)).toEqual(["answer", "ended", "exitCode", "record", "check", "ai", "usage", "note"]);
     expect(answer).toMatchObject({ answer: "The total is 12.", ended: "complete", exitCode: 0, ai: "ollama/small", note: null });
-    expect(answer.check).toContain(`amc agent-loop verify ${String(answer.record)}`);
+    expect(records(here.folder)).toEqual([answer.record]);
+    expect(answer.check).toBe(`amc session check ${String(answer.record)}`);
     const refused = await here.ask("", { json: true });
-    expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, refusal: "Type a question after amc ask, or send one through a pipe." });
+    expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, check: null, refusal: "Type a question after amc ask, or send one through a pipe." });
     expect(refused.code).toBe(1);
   }, 60_000);
 

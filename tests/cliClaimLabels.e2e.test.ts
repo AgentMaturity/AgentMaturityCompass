@@ -264,7 +264,8 @@ async function invoke(name: string, args: string[], cwd = workspace) {
   const result = await new Promise<{ status: number | null; signal: string | null; error?: string; stdout: string; stderr: string }>((done) => {
     execFile(process.execPath, ["--import", guard, cli, ...args], {
       cwd, env: monitorPin !== undefined && (ISSUER_COMMANDS.has(args[0] ?? "") || name === "assurance pilot") ? { ...environment, AMC_EXPECTED_MONITOR_FINGERPRINT: monitorPin } : environment,
-      encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024
+      // Evolve evaluates both the baseline and the candidate across several suites in one process.
+      encoding: "utf8", timeout: name === "evolve run" ? 120_000 : 60_000, maxBuffer: 16 * 1024 * 1024
     }, (error, stdout, stderr) => {
       const failure = error as (Error & { code?: string | number; signal?: string; killed?: boolean }) | null;
       done({ status: !failure ? 0 : typeof failure.code === "number" ? failure.code : null,
