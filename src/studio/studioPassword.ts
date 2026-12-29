@@ -44,7 +44,7 @@ type PasswordCheck = { gate: Extract<ReturnType<SigningThrottle["check"]>, { all
   | { failedAttempts: number; roles: readonly UserRole[] };
 
 /** The same per-session and per-account limits protect both password prompts. */
-export function checkStudioPassword(ctx: SigningRequest, signer: Signer, password: string, requestId: string): PasswordCheck {
+export function checkStudioPassword(ctx: Pick<SigningRequest, "workspace" | "signingThrottle">, signer: Signer, password: string, requestId: string): PasswordCheck {
   const session = sha256Hex(signer.sessionToken);
   const gate = ctx.signingThrottle.check(signer.userId, session);
   if (!gate.allowed) return { gate };

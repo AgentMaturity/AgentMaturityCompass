@@ -44,7 +44,7 @@ export const slip = (login, firstPassword) => html`<div class="paper y-ticket"><
 export function ticket(result, host, address) {
   const login = result.user.username, name = result.user.fullName || login;
   return html`<div class="y-invite"><h2>${name} can sign in now</h2>${slip(login, result.firstPassword)}
-    <p>Tell them the first password yourself. Do not put it in a mail. AMC shows it only now. You can set a new one on this page.</p>
+    <p>Tell them the first password yourself. Do not put it in a mail. At the first sign-in they choose one of their own. AMC shows this one only now. You can set a new one on this page.</p>
     <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(host, address)}</div>
     <h3>What to do next</h3><p>${result.user.workspaceRoles?.includes("OPERATOR")
       ? "Tell them to sign in and choose Open Chat to ask an AI a question."
@@ -55,7 +55,7 @@ export function ticket(result, host, address) {
 
 export function reset(name) {
   return html`<form class="y-invite" data-act="savePassword" data-val="${name}">
-    <h2>A new password for ${name}?</h2><p>The old one stops working at once. AMC signs ${name} out everywhere. AMC tells ${name} and the other owners who set the new password.</p>
+    <h2>A new password for ${name}?</h2><p>The old one stops working at once. AMC signs ${name} out everywhere. At the next sign-in ${name} chooses one of their own. AMC tells ${name} and the other owners who set the new password.</p>
     <label>New password for ${name} (at least 12 characters)
     <input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="12" required autofocus></label>
     <p>AMC has suggested a password. Copy it now or type another one. Give it in person once it is saved.</p>
@@ -122,7 +122,8 @@ export function editRoles(user) {
     <h2>${user ? `Change role for ${user.username}` : "Add a person"}</h2>
     ${!user && html`<label>Name for signing in<input id="addName" name="username" maxlength="64" required autocomplete="off"></label>
     <label>Name for signatures (optional)<input id="addFullName" name="fullName" maxlength="256" autocomplete="off"></label>
-    <label>Password (at least 12 characters)<input id="addPass" name="password" type="password" required minlength="12" autocomplete="new-password"></label>${warning}`}
+    <label>First password (at least 12 characters)<input id="addPass" name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+    <small>At the first sign-in they choose one of their own.</small>${warning}`}
     <fieldset><legend>Choose all the roles this person will have</legend>
     ${["OWNER","OPERATOR","APPROVER","AUDITOR","VIEWER"].map(role => html`<label class="y-pick">
     <input type="checkbox" id="role-${role}" name="roles" value="${role}" ${(user?.roles ?? ["VIEWER"]).includes(role) && html`checked`}>${rolesOf([role])}</label>`)}</fieldset>${!user && lastDay}

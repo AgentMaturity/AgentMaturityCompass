@@ -110,7 +110,8 @@ async function savePassword(name, form, api) {
   field.value = code.value = "";
   await apiPost("/users/password", body);
   api.shut();
-  api.draw({ message: passwordSavedText(name, person(api, name).roles.includes("OWNER")) });
+  api.set({ message: passwordSavedText(name, person(api, name).roles.includes("OWNER")) });
+  await refresh(api);
 }
 
 async function saveRoles(name, form, api) {

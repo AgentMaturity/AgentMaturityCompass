@@ -1,6 +1,7 @@
 import { constants, openSync, closeSync, fstatSync } from "node:fs";
 import { readBoundedBytes } from "../utils/fs.js";
-import { verifyTrackedSessionToken } from "../auth/authApi.js";
+import { activeUserRecord, verifyTrackedSessionToken } from "../auth/authApi.js";
+import { OWN_PASSWORD_NEEDED, ownPasswordHere } from "../auth/firstPassword.js";
 
 /** A secret token from a private regular file (0600, owned by this user, no symlink); never logged. */
 export function readPrivateTokenFile(path: string, label: string): string {
@@ -21,6 +22,7 @@ export function readPrivateTokenFile(path: string, label: string): string {
 export function readNativeApprovalSession(workspace: string, tokenFile: string, acceptScope?: "a4_comment") {
   const token = readPrivateTokenFile(tokenFile, "Approval session token");
   const verified = verifyTrackedSessionToken({ workspace, token, acceptScope });
+  if (verified.error === OWN_PASSWORD_NEEDED && verified.payload) throw new Error(ownPasswordHere(activeUserRecord(workspace, verified.payload.userId) ?? verified.payload));
   if (!verified.ok || verified.payload === null) throw new Error("An active tracked workspace login is required; the approval session is missing, expired, revoked or untrusted");
   return { token, payload: verified.payload };
 }

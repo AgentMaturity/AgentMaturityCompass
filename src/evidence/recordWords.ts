@@ -475,6 +475,14 @@ function accountTimes(meta: Fields, who: string): string | null {
   if (meta.action === "roles" && meta.lentEnded === true) return `${who} changed the account for ${account}. The lent rights of ${account} ended with it.`;
   return meta.action === "lent-end" ? `${who} ended the lent rights of ${account}.` : null;
 }
+/** Who made the password of an account, and when its person chose an own one. */
+function accountPassword(meta: Fields, who: string): string | null {
+  const account = name(meta.username) ?? "an account", madeBy = name(meta.passwordFrom), actor = object(meta.actor), by = object(actor.by);
+  if (meta.action === "add" && madeBy) return `${who} made the account of ${account} and its first password.`;
+  if (meta.action !== "password") return null;
+  if ((actor.userId ?? by.userId) !== meta.userId) return `${name(by.username) ?? who} set a new password for ${account}.`;
+  return madeBy ? `${account} chose a password of their own. ${madeBy} had made the one before.` : `${account} changed their password.`;
+}
 
 export function sentenceFor(type: string, meta: Fields, who: string | null, strength: RecordStrength): string {
   let sentence = Object.hasOwn(sentences, type) ? sentences[type]! : "AMC recorded an event.";
@@ -501,7 +509,7 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   if (type === "USER_CHANGE" && meta.action === "sign-in-rules") sentence = `${who ?? "Someone"} changed the rules for signing in.`;
   if (type === "USER_CHANGE" && meta.action === "second-step-on") sentence = `${name(meta.username) ?? "Someone"} linked a phone for signing in.`;
   if (type === "USER_CHANGE" && meta.action === "second-step-off") sentence = `${who ?? "Someone"} took the second step off ${name(meta.username) ?? "an account"}.`;
-  if (type === "USER_CHANGE") sentence = accountTimes(meta, who ?? "Someone") ?? sentence;
+  if (type === "USER_CHANGE") sentence = accountTimes(meta, who ?? "Someone") ?? accountPassword(meta, who ?? "Someone") ?? sentence;
   if (type === "FLEET_AGENT_FROZEN" && who) sentence = who + " stopped an agent.";
   if (type === "FLEET_AGENT_FREEZE_LIFTED" && who) sentence = who + " let an agent work again.";
   if (type === "KILL_SWITCH_ACTIVATED" && meta.mode === "stop_all" && object(meta.scope).kind === "workspace") {

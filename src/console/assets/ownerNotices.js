@@ -19,7 +19,7 @@ function how({ kind, osUser, by, codesLeft }) {
 const closeTheVault = "change its passphrase there: amc vault passphrase. Then start AMC again: amc down, amc up.";
 
 function whatToDo({ kind, username, by, codesLeft }, { mine, owner }) {
-  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. To choose your own, open Your profile and press Change it beside Your password. You did not ask for it? Talk to somebody else in charge.`;
+  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. You still use it? Then open Your profile and press Change it beside Your password. You did not ask for it? Talk to somebody else in charge.`;
   if (kind === "step-off" && mine) return `Your old phone and recovery codes do not count any more. To link a new phone, open Your profile and press Add a second step. You did not ask for it? Talk to ${by} in person.`;
   if (kind === "step-off") return `You did not expect this? Ask ${by} or ${username} in person.`;
   if (kind === "phone-linked") return `From now on AMC asks ${username} for six numbers at the sign-in. You have nothing to do.`;
@@ -52,7 +52,7 @@ export function noticeWords(notice, me) {
 }
 
 /** What the owner reads after setting a new password for somebody else on the Users page. */
-export const passwordSavedText = (name, isOwner) => `New password saved for ${name}. Every sign-in of ${name} has ended. Tell ${name} the password in person. You know it too until ${name} changes it.${isOwner
+export const passwordSavedText = (name, isOwner) => `New password saved for ${name}. Every sign-in of ${name} has ended. Tell ${name} the password in person. At the next sign-in ${name} chooses one of their own.${isOwner
   ? ` Does somebody else have the spare codes of ${name}? They still work until ${name} signs in, chooses "Use a recovery code" at the second step and links the phone again. ${recoveryCode}` : ""}`;
 
 /** Every notice this person has not read, newest first, with one button. `read(times)` tells AMC which ones stood here. */

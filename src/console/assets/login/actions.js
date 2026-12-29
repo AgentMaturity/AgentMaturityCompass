@@ -1,7 +1,7 @@
-import { apiGet, checkOwner, login, logout, setAdminToken, whoami } from "../api.js";
+import { apiGet, checkOwner, lockedPerson, login, logout, passwordMadeBy, setAdminToken, whoami } from "../api.js";
 import { safeNextPage } from "../loginView.js";
 import { copy, shut } from "../look/boxes.js";
-import { unlock } from "./locked.js";
+import { chooseOwn, unlock } from "./locked.js";
 import { showAccount } from "../look/parts/account.js";
 
 function finish() {
@@ -37,6 +37,7 @@ async function signIn(form, api) {
     if (response?.check) return await nextCheck(api, username);
     if (!response?.userId || response.thisComputer || !sameName(response.username, username)) return api.draw({ step: "unavailable" });
   } catch (error) {
+    if (passwordMadeBy()) return goOn(api, password);
     if (error.code === "ACCOUNT_CHANGED") return api.draw({ step: "unavailable" });
     if (created) return api.draw({ step: "created" });
     if (setupCode && (!error.status || error.status >= 500 || error.code === "INVALID_RESPONSE"))
@@ -55,14 +56,17 @@ async function confirm(form, api) {
     step === "recovery" ? { recoveryCode: value } : { oneTimeCode: value });
   if (response?.check) return nextCheck(api, prompt.username, { replacing: step === "recovery" });
   if (response?.ok !== true) return api.draw({ step: "unavailable", prompt: null });
-  const me = await whoami();
+  const me = await whoami() ?? (passwordMadeBy() && response.user);
   if (!me?.userId || me.thisComputer || me.username !== prompt.username ||
       (response.user && response.user.userId !== me.userId)) return api.draw({ step: "unavailable", prompt: null });
   if (step === "enroll") {
     return api.draw({ step: "backup", me, prompt: { username: me.username }, codes: prompt.recoveryCodes });
   }
-  finish();
+  goOn(api);
 }
+
+/** To the page that waits. A password that somebody else made comes first. */
+const goOn = (api, given) => passwordMadeBy() ? api.draw({ step: "own", locked: lockedPerson(), madeBy: passwordMadeBy(), given }) : finish();
 
 async function admin(form, api) {
   setAdminToken(form.elements.adminToken.value.trim());
@@ -81,6 +85,9 @@ export const acts = {
   login: signIn, check: confirm, admin,
   async unlock(form) {
     if (await unlock(form)) finish(); else location.reload();
+  },
+  async own(form, api) {
+    if (await chooseOwn(form, api.state.given)) finish(); else location.reload();
   },
   keep: (_, api) => showAccount("Keep my work", api.state.me),
   "amc-shut": shut,
@@ -107,6 +114,6 @@ export const acts = {
   finish(_, api) {
     if (!document.getElementById("ownerKept").checked) return;
     api.draw({ codes: [], step: "loading" });
-    finish();
+    goOn(api);
   }
 };
