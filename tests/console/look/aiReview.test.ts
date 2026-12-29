@@ -8,6 +8,7 @@ import { decisionView } from "../../../src/console/assets/approvals/decision.js"
 import { checkedAiPaper } from "../../../src/console/assets/approvals/call.js";
 import { listView } from "../../../src/console/assets/approvals/list.js";
 import { request } from "../../../src/console/assets/home/facts.js";
+import { refused, unavailable } from "../../../src/console/assets/look/parts/aiRules.js";
 
 const me = { username: "Alex", userId: "alex", roles: ["OWNER"], nativeCsrfToken: "test" };
 const company = { provider: "anthropic", name: "Anthropic", place: "DE", basisKind: "contract", reference: "<b>Terms", reviewedBy: "Lee" };
@@ -25,6 +26,9 @@ test("an owner checks the place again and asks for approval when an AI moves", (
   const house = String(view({ me, house: {}, allowedAis: list }));
   expect(house).toContain(addressChange);
   expect(house).not.toContain("Anthropic · Germany");
+  const told = String(unavailable({ owner: true, providers: [{ id: "anthropic", refused: "rules", addressChange, credential: { configured: true } }] }));
+  expect(told).toContain(addressChange);
+  expect(told).not.toContain(refused);
   const state = firstAnswers({ ...setup, stored: list, choices: [{ name: "Anthropic", provider: "anthropic", onThisComputer: false }] });
   expect(problem(state)).toBe("Where does Anthropic answer?");
   expect(state.rows[0]).toMatchObject({ chosen: true, where: "", kind: "", reference: "", reviewedBy: "" });

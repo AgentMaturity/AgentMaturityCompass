@@ -38,7 +38,7 @@ test.each([false, true])("a finished helper follows the current folder rules whi
   });
   try {
     followHelpers(api);
-    await vi.waitFor(() => expect(render()).toContain("Read in docs"));
+    await vi.waitFor(() => expect(render()).toContain("Last step: <bdi data-named>Read in docs</bdi>"));
     const opening = helperActs["helper-open"]("child", null, api);
     if (!late) {
       await opening;

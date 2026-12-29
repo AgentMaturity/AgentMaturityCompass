@@ -75,14 +75,14 @@ test.each([true, false])("the Enforce card leaves the review to the owner (owner
 test("a recorded refusal at a file outside the earlier list gives one way to review it", () => {
   const task = { taskId: "chat", agentId: "clinic", tools: "workspace", toolsDigest: digest, provider: "ollama", turnEndReason: "complete" };
   const result = "[amc] guard denied: path './notes.txt' not in allowlist";
-  const render = (by: string, text = result, more = {}) => String(talk({ task, writer: task, used: [], can: { ...can, ...more },
+  const render = (by: string, text = result, more = {}, copy = {}) => String(talk({ task: { ...task, ...copy }, writer: task, used: [], can: { ...can, ...more },
     turns: turnsOf([{ kind: "user", text: "Save notes." }, { kind: "tool", text: "fs.write", toolCallId: "one" },
       { kind: "tool-update", toolCallId: "one", text, status: "failed", refused: by && { by } },
       { kind: "assistant", text: "I did not save the file." }], task) }));
   expect(render("rule")).toMatch(/1 step · 1 not allowed[\s\S]+<\/details>[\s\S]+href="\.\/agent-rules\?agent=clinic"[\s\S]+Review working rules/);
   expect(render("rule", result, { owner: false })).toContain("Ask an owner");
   for (const page of [render("rule", result, { owner: false }), render("rule", result, { earlierPaths: false }),
-    render("rule", result, { scope: { digest: "other" } }), render("rule", result.replace("not in allowlist", "blocked by denylist")),
+    render("rule", result, { scope: { digest: "other" } }), render("rule", result, {}, { folderCopy: "copy-1" }), render("rule", result.replace("not in allowlist", "blocked by denylist")),
     render("person"), render("")]) expect(page).not.toContain(review);
 });
 
@@ -106,6 +106,14 @@ test.each(["remembered", "running", "empty", "unavailable"])("Settings checks th
   else expect(read).toHaveBeenCalledWith("/api/v1/a4/connections/keys", expect.objectContaining({
     nativeCsrfToken: "visit", method: "POST", body: { action: "programs" }
   }));
+});
+
+test.each([{ id: "ondevice", models: [{ id: "small" }] }, { id: "lmstudio", local: true }])("an AI that the rules refuse does not count as connected ($id)", async ai => {
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  vi.spyOn(api, "apiGet").mockResolvedValue({});
+  vi.spyOn(api, "apiNativeRequest").mockImplementation(async path => path === "/api/v1/native-tasks/options" ? { providers: [{ ...ai, refused: "rules" }] }
+    : { programs: [{ provider: "lmstudio", models: [{ id: "local" }] }] });
+  expect(over({}, (await setupCheck.load(me(false)))!)).toContain("No AI is connected");
 });
 
 test("an owner with a local AI still sees earlier rules and the need for a second approver", async () => {
