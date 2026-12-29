@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { openLedger } from "../src/ledger/ledger.js";
 import * as audit from "../src/ops/audit.js";
 import { backupReplacementTrust, createBackupAsync, plannedCopyMissing } from "../src/ops/backup/backupEngine.js";
 import { backupLimits } from "../src/ops/backup/backupLimits.js";
 import * as copies from "../src/ops/backup/copyDesk.js";
-import { planState, setPlan, watchCopyPlan } from "../src/ops/backup/copyPlan.js";
+import { endPlan, planState, setPlan, watchCopyPlan } from "../src/ops/backup/copyPlan.js";
 import * as worker from "../src/ops/backup/copyWorker.js";
 import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import * as tar from "../src/security/safeTarArchive.js";
@@ -42,11 +42,11 @@ function records(count: number): string[] {
   return files;
 }
 
-function daily() {
+function daily(allowed = () => true) {
   setPlan(at.project, { every: "day", keep: 2, password }, "owner");
   const make = vi.spyOn(copies, "makeCopy");
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  stop = watchCopyPlan(at.project, () => true);
+  stop = watchCopyPlan(at.project, allowed);
   return async (failure?: string) => {
     // Move the file dates back a day. The signing clock and the worker stay on real time.
     for (const copy of copies.listCopies(at.project)) {
@@ -186,3 +186,23 @@ test.each(["timeout", "changed listing"])("the plan reports the new copy and kee
   expect(latest.summary).toContain("missing 1 file");
   expect(names()).toEqual([latest.file, previous.file, whole.file]);
 }, 60_000);
+
+describe("while AMC compares a new copy with the older ones", () => {
+  test.each(["the owner ends the plan", "the owner keeps more", "AMC stops"])("%s, and every copy stays", async change => {
+    let working = true;
+    const [file] = records(1), tick = daily(() => working), whole = await tick();
+    renameSync(file!, join(at.home, "held"));
+    const previous = await tick();
+    const compared = vi.spyOn(worker, "recoveryCopy").mockImplementationOnce(async () => {
+      if (change === "AMC stops") working = false;
+      else if (change === "the owner ends the plan") endPlan(at.project, "owner");
+      else setPlan(at.project, { every: "day", keep: 9, password }, "owner");
+      return null;
+    });
+    for (const [i, copy] of [previous, whole].entries()) utimesSync(path(copy.file), new Date(), new Date(Date.now() - (i + 1) * day));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await vi.waitFor(() => expect(compared).toHaveBeenCalledOnce(), { interval: 100, timeout: 30_000 });
+    await new Promise(setImmediate); // what follows the comparison has run
+    expect(names()).toEqual([expect.stringMatching(/-plan\.amcbackup$/), previous.file, whole.file]);
+  }, 60_000);
+});
