@@ -188,9 +188,9 @@ export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerp
   return { rows, verification: root.anchored ? "signed-rows (anchored)" : "signed-rows (unanchored)" };
 }
 
-const many = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+const many = (count: number, word: string): string => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
 const usd = (value: number | null): string => value === null ? "nothing" : `$${value.toFixed(6)}`;
-const tok = (metric: NativeUsageMetric): string => metric.observedTokens === null ? "not reported" : `${metric.observedTokens} (${many(metric.reportedRequests, "request")})`;
+const tok = (metric: NativeUsageMetric): string => metric.observedTokens === null ? "not reported" : `${metric.observedTokens.toLocaleString("en-US")} (${many(metric.reportedRequests, "request")})`;
 const seconds = (ms: number): string => many(Number((ms / 1000).toFixed(3)), "second");
 
 /** Two answers side by side say something about a model only after some of them. The page Connections keeps the same limit. */
@@ -201,9 +201,7 @@ export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<strin
   const utc = report.window.dayBasis === "utc";
   const at = (ts: number): string => new Date(ts).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "medium", ...(utc ? { timeZone: "UTC" } : {}) });
   const lines = [
-    `Use of AI by ${report.by}, from ${at(report.window.since)} to ${at(report.window.until)} (${utc ? "UTC" : "the clock of this computer"})`,
-    `  AMC checked the signature of every record behind these numbers with the key ${report.verification === "signed-rows (anchored)" ? "that --expect-monitor names."
-      : "in this folder. To compare that key with one that you wrote down elsewhere, use --expect-monitor."}`
+    `Use of AI by ${report.by}, from ${at(report.window.since)} to ${at(report.window.until)} (${utc ? "UTC" : "the clock of this computer"})`
   ];
   const render = ({ key, tokens, cost, latency: { p50Ms, p95Ms, measuredRequests }, ...counts }: UsageBucket): void => {
     lines.push(`  ${key === "(invalid header)" ? "(damaged record)" : key}`);
@@ -237,5 +235,7 @@ export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<strin
   if (report.ownChats && report.ownChats.otherRequests > 0) lines.push(`  Not in these numbers: ${many(report.ownChats.otherRequests, "request")} of other chats.`);
   for (const note of report.ownChats?.notes ?? []) lines.push(`  ${note}`);
   if (!none) lines.push("  Web searches and pictures that a company charges for are not in these numbers.", "  Not reported does not mean zero. The price list of AMC gives an estimate, and the bill of the AI company is what counts. A failed request keeps the tokens that the AI reported for it.");
+  lines.push(`  AMC checked the signature of every record behind these numbers with the key ${report.verification === "signed-rows (anchored)" ? "that --expect-monitor names."
+    : "in this folder. To compare that key with one that you wrote down elsewhere, use --expect-monitor."}`);
   return lines.join("\n");
 }
