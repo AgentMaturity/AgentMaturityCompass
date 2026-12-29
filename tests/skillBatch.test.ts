@@ -58,3 +58,11 @@ it("leaves out one that changed after the person looked, and the ones before it 
 it("takes at most fifty", async () => {
   await expect(checkBatch(workspace, Array.from({ length: MOST_AT_ONCE + 1 }, (_, i) => ({ name: `s${i}`, digest: "0".repeat(64) })))).rejects.toThrow("Take at most 50 at once.");
 });
+
+it("a skill with a .env file needs to be opened by itself", async () => {
+  skill("letters");
+  skill("notes", "Make a note.", { ".env": "LANG=en\n" });
+  expect(card("notes").fitsTheList).toBe(false);
+  await expect(checkBatch(workspace, wanted("letters", "notes"))).rejects.toThrow("notes cannot be taken from the list.");
+  expect(card("letters").state).toBe("waiting");
+});

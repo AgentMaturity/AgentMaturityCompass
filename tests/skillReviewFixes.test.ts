@@ -361,3 +361,50 @@ describe("low findings", () => {
     expect(() => readClaudePluginManifest(root)).toThrow(/not valid JSON/);
   });
 });
+
+describe("skills of pi and of the home .amc folder", () => {
+  beforeEach(() => {
+    vi.stubEnv("HOME", join(base, "home"));
+    mkdirSync(join(base, "home"));
+    trustFolderForTest(workspace);
+  });
+  const places = () => [join(base, "home", ".pi", "agent"), join(base, "home", ".amc"), join(workspace, ".pi")];
+
+  it("keeps each skill and pi prompt waiting for a yes and watches writes in each place", () => {
+    for (const path of ["skills", "prompts"]) mkdirSync(join(workspace, ".pi", path), { recursive: true });
+    const guard = openSkillSessionGuard({ workspace, sessionId: "places", persist: false });
+    const files = places().flatMap((parent, i) => {
+      const dir = skill(join(parent, "skills"), `note${i}`);
+      if (i === 1) return [dir];
+      const prompt = join(parent, "prompts", `write${i}.md`);
+      mkdirSync(join(parent, "prompts"), { recursive: true });
+      writeFileSync(prompt, "Write $1 for $2.");
+      return [dir, prompt];
+    });
+    guard.checkAll(false);
+    expect(marks()).toEqual(files.sort());
+    guard.close();
+    const { held } = governedSkillCatalog(roots());
+    expect(held.map(entry => entry.name).sort()).toEqual(["note0", "note1", "note2", "write0", "write2"]);
+    expect(held.every(entry => entry.governance.treeSha256 !== null)).toBe(true);
+    for (const { name } of held) {
+      expect(prepareSkillTurn({ workspace, prompt: "/" + name })).toMatchObject({ ok: false, reason: expect.stringContaining("amc skills review " + name) });
+    }
+  });
+
+  it("leaves linked skill roots and prompt folders out", () => {
+    const outside = join(base, "outside");
+    skill(outside, "elsewhere");
+    writeFileSync(join(outside, "other.md"), "Read somewhere else.");
+    const guard = openSkillSessionGuard({ workspace, sessionId: "links", persist: false });
+    for (const parent of places()) {
+      mkdirSync(parent, { recursive: true });
+      for (const child of ["skills", "prompts"]) symlinkSync(outside, join(parent, child));
+    }
+    guard.close();
+    expect(marks()).toEqual([]);
+    const catalog = governedSkillCatalog(roots());
+    expect([...catalog.held, ...catalog.skills].map(entry => entry.name)).not.toContain("elsewhere");
+    expect([...catalog.held, ...catalog.skills].map(entry => entry.name)).not.toContain("other");
+  });
+});
