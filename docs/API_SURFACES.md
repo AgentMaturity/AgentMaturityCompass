@@ -30,6 +30,9 @@ For `POST /passport/verify`, send `file` with a workspace path or `data` with th
 | `COPY_BUSY` | Wait for other work to finish. Check whether the copy already exists before making another. |
 | `COPY_TOO_LARGE` | Run `amc backup preview` and check the [copy limits](BACKUPS.md). |
 | `COPY_TIMEOUT` | The archive operation ran out of time. Retry when the disk is less busy. |
+| `COPY_PASSWORD_WRONG` | The copy has another password. Ask for it again. The person does not have to sign in again. |
+| `FILE_NOT_FOUND` | The file you named is not in the workspace. Check its path. |
+| `AGENT_RESPONDER_UNAVAILABLE` | Nobody has chosen an AI for this agent yet. Choose one in a chat, or name it in `ai`. |
 | `UPDATE_REQUIRED` | [Make a copy](BACKUPS.md#before-you-update) before updating the folder. Then try the project again. |
 | `store_busy` | AMC refused deletion because it could not check the records while another program was writing. Wait and repeat the check. |
 

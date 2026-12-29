@@ -153,8 +153,10 @@ const workspacePaths = publicPaths({
 for (const route of ["/auth/me", "/passport/verify"]) workspacePaths[route].servers = experimentServers;
 output = publishBlock(output, "PATHS", workspacePaths, 2, appendPaths, "WORKSPACE");
 
-// Keep the score paths in their original sections and retain the public report envelope.
+// Keep these paths in their original sections and retain the public report envelope.
 const scores = publicPaths(withClaimResponses(scoreOperations(), API_RESULT_ROUTES, true));
+scores["/assurance/run"] = publicPaths({ "/assurance/run": studio["/assurance/run"] })["/assurance/run"];
+Object.assign(scores["/assurance/run"].post, { tags: ["assurance"], servers: experimentServers }); // beside the other assurance requests
 for (const [route, methods] of Object.entries(scores)) {
   for (const operation of Object.values(methods)) {
     const schema = operation.responses["200"]?.content?.["application/json"]?.schema;

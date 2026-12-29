@@ -66,7 +66,11 @@ function passwordFlow(host: boolean): Control[] {
     { method: "GET", path: prefix + "/auth/me", access: host ? "host" : "signedIn",
       summary: "Check the current session for " + where,
       data: host ? object({ user: object({}), authMode: { ...text, enum: ["IDENTITY", "LEGACY"] } }) :
-        object({ userId: text, username: text, fullName: text, createdTs: integer, roles: { type: "array", items: text }, issuedTs: integer,
+        object({ userId: text, username: text, fullName: text, createdTs: integer,
+          endsTs: { ...integer, description: "The last moment of this account. Left out when it has no end." },
+          lent: { ...object({ roles: { type: "array", items: text }, untilTs: integer, for: text }, ["roles", "untilTs"]), description: "Rights for a time, because the person named in for is away. Left out when there are none." },
+          secondStep: { ...flag, description: "Signing in with this account needs a code from a phone too." },
+          a4Preview: { ...flag, description: "Only in the example: whether AMC shows plans for agents here." }, roles: { type: "array", items: text }, issuedTs: integer,
           expiresTs: integer, nativeCsrfToken: { type: ["string", "null"] },
           thisComputer: { const: true }, account: { type: "boolean" },
           folder: { ...text, description: "The name of the folder where AMC works, without the way to it. Left out in the example." },

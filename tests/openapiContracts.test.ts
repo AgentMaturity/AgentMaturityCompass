@@ -6,6 +6,10 @@ import { join } from "node:path";
 import YAML from "yaml";
 import { Ajv } from "ajv";
 
+import { nativeTaskEndpoints } from "../src/studio/nativeTaskOpenapi.js";
+import { NativeTaskServiceError } from "../src/studio/nativeTaskTypes.js";
+import { storeIdFixture } from "./helpers/storeIdFixture.js";
+import type { OpenApiOperation } from "../src/studio/openapiTypes.js";
 import {
   generateFullOpenApiSpec,
   openapiGenerateCli,
@@ -28,6 +32,24 @@ describe("full OpenAPI contract", () => {
       for (const operation of Object.values(methods)) expect(operation).toMatchObject({security:[{sessionCookie:[]}]});
       if (methods.post) for (const name of ["x-amc-native-intent","x-amc-native-csrf","Origin"])
         expect(methods.post).toMatchObject({ parameters:expect.arrayContaining([expect.objectContaining({name,in:"header",required:true})]) });
+    }
+  });
+  test("a change that only a browser session can make always needs the proof of the browser", () => {
+    for (const [path, methods] of Object.entries(generateFullOpenApiSpec().paths)) for (const [verb, operation] of Object.entries(methods) as [string, OpenApiOperation][]) {
+      if (JSON.stringify(operation.security) !== JSON.stringify([{ sessionCookie: [] }])) continue;
+      for (const { name, required } of operation.parameters ?? []) {
+        if (["x-amc-native-intent", "x-amc-native-csrf", "Origin"].includes(String(name))) expect(required, `${verb} ${path} ${String(name)}`).toBe(true);
+      }
+    }
+  });
+  test("a chat request names each refusal as a client gets it, with its status", () => {
+    const paths = nativeTaskEndpoints(), words = JSON.stringify(paths);
+    for (const code of ["PAGE_OFF", "PAGE_MOVED", "PDF_NO_WORDS", "PDF_UNREADABLE", "PDF_NO_READER", "HELPER_FINISHED", "COMMAND_FINISHED"]) {
+      expect(words).toContain(new NativeTaskServiceError(code, 409, "").code);
+      expect(words).not.toMatch(new RegExp(`(?<!NATIVE_)${code}`));
+    }
+    for (const [path, verb, statuses] of [["open-page", "post", [403, 409, 422, 502, 504]], ["pdf-words", "post", [409, 422]], ["{taskId}/output", "get", [404, 409, 410, 413, 415]]] as const) {
+      expect(Object.keys(paths["/api/v1/native-tasks/" + path]![verb]!.responses!), path).toEqual(expect.arrayContaining(statuses.map(String)));
     }
   });
   test("only signed-in people can review and download complete case files", () => {
@@ -272,6 +294,14 @@ describe("full OpenAPI contract", () => {
     for (const path of ["/assurance/run", "/v1/assurance"]) {
       expect(site.paths[path].post.requestBody.content["application/json"].schema, path).toEqual(expected);
     }
+    for (const paths of [spec.paths, site.paths] as Record<string, { post: OpenApiOperation }>[]) {
+      const { responses } = paths["/assurance/run"]!.post;
+      expect(Object.keys(responses!).sort()).toEqual(["200", "400", "401", "403", "409", "423"]);
+      expect(responses!["409"]).toMatchObject({ description: expect.stringContaining("AGENT_RESPONDER_UNAVAILABLE") });
+      expect(responses!["200"]).toMatchObject({ content: { "application/json": { schema: { allOf: [
+        { properties: Object.fromEntries(["run", "report", "findings", "traceRefs", "saved", "transparency"].map(name => [name, expect.anything()])) },
+        { $ref: "#/components/schemas/ClaimResult" }] } } } });
+    }
   });
 
   test("describes stop history, attributed reviews, signed-in lifts and selected assurance runs", () => {
@@ -327,9 +357,18 @@ describe("full OpenAPI contract", () => {
     for (const path of ["/auth/me", "/passport/verify"]) {
       expect(routes[path].servers.map((server: { url: string }) => new URL(server.url).pathname)).toEqual(["/", "/"]);
     }
+    for (const path of ["keeping/copies", "keeping/copies/try", "keeping/copies/plan", "keeping/copies/plan/end"])
+      expect(routes["/v1/" + path].post.responses["400"], path).toMatchObject({ description: expect.stringContaining("INPUT_INVALID") });
+    expect(routes["/v1/keeping/copies/plan"].post.responses["400"].description).toContain("COPY_PASSWORD_SHORT");
+    expect(routes["/v1/keeping/copies/try"].post.responses["403"].description).toContain("COPY_PASSWORD_WRONG");
     const me = routes["/auth/me"].get.responses["200"].content["application/json"].schema;
     expect(me.properties.osUser).toMatchObject({ type: "string" });
-    expect(me.required).not.toContain("osUser");
+    for (const name of ["osUser", "secondStep", "endsTs", "lent", "a4Preview"]) {
+      expect(me.properties).toHaveProperty(name);
+      expect(me.required).not.toContain(name);
+    }
+    for (const status of ["200", "422"])
+      expect(JSON.stringify(routes["/passport/verify"].post.responses[status].content["application/json"].schema)).toContain('"report":{"type":"object"');
     const passport = routes["/passport/verify"].post.requestBody.content["application/json"].schema;
     const verify = new Ajv().compile(passport);
     expect(verify({ file: "agent.amc" })).toBe(true);
@@ -340,6 +379,7 @@ describe("full OpenAPI contract", () => {
     expect(response("console/house-rules").required).not.toContain("noRuleSet");
     expect(response("policy/allowed-ais").properties.ais.items.properties.addressChange.type).toBe("string");
     expect(response("policy/ai-rules").properties.earlier.type).toBe("string");
+    expect(response("policy/ai-rules").properties.commands.properties.lookFirst.type).toBe("boolean");
     expect(response("keeping/copies").properties.plan.anyOf).toContainEqual(expect.objectContaining({ nullable: true, enum: [null] }));
     const omitted = response("chats/terminal/{session}").properties.memory.properties.answersLeftOut;
     expect(omitted).toEqual(published.components.schemas.NativeTask.properties.memory.properties.answersLeftOut);
@@ -395,6 +435,22 @@ describe("full OpenAPI contract", () => {
     }
   });
 });
+
+test("a running Studio answers only with fields that the published contract names", async () => {
+  /** Every field of an answer that its schema leaves out. */
+  const unnamed = (value: unknown, schema: any, at: string): string[] => Array.isArray(value) ? value.flatMap(item => unnamed(item, schema?.items, `${at}[]`))
+    : value === null || typeof value !== "object" || !schema?.properties ? []
+      : Object.entries(value).flatMap(([name, inner]) => name in schema.properties ? unnamed(inner, schema.properties[name], `${at}.${name}`) : [`${at}.${name}`]);
+  const fixture = storeIdFixture(), { paths } = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
+  try {
+    const studio = await fixture.studio();
+    for (const [address, path] of [["/auth/me", "/auth/me"], ["/api/v1/policy/ai-rules", "/v1/policy/ai-rules"], ["/api/v1/policy/allowed-ais", "/v1/policy/allowed-ais"], ["/api/v1/keeping/copies", "/v1/keeping/copies"]]) {
+      const answer = await studio.get(address!, "OWNER");
+      expect(answer.status, address).toBe(200);
+      expect(unnamed(JSON.parse(answer.text), paths[path!].get.responses["200"].content["application/json"].schema, address!)).toEqual([]);
+    }
+  } finally { await fixture.cleanUp(); }
+}, 60_000);
 
 test("Studio and the published contract tell a personal pause from an automatic rest", () => {
   const publicSpec = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
