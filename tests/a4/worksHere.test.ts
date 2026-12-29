@@ -17,9 +17,9 @@ test("after Rules an AMC agent works here where AMC cannot deploy", () => {
   expect(worksHere(state("activate", "native"))).toBe(false);
 });
 
-function readiness(selfApprovalAllowed: boolean, review: boolean, status?: string): NonNullable<Parameters<typeof worksHere>[1]> {
-  return { selfApprovalAllowed, allowed: { review: { allowed: review } },
-    gates: { completion: status ? { status } : null } } as unknown as NonNullable<Parameters<typeof worksHere>[1]>;
+function readiness(selfApproved: boolean, review: boolean, status?: string): NonNullable<Parameters<typeof worksHere>[1]> {
+  return { allowed: { review: { allowed: review } },
+    gates: { direction: { selfApproved }, completion: status ? { status } : null } } as unknown as NonNullable<Parameters<typeof worksHere>[1]>;
 }
 
 test("an owner alone can finish Setup when the AI run is closed and review is allowed", () => {
@@ -31,8 +31,9 @@ test("an owner alone can finish Setup when the AI run is closed and review is al
   expect(worksHere(state("adapt", "native"), ready)).toBe(false);
 });
 
-test.each(["built", "reviewed"])("Setup at %s needs another person when self-approval is closed", step => {
+test.each(["built", "reviewed"])("A strict Setup at %s needs sign-off when other people approved the plan", step => {
   expect(worksHere(state("assemble", "native", step), readiness(false, true))).toBe(false);
+  expect(worksHere(state("assemble", "native", step), readiness(false, true), () => false)).toBe(true);
 });
 
 test.each(["PENDING", "QUORUM_MET", "CONSUMED", "DENIED", "CHANGES_REQUESTED"])(
