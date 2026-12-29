@@ -299,7 +299,7 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 
    To make the first local account, run `amc account` and open its private link. For manual first setup, use the first command below instead. Skip it if an account exists.
 
-   Open **People and roles** behind your picture. As an owner, choose **Invite someone**, choose a reviewer role and press **Make the first password**. Give it to that person privately. Use **Add** in Pro for other role combinations, or use `amc user add` below. Adding someone ends project self-approval permanently. Assign project roles separately. Check **House rules** under **Who must say yes** for workspace actions. Project gates have their own rules.
+   Open **People and roles** behind your picture. As an owner, choose **Invite someone**, choose a reviewer role and press **Make the first password**. Give it to that person privately. At the first sign-in they choose one of their own, and until then their yes does not count. Use **Add** in Pro for other role combinations, or use `amc user add` below. Adding someone ends project self-approval permanently. Assign project roles separately. Check **House rules** under **Who must say yes** for workspace actions. Project gates have their own rules.
 
    ```bash
    amc user init --username <you>

@@ -168,7 +168,7 @@ You see the yeses that you gave and those in your own chats. Owners see all of t
 
 ### See what earlier answers say
 
-When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
+When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." It names up to four accounts that allowed it, for example "ravi.kumar allowed it twice", and it says when a yes came from the terminal of this computer. The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
 
 - **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete, move or send, that AMC cannot read whole or that hold a key are left out. **Always, in this folder** beside a command makes the signed rule for it. AMC shows it to you before you sign.
 - **How answers were given** under **Decided**, in **Pro**, counts your answers, how many were a no and how many came within 5 seconds. Owners and auditors also read the counts of other people, sorted by name.

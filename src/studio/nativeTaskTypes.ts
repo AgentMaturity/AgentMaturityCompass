@@ -38,6 +38,11 @@ export class NativeTaskServiceError extends Error {
     super(message); this.name = "NativeTaskServiceError"; this.code = code.startsWith("NATIVE_") ? code : `NATIVE_${code}`;
   }
 }
+/** One answer for a chat of another person, a deleted one and a number that no chat has. It never says which of them it is.
+ *  `agentId`: the chat is the person's own, with another agent than the address names. The answer names that agent, so that the page can go there. */
+export const chatNotHere = (agentId?: string): NativeTaskServiceError => agentId === undefined ? new NativeTaskServiceError("TASK_NOT_FOUND", 404,
+  "Nothing here for your account. Chats belong to the person who began them, and deleted ones are gone.")
+  : new NativeTaskServiceError("TASK_NOT_FOUND", 404, "This chat is yours, with another of your agents.", { agentId });
 /** The runtime's steering answer, or "pending": sent, and not read by the agent within Studio's answer window. */
 export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending"; readonly turn: null; readonly reason: string };
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
