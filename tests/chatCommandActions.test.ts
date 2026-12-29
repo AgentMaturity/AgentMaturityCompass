@@ -43,7 +43,9 @@ const io = vi.hoisted(() => ({
   steps: vi.fn()
 }));
 vi.mock("../src/approvals/again.js", () => ({ RULE_STOPPED: "Rule stops this" }));
-vi.mock("../src/studio/nativeTaskProjection.js", () => ({ authenticatedHistory: io.history, readNativeTaskProjection: io.projection }));
+vi.mock("../src/studio/nativeTaskProjection.js", async original => ({
+  ...await original<object>(), authenticatedHistory: io.history, readNativeTaskProjection: io.projection
+}));
 vi.mock("../src/studio/refusedSteps.js", () => ({ stepAnswers: io.answers }));
 vi.mock("../src/auth/authApi.js", () => ({ usersConfigPath: () => import.meta.filename, listVerifiedUsers: io.users }));
 vi.mock("../src/auth/firstPerson.js", () => ({ firstPerson: () => undefined }));
@@ -73,7 +75,8 @@ vi.mock("../src/rules/rulesCli.js", async original => ({
 vi.mock("../src/setup/nativeChatSteps.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/setup/nativeChatSteps.js")>(), openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
 vi.mock("../src/you/ownWay.js", () => ({ ownWay: io.way, OWN_WAY: "own", NO_OWN_WAY: "No custom style", ownWayStaysOut: () => null }));
-vi.mock("../src/settings/register.js", () => ({
+vi.mock("../src/settings/register.js", async original => ({
+  ...await original<object>(),
   settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
 }));
 vi.mock("../src/setup/terminalChoices.js", () => ({ seesAll: () => false }));
@@ -107,7 +110,7 @@ function chat(...answers: string[]) {
     error: log,
     pick: async () => null,
     question: async () => answers.shift() ?? null,
-    own: { write, free: () => true, record: () => "row", waiting: () => answers, openVault: () => {} }
+    own: { write, free: () => true, record: () => "row", waiting: () => answers, wish: () => "", openVault: () => {} }
   } as unknown as ChatCommandView;
   return { view, amc, lines, change, write, send };
 }
@@ -252,8 +255,6 @@ test.each([
 
 test("a pull request draft prints the destination or a repair without sending anything", async () => {
   const { view, lines, amc } = chat();
-  await pr.run("", { ...view, sessionId: null });
-  expect(io.draft).not.toHaveBeenCalled();
   io.draft
     .mockResolvedValueOnce({ title: "fix", text: "", place: null, problem: { words: "no branch", command: "git status" } })
     .mockResolvedValue({
@@ -266,11 +267,15 @@ test("a pull request draft prints the destination or a repair without sending an
       url: "page",
       problem: null
     });
+  await pr.run("", { ...view, sessionId: null });
+  expect(io.draft).toHaveBeenCalledWith(view.workspace, null);
+  expect(lines.join(" ")).toMatch(/no branch.*git status/);
   await pr.run("", view);
-  await pr.run("", view);
+  expect(io.draft).toHaveBeenCalledWith(view.workspace, view.sessionId);
   expect(lines.join(" ")).toMatch(/no branch.*git status.*first.*second.*git.local.*pat.*docs.*git push.*page/);
   expect(lines.join("")).not.toContain("\x1b");
   expect(amc).not.toHaveBeenCalled();
+  expect(io.push).not.toHaveBeenCalled();
 });
 
 test("a pull request describes the last local observation of the remote branch", async () => {
