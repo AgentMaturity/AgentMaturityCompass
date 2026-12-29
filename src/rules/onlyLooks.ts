@@ -35,11 +35,21 @@ function gitShowsNames(workspace: string, [program, verb, ...rest]: readonly str
 const READS_ELSEWHERE = /^(?:commondir|config\.worktree|sharedindex\..*)$/i;
 /** How the list of files marks another Git folder inside this one (mode 160000). Such a folder has settings of its own. */
 const INNER_GIT = Buffer.from([0, 0, 0xe0, 0]);
-/** Git gives each changed file to a filter that its settings name, and a filter is a program. AMC looks only at the settings of a usual folder. In doubt they name one. */
+/** The folder that Git takes its settings from here: `.git` in this folder or in one above it. A folder can also be one itself. Null where Git finds none. */
+function gitFolder(workspace: string): string | null {
+  for (let at = resolve(workspace); ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return join(at, ".git");
+    if (existsSync(join(at, "HEAD"))) return at;
+    if (at === dirname(at)) return null;
+  }
+}
+/** Git gives a changed file to a filter that its settings name, and a filter is a program. AMC looks only at the settings of a usual folder. In doubt they name one. */
 function startsNoFilter(workspace: string): boolean {
-  const git = join(workspace, ".git"), index = join(git, "index");
+  const git = gitFolder(workspace);
+  if (git === null) return true;
+  const index = join(git, "index");
   try {
-    return !/filter|include/i.test(readFileSync(join(git, "config"), "utf8")) && !readdirSync(git).some((name) => READS_ELSEWHERE.test(name))
+    return !/\[\s*(?:filter|include)/i.test(readFileSync(join(git, "config"), "utf8")) && !readdirSync(git).some((name) => READS_ELSEWHERE.test(name))
       && !(existsSync(index) && readFileSync(index).includes(INNER_GIT));
   } catch { return false; }
 }
@@ -107,7 +117,7 @@ export function looksOf(workspace: string, list: ToolsConfig, commands: readonly
   const moves = commands.some(({ words: [program = ""] }) => ["cd", "pushd", "popd"].includes(program));
   return commands.map((command) => {
     if (isOwnProgram(workspace, command.words[0] ?? "")) return false;
-    if (LOOKING.some((line) => commandRulesCoverCommand([{ words: commandRuleWords(line) ?? [], exact: true }], command))) return true;
+    if (LOOKING.some((line) => commandRulesCoverCommand([{ words: commandRuleWords(line) ?? [], exact: true }], command))) return command.words[1] !== "status" || startsNoFilter(workspace);
     if (command.review === undefined && gitShowsNames(workspace, command.words)) return true;
     // What `sed` and `find` name is judged like the words of `ls`.
     const shown = placesOf(command.words), words = shown === null ? command.words : ["ls", ...shown], [program = "", ...rest] = words;

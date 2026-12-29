@@ -4,9 +4,11 @@ import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import * as terminal from "../src/rules/rulesCli.js";
 import { VAULT_LOCKED_MESSAGE } from "../src/vault/vaultLockedError.js";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { LOOKING } from "../src/rules/keptNames.js";
+import { looksOf, wholeLine } from "../src/rules/onlyLooks.js";
+import { readShellCommand } from "../src/enforce/shellCommandJudge.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/managedLayerPaths.js")).mockedManagedPaths());
@@ -160,6 +162,45 @@ test("one more word than looking needs brings the question back", async () => {
     "sed -n '1,20p;w out' README.md", "sed -n '1,20w out' README.md", "sed -i s/a/b/ README.md", "sed -n 1,20p .env", "sed -n 1,20p ../notes.txt", "sed 1,20p README.md", "sed -n -f x README.md", "sed -n '1e date' README.md", "cd src && sed -n 1,20p a", "$(git log -5)"]) {
     expect(answer(dir, command), command).toBe("asks");
   }
+}, 60_000);
+
+test("git status and git diff --stat ask where the settings of Git name a filter or another Git folder lies inside", async () => {
+  const dir = await alone(), lines = ["git status", "git status --short", "git diff --stat"], all = (): string[] => lines.map((command) => answer(dir, command));
+  await sign(dir, { looking: true });
+  const git = (cwd: string, ...words: string[]): void => { execFileSync("git", words, { cwd, env: { PATH: process.env["PATH"], GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }, stdio: "pipe" }); };
+  const free = ["free", "free", "free"], asks = ["asks", "asks", "asks"], config = join(dir, ".git", "config");
+  // Without a Git folder Git has nothing to start.
+  expect(all()).toEqual(free);
+  git(dir, "init", "-q");
+  // A branch with such a name is no filter.
+  git(dir, "config", "branch.add-filter.remote", "origin");
+  expect(all()).toEqual(free);
+  const usual = readFileSync(config, "utf8");
+  for (const more of ['[filter "x"]\n\tclean = program\n', "[Filter.x]\n\tclean = program\n", "[include]\n\tpath = other\n", '[includeIf "gitdir:."]\n\tpath = other\n', '[core][filter "x"] clean = program\n']) {
+    writeFileSync(config, usual + more);
+    expect(all(), more).toEqual(asks);
+    expect(answer(dir, "git log -5"), more).toBe("free");
+  }
+  writeFileSync(config, usual);
+  mkdirSync(join(dir, "inner"));
+  git(join(dir, "inner"), "init", "-q");
+  git(join(dir, "inner"), "-c", "user.name=a", "-c", "user.email=a@b.c", "commit", "-q", "--allow-empty", "-m", "first");
+  git(dir, "-c", "advice.addEmbeddedRepo=false", "add", "inner");
+  expect(all()).toEqual(asks);
+}, 60_000);
+
+test("the settings of a Git folder count also when it lies above this folder, or when this folder is one itself", async () => {
+  const dir = await alone();
+  await sign(dir, { looking: true });
+  writeFileSync(join(dir, "HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(join(dir, "config"), '[core]\n\tworktree = .\n[filter "x"]\n\tclean = program\n');
+  expect(answer(dir, "git status")).toBe("asks");
+  const app = join(dir, "app"), git = join(dir, ".git"), looks = (command: string): readonly boolean[] => looksOf(app, listOf(dir), wholeLine(readShellCommand(command)));
+  mkdirSync(app); mkdirSync(git);
+  writeFileSync(join(git, "config"), '[filter "x"]\n\tclean = program\n');
+  expect([looks("git status"), looks("git diff --stat"), looks("git log -5")]).toEqual([[false], [false], [true]]);
+  writeFileSync(join(git, "config"), "[core]\n\tbare = false\n");
+  expect([looks("git status"), looks("git diff --stat")]).toEqual([[true], [true]]);
 }, 60_000);
 
 test("the list needs version 4 and plain commands, and only for the tool of commands", () => {
