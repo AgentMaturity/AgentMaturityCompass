@@ -64,6 +64,8 @@ describe("over HTTP", () => {
       const answer = await f.post(path, body);
       expect([answer.status, JSON.parse(answer.text)], path).toEqual([400, { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" }]);
     }
+    const nothing = await f.post("/passport/verify", {});
+    expect([nothing.status, JSON.parse(nothing.text)]).toEqual([400, { error: "file or data is required" }]);
   });
   test("nothing is written outside the workspace, or over AMC's own records and keys", async () => {
     const before = readdirSync(f.scratch);
