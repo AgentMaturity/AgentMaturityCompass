@@ -4,7 +4,7 @@ import { placeName } from "./planWords.js";
 import { editPaper, introduction, locationOf, reasons } from "./switchOn.js";
 
 const place = code => placeName(code).replace(/^the /, "The ");
-export const whereOf = ai => `${ai.name} · ${ai.onThisComputer ? "On this computer" : ai.place ? place(ai.place) : "Place not named"}`;
+export const whereOf = ai => ai.addressChange ?? `${ai.name} · ${ai.onThisComputer ? "On this computer" : ai.place ? place(ai.place) : "Place not named"}`;
 const pill = (text, value, on) => html`<button class="pill" type="button" data-act="switch-pick" data-val="${value}"
   aria-pressed="${String(on)}">${text}</button>`;
 const field = (r, key, label, max) => html`<label class="m-field" for="sw-${r.provider}-${key}">${label}
