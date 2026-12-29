@@ -5,16 +5,13 @@ import { close } from "../self/parts.js";
 import { addresses, dayWords, fieldDay, inAYear, where } from "./facts.js";
 
 const submit = text => html`<div class="actions"><button type="submit" class="btn go">${text}</button>${close("Not now")}</div>`;
-/** What a second person changes for somebody who is alone here. `set`: the names of the agents that are set up, none until AMC has read them. */
-export const second = (set = []) => html`<p>With another person here, somebody else says yes to the plans of your agents, not you. For the agents you have now this stays so, also when you take the person out again. A question that is open now is asked again.</p>${
-  set.length > 0 && html`<p>${new Intl.ListFormat("en-GB").format(set)} ${set.length === 1 ? "goes on as it is. Only the next change of its plan needs" : "go on as they are. Only the next change of a plan needs"} that yes.</p>`}`;
-const whenAlone = (alone) => alone && html`<div id="yAlone">${second()}</div>`;
+const warning = html`<p>Adding another person ends approval of your own work on projects for good. Open requests will be asked again. This cannot be undone.</p>`;
 
 const older = "Every AMC that opens this folder must have this version. An older one drops the day when it saves the list of accounts.";
 const day = (label, { value, required } = {}) => html`<label>${label}<input id="yDay" name="until" type="date" min="${fieldDay(Date.now())}" max="${inAYear()}" ${value && html`value="${value}"`} ${required && html`required`}></label>`;
 const lastDay = html`${day("Last day of this account (optional)")}<small>The account ends by itself at the end of that day. ${older}</small>`;
 
-export function invite(alone) {
+export function invite() {
   return html`<form class="y-invite" data-act="create">
     <h2>Invite someone</h2><label>First and last name (optional)
     <input id="yName" name="display" autocomplete="off" maxlength="128" autofocus></label>
@@ -30,7 +27,7 @@ export function invite(alone) {
     <label class="y-pick"><input type="radio" id="both" name="role" value="both"><span><strong>Approver and auditor</strong>
     <small>Can also check the rules.</small></span></label>
     <label class="y-pick"><input type="radio" id="viewer" name="role" value="look"><span><strong>Viewer</strong>
-    <small>Reads the pages. Changes nothing.</small></span></label></fieldset>${lastDay}${whenAlone(alone)}
+    <small>Reads the pages. Changes nothing.</small></span></label></fieldset>${lastDay}${warning}
     ${submit("Make the first password")}</form>`;
 }
 
@@ -129,13 +126,13 @@ export function answers(p, others) {
     ${day("Last day", { required: true })}<p>${older}</p>${submit("Let this person answer")}</form>`;
 }
 
-export function editRoles(user, alone) {
+export function editRoles(user) {
   return html`<form class="y-invite" data-act="saveRoles" data-val="${user?.username ?? ""}">
     <h2>${user ? `Change role for ${user.username}` : "Add a person"}</h2>
     ${!user && html`<label>Name for signing in<input id="addName" name="username" maxlength="64" required autocomplete="off"></label>
     <label>Name for signatures (optional)<input id="addFullName" name="fullName" maxlength="256" autocomplete="off"></label>
     <label>First password (at least 12 characters)<input id="addPass" name="password" type="password" required minlength="12" autocomplete="new-password"></label>
-    <small>At the first sign-in they choose one of their own.</small>${whenAlone(alone)}`}
+    <small>At the first sign-in they choose one of their own.</small>${warning}`}
     <fieldset><legend>Choose all the roles this person will have</legend>
     ${["OWNER","OPERATOR","APPROVER","AUDITOR","VIEWER"].map(role => html`<label class="y-pick">
     <input type="checkbox" id="role-${role}" name="roles" value="${role}" ${(user?.roles ?? ["VIEWER"]).includes(role) && html`checked`}>${rolesOf([role])}</label>`)}</fieldset>${!user && lastDay}
