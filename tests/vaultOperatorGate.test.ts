@@ -222,8 +222,8 @@ describe("governance signing from the remembered store asks first", () => {
     unlockWithRememberedPassphrase(workspace, env);
     prompt.mockResolvedValue({ sign: true });
     for (const path of ["score", "vault status", "user list", "verify", "keys list", "firewall status", "firewall events", "tools list",
-      "gateway status", "policy controls", "policy test", "connect hooks health", "down", "integrations source observe",
-      "trust pin-monitor", "pass list"]) await confirmRememberedUnlock(workspace, path);
+      "gateway status", "gateway verify-config", "policy controls", "policy test", "policy scope compile", "policy action logic compile", "connect hooks health", "down", "integrations source observe",
+      "trust pin-monitor", "trust freshness", "pass list"]) await confirmRememberedUnlock(workspace, path);
     expect(prompt, "governance reads that sign nothing (skeptic SK-6)").not.toHaveBeenCalled();
     for (const path of ["policy sign", "lease issue", "studio lan enable", "connect hooks install", "integrations source admit", "pass make"]) await confirmRememberedUnlock(workspace, path);
     expect(prompt).toHaveBeenCalledTimes(6);
