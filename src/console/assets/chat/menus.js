@@ -27,7 +27,6 @@ import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, inKB, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
 import { setupLines, takeSetup } from "./setups.js";
 import { startWith } from "./start.js";
-import { planned } from "./toolPick.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
 import { along, startsOver } from "./turns.js";
@@ -244,7 +243,7 @@ export const notReady = ({ can, ai }) => {
   if (ready && !ai) return "Choose an AI to see if it can use a folder.";
   if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
   if (message.includes("amc firewall enable")) return "Folder access is off.";
-  if (planned(can)) return message;
+  if (message === can.scope.planned?.message) return message; // its Setup leaves no folder
   const [, command] = /run: (.+)$/.exec(message) ?? [];
   return command ? `Not switched on yet. An owner can do it in the terminal: ${command}`
     : "The folder is not ready to be used right now.";
