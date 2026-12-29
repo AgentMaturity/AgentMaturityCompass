@@ -253,14 +253,14 @@ function showApprovals(world) {
 /* ---- drawing the page ---- */
 
 // Settings show the saved choice until AMC accepts the change.
-const CHOICES = "select[id]:enabled:not([multiple], [data-setting])";
+const keepChoice = field => field?.type === "select-one" && field.dataset.setting === undefined && !field.matches(":disabled");
 
 /** Draws the page and gives back what a person had in hand. */
 function redraw(page, content) {
   const first = Boolean(page.querySelector(".wait-note"));
   const focused = page.contains(document.activeElement) ? bookmark(document.activeElement) : undefined;
   const typed = typedWords(page);
-  const choices = page.querySelectorAll(CHOICES);
+  const choices = [...page.querySelectorAll("select[id]")].filter(keepChoice);
   const opened = [...page.querySelectorAll("details[id][open]")].map(({ id }) => id);
   const told = page.querySelector("[data-result]")?.textContent;
   const at = scrollY;
@@ -287,7 +287,7 @@ function putBackChoice(before) {
   const first = options.find(option => option.defaultSelected) ?? options.find(option => !option.matches(":disabled"));
   if (!picked || picked === first) return;
   const field = document.getElementById(before.id);
-  if (!field?.matches(CHOICES) || field.value !== first?.value) return; // The page chose something else.
+  if (!keepChoice(field) || field.value !== first?.value) return; // The page chose something else.
   // Some lists use the position as the value, so check what it names too.
   if ([...field.options].some(option => option.value === picked.value && option.label === picked.label && !option.matches(":disabled"))) field.value = picked.value;
 }
