@@ -11,3 +11,5 @@ A goal ends with its window: the round and the goal get a signed end, and the li
 `--ai` takes the name of a company as you write it, for example `LM-Studio` or `Azure_OpenAI`. When AMC does not know a name, it says so and shows the list.
 
 `amc session show` asks for the passphrase once when the words of a chat are locked. A script gets one line that says what opens them.
+
+A chat of the page that may use only some tools has the same tools when it goes on in the terminal.

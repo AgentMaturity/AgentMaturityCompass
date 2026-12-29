@@ -1,4 +1,5 @@
 /** What an earlier chat was begun with, so that `amc chat --session` and /resume go on with it as it is. */
+import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { askedBeforeAll } from "../harness/harnessRows.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -7,6 +8,8 @@ import { helperLimits } from "../settings/chat/helpers.js";
 import { programOptions } from "../settings/chatSettings.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { isPrivate } from "../studio/nativeTaskPrivate.js";
+import { nativeTaskTools } from "../studio/nativeTaskTools.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { companyName, mainAi } from "../you/aboutYouCompanies.js";
 import { leaveUnfit } from "./nativeChatDefaults.js";
@@ -30,10 +33,24 @@ function browserChat(workspace: string, id: string): NativeTaskDescriptor | unde
 
 export const isPrivateChat = (workspace: string, id: string): boolean => isPrivate(browserChat(workspace, id));
 
-function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
+const NO_TOOL_LEFT = "None of the tools that this chat may use works here any more. Go on with it in the browser.";
+
+/** What a person let this chat of the browser use, of the tools that the folder has today. A chat that has every tool of a new chat has no list of its own. */
+function chosenTools(workspace: string, chat: NativeTaskDescriptor): Pick<ChatSettings, "onlyTools"> {
+  const { principalId, agentId, toolNames: had } = chat, list = loadVerifiedToolsConfigSnapshot(workspace);
+  if (had === undefined || !list.signatureValid) return {}; // the start of the chat says what is wrong with the list
+  const { toolsNow, hadAll } = nativeTaskTools({ workspace, amcHome: undefined, unconfinedShell: false, validationConfig: undefined }), person = { principalId, agentId, demo: false };
+  if (list.digestSha256 === chat.toolsDigest ? toolsNow(person).toolNames!.every(name => had.includes(name)) : hadAll(person, chat, had)) return {};
+  const today = new Set(selectSupportedNativeTools(list).map(({ name }) => name)), left = had.filter(name => today.has(name));
+  if (left.length === 0) throw new Error(NO_TOOL_LEFT);
+  return { onlyTools: left.join(",") };
+}
+
+function choicesInBrowser(workspace: string, chat: NativeTaskDescriptor): ChatSettings {
+  const { provider, model, tools, maxSteps, maxTokens, settings, mcp } = chat;
   const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {}), helpers = tools === "workspace" ? helperLimits(settings ?? {}) : null;
   return {
-    provider, ...(provider === "stub" || model === null ? {} : { model }), tools: tools === "workspace" ? "workspace" : "none", maxSteps: String(maxSteps), maxTokens: String(maxTokens),
+    provider, ...(provider === "stub" || model === null ? {} : { model }), tools: tools === "workspace" ? "workspace" : "none", ...chosenTools(workspace, chat), maxSteps: String(maxSteps), maxTokens: String(maxTokens),
     ...Object.fromEntries(Object.entries(rest).flatMap(([key, value]) => value === undefined ? [] : [[key, String(value)]])),
     ...(helpers === null ? {} : { helpers: `${helpers.atOnce} ${helpers.minutes}` }), ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") }),
     ...(mcp === undefined ? {} : { servers: mcp.map(({ id, sha256 }) => ({ name: id, sha256 })) })
@@ -64,7 +81,7 @@ function wasAsked(workspace: string, sessionId: string, chat: NativeTaskDescript
 export function chatBegun(workspace: string, id: string): { readonly settings: ChatSettings | null; readonly browser: boolean; readonly sessionId: string; readonly asks: { readonly approvalMode?: "untrusted" } } {
   const chat = browserChat(workspace, id), sessionId = chat?.sessionId ?? id;
   if (isPrivate(chat)) throw new Error(PRIVATE_COPY);
-  return { settings: chat === undefined ? loadChatSettings(workspace, sessionId) ?? choicesInRecord(workspace, sessionId) : choicesInBrowser(chat), browser: chat !== undefined, sessionId,
+  return { settings: chat === undefined ? loadChatSettings(workspace, sessionId) ?? choicesInRecord(workspace, sessionId) : choicesInBrowser(workspace, chat), browser: chat !== undefined, sessionId,
     asks: wasAsked(workspace, sessionId, chat) ? { approvalMode: "untrusted" } : {} };
 }
 
