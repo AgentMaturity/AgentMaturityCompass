@@ -99,19 +99,19 @@ export async function openWays(api, { can, helpers, waiting = "", way = "", prov
   const may = api.me?.thisComputer ? "account" : facts.mine && api.me?.roles.includes("OWNER") ? "sign" : "";
   sheet = { ...facts, may, can, helpers, waiting, title, note, done, plan: state, found, step: "", limit: 10, days: 30 };
   document.getElementById("pop").addEventListener("close", closed);
-  if (provider) return choose(api, provider);
-  if (way && facts.mine) await open(api, way); else show(api);
+  if (provider && way !== "place") return choose(api, provider);
+  if (way && facts.mine) await open(api, way, provider); else show(api);
   if (state === undefined) void signIn.then((plan) => {
     if (!plan || sheet?.done !== done || !isOpen()) return; // an AMC without the plan, or a sheet that is closed
     if (sheet.step) sheet = { ...sheet, plan }; else change(api, { plan });
   });
 }
 
-/** One way, opened from the list. */
-function open(api, way) {
+/** One way, opened from the list. The field for an address begins with the program that the person looks at. */
+function open(api, way, which = sheet.pick) {
   if (way === "local") return look(api);
   if (way === PLAN && sheet.plan === "connected") return choose(api, PLAN);
-  return show(api, { step: way, way, whose: "", state: "" }, Boolean(way));
+  return show(api, { step: way, way, whose: "", state: "", ...(way === "place" && which && { which }) }, Boolean(way));
 }
 
 /** An AI can answer: the sheet closes, and the page goes on with it. */
