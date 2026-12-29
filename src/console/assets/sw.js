@@ -733,7 +733,7 @@ self.addEventListener("fetch", (event) => {
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match(req);
+          const cached = await caches.match(req) || await caches.match(url.pathname);
           const fallback = await caches.match(assetPath("home"));
           return cached || fallback || new Response("offline", { status: 503 });
         })

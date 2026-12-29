@@ -151,6 +151,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
       const { top, bottom, left, right } = element.getBoundingClientRect();
       return top > 60 && bottom < innerHeight && left >= 0 && right <= innerWidth + 1;
     });
+    await page.getByText("AMC looked over your set-up.").waitFor(); // the page draws again when AMC has answered
     await page.locator("#set-look-motion-row").scrollIntoViewIfNeeded();
     await page.evaluate(() => { scrollTo(0, document.documentElement.scrollHeight); });
     await page.evaluate(() => { location.hash = "workspace"; });

@@ -105,7 +105,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     const workspace = process.cwd(), typedIn = host.typedIn ?? workspace, place = gitFolder(typedIn, workspace, paths);
     const names = typedIn === workspace ? paths : (paths.length > 0 ? paths : ["."]).map(name => fileAsTyped(typedIn, place, name));
     const { files, leftOut, noLines, unknown, change } = readable(pipe ? changeFromPipe(await host.readPipe()) : opts.diff !== undefined ? changeFromFile(resolve(opts.diff))
-      : await changeFromGit(realpathSync(place), { against: opts.against, paths: names, enough, ...(host.fence === undefined ? {} : { backend: host.fence }) }), fromGit, fromGit ? fileAsTyped(place, workspace, ".") : ".");
+      : await changeFromGit(realpathSync(place), { against: opts.against, paths: names, enough, ...(place !== workspace && { readDeny: [join(workspace, ".amc")] }), ...(host.fence === undefined ? {} : { backend: host.fence }) }), fromGit, fromGit ? fileAsTyped(place, workspace, ".") : ".");
     const beside = [...(unknown.length > 0 ? [words.NOT_KNOWN(unknown)] : []), ...(leftOut.length > 0 ? [words.LEFT_OUT(leftOut)] : []),
       ...(noLines.length > 0 ? [words.NO_LINES(noLines)] : []), ...(change.tooLarge.length > 0 ? [words.TOO_LARGE_ALONE(change.tooLarge, opts.against)] : [])];
     const about = { notReviewed: change.tooLarge, leftOut, noLines, unknownToGit: unknown };

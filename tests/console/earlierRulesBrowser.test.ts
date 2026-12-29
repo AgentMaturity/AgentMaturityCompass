@@ -27,6 +27,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
       if (enabled) {
         expect(await folder.innerText()).toContain("./workspace/");
         expect(await folder.innerText()).toContain("tries out");
+        const box = page.locator("#pop"), copy = box.locator('[data-act="copy-folder"]');
+        expect(await copy.innerText()).toContain((await folder.innerText()).split("\n").at(-1));
+        await copy.click(); // this folder has no Git, and a copy would not help here
+        await box.getByText("in one place at most").waitFor();
+        expect(await box.innerText()).not.toContain("Git");
+        expect(await box.getByRole("link", { name: review }).getAttribute("href")).toBe(url);
       } else expect(await folder.isDisabled()).toBe(true);
       await page.keyboard.press("Escape");
 

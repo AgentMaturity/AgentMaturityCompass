@@ -111,7 +111,7 @@ function localReview(route: A4Route, projectId: string, input: z.infer<typeof st
     action, activeEntry, registrySha256: snapshot.state === "verified" ? snapshot.digestSha256 : null };
   const reviewDigest = sha256Hex(canonicalize(review));
   const view = { projectId, jurisdiction: input.jurisdiction, dataClasses: classes, backend, action, previousPlan, allowOfflineProbe,
-    ais: declaredAis(registry).map(({ provider, place, basisKind }) => ({ provider, jurisdiction: place, basisKind })),
+    ais: declaredAis(registry).map(({ provider, place, basisKind, address }) => ({ provider, jurisdiction: place, basisKind, ...(address === undefined ? {} : { address }) })),
     allowDeviceExample, deviceModel: reviewedDeviceModel(registry, input.jurisdiction),
     providerAccess: registry.destinations.some(row => row.channels.includes("provider")), reviewDigest };
   if (input.action === "inspect") return { ...view, status: "REVIEW", registrySha256: review.registrySha256 };

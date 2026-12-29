@@ -2,14 +2,16 @@ import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { aiDestinations, type AiDeclaration } from "../../src/residency/allowedAis.js";
 import { initDestinationRegistry } from "../../src/residency/destinationRegistry.js";
-import { activateStorageFixturePlan } from "../helpers/activateStorageFixturePlan.js";
+import { activateStorageFixturePlan, fixtureProfile } from "../helpers/activateStorageFixturePlan.js";
+import { installFixtureStorage } from "../helpers/regulatedStorageFixture.js";
 import { team, type Team } from "./a4Journey.js";
 
-/** A local page list with the activated fixture's exact profile and storage scope. */
-export function aiReviewWorkspace(ais: AiDeclaration[] = []): Team {
+/** A local page list with the fixture's exact profile and storage scope. While its plan is `active`, a new AI needs two more people. */
+export function aiReviewWorkspace(ais: AiDeclaration[] = [], active = true): Team {
   const people = team();
   const { workspace } = people;
-  activateStorageFixturePlan(workspace);
+  if (active) activateStorageFixturePlan(workspace);
+  else installFixtureStorage(workspace, fixtureProfile());
   const path = ".amc/residency/a4-" + "a".repeat(64) + ".json";
   copyFileSync(join(workspace, "deployment-profile.json"), join(workspace, path));
   initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1",

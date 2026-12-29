@@ -4,7 +4,7 @@ import { read, readGreeting } from "../home/read.js";
 import { fill, html } from "../look/html.js";
 import { ALONE_TEXT_BYTES, composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
-import { refused } from "../look/parts/aiRules.js";
+import { refused, whyRefused } from "../look/parts/aiRules.js";
 import { earlierFolder, reviewWorking } from "../self/parts.js";
 import { modelOf, noFolderHere, offerOf, whyOlder } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
@@ -86,7 +86,7 @@ export function setupProblem(view) {
   if (readOnly) return "Only an operator or owner can send messages.";
   if (pending) return "Refresh status before sending.";
   const task = chat?.task, offer = offerOf(can, ai);
-  if (offer?.refused === "rules") return refused;
+  if (offer?.refused === "rules") return whyRefused(offer);
   const pin = task?.validationSelection ?? settings?.validation;
   if (stale) return "Refresh the chat before sending.";
   if (changing || view.heldQuestion) return "One moment. AMC is getting this chat ready.";
@@ -124,19 +124,19 @@ export const folderRule = "Normally the AI can read and list files without askin
 /** What a set-up says in the place of the usual rule. */
 const ASKING = { untrusted: "This set-up asks you before every step.", plan: "This set-up only reads and plans. It changes nothing." };
 
-function permissions({ scope, limits, shell, earlier }, folder, task, tune, setup, settings, picker = "") {
+function permissions({ scope, limits, shell, earlier, stricter }, folder, task, tune, setup, settings, picker = "") {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
   const copy = task ? task.folderCopy : settings?.folderCopy;
   if (task?.copyGone) return ""; // its line in the box says so
-  if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. ${earlier ? "The earlier rules apply there too." : "It reads and changes files there and asks you as usual."} It runs no commands, tool programs or helpers.</p>
+  if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. ${earlier ? "The earlier rules apply there too." : stricter ? "The same stricter rules apply there." : "It reads and changes files there and asks you as usual."} It runs no commands, tool programs or helpers.</p>
     ${task && html`<p><a class="link" href="${changesLink(task)}">Take its changes over, or remove the copy</a></p>`}`;
   const actions = toolGroups(scope.tools, task ? task.toolNames : settings?.toolNames ?? setup?.toolNames).map(({ label }) => label);
   const chosen = { ...setup?.settings, ...task?.settings, ...tune };
   if (chosen["chat.helpers"]) actions.push(chosen["chat.helpers.may"] === "chat" ? "Send out helpers that may do the same, and ask you the same way" : "Send out helpers that read");
   const asking = ASKING[setup?.asking];
-  const rule = asking ? asking + " Who has to say yes stands in " : earlier ? "The earlier rules limit these tools. " : folderRule;
+  const rule = asking ? asking + " Who has to say yes stands in " : earlier ? "The earlier rules limit these tools. " : stricter ? "Stricter rules limit these tools. " : folderRule;
   return html`<p>${rule}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
     ${actions.length > 0 && html`<ul class="${picker && "simple-only"}">${actions.map((label) => html`<li>${label}</li>`)}</ul>`}
     ${scope.planned ? html`<p>The Setup of this agent names these tools. Its chats get no others.</p>` : !scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
@@ -184,7 +184,7 @@ export function taskSetup({ can, ai, tune = undefined, agent: id, agents = /** @
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
     <label>AI<select id="nativeTaskProvider" name="provider"><option value="">Choose an AI</option>
-      ${can.providers.map(p => html`<option value="${p.id}"${p.refused && html` disabled`}${offer?.id === p.id && html` selected`}>${providerLabel(p.id)}${p.refused && " · " + refused}</option>`)}
+      ${can.providers.map(p => html`<option value="${p.id}"${p.refused && html` disabled`}${offer?.id === p.id && html` selected`}>${p.addressChange ?? html`${providerLabel(p.id)}${p.refused && " · " + refused}`}</option>`)}
     </select></label><label>Model name<input id="nativeTaskModel" name="model" value="${ai?.model}" maxlength="200"
       ${(!offer || offer.model === "fixed") && html` disabled`}></label>
     <p id="nativeTaskCredential">${offer?.credential?.configured === false && (offer.credential.problem ?? `Configure ${offer.credential.ref} in Connections.`)}</p>

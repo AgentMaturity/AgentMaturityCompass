@@ -132,6 +132,20 @@ describe("provider section", () => {
     expect(providerObservations(built).unverifiable).toEqual([expect.objectContaining({ kind: "provider-record", id: "anthropic" })]);
   });
 
+  it("takes the declaration for the exact port, and at a shared server the one that names the provider", () => {
+    const { ws, authority } = workspace();
+    processors(ws, { baseUrl: ORIGIN + "/claude" });
+    const requests = served().map(request => ({ ...request, baseUrl: ORIGIN + "/claude" }));
+    const row = (id: string, port: number, path: string, jurisdiction: string) => ({ ...destination(id, ["api.anthropic.invalid"]),
+      match: { hosts: ["api.anthropic.invalid"], pathPrefixes: [path], port }, region: { jurisdiction, code: "declared-by-owner" } });
+    residency(ws, [row("a4-ai-openai", 443, "/", "US"), row("a4-ai-anthropic", 443, "/claude", "DE")]);
+    const built = section(ws, authority, requests);
+    expect(gapsOf(built)).toEqual([]);
+    expect(built.records[0]!.declared.residency).toEqual([expect.objectContaining({ destinationId: "a4-ai-anthropic", jurisdiction: "DE" })]);
+    residency(ws, [row("a4-ai-anthropic", 8443, "/claude", "DE")]);
+    expect(gapsOf(section(ws, authority, requests))).toEqual([`No single signed residency declaration with a region matches ${ORIGIN}.`]);
+  });
+
   it("treats registers signed by a key other than the captured configuration key as unverified", () => {
     const { ws, authority } = workspace();
     processors(ws);

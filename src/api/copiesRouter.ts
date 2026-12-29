@@ -41,8 +41,8 @@ function placeOf(workspace: string, chat: NativeTaskDescriptor, nothing: string)
   return { workspace, name: chat.folderCopy };
 }
 
-/** Why this folder cannot be copied for a chat of this agent, or null. */
-const whyNot = (workspace: string, agentId: string | undefined): string | null => whyNoCopy(workspace) ?? whyNotInCopy(workspace, resolveAgentId(workspace, agentId));
+/** Why this folder cannot be copied for a chat of this agent, or null. Its own rules come first: Git would not help then. */
+const whyNot = (workspace: string, agentId: string | undefined): string | null => whyNotInCopy(workspace, resolveAgentId(workspace, agentId)) ?? whyNoCopy(workspace);
 
 export async function handleCopiesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");

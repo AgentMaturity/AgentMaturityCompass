@@ -9,7 +9,7 @@ import * as change from "../src/review/changeText.js";
 import { workFolder } from "../src/setup/homeFolder.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { askFolder } from "./helpers/askFolder.js";
-import { openFence } from "./helpers/openFence.js";
+import { openFence, type Fenced } from "./helpers/openFence.js";
 
 const confirm = vi.hoisted(() => vi.fn());
 vi.mock("inquirer", async original => {
@@ -166,8 +166,10 @@ describe("a project with its own Git below the chosen workspace", () => {
     writeFileSync(join(folder, name), `after in ${name}\n`);
   };
   /** Real Git, without the fence, because not every computer has one. */
+  const asked: Fenced[] = [];
   const review = async (...words: string[]) => {
-    vi.spyOn(change, "changeFromGit").mockImplementation((folder, wanted) => real(folder, { ...wanted, backend: openFence() }));
+    asked.splice(0);
+    vi.spyOn(change, "changeFromGit").mockImplementation((folder, wanted) => real(folder, { ...wanted, backend: openFence(asked) }));
     here.ai.replies = [sent => `VERDICT ${/VERDICT ([0-9a-f]{32}) CLEAN/.exec(sent.messages[0]!.content)![1]} CLEAN`];
     const answer = await run("review", ...words);
     return { ...answer, got: here.ai.sent.map(one => one.messages.at(-1)!.content).join("\n") };
@@ -184,6 +186,8 @@ describe("a project with its own Git below the chosen workspace", () => {
       expect(answer.out, answer.errors).toBe("The AI found nothing to repair in 1 file. This is advice; it approves nothing.\n");
       expect(answer.got).toContain("+after in code.js");
       expect(answer.got).not.toContain("outer.txt");
+      expect(asked.length).toBeGreaterThan(0);
+      for (const one of asked) expect(one.closed).toEqual([join(here.folder, ".amc")]);
       expect(process.cwd()).toBe(here.folder);
     }
   });

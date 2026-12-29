@@ -18,7 +18,7 @@ A Claude plan works only in Anthropic's own program, Claude Code. AMC can watch 
 
 An AI on this computer can answer at another address than usual. Press **Type its address** in the same place. An owner signs the address, because it counts for everybody in the folder. In a terminal, choose **Type the address of an AI on this computer** in the first list.
 
-If the folder has a signed list of AIs, check that it includes the new address. When Chat says the AI moved, ask an owner to [renew the list](CONSOLE.md#which-ais-may-answer).
+If the folder has a signed list of AIs, check that it includes this AI. Another port on this computer needs no new list. When Chat says the AI moved, ask an owner to [renew the list](CONSOLE.md#which-ais-may-answer).
 
 Paste a key only into the field that asks for one, never into a message. In a terminal:
 

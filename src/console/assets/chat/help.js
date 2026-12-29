@@ -4,7 +4,7 @@ import { deliver } from "./send.js";
 import { modelsOf, nextAi } from "./server.js";
 import { again, ask, askedHere, newNumber, question, refuse } from "./ask.js";
 import { known, onThisComputer } from "./ais.js";
-import { field, keepDraft, write } from "./bar.js";
+import { field, goesOnIn, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { pinAlong } from "./marks.js";
@@ -88,6 +88,7 @@ async function goNext(api, takeOver) {
     api.set({ changing: false, chats: put(api.state.chats, child, chat.task.taskId) });
     const { files } = api.state;
     keepDraft(chat.task.taskId, field()?.value ?? ""); // only what stands in the field goes along: the question went with the copy
+    goesOnIn(chat.task.taskId, child.taskId);
     await openChat(api, child.taskId, "replaceState", false, true);
     if (files.length > 0 && api.state.open === child.taskId) api.draw({ files });
     if (wanted && !web) api.toast("This AI cannot search here. Only this chat is selected.");
