@@ -18,7 +18,7 @@ describe("approval signature requirements", () => {
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") it("a plain network origin never offers or sends a signing password even if a statement is returned", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const { build } = await import("esbuild");
-  const bundle = await build({ entryPoints: ["src/console/assets/approvalSign.js"], bundle: true, format: "iife", globalName: "Signing", write: false });
+  const bundle = await build({ entryPoints: ["dist/console/assets/approvalSign.js"], bundle: true, format: "iife", globalName: "Signing", write: false });
   const browser = await (process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium).launch({ headless: true });
   const sent: string[] = [];
   try {

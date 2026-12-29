@@ -254,6 +254,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the job editor loads the 
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner starts a tuning cycle, then reopens Aspire without replacing the recorded release", async () => {
   const { Journey } = await import("./a4Journey.js");
+  const { planPost } = await import("../console/look/planWorld.js");
   const { cleanupGovernanceFixtures } = await import("../governor/governanceFixture.js");
   const { studioProject } = await import("./studioProject.js");
   try {
@@ -280,9 +281,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner starts a tuning 
       };
       page.on("request", req => {
         const path = new URL(req.url()).pathname;
-        if (req.method() === "POST" && !path.endsWith("/presence")) posts.push(path);
+        if (planPost(path, req.method())) posts.push(path);
       });
+      const here = page.waitForRequest(req => req.method() === "POST" && new URL(req.url()).pathname === "/auth/here");
       await tool("Score").click();
+      expect((await here).postDataJSON()).toEqual({});
       await check(panel).toContainText("Agent maturity");
       // This profile came from Aspire's actual Build. No evidence of a real deployment is supplied.
       const assessment = page.waitForResponse(row => row.url().endsWith("/api/v1/score/run"));
