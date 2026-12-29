@@ -13,7 +13,7 @@ import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
 import { questionIn } from "./forThisChat.js";
 import { fitSaid, saidPart } from "./finder.js";
-import { writing } from "./live.js";
+import { planDone, writing } from "./live.js";
 import { isAway, isPinned, shown } from "./marks.js";
 import { dot, isNew, toNews } from "./news.js";
 import { FILTERS, groupsOf, ORDERS } from "./order.js";
@@ -61,9 +61,9 @@ function about(task, state) {
   const current = task.taskId === open;
   const shown = current && chat ? chat.task : task, no = current && declined !== undefined && declined === shown.handed?.turn;
   const wait = waitingLine(shown, decisions, current && stale) || (no ? "" : asksLine(shown));
-  const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
-  const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? asksAgain(current && chat ? chat.task : task) ? "asks again soon" : "is writing" : time;
-  const who = [ofAgent(task, state) && itsAgent(task.agentId, state), task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
+  const resting = task.archived || planDone(task) || !task.queue && ["idle", "released"].includes(task.state), plan = task.queue?.plan && writing(task);
+  const time = when(task.updatedAt), status = resting ? time : withWork(task) && !plan ? taskStateLabel(task) + " · " + time : writing(task) ? asksAgain(current && chat ? chat.task : task) ? "asks again soon" : "is writing" : time;
+  const who = [ofAgent(task, state) && itsAgent(task.agentId, state), task.queue?.plan && "Your plan", task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
   return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
 }
 function entry(task, state, more = "", below = 0) {

@@ -254,9 +254,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskQueue: object({ state: { type: "string", enum: STUDIO_QUEUE_STATES }, attempt: { ...integer, maximum: 3 },
       teardown: { type: ["string", "null"], enum: ["sealed", "released", "not-started", "unconfirmed", null] },
       reason: nullableString, ts: integer, epoch: { type: ["integer", "null"], minimum: 0 }, eventId: string,
+      plan: { const: true, description: "A signed plan of the person asked this at its time (docs/NATIVE_SCHEDULES.md)." },
       verdict: object({ role: { const: "verifier" }, scope: { const: "file-digests" }, claimed: bool, fingerprint: digest,
         status: { type: "string", enum: ["passed", "did-not-pass"] }, count: { type: "integer", minimum: 1, maximum: 8 } })
-    }, undefined, ["verdict"]),
+    }, undefined, ["verdict", "plan"]),
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
       title: { ...string, description: "The name that the person gave, or the first words of the first message." },
       named: { const: true, description: "The person gave the title. Without this field the title holds words of the chat." },

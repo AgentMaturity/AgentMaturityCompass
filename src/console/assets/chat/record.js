@@ -5,7 +5,7 @@ import { cmd, line } from "../look/kit.js";
 import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabel, waitingForPin, usageFacts } from "../nativeTasksView.js";
 import { evidence } from "../run/trials.js";
 import { onWeb, setupProblem, withWork } from "./setup.js";
-import { writing } from "./live.js";
+import { planDone, writing } from "./live.js";
 import { act, options, read } from "./server.js";
 import { serverWords } from "./fails.js";
 import { failFor, leave, learnMore, now, openChat, put } from "./flow.js";
@@ -67,9 +67,14 @@ function detail(t, quiet) {
     <a href="./evidence?agent=${encodeURIComponent(t.agentId)}">Workspace evidence</a></details>`;
 }
 
+const NO_WHOLE = "It got no whole answer. The page Schedules says when AMC asks again.";
+/** What a plan did, in the words of its person. A reason that needs a look keeps its own words. */
+const planWords = (q) => ({ FAILED: NO_WHOLE, DEAD_LETTER: NO_WHOLE, CANCELLED: "It was stopped." })[q.teardown === "unconfirmed" ? "" : q.state] ?? queueWords(q);
 function background(t) {
   const q = t.queue;
-  if (!q) return "";
+  if (!q || planDone(t)) return "";
+  if (q.plan) return writing(t) && ["QUEUED", "CLAIMED", "RUNNING"].includes(q.state) ? html`<div id="nativeTaskRecovery"><p>AMC asks this by itself now, by your plan.</p></div>`
+    : html`<div id="nativeTaskRecovery"><p>AMC asked this by itself, by your plan. ${planWords(q)}</p><p class="pro">Queue record ${q.eventId}</p></div>`;
   const check = q.verdict;
   return html`<div id="nativeTaskRecovery"><p>${queueWords(q)} Attempt ${q.attempt} · ${
     ({ sealed: "Session sealed", released: "Released", "not-started": "Never started", unconfirmed: "Cleanup unconfirmed" })[q.teardown]}</p>
@@ -111,7 +116,7 @@ export function record(view) {
   const attention = unread || t.error || t.failure || t.state === "failed" || t.turnEndReason && t.turnEndReason !== "complete"
     || ["failed", "anchored-prefix"].includes(t.verification) || ["pending", "failed", "unavailable"].includes(t.validation?.status)
     || CHECKS.includes(t.completion?.reason);
-  const quiet = !attention && !busy && !t.queue && !t.trial;
+  const quiet = !attention && !busy && (!t.queue || planDone(t)) && !t.trial;
   const state = html`<strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>`;
   const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
         A record does not tell you whether the answer is correct.</p>${verdict(t, view.fail)}`;
@@ -119,10 +124,10 @@ export function record(view) {
       ${!view.pending && html`<button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`}`; // admission.js has one of its own then
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
     ${t.trial && reviews(view.reviews)}
-    ${!quiet && state}
+    ${!quiet && !t.queue?.plan && state}
     ${stale ? html`<p id="nativeTaskError">${view.notice}</p><p id="nativeTaskUsage">Current status is unconfirmed.</p>` : html`
       ${background(t)}${t.recovery && html`<p id="nativeTaskRecovery" data-native-recovery-state="${t.recovery.state}">${t.recovery.message}</p>`}
-      ${t.resumeBlockedReason && html`<p>${t.resumeBlockedReason}</p>`}
+      ${t.resumeBlockedReason && !t.queue?.plan && html`<p>${t.resumeBlockedReason}</p>`}
       ${!view.turns.length && !t.trial && requests(view)}
       ${!busy && !quiet && outcome}${detail(t, quiet && html`${state}${outcome}${checked}`)}`}
     ${busy && html`<button class="c-act" type="button" data-act="latest">Jump to new activity</button>`}

@@ -431,9 +431,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       ["RUNNING", "WAITING_APPROVAL"].includes(head.state) ? "running" : task.state;
     const completion = task.completion?.status === "checks-passed" && head.state !== "VERIFIED"
       ? { status: "not-verified" as const, reason: "missing-record" as const, turn: task.completion.turn } : task.completion;
-    return { ...task, ...(completion ? { completion } : {}), queue: queueView(head), state, canResume: false,
+    return { ...task, ...(completion ? { completion } : {}), queue: { ...queueView(head), ...(planned(head) && { plan: true as const }) }, state, canResume: false,
       error: unattended && task.verification !== "failed" ? null : task.error,
-      resumeBlockedReason: "Studio controls this detached task. Review its queue record before starting new work." };
+      resumeBlockedReason: planned(head) ? "AMC asked this by itself, by your plan." : "Studio controls this detached task. Review its queue record before starting new work." };
   }
   function manual(actor: NativeTaskActor, id: string, allow: boolean | "retirement" = false) {
     const d = descriptors.read(id);
