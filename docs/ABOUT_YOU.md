@@ -46,7 +46,7 @@ Write "Remember that I work in Hamburg." in a chat. Under your question AMC asks
 
 For this, the page looks at the first words of the message that you typed: "Remember that", "Remember:", "From now on", "Merk dir:", "Merk dir, dass", "Ab jetzt" and words like them. It looks at no answer, no file and no message from a helper, no AI decides about it, and nothing goes out for it.
 
-In the terminal chat, type `/remember I work in Hamburg.` and AMC asks the same.
+The terminal chat offers it under the answer: `/remember e` keeps the sentence for every chat, and `/remember f` only in this folder. You can also type `/remember I work in Hamburg.`, and AMC asks the same.
 
 While About you is paused, AMC keeps no such line for every chat, because no AI would get it.
 

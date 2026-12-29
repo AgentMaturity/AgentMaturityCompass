@@ -65,7 +65,7 @@ amc sessions list             # your chats by name
 
 The first time you choose an AI from a list. After that `amc` opens the chat with the AI that you used last. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
 
-In the chat, type `/` for everything you can do and `/exit` to leave. `/model` changes the AI.
+In the chat, type `/` and the commands stand below the line. `/exit` leaves, and so does `exit` alone. `/model` changes the AI.
 
 ### AMC beside your chat
 

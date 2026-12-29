@@ -271,7 +271,7 @@ amc session changes <chat> --answer 3     # one answer alone; "last" for the new
 amc session changes --git                 # all open changes of the Git folder
 ```
 
-In `amc chat`, type `/diff` for the last answer, `/diff 3` for answer 3, `/diff chat` for the whole chat and `/diff git` for the Git folder.
+In `amc chat`, type `/diff` for the last answer, `/diff 3` for answer 3, `/diff chat` for the whole chat and `/diff git` for the Git folder. A goal has a record of its own. When one ran after the last answer, `/diff` says so and names `/diff git`.
 
 On the page, press "What changed" under an answer of a chat that works in a folder. The menu of the chat has the same for the whole chat. The page shows the files, their lines, which AI answered, who said yes and when, and whether the checks passed. What the record does not say is left out. With "Pro" switched on, the page also shows two columns, the whole chat and all open changes of the Git folder. Only the person of the chat can open the page, and only on the computer where AMC runs.
 
@@ -340,7 +340,7 @@ This view only reads. It does not follow links and shows nothing outside the fol
 
 ### Prepare a pull request
 
-After a commit, an owner who chose Pro presses "Prepare a pull request…" on the page "Changes". In `amc chat`, type `/pr`. The title is the first line of the last commit. The text names what you asked for, the commits and files of the branch, and what the checks said after the last answer that changed files. Files that usually hold keys are not named, and text that looks like a key is hidden. You can change both and copy them.
+After a commit, an owner who chose Pro presses "Prepare a pull request…" on the page "Changes". In `amc chat`, type `/pr`, also before your first question. The title is the first line of the last commit. The text names what you asked for, the commits and files of the branch, and what the checks said after the last answer that changed files. Files that usually hold keys are not named, and text that looks like a key is hidden. You can change both and copy them.
 
 AMC reads the address of `origin` and says in words where the branch goes: the server, the owner and the repository. It shows `git push -u origin <branch>` to copy and, for GitHub and GitLab, a link to the page for a new pull request. Your own browser opens it; title and text are not part of the link. AMC never offers a forced push. A name or a password in the address of the server is not shown. On the main branch, without a server, and when Git reads from one server and sends to another, AMC says what to do instead of showing the link.
 

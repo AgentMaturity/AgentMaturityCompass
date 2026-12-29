@@ -353,7 +353,7 @@ Every helper has a signed record of its own in the evidence of the workspace, wi
 
 A new `amc chat` follows the same switch. With **May use helpers** on, its AI can send out helpers when the chat has the tools of the folder. The first lines say how many at once, and for how long.
 
-- `amc settings set chat.helpers on` switches it on for all new chats. `amc chat --set chat.helpers=on` does it for one chat.
+- `amc settings set chat.helpers on` switches it on for all new chats. `amc chat --set chat.helpers=on` does it for one chat. When you ask for a helper in a chat without helpers, AMC names this command under the answer.
 - In the terminal helpers only read, and they think like the chat. The first lines say so, also when the page allows them more.
 - The chat shows a helper as a step, "Asked a helper:" with its task. `/show 1` opens what it said.
 - When the chat asks you before everything, a helper asks too, under its own name.
