@@ -29,7 +29,8 @@ import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHe
 import type { ApiRouteContext } from "./index.js";
 
 const pins = { expectedRegistrySha256: z.string().regex(/^[a-f0-9]{64}$/), clientRequestId: clientRequestIdSchema };
-const update = z.union([z.strictObject({ ...pins, ais: aisSchema }),
+// `addresses`: what the page showed. AMC only compares it and takes the address itself from the workspace.
+const update = z.union([z.strictObject({ ...pins, ais: aisSchema, addresses: z.record(z.string(), z.string()).optional() }),
   z.strictObject({ ...pins, approvalRequestId: z.string().regex(/^apprreq_[a-f0-9]{32}$/) })]);
 const manual = "An operator wrote this list. Change it with amc residency init.";
 const placeOf = (registry: DestinationRegistryV1) => registry.destinations.find(d => d.destinationId === "a4-local")?.region?.jurisdiction ?? null;
@@ -127,6 +128,8 @@ function change(ctx: ApiRouteContext, owner: string, input: z.infer<typeof updat
       const approved = "approvalRequestId" in input ? approvedAis(workspace, snapshot, input.approvalRequestId) : null;
       const ais = "ais" in input ? input.ais : approved!.payload.ais;
       const next = aiReplacement(workspace, registry, ais, catalogTerms()?.jurisdictions ?? []);
+      // The owner said yes to the addresses on the page. An AI that stands elsewhere by now needs a new yes.
+      if ("ais" in input && declaredAis(next, false, registry).some(ai => ai.address !== input.addresses?.[ai.provider])) throw changed();
       const { added, changed: revised } = aiChanges(aiDeclarationsOf(registry), aiDeclarationsOf(next, ais));
       const needsYes = active !== null && (added.length > 0 || revised.length > 0);
       const record = (registrySha256: string, approvalRequestId: string | null) =>

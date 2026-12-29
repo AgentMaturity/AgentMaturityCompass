@@ -1,4 +1,4 @@
-// The answers on the paper are the only source of the request. No address comes from the browser.
+// The answers on the paper are the only source of the request. An address goes back only to say which one the paper named.
 export const reasons = { contract: "A contract with the company", decision: "An official decision", other: "Something else" };
 export const listPath = "/api/v1/policy/allowed-ais";
 export const changed = "It changed while you were reading. Open it again.";

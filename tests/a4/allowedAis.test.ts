@@ -69,7 +69,7 @@ test("an owner renews a moved AI at its new host with two other people's approva
     ais: [{ provider: "lmstudio", addressChange: message }], choices: [{ provider: "lmstudio", allowed: false }] });
   const options = await a4(workspace, alice, "GET", "/api/v1/native-tasks/options", undefined, { local: true, router: handleNativeTasksRoute });
   expect(options.body.data!.providers).toContainEqual(expect.objectContaining({ id: "lmstudio", refused: "rules", addressChange: message }));
-  const proposal = await rules({ clientRequestId: requestId(), expectedRegistrySha256, ais: [studio] });
+  const proposal = await rules({ clientRequestId: requestId(), expectedRegistrySha256, ais: [studio], addresses: { lmstudio: "127.0.0.2" } });
   expect(proposal.status).toBe(202);
   const { approvalRequestId } = proposal.body.data!.waiting as { approvalRequestId: string };
   expect(() => ask(moved)).toThrow(EgressBlocked);
@@ -86,23 +86,24 @@ test("an owner renews a moved AI at its new host with two other people's approva
   expect(() => ask(studioUrl)).toThrow(EgressBlocked);
   expect((await rules()).body.data).toMatchObject({ state: "ready", canChange: true, ais: [{ addressChange: message }] });
   const expected = (await rules()).body.data!.registrySha256;
-  const renew = () => rules({ clientRequestId: requestId(), expectedRegistrySha256: expected, ais: [studio] });
-  expect((await renew()).status).toBe(202);
+  const renew = (lmstudio: string) => rules({ clientRequestId: requestId(), expectedRegistrySha256: expected, ais: [studio], addresses: { lmstudio } });
+  expect((await renew("127.0.0.1")).status).toBe(202);
   await addresses(workspace, { lmstudio: "http://127.0.0.3:45678" });
-  expect((await renew()).body.data?.waiting).toMatchObject({ status: "PENDING", yes: 0, needed: 2 });
+  expect((await renew("127.0.0.1")).body.code).toBe("AI_LIST_CHANGED");
+  expect((await renew("127.0.0.3")).body.data?.waiting).toMatchObject({ status: "PENDING", yes: 0, needed: 2 });
 }, 120_000);
 
 test("an AI moved back to this computer needs fresh answers and two new votes", async () => {
   const { workspace, alice } = aiReviewWorkspace();
   const rules = ownerList(workspace, alice);
   const expectedRegistrySha256 = (await rules()).body.data!.registrySha256;
-  const propose = (ai: object) => rules({ clientRequestId: requestId(), expectedRegistrySha256, ais: [ai] });
+  const propose = (ai: object, named?: object) => rules({ clientRequestId: requestId(), expectedRegistrySha256, ais: [ai], addresses: named });
   const remote = await propose({ provider: "openai", jurisdiction: "DE", basis: { kind: "contract", reference: "Terms", reviewedBy: "Lee" } });
   expect(remote.status).toBe(202);
   const pending = remote.body.data!.waiting as { approvalRequestId: string };
   await addresses(workspace, { openai: studioUrl + " FIRM_AI_API_KEY" });
   expect((await rules()).body.data!.waiting).toBeNull();
-  const fresh = await propose({ provider: "openai", jurisdiction: "US" });
+  const fresh = await propose({ provider: "openai", jurisdiction: "US" }, { openai: "127.0.0.1" });
   expect(fresh.status).toBe(202);
   expect(fresh.body.data!.waiting).toMatchObject({ status: "PENDING", yes: 0, needed: 2,
     approvalRequestId: expect.not.stringMatching(pending.approvalRequestId), ais: [{ onThisComputer: true, place: "US" }] });
@@ -123,11 +124,11 @@ async function shownInTerminal(workspace: string, id: string, who?: { userId: st
     return String(log.mock.calls.at(-1)?.[0]);
   } finally { log.mockRestore(); cwd.mockRestore(); }
 }
-/** The owner asks for this list, two others say yes, and the owner uses it. Gives back what the two read before. */
+/** The owner asks for this list at these addresses, two others say yes, and the owner uses it. Gives back what the two read before. */
 async function allowed({ workspace, bob, owner }: ReturnType<typeof aiReviewWorkspace>, rules: ReturnType<typeof ownerList>, ais: object[],
-  before?: (id: string) => Promise<void>) {
+  named?: Record<string, string>, before?: (id: string) => Promise<void>, agreed?: (use: () => ReturnType<typeof rules>) => Promise<void>) {
   const expectedRegistrySha256 = (await rules()).body.data!.registrySha256;
-  const asked = await rules({ clientRequestId: requestId(), expectedRegistrySha256, ais });
+  const asked = await rules({ clientRequestId: requestId(), expectedRegistrySha256, ais, addresses: named });
   expect(asked.status, String(asked.body.error)).toBe(202);
   const waiting = asked.body.data!.waiting as { approvalRequestId: string; ais: object[] }, { approvalRequestId } = waiting;
   const call = approvalCallFor(workspace, listApprovalRequests({ workspace, agentId: "default" })
@@ -136,7 +137,9 @@ async function allowed({ workspace, bob, owner }: ReturnType<typeof aiReviewWork
   for (const { userId } of [bob, owner]) decideApprovalForIntent({ workspace, approvalId: approvalRequestId,
     agentId: "default", reviewerAuthentication: "authenticated", decision: "APPROVED", mode: "EXECUTE", reason: "Checked the address",
     userId, userRoles: ["OWNER"], username: activeUserRecord(workspace, userId)!.username });
-  expect((await rules({ clientRequestId: requestId(), expectedRegistrySha256, approvalRequestId })).status).toBe(200);
+  const use = () => rules({ clientRequestId: requestId(), expectedRegistrySha256, approvalRequestId });
+  await agreed?.(use);
+  expect((await use()).status).toBe(200);
   return { title: call.title, paper: JSON.parse(call.aiReview).paper as { ais: Record<string, unknown>[] }, waiting: waiting.ais };
 }
 const records = (workspace: string) => readFileSync(join(workspace, ".amc/studio/audit/human.log"), "utf8").split("\n")
@@ -149,7 +152,7 @@ test("two people allow an AI elsewhere at one exact address, and another server,
   const ask = (address: string) => checkEgress({ workspace, channel: "provider", providerId: "openai", url: "https://" + address + "/v1/chat/completions" });
   const bonn = "ai.example.org:8443/bonn", dallas = "ai.example.org:8443/dallas";
   await at(bonn);
-  const first = await allowed(people, rules, [openai]);
+  const first = await allowed(people, rules, [openai], { openai: bonn });
   expect(first.title).toBe("Allow OpenAI at " + bonn + " for every agent here");
   for (const read of [first.paper.ais, first.waiting]) expect(read).toEqual([expect.objectContaining({ name: "OpenAI", address: bonn })]);
   expect(first.paper.ais[0]).not.toHaveProperty("addressBefore");
@@ -163,17 +166,41 @@ test("two people allow an AI elsewhere at one exact address, and another server,
   await at(bonn);
   expect(ask(bonn).verdict).toBe("allowed");
   await at(dallas);
-  const second = await allowed(people, rules, [openai], async id => {
+  const second = await allowed(people, rules, [openai], { openai: dallas }, async id => {
     expect(await shownInTerminal(workspace, id)).not.toContain("example.org");
     const { call } = JSON.parse(await shownInTerminal(workspace, id, people.bob));
     expect(call.title).toContain("OpenAI at " + dallas + " instead of " + bonn);
     expect(JSON.parse(call.aiReview).paper.ais[0]).toMatchObject({ address: dallas, addressBefore: bonn, reviewedBy: "Lee" });
+  }, async use => {
+    for (const other of ["ai.example.org:8443/essen", "ai.example.org:9443/dallas"]) {
+      await at(other);
+      expect((await use()).body.code, other).toBe("AI_LIST_CHANGED");
+    }
+    await at(dallas);
   });
   expect(second.title).toBe("Change where OpenAI may answer: OpenAI at " + dallas + " instead of " + bonn);
   for (const read of [second.paper.ais, second.waiting]) expect(read).toEqual([expect.objectContaining({ address: dallas, addressBefore: bonn })]);
   expect(ask(dallas).verdict).toBe("allowed");
   expect(records(workspace).at(-1)).toContain(`"address":"${dallas}","addressBefore":"${bonn}"`);
 }, 120_000);
+
+test("the yes of an owner counts for the addresses that the page named, and for no other", async () => {
+  const openai = { provider: "openai", jurisdiction: "US" } as const, { workspace, alice } = aiReviewWorkspace([openai], false);
+  const rules = ownerList(workspace, alice), at = (address: string) => addresses(workspace, { openai: "https://" + address + " FIRM_AI_API_KEY" });
+  const read = async () => (await rules()).body.data as { registrySha256: string; choices: { provider: string; address?: string }[] };
+  const save = (expectedRegistrySha256: string, named?: object) => rules({ clientRequestId: requestId(), expectedRegistrySha256, ais: [openai], addresses: named });
+  let page = await read();
+  const { registrySha256 } = page, refused = { status: 409, body: { code: "AI_LIST_CHANGED" } };
+  for (const moved of ["ai.example.org:8443/bonn", "ai.example.org:9443/bonn", "ai.example.org:9443/dallas", "other.example.org:9443/dallas"]) {
+    await at(moved);
+    for (const named of [undefined, { openai: page.choices[0]!.address }]) expect(await save(registrySha256, named), moved).toMatchObject(refused);
+    page = await read();
+    expect(page, moved).toMatchObject({ registrySha256, choices: [{ address: moved, addressBefore: "api.openai.com" }] });
+  }
+  expect(await save(registrySha256, { openai: page.choices[0]!.address })).toMatchObject({ status: 200,
+    body: { data: { waiting: null, ais: [{ provider: "openai", address: "other.example.org:9443/dallas" }] } } });
+  expect(records(workspace)).toHaveLength(1);
+}, 60_000);
 
 test("a signed list that names only the server of an AI elsewhere needs a renewal", async () => {
   const { workspace, alice } = aiReviewWorkspace([{ provider: "openai", jurisdiction: "US" }]);

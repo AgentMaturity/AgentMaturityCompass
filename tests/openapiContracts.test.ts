@@ -24,6 +24,8 @@ describe("full OpenAPI contract", () => {
       expect(path.get).toHaveProperty([...schema, rows, "items", "properties"], expect.objectContaining({ address: expect.any(Object), addressBefore: expect.any(Object) }));
       expect(path.get).toHaveProperty([...schema, rows, "items", "required"], expect.not.arrayContaining(["address"]));
     }
+    expect(path.post).toHaveProperty(["requestBody", "content", "application/json", "schema", "oneOf", 0], expect.objectContaining({ additionalProperties: false,
+      required: ["expectedRegistrySha256", "clientRequestId", "ais"], properties: expect.objectContaining({ addresses: expect.objectContaining({ additionalProperties: { type: "string" } }) }) }));
   });
   test("personal program chats take only a local session and require native mutation headers", () => {
     const { paths } = generateFullOpenApiSpec();

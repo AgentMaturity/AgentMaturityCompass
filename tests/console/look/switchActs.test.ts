@@ -75,3 +75,27 @@ test("answers about an AI come back while it stands at the address they were giv
   expect(next).toContain("OpenAI at two.example.org/bonn instead of api.openai.com");
   expect(next).not.toContain("Contract");
 });
+
+test("a save names the addresses on the paper, and after a refusal the box opens with the list as it stands now", async () => {
+  const { panel } = tab(), openai = { provider: "openai", name: "OpenAI", onThisComputer: false }, saved = vi.fn();
+  const list = (address: string) => ({ canChange: true, place: "US", registrySha256: "a".repeat(64), practice: false,
+    ais: [{ ...openai, place: "US", basisKind: null, address }], choices: [{ ...openai, address }, { provider: "ollama", name: "Ollama", onThisComputer: true }] });
+  const api = { state: { me: { userId: "alice", nativeCsrfToken: "proof" }, allowedAis: list("ai.example.org/bonn") }, draw: (patch: object) => { api.state = { ...api.state, ...patch }; } };
+  const shown = () => String(show.mock.calls.at(-1)![0]);
+  const save = async () => { await switchActs["switch-next"](); await switchActs["switch-next"](); };
+  read.mockRejectedValueOnce(Object.assign(new Error("It changed while you were reading. Open it again."), { code: "AI_LIST_CHANGED" }))
+    .mockResolvedValueOnce(list("ai.example.org/halle")).mockResolvedValueOnce({ registrySha256: "b".repeat(64) });
+  changeList(api, saved);
+  (panel as { onchange?: (event: object) => void }).onchange!({ target: { dataset: { switchCheck: "ollama" }, checked: true } });
+  await save();
+  const ais = [{ provider: "openai", jurisdiction: "US" }, { provider: "ollama", jurisdiction: "US" }];
+  expect(read.mock.calls[0]).toEqual(["/api/v1/policy/allowed-ais", { method: "POST", nativeCsrfToken: "proof", body: {
+    expectedRegistrySha256: "a".repeat(64), ais, addresses: { openai: "ai.example.org/bonn" }, clientRequestId: expect.any(String) } }]);
+  expect(shown()).toContain("It changed while you were reading. Open it again.");
+  expect(saved).not.toHaveBeenCalled();
+  changeList(api, saved);
+  expect(shown()).toContain("OpenAI at ai.example.org/halle");
+  await save();
+  expect(read.mock.calls.at(-1)![1].body).toMatchObject({ addresses: { openai: "ai.example.org/halle" } });
+  expect(saved).toHaveBeenCalledOnce();
+});

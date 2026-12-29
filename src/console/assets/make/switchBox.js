@@ -101,8 +101,13 @@ export function changeList(api, saved, again = false) {
   const clientRequestId = crypto.randomUUID();
   start({ editing: true, stored, choices, wanted, places: [stored.place], vocabulary: stored.vocabulary ?? [] },
     [me.userId, "house", stored.registrySha256, again && stored.waiting?.approvalRequestId], async s => {
+      const addresses = Object.fromEntries(s.rows.filter(row => row.chosen && row.address).map(row => [row.provider, row.address]));
       const result = await apiNativeRequest(listPath, { method: "POST", nativeCsrfToken: me.nativeCsrfToken,
-        body: { expectedRegistrySha256: stored.registrySha256, ais: inspectBody(s).ais, clientRequestId } });
+        body: { expectedRegistrySha256: stored.registrySha256, ais: inspectBody(s).ais, addresses, clientRequestId } }).catch(async error => {
+        // "Open it again" has to show the list as it stands now.
+        if (error.code === "AI_LIST_CHANGED") api.draw({ allowedAis: await apiNativeRequest(listPath) });
+        throw error;
+      });
       await saved(result?.waiting && result.registrySha256 === stored.registrySha256);
     });
 }
