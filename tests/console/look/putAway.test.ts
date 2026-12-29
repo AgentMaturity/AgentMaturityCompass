@@ -33,8 +33,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("putting a chat away",
     expect(Object.values(chats.chats).every((chat) => !chat.view.archived)).toBe(true);
     await page.reload();
     await list(page, /^Put away · 1$/).click();
+    await expect.poll(() => names(page)).toEqual([before[0]]);
     await picture(page, "putaway-list-1440-dark");
-    expect(await names(page)).toEqual([before[0]]);
     await list(page, /^Bring it back: Holiday opening hours$/).click();
     await toast(page).toContain("The chat is back in the list.");
     await list(page, /^Back to your chats$/).click();

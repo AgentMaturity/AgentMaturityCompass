@@ -107,7 +107,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("messages that wait", 
         }
         chats.promptRefusal = turnFailureWords({ kind: "hook", code: "AMC_PROMPT_HOOK_REFUSED", revision: later ? 2 : 1 });
         await write(page, "Keep these words");
-        await page.getByText("One of your hooks refused this question.").waitFor();
+        await page.getByRole("heading", { name: "One of your hooks refused this question." }).waitFor();
         await press(page, "Change my words");
         expect(await field(page).inputValue()).toBe("Keep these words");
         expect(asked(chats)).toEqual([...(later ? ["First"] : []), "Keep these words"]);
