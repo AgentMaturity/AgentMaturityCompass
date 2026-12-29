@@ -164,3 +164,56 @@ test.each(["Cmd", "Ctrl", "middle", "plain", "menu"])("%s opens the chosen chat 
     expect(link.remove).toHaveBeenCalledOnce();
   }
 });
+
+test.each([
+  ["forget", "Delete this chat"],
+  ["archive", "Close for good"],
+  ["end", "End it"]
+])("while names are covered %s offers to uncover them before asking for a decision on %s", async way => {
+  const { acts } = await import("../../../src/console/assets/chat/answers.js");
+  const ask = vi.fn(), notice = vi.fn();
+  vi.stubGlobal("document", { documentElement: { dataset: { covered: "" } } });
+  vi.stubGlobal("dispatchEvent", notice);
+  await acts.gone(way, null, { ask, state: { chat: { task: { taskId: "one" } } } });
+  expect(ask).not.toHaveBeenCalled();
+  expect(notice).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "amc-covered" }));
+});
+
+test("the memory box gives the local program's advice even without a chat limit", async () => {
+  const { apiNativeRequest } = await import("../../../src/console/assets/api.js");
+  const { memoryActs } = await import("../../../src/console/assets/chat/memory.js");
+  const task = { taskId: "local-chat", provider: "ollama", model: "local", memory: { size: null, shortened: [] } };
+  const state = { open: task.taskId, chat: { task, events: [] } }, parts = { mine: 1, told: 2, tools: 0, pictures: 0, answers: 0 };
+  const advice = "This AI holds only 4,096 tokens at once now. Choose a model that can hold more.";
+  for (const littleRoom of [advice, undefined]) {
+    const place = { innerHTML: "" };
+    vi.stubGlobal("document", { ...document, getElementById: (id: string) => id === "c-parts" ? place : null });
+    vi.mocked(apiNativeRequest).mockResolvedValueOnce({ parts, littleRoom });
+    const show = vi.fn();
+    await memoryActs.memory("", { closest: () => true }, { state, show });
+    const page = String(show.mock.calls[0]![0]) + place.innerHTML;
+    expect(page.split(advice)).toHaveLength(littleRoom ? 2 : 1);
+    expect(page.includes("AMC does not know how much")).toBe(!littleRoom);
+    expect(page).toContain("What fills it");
+  }
+});
+
+test("the chat menu asks for plans only with an account", async () => {
+  const { apiNativeRequest } = await import("../../../src/console/assets/api.js");
+  const { fillYours } = await import("../../../src/console/assets/chat/a4/yours.js");
+  const setup = await import("../../../src/console/assets/chat/setup.js");
+  const agents = vi.spyOn(setup, "readAgents").mockResolvedValue([]);
+  const request = vi.mocked(apiNativeRequest).mockClear().mockResolvedValue({ items: [] });
+  vi.stubGlobal("document", { ...document, createElement: () => ({}) });
+  const menu = (me: object, demo = false) => fillYours({ me, state: { agent: "default", can: { demo } } });
+  try {
+    await menu({ thisComputer: true, roles: ["OPERATOR"] });
+    await menu({ userId: "local-demo", roles: ["OWNER"] }, true);
+    expect(request).not.toHaveBeenCalled();
+    for (const role of ["OPERATOR", "OWNER"]) {
+      request.mockClear();
+      await menu({ userId: "person", roles: [role] });
+      expect(request).toHaveBeenCalledExactlyOnceWith("/api/v1/a4/inbox");
+    }
+  } finally { agents.mockRestore(); request.mockReset(); }
+});

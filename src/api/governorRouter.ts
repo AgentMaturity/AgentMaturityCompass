@@ -79,7 +79,14 @@ export async function handleGovernorRoute(
       const [{ governorOutcomes }, { planTools }] = await Promise.all([import('../governor/yesOutcomes.js'), import('../a4/planTools.js')]);
       const outcomes = governorOutcomes(workspace, queryParam(req.url ?? '', 'agentId') ?? 'default');
       // The tools that its finished Setup names are the most that the agent has. Null: no Setup names any, so the list of the folder counts.
-      apiSuccess(res, { ...outcomes, planned: planTools(workspace, outcomes.agentId) });
+      let planned;
+      try { planned = planTools(workspace, outcomes.agentId); } catch (error) {
+        // A plan that does not check out closes the tools of its agent alone. The sentence names the plan, and what failed is its cause.
+        if (!(error instanceof Error && error.cause)) throw error;
+        apiError(res, 409, error.message, 'PLAN_UNCHECKED', error.cause);
+        return true;
+      }
+      apiSuccess(res, { ...outcomes, planned });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Governor outcomes could not be read');
     }

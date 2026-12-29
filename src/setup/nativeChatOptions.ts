@@ -36,7 +36,7 @@ export interface NativeChatOptions extends NativeChatProfileOptions, AnswerFlags
   readonly stop?: readonly string[];
   readonly session?: string;
   readonly forkFrom?: string;
-  /** `--continue` beside an open window: the copy goes on as its chat was begun. Only AMC sets it (nativeChatContinue.ts). */
+  /** `--continue` beside an open window: the copy goes on as its chat was begun. Also used by session open. */
   readonly asBegun?: true;
   /** What the person wrote behind `amc chat`: it is asked first. */
   readonly question?: string;

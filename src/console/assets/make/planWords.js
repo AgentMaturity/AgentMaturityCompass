@@ -24,6 +24,8 @@ export function openGate(ctx) {
   return seen ? { ...list(ctx.gates).find((row) => row.gateId === seen.gateId), ...seen, kind } : null;
 }
 const isMine = ({ me }, gate) => list(gate?.excludedKeys).some((key) => String(key).endsWith(`:${me?.userId}`));
+/** The person who looks said yes to this question, alone or with others. */
+const saidYes = ({ me }, gate) => Boolean(me?.username) && list(gate?.decisions).some(({ username, decision }) => username === me.username && String(decision).startsWith("APPROVE"));
 export const askedByMe = ({ me }, gate) => Boolean(me?.userId) && String(gate?.requestedByKey).endsWith(`:${me.userId}`);
 /** Who saved the version that is shown, and when. The version itself does not say it, only the list of versions does. */
 export const savedAs = ({ revisions, stageRevision }) => list(revisions).find((row) => row.revisionNo === stageRevision?.revisionNo);
@@ -174,7 +176,7 @@ function atStep(ctx, move) {
     case "understood": case "explained": return ["AMC understood you.", whoReads(ctx)];
     case "proposed": case "reviewed":
       if (gate?.status === "PENDING") return PENDING(ctx, gate);
-      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, theirs ? "Its maker goes on." : "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
+      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) || saidYes(ctx, gate) ? "You" : "They"} said yes to the plan.`, theirs ? "Its maker goes on." : "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
         ? ["The work is signed off.", "It needs one more yes."] : ["The work is signed off.", theirs ? "Its maker goes on." : `Now finish ${QUARTERS[stage]}.`];
       if (last) return CLOSED[last.status];
       if (move.open) return ["The plan is nearly ready.", move.open === 1 ? "AMC asks one more thing." : `AMC asks ${move.open} more things.`];

@@ -204,6 +204,27 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
       expect(trouble).toEqual([]);
     });
   });
+
+  test("Put it back covers the name of the other chat at work", { timeout: BUSY_MAC }, async () => {
+    await withLook(browser, async ({ page, console: base }) => {
+      const other = { taskId: "b".repeat(64), sessionId: "s-2", title: "Evening clinic", state: "running",
+        revision: 1, userId: "owner", tools: "workspace", agentId: "default" };
+      await page.addInitScript(() => localStorage.setItem("amc-cover", String(Date.now() + 60_000)));
+      await page.route(/\/api\/v1\/changes\?/, route => route.fulfill({ json: { ok: true, data: state.data } }));
+      await page.route(/\/api\/v1\/native-tasks\?/, route => route.fulfill({ json: { ok: true, data: { tasks: [other] } } }));
+      await page.route("**/api/v1/changes/put-back**", route =>
+        route.fulfill({ status: 409, json: { ok: false, error: "A chat still works here.", code: "CHANGES_LIVE_WRITER" } }));
+      await page.goto(`${base}/changes?chat=${state.chat}&answer=3`);
+      await page.getByRole("button", { name: "Put it back", exact: true }).click();
+      const notice = page.locator("#toast");
+      await notice.getByText(/still works in this folder/).waitFor();
+      expect(await notice.innerText()).toContain("“[name]” still works");
+      expect(await notice.innerText()).not.toContain(other.title);
+      expect(await notice.getByRole("link", { name: "Open that chat" }).getAttribute("href")).toContain(other.taskId);
+      await page.locator("#cover-sign").click();
+      expect(await notice.textContent()).toContain(other.title);
+    });
+  });
 });
 
 test.each([true, false])("the owner's check button follows the available checks (%s)", hasChecks => {
@@ -212,4 +233,38 @@ test.each([true, false])("the owner's check button follows the available checks 
   expect(page).toContain("Run my checks");
   expect(page).toMatch(hasChecks ? /<span class=""><button[^>]*data-act="h-checks"/ : /<span class="pro"><button[^>]*data-act="h-checks"/);
   expect(String(changesView({ ...state, data, owner: false }))).not.toContain("Run my checks");
+});
+
+import { vi } from "vitest";
+import { copyActs as takeActions } from "../../../src/console/assets/changes/takeOver.js";
+import * as network from "../../../src/console/assets/api.js";
+
+test.each([true, false])("the branch result names the destination and the commit made here (%s)", madeHere => {
+  const sent = { host: "github.com", owner: "desk", repository: "notes", branch: "review", commit: "c".repeat(40) };
+  const html = String(changesView({ ...state, made: { sent, ...(madeHere && { record: "one", commit: "a".repeat(40) }) } }));
+  for (const text of ["review", "GitHub", "desk/notes", "cccccccccc"]) expect(html).toContain(text);
+  expect(html.includes("Commit aaaaaaaaaa is made.")).toBe(madeHere);
+});
+
+test.each([[true, true, "", true], [false, true, "", false], [true, false, "", false], [true, true, "desk", false]] as const)(
+  "the Simple send line respects ownership %s, Git %s and copy %s", (owner, git, folderCopy, shown) => {
+    const html = String(changesView({ ...state, owner, data: { ...state.data, git, folderCopy } }));
+    expect(html.includes("Send your work to GitHub or GitLab")).toBe(shown);
+  });
+
+test.each([1, 3])("the take-over box offers a choice for a group of files (%i)", async count => {
+  const files = Array.from({ length: count }, (_, i) => ({ path: "notes-" + i, kind: "new" }));
+  const request = vi.spyOn(network, "apiNativeRequest").mockResolvedValue({ files, stays: [] });
+  try {
+    const api = { show: vi.fn(), say: vi.fn(), toast: vi.fn() }, actions = takeActions({ chat: "one", agent: "default", reload: vi.fn() });
+    await actions["h-take"]("", {}, api);
+    const html = String(api.show.mock.calls[0]?.[0]);
+    expect(html).toContain(count === 1 ? "Take this change over?" : "Take these changes over?");
+    expect(html.match(/type="checkbox"/g) ?? []).toHaveLength(count === 1 ? 0 : 3);
+    if (count === 3) {
+      await actions["h-take-yes"]("", { querySelectorAll: () => files.map((_, value) => ({ value })) }, api);
+      expect(api.toast).toHaveBeenCalledWith("Choose at least one file.", { stay: true });
+      expect(request).toHaveBeenCalledOnce();
+    }
+  } finally { request.mockRestore(); }
 });

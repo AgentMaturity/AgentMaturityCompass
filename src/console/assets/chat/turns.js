@@ -39,10 +39,18 @@ export const over = task => Boolean(task && (task.trial || task.queue || task.te
 const goesWith = (event, turn) => turn && !turn.say && turn.steps.length === 0
   && (event.attachment ? true : turn.you === "" && turn.pictures.length > 0);
 
-function step(turn, { toolCallId: id, text, kind, status = "", refused, allowed, ended, missed, file }) {
+/** The open chat may have taken another step since AMC read the list. */
+export function lastReadFolder({ chat, open, agent, readFolders, signedOut }, taskId, agentId = agent) {
+  if (signedOut || agentId !== agent) return "";
+  const listed = readFolders && Object.hasOwn(readFolders, taskId) ? readFolders[taskId] : "";
+  if (!chat || taskId !== open || taskId !== chat.task?.taskId || agentId !== (chat.task.agentId ?? agent)) return listed;
+  return chat.events?.findLast(event => event.kind === "tool-update" && event.status === "completed" && event.readFolder)?.readFolder ?? listed;
+}
+
+function step(turn, { toolCallId: id, text, kind, status = "", refused, allowed, ended, missed, file, readFolder }) {
   const known = id ? turn.steps.findIndex((one) => one.id === id) : -1;
   const title = kind === "tool" ? (file ? `${text} ${file}` : text) : turn.steps[known]?.text || "Tool update";
-  const next = { id, text: title, status, ...(text && text !== title && { output: text }), ...(refused && { refused }), ...(allowed && { allowed }), ...(ended && { ended }), ...(missed && { missed }) };
+  const next = { id, text: title, status, ...(text && text !== title && { output: text }), ...(refused && { refused }), ...(allowed && { allowed }), ...(ended && { ended }), ...(missed && { missed }), ...(readFolder && { readFolder }) };
   return known < 0 ? [...turn.steps, next] : turn.steps.map((one, index) => (index === known ? next : one));
 }
 

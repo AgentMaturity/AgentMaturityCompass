@@ -184,3 +184,18 @@ test("the password command clears a reset only when the person chooses a differe
   expect(user(workspace, username)).not.toHaveProperty("passwordFrom");
   expect(authenticateUser({ workspace, username, password: "a-new-choice-today" }).ok).toBe(true);
 });
+
+test("choosing an own password ends both first sign-ins and keeps the viewer role", async () => {
+  const workspace = workspaceWithOwner(), username = "member", owner = user(workspace, "owner");
+  const member = await addUserAsync({ workspace, username, roles: ["VIEWER"], password: OLD },
+    { actor: { kind: "session", userId: owner.userId, username: owner.username } });
+  const first = createSession({ workspace, user: member }), second = createSession({ workspace, user: member });
+  const check = ({ token }: { token: string }) => verifyTrackedSessionToken({ workspace, token });
+  for (const session of [first, second]) expect(check(session)).toMatchObject({ ok: false, error: "own password needed" });
+  await expect(userPasswordCliAsync({ workspace, username, password: OLD }, first)).rejects.toThrow("Choose another one");
+  await userPasswordCliAsync({ workspace, username, password: NEW }, second);
+  for (const session of [first, second]) expect(check(session).ok).toBe(false);
+  const current = user(workspace, username);
+  expect(current.passwordFrom).toBeUndefined();
+  expect(check(createSession({ workspace, user: current }))).toMatchObject({ ok: true, payload: { roles: ["VIEWER"] } });
+});

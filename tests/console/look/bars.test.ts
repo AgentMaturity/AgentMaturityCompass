@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Browser } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { fixture } from "./homeFixture.js";
 import { PLACES, sections } from "../../../src/console/assets/look/places.js";
 import { BUSY_MAC, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
 
@@ -35,8 +36,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     for (const colorScheme of ["dark", "light"] as const) await open(async (look) => {
       await press(look, "You and your settings");
       const menu = look.page.getByRole("dialog", { name: "You" });
-      expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner, Local workspace", "Look", "Light", "Dark", "Auto",
-        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Help", "I am showing my screen", "Covers your names for an hour", "Stop every agent", "Lock AMC", "Sign out"]);
+      expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner", "Look", "Light", "Dark", "Auto",
+        "Detail", "Simple", "Pro", "Your profile", "About you", "What leaves this computer", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Help", "I am showing my screen", "Covers your names for an hour", "Stop every agent", "Lock AMC", "Sign out"]);
       await still(look);
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];
@@ -100,7 +101,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     });
     await open(async (look) => {
       await press(look, "You and your settings");
-      expect(await look.page.getByRole("dialog").innerText()).toContain("Auditor, Viewer, Local workspace");
+      expect(await look.page.getByRole("dialog").locator(".menu-who small").innerText()).toBe("Auditor, Viewer");
       expect(await look.page.getByRole("link", { name: /Stop every agent/ }).count()).toBe(0);
     }, { me: { userId: "u2", username: "mina", roles: ["AUDITOR", "VIEWER"] } });
   });
@@ -130,9 +131,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     await expect.poll(() => look.page.evaluate(() => document.activeElement?.className)).toBe("find");
     await look.page.keyboard.press("Control+k");
     await look.page.keyboard.type("who can sign");
-    expect(await box.getByRole("option").first().innerText()).toBe("Users\nWho can sign in, and their roles.");
+    expect(await box.getByRole("option").first().innerText()).toBe("People and roles\nWho can sign in, and their roles.");
     await field.fill("cost");
-    expect(await box.getByRole("option").filter({ hasText: "What your chats cost this month" }).getAttribute("href")).toBe("./settings#ai");
+    expect(await box.getByRole("option").filter({ hasText: "What your chats cost this month" }).getAttribute("href")).toBe("./home#cost");
     await field.fill("nomatchword");
     const options = box.getByRole("option");
     expect(await options.count()).toBe(1);
@@ -256,4 +257,72 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     for (const link of links) expect(link.startsWith(`${inside}/`), link).toBe(true);
     expect(trouble).toEqual([]);
   }));
+
+  const visitor = { userId: "this-computer", username: "local", roles: ["OPERATOR"], thisComputer: true, account: false };
+  for (const viaHome of [true, false]) test("a visitor opens the four steps " + (viaHome ? "on Home" : "from Help"), () =>
+    open(async look => {
+      const { page } = look;
+      if (viaHome) await page.goto(look.console + "/home?guide=1");
+      else {
+        await press(look, "You and your settings");
+        await page.getByRole("dialog").getByText("Help", { exact: true }).click();
+        await page.getByRole("button", { name: /^How AMC works/ }).click();
+      }
+      const guide = page.getByRole("dialog", { name: "How AMC works" });
+      await guide.waitFor();
+      expect(await guide.locator("ol li").count()).toBe(4);
+      await guide.getByText("Words in AMC").click();
+      const words = page.getByRole("dialog", { name: "Words in AMC" });
+      await words.waitFor();
+      const { SURFACES } = await import("../../../src/console/assets/chat/surfaces/words.js");
+      expect(await words.locator("ul").first().locator("strong").allTextContents()).toEqual(SURFACES.map(s => s.name + "."));
+      expect(await words.getByText("Vault.", { exact: true }).count()).toBe(1);
+    }, { me: visitor }));
+
+  for (const account of [true, false]) test("Find offers monthly costs according to account access " + account, () =>
+    open(async ({ page }) => {
+      await page.locator("#c-in").waitFor();
+      await page.keyboard.press("Control+k");
+      await page.locator("#find-in").fill("how much does it cost");
+      expect(await page.locator('#found a[href="./home#cost"]').count()).toBe(account ? 1 : 0);
+    }, account ? {} : { me: visitor }));
+
+  for (const folder of ["Clinic", "AMC"]) test("the top bar names the working folder " + folder, () =>
+    open(async ({ page }) => {
+      await page.locator("#c-in").waitFor();
+      expect(await page.locator(".space").textContent()).toBe(folder === "Clinic" ? "Clinic" : "");
+    }, { me: { ...visitor, folder } }));
+
+  test("Find puts the matching page and chats before an industry example", () =>
+    open(async ({ page }) => {
+      await page.locator("#c-in").waitFor();
+      await page.keyboard.press("Control+k");
+      await page.locator("#find-in").fill("cost");
+      await page.locator("#hit-industry-farm-to-fork").waitFor();
+      const hits = page.locator("#found [role=option]");
+      expect(await hits.first().getAttribute("href")).toBe("./home#cost");
+      expect(await hits.last().getAttribute("id")).toBe("hit-industry-farm-to-fork");
+      expect(await hits.nth(-2).getAttribute("id")).toBe("hit-said");
+    }, { files: { "/console/assets/a4Examples.js": { type: "text/javascript", text:
+      'export const examples = [{ id: "farm-to-fork", name: "Cost", task: "Compare costs" }];' } } }));
+
+  test("Find opens this month's costs on the welcome page", () => withLook(browser, async ({ page, console: base }) => {
+    await page.goto(base + "/home");
+    await page.getByRole("heading", { name: "What do you need?" }).waitFor();
+    await page.locator("#homeBuildTile").waitFor();
+    expect(await page.locator("#cost").isVisible()).toBe(false);
+    await page.keyboard.press("Control+k");
+    await page.locator("#find-in").fill("what did I spend");
+    await page.locator('#found a[href="./home#cost"]').click();
+    await page.locator("#cost").getByText("Nothing asked yet this month.").waitFor();
+    expect(await page.locator("#cost").count()).toBe(1);
+    await page.reload();
+    await page.locator("#homeBuildTile").waitFor();
+    const total = page.locator("#cost").getByText("Nothing asked yet this month.");
+    await total.waitFor();
+    const before = await total.elementHandle();
+    await page.evaluate(() => window.dispatchEvent(new Event("amc-requests-changed")));
+    await before.waitForElementState("hidden");
+    await total.waitFor();
+  }, { viewport: WIDE }, { instead: fixture().answer }));
 });

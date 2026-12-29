@@ -7,6 +7,7 @@ import { saveInstruction, saveSwitch } from "./studio/instructionSave.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { agentMarker } from "./vault/operatorContext.js";
+import { KNOWN_ALREADY } from "./you/remember.js";
 
 /**
  * `amc instructions`, and `/instructions` in a chat: the list of the page "What this folder tells the AI"
@@ -77,7 +78,10 @@ export function registerInstructionsCommands(program: Command): void {
     .action((words: string[]) => owner(async workspace => {
       const plan = planLine(workspace, words.join(" "));
       await saveInstruction(workspace, plan, { by: "terminal" });
-      return `Kept in ${plan.name}. ${folderInstructions(workspace).trusted ? "Every AI that works in this folder gets it from its next step on." : "It counts after you trust this folder: amc trust workspace"}`;
+      const known = plan.before === plan.after, { trusted } = folderInstructions(workspace);
+      const first = known ? KNOWN_ALREADY : `Kept in ${plan.name}.`;
+      if (!trusted) return `${first} It counts after you trust this folder: amc trust workspace`;
+      return known ? first : `${first} Every AI that works in this folder gets it from its next step on.`;
     }));
   const choose = (name: string, counts: boolean, said: string): Promise<void> => owner(async workspace => {
     await saveSwitch(workspace, planSwitch(workspace, name, counts), { by: "terminal" });

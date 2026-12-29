@@ -1,8 +1,15 @@
+import * as setupPlans from "../src/a4/planTools.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initBudgets } from "../src/budgets/budgets.js";
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { openLedger } from "../src/ledger/ledger.js";
+import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { initWorkspace } from "../src/workspace.js";
 import { lockVault } from "../src/vault/vault.js";
 import { SessionService } from "../src/session/sessionService.js";
@@ -14,6 +21,8 @@ import * as projection from "../src/studio/nativeTaskProjection.js";
 import * as residency from "../src/residency/admissionWords.js";
 import { trialContext, trialReview } from "../src/studio/nativeTrial.js";
 import type { NativeTaskService } from "../src/studio/nativeTaskTypes.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { chatsEntrance, someone } from "./helpers/chatsEntrance.js";
 
 const me = { principalId: "session:LOCAL_USER:one", agentId: "default", demo: false };
 const other = { ...me, principalId: "session:LOCAL_USER:two" };
@@ -322,3 +331,91 @@ test("ending a permission requires a pending permission and leaves a running cha
   expect(view.pausedByPerson).toBeUndefined();
   expect(closed).toEqual([false]);
 }, 60_000);
+
+const person = { ...me, pageChat: true } as const;
+async function folderRequest() {
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY" }, { name: "glob", actionClass: "READ_ONLY" }
+  ] } });
+  initBudgets(workspace, "default");
+  initApprovalPolicy(workspace);
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  const { scope } = await service.configuration(person);
+  expect(scope.ready).toBe(true);
+  expect(scope.tools.map(({ name }) => name).sort()).toEqual(["fs.read", "glob"]);
+  return { ...request(), tools: "workspace" as const, toolsDigest: scope.digest! };
+}
+
+test.each([
+  { planned: ["fs.read"], choice: { toolNames: ["glob"] }, code: "NATIVE_SCOPE_CHANGED" },
+  { planned: [], choice: {}, code: "NATIVE_TOOLS_NOT_READY" },
+  { planned: ["fs.read"], choice: { mcp: ["user:calendar"] }, code: "NATIVE_PLAN_TOOLS" }
+])("Studio refuses a start outside the current Setup with $code", async ({ planned, choice, code }) => {
+  const start = await folderRequest();
+  vi.spyOn(setupPlans, "planTools").mockReturnValue(planned);
+  await expect(service.start(person, { ...start, ...choice })).rejects.toMatchObject({ statusCode: 409, code });
+  expect(AMCNativeClient.start).not.toHaveBeenCalled();
+});
+
+test("a copy under today's rules gets just the tools in the new Setup", async () => {
+  const parent = await service.start(person, await folderRequest());
+  await vi.waitFor(() => expect(service.poll(person, parent.taskId).task.state).toBe("idle"));
+  vi.spyOn(setupPlans, "planTools").mockReturnValue(["fs.read"]);
+  const copy = await service.fork(person, parent.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, whole: true, newTools: true });
+  expect(copy).toMatchObject({ forkedFrom: parent.taskId, tools: "workspace", toolNames: ["fs.read"] });
+});
+
+test.each(["close", "archive", "delete words", "replace with another AI", "ask before everything"])(
+  "AMC ends the chat's yes once on Approvals and in the record for %s", async action => {
+    clearAgentMarkersForTest();
+    const { owner } = applyStarterProfile(workspace, "coding", { username: "asha", password: randomUUID() });
+    const actor = { ...me, principalId: `session:LOCAL_USER:${owner.userId}`, pageChat: true } as const;
+    const { scope } = await service.configuration(actor);
+    const { taskId, sessionId, error } = await service.start(actor, { ...request(), tools: "workspace", toolsDigest: scope.digest!, smallChanges: true });
+    expect(error).toBeNull();
+    await vi.waitFor(() => expect(service.poll(actor, taskId).task.state).toBe("idle"));
+    const page = await chatsEntrance(workspace, someone(owner.userId), service);
+    const approvals = async () => {
+      const response = await fetch(`${page.origin}/api/v1/approvals/standing`);
+      expect(response.status).toBe(200);
+      return (await response.json() as { data: { steps: { id: string; sessionId: string }[] } }).data.steps;
+    };
+    try {
+      const before = await approvals();
+      expect(before).toMatchObject([{ sessionId, covers: "small-changes", givenBy: "asha" }]);
+      if (action !== "close" && action !== "ask before everything") {
+        await service.release(actor, taskId, 1);
+        expect(await approvals()).toEqual(before);
+      }
+      // The stand-in writes the closing row, also when the program ended elsewhere before the page acts.
+      if (["close", "archive", "delete words"].includes(action)) sessions.get(sessionId!)!.close({ reason: "finished" });
+      if (action === "close") {
+        expect(await service.verify(actor, taskId, 1)).toMatchObject({ state: "closed" });
+      } else if (action === "ask before everything") {
+        for (const expectedRevision of [1, 2]) {
+          await service.turn(actor, taskId, { ...next(), expectedRevision, way: "ask-all" });
+          await vi.waitFor(() => expect(service.poll(actor, taskId).task.state).toBe("idle"));
+          expect(await approvals()).toEqual([]);
+        }
+      } else if (action === "replace with another AI") {
+        const copy = await service.fork(actor, taskId, { expectedRevision: 1, clientRequestId: randomUUID(), words: true,
+          provider: "lmstudio", model: "fixture", replaces: true });
+        expect(copy).toMatchObject({ state: "idle", error: null, provider: "lmstudio" });
+      } else if (action === "delete words") {
+        expect(await page.send("POST", `/${taskId}/delete-words`, { confirmed: true })).toMatchObject({ status: 200, data: { messages: 1 } });
+      } else {
+        const archive = () => fetch(`${page.origin}/api/v1/native-tasks/${taskId}/archive?agentId=default`,
+          { method: "POST", headers: page.page, body: JSON.stringify({ expectedRevision: 1 }) });
+        expect((await archive()).status).toBe(200);
+        expect((await archive()).status).toBe(200);
+      }
+      expect(await approvals()).toEqual([]);
+      const ledger = openLedger(workspace, { readonly: true });
+      try {
+        const ends = ledger.getAllEvents().filter(row => row.event_type === "audit" && row.meta_json.includes("STANDING_YES_ENDED"));
+        expect(ends.map(row => JSON.parse(row.meta_json) as unknown)).toMatchObject([
+          { auditType: "STANDING_YES_ENDED", chatSessionId: sessionId, standingId: before[0]!.id, username: "asha" }
+        ]);
+      } finally { ledger.close(); }
+    } finally { await page.close(); }
+  }, 60_000);

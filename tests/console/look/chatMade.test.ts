@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Browser, Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { fileOf, historyOf, madeOf } from "../../../src/console/assets/chat/made.js";
 import { madeKind } from "../../../src/console/assets/look/words.js";
 import { clinic, withChat, type Chatting } from "./clinic.js";
@@ -211,4 +211,77 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("beside the chat", { t
     await panel(page).getByText("Too large to show here. Save it as a file.").waitFor();
     expect(await page.locator("aside.c-made iframe").count()).toBe(0);
   }));
+
+  test("a long list of steps scrolls above the message field, beside the page the AI made", () => {
+    const chats = clinic({ folder: true });
+    const earlier = Array.from({ length: 199 }, (_, i) => [`Check day ${i + 1}`, "## Opening hours\n\n- Open at eight\n- Close at six"]).flat();
+    const text = Array.from({ length: 28 }, (_, i) => `[pending] Check day ${i + 1}`).join("\n");
+    const digest = "f".repeat(64);
+    const current = chats.add([...earlier, "Make a page", fenced("html", HOURS)], {
+      tools: "workspace", toolsDigest: digest, state: "idle",
+      plans: [{ kind: "plan", revision: 1, text, recordSha256: digest, evidence: "committed", scope: "current-record" }]
+    });
+    return chat(chats, async ({ page }) => {
+      await show(page);
+      await inside(page).getByText("8:00 to 18:00").waitFor();
+      await page.locator("#c-plan > summary").click();
+      await page.locator("#c-plan[open] li").first().waitFor();
+      await field(page).fill("Check the weekend too.");
+      const positions = await page.evaluate(() => {
+        const list = document.querySelector("#c-plan")!;
+        const plan = list.getBoundingClientRect();
+        const bar = document.querySelector(".c-bar")!.getBoundingClientRect();
+        const made = document.querySelector("aside.c-made")!.getBoundingClientRect();
+        return {
+          scrolls: list.scrollHeight > list.clientHeight && getComputedStyle(list).overflowY === "auto",
+          above: plan.top >= 0 && plan.bottom <= bar.top + 1 && bar.bottom <= innerHeight + 1,
+          beside: Math.max(plan.right, bar.right) <= made.left + 1 && made.right <= innerWidth + 1
+        };
+      });
+      expect(positions).toEqual({ scrolls: true, above: true, beside: true });
+      await picture(page, "made-long-chat-steps-1440");
+    }, { at: "?chat=" + current.view.taskId, options: { viewport: { width: 1440, height: 900 } } });
+  });
+});
+
+test("no style sheet of the chat makes the browser check every child for each new word", () => {
+  const chat = readFileSync("src/console/pages/chat.html", "utf8");
+  const sheets = Array.from(chat.matchAll(/href="\.\/assets\/((?:[\w-]+\/)*[\w-]+\.css)"/g), match => match[1]!);
+  expect(sheets).toEqual(expect.arrayContaining(["look/work.css", "look/made.css"]));
+  for (const sheet of sheets) {
+    const css = readFileSync("src/console/assets/" + sheet, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css, sheet).not.toMatch(/:has\([^{}]*?\)\s*>\s*\*/);
+  }
+});
+
+import { awaitDrawing, followMade, shutMade } from "../../../src/console/assets/chat/made.js";
+
+test.each(["drawing", "words", "another chat", "closed"])("a request to draw follows the right answer (%s)", how => {
+  const children = [{ innerHTML: "" }, { innerHTML: "" }, { innerHTML: "" }];
+  const panel = { children, contains: () => false, setAttribute: vi.fn(), remove: vi.fn(), addEventListener: vi.fn() };
+  const place = { after: vi.fn() };
+  vi.stubGlobal("DOMParser", class {
+    parseFromString(text: string) {
+      return { querySelectorAll: () => [], createElement: () => ({}), head: { prepend: vi.fn() }, documentElement: { outerHTML: text } };
+    }
+  });
+  vi.stubGlobal("document", { querySelector: (selector: string) => selector === ".c-made" ? null : place, createElement: () => panel });
+  const events: { kind: string; text: string }[] = [];
+  const api = { state: { open: "one", chat: { task: { provider: "stub", state: "idle" }, events }, times: [] }, say: vi.fn() };
+  try {
+    awaitDrawing(api);
+    followMade(api);
+    expect(place.after).not.toHaveBeenCalled();
+    if (how === "another chat") api.state.open = "two";
+    events.push({ kind: "user", text: "Draw it" }, { kind: "assistant", text: how === "words" ? "A circle." : fenced("svg", "<svg><circle/></svg>") });
+    followMade(api);
+    const drawn = how === "drawing" || how === "closed";
+    expect(place.after).toHaveBeenCalledTimes(drawn ? 1 : 0);
+    if (drawn) expect(children[1]!.innerHTML).toContain("<iframe");
+    if (how === "closed") {
+      shutMade();
+      followMade(api);
+      expect(place.after).toHaveBeenCalledOnce();
+    }
+  } finally { shutMade(); vi.unstubAllGlobals(); }
 });

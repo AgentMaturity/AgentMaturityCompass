@@ -1,5 +1,5 @@
 import { fixtureLogin } from "./helpers/ownerFactor.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 async function freshStudio(): Promise<{ url: string; cookie: string; agentToken: string }> {
-  const workspace = mkdtempSync(join(tmpdir(), "amc-empty-states-"));
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-empty-states-")));
   roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   initUsersConfig({ workspace, username: "owner", password: "owner-password" });
@@ -89,4 +89,18 @@ describe("fresh workspace empty states", () => {
     expect(await call(`${url}/shield/exploit-confirmation/proofs`, { cookie })).toEqual({ status: 200, json: { proofs: [], total: 0 } });
     expect((await call(`${url}/shield/exploit-confirmation/scopes`, { "x-amc-agent-token": agentToken })).status).toBe(403);
   }, 60_000);
+});
+
+test("the first owner sees the checks of this folder and how AMC signs here", async () => {
+  const { url, cookie, agentToken } = await freshStudio();
+  const status = await call(url + "/status", { cookie });
+  expect(status.status).toBe(200);
+  expect(status.json).toMatchObject({ usersSignatureValid: true, trust: { mode: "LOCAL_VAULT" } });
+  for (const name of ["assurance", "audit", "value", "passport"]) {
+    expect(status.json[name], name).toMatchObject({
+      readyGateOk: expect.any(Boolean), readyGateReasons: expect.any(Array), readyGateWarnings: expect.any(Array)
+    });
+  }
+  const text = JSON.stringify(status.json);
+  for (const secret of [agentToken, cookie.slice(cookie.indexOf("=") + 1), "admin-token-empty-states", "owner-password"]) expect(text).not.toContain(secret);
 });

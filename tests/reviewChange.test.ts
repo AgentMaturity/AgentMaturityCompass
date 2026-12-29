@@ -62,6 +62,7 @@ describe("amc review", () => {
     expect(result.code, result.errors).toBe(0);
     expect(here.ai.sent).toHaveLength(1);
     expect(given(here.ai.sent[0]!)).toContain("rm(all)");
+    expect(rows("ONE_QUESTION")).toHaveLength(1);
     expect(JSON.stringify([result, here.ai.sent])).not.toContain("review-test-sentinel");
   });
 

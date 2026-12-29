@@ -618,3 +618,56 @@ test.each(["MacIntel", "Linux x86_64"])("the step shortcut on %s toggles the las
   expect(pressed(event)).toBeNull();
   expect(last.firstElementChild.scrollIntoView).toHaveBeenCalledTimes(2);
 });
+
+describe("the evidence in a chat record", () => {
+  const state = { verification: "failed" as const, verificationStoreHead: "first", pinOnlyMessage: "Confirm the signing key.", error: null };
+  const show = (notice: object, readOnly = false) => {
+    const task = { taskId: "t", agentId: "default", provider: "stub", revision: 1, tools: "workspace", history,
+      sessionId: "s", updatedAt: 1, state: "closed", verification: state.verification, turnEndReason: "complete", ...notice };
+    return String(record({ task, turns: [{}], readOnly }));
+  };
+
+  test.each([true, false])("a newer record offers another check only to someone who can run it, read only %s", async readOnly => {
+    const { verificationNotice } = await import("../../../src/studio/nativeTaskVerdict.js");
+    const text = show(verificationNotice(state, "second"), readOnly);
+    expect(text).toContain("Newer records came after the last check.");
+    expect(text.includes("Choose “Verify evidence” in the menu of this chat to check again.")).toBe(!readOnly);
+  });
+
+  test("a second reason stays beside the request to check again", async () => {
+    const { verificationNotice } = await import("../../../src/studio/nativeTaskVerdict.js");
+    const text = show(verificationNotice({ ...state, error: "The record is incomplete." }, "second"));
+    expect(text).toContain("The record is incomplete. Refresh the record and verify it again before trusting the signing key.");
+    expect(text).not.toContain("Newer records came after the last check.");
+  });
+
+  test("the record explains when the signing key alone needs confirmation", async () => {
+    const { verificationNotice } = await import("../../../src/studio/nativeTaskVerdict.js");
+    const notice = verificationNotice(state, "first");
+    expect(notice.verificationReason).toBe("MONITOR_PIN_REQUIRED");
+    expect(show(notice)).toContain("Nobody has confirmed whose key signed it.");
+    expect(show(notice)).toContain(state.pinOnlyMessage);
+  });
+});
+
+test("the step, chat list and matching search result name the folder the agent read", async () => {
+  const { turnsOf } = await import("../../../src/console/assets/chat/turns.js");
+  const task = { taskId: "one", agentId: "default", provider: "stub", revision: 1, tools: "workspace", history,
+    updatedAt: Date.now(), state: "idle", title: "First", turnEndReason: "complete" };
+  const events = [{ kind: "user", text: "Look" }, { kind: "tool", toolCallId: "look", text: "folder_read" },
+    { kind: "tool-update", toolCallId: "look", text: "another folder", status: "completed", readFolder: "<Prices>" }];
+  const line = turnsOf(events, task)[0].steps[0];
+  expect(stepLine(line)).toBe("Read in <Prices>");
+  expect(String(steps([line], true))).toContain("<bdi data-named>Read in &lt;Prices&gt;</bdi>");
+  expect(stepLine({ ...line, readFolder: undefined })).toBe("Read in another folder");
+  const hit = { number: "one", name: "First", at: task.updatedAt, line: "Look" };
+  const state = { agent: "default", open: "one", chat: { task, events }, names: {}, chats: [task], decisions: {}, work: true, archived: false,
+    said: { words: "Look", hits: [{ ...hit, readFolder: "<Prices>" }, { ...hit, number: "two" }, { ...hit, agentId: "another" }] } };
+  const page = String(list(state));
+  expect(page.match(/<small>Read in <bdi data-named>&lt;Prices&gt;<\/bdi><\/small>/g)).toHaveLength(2);
+  expect(page).not.toContain("<Prices>");
+  expect(String(list({ ...state, chat: null, said: { hits: [hit] } }))).not.toContain("Prices");
+  const other = { ...state, open: "new", chat: null, readFolders: { one: "Garden" },
+    said: { words: "Look", hits: [{ ...hit, readFolder: "Garden" }, { ...hit, number: "two" }] } };
+  expect(String(list(other)).match(/<bdi data-named>Garden<\/bdi>/g)).toHaveLength(2);
+});

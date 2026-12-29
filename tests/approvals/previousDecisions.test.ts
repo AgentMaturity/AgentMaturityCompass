@@ -149,3 +149,15 @@ test("earlier approvals count each person once per question and name the termina
     expect((await send("/earlier")).json?.data.answers).toContainEqual(expect.objectContaining({ who: "Alex, at the terminal of this computer" }));
   } finally { data.rows.splice(0, data.rows.length, ...saved); }
 });
+
+test("the reader and a different account named You have separate counts", async () => {
+  const others = data.rows.filter(row => row.userId === "else");
+  try {
+    for (const row of others) row.username = "You";
+    const line = (await send("/earlier?approvalRequestId=new")).json?.data.line;
+    expect(line).toContain("You allowed this same command 5 times");
+    expect(line).toContain('The account "You" allowed it twice.');
+  } finally {
+    for (const row of others) row.username = "Sam";
+  }
+});

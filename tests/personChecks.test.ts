@@ -60,14 +60,14 @@ test("the check binds its receipt to the original files and reports changes duri
   await expect(start()).rejects.toMatchObject({ code: "NO_FENCE" });
 });
 
-function draft(branch: string | null, origin: string | null, push = origin) {
+function draft(branch: string | null, origin: string | null, push = origin, sessionId: string | null = "chat") {
   fake.git.mockImplementation((command: string, ...args: string[]) => {
     const text = command === "rev-parse" ? ".git" : command === "symbolic-ref" ? args.includes("HEAD") ? branch : "origin/main"
       : command === "log" ? args.includes("-1") ? "Latest" : "Latest\nPrevious"
       : command === "diff" ? "src/app.ts\0.env\0" : args.includes("--push") ? push : origin;
     return { code: text === null ? 1 : 0, text: text ?? "" };
   });
-  return pullRequestDraft(at.project, "chat");
+  return pullRequestDraft(at.project, sessionId);
 }
 
 test("the draft includes public changes and the latest check, with a link for the matching remote", async () => {
@@ -87,4 +87,13 @@ test("drafts explain when the branch or destination is unsuitable", async () => 
     expect((await draft(branch, address)).problem?.words).toContain(words);
   }
   expect((await draft("topic", remote, "https://github.com/org/other")).problem?.words).toContain("another");
+});
+
+test("a draft before the first answer lists the branch changes without a chat verdict", async () => {
+  const remote = "https://github.com/org/project";
+  const preview = await draft("topic", remote, remote, null);
+  expect(preview.url).toBe(remote + "/compare/topic?expand=1");
+  expect(preview.text).toContain("Previous");
+  expect(preview.text).toContain("src/app.ts");
+  expect(preview.text).not.toMatch(/Review the change|They passed|\.env/);
 });

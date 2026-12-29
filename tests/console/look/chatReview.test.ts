@@ -207,13 +207,16 @@ test("Stop while waiting for a model keeps the question in the field and never s
   expect(draft("new")).toBe("Do not send");
 });
 
-test("only the same program with the same destination can reuse consent", () => {
+test("local programs keep the chat here and a new cloud destination needs consent", () => {
   for (const provider of ["lmstudio", "vllm", "llamacpp", "ollama"]) {
     const local = { provider, leaves: null };
     expect(leavesNow({ turns: [local, local] }, local)).toBe("");
-    expect(leavesNow({ turns: [local, ai] }, local)).not.toBe("");
+    expect(leavesNow({ turns: [local, ai] }, local)).toBe(provider === "ollama" ? "So far no company got this chat from AMC." : "");
+    const cloud = { provider, leaves: true };
+    expect(leavesNow({ turns: [cloud, cloud] }, cloud)).toBe("");
+    expect(leavesNow({ turns: [cloud, ai] }, cloud)).toBe("So far no company got this chat from AMC.");
     expect(leavesNow({ turns: [local] }, { provider: "openai" })).not.toBe("");
-    expect(leavesNow({ turns: [{ provider, leaves: false }] }, { provider, leaves: true })).not.toBe("");
+    expect(leavesNow({ turns: [{ provider, leaves: false }] }, cloud)).not.toBe("");
   }
 });
 
@@ -393,4 +396,168 @@ test.each(["unknown", "restarted", "unsent", "complete"])("Refresh status preser
       if (expected) expect(String(failCard(api.state.fail))).toContain("Try again");
     }
   } finally { status.mockRestore(); config.mockRestore(); }
+});
+
+import { choseFolder, startWith } from "../../../src/console/assets/chat/start.js";
+import { useChoices } from "../../../src/console/assets/choices.js";
+import { agentCard, notice, rememberActs, rememberCard } from "../../../src/console/assets/chat/remember.js";
+import { planCard, planActs } from "../../../src/console/assets/chat/plan.js";
+
+test("the last folder choice survives loading for one agent until the setting changes", () => {
+  vi.stubGlobal("localStorage", sessionStorage);
+  const state = { can: { ...can, scope: { ready: true, digest: "list" } } };
+  try {
+    useChoices({ "start.folder": false });
+    choseFolder(true);
+    expect(startWith(state, ai).folder).toBe("list");
+    location.search = "?agent=other";
+    expect(startWith(state, ai).folder).toBeNull();
+    location.search = "";
+    expect(startWith(state, ai).folder).toBe("list");
+    choseFolder(false);
+    useChoices({ "start.folder": true });
+    expect(startWith(state, ai).folder).toBe("list");
+    choseFolder(false);
+    expect(startWith(state, ai).folder).toBeNull();
+    choseFolder(true);
+    useChoices({ "start.folder": false });
+    expect(startWith(state, ai).folder).toBeNull();
+  } finally { useChoices({ "start.folder": null }); }
+});
+
+test.each(["I need an agent that reads invoices", "Make me an agent to check notes", "Ich brauche einen Agenten, der liest"])("the first wish offers an agent for %s", you => {
+  const api = page();
+  notice(api, you);
+  expect(String(agentCard({ you }, 0))).toContain("Make an agent from this");
+  api.set({ chat: { task, events: [{ kind: "user", text: you }] } });
+  const second = "Build an agent for the garden";
+  notice(api, second);
+  expect(agentCard({ you: second }, 1)).toBeFalsy();
+});
+
+test.each([{ chat: { ...chat, task: { ...task, settings: { "chat.private": true } } } }, { can: { ...can, demo: true } }, { ai: { helperId: "codex" } }])("the offer respects the chat's limits (%s)", patch => {
+  const api = page(), you = "Make an agent for invoices";
+  api.set(patch);
+  notice(api, you);
+  expect(agentCard({ you }, 0)).toBeFalsy();
+});
+
+test("a request for a person to sell a house offers no software agent", () => {
+  const api = page(), you = "I need an agent to sell my house";
+  notice(api, you);
+  expect(agentCard({ you }, 0)).toBeFalsy();
+});
+
+test.each(["keep-not", "keep-every"] as const)("an offer survives another chat and a reload until the person chooses %s", async action => {
+  const { now } = await import("../../../src/console/assets/chat/flow.js");
+  const you = "Remember that I prefer short replies", other = "Remember that I use metres";
+  const second = { ...task, taskId: "b".repeat(64) };
+  const first = page();
+  notice(first, you);
+  first.set(stateFor({ can }, { task: second, events: chat.events }));
+  expect(rememberCard(first.state, now(first.state).turns.at(-1))).toBeFalsy();
+  notice(first, other);
+  expect(draft("offers")).toContain(you);
+  const api = page();
+  const card = () => rememberCard(api.state, now(api.state).turns.at(-1));
+  api.set(stateFor({ can }, { task, events: [{ kind: "user", text: you }] }));
+  expect(String(card())).toContain("I prefer short replies");
+  vi.stubGlobal("fetch", vi.fn(async () => response({ lines: [], added: [] })));
+  vi.stubGlobal("document", { getElementById: () => ({ value: "Short replies" }) });
+  await rememberActs[action]("", {}, api);
+  expect(card()).toBeFalsy();
+  expect(fetch).toHaveBeenCalledTimes(action === "keep-every" ? 1 : 0);
+  if (action === "keep-every") expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/about-you/lines"),
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ text: "Short replies" }) }));
+  api.set(stateFor({ can }, { task: second, events: [{ kind: "user", text: other }] }));
+  expect(String(card())).toContain("I use metres");
+});
+
+const plannedTask = { ...task, tools: "workspace", sessionId: "plan", handed: { kind: "plan", text: "Make a file", turn: 1 } };
+test.each([
+  { label: "allowed", patch: {}, offered: true },
+  { label: "closed", patch: { can: { ...can, scope: {} } }, offered: false },
+  { label: "ask before everything", patch: { beforePlan: "ask-all" }, offered: false },
+  { label: "checked", patch: { settings: { validation: {} } }, offered: false },
+  { label: "already allowed", patch: { allowed: { sessionId: "plan", steps: [{ covers: "small-changes", until: "2099-01-01" }] } }, offered: false }
+])("the plan offers small changes only when appropriate ($label)", ({ patch, offered }) => {
+  const view = { task: plannedTask, folder: "digest", can: { ...can, scope: { smallChanges: true } }, ...patch };
+  expect(String(planCard(view)).includes("plan-do-small")).toBe(offered);
+});
+
+test.each([true, false])("the standing approval precedes the plan and the turn follows only on success (%s)", async allowed => {
+  const api = page(), posts: string[] = [];
+  api.set({ chat: { ...chat, task: plannedTask }, can: { ...can, scope: { ready: true, digest: "list" } }, folder: "list", way: "plan" });
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (init.method !== "POST") return response({ steps: [] });
+    posts.push(path.split("?")[0]!);
+    if (allowed && path.includes("/standing")) return response({});
+    return Response.json({ ok: false, code: "NATIVE_REFUSED", error: "No" }, { status: 403 });
+  });
+  await planActs["plan-do-small"]("", {}, api);
+  expect(posts).toEqual(allowed ? ["/api/v1/approvals/standing", expect.stringMatching(/\/turn$/)] : ["/api/v1/approvals/standing"]);
+});
+
+test("a new chat asks for the folder again when all selected tools are gone", async () => {
+  const api = page(), ready = { ...can, scope: { ready: true, digest: "old", chatTools: ["fs.read"] } };
+  api.set({ ...stateFor({ can: ready }, null), can: ready, ai, open: "new", folder: "old", settings: { toolNames: ["fs.read"] } });
+  const begin = vi.spyOn(await import("../../../src/console/assets/chat/admission.js"), "admit").mockRejectedValue({ code: "NATIVE_SCOPE_CHANGED", message: "Choose again.", status: 409 });
+  const refresh = vi.spyOn(server, "options").mockResolvedValue({ ...can, scope: { ready: true, digest: "new", chatTools: ["bash"] } });
+  try {
+    await ask(api, "Read my notes");
+    expect(begin, JSON.stringify([api.toast.mock.calls, api.state.fail])).toHaveBeenCalledOnce();
+    expect(api.state).toMatchObject({ folder: null, fail: { kind: "folder" } });
+  } finally { begin.mockRestore(); refresh.mockRestore(); }
+});
+
+test("choosing a folder in an open chat takes the typed question and files to a new one", async () => {
+  const { acts: menu } = await import("../../../src/console/assets/chat/menus.js");
+  const api = page(), files = [{ name: "notes.txt", text: "Today" }];
+  api.set({ files, can: { ...can, scope: { ready: true, digest: "list", tools: [] } } });
+  input.value = "Read this";
+  vi.stubGlobal("location", new URL("http://localhost/console/chat"));
+  vi.stubGlobal("history", { pushState: vi.fn(), replaceState: vi.fn() });
+  await menu["new-access"]("folder", {}, api);
+  expect(api.state).toMatchObject({ open: "new", folder: "list", files });
+  expect(draft("new")).toBe("Read this");
+  expect(input.value).toBe("Read this");
+});
+
+test("the chat list shows another agent's chats separately and leaves its Setup trial out", async () => {
+  const local = { ...task, agentId: "default" }, away = { ...task, taskId: "b".repeat(64), agentId: "desk" };
+  const get = vi.fn(async () => response({ tasks: [local, away, { ...away, taskId: "c".repeat(64), trial: true }] }));
+  vi.stubGlobal("fetch", get);
+  expect(await server.chats()).toEqual([local]);
+  expect(server.chatsWithAgents()).toEqual([away]);
+  expect(get).toHaveBeenCalledWith(expect.stringContaining("agentId=default&everyAgent=true"), expect.anything());
+});
+
+test("the access menu explains the account needed to bring an open chat into a folder", async () => {
+  const { acts: menu } = await import("../../../src/console/assets/chat/menus.js");
+  const api = page(), show = vi.fn();
+  api.set({ can: { ...can, scope: { ready: true, digest: "list" } }, mcp: { names: [] } });
+  Object.assign(document, { querySelectorAll: () => [] });
+  menu.may("", { closest: () => true }, { ...api, me: { thisComputer: true }, show });
+  expect(String(show.mock.calls[0]![0])).toContain("This needs an account. A chat keeps what it began with.");
+});
+
+test("a second AI answers the second question in a copy that keeps the chat's name", async () => {
+  const { acts: two } = await import("../../../src/console/assets/chat/two.js");
+  const { acts: menu } = await import("../../../src/console/assets/chat/menus.js");
+  const api = { ...page(), show: vi.fn() }, other = { provider: "lmstudio", model: "local" };
+  const original = { ...task, title: "Hello", revision: 2 };
+  const copy = { ...task, ...other, title: original.title, taskId: "b".repeat(64) };
+  const events = [...chat.events, { kind: "user", text: "What about peas?" }, { kind: "assistant", text: "Keep them cool." }];
+  const from = { task: original, events };
+  api.set({ ...stateFor({ can }, from), can: { ...can, providers: [...can.providers, { id: other.provider, local: true }], start: { ais: [other] } } });
+  Object.assign(document, { querySelectorAll: () => [] });
+  const readChat = vi.spyOn(server, "read").mockResolvedValueOnce(from).mockResolvedValueOnce({ task: copy, events });
+  const send = vi.spyOn(server, "act").mockResolvedValue(copy);
+  try {
+    await two.other("", { closest: () => true }, api);
+    await menu.take("0", null, api);
+    expect(send).toHaveBeenNthCalledWith(1, original, "fork", expect.objectContaining({ ...other, words: true, upTo: 1, again: true }));
+    expect(send.mock.calls[0]![2]).not.toHaveProperty("replaces");
+    expect(send).toHaveBeenNthCalledWith(2, copy, "turn", expect.objectContaining({ prompt: "What about peas?" }));
+  } finally { readChat.mockRestore(); send.mockRestore(); }
 });

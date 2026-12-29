@@ -247,3 +247,15 @@ test("a link to a sibling instruction is an alias and a link to another folder i
   expect(result.omitted.map((one) => one.displayPath)).toEqual(expect.arrayContaining([".claude/CLAUDE.md", "GEMINI.md"]));
   expect(renderInstructionContext(result)).not.toContain("outside");
 });
+
+test.each(["- Run checks\n", "Run checks\n", "- Run checks\r\n", "Run checks\r\n"])("an instruction already in the folder stays as written (%j)", text => {
+  put("AGENTS.local.md", text);
+  for (const words of ["Run checks", "- Run checks"]) {
+    const same = planLine(workspace, words);
+    expect(same.after).toBe(same.before);
+    same.run();
+    expect(readFileSync(join(workspace, "AGENTS.local.md"), "utf8")).toBe(text);
+  }
+  const more = planLine(workspace, "Run checks twice");
+  expect(more.after).not.toBe(more.before);
+});

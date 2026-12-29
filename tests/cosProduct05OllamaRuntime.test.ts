@@ -253,3 +253,47 @@ describe("P05 Ollama signed lifecycle (unexecuted)", () => {
     h.finishStep(call); h.close(true); assertCold(h, [call]);
   });
 });
+
+import { AutoCompactor } from "../src/agent/compaction/autoCompact.js";
+import { DEFAULT_COMPACTION } from "../src/agent/compaction/promptPressure.js";
+import { DEFAULT_AGENT_LOOP_CONFIG } from "../src/agent/loopTypes.js";
+import { DEFAULT_RETRY_RUNTIME } from "../src/agent/requestRetry.js";
+import { StubToolSeam } from "./helpers/agentLoopHarness.js";
+
+test.each([
+  { window: 11, summarize: true, keepRecentSteps: 2, extra: 1 },
+  { window: 12, summarize: true, keepRecentSteps: 2, extra: 0 },
+  { window: 11, summarize: false, keepRecentSteps: 2, extra: 0 },
+  { window: 11, summarize: true, keepRecentSteps: 6, extra: 0 }
+])("Ollama keeps the latest exchange and shortens an earlier answer once only over its limit (%j)", async ({ window, summarize, keepRecentSteps, extra }) => {
+  const older = "Work already finished. ".repeat(60);
+  const h = harness([response([], { text: older }), response([], { text: "Current answer." }),
+    ...(extra ? [response([], { text: "Earlier work." })] : []), response()]);
+  const route = h.spec(null);
+  const first = h.runtime.prepare(route);
+  await drain(first.stream());
+  h.finishStep(first);
+  h.laterUser();
+  const second = h.runtime.prepare(route);
+  await drain(second.stream());
+  const ended = h.finishStep(second);
+  const compaction = { ...DEFAULT_COMPACTION, contextWindowTokens: window, summarize, keepRecentSteps };
+  const compactor = new AutoCompactor(compaction, {
+    route, session: h.writer, llm: h.runtime, tools: new StubToolSeam({}), systemPromptEventId: route.systemPromptEventId,
+    config: { ...DEFAULT_AGENT_LOOP_CONFIG, compaction }, retryRuntime: DEFAULT_RETRY_RUNTIME, acceptContext: vi.fn(), notify: vi.fn()
+  });
+  expect(await compactor.afterStep(2, 1, ended.eventId, stepUsage(second.settled?.assembly.usage), new AbortController().signal)).toBe(extra);
+  h.laterUser();
+  const third = h.runtime.prepare(route);
+  await drain(third.stream());
+  h.finishStep(third);
+  h.close();
+  expect(h.sent).toHaveLength(3 + extra);
+  const sent = h.sent.at(-1)!.body.toString();
+  expect(sent).toContain("Read and report the result honestly.");
+  expect(sent).toContain("Current answer.");
+  expect(sent.includes(older)).toBe(!extra);
+  expect(sent.includes("Earlier work.")).toBe(Boolean(extra));
+  const requests = deriveSessionRequests({ workspace: h.root, sessionId: h.writer.sessionId });
+  expect(requests.map(row => row.bytes)).toEqual(h.sent.map(request => request.body));
+});

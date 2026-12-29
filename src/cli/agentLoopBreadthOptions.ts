@@ -68,7 +68,7 @@ export interface BreadthRun {
   readonly toolset: Pick<AgentToolsetOptions, "askUser" | "webSearchProvider" | "skillRoots">;
   /** Spread into `runComposedTurn`. `webSearchProvider` is for the helpers of the run. */
   readonly turn: Pick<AgentToolsetOptions, "webSearchProvider"> & { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
-  /** Goal rounds run no root turn, so the turn's Ctrl-C never arms; this stops the rounds instead. */
+  /** Goal rounds run no root turn, so the turn's signals never arm; these stop the rounds instead. */
   armCancel(): void;
   dispose(): void;
   /**
@@ -135,7 +135,15 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   const abort = new AbortController();
   const passName = workflowPass === undefined ? "goal rounds" : "workflow pass";
   const cancel = (cause = "user"): void => { io.error(chalk.yellow(`\ncancelling the ${passName} (cause: ${cause})…`)); abort.abort(); };
-  const onSigint = (): void => cancel();
+  // A closed window or a chat that is gone: nobody reads on, and the end still has to be recorded, as for one answer (armTurnSignals).
+  const closedOutput = (): void => {};
+  const alone = (): void => {
+    for (const out of [process.stdout, process.stderr]) {
+      if (!out.listeners("error").includes(closedOutput)) out.on("error", closedOutput);
+    }
+    abort.abort();
+  };
+  const ends = [["SIGINT", () => cancel()], ["SIGTERM", () => cancel("signal: SIGTERM")], ["SIGHUP", alone], ...(opts.interactiveAskUser ? [["disconnect", alone] as const] : [])] as const;
   // A non-model pass never reaches the turn's onReady, so --cancel-after is armed against the pass itself.
   let cancelTimer: NodeJS.Timeout | undefined;
   return {
@@ -145,10 +153,14 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }), ...(taken.length === 0 ? {} : { handsOffTaken: Object.fromEntries(taken) as Record<string, string> }) } }) },
     armCancel: () => {
       if (maxRounds === undefined && workflowPass === undefined) return;
-      process.on("SIGINT", onSigint);
+      for (const [event, act] of ends) process.on(event, act);
       if ((context.cancelAfterMs ?? 0) > 0) cancelTimer = setTimeout(() => cancel("--cancel-after"), context.cancelAfterMs);
     },
-    dispose: () => { process.removeListener("SIGINT", onSigint); if (cancelTimer !== undefined) clearTimeout(cancelTimer); },
+    dispose: () => {
+      for (const [event, act] of ends) process.removeListener(event, act);
+      for (const out of [process.stdout, process.stderr]) out.removeListener("error", closedOutput);
+      if (cancelTimer !== undefined) clearTimeout(cancelTimer);
+    },
     reportRun: (outcome, priorTurnEndings, validationRequested, cleanupUnconfirmed = false) => {
       const orphanSessions = outcome.orphanSessions ?? outcome.resumed?.orphanSessions;
       const orphanNotice = orphanSessions === undefined ? {} : { orphanSessions };

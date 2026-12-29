@@ -34,7 +34,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
     const { chats, id } = withFolder(BEFORE, { marks: {} });
     chats.marks = { [id]: { pinned: true } };
     return withChat(browser, async ({ page }) => {
-      await page.getByText("It keeps the tools that this chat had and that the rules still allow.").waitFor();
+      await page.getByText("The rules for this folder changed since this chat began. It can go on in a copy with all that was said. The copy takes its place in the list.", { exact: true }).waitFor();
       expect(await button(page, "Send").isDisabled()).toBe(true);
       await page.locator("#c-in").fill("And masks?");
       await picture(page, "new-rules-1440-dark");
@@ -110,6 +110,73 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
       expect(new URL(page.url()).searchParams.get("chat") ?? id).toBe(id);
     }, { chats });
   });
+
+  test.each([true, false])("an open chat checks an announced change before offering a copy (fits %s)", fits => {
+    const { chats, id } = withFolder(NOW);
+    return withChat(browser, async ({ page }) => {
+      const send = button(page, "Go on under the new rules"), start = page.url();
+      await words(page, "Gloves cost 4.").waitFor();
+      await page.route("**/native-tasks/options?*", async route => {
+        const response = await route.fetch(), body = await response.json();
+        body.data.scope.digest = BEFORE;
+        await route.fulfill({ response, json: body });
+      });
+      const task = chats.chats.get(id)!;
+      const fullChat = (url: URL) => url.pathname.endsWith("/native-tasks/" + id) && url.searchParams.get("cursor") === "0";
+      let release!: () => void;
+      const hold = new Promise<void>(done => { release = done; });
+      await page.route(fullChat, async route => {
+        await hold;
+        await route.continue();
+      });
+      const started = page.waitForRequest(request => fullChat(new URL(request.url())));
+      await page.evaluate(() => {
+        const watch = new MutationObserver(records => {
+          const selector = '[data-act="new-rules"]';
+          for (const { addedNodes } of records) for (const node of addedNodes) {
+            if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) document.body.dataset.offered = "yes";
+          }
+        });
+        watch.observe(document.body, { subtree: true, childList: true });
+        dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type: "HOUSE_RULES_CHANGED" } }));
+      });
+      try {
+        await started;
+        await page.locator("#c-in").fill("And masks?");
+        const added = chats.add(["Order gloves", "Done."], { title: "New supply order" });
+        await page.evaluate(() => dispatchEvent(new Event("amc-requests-changed")));
+        await page.locator(`.c-list [data-native-task-id="${added.view.taskId}"]`).waitFor();
+        expect(await send.count()).toBe(0);
+        task.view = { ...task.view, title: "Updated price list", toolsDigest: fits ? BEFORE : NOW };
+      } finally { release(); }
+      await page.getByRole("heading", { level: 1, name: "Updated price list" }).waitFor();
+      expect(await page.locator("#c-in").inputValue()).toBe("And masks?");
+      if (fits) expect(await page.locator("body").getAttribute("data-offered")).toBeNull();
+      else await send.waitFor();
+      expect(page.url()).toBe(start);
+    }, { chats, at: "?chat=" + id });
+  });
+
+  test("the address of an ended chat keeps the explanation beside a fresh question", () => {
+    const { chats, id } = withFolder(NOW);
+    chats.chats.get(id)!.gone = true;
+    const reason = "The words of this chat have been deleted.";
+    chats.instead = action => action === "read" ? { status: 404, body: { ok: false, code: "NATIVE_TASK_NOT_FOUND", error: reason } } : undefined;
+    return withChat(browser, async ({ page }) => {
+      await page.getByText(reason, { exact: false }).first().waitFor();
+      expect(await page.locator("#c-in").inputValue()).toBe("");
+    }, { chats, at: "?chat=" + id });
+  });
+
+  test("the address of a program chat opens the question saved by that program", () => {
+    const { chats } = withFolder(NOW);
+    chats.programs.enabled = true;
+    chats.programs.interrupt();
+    return withChat(browser, async ({ page }) => {
+      await words(page, "Before restart").waitFor();
+      expect(await words(page, "What does the price list say?").count()).toBe(0);
+    }, { chats, at: "?chat=" + chats.programs.chat.taskId });
+  });
 });
 
 test.each([{ command: "make check" }, { page: "https://example.org/help" }])("only the owner gets the switch for %j", need => {
@@ -184,5 +251,79 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("one press continues a lon
       ]);
       expect((await names(page)).filter(name => name === "The price list")).toHaveLength(1);
     }, { chats });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+test("both prompts to take the new rules show progress only while AMC copies this chat", async () => {
+  const { newRules } = await import("../../../src/console/assets/chat/whole.js");
+  const { failCard } = await import("../../../src/console/assets/chat/fails.js");
+  const task = { title: "Notes", taskId: "one", sessionId: "session", state: "idle", tools: "workspace", toolsDigest: BEFORE };
+  for (const copyingRules of [undefined, "one", "two"]) {
+    const view = { task, turns: [{ steps: [], pictures: [] }], can: { scope: { ready: true, digest: NOW } }, copyingRules };
+    const fail = { ai: {}, kind: "newRules", begun: true, copy: task.taskId, copyingRules };
+    for (const button of [newRules(view), failCard(fail)]) {
+      const tag = String(button).match(/<button [^>]*data-act="new-rules"[^>]*>/)?.[0];
+      expect(tag).toBeDefined();
+      expect(tag?.includes('aria-busy="true"')).toBe(copyingRules === "one");
+      expect(tag?.includes("disabled")).toBe(copyingRules === "one");
+    }
+  }
+  const unnamed = newRules({ task: { ...task, taskId: undefined }, turns: [{ steps: [], pictures: [] }], can: { scope: { ready: true, digest: NOW } } });
+  expect(String(unnamed)).toContain('data-act="new-rules"');
+  expect(String(unnamed)).not.toContain('aria-busy="true"');
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new rules keep the words typed while the copy opens", async () => {
+  const browser = await startBrowser(), { chats, id } = withFolder(BEFORE);
+  try {
+    await withChat(browser, async ({ page }) => {
+      await typeDuringReplacement(page, id, async () => {
+        const press = button(page, "Go on under the new rules");
+        await press.click();
+        await page.locator('[data-act="new-rules"][aria-busy="true"]:disabled').waitFor();
+        expect(await page.locator("#c-in").isEditable()).toBe(true);
+      });
+      await page.getByText("From here the new rules count.", { exact: true }).first().waitFor();
+      expect(chats.sent.filter(row => row.path.endsWith("/fork"))).toHaveLength(1);
+      expect(await page.locator('[data-act="new-rules"]').count()).toBe(0);
+    }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["changed", "cleared", "same"])("the copy sends the refused question and keeps the next draft (%s)", async edit => {
+  const browser = await startBrowser(), { chats, id } = withFolder(NOW);
+  const question = "What sizes of gloves are there?";
+  const draft = edit === "changed" ? "And the price of masks?" : edit === "same" ? question : "";
+  chats.instead = (action, _, chat) => {
+    if (action !== "turn" || chat?.view.taskId !== id) return;
+    chat.view = { ...chat.view, toolsDigest: BEFORE };
+    return { status: 409, body: { ok: false, code: "NATIVE_SCOPE_CHANGED", error: "The rules have changed." } };
+  };
+  try {
+    await withChat(browser, async ({ page }) => {
+      const box = page.locator("#c-in"), press = button(page, "Go on under the new rules");
+      await box.fill(question);
+      await box.press("Enter");
+      await press.waitFor();
+      await box.fill("Let me check.");
+      let copy = "";
+      await page.route("**/native-tasks/*?*", async route => {
+        const url = new URL(route.request().url()), number = url.pathname.split("/").at(-1)!;
+        if (!copy && number !== id && route.request().method() === "GET" && url.searchParams.get("cursor") === "0") {
+          copy = number;
+          await page.locator('[data-act="new-rules"][aria-busy="true"]:disabled').waitFor();
+          await box.fill(draft);
+        }
+        await route.fallback();
+      });
+      await press.click();
+      await page.locator(".c-text").getByText("This is a made-up answer.").first().waitFor();
+      expect(new URL(page.url()).searchParams.get("chat")).toBe(copy);
+      expect(chats.sent.filter(row => row.path.endsWith("/turn")).map(row => [row.path, row.body.prompt])).toEqual([
+        [`/api/v1/native-tasks/${id}/turn`, question], [`/api/v1/native-tasks/${copy}/turn`, question]
+      ]);
+      expect(await box.inputValue()).toBe(draft);
+      expect(await page.evaluate(`import("./assets/chat/bar.js").then(({ draft }) => [draft("${id}"), draft("${copy}")])`)).toEqual(["", draft]);
+    }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
   } finally { await browser.close(); }
 }, BUSY_MAC);

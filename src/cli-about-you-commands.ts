@@ -10,7 +10,7 @@ import { workLine } from "./you/aboutYouSignals.js";
 import { ABOUT_YOU_KINDS, aboutYouEverywhere, changeAboutYou, DAMAGED, removeAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
 import { aboutYouView, type LineView } from "./you/aboutYouView.js";
 import { changeWay } from "./you/ownWay.js";
-import { rememberedSentence, rememberWords } from "./you/remember.js";
+import { KNOWN_ALREADY, rememberedSentence, rememberWords } from "./you/remember.js";
 import { THIS_COMPUTER } from "./you/personalFile.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -116,9 +116,12 @@ export function registerAboutYouCommands(program: Command): void {
     .addOption(new Option("--from-chat", "as /remember in a chat keeps it").hideHelp())
     .action((words: string[], { kind, fromChat }: { kind: AboutYouKind; fromChat?: boolean }) => answer((workspace, person) => {
       assertAboutYouAllowed(workspace);
-      if (fromChat) return rememberedSentence(changeAboutYou(person, value => rememberWords(value, words.join(" ")), { workspace }), words.join(" "));
-      const text = keptText(words.join(" ")), { lines } = changeAboutYou(person, value => addLines(value, [{ kind, text }], "you"), { workspace });
-      return `Kept as line ${lines.find(line => line.text === text)!.number}: ${text}`;
+      const typed = words.join(" ");
+      let known = false;
+      const keep = (change: (value: AboutYou) => AboutYou): AboutYou => changeAboutYou(person, value => { const next = change(value); known = next === value; return next; }, { workspace });
+      if (fromChat) { const now = keep(value => rememberWords(value, typed)); return known ? KNOWN_ALREADY : rememberedSentence(now, typed); }
+      const text = keptText(typed), { lines } = keep(value => addLines(value, [{ kind, text }], "you"));
+      return `${known ? `${KNOWN_ALREADY} It is line` : "Kept as line"} ${lines.find(line => line.text === text)!.number}: ${text}`;
     }));
   me.command("always [text]").description("Write one text that every AI you chat with gets, or switch it on or off")
     .option("--file <path>", "take the text from this file").option("--off", "switch the text off and keep it").option("--on", "switch it on again")

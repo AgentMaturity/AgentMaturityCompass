@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
@@ -49,7 +49,7 @@ const callFor = (toolName: string, args: CallArguments) => ({ toolName,
   ...(typeof args === "string" ? { rawArguments: args } : { arguments: args }) });
 
 function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_LOW", args: CallArguments = WRITE, toolName = "fs.write", policy?: ActionPolicy, kept = false) {
-  const workspace = mkdtempSync(join(tmpdir(), "amc-terminal-approval-")); roots.push(workspace);
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-terminal-approval-"))); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   writeRuntimeFirewallPolicy({ workspace, mode: "warn" }); // without it AMC refuses the call before it asks anybody
   initActionPolicy(workspace, policy); initToolsConfig(workspace); initBudgets(workspace, "default");
@@ -65,15 +65,16 @@ const childFixture = () => Object.assign(new EventEmitter(), { exitCode: null, s
 
 async function review(f: ReturnType<typeof fixture>, args: CallArguments, typed: string | null, words: string[] = [""], event: { helper?: string; harnessCheck?: string } = {}, spawnargs: string[] = []) {
   const child = Object.assign(childFixture(), { spawnargs }), logs: string[] = [], errors: string[] = [];
-  const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (prompt: string) => prompt.startsWith("Why not") ? words.shift() ?? null : "cancel");
-  const helper = createNativeInteractiveApprovals({ child, workspace: f.workspace, entry: "unused-cli.js", question, answer,
+  const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (prompt: string) => prompt.includes("Press Enter for nothing.") ? words.shift() ?? null : "cancel");
+  const leave = vi.fn();
+  const helper = createNativeInteractiveApprovals({ child, workspace: f.workspace, entry: "unused-cli.js", question, answer, leave,
     log: line => logs.push(line), error: line => errors.push(line) });
   child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: f.approvalId,
     approvalRequestId: f.approvalRequestId, call: callFor(f.toolName, args), ...event });
   await vi.waitFor(() => expect(answer.mock.calls.length + question.mock.calls.length + errors.length).toBeGreaterThan(0));
   if (typed === "n") await vi.waitFor(() => expect(logs.join("\n")).toMatch(/Refused\. Recorded|Stopping this turn/));
   await helper.close();
-  return { child, logs: logs.join("\n"), errors, answer, question,
+  return { child, logs: logs.join("\n"), errors, answer, question, leave,
     rows: listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId, includeUncounted: true }) };
 }
 
@@ -108,6 +109,7 @@ describe("terminal approval at the chat terminal", () => {
 
   it("says in plain words what a command does, and no code word", async () => {
     const args = JSON.stringify({ command: "ls && rm -rf build", description: "Clean up" });
+    vi.spyOn(rules, "signsHere").mockReturnValue(false);
     const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
     expect(r.logs).toContain("  Command: ls && rm -rf build\n");
     expect(r.logs).toContain("  The AI wrote: Clean up\n  Lists files.\n  Deletes files or folders. They do not go to the bin.\n  Careful: It deletes whole folders with everything in them.\n");
@@ -152,7 +154,7 @@ describe("terminal approval at the chat terminal", () => {
     const denied = await review(f, WRITE, "n", [`Use ${key}`, "a".repeat(1_001), "  Write it to docs/ instead  "]);
     expect(denied.errors).toEqual([REASON_LOOKS_SECRET, REASON_TOO_LONG]);
     expect(denied.rows).toMatchObject([{ decision: "DENY", authentication: "terminal", reason: "Write it to docs/ instead" }]);
-    expect(denied.logs).toContain("the AI is told no and reads your words, and goes on.");
+    expect(denied.logs).toContain("The AI is told no and reads your words, and goes on.");
     expect(denied.child.kill).not.toHaveBeenCalled();
     expect(denialWords(f.workspace, "default", f.approvalRequestId)).toBe("Write it to docs/ instead");
     const closed = await review(fixture(), WRITE, "n", []);
@@ -188,6 +190,7 @@ describe("terminal approval at the chat terminal", () => {
   });
 
   it("keeps signed-in reviewers where the rule asks for two different people", async () => {
+    vi.spyOn(rules, "signsHere").mockReturnValue(false);
     const f = fixture("WRITE_HIGH");
     const r = await review(f, WRITE, "y");
     expect(r.logs).toContain("Needs 2 approvals");
@@ -326,7 +329,10 @@ it("a command that is only partly shown offers no way to approve it alone", asyn
   const suggest = vi.spyOn(rules, "ownYesWay").mockReturnValue("Make my own yes enough");
   const args = { command: "echo " + "a".repeat(2500) };
   const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
-  expect(r.logs).toContain("cannot show in full");
+  expect(r.logs).toContain("Part of this call is not shown here, so it cannot be allowed from this terminal alone.");
+  expect(r.logs).toContain("Two people have to say yes to this step, and you work here alone. So it cannot run now.");
+  expect(r.answer).toHaveBeenCalledWith(expect.stringContaining("n (no) or ? (more)"), expect.anything(), ["n", "?"]);
+  expect(r.rows).toEqual([]);
   expect(suggest).not.toHaveBeenCalled();
   expect(r.logs).not.toContain("Make my own yes enough");
 });
@@ -360,4 +366,30 @@ it.each(["chat", "goal", "amc approvals"])("the question for a background job ex
   expect(lines).toContain("Runs on in the background, for up to 2 minutes, while the AI goes on.");
   if (place === "amc approvals") expect(lines).not.toContain("It stops");
   else expect(lines).toContain(place === "goal" ? "It stops when the goal ends." : "It stops when this answer ends.");
+});
+
+it.each(["/exit", "exit", "quit"])("leaves the chat on %s after a no and records only the refusal", async word => {
+  const f = fixture(word === "quit" ? "WRITE_HIGH" : "WRITE_LOW");
+  const r = await review(f, WRITE, "n", [word]);
+  expect(r.errors).toEqual([]);
+  expect(r.rows).toMatchObject([{ decision: "DENY", authentication: "terminal" }]);
+  expect(denialWords(f.workspace, "default", f.approvalRequestId)).toBeNull();
+  expect(r.logs).toContain("Refused. Recorded without a reason. Leaving the chat.");
+  expect(r.leave).toHaveBeenCalledOnce();
+  expect(r.child.kill).toHaveBeenCalledExactlyOnceWith("SIGINT");
+});
+
+it("keeps a refusal that mentions leaving in a sentence", async () => {
+  const f = fixture("WRITE_HIGH");
+  const r = await review(f, WRITE, "n", ["exit this folder first"]);
+  expect(denialWords(f.workspace, "default", f.approvalRequestId)).toBe("exit this folder first");
+  expect(r.leave).not.toHaveBeenCalled();
+  expect(r.child.kill).not.toHaveBeenCalled();
+});
+
+it("leaves without a yes when the person exits instead of writing to the agent", async () => {
+  const r = await review(fixture(), WRITE, "t", ["/exit"]);
+  expect(r.rows).toEqual([]);
+  expect(r.leave).toHaveBeenCalledOnce();
+  expect(r.child.kill).toHaveBeenCalledExactlyOnceWith("SIGINT");
 });

@@ -63,7 +63,7 @@ describe("the press and what it does", () => {
     expect(pressOf(setup, press("complete"))).toEqual({ label: "Go on to the build", chain: ["complete"] });
     expect(pressOf(setup, press("build"))!.label).toBe("Start the AI run");
     expect(boxText(setup, press("build"))).toContain("can charge for it");
-    expect(boxText(setup, press("build"))).toContain("asks before it uses a tool");
+    expect(boxText(setup, press("build"))).toContain("It reads without a question, and asks before it changes something.");
     expect(boxText({ ...setup, stageRevision: { spec: { session: { tools: "none" } } } }, press("build"))).toContain("uses no tool");
     expect(pressOf(base({ step: "proposed" }), press("complete"))!.chain).toEqual(["complete", "build"]);
   });
@@ -101,7 +101,7 @@ test("a plan that waits for a fact does not call itself ready", () => {
   const ctx = base({ stage: "adapt", step: "proposed" });
   expect(headline(ctx, { open: 1 })).toEqual(["The plan is nearly ready.", "AMC asks one more thing."]);
   expect(headline(ctx, { open: 3 })[1]).toBe("AMC asks 3 more things.");
-  expect(headline(ctx, {})).toEqual(["The plan is ready.", "Now somebody else reads it."]);
+  expect(headline(ctx, {})).toEqual(["The plan is ready.", "Nobody has been asked yet."]);
 });
 test("questions of a later part are counted in the words of this page", () => {
   const ctx = base({ stage: "activate" }, { readiness: { items: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target", "ANSWER_MISSING:onCall"] }] } });
@@ -182,7 +182,7 @@ test("a person alone can reread and approve a low-risk job", () => {
 
 test.each([1, 2])("a solo reviewer needs the stated number of approvals for sign-off (%s)", required => {
   const ctx = base({ step: "reviewed", members: people.slice(0, 1) }, { readiness: { items: [], gates: {}, selfApprovalAllowed: true, nextGate: { required } } });
-  expect(headline(ctx, {})[1]).toBe(required === 1 ? "You may sign it off yourself." : "Now other people sign it off.");
+  expect(headline(ctx, {})[1]).toBe(required === 1 ? "You may sign it off yourself." : "Nobody has been asked yet.");
 });
 
 test.each(["ollama", "stub"])("the build with %s has no company charge", provider => {
@@ -214,7 +214,7 @@ test("raising risk before writing the plan takes account of whether this is prac
 });
 
 test("two people in the project need a second reader", () => {
-  expect(headline(alone("low", {}, { members: people.slice(0, 2) }), {})[1]).toBe("Now somebody else reads it.");
+  expect(headline(alone("low", {}, { members: people.slice(0, 2) }), {})[1]).toBe("Somebody else has to say yes.");
 });
 
 test.each([null, { agentConfigSha256: "saved", contextGraphSha256: null }, { agentConfigSha256: null, contextGraphSha256: "saved" }])(
@@ -262,4 +262,62 @@ test.each(["aspire", "assemble", "adapt", "activate"])("a changed resource calls
   const box = page.split('aria-label="What to do now">')[1]!.split("</section>")[0]!;
   expect(box.match(/class="btn go/g)).toHaveLength(1);
   expect(box).toContain("Change my answers");
+});
+
+test("Setup describes the tools and when the agent must ask", () => {
+  expect(answerWords({ questionId: "tools", value: ["fs.read", "fs.edit"] })).toBe("Read files, Edit files");
+  expect(answerWords({ questionId: "autonomy", value: "act_with_approval" })).toBe("Use tools, and ask before a change");
+  expect(answerWords({ questionId: "autonomy", value: "advise" })).toBe("Give advice only");
+});
+
+test("a pending plan names an empty list of eligible readers for this request", () => {
+  const ready = { ...waiting().readiness, deciders: { gate: "direction", gateId: "g", count: 0 } };
+  expect(headline(waiting({ readiness: ready }), {})).toEqual(["You asked for approval.", "Nobody can decide it yet."]);
+  const older = { ...ready, deciders: { ...ready.deciders, gateId: "another" } };
+  expect(headline(waiting({ readiness: older }), {})[1]).toBe("Someone else decides next.");
+});
+
+test("finished Setup offers a chat and separates sign-off from a change of plan", async () => {
+  const { dress } = await import("../../../src/console/assets/make/plan.js");
+  const ctx = base({ stage: "assemble", step: "built", agentId: "clinic", worksHere: true }, {
+    allowed: { review: { allowed: true } }, readiness: { items: [], gates: {}, selfApprovalAllowed: false },
+    stageRevision: { spec: { session: { provider: "stub", tools: "none" } } }
+  });
+  const page = String(dress(ctx, { move: { end: true }, state: "done", html: {} }));
+  expect(page).toContain("Talk to it");
+  expect(page).not.toContain("Start a chat with a folder");
+  expect(page).toContain("It stays set up as it is. A change of this plan needs a yes from somebody else.");
+  expect(page).toContain("Ask for the sign-off");
+  expect(page).toContain("Open People");
+});
+
+test("plan answers keep short lists together and give complete sentences their own stops", () => {
+  const answer = (value: string[]) => answerWords({ questionId: "goals", value });
+  expect(answer(["Draft", "Review"])).toBe("Draft, Review");
+  expect(answer(["Draft.", "Review", "Is it ready?"])).toBe("Draft. Review. Is it ready?");
+});
+
+test("the plan joins the people and actions of a job without repeating stops", async () => {
+  const { dress } = await import("../../../src/console/assets/make/plan.js");
+  const ctx = base({}, { understandingCurrent: true });
+  const answers = [...ctx.answers, { questionId: "audience", value: ["My team.", "Jo."] },
+    { questionId: "forbiddenActions", value: ["Write or delete files.", "Send mail."] }];
+  const page = String(dress({ ...ctx, answers }, { move: press("confirm"), state: "todo", html: {} })).replace(/<[^>]+>/g, "");
+  expect(page).toContain("Its answers go to my team and Jo.");
+  expect(page).toContain("It must never write or delete files, or send mail.");
+});
+
+test("the plan says You only to people who approved the current request", () => {
+  const yes = (username: string) => ({ username, decision: "APPROVE_EXECUTE" });
+  const members = people.map(person => person.username === "ben" ? { ...person, projectRoles: ["approver"] } : person);
+  const ctx = base({ step: "proposed", members }, {
+    gates: [
+      gate("STALE", { gateId: "earlier", requestedByKey: LENA, excludedKeys: [LENA], decisions: [yes("nina")] }),
+      gate("QUORUM_MET", { approvals: 2, decisions: [yes("ben"), yes("lena")] })
+    ],
+    readiness: { items: [], gates: { direction: { gateId: "g", status: "QUORUM_MET", required: 2, approvals: 2 } } }
+  });
+  expect(headline({ ...ctx, me: { userId: "u-lena", username: "lena" } }, { waits: true }))
+    .toEqual(["You said yes to the plan.", "Its maker goes on."]);
+  expect(headline(ctx, {})).toEqual(["They said yes to the plan.", "Now carry it out."]);
 });

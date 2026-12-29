@@ -164,3 +164,8 @@ describe("what a person writes", () => {
 
   test("a setting has one name in the page", () => { expect(nameOf("keys.new-chat.mac")).toBe("set-keys-new-chat-mac"); });
 });
+
+test("Stay signed in leads to the workspace sign-in rules", () => {
+  const setting = settingsView(null).settings.find(one => one.title === "Stay signed in")!;
+  expect(String(row({ ...setting, note: "An owner can change that under People and roles." }))).toContain('href="./users#sign-in-rules">People and roles</a>');
+});

@@ -58,10 +58,10 @@ async function inChat(state) {
   ...Object.entries(HERE).filter(([id]) => !["save-chat", "new"].includes(id)).map(([id, [icon, name, also]]) => ({ id: `in-chat-${id}`, name, also, icon,
     ...(now.includes(id) ? { act: "slash", val: id, text: "In this chat" } : { to: "./chat?chat=new", text: `In a chat: type /${also.split(" ")[0]}` }) }))];
 }
-async function chats() {
-  const [{ tasks }, { nameOfChat }, { alive }] = await Promise.all([apiNativeRequest("/api/v1/native-tasks"), import("../chat/list.js"), import("../chat/turns.js")]);
+async function chats(state = {}) {
+  const [{ tasks }, { nameOfChat }, { alive, lastReadFolder }] = await Promise.all([apiNativeRequest("/api/v1/native-tasks"), import("../chat/list.js"), import("../chat/turns.js")]);
   return tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt)
-    .map((task) => ({ to: `./chat?chat=${encodeURIComponent(task.taskId)}`, name: nameOfChat(task, {}), named: true, text: task.settings?.["chat.private"] === true ? "Private chat" : "Chat", icon: "chat" }));
+    .map((task) => ({ to: `./chat?chat=${encodeURIComponent(task.taskId)}`, name: [nameOfChat(task, {}), lastReadFolder(state, task.taskId, task.agentId)].filter(Boolean).join(" · "), named: true, text: task.settings?.["chat.private"] === true ? "Private chat" : "Chat", icon: "chat" }));
 }
 async function agents() {
   const { data } = await apiGet("/api/v1/fleet/inventory?light=1");
@@ -87,6 +87,6 @@ export const findActs = { "amc-look-said": async (words) => (await import("../ch
 /** Reads the other rows. add(kind, rows) runs for each list that AMC could read. `state` is that of the page that is open. */
 export function readMore(me, add, state) {
   if (!me) return;
-  const read = { ...(!inDemo(me) && { chats, settings }), inChat: () => inChat(state), ...(!me.thisComputer && { industries, ...(!inDemo(me) && { agents }) }) };
+  const read = { ...(!inDemo(me) && { chats: () => chats(state), settings }), inChat: () => inChat(state), ...(!me.thisComputer && { industries, ...(!inDemo(me) && { agents }) }) };
   for (const [kind, rows] of Object.entries(read)) void rows(me).then((found) => add(kind, found), () => undefined);
 }

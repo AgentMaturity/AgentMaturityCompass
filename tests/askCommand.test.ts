@@ -150,9 +150,10 @@ describe("amc ask", () => {
     const answer = JSON.parse(good.out) as Record<string, unknown>;
     expect(Object.keys(answer)).toEqual(["answer", "ended", "exitCode", "record", "check", "ai", "usage", "note"]);
     expect(answer).toMatchObject({ answer: "The total is 12.", ended: "complete", exitCode: 0, ai: "ollama/small", note: null });
-    expect(answer.check).toContain(`amc agent-loop verify ${String(answer.record)}`);
+    expect(records(here.folder)).toEqual([answer.record]);
+    expect(answer.check).toBe(`amc session check ${String(answer.record)}`);
     const refused = await here.ask("", { json: true });
-    expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, refusal: "Type a question after amc ask, or send one through a pipe." });
+    expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, check: null, refusal: "Type a question after amc ask, or send one through a pipe." });
     expect(refused.code).toBe(1);
   }, 60_000);
 
@@ -310,4 +311,50 @@ describe("amc ask in a new folder", () => {
     expect(realpathSync(process.cwd())).toBe(join(home, "AMC"));
     expect(existsSync(join(home, ".amc", "amc.config.yaml"))).toBe(false);
   }, 60_000);
+});
+
+describe("amc ask with a PDF", () => {
+  const here = askFolder();
+  it("says a file goes along only after all the files pass their checks", async () => {
+    const reader = await import("../src/documents/pdfWords.js");
+    vi.spyOn(reader, "readsPdfHere").mockReturnValue(true);
+    const read = vi.spyOn(reader, "pdfWords").mockResolvedValue({ text: "Grüße", pages: 1, read: 1 });
+    writeFileSync(join(here.folder, "report.pdf"), "%PDF-1.7\n%%EOF");
+    writeFileSync(join(here.folder, "other.png"), "plain text");
+    const refused = await here.ask("Read this", { image: ["report.pdf", "other.png"] });
+    expect(read).toHaveBeenCalledOnce();
+    expect(refused.code).toBe(1);
+    expect(refused.errors).not.toContain("Attached report.pdf");
+    expect(here.ai.sent).toHaveLength(0);
+  });
+
+  it("says when the words alone went with the question", async () => {
+    const reader = await import("../src/documents/pdfWords.js");
+    vi.spyOn(reader, "readsPdfHere").mockReturnValue(true);
+    vi.spyOn(reader, "pdfWords").mockResolvedValue({ text: "Grüße", pages: 1, read: 1 });
+    writeFileSync(join(here.folder, "report.pdf"), "%PDF-1.7\n%%EOF");
+    const accepted = await here.ask("Read this", { file: ["report.pdf"] });
+    expect(accepted.errors).toContain("Attached report.pdf. Only its words go along (1 page).");
+    expect(here.ai.sent[0]?.messages.filter(message => message.role === "user" && message.content.includes("Grüße"))).toHaveLength(1);
+  });
+});
+
+it.each([true, false])("ask reports a loading program and a retry only when someone reads along (%s)", async live => {
+  const { AskAnswer } = await import("../src/cli/ask/askAnswer.js");
+  const { LOADS_AFTER_MS } = await import("../src/llm/programAway.js");
+  const write = vi.fn(), error = vi.fn(), answer = new AskAnswer({ live, write, error });
+  vi.useFakeTimers();
+  try {
+    answer.waitsFor("ollama");
+    vi.advanceTimersByTime(LOADS_AFTER_MS - 1);
+    expect(error).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    answer.line(JSON.stringify({ type: "retry", decision: "retry", attempt: 1 }));
+    expect(error.mock.calls.flat()).toEqual(live ? ["Waiting for the AI. Ollama may still be loading it.", "The AI gave no answer. AMC asks again, try 2."] : []);
+    expect(write).not.toHaveBeenCalled();
+    answer.waitsFor("ollama");
+    answer.line(JSON.stringify({ type: "text_delta", text: "Here." }));
+    vi.advanceTimersByTime(LOADS_AFTER_MS);
+    expect(error).toHaveBeenCalledTimes(live ? 2 : 0);
+  } finally { vi.useRealTimers(); }
 });

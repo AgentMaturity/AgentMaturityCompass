@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Browser } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { bookmark } from "../../../src/console/assets/look/boxes.js";
 import { BUSY_MAC, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
 
 /** The one entry for every page of the new look: start({ … }) in assets/look/frame.js. */
@@ -298,4 +299,37 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     expect(await log(look)).toEqual([]);
     expect(await look.page.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("./login?next=probe");
   }, { me: null }));
+
+  for (const [hash, before] of [["later", 0], ["later", 120], ["main", 0]] as const)
+    test("a second drawing follows #" + hash + " from scroll position " + before, () =>
+      withLook(browser, async ({ page: at, console: base }) => {
+        await at.goto(base + "/probe#" + hash);
+        await at.locator("#count").waitFor();
+        await at.evaluate(y => {
+          scrollTo(0, y);
+          (window as unknown as { api: { draw: (state: object) => void } }).api.draw({ count: 2 });
+        }, before);
+        await at.locator("#later").waitFor();
+        if (!before && hash === "later") await expect.poll(() => at.evaluate(() => scrollY)).toBeGreaterThan(500);
+        else expect(await at.evaluate(() => scrollY)).toBe(before);
+      }, {}, { files: { ...files, "/console/assets/probe.js": { ...files["/console/assets/probe.js"],
+        text: PROBE.replace('1600px"></div>', '1600px"></div>${state.count > 1 && html`<p id="later">Ready</p>`}') } },
+        instead: path => path === "/console/probe-data" && { status: 200, body: {} } }));
+});
+
+test("to return focus in a long chat AMC measures only controls with the same name", () => {
+  const button = (act: string, visible = true) => ({
+    tagName: "BUTTON", id: "", dataset: { act }, getAttribute: () => null, matches: () => true,
+    isConnected: false, getClientRects: vi.fn(() => visible ? [{}] : [])
+  });
+  const other = button("copy"), first = button("more"), opener = button("more");
+  const hidden = button("more", false), replacement = button("more");
+  let buttons = [other, first, opener];
+  vi.stubGlobal("document", { querySelectorAll: () => buttons });
+  try {
+    const again = bookmark(opener);
+    buttons = [other, hidden, first, replacement];
+    expect(again()).toBe(replacement);
+    expect(other.getClientRects).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
 });

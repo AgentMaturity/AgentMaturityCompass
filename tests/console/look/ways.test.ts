@@ -320,4 +320,81 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
       expect(store.asked).toContainEqual({ action: "save", provider: "anthropic", confirmed: true });
     }, { chats, knows: [CLAUDE] });
   });
+
+  const addressField = async (page: Page) => {
+    await asks(page);
+    await press(page, /^Use an AI on this computer/);
+    await press(page, "Type its address");
+  };
+
+  test("an AI at the signed address answers the waiting question", () => firstDay({}, async ({ page, chats, keys }) => {
+    await addressField(page);
+    await page.locator("#u-which").selectOption("ollama");
+    await page.locator("#u-at").fill("localhost:23456/v1/");
+    keys.running = ["ollama"];
+    await press(page, "Use this address");
+    await sheet(page).getByText(/AMC asks it at http:\/\/127.0.0.1:23456/).waitFor();
+    expect(chats.settings.shared["ai.addresses"]).toEqual({ ollama: "http://127.0.0.1:23456" });
+    await press(page, "Use Ollama");
+    await answered(page);
+    expect(starts(chats)).toEqual([{ provider: "ollama", model: "qwen3:4b", prompt: QUESTION }]);
+  }));
+
+  test("the address starts with the chosen program and can return to its usual place", () =>
+    firstDay({ running: ["ollama"] }, async ({ page, chats }) => {
+      await asks(page);
+      await press(page, /^Another AI on this computer/);
+      await press(page, "Another address");
+      expect(await page.locator("#u-which").inputValue()).toBe("ollama");
+      await page.locator("#u-at").fill("127.0.0.1:23456");
+      await press(page, "Use this address");
+      await press(page, "Use the usual address again");
+      await press(page, "Another address");
+      expect(chats.settings.asked.at(-1)?.values).toEqual({ "ai.addresses": {} });
+    }));
+
+  for (const [address, reason] of [["http://example.org", "another computer"], ["localhost:23456 other", "not a whole address"]] as const)
+    test("the address field explains why it cannot take " + address, () => firstDay({}, async ({ page, chats }) => {
+      await addressField(page);
+      await page.locator("#u-at").fill(address);
+      await press(page, "Use this address");
+      await sheet(page).getByText(new RegExp(reason)).waitFor();
+      expect(chats.settings.asked.filter(a => a.values?.["ai.addresses"])).toEqual([]);
+    }));
+
+  test("an operator can look again without changing an address", () => withChat(browser, async ({ page }) => {
+    await asks(page);
+    await press(page, /^Use an AI on this computer/);
+    await sheet(page).getByText("Nothing found.").waitFor();
+    expect(await sheet(page).getByText("Type its address").count()).toBe(0);
+  }, { chats: new ChatStandIn({ keys: keyStore({}), role: "OPERATOR", about: { used: [], ask: null }, skills: [] }), knows: [],
+    answers: { me: { userId: "operator", username: "operator", roles: ["OPERATOR"] } } }));
+
+  test("choosing an address before signing in leads to an account", () => firstDay({}, async ({ page }) => {
+    await addressField(page);
+    await sheet(page).getByRole("button", { name: "Make an account" }).waitFor();
+    expect(await page.locator("#u-at").count()).toBe(0);
+  }, { role: "FIRST" }));
+
+  test("the first chat replaces the sentence about where the words go", () => firstDay({}, async ({ page }) => {
+    expect(await page.locator(".c-whom").innerText()).toContain("Your words go only to the AI that you choose.");
+    await asks(page);
+    await press(page, /^Look first/);
+    await answered(page);
+    expect(await page.locator(".c-whom").count()).toBe(0);
+  }));
+  test("pasting a search key leads to a question before search starts", () => firstDay({}, async ({ page, console: base, keys }) => {
+    await page.goto(base + "/integrations?view=ais#web-search");
+    await page.locator("#web-search").getByText("Paste a key").click();
+    await page.locator("#u-key").fill(madeUp("anthropic", "good"));
+    await page.getByRole("button", { name: "Lock it in and test it" }).click();
+    await page.getByRole("heading", { name: "Let Claude search for every AI here?" }).waitFor();
+    expect(keys.saved).toContain("anthropic");
+  }));
+});
+
+test("the four program addresses match the routes used by AMC", async () => {
+  const { usualBase } = await import("../../../src/llm/workspaceAis.js");
+  const { USUAL } = await import("../../../src/console/assets/look/parts/waysView.js");
+  expect(USUAL).toEqual(Object.fromEntries(Object.keys(MODEL_SERVERS).map(id => [id, new URL(usualBase(id)!).host])));
 });

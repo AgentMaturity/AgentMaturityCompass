@@ -151,7 +151,7 @@ test.each([false, true])("/compact parts identifies both the person's words and 
   expect(problems).toEqual([]);
   const labels = lines.filter(line => line.includes("Your message") || line.includes("Note from AMC"));
   expect(labels.map(line => line.trim().replace(/ +/g, " "))).toEqual([
-    "1 Your message 17 bytes", "2 Note from AMC 14 bytes"
+    "1 Your message 17 bytes The March invoice", "2 Note from AMC 14 bytes Read the guide"
   ]);
 });
 
@@ -329,4 +329,18 @@ test.each(["@file", "parts"])("/compact %s asks the guard before using a short f
     expect(result.runs).toEqual([]);
     expect(compacted).not.toHaveBeenCalled();
   } finally { hooks.mockRestore(); }
+});
+
+test("/compact parts shows how a person's message and a note begin in a copy", async () => {
+  seedChat(at.project, "parent", "First", "Done");
+  seed({ parent: "parent", contextNote: "Read the guide" }, "OK");
+  const { inspectSessionCompaction } = await import("../src/session/sessionCompactionWorkflow.js");
+  const plan = inspectSessionCompaction(at.project, "old");
+  amcPrints(args => args.includes("--list") ? JSON.stringify(plan) : undefined);
+  const { lines, problems } = await chat("old", "/compact parts", "");
+  expect(problems).toEqual([]);
+  expect(lines).toEqual(expect.arrayContaining([
+    expect.stringMatching(/1 +Your message +17 bytes +The March invoice/),
+    expect.stringMatching(/2 +Note from AMC +14 bytes +Read the guide/)
+  ]));
 });

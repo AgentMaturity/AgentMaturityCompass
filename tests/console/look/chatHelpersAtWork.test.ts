@@ -108,3 +108,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("helpers at work under
     }, { chats: now.chats });
   });
 });
+
+import { noHelper } from "../../../src/console/assets/chat/helpers.js";
+import { stepLine } from "../../../src/console/assets/chat/workFacts.js";
+
+test.each([["pending", false, "Asks a helper"], ["in_progress", false, "Asks a helper"], ["pending", true, "Wants to ask a helper"]] as const)(
+  "the delegate step says what happens in %s with approval %s", (status, approval, words) => {
+    expect(stepLine({ status, text: "delegate" }, { approvals: approval ? [{}] : [] })).toBe(words);
+  });
+
+test.each([
+  "Use a helper", "Can you ask two helpers?", "Start a sub-agent", "Please use your helpers.",
+  "Work with several new helpers", "Send out three helpers", "Check this, then ask a helper.", "Review this with two subagents."
+])("the answer explains why nobody helped with %s", you => {
+  expect(String(noHelper({ readOnly: false, task: { tools: "workspace" } }, { you, say: "Done", steps: [] }))).toContain("Look at the switch");
+});
+test.each([
+  "Use a helper function", "Ask a helper class", "Helpers of the summer party", "Use a subagent module",
+  "Use a helper method", "Start a helper script", "Work with a helper library", "Use a helper component"
+])("the answer leaves out the helper notice for %s", you => {
+  expect(noHelper({ readOnly: false, task: {} }, { you, say: "Done", steps: [] })).toBeFalsy();
+});

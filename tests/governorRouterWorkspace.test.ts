@@ -199,4 +199,46 @@ describe("Governor routes over a real workspace", () => {
     expect((await call("PUT", "/api/v1/mode", { mode: "agent" }, workspace)).json!.data).toEqual({ mode: "agent" });
     expect((await call("GET", "/api/v1/mode", undefined, workspace)).json!.data).toEqual({ mode: "agent" });
   });
+
+  it("outcomes keeps an ordinary read error separate from the result of checking a plan", async () => {
+    const plans = await import("../src/a4/planTools.js");
+    const rules = await import("../src/governor/yesOutcomes.js");
+    const fromPlan = vi.spyOn(plans, "planTools").mockImplementationOnce(() => { throw new Error("Cannot open storage"); });
+    const fromRules = vi.spyOn(rules, "governorOutcomes");
+    try {
+      const url = "/api/v1/governor/outcomes?agentId=default";
+      const first = await call("GET", url);
+      fromRules.mockImplementationOnce(() => { throw new Error("Cannot read policy", { cause: new Error("Storage") }); });
+      const second = await call("GET", url);
+      for (const reply of [first, second]) {
+        expect(reply.status).toBe(500);
+        expect(reply.json).not.toHaveProperty("code");
+        expect(reply.json).not.toHaveProperty("data");
+        expect(reply.body).not.toMatch(/Cannot open storage|Cannot read policy/);
+      }
+    } finally { fromPlan.mockRestore(); fromRules.mockRestore(); }
+  });
+});
+
+import * as setupTools from "../src/a4/planTools.js";
+
+it.each([{ planned: null }, { planned: [] }, { planned: ["fs.read"] }])("the outcomes route reports the planned tools $planned", async ({ planned }) => {
+  const read = vi.spyOn(setupTools, "planTools").mockReturnValue(planned);
+  try {
+    const { status, json } = await call("GET", "/api/v1/governor/outcomes?agentId=default");
+    expect(status).toBe(200);
+    expect(json!.data.planned).toEqual(planned);
+    expect(read).toHaveBeenCalledWith(shared, "default");
+  } finally { read.mockRestore(); }
+});
+
+it("the outcomes route explains a plan that cannot be checked", async () => {
+  const reason = "AMC could not check the plan of this agent, so it gets no tools now.";
+  const read = vi.spyOn(setupTools, "planTools").mockImplementation(() => { throw new Error(reason, { cause: new Error("Private record details.") }); });
+  try {
+    const { status, json, body } = await call("GET", "/api/v1/governor/outcomes");
+    expect(status).toBe(409);
+    expect(json).toMatchObject({ code: "PLAN_UNCHECKED", error: reason });
+    expect(body).not.toContain("Private record details");
+  } finally { read.mockRestore(); }
 });

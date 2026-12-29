@@ -113,3 +113,11 @@ describe("the rules of the current chat", () => {
     expect(lines).toContain(`${label} ${value}`);
   });
 });
+
+test("Fleet lists the individual agents and Watch lists only chats of the chosen agent", async () => {
+  const cards = await surfaceCards({ workspace, agentId: "desk", sees: "all" });
+  expect(cards.find(card => card.surface === "fleet")!.steps[0]?.command).toBe("fleet status --inventory");
+  const { readWatch } = await import("../src/surfaces/read/watch.js");
+  const look = lookAt({ workspace, agentId: "desk", sees: "all" });
+  expect(readWatch({ ...look, week: () => new Map() }).steps[1]?.command).toBe("sessions list --chats --agent desk");
+});

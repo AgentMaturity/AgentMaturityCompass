@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { WebRecord } from "../../../src/llm/web/webEvidence.js";
 import { buildLink, talk } from "../../../src/console/assets/chat/talk.js";
 import { turnsOf } from "../../../src/console/assets/chat/turns.js";
@@ -119,4 +119,35 @@ test("only a successful copy offers one editable agent brief for the open chat",
   expect(view()).toContain('data-act="agent-make" data-val="0"');
   expect(buildLink({ ...state, task: chat.view, fail: null }, turnsOf(chat.events, chat.view)[0], true)).toBe("./a4?new=1#chat=" + chat.view.taskId + "&agent=default");
   vi.unstubAllGlobals();
+});
+
+describe("the first question in Setup", () => {
+  const plan = "You are Reader, an agent being assembled in AMC.\nShow, step by step, how you would do each of these, using only the tools you are given:\n- Read the list.";
+  const note = "AMC wrote this message from the plan, as the test in Setup.";
+  const show = (...questions: string[]) => {
+    const task = { taskId: "clinic-id", title: "Reader", tools: "none", provider: "stub", turnEndReason: "complete" };
+    const turns = turnsOf(questions.flatMap(text => [{ kind: "user", text }, { kind: "assistant", text: "Done." }]), task);
+    return String(talk({ turns, task, used: [], writer: task, busy: false }));
+  };
+
+  test("the message from the plan names AMC as its author and has no question buttons", () => {
+    const text = show(plan);
+    expect(text).toContain(note);
+    expect(text).toContain(plan);
+    expect(text).not.toMatch(/You wrote:|class="c-change"/);
+  });
+
+  test("a person can begin a question with the same words as Setup", () => {
+    const text = show(plan + "\nWhat happens next?");
+    expect(text).not.toContain(note);
+    expect(text).toContain("You wrote:");
+    expect(text).toContain("Change question 1");
+  });
+
+  test("the second question belongs to the person even when it repeats the first", () => {
+    const text = show(plan, plan);
+    expect(text.split(note)).toHaveLength(2);
+    expect(text.split("You wrote:")).toHaveLength(2);
+    expect(text).toContain("Change question 2");
+  });
 });

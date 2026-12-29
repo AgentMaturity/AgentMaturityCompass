@@ -160,3 +160,11 @@ test.each([
   expect(draft).toHaveBeenCalledWith("one", box.value);
   expect(box.setSelectionRange).toHaveBeenCalledWith(7 + words.length, 7 + words.length);
 });
+
+test.each([
+  ["reader", "Only an owner sees the helpers"],
+  ["off", "the AI may not use helpers"],
+  ["untrusted", "This folder has no helpers of its own"]
+])("the @ list explains why helpers are absent for %s", async (reason, words) => {
+  expect((await menu(reason)).list.innerHTML).toContain(words);
+});

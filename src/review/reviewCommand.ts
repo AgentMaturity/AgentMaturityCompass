@@ -14,6 +14,7 @@ import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import { checkInWords } from "../cli/ask/askAnswer.js";
 import { isClosedPath } from "../toolhub/closedPaths.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { rememberOneQuestion } from "../vault/nobodyHere.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { changeParts, readChange, type ChangedFile } from "./changeParts.js";
 import { changeFromFile, changeFromGit, changeFromPipe, MAX_CHANGE_BYTES, ofAmc, type ChangeText } from "./changeText.js";
@@ -118,6 +119,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     }
     // The lead's yes for a folder that opens by itself names `amc ask` and `amc acp`, not this command.
     await openKey(folder, person(), () => { throw new words.ReviewRefusal(pipe ? words.LOCKED_PIPE : words.LOCKED_ALONE); });
+    rememberOneQuestion(folder);
     const route = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId: resolveAgentId(folder), ...(opts.ai === undefined ? {} : splitAi(opts.ai)), ...route }, setupDeps(host.error, person()), one => `amc review --ai ${one}`);
     assertWayOut(folder, ai);

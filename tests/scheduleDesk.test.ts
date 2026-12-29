@@ -45,7 +45,7 @@ async function send(method: string, path = "", body?: unknown, who: LocalOwner |
   const service = { shellOptIn: unfenced ? "cli-flag" : null, configuration: async () => ({ providers }), startPlan: async (id: string) => { asked.push(id); return "task-1"; } };
   const context = { workspace, nativeTasks: { ...(who ? { owner: who } : {}), service, principalId: `session:LOCAL_USER:${who?.userId}`, demo: false, executionAllowed: () => true } as unknown as NativeTaskApiContext } as ApiRouteContext;
   const { handled, status, json } = await callRoute((pathname, verb, req, res) => handleSchedulesRoute(pathname, verb, req, res, context), workspace, method, `/api/v1/schedules${path}`, body);
-  return { handled, status, data: json?.data, error: json?.error };
+  return { handled, status, data: json?.data, code: json && "code" in json ? json.code : undefined, error: json?.error };
 }
 const list = async () => (await send("GET")).data as { digest: string; off: string | null; plans: import("../src/studio/scheduleDesk.js").PlanCard[] };
 const dayFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -330,4 +330,15 @@ test("a plan keeps only the file readers that the list offers, even when none ar
   const others = ["fs.write", "fs.edit", "bash", "job_start", "http.fetch", "delegate", "ask_user"];
   expect(namesForPlan(others)).toEqual([]);
   expect(namesForPlan([...others, "glob", "ls", "fs.read", "grep"])).toEqual(["fs.read", "glob", "grep", "ls"]);
+});
+
+test("a schedule cannot read a folder when Setup only names other tools", async () => {
+  const plans = await import("../src/a4/planTools.js");
+  const read = vi.spyOn(plans, "planTools").mockReturnValue(["ls"]);
+  try {
+    initApprovalPolicy(workspace);
+    initToolsConfig(workspace, startingToolsConfig());
+    expect(await save({ readsFolder: true })).toMatchObject({ status: 409, code: "PLAN_FILES", error: expect.stringContaining("opens none by the clock") });
+    expect(read).toHaveBeenCalledWith(workspace, "default");
+  } finally { read.mockRestore(); }
 });

@@ -22,6 +22,7 @@ import { startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import type { ActionClass } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
+import { A4Project } from "./a4/a4Harness.js";
 import { initWorkspaceWithoutActionPolicy, observedRunReport } from "./helpers/actionPolicyFixtures.js";
 import { installLayer, removeLayer } from "./helpers/managedLayer.js";
 import { callRoute } from "./helpers/routeCall.js";
@@ -250,5 +251,26 @@ describe("what a yes does here", () => {
     expect(told(exactly)).toEqual(["blocked", "refused", USED_UP]);
     expect(told(zero)).toEqual(["blocked", "refused", "It does not run. The limit of this workspace for this kind of action is 0 a day."]);
     expect(told({ ...passed, freeze: { active: true, actionClasses: ["WRITE_LOW"], incidentIds: ["incident_1"], incidents: [], integrityProblems: [] } })[2]).toBe("It does not run now, because work is stopped.");
+  });
+
+  it("a plan that does not check out names the plan and stops the tools of that agent alone", async () => {
+    const dir = newOne();
+    vi.stubEnv("AMC_A4_PREVIEW", "1");
+    initApprovalPolicy(dir, defaultApprovalPolicy());
+    const { owner } = initUsersConfig({ workspace: dir, username: "person0", password: "yes-outcomes-0" });
+    const { projectId } = await A4Project.create(dir, owner, "Visit helper", "default");
+    const read = (id: string) => callRoute(handleGovernorRoute, dir, "GET", "/api/v1/governor/outcomes?agentId=" + id);
+    expect(await read("default")).toMatchObject({ status: 200, json: { data: { planned: null } } });
+    const ledger = openLedger(dir);
+    try {
+      expect(ledger.db.prepare("UPDATE a4_projects SET head_digest = 'damaged' WHERE project_id = ?").run(projectId).changes).toBe(1);
+    } finally { ledger.close(); }
+    const reply = await read("default");
+    expect(reply.status).toBe(409);
+    expect(reply.json).toMatchObject({ ok: false, code: "PLAN_UNCHECKED",
+      error: `AMC could not check the plan of this agent, so it gets no tools now. In a terminal, amc a4 verify ${projectId} says what is wrong.` });
+    expect(reply.json).not.toHaveProperty("data");
+    expect(reply.body).not.toContain("damaged");
+    expect(await read("another")).toMatchObject({ status: 200, json: { data: { agentId: "another", planned: null } } });
   });
 });

@@ -1,3 +1,5 @@
+import * as setupPlans from "../src/a4/planTools.js";
+import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -63,7 +65,7 @@ vi.mock("../src/cli-agent-commands.js", async original => ({ ...await original<o
       .command("agent-loop")
       .command("run [args...]")
       .allowUnknownOption()
-      .action(() => io.loop(stream))
+      .action((args: string[]) => io.loop(stream, args))
 }));
 vi.mock("../src/cli/agentLoopOutputOptions.js", async original => ({ ...await original<object>(),
   readHeadlessPrompt: io.input,
@@ -71,8 +73,8 @@ vi.mock("../src/cli/agentLoopOutputOptions.js", async original => ({ ...await or
   RUN_EXIT_CODES: { ok: 0, failed: 1 },
   fencedText: (s: string) => "[" + s + "]"
 }));
-vi.mock("../src/cli/ask/askAi.js", async original => ({ ...await original<object>(), assertWayOut: vi.fn(), findAi: io.find, aiAsTyped: () => "local/model" }));
-vi.mock("../src/llm/aiCompanies.js", async original => ({ ...await original<object>(), splitAi: () => ({ provider: "local", model: "model" }) }));
+vi.mock("../src/cli/ask/askAi.js", async original => ({ ...await original<object>(), assertWayOut: vi.fn(), findAi: io.find, aiAsTyped: () => "ollama/model" }));
+vi.mock("../src/llm/aiCompanies.js", async original => ({ ...await original<object>(), splitAi: () => ({ provider: "ollama", model: "model" }) }));
 vi.mock("../src/cli/ask/askShape.js", async original => ({ ...await original<object>(), askForShape: io.shape }));
 vi.mock("../src/cli/ask/askSetup.js", async original => ({ ...await original<object>(), setupDeps: () => ({}) }));
 vi.mock("../src/session/sessionResume.js", async original => ({ ...await original<object>(), SessionResumeRefused: class extends Error {} }));
@@ -100,6 +102,7 @@ const host = { write: vi.fn(), exit: vi.fn(), readStdin: vi.fn(), setUp: vi.fn()
 const code = process.exitCode;
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(process.env.AMC_HOME!, "ask-")));
+  writeFileSync(join(root, "diagram.png"), Buffer.from(IMAGE_PNG_BASE64, "base64"));
   mkdirSync(join(root, ".amc"));
   vi.resetAllMocks();
   vi.spyOn(process, "cwd").mockReturnValue(root);
@@ -107,7 +110,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
   io.operator.mockReturnValue({ ok: false });
   io.vault.mockReturnValue({ unlocked: true });
-  io.find.mockResolvedValue({ provider: "anthropic", model: "model" });
+  io.find.mockResolvedValue({ provider: "ollama", model: "model" });
   io.input.mockResolvedValue("why");
 });
 afterEach(() => {
@@ -155,6 +158,8 @@ test("a script cannot approve a tool or silently open an unanchored folder", asy
 });
 test("a slash in piped text stays data and a shape produces one JSON value", async () => {
   writeFileSync(join(root, "diagram.png"), imageInput().bytes);
+
+  writeFileSync(join(root, "diagram.png"), Buffer.from(IMAGE_PNG_BASE64, "base64"));
   io.input.mockResolvedValue("/example");
   io.shape.mockResolvedValue({ value: { ok: true }, problem: null, result: { exitCode: 0, record: null } });
   await runAsk(["-"], { tell: true, shape: "object", image: ["diagram.png"], instructions: "brief" }, host);
@@ -185,7 +190,7 @@ test.each([
   [{ shape: "object", events: true }, "--events"],
   [{ shape: "object", stop: ["done"] }, "--stop"],
   [{ continue: true, from: "old" }, "--from"],
-  [{ ai: "local/model", model: "other" }, "--ai"]
+  [{ ai: "ollama/model", model: "other" }, "--ai"]
 ] as const)("conflicting options %o are explained before the question is read", async (options, flag) => {
   await runAsk(["why"], options, host);
   expect(host.error).toHaveBeenCalledWith(expect.stringContaining(flag));
@@ -259,4 +264,18 @@ test("a question with a picture stays here when the chosen AI takes text alone",
     type: "error", exitCode: 1, sessionId: null, message: "This AI cannot look at pictures through AMC. Choose another one with --ai."
   });
   expect(io.loop).not.toHaveBeenCalled();
+});
+
+test.each([{ tools: [], expected: ["--tools", "none"] },
+  { tools: ["fs.read"], expected: ["--tools", "workspace", "--approval-mode", "plan"] }])("amc ask takes its default from the agent's Setup $tools", async ({ tools, expected }) => {
+  const plan = vi.spyOn(setupPlans, "planTools").mockReturnValue(tools);
+  io.loop.mockImplementationOnce((stream: AgentLoopCliIo) => stream.log(JSON.stringify({ type: "result", exitCode: 0 })));
+  await runAsk(["why"], {}, host);
+  expect(host.exit).toHaveBeenCalledWith(0);
+  expect(plan).toHaveBeenCalledWith(root, "shop");
+  expect(io.loop).toHaveBeenCalledTimes(1);
+  const args: string[] = io.loop.mock.calls[0]![1];
+  const offset = args.indexOf("--tools");
+  expect(args.slice(offset, offset + expected.length)).toEqual(expected);
+  expect(args.filter(arg => arg === "--tools")).toHaveLength(1);
 });

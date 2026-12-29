@@ -8,7 +8,7 @@ export function commandServers(s, one, may) {
   const { commands, servers } = s.rules;
   if (one.id !== "commands" || commands?.state !== "on" || !servers || (servers.refusal && !servers.on)) return "";
   const { on, reach } = servers;
-  return html`<details class="i-which" id="which-servers"${(s.which === "servers" || location.hash === "#servers") && html` open`}><summary>Test servers</summary>
+  return html`<details class="i-which" id="which-servers"${(s.which === "servers" || globalThis.location?.hash === "#servers") && html` open`}><summary>Test servers</summary>
     <p>${on ? "Commands may start servers on this computer and use them. Every other program here stays closed for them." : "Commands start no servers on this computer, so tests that need one fail."}</p>
     ${on && html`<p>Open such a server in your browser with localhost in the address, for example http://localhost:3000. Do not use 127.0.0.1 there, because AMC itself may use it.</p>`}
     ${may && change({ on: !on }, on ? "Let commands start no servers" : "Let commands start servers")}

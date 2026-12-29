@@ -1,4 +1,5 @@
 /** A real Studio: what the pages learn with the sign-in, and what the browser of this computer may do before there is an account. */
+import { basename } from "node:path";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -68,4 +69,11 @@ test("without an account the browser of this computer reads what AMC came with, 
 test("and AMC does not say there that it keeps a change", async () => {
   const { send } = await thisComputer();
   expect((await send("GET", "/api/v1/settings")).body.data!.keeps).toBe(false);
+}, 60_000);
+
+test("a first sign-in shows just the name of the folder where AMC works", async () => {
+  const { send } = await thisComputer();
+  const me = await send("GET", "/auth/me");
+  expect(me.status).toBe(200);
+  expect(me.body.folder).toBe(basename(at.project));
 }, 60_000);

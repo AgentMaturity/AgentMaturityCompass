@@ -221,6 +221,8 @@ export interface AcpStdioInit {
   readonly stop?: readonly string[];
   /** Operator-declared automatic compaction, fixed at startup like the step bound. */
   readonly compaction?: Partial<CompactionConfig>;
+  /** The size that Ollama gets when AMC shortens nothing. Otherwise it stands in `compaction`. */
+  readonly contextWindow?: string;
   /** Operator composition only: must implement authenticated inherited model context. */
   readonly forkSessionFactory?: AcpForkSessionFactory;
   /** Defaults to the real streams; injected by tests. */

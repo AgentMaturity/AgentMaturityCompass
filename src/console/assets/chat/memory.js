@@ -53,18 +53,19 @@ const bars = (parts) => html`<h3>What fills it</h3><ul class="c-shares">${shares
 
 async function memory(_, button, api) {
   const { task } = api.state.chat, forms = task.memory.shortened, title = "What the AI remembers";
-  const content = html`<div class="c-memory">${state(task)}<div id="c-parts" aria-live="polite"><p>One moment. AMC adds up what fills it.</p></div>
+  const content = html`<div class="c-memory">${task.memory.size && state(task)}<div id="c-parts" aria-live="polite"><p>One moment. AMC adds up what fills it.</p></div>
     ${offerShort(api.state)}
     ${forms.length > 0 && html`<p>AMC shortened this chat ${forms.length === 1 ? "once" : `${forms.length} times`}. The record has it all.</p>
       ${btn("Read the last short form", { act: "short-form", val: forms.at(-1).summaryEventId })}`}</div>`;
   if (button.closest("dialog")) api.show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: "menu c-pop c-right" });
   else menu(api, button, title, content, "c-right");
-  const words = await partsOfMemory(task).then(({ parts }) => bars(parts)).catch((error) => {
+  const words = await partsOfMemory(task).then(({ parts, littleRoom }) => html`${
+    littleRoom ? html`<p>${littleRoom}</p>` : !task.memory.size && state(task)}${bars(parts)}`).catch((error) => {
     if (error?.status === 401) throw error;
-    return html`<p>AMC could not read what fills it. Try again in a moment.</p>`;
+    return html`${!task.memory.size && state(task)}<p>AMC could not read what fills it. Try again in a moment.</p>`;
   });
   const place = document.getElementById("c-parts");
-  if (place) fill(place, words);
+  if (place && api.state.chat?.task.taskId === task.taskId) fill(place, words);
 }
 
 /** The words come from the AI, and the AI wrote them from the content of the chat. They are shown as they are, and never as a page. */

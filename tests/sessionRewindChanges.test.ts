@@ -145,3 +145,43 @@ describe("what a chat changed in the files", () => {
     expect((await run()).problem).toContain("AMC could not check the record of the chats in this folder.");
   });
 });
+
+it.each(["before", "between", "after"])("/diff explains a goal %s the answers", async when => {
+  const { seedChat } = await import("./helpers/recordedChat.js");
+  const fresh = filesFolder(), { workspace } = fresh;
+  try {
+    const goal = () => {
+      const writer = seedChat(workspace, "goal", "Count", "One", { end: "active" });
+      writer.recordLoopEvent({ kind: "delegation-started", childRunAs: "goal-round", childSessionId: "round-one",
+        governedAs: "default", depth: 1, packetId: "goal-round-one" });
+      writer.releaseWithoutClosing();
+    };
+    if (when === "before") goal();
+    const writer = seedChat(workspace, "mine", "Read", "Done", { end: "active" });
+    if (when === "between") goal();
+    writer.startTurn({ trigger: "user" });
+    writer.recordUserMessage("And now?");
+    writer.endTurn({ reason: "complete" });
+    writer.sealTurn();
+    writer.releaseWithoutClosing();
+    if (when === "after") goal();
+    const lines: string[] = [], say = (line: string) => { lines.push(line); };
+    await diff.run("", { workspace, sessionId: "mine", log: say, say } as unknown as ChatCommandView);
+    expect(lines.join(" ").includes("A goal ran in this folder after the last answer.")).toBe(when === "after");
+    expect(lines.join(" ").includes("/diff git shows all open changes")).toBe(when === "after");
+  } finally { fresh.close(); }
+});
+
+it.each([false, true])("/diff git shows the folder before the first answer (open files %s)", async changed => {
+  const git = await import("../src/toolhub/gitChanges.js");
+  const note = { path: "goal.txt", kind: "new" as const, added: 1, removed: 0, text: "+Done", cut: false, edits: false, why: null, answers: [] };
+  const read = vi.spyOn(git, "openGitChanges").mockResolvedValue({ files: changed ? [note] : [], more: false, filtered: new Set() });
+  try {
+    const shown = await typed("git", null);
+    expect(read).toHaveBeenCalledWith(folder.workspace, {});
+    if (changed) {
+      expect(shown).toContain("Open changes of this Git folder, also those that you or a command made: 1 file");
+      expect(shown).toContain("goal.txt");
+    } else expect(shown).toBe("Nothing is open in this Git folder. Every change is in a commit.");
+  } finally { read.mockRestore(); }
+});

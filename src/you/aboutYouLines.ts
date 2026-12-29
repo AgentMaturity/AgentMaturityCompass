@@ -37,15 +37,16 @@ function withLines(value: AboutYou, lines: readonly AboutYouLine[]): AboutYou {
   return { ...value, lines: [...lines] };
 }
 
-/** Adds the lines together or not at all. Words that are there already are switched on and not kept twice. */
+/** Adds the lines together or not at all. Words that are there already are switched on and not kept twice. When all of them count already, the value itself comes back. */
 export function addLines(value: AboutYou, added: readonly NewLine[], from: AboutYouLine["from"], more: Partial<Pick<AboutYouLine, "because" | "assistant">> = {}): AboutYou {
   const at = new Date().toISOString();
   const { lines, lastNumber } = added.reduce<Pick<AboutYou, "lines" | "lastNumber">>((now, { kind, text: typed }, index) => {
-    const text = keptText(typed, added.length === 1 ? undefined : `Line ${index + 1}`), number = now.lastNumber + 1;
-    return now.lines.some(line => line.text === text) ? { ...now, lines: now.lines.map(line => line.text === text ? { ...line, on: true } : line) }
+    const text = keptText(typed, added.length === 1 ? undefined : `Line ${index + 1}`), number = now.lastNumber + 1, there = now.lines.find(line => line.text === text);
+    if (there?.on) return now;
+    return there !== undefined ? { ...now, lines: now.lines.map(line => line === there ? { ...line, on: true } : line) }
       : { lines: [...now.lines, { id: newNumber(), number, kind, text, on: true, from, because: null, at, ...more }], lastNumber: number };
   }, value);
-  return { ...withLines(value, lines), lastNumber };
+  return lines === value.lines ? value : { ...withLines(value, lines), lastNumber };
 }
 
 /** A choice of an AI that came with a line goes when the line goes or says something else. */

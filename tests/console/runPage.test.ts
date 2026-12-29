@@ -43,13 +43,13 @@ test("the approval card shows only pinned paths and tells me if access has chang
   const session = { tools: "workspace", toolNames: ["fs.read"], toolsDigest: "c".repeat(64) };
   const scope = { ready: true, digest: session.toolsDigest, tools: readTools };
   const permitted = buildAccess(session, scope);
-  expect(permitted).toContain("Read files (fs.read)");
+  expect(permitted).toContain('Read files<code class="pro"> fs.read</code>');
   expect(permitted).toContain("./workspace/notes/**");
   expect(permitted).not.toMatch(/fs\.write|workspace\/output/);
   const changed = buildAccess(session, { ...scope, digest: "d".repeat(64) });
   expect(changed).toContain("Check access again");
   expect(changed).not.toContain("./workspace/");
-  expect(buildAccess({ tools: "none" }, scope)).toContain("Advice only");
+  expect(buildAccess({ tools: "none" }, scope)).toContain("It gives advice only and uses no tool.");
   expect(buildAccess({ tools: "workspace" }, scope)).toContain("entire signed tool list");
 });
 

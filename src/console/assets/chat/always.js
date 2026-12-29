@@ -92,17 +92,17 @@ export const signing = (after) => ({
 export const everyChatActs = {
   "rule-always": open("always"),
   "rule-never": open("never"),
-  "rule-sites": (id, _button, api) => look({ reach: { sets: [id], on: true } }, "Once you sign, commands in this folder can reach these web sites. AMC then asks you about the step again, because it can do more than before.", api),
+  "rule-sites": (id, _button, api) => look({ reach: { sets: [id], on: true } }, "Once you sign, commands in this folder can reach these web sites. AMC may ask you about this step again.", api),
   "own-yes": (id, _button, api) => {
     const { program } = api.state.decisions?.[id]?.screen?.alone ?? {};
-    return program && look({ ownYes: "on", program }, "Once you sign, AMC asks about this step again, and then your own yes is enough.", api);
+    return program && look({ ownYes: "on", program }, "Once you sign, your own yes is enough. AMC may ask you about this step again.", api);
   },
   ...signing(async (api, current) => {
     const can = await options();
     if (!current()) return;
     api.draw({ can });
     if (api.state.ruled.then) return api.state.ruled.then(api);
-    api.toast(["reach", "pages", "ownYes"].some(kind => api.state.ruled.change[kind]) ? "AMC signed the change and asks about the step again." : "AMC signed the rule. The AI goes on.");
+    api.toast(["reach", "pages", "ownYes"].some(kind => api.state.ruled.change[kind]) ? "AMC signed the change. It may ask you about this step again." : "AMC signed the rule. The AI goes on.");
   })
 };
 

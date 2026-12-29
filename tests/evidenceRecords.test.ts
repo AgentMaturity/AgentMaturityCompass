@@ -11,6 +11,7 @@ vi.mock("node:child_process", async importOriginal => {
   const original = await importOriginal<typeof import("node:child_process")>();
   return { ...original, execFile: vi.fn(original.execFile) };
 });
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 const built = createRequire(import.meta.url);
 const studio = built("../dist/studio/apiDelegation.js") as typeof import("../src/studio/apiDelegation.js");
 let handleStudioApiDelegation: typeof studio.handleStudioApiDelegation;
@@ -426,7 +427,7 @@ it("names a person only for a message that came in from outside the agent", asyn
   for (const id of [context, task]) expect(shown(id)).toMatchObject({ strength: "seen", sentence: "A message went to the AI." });
 });
 
-it("shows the refusal of a tool call, not only the wish", async () => {
+function refusedCommand() {
   const s = chat();
   const toolCallId = "call-1", ownerStep = { sessionId: s.sessionId, turn: 1, step: 1, callId: toolCallId };
   const call = s.recordToolCall({ toolCallId, toolName: "bash", args: "{}", dispatch: "native", parentToken: null }).eventId;
@@ -434,9 +435,14 @@ it("shows the refusal of a tool call, not only the wish", async () => {
     meta: { trustTier: "OBSERVED", auditType: "TOOL_CALL_DENIED", toolName: "bash", callId: toolCallId, ownerStep } }).eventId;
   const result = s.recordToolResult({ toolCallId, outcome: "DENIED", exitCode: null, timedOut: false, denied: true, content: "" }).eventId;
   finish(s);
+  return { call, refusal, result };
+}
+
+it("shows the refusal of a tool call, not only the wish", async () => {
+  const { call, refusal, result } = refusedCommand();
   const { records } = await data("records?q=refused");
   expect(records).toHaveLength(1);
-  expect(records[0]).toMatchObject({ id: refusal, also: [call, result], front: true, kind: "action", sentence: "AMC refused a request to use bash." });
+  expect(records[0]).toMatchObject({ id: refusal, also: [call, result], front: true, kind: "action", sentence: "AMC refused a request to use “Run a command”." });
 });
 
 it("finds a time and a name, and no words that the page does not show", async () => {
@@ -628,4 +634,18 @@ it("stopping a scheduled check ends its verifier and publishes no late answer", 
     reply(null, JSON.stringify({ errors: [], chain: { ok: true, errors: [] }, trustRoot: { anchored: true } }), "");
     expect(lastChainCheck(workspace)).toBeNull();
   } finally { vi.useRealTimers(); start.mockReset(); kill.mockRestore(); }
+});
+
+it("names a tool the same way in Watch, the record and the terminal summary", async () => {
+  const { call, refusal } = refusedCommand();
+  const watch = await data("../surfaces/watch?agentId=default", "OWNER");
+  expect(watch.card.facts).toContainEqual({ label: "Last step", value: expect.stringMatching(/^Run a command, /) });
+  expect((await data("records/" + call)).record.sentence).toBe("An agent asked to use “Run a command”.");
+  const { record } = await data("records/" + refusal);
+  expect(record.sentence).toBe("AMC refused a request to use “Run a command”.");
+
+  clearAgentMarkersForTest();
+  const day = new Date(record.at).toLocaleDateString("sv-SE");
+  execFileSync(process.execPath, [join(process.cwd(), "dist/cli.js"), "evidence", "summary", "--to", day, "--out", "summary.html"], { cwd: workspace });
+  expect(readFileSync(join(workspace, "summary.html"), "utf8")).toContain(record.sentence);
 });

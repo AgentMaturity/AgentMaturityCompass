@@ -144,3 +144,26 @@ test("the invitation asks for network devices and keeps a local address when the
     expect(String(instructions(answer, HERE))).toContain("On this computer,");
   } finally { devices.mockRestore(); vi.unstubAllGlobals(); }
 });
+
+test("Invite someone reads the plans once and separates the agents already set up from unfinished ones", async () => {
+  const items = [
+    { stage: "assemble", name: "Permits", worksHere: true },
+    { stage: "aspire", name: "Visits", worksHere: false },
+    { stage: "retired", name: "Invoices", worksHere: false }
+  ];
+  const agents = { isConnected: true, innerHTML: "" };
+  const input = { form: { addEventListener() {} }, addEventListener() {} };
+  const read = vi.fn(async (_path: string) => Response.json({ ok: true, data: { items } }));
+  vi.stubGlobal("window", { location: { pathname: "/console/users" } });
+  vi.stubGlobal("document", { querySelector: () => null, getElementById: (id: string) => id === "yAgents" ? agents : input });
+  vi.stubGlobal("fetch", read);
+  try {
+    acts.openInvite(null, null, { state: { users: [users[0]] }, show() {}, set() {} });
+    await vi.waitFor(() => expect(agents.innerHTML).toContain("Set up already: <strong>Permits</strong>"));
+    expect(agents.innerHTML).toContain("Not finished yet: <strong>Visits</strong>");
+    expect(agents.innerHTML).not.toContain("Invoices");
+    expect(read.mock.calls.filter(([url]) => String(url).endsWith("/api/v1/a4/inbox"))).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

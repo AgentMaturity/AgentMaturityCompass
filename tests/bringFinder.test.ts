@@ -113,3 +113,24 @@ describe("what AMC cannot read", () => {
     expect([items.length, items.at(-1)!.name]).toEqual([1_003, "c1002"]);
   });
 });
+
+import { folderThings } from "../src/importers/bringFolder.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
+
+it.each(["waiting", "trusted", "linked"])("folderThings counts Claude settings and files when %s", kind => {
+  const project = join(home, "work");
+  mkdirSync(project);
+  const source = kind === "linked" ? join(home, "other") : project;
+  putFiles(source, {
+    ".claude/agents/reader.md": "Read.",
+    ".claude/skills/format/SKILL.md": "Format.",
+    ".claude/commands/sort.md": "Sort.",
+    ".claude/settings.json": JSON.stringify({ permissions: { deny: ["Bash(git push:*)"] },
+      hooks: { PreToolUse: [{ matcher: "Edit", hooks: [{ type: "command", command: "sh guard.sh" }] }] } })
+  });
+  if (source !== project) symlinkSync(join(source, ".claude"), join(project, ".claude"), "dir");
+  if (kind !== "waiting") trustFolderForTest(project);
+  const count = kind === "linked" ? 0 : 1, openedSettings = kind === "trusted" ? 1 : 0;
+  expect(folderThings(project)).toEqual({ trusted: kind !== "waiting", helpers: count, skills: count, commands: count,
+    hooks: openedSettings, rules: openedSettings, settings: kind === "waiting" });
+});

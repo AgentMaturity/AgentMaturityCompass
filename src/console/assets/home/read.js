@@ -116,7 +116,7 @@ export async function read(key, s) {
     if (error.status === 401) return { signedOut: true };
     if (error.status === 429 && s[key]) return { busy: true };
     if (!error.status) return { offline: true, [key + "Error"]: "UNAVAILABLE" };
-    return { [key]: null, [key + "Error"]: error.code && error.code !== "HTTP_ERROR" ? error.code : error.status };
+    return { [key]: null, [key + "Error"]: error.code && error.code !== "HTTP_ERROR" ? error.code : error.status, ...(error.code === "PLAN_UNCHECKED" && { planWords: error.message }) };
   }
 }
 

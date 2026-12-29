@@ -183,6 +183,8 @@ export interface NativeTaskEvent {
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** The file that this step names, as a path from the workspace. */
   readonly file?: string;
+  /** Name alone, for a successful read in a folder still open to this agent. */
+  readonly readFolder?: string;
   /** On the result of a step that AMC did not let run: who stopped it, from the signed record. */
   readonly refused?: RefusedStep;
   /** On the result of a step that ran without a question, on a yes for the whole chat. */

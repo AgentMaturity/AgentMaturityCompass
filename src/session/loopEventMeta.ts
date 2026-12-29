@@ -220,6 +220,8 @@ export interface LoopDelegationStartedRecord {
   readonly packetId: string;
   /** Present only when true: AMC gives this child no tool that can change a file or start a process. */
   readonly readsOnly?: true;
+  /** The call of the parent's AI that handed the task over. Absent where no single call did. */
+  readonly byCall?: string;
 }
 
 /**
@@ -292,7 +294,8 @@ export function buildLoopEventRow(record: LoopEventRecord): LoopEventRow {
           governedAs: record.governedAs,
           depth: record.depth,
           packetId: record.packetId,
-          ...(record.readsOnly === true ? { readsOnly: true } : {})
+          ...(record.readsOnly === true ? { readsOnly: true } : {}),
+          ...(record.byCall === undefined ? {} : { byCall: record.byCall })
         },
         payload: null
       };

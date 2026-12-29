@@ -30,7 +30,7 @@ beforeEach(() => {
   amcPrints(argv => {
     if (!isSide(argv)) return undefined;
     const sessionId = `side-${sides += 1}`;
-    seedChat(at.project, sessionId, "What does net mean?", "Without **tax**.", { end: "sealed", parent: "old" });
+    seedChat(at.project, sessionId, "What does net mean?", "Without **tax**.", { end: "sealed", parent: argv[argv.indexOf("--fork-from") + 1]! });
     return JSON.stringify({ sessionId, driverStatus: "idle", assistantText: ["earlier words", "Without **tax**."], endings: [{ reason: "complete" }], validation: { status: "not-requested" },
       usage: { requests: 1, totals: { inputTokens: { observedTokens: 1200 }, outputTokens: { observedTokens: 30 } } } });
   });
@@ -64,8 +64,10 @@ test("a side question takes the whole chat without tools or just the words for D
   const whole = await chat(["/btw What does net mean?"]);
   expect(whole.side).not.toContain("--fork-words");
   expect(whole.side![whole.side!.indexOf("--tools") + 1]).toBe("none");
-  const deepseek = await chat(["/btw What does net mean?"], { provider: "deepseek", model: "deepseek-chat" });
-  expect(deepseek.side).toEqual(expect.arrayContaining(["--fork-from", "old", "--fork-words", "--leave-steps", "--tools", "none", "--provider", "deepseek"]));
+  const ai = { provider: "deepseek", model: "deepseek-chat" };
+  seedChat(at.project, "net", "The March invoice", "It is twelve net.", { result: "12", ...ai });
+  const deepseek = await chat(["/btw What does net mean?"], { ...ai, session: "net" });
+  expect(deepseek.side).toEqual(expect.arrayContaining(["--fork-from", "net", "--fork-words", "--leave-steps", "--tools", "none", "--provider", "deepseek"]));
   expect(deepseek.said).toContain("what you both wrote, not the steps");
   expect(deepseek.problems).toEqual([]);
   amcEnds(argv => isSide(argv) ? 1 : undefined);

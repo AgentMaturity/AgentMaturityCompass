@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -79,7 +79,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "amc-validation-repair-options-")); roots.push(root);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-validation-repair-options-"))); roots.push(root);
   const file = join(root, "checks.json");
   writeFileSync(file, JSON.stringify({ schemaVersion: 1, checks: [check] }));
   const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");

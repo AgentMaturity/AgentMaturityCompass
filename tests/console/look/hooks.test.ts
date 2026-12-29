@@ -104,7 +104,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
   });
 
   mineBrowser("Tick the hooks of another program, take them over, and take them back", async ({ page, console: base }) => {
-    const sent: unknown[] = [], theirs = { program: "Claude Code", place: "~/.claude/settings.json", event: "PreToolUse", tools: "Bash", line: "sh ~/guard.sh '<img src=x>'", notes: [] as string[], ready: false };
+    const sent: unknown[] = [], theirs = { program: "Claude Code", place: ".claude/settings.json", everywhere: false, event: "PreToolUse", tools: "Bash", line: "sh ~/guard.sh '<img src=x>'", notes: [] as string[], ready: false };
     let last: unknown = null;
     const imports = () => ({ not: null, last, closed: [{ place: "~/.codex/config.toml", why: "AMC did not open it." }],
       hooks: [{ ...theirs, id: "1".repeat(16), verdict: "fits" }, { ...theirs, id: "2".repeat(16), verdict: "no", event: "PostToolUse", line: "npx prettier", notes: ["An AI could change it."], ready: true }] });
@@ -141,7 +141,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.locator("#q-word").press("Enter");
     await main.getByText("The hooks are as they were before.").waitFor();
     const form = { kind: "import", ids: ["1".repeat(16)] };
-    expect(sent).toEqual([["form", { form }, "undefined"], ["form", { form }, "undefined"], ["add", { form, mark }, "string"], ["undo", {}, "string"]]);
+    expect(sent).toEqual([["form", { form }, "undefined"], ["form", { form }, "undefined"], ["add", { form, mark }, "string"], ["undo", { everywhere: false }, "string"]]);
   });
 }
 

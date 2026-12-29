@@ -1,10 +1,14 @@
 import { fixtureLogin } from "./helpers/ownerFactor.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
-import { addUser, authenticateUser, createSession, initUsersConfig, usersConfigPath } from "../src/auth/authApi.js";
+import { Command } from "commander";
+import inquirer from "inquirer";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { addUser, authenticateUser, createSession, initUsersConfig, listUsers, usersConfigPath, verifyUsersConfigSignature } from "../src/auth/authApi.js";
+import { registerUserCommands } from "../src/cli-user-commands.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -16,6 +20,8 @@ import { initWorkspace } from "../src/workspace.js";
  */
 const roots: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   while (roots.length > 0) {
     const root = roots.pop()!;
     lockVault(join(root, "ws"));
@@ -24,7 +30,7 @@ afterEach(() => {
 });
 
 function fixture(simulateDifferentOwner = false, pipe?: string) {
-  const root = mkdtempSync(join(tmpdir(), "amc-cli-users-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-cli-users-")));
   roots.push(root);
   const workspace = join(root, "ws");
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -36,7 +42,7 @@ function fixture(simulateDifferentOwner = false, pipe?: string) {
     encodeURIComponent("const uid = process.geteuid(); process.geteuid = () => uid + 1;")] : [];
   const amc = (...args: string[]) => {
     const result = spawnSync(process.execPath, [...argsBeforeCli, resolve(process.cwd(), "dist/cli.js"), ...args], { cwd: workspace, env, encoding: "utf8", input: pipe, stdio: [pipe ? "pipe" : "ignore", "pipe", "pipe"] });
-    return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
+    return { status: result.status, stdout: result.stdout, out: `${result.stdout}\n${result.stderr}` };
   };
   return { workspace, secret, amc };
 }
@@ -64,7 +70,7 @@ describe("amc user without a terminal", () => {
     expect(amc("user", "protect", "owner").status).not.toBe(0);
     const link = amc("user", "protect", "owner", "--out", file, "--json");
     expect(link.status, link.out).toBe(0);
-    expect(JSON.parse(link.out)).toMatchObject({ ok: true, ttlSeconds: 600 });
+    expect(JSON.parse(link.stdout)).toMatchObject({ ok: true, ttlSeconds: 600 });
     const setup = readFileSync(file, "utf8").trim();
     expect(setup).toMatch(/^[a-f0-9]{40}$/);
     expect(link.out).not.toContain(setup);
@@ -167,4 +173,120 @@ describe("amc user without a terminal", () => {
     expect(add.status).toBe(1);
     expect(add.out).toContain("--password-file");
   });
+});
+
+function accounts(terminal: boolean) {
+  const { workspace, secret } = fixture();
+  clearAgentMarkersForTest();
+  vi.stubEnv("AMC_VAULT_REMEMBER", "0");
+  vi.spyOn(process, "cwd").mockReturnValue(workspace);
+  vi.spyOn(process, "stdin", "get").mockReturnValue({ isTTY: terminal } as typeof process.stdin);
+  const printed = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const run = async (...args: string[]) => {
+    const program = new Command().exitOverride().option("--yes");
+    registerUserCommands(program);
+    await program.parseAsync(["user", ...args], { from: "user" });
+  };
+  const active = () => listUsers(workspace).filter(row => row.status === "ACTIVE").map(row => row.username);
+  return { workspace, secret, run, active, printed, errors };
+}
+
+const agents = "The agents you have now go on as they are. The next change of a plan still needs a yes from somebody else.";
+
+test("the owner confirms once before taking the last other person out", async () => {
+  const { workspace, run, active, errors } = accounts(true);
+  initUsersConfig({ workspace, username: "owner", password: "test-owner-12345" });
+  addUser({ workspace, username: "Ari", password: "test-other-12345", roles: ["VIEWER"] });
+  const before = readFileSync(usersConfigPath(workspace));
+  const ask = vi.fn().mockResolvedValueOnce({ remove: false }).mockResolvedValueOnce({ remove: true });
+  vi.spyOn(inquirer, "createPromptModule").mockReturnValue(ask as unknown as ReturnType<typeof inquirer.createPromptModule>);
+  await run("revoke", "ari");
+  expect(errors).toHaveBeenCalledWith(expect.stringContaining(agents));
+  expect(ask).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ type: "confirm", default: false, message: expect.stringContaining("Take Ari out?") })]);
+  expect(errors).toHaveBeenCalledWith("Nothing changed.\n");
+  expect(readFileSync(usersConfigPath(workspace))).toEqual(before);
+  await run("revoke", "ARI");
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(active()).toEqual(["owner"]);
+  expect(verifyUsersConfigSignature(workspace).valid).toBe(true);
+  await expect(run("revoke", "owner", "--yes")).rejects.toThrow("no active OWNER");
+});
+
+test("a script needs --yes to leave one active person and no prompt when two remain", async () => {
+  const { workspace, run, active, errors } = accounts(false);
+  initUsersConfig({ workspace, username: "owner", password: "test-owner-12345" });
+  for (const username of ["ana", "ben"]) addUser({ workspace, username, password: "test-other-12345", roles: ["VIEWER"] });
+  await run("revoke", "ana");
+  expect(active()).toEqual(["ben", "owner"]);
+  await expect(run("revoke", "ben")).rejects.toThrow("--yes");
+  expect(active()).toEqual(["ben", "owner"]);
+  await run("revoke", "ben", "--yes");
+  expect(errors).toHaveBeenCalledWith(expect.stringContaining(agents));
+  expect(active()).toEqual(["owner"]);
+  expect(verifyUsersConfigSignature(workspace).valid).toBe(true);
+});
+
+test("an owner can check who will stay, including lent rights and an end date", async () => {
+  const { run, printed, workspace } = accounts(true);
+  const ask = vi.spyOn(inquirer, "prompt").mockResolvedValue({ value: "test-new-person-12345" });
+  await run("init", "--username", "owner");
+  await expect(run("init", "--username", "again")).rejects.toThrow("already exists");
+  const until = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  await run("add", "--username", "member", "--role", "VIEWER", "--until", until, "--full-name", "Test Member");
+  await run("lend", "member", "--role", "APPROVER", "--until", until, "--for", "owner");
+  await run("list");
+  expect(printed).toHaveBeenCalledWith(expect.stringMatching(/member .*status=ACTIVE.*last day=.*lent=APPROVER for owner/));
+  await run("lend", "member", "--end");
+  await run("role", "set", "member", "--roles", "AUDITOR");
+  expect(listUsers(workspace).find(user => user.username === "member")).toMatchObject({ roles: ["AUDITOR"], fullName: "Test Member" });
+  await expect(run("revoke", "owner")).rejects.toThrow("no active OWNER");
+  expect(ask).toHaveBeenCalledTimes(4);
+  await run("verify");
+  expect(printed).toHaveBeenCalledWith(expect.stringContaining("Users signature valid"));
+});
+
+test("a script manages accounts with private files and a current owner session", async () => {
+  const { workspace, run, secret } = accounts(false);
+  await expect(run("init")).rejects.toThrow("without a terminal");
+  await expect(run("init", "--username", "owner")).rejects.toThrow("No terminal");
+  const passwordFile = secret("test.pw", "test-init-user-1234");
+  if (process.platform === "win32") {
+    await expect(run("init", "--username", "owner", "--password-file", passwordFile)).rejects.toThrow("private file");
+    return;
+  }
+  await expect(run("init", "--username", "owner", "--password-file", secret("short", "short"))).rejects.toThrow("at least");
+  await run("init", "--username", "owner", "--password-file", passwordFile);
+  await run("add", "--username", "member", "--role", "VIEWER", "--password-file", passwordFile);
+  const owner = listUsers(workspace).find(person => person.username === "owner")!;
+  const token = secret("proof", createSession({ workspace, user: owner }).token);
+  const args = ["password", "member", "--password-file", secret("next.pw", "test-new-member-1234")];
+  await expect(run(...args)).rejects.toThrow("current session");
+  await expect(run(...args, "--session-file", token, "--as-user", "owner")).rejects.toThrow("one method");
+  await expect(run(...args, "--spare-code", "--session-file", token)).rejects.toThrow("one method");
+  await run(...args, "--session-file", token);
+  expect(authenticateUser({ workspace, username: "member", password: "test-new-member-1234" }).ok).toBe(true);
+});
+
+test("only active accounts count when the owner takes somebody out", async () => {
+  const { workspace, run, active } = accounts(false);
+  const endsTs = Date.now() + 86_400_000;
+  initUsersConfig({ workspace, username: "owner", password: "test-owner-12345" });
+  addUser({ workspace, username: "temporary", password: "test-other-12345", roles: ["VIEWER"], endsTs });
+  addUser({ workspace, username: "Jos\u00e9", password: "test-other-12345", roles: ["VIEWER"] });
+  vi.spyOn(Date, "now").mockReturnValue(endsTs);
+  await expect(run("revoke", " JOSE\u0301 ")).rejects.toThrow("--yes");
+  expect(active()).toContain("Jos\u00e9");
+});
+
+test("an account command explains where to type a spare code without echoing it", async () => {
+  const { run, errors } = accounts(false), before = process.argv, value = "a".repeat(32);
+  const args = ["password", "owner", "--code=" + value];
+  process.argv = ["node", "amc", "user", ...args];
+  try {
+    await expect(run(...args)).rejects.toMatchObject({ code: "commander.unknownOption" });
+    const said = errors.mock.calls.map(([line]) => String(line)).join("");
+    expect(said).toContain("type another code when AMC asks");
+    expect(said).not.toContain(value);
+  } finally { process.argv = before; }
 });

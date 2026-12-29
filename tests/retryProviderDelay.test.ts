@@ -184,3 +184,63 @@ describe("SH-PROVIDERS-04 provider-driven retry delays", () => {
     expect(resolveRetryPolicy(nativeRouteFor("stub", {}, undefined).retry, "t").maxProviderDelayMs).toBe(60_000);
   });
 });
+
+test.each([
+  { local: true, retries: undefined, slow: false, attempts: 3 },
+  { local: false, retries: undefined, slow: false, attempts: 6 },
+  { local: true, retries: 1, slow: false, attempts: 2 },
+  { local: true, retries: undefined, slow: true, attempts: 6 }
+])("a transport failure follows the retry policy with local $local, retries $retries and silence $slow", async ({ local, retries, slow, attempts }) => {
+  const register = AdapterRegistry.prototype.register;
+  const route = vi.spyOn(AdapterRegistry.prototype, "register").mockImplementation(function(this: AdapterRegistry, config) {
+    return register.call(this, { ...config, baseUrl: local ? "http://127.0.0.1:50123" : "https://other.invalid" });
+  });
+  const transport: HttpTransport = async () => {
+    if (slow) throw new LlmError("model stream first-byte timeout after 300000ms", "TIMEOUT");
+    throw Object.assign(new Error("connect"), { code: "ECONNREFUSED" });
+  };
+  let harness: LoopHarness | undefined;
+  try {
+    harness = loopHarness({ scripts: [textStep("never")], retryRuntime: recordingRetryRuntime(), transport,
+      ...(retries === undefined ? {} : { retry: { mode: "normal", maxRetries: retries } }) });
+    harness.driver.followup("hello");
+    await harness.driver.whenIdle();
+    const events = harness.events();
+    expect(events.filter(row => row.event_type === "request/header")).toHaveLength(attempts);
+    const failures = events.filter(row => row.event_type === "request/failure");
+    expect(failures).toHaveLength(attempts);
+    expect(failures.every(row => row.meta_json.includes("ECONNREFUSED"))).toBe(!slow);
+  } finally {
+    route.mockRestore();
+    if (harness) { harness.finish(); rmSync(harness.dir, { recursive: true, force: true }); }
+  }
+});
+
+test.each([false, true])("the connection notice distinguishes a reply that began before the program stopped (%s)", async begun => {
+  const { projectNativeRunDiagnostics } = await import("../src/agent/nativeFailureGuidance.js");
+  const { programAwayWords } = await import("../src/llm/programAway.js");
+  const register = AdapterRegistry.prototype.register;
+  const route = vi.spyOn(AdapterRegistry.prototype, "register").mockImplementation(function(this: AdapterRegistry, config) {
+    return register.call(this, { ...config, baseUrl: "http://127.0.0.1:50123" });
+  });
+  let calls = 0;
+  const transport: HttpTransport = async () => {
+    if (begun && calls++ === 0) return { status: 200, headers: { "content-type": "text/event-stream" }, body: bodyFromChunks([]) };
+    throw Object.assign(new Error("connect"), { code: "ECONNREFUSED" });
+  };
+  const interrupted = async function* () {
+    yield* textStep("The first words").slice(0, 3);
+    throw new LlmError("stream interrupted", "TRANSPORT");
+  };
+  const harness = loopHarness({ scripts: [interrupted], retryRuntime: recordingRetryRuntime(), transport });
+  try {
+    harness.driver.followup("Read the note");
+    await harness.driver.whenIdle();
+    const rows = projectNativeRunDiagnostics(harness.events(), harness.sessionId);
+    expect(programAwayWords(rows.at(-1))).toContain(begun ? "50123 now." : "50123, so nothing was sent.");
+  } finally {
+    route.mockRestore();
+    harness.finish();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
+});

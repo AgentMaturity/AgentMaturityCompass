@@ -83,6 +83,8 @@ test("a helper mention in delegation mode leaves a file of the same name to the 
 });
 
 test("the mode shortcut takes effect before sending and toggling thoughts keeps the question intact", async () => {
+  vi.stubEnv("TERM", "xterm-256color");
+  vi.stubEnv("SCREEN_READER", undefined);
   const create = chatBox.createChatBox;
   const keyboard = vi.spyOn(chatBox, "createChatBox").mockImplementationOnce(options => {
     const box = create(options);
@@ -91,6 +93,11 @@ test("the mode shortcut takes effect before sending and toggling thoughts keeps 
       const opened = box.open(words);
       if (first) {
         first = false;
+        expect(options.writing()).toBe("message");
+        expect(options.offers().map(row => row.name)).toEqual(expect.arrayContaining(["/mode", "/fleet", "/vault"]));
+        expect(options.earlier()).toEqual([]);
+        expect(options.takeBack()).toBeUndefined();
+        options.steps();
         options.thoughts();
         options.thoughts();
         options.nextWay();
@@ -103,6 +110,7 @@ test("the mode shortcut takes effect before sending and toggling thoughts keeps 
     expect(result.problems).toEqual([]);
     expect(result.questions).toEqual(["Review only"]);
     expect(planned(result)).toEqual([true]);
+    expect(result.said).toContain("There is no answer yet. Ask something first.");
     expect(result.said).toContain("Plan first, change nothing, from your next question on");
     expect(result.said).toContain("What the AI thinks shows from now on");
     expect(result.said).toContain("What the AI thinks is hidden");
@@ -157,4 +165,65 @@ test("returning from Ask before everything keeps small changes subject to a ques
   expect(flagIn(result, "--session")).toEqual([undefined, "session-1"]);
   expect(flagIn(result, "--fork-from")).toEqual([undefined, undefined]);
   expect(result.questions).toEqual(["One", "Two"]);
+});
+
+test.each([
+  ["accept-edits", "The AI may read this folder and change files in it. AMC asks before a command runs."],
+  ["untrusted", "AMC asks before everything that the AI does here, also before it reads."],
+  ["refuse", "The AI may read this folder. What needs a yes is not done, and nobody is asked."]
+])("the opening words and the first question agree on %s", async (approvalMode, words) => {
+  const first = await chat(["Which files are here?"], { approvalMode });
+  expect(first.said).toContain(words);
+  expect(flagIn(first, "--approval-mode")).toEqual([approvalMode]);
+});
+
+async function firstPrompt(visit: (options: chatBox.ChatBoxOptions) => void) {
+  const create = chatBox.createChatBox;
+  const keyboard = vi.spyOn(chatBox, "createChatBox").mockImplementationOnce(options => {
+    const box = create(options);
+    return { ...box, open(words) {
+      const shown = box.open(words);
+      visit(options);
+      return shown;
+    } };
+  });
+  try { return await chat([]); } finally { keyboard.mockRestore(); }
+}
+
+test.each([
+  ["Ctrl+O", "\x0f", "There is no answer yet. Ask something first."],
+  ["Ctrl+R", "\x12", "There are no earlier questions yet."]
+])("the first prompt explains %s after the person returns to the terminal", async (_shortcut, key, words) => {
+  vi.stubEnv("TERM", "xterm");
+  const { PassThrough } = await import("node:stream");
+  const { createInterface } = await vi.importActual<typeof import("node:readline")>("node:readline");
+  const input = new PassThrough(), output = new PassThrough();
+  const terminal = createInterface({ input, output, terminal: true });
+  const realKeys = vi.spyOn(await import("node:readline"), "createInterface").mockReturnValueOnce(terminal);
+  try {
+    const first = await firstPrompt(() => {
+      terminal.pause();
+      expect(input.isPaused()).toBe(true);
+      terminal.emit("SIGCONT");
+      expect(input.isPaused()).toBe(false);
+      input.write(key);
+      input.write("/exit\r");
+    });
+    expect(first.said).toContain(words);
+    expect(first.problems).toEqual([]);
+    expect(first.runs).toEqual([]);
+  } finally {
+    realKeys.mockRestore();
+    terminal.close();
+  }
+});
+
+test.each([true, false])("the first question offers the AI menu according to the screen reader choice %s", async reader => {
+  vi.stubEnv("TERM", "xterm");
+  vi.stubEnv("SCREEN_READER", reader ? "1" : undefined);
+  const shown = vi.fn();
+  const first = await firstPrompt(box => shown(box.offers().map(row => row.name), box.completes("/mode")));
+  expect(first.problems).toEqual([]);
+  expect(shown).toHaveBeenCalledExactlyOnceWith(reader ? [] : expect.arrayContaining(["/model", "/mode"]), true);
+  expect(first.runs).toEqual([]);
 });

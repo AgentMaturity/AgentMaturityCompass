@@ -76,3 +76,13 @@ test.each([["fs.write", "save a file"], ["bash", "run a command"], ["web_fetch",
   ["send_message", "send a message"], ["foo_tool", "use foo_tool"]])("names the action of %s", (toolName, action) => {
   expect(rowFacts({ ...call, toolName }, now).title).toBe("<b> wants to " + action);
 });
+
+test.each([
+  ["direction", "PENDING", "./a4Project?project=p%261&stage=assemble"],
+  ["completion", "PENDING", "./a4Project?project=p%261&stage=assemble"],
+  ["direction", "DENIED", "./approvals?project=p%261&gate=g%2F1"],
+  ["policy", "PENDING", "./approvals?project=p%261&gate=g%2F1"]
+])("Approvals links the %s request in state %s to its review", (gate, status, to) => {
+  const item = { ...call, id: "g/1", kind: "gate", gate, status, projectId: "p&1", stage: "assemble" };
+  expect(rowFacts(item, now).to).toBe(to);
+});

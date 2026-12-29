@@ -1,5 +1,6 @@
 /** How the record of a chat ends: sealed the regular way, handed to the chat that goes on in its place, or checked. */
 import type { loadTrustContext } from "../trust/trustContext.js";
+import { endYesesHere } from "./chatSmallChanges.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import type { nativeTaskReads } from "./nativeTaskReads.js";
@@ -19,16 +20,19 @@ export function nativeTaskSealing({ workspace, operatorTrust, persist, retireLea
   readonly endFor: (entry: Entry, continuedBy: string) => Promise<void>;
   readonly verifyEntry: (entry: Entry) => Promise<NativeTaskView>;
 } {
+  /** The chat takes no more messages, so what a person let run in it without a question ends now. One that AMC cannot end here allows nothing in a closed chat, and it is over after its hours. */
+  const endYeses = (entry: Entry): Promise<void> => endYesesHere(workspace, entry.descriptor).catch(() => undefined);
   /** Ends the chat's process the regular way, which seals its record. */
   async function seal(entry: Entry): Promise<void> {
     if (!entry.client) return;
     await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
+    await endYeses(entry);
     if (await settledRefresh(entry) && entry.projection?.closed) persist(entry, { closed: true });
   }
   /** Another chat goes on in place of this one. Without a process it only stays released: resume, then verify, closes its record. */
   async function endFor(entry: Entry, continuedBy: string): Promise<void> {
     persist(entry, { continuedBy });
-    if (!entry.client || entry.finishing || entry.state === "verifying") return;
+    if (!entry.client || entry.finishing || entry.state === "verifying") return endYeses(entry);
     entry.state = "verifying";
     try { await seal(entry); } finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
   }

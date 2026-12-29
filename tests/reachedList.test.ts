@@ -79,3 +79,15 @@ test("the page and one chat get the same numbers from the route, and a number th
   expect(one.json).toMatchObject({ data: { sentence: "Commands and web tools reached one web site in this chat." } });
   expect([(await ask("/api/v1/fence/reached?session=nobody-here-1")).status, (await ask("/api/v1/fence/reached?session=..%2Fx")).status]).toEqual([404, 400]);
 }, 60_000);
+
+test("the last answer names the closed site and the rule for its group", async () => {
+  const { renderNativeInteractiveToolResults } = await import("../src/setup/nativeInteractiveResults.js");
+  const { startingToolsConfig, fencedCommandTool } = await import("../src/setup/startingRules.js");
+  const { initToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+  const { tools } = startingToolsConfig();
+  initToolsConfig(at().project, { tools: { ...tools, allowedTools: [...tools.allowedTools, fencedCommandTool()] } });
+  chat("asked-for-npm", [ran([]), went("registry.npmjs.org", "deny"), went("registry.npmjs.org", "deny")]);
+  const lines = renderNativeInteractiveToolResults(at().project, "asked-for-npm").join("\n");
+  expect(lines).toContain("A command could not reach registry.npmjs.org.");
+  expect(lines).toContain("To let commands reach it, an owner types: /rules reach npm");
+});

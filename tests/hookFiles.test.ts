@@ -154,3 +154,14 @@ it("folder_read marks the same file for a read or a search in a hook from anothe
       : { tool_name: "Grep", tool_input: { path, pattern: search } });
   }
 });
+
+it("gives a guard both names of each file in a search of a copy", () => {
+  const path = ".agents/copies/tea/docs";
+  mkdirSync(at(path), { recursive: true });
+  for (const name of ["a.txt", "a,b.txt", "{a,b}.txt"]) {
+    const file = path + "/" + name;
+    for (const search of [call("grep", { path, include: file, pattern: "x" }), call("glob", { path, pattern: file })]) {
+      expect(filesBefore(folder, search)).toEqual(expect.arrayContaining([at(file), at("docs/" + name)]));
+    }
+  }
+});

@@ -455,7 +455,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await choose.selectOption("US");
       actions.length = 0;
       await card.getByRole("button", { name: "Review local storage" }).click();
-      await check(card).toContainText("No model provider");
+      // Consent appears only after Studio has read the project details again.
+      await card.locator("[data-storage-confirm]").waitFor();
+      await check(card.locator(".a4-storage-review")).toContainText("No model provider is allowed by this rule.");
       expect(actions).toEqual(["inspect"]);
       expect(loadDestinationRegistrySnapshot(workspace).state).toBe("missing");
       const confirm = card.getByRole("button", { name: "Save local storage rule" });
@@ -594,8 +596,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal during 
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal from details or presence retires project actions before the next poll", async () => {
   const { studioProject } = await import("./studioProject.js");
-  const j = await financeProject();
-  await studioProject(j, "activation", async (page, check) => {
+  // Both requests start with the first editable page of a project.
+  const j = await Journey.start();
+  await studioProject(j, "conversation", async (page, check) => {
+    await check(page.locator('[data-card="conversation"] [data-a4-action="answers"]')).toBeEnabled();
     const url = page.url();
     const hidden = (value: boolean) => page.evaluate(next => {
       Object.defineProperty(document, "hidden", { configurable: true, value: next });

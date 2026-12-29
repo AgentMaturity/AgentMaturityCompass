@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as personCommand from "../src/sandbox/personCommand.js";
 import * as rulesCli from "../src/rules/rulesCli.js";
 import { trustWorkspace, workspaceTrustVerdict } from "../src/security/workspaceTrust.js";
 import * as managed from "../src/managed/managedFloor.js";
@@ -401,4 +402,20 @@ test.each(["", "no", "npm test"])("a check that passes before the first round le
   const commands = goalCheckPlan({ workspace })?.checks.map(one => one.command);
   if (answer === "npm test") expect(commands).toContain("npm test");
   else expect(commands).toEqual(["npm run lint"]);
+});
+
+test("the first check waits for a rule and respects a chat that asks each time", async () => {
+  prepareGoal();
+  const run = async () => ({ stdout: "" });
+  const first = vi.spyOn(personCommand, "runPersonCommand").mockResolvedValue({ exitCode: 1, text: "not yet" });
+  await type("enable checks", ["npm test", "", "y"], { run });
+  expect(first).not.toHaveBeenCalled();
+  const { tools } = loadToolsConfig(workspace);
+  initToolsConfig(workspace, { tools: { ...tools, allowedTools: tools.allowedTools.map(tool => tool.name !== "bash" ? tool :
+    { ...tool, questions: { skip: ["npm test"] } }) } });
+  const own = { ...planning(false), asking: { ...planning(false).asking, mode: "untrusted" as const } };
+  await type("check this", [""], { run, own });
+  expect(first).not.toHaveBeenCalled();
+  await type("check this", [""], { run });
+  expect(first).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspace, command: "npm test" }));
 });

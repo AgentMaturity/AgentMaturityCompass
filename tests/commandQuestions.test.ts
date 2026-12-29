@@ -153,10 +153,10 @@ test("one more word than looking needs brings the question back", async () => {
   await sign(dir, { looking: true });
   execFileSync("git", ["init", "-q"], { cwd: dir, env: { PATH: process.env["PATH"], GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
   mkdirSync(join(dir, "src"), { recursive: true });
-  for (const command of ["git log -5", "git log --oneline -5", "git show --stat", "git diff --stat", "git diff --name-only --cached", "find src -name x", "sed -n 1,20p README.md", "git log -5 && git status"]) {
+  for (const command of ["git log -5", "git log -n 5", "git log --oneline -5", "git show --stat", "git diff --stat", "git diff --name-only --cached", "find src -name x", "sed -n 1,20p README.md", "git log -5 && git status"]) {
     expect(answer(dir, command), command).toBe("free");
   }
-  for (const command of ["GIT_DIR=/x git log -5", "env GIT_DIR=/x git log -5", "git log -5 | sh", "git log -5 > a", "git log -p -5", "git log -5 --format=%G?", "git log -5 --show-signature", "git log -5 --output=a", "git log -5 main",
+  for (const command of ["git log '-5 --oneline'", "git diff '--stat --cached'", "GIT_DIR=/x git log -5", "env GIT_DIR=/x git log -5", "git log -5 | sh", "git log -5 > a", "git log -p -5", "git log -5 --format=%G?", "git log -5 --show-signature", "git log -5 --output=a", "git log -5 main",
     "git diff", "git show", "git diff --stat --ext-diff", "git diff --stat --output=a", "git diff --stat HEAD~1", "git show --stat main:.env", "git -c core.pager=x log -5", "git -C src log -5", "git --git-dir=x log -5", "./git log -5",
     "find . -name x -exec rm {} \\;", "find . -name x -delete", "find . -name x -fprint a", "find ../ -name x", "find ~ -name x", "find -L src -name x", "find src -newer x",
     "sed -n '1,20p;w out' README.md", "sed -n '1,20w out' README.md", "sed -i s/a/b/ README.md", "sed -n 1,20p .env", "sed -n 1,20p ../notes.txt", "sed 1,20p README.md", "sed -n -f x README.md", "sed -n '1e date' README.md", "cd src && sed -n 1,20p a", "$(git log -5)"]) {

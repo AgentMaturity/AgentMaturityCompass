@@ -1,8 +1,9 @@
 /** Deleting the words of one chat, on real records: what goes, what stays, and every reason to keep them. */
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { usersConfigPath } from "../src/auth/authApi.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { runRetention } from "../src/ops/retention/retentionEngine.js";
@@ -228,4 +229,12 @@ it("a link gives the same reply for another person's chat, its deleted words and
     entrance.who = someone(other);
     expect(await read(mine.taskId)).toEqual(missing);
   } finally { await service.close(); }
+});
+
+it("checks the signed list of accounts before taking the words of a closed chat", async () => {
+  const person = account(COMPUTER_ACCOUNT), mine = terminalChat(["Water tomatoes"], closed);
+  appendFileSync(usersConfigPath(at.folder), "\n# changed\n");
+  await expect(remove(mine, mine, person)).rejects.toThrow("users signature invalid");
+  untouched(mine);
+  expect(rowsOf("meta_json LIKE ?", "%CHAT_WORDS_DELETED%")).toEqual([]);
 });

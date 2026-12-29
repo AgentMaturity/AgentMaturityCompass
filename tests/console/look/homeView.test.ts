@@ -136,3 +136,19 @@ test("Home offers the first useful destination for the person's roles", () => {
     if (action !== "Open Chat") expect(page).not.toMatch(/Ask any AI|Open Chat/);
   }
 });
+
+test("a chat with the practice AI names made-up answers on Home", () => {
+  const tasks = { tasks: [{ taskId: "one", title: "A letter", updatedAt: 2, provider: "stub", agentId: "default" }] };
+  const page = String(view({ ...base, me: { ...me, thisComputer: true }, tasks }));
+  expect(page).toContain("A letter");
+  expect(page).toContain("Made-up answers");
+  expect(page).not.toContain('id="cost"');
+});
+
+test("the cost link on Home lands on the monthly total for the owner", () => {
+  const tasks = { tasks: [{ taskId: "one", title: "A letter", updatedAt: 2, provider: "stub", agentId: "default" }] };
+  const usage = { known: true, window: {}, day: [], model: [], company: [], total: { requests: 0 } };
+  const page = String(view({ ...base, tasks, usage }));
+  expect(page).toContain('id="cost"><h3>AI this month</h3>');
+  expect(page).toContain("Nothing asked yet this month.");
+});

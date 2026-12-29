@@ -32,7 +32,7 @@ export function commandLimits(s, one, may) {
 export function commandNames(s, one, may) {
   const { limits, commands } = s.rules, names = limits?.names;
   if (one.id !== "commands" || commands?.state !== "on" || !names) return "";
-  const led = location.hash === "#names"; // a chat leads here, also without Pro
+  const led = globalThis.location?.hash === "#names"; // a chat leads here, also without Pro
   return html`<details class="i-which${led ? "" : " pro"}" id="which-names"${(s.which === "names" || led) && html` open`}><summary>Values for commands</summary>
     <p>Some programs need a value from the environment, such as DATABASE_URL for a test. A command gets no such value unless an owner names it here. The rules hold only the name.</p>
     ${names.length > 0 && html`<ul class="i-list">${names.map(({ name, set }) => html`<li><span><code>${name}</code> ${set ? "has a value here" : "has no value here"}</span>${may && html`<button type="button" class="btn quiet" data-act="switch" data-val="${JSON.stringify({ limits: { name, on: false } })}" aria-label="Take away: ${name}">Take away</button>`}</li>`)}</ul>`}
@@ -45,7 +45,7 @@ export function afterWeb(s, one, may) {
   const { limits, commands } = s.rules, care = limits?.afterWeb;
   if (one.id !== "commands" || commands?.state !== "on" || !care) return "";
   const { asks, closes } = care, set = (next, words) => change({ limits: { afterWeb: { ...care, ...next } } }, words);
-  return html`<details class="i-which pro" id="which-afterWeb"${(s.which === "afterWeb" || location.hash === "#afterWeb") && html` open`}><summary>After the web</summary>
+  return html`<details class="i-which pro" id="which-afterWeb"${(s.which === "afterWeb" || globalThis.location?.hash === "#afterWeb") && html` open`}><summary>After the web</summary>
     <p>A web page, the answer of another program or a file from another folder can hold orders for the AI. AMC cannot tell whether a text is harmless. It only remembers that one came in, until the chat ends. A command that reached a web site counts too.</p>
     <p>${asks ? "AMC then asks again before commands that a rule lets run without a question. A yes that somebody gave for the whole chat ends too, also the one for small changes. A new yes counts until the next such text." : "What a rule or a yes for the chat lets run without a question goes on without one in such a chat."}</p>${may && set({ asks: !asks }, asks ? "Ask no more than usual" : "Ask again after the web")}
     <p>${closes ? "Commands reach no web site any more in such a chat, also after one of them reached a site." : "Commands can still reach the open web sites in such a chat."}</p>${may && set({ closes: !closes }, closes ? "Leave the open web sites open" : "Close the web sites then")}</details>`;

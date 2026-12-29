@@ -26,10 +26,17 @@ const WAYS = [
 ];
 /** What the set-up of the chat says about asking: "plan", "untrusted" or nothing. */
 const asking = ({ setup, task }) => setup?.asking ?? task?.asking;
+/** Whether nothing that this chat has can change something. The tools of a chat are its own list (the person, a set-up or a copy gave it fewer),
+ *  or the list of the folder and its agent. That one also has the two tools for questions and for the end of a plan. They have no class. */
+const onlyReads = ({ can, task, settings, setup, mcp }) => {
+  const { tools = [], chatTools = [], digest } = can?.scope ?? {}, here = !task || task.toolsDigest === digest ? chatTools : [];
+  const names = (task ? task.toolNames : settings?.toolNames ?? setup?.toolNames) ?? here, classOf = (name) => tools.find((tool) => tool.name === name)?.actionClass;
+  return !mcp?.names.length && names.length > 0 && names.every((name) => (classOf(name) ?? (chatTools.includes(name) && "READ_ONLY")) === "READ_ONLY");
+};
 /** The line of the menu that counts now. A set-up and a yes for small changes or for commands count as long as nobody chose a way. */
 const wayOf = (view) => {
   const way = view.way ?? "usual", signed = asking(view);
-  const counts = signed === "plan" ? "read" : way !== "usual" ? way : signed === "untrusted" ? "ask-all" : commandsRun(view) ? "commands" : smallRuns(view) ? "small" : way;
+  const counts = signed === "plan" ? "read" : way !== "usual" ? way : signed === "untrusted" ? "ask-all" : onlyReads(view) ? "read" : commandsRun(view) ? "commands" : smallRuns(view) ? "small" : way;
   return WAYS.find((one) => one.way === counts);
 };
 /** `may`: what the AI may use, in words. */
@@ -43,9 +50,10 @@ export const wayWords = (view) => { const { name, short = name } = wayOf(view); 
 /** The way that counts once a plan is done: whoever wanted a question before every step gets it, also when they chose it after the plan and from the usual start of a new chat. */
 export const afterPlan = (state) => [state.way, state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
 /** Whether the yes to a plan can take all small changes along: an owner allowed that for the folder, and nobody asked for more questions. */
-export const offersSmall = (view) => Boolean(view.folder && view.task?.sessionId) && !asking(view) && !afterPlan(view) && !smallRuns(view) && !noSmall(view);
+export const offersSmall = (view) => Boolean(view.folder && view.task?.sessionId) && !asking(view) && !onlyReads(view) && !afterPlan(view) && !smallRuns(view) && !noSmall(view);
 /** Under "Do it" at a plan. */
 export const stillAsks = (view) => {
+  if (onlyReads(view)) return "This chat can only read, so it cannot change files.";
   const runs = [smallRuns(view) && "small changes", commandsRun(view) && "commands"].filter(Boolean).join(" and ");
   return runs ? `${runs[0].toUpperCase()}${runs.slice(1)} run without a question, as you allowed.` : "It still asks you before each change.";
 };
@@ -84,19 +92,19 @@ export const wayMenuActs = {
   },
   way(_, button, api) {
     const view = now(api.state), why = noWays(view), ways = view.can.scope.ways ?? [], counts = wayOf(view).way, signed = asking(view);
-    const pro = document.documentElement.dataset.depth === "pro", each = signed === "untrusted";
-    const lines = WAYS.filter(({ way }) => way === counts || way !== "commands" && (view.folder || way !== "small") && (each ? way !== "usual" && way !== "small" && way !== "ask-all" : way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
+    const pro = document.documentElement.dataset.depth === "pro", each = signed === "untrusted", reads = !each && onlyReads(view), gone = each ? ["usual", "small", "ask-all"] : reads ? ["usual", "small"] : [];
+    const lines = WAYS.filter(({ way }) => way === counts || way !== "commands" && (view.folder || way !== "small") && !gone.includes(way) && (way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
     return menu(api, button, "Way of working", html`${lines.map(({ way, icon, name, text }) => {
-      const usual = way === "usual" || (each && way === "ask-all"), not = way === "small" && way !== counts && !smallRuns(view) ? noSmall(view) : "";
+      const usual = way === "usual" || (each && way === "ask-all") || (reads && way === "read"), not = way === "small" && way !== counts && !smallRuns(view) ? noSmall(view) : "";
       return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: Boolean(not) || !usual && way !== "small" && way !== "commands" && !canWork(view, way), text: not || text });
     })}
       ${why || !view.can.scope.ways ? html`<p>${why || notReady(api.state)}</p>` : !ways.includes("plan") ? html`<p>Somebody approved this agent with exactly its tools. Two of these ways take some away, so they are not there.</p>`
-        : each ? html`<p>The set-up of this chat asks before every step.</p>` : !ways.includes("ask-all") && html`<p>The rules of this folder ask before every step.</p>`}
+        : each ? html`<p>The set-up of this chat asks before every step.</p>` : reads ? html`<p>None of the tools of this chat changes something.</p>` : !ways.includes("ask-all") && html`<p>The rules of this folder ask before every step.</p>`}
       <p>This counts from your next message. The rules of this folder stay as they are.</p>`, "c-ways");
   },
   /** With a key, while the person writes. It goes only through the ways that ask as usual or allow less: "Small changes" needs the menu. */
   async "next-way"(_, button, api) {
-    const view = now(api.state), counts = wayOf(view).way, all = ["usual", "plan", "read", ...(document.documentElement.dataset.depth === "pro" && asking(view) !== "untrusted" ? ["ask-all"] : [])].filter((way) => canWork(view, way));
+    const view = now(api.state), reads = onlyReads(view), counts = reads && wayOf(view).way === "read" ? "usual" : wayOf(view).way, all = ["usual", "plan", ...(reads ? [] : ["read"]), ...(document.documentElement.dataset.depth === "pro" && asking(view) !== "untrusted" ? ["ask-all"] : [])].filter((way) => canWork(view, way));
     if (all.length < 2) return api.toast(noWays(view) || notReady(api.state));
     const next = all[(all.indexOf(counts) + 1) % all.length];
     await wayMenuActs["use-way"](next, button, api);

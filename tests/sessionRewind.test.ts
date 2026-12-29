@@ -362,3 +362,75 @@ it("/fork cancel restores the whole conversation for the next copy", async () =>
     expect(JSON.parse(rows(child)[0]!.meta_json)).toMatchObject({ parentSession: { sessionId: parent, forkTurn: 4 } });
   } finally { screen.close(); }
 }, 120_000);
+
+it.each(["9", "1 missing.txt"])("/rewind %s names the earlier chat when the copy cannot answer", async words => {
+  const { seedChat } = await import("./helpers/recordedChat.js");
+  seedChat(workspace, "previous-chat", "Price?", "Four.");
+  seedChat(workspace, "copy-chat", "More?", "Five.", { parent: "previous-chat" });
+  const screen = terminal("copy-chat");
+  try {
+    await expect(rewind.run(words, screen.view)).rejects.toThrow("The chat before it has 1 answer. To go back in that one, first type: /resume previous");
+    expect(screen.events()).toEqual([]);
+  } finally { screen.close(); }
+});
+
+it.each(["original", "missing parent"])("/rewind keeps its own explanation for a chat with no readable parent (%s)", async kind => {
+  const { seedChat } = await import("./helpers/recordedChat.js");
+  seedChat(workspace, "one", "Price?", "Four.", kind === "original" ? {} : { parent: "gone" });
+  const screen = terminal("one");
+  try {
+    const result = await rewind.run("9", screen.view).catch((error: Error) => error.message);
+    expect(result).toMatch(/answer/i);
+    expect(result).not.toContain("/resume");
+  } finally { screen.close(); }
+});
+
+it("/rewind chat in a copy points back to the chat that wrote the earlier file", async () => {
+  const parent = await run(["Begin", scripted("fs.write", { path: "workspace/output/first.txt", content: "earlier" })]);
+  const child = await run([scripted("fs.write", { path: "workspace/output/second.txt", content: "later" })], { forkFrom: parent });
+  const screen = terminal(child);
+  try {
+    await expect(rewind.run("chat first.txt", screen.view)).rejects.toThrow(
+      `It changed: workspace/output/second.txt. The chat before it has 2 answers. To go back in that one, first type: /resume ${parent.slice(0, 8)}`
+    );
+    expect(screen.events()).toEqual([]);
+    expect(readFileSync(out("first.txt"), "utf8")).toBe("earlier");
+    expect(readFileSync(out("second.txt"), "utf8")).toBe("later");
+  } finally { screen.close(); }
+}, 120_000);
+
+it("/rewind with both restores later files and starts the copy before the chosen answer", async () => {
+  const parent = await fourTurns(), screen = terminal(parent);
+  try {
+    await rewind.run("2", { ...screen.view, question: async () => "both" });
+    expect(screen.lines).toContain("With both, also what later answers changed:");
+    expect(screen.lines).toContain("Put back: workspace/output/note.txt.");
+    expect(screen.lines).toContain("Taken away, because the AI had made it: workspace/output/new.txt.");
+    expect(readFileSync(out("note.txt"), "utf8")).toBe("v0\n");
+    expect(existsSync(out("new.txt"))).toBe(false);
+    expect(screen.view.copyWaits).toBe(true);
+    expect(endsEarlier(workspace, parent)).toEqual({ at: 1, last: 4, filesStay: false });
+    const child = await run(["Continue"], { forkFrom: parent });
+    expect(JSON.parse(rows(child)[0]!.meta_json)).toMatchObject({ parentSession: { sessionId: parent, forkTurn: 1 } });
+  } finally { screen.close(); }
+}, 120_000);
+
+it.each([0, 1])("/fork while another window works needs a finished answer (%i finished)", async count => {
+  const { seedChat } = await import("./helpers/recordedChat.js");
+  const id = "busy-chat", busy = count === 0 ? new SessionService(workspace) : seedChat(workspace, id, "Price?", "Four.", { end: "active" });
+  if (count === 0) busy.open({ sessionId: id, agentId: "default", harnessVersion: "recorded", compositionDigest: "composition", policyDigest: "policy" });
+  const screen = terminal(id);
+  try {
+    busy.startTurn({ trigger: "user" });
+    busy.recordUserMessage("Still working?");
+    const before = rows(id).length;
+    const start = fork.run("", { ...screen.view, tools: "none" });
+    if (count === 0) await expect(start).rejects.toThrow("No answer of this chat is finished yet, so there is nothing to copy.");
+    else {
+      await start;
+      expect(screen.lines.at(-1)).toContain("Your next question goes on in a copy of this chat.");
+    }
+    expect(screen.view.copyWaits).toBe(count > 0);
+    expect(rows(id)).toHaveLength(before);
+  } finally { busy.disposeWithoutClosing(); screen.close(); }
+});

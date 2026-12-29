@@ -55,7 +55,10 @@ function state(a, s) {
   if (a.pending) {
     if (a.pending.stopped) return "A request is on hold";
     if (a.pending.you === "decide") return "Waits for you";
-    if (["only_no", "decided", "no_role"].includes(a.pending.you)) return [a.pending.canDecide].flat().length === 0 ? "Nobody can decide it yet" : "Waits for someone else";
+    if (["only_no", "decided", "no_role"].includes(a.pending.you)) {
+      const { canDecide } = a.pending;
+      return (Array.isArray(canDecide) ? canDecide.length : canDecide) === 0 ? "Nobody can decide it yet" : "Waits for someone else";
+    }
     return "A request is open";
   }
   if (a.here) return "Works here, in Chat";
@@ -96,7 +99,7 @@ export function describe(s, row, project, inbox, requests = []) {
     stop: freeze?.incidents?.find(i => ids.includes(i.incidentId)), name: project?.name || row?.agentName || agentId,
     job: jobOf(row),
     making, field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? (making ? "On its way" : "At work"),
-    done: progress(project, inbox), way: wayOf(project, inbox, live), next: project && s.inbox === undefined ? "Reading its next step…" : nextStep(project, inbox, s.me), pending: pending && request(pending),
+    done: progress(project, inbox), way: wayOf(project, inbox, live), next: project && !s.inbox ? s.inbox === null ? "AMC could not read its next step" : "Reading its next step…" : nextStep(project, inbox, s.me), pending: pending && request(pending),
     price: s.usage?.known && Array.isArray(s.usage.agent) && !price ? "No calls counted" : cost(price) };
   return { ...a, say: state(a, s) };
 }

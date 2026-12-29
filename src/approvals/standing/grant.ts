@@ -30,7 +30,7 @@ import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type Approva
 import { commandsHereRefusal } from "./commands.js";
 import { oneYesIsEnough, plainQuestion, REGULATED, voteBeforeReading, voteOfStandingYes } from "./match.js";
 import { instructsAnAi, isSmallChange, namedInFolder, ownsAlone, smallChangesPermission, type SmallChangesGiver } from "./smallChanges.js";
-import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, type StandingYes } from "./record.js";
+import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, standingYesEnded, type StandingYes } from "./record.js";
 
 /** A step as the chat asked about it. */
 export interface AskedStep {
@@ -202,9 +202,11 @@ export async function endYesForChat(workspace: string, record: StandingYes, ende
   return signed;
 }
 
-/** Whoever chooses to be asked before everything takes back what ran without a question in this chat. It does not come back with the usual way. `only`: whoever goes back to the usual way ends the small changes and the commands. */
+/** Whoever chooses to be asked before everything, or closes the chat, takes back what ran without a question in it. It does not come back with the usual way. `only`: whoever goes back to the usual way ends the small changes and the commands. One that is over already gets no second end. */
 export async function endYesesOfChat(workspace: string, sessionId: string, endedBy: string, only?: readonly Covers[]): Promise<void> {
-  for (const record of listStandingYes(workspace)) if (record.sessionId === sessionId && (only === undefined || only.includes(record.covers))) await endYesForChat(workspace, record, endedBy);
+  const open = listStandingYes(workspace).filter((record) => record.sessionId === sessionId && (only === undefined || only.includes(record.covers))
+    && Date.parse(record.until) > Date.now() && !standingYesEnded(workspace, record.standingId));
+  for (const record of open) await endYesForChat(workspace, record, endedBy);
 }
 
 /** The row names the record and the fingerprint of the step, never its words. */

@@ -230,6 +230,7 @@ export function view(s) {
   if (s.me.thisComputer) return html`${chatsHere(s).length ? again(s) : first(s, "Welcome to AMC.")}${tip(s)}`;
   const d = day(s), two = s.house?.approvals?.askTwoAgain, asks = owner(s.me) && two?.length > 0 && two;
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
-    ${notices(s)}${asks && ownYesQuestion(asks, s.writing)}${headline(s, d)}${companyLine(s.company?.message)}${d.kind !== "first" && html`<div id="homeSince">${sinceCard(s)}</div>${today(s)}`}${more(s, d)}${
+    ${notices(s)}${asks && ownYesQuestion(asks, s.writing)}${headline(s, d)}${companyLine(s.company?.message)}
+    ${d.kind === "first" ? !demo(s.me) && money(s.usage) : html`<div id="homeSince">${sinceCard(s)}</div>${today(s)}`}${more(s, d)}${
       (d.kind === "first" || d.kind === "quiet" && !d.steps && !asks) && tip(s)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
 }
