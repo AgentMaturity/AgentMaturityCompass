@@ -9,7 +9,7 @@ import { rules as part } from "../../../src/console/assets/preferences/parts/rul
 import { data, screen } from "./selfBrowser.js";
 
 const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
-const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], oneYes: false, ownYes: { on: false, refusal: null as string | null, ask: false } };
+const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], oneYes: false, lookFirst: false, ownYes: { on: false, refusal: null as string | null, ask: false } };
 const rules = { problem: null, digest, privateChats: true, commands: off, closed: null as object | null,
   rows: names.map((title, i) => ({ id: String(i), title, on: i < 2, sentence: i === 5 ? "No. No tool program is connected." : `Sentence ${i}.`,
     action: i === 5 ? { page: "integrations", label: "Connections" } : i === 2 ? null : { names: [`tool-${i}`], on: i > 1 } })),
@@ -46,6 +46,9 @@ test("commands have a form of their own: what they reach, and a tick for the own
   for (const words of ["Commands run inside a fence.", "These never run: sudo.", "My own yes is enough to run a command", 'data-act="askCommands"']) expect(form).toContain(words);
   expect(form).not.toMatch(/checked/);
   expect(form).toContain("Let it look around without asking");
+  // For the first time, in the ordinary folder of one person: one press leads to the paper that names both.
+  const first = String(commandsForm({ ...off, lookFirst: true }));
+  for (const name of ["ownYes", "looking"]) expect(first).toMatch(new RegExp(`name="${name}" value="1" checked`));
   const refused = { ...off, ownYes: { refusal: "Two people work here, so two have to say yes." } }, two = String(commandsForm(refused));
   expect([two.includes('type="checkbox"'), two.includes("Two people work here, so two have to say yes.")]).toEqual([false, true]);
   expect(String(commandsForm({ ...refused, oneYes: true })), "one yes is enough here already, so only the looking around is left to choose").toMatch(/name="looking"/);
