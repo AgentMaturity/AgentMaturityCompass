@@ -1,6 +1,7 @@
 /** Real CLI/PTY workflow contracts with scripted provider responses. These
  * timings and input counts measure automation, not human usability. */
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,11 +9,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { addUser, initUsersConfig } from "../src/auth/authApi.js";
+import { parseShellCommandPlan } from "../src/enforce/shellCommandPlan.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { readLoopInboxMeta } from "../src/session/loopEventMeta.js";
 import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const driver = fileURLToPath(new URL("./fixtures/nativeInteractiveTasksPty.py", import.meta.url));
@@ -126,12 +130,12 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       { waitFor: "you> ", send: "/status all\r" },
       { waitFor: "Public task validation" },
       { waitFor: "you> ", send: "/exit\r" }
-    ]);
+    ], { person: true });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain("Public task validation: not-requested.");
-    expect(result.output).toContain("WP30 measured recording task");
+    expect(result.output).toContain("You wrote: WP30 measured recording task");
     // The step stands on the screen before the words that came after it.
-    expect(result.output).toMatch(/✓ Used echo[^\n]*\r?\n(?:.*\r?\n)*?.*stub provider/);
+    expect(result.output).toContain("✓ Used echo · WP30 measured recording task\nThese words are prepared. No AI read yours.");
     expect(result.output.match(/Used echo/g)).toHaveLength(1);
     expect(result.output).toContain("reply recorded · turn 1 complete");
     const sessionId = /Session ([A-Za-z0-9._-]+) · \d+ events/.exec(result.output)?.[1];
@@ -141,6 +145,69 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(events.at(-1)?.event_type, result.output).toBe("session/release");
     measured("run-inspect-validation-state", result, 4);
   }, 110_000);
+
+  test("the printed command starts a copy with another model after a tool ran", async () => {
+    const root = workspace(), { server, port, asked } = await slowAi();
+    const args = ["--provider", "ollama", "--base-url", `http://127.0.0.1:${port}`, "--credentials-file", join(root, "credentials", "refs.yaml"),
+      "--tools", "echo", "--max-steps", "4", "--max-tokens", "256"];
+    try {
+      const first = await terminal(root, [...args, "--model", "made-up:4b"], [
+        { waitFor: "you> ", send: "begin\r" }, { waitFor: "reply recorded" }, { waitFor: "you> ", send: "/exit\r" }
+      ]);
+      expect(first.code, first.output).toBe(0);
+      const parent = loadSessionEventHistory({ workspace: root }).events.find(row => row.event_type === "tool/result")!.session_id;
+      const before = readNativeSessionEvents(root, parent);
+      const later = await terminal(root, [...args, "--model", "other:4b", "--session", parent], [{ waitFor: "you> ", send: "/exit\r" }]);
+      const command = later.output.split("\n").find(line => line.includes("amc agent-loop chat "))!;
+      expect(command, later.output).toContain(`--fork-from ${parent}`);
+      const [copy] = parseShellCommandPlan(command).segments;
+      expect(copy?.binary).toBe("amc");
+      expect(copy?.argv.slice(0, 2)).toEqual(["agent-loop", "chat"]);
+      const next = await terminal(root, copy!.argv.slice(2), [
+        { waitFor: "you> ", send: "again\r" }, { waitFor: "you> ", send: "/exit\r" }
+      ]);
+      expect(next.code, next.output).toBe(0);
+      expect(next.output).toContain("other:4b · reply recorded");
+      expect(asked).toHaveLength(3);
+      expect(asked[2]).toContain("begin");
+      expect(asked[2]).toContain("again");
+      expect(asked[2]).not.toContain('"role":"tool"');
+      expect(readNativeSessionEvents(root, parent)).toEqual(before);
+    } finally { server.closeAllConnections(); server.close(); }
+  }, 220_000);
+
+  test("the printed command takes a page chat to another company with its limits and its words", async () => {
+    const root = workspace(), parent = seedSession(root), principalId = "session:LOCAL_USER:owner", clientRequestId = randomUUID();
+    const store = new NativeTaskDescriptors(root), taskId = nativeTaskId(principalId, clientRequestId), now = Date.now();
+    store.lock(() => store.write({ kind: "amc/studio-native-task/v1", taskId, principalId, agentId: "default", demo: false,
+      sessionId: parent, provider: "stub", model: null, tools: "none", toolsDigest: null, maxSteps: 7, maxTokens: 256,
+      settings: { "chat.command-time": 3, "chat.command-output": "16", "chat.stop-tokens": 12000 },
+      createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false,
+      submissions: [{ clientRequestId, bodyHash: "b".repeat(64), revision: 1 }] }));
+    const before = readNativeSessionEvents(root, parent), { server, port, asked } = await slowAi();
+    try {
+      const later = await terminal(root, ["--session", taskId, "--provider", "ollama", "--model", "other:4b",
+        "--base-url", `http://127.0.0.1:${port}`, "--credentials-file", join(root, "credentials", "refs.yaml")],
+        [{ waitFor: "you> ", send: "/exit\r" }]);
+      const command = later.output.split("\n").find(line => line.includes("amc agent-loop chat "))!;
+      expect(command, later.output).toContain(`--fork-from ${parent}`);
+      const [copy] = parseShellCommandPlan(command).segments;
+      expect(copy?.binary).toBe("amc");
+      expect(copy?.argv.slice(0, 2)).toEqual(["agent-loop", "chat"]);
+      const next = await terminal(root, copy!.argv.slice(2), [
+        { waitFor: "you> ", send: "again\r" }, { waitFor: "you> ", send: "/exit\r" }
+      ]);
+      expect(next.code, next.output).toBe(0);
+      expect(next.output).toContain("other:4b · reply recorded");
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain("Seed released session for navigation");
+      expect(asked[0]).toContain("again");
+      expect(asked[0]).not.toContain('"role":"tool"');
+      expect(readNativeSessionEvents(root, parent)).toEqual(before);
+      for (const pair of ["--max-steps 7", "--stop max-tokens:12000", "--command-minutes 3", "--command-output-kb 16"]) expect(command).toContain(pair);
+      expect(next.output).toContain("run limits: max-tokens:12000");
+    } finally { server.closeAllConnections(); server.close(); }
+  }, 220_000);
 
   test("plain lines for a screen reader: nothing moves the cursor between a question and the next one", async () => {
     const root = workspace();
@@ -156,18 +223,17 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(answer).not.toMatch(/\u001b\[[0-9;?]*[A-HJKSTfhl]|\r(?!\n)|\u0007/);
   }, 110_000);
 
-  test("a gating --approval-mode gives the chat turn its IPC reviewer, so the child does not refuse --interactive-approvals", async () => {
+  test("a shared folder asks for signed answers before the echo step and accepts cancel", async () => {
     const root = workspace();
-    // The echo tool is asked about under default, so the proof is the parent's reviewer prompt reaching this terminal; before the
-    // fix the child refused the turn for want of the parent's IPC channel and no request was ever raised. Cancelling the turn is
-    // the one answer that needs no authenticated reviewer session.
+    initUsersConfig({ workspace: root, username: "alice", password: randomUUID() });
+    addUser({ workspace: root, username: "beth", password: randomUUID(), roles: ["APPROVER"] });
     const result = await terminal(root, [...route(root), "--approval-mode", "default"], [
       { waitFor: "you> ", send: "SH-SANDBOX-04 gated chat task\r" },
-      { waitFor: "Approval: approve, deny, or cancel this turn \\(no default\\): ", send: "cancel\r" },
+      { waitFor: "Type y to approve, n to deny, or cancel to stop this turn: ", send: "cancel\r" },
       { waitFor: "you> ", send: "/exit\r" }
     ]);
     // Chat wraps its prose at the terminal width, so the sentence is compared with line breaks folded.
-    expect(result.output.replace(/\s+/g, " ")).toContain("This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`.");
+    expect(result.output.replace(/\s+/g, " ")).toContain("Each person answers for this step only. To sign in, use the file from `amc approvals login`.");
     expect(result.output).not.toContain("requires an AMC parent with a dedicated IPC channel");
     expect(result.output).toContain("The agent wants to: Call the tool \"echo\"");
     expect(result.output).toContain("turn 1 cancelled");
@@ -359,12 +425,12 @@ async function slowAi(): Promise<{ readonly server: Server; readonly port: numbe
     request.on("data", (part: Buffer) => { body += part.toString("utf8"); });
     request.on("end", () => {
       if (request.url !== "/api/chat") { response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ models: [{ name: "made-up:4b", model: "made-up:4b" }] })); return; }
-      const messages = (JSON.parse(body) as { messages: { role: string; content: string }[] }).messages;
+      const { model, messages } = JSON.parse(body) as { model: string; messages: { role: string; content: string }[] };
       asked.push(JSON.stringify(messages));
-      const row = (message: object, more: object = { done: false }) => `${JSON.stringify({ model: "made-up:4b", created_at: "2026-01-01T00:00:00Z", message: { role: "assistant", content: "", ...message }, ...more })}\n`;
+      const row = (message: object, more: object = { done: false }) => `${JSON.stringify({ model, created_at: "2026-01-01T00:00:00Z", message: { role: "assistant", content: "", ...message }, ...more })}\n`;
       const end = row({}, { done: true, done_reason: "stop", total_duration: 1, load_duration: 1, prompt_eval_count: 9, prompt_eval_duration: 1, eval_count: 9, eval_duration: 1 });
       response.writeHead(200, { "content-type": "application/x-ndjson" });
-      if (messages.slice(Math.max(0, messages.map(one => one.role).lastIndexOf("assistant"))).some(one => one.role === "tool")) { response.end(row({ content: "All done." }) + end); return; }
+      if (model === "other:4b" || messages.slice(Math.max(0, messages.map(one => one.role).lastIndexOf("assistant"))).some(one => one.role === "tool")) { response.end(row({ content: "All done." }) + end); return; }
       let count = 0;
       const timer = setInterval(() => {
         if (response.destroyed) { clearInterval(timer); return; }
@@ -411,11 +477,12 @@ test.skipIf(process.platform === "win32")("Esc at a question for a yes allows no
   const root = workspace();
   const result = await terminal(root, [...route(root), "--approval-mode", "default"], [
     { waitFor: "you> ", send: "repeat this\r" },
-    { waitFor: "cancel this turn \\(no default\\): ", send: "\u001b" },
+    { waitFor: "Your answer\\? n \\(no\\) or \\? \\(more\\), then Enter\\. Esc stops the AI: ", send: "\u001b" },
     { waitFor: "Stopped\\. What was done until here is recorded" },
     { waitFor: "you> ", send: "/exit\r" }
   ], { term: "xterm-256color", person: true });
   expect(result.code, result.output).toBe(0);
+  expect(result.output).toContain("Two people have to say yes to this step, and you work here alone.");
   expect(result.output).toMatch(/✗ Did not use echo/);
   const rows = loadSessionEventHistory({ workspace: root }).events;
   expect(rows.some(row => row.event_type === "turn/end" && row.meta_json.includes('"cancelled"'))).toBe(true);

@@ -74,6 +74,8 @@ export interface ChatRouteInput {
   readonly guide: NativeFirstUseGuide;
   /** The tool level of an old chat. It stands in for the default, never for the person's choice, so its approval gate stays. */
   readonly savedTools: string | undefined;
+  /** Explicit limits override the copied chat and the person's usual stops. */
+  readonly own?: Pick<NativeChatOptions, "stop" | "maxSteps">;
   /** What the person typed beside a mode, before the preset's values came in: refused there, a preset's is replaced. One object
    *  for the whole chat: a later read knows by it that the chat is open. */
   readonly explicitApproval: { readonly tools: string | undefined; readonly risk: string | undefined };
@@ -111,10 +113,13 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if (advice) notes.push(ADVICE_ONLY);
   const tools = advice ? "none" : input.options.tools ?? defaults.tools;
   if (!["none", "echo", "workspace"].includes(tools)) throw new Error("Choose --tools none, echo, or workspace.");
-  const maxSteps = usualSteps(workspace, input.options, provider), typedStops = parseRunLimits(input.options.stop);
+  const copy = input.options.forkFrom === undefined ? undefined : input.own;
+  const start = copy === undefined ? input.options : { ...input.options, stop: copy.stop, maxSteps: copy.maxSteps };
+  const maxSteps = usualSteps(workspace, start, provider, input.options.maxSteps), typedStops = parseRunLimits(input.options.stop);
   if (!typedStops.ok) throw new Error(typedStops.reason);
   const ai = { provider, model: guide.model, tools, agentId: guide.agentId }, usual = usualThinking(workspace, input.options, ai);
-  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options), ...usualLimits(workspace, input.options, { ...ai, workspace }) };
+  const commands = chatCommandLimits(workspace, input.options.asBegun ? input.options : { ...input.options, forkFrom: undefined });
+  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...commands, ...usualLimits(workspace, start, { ...ai, workspace }, copy === undefined ? undefined : input.options.stop) };
   const helped = chatHelpers(workspace, input.options, tools);
   if (helped.note !== undefined) notes.push(helped.note);
   const little = littleRoom(provider, model);

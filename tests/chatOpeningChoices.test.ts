@@ -432,10 +432,27 @@ test.each(["ollama", "anthropic"])("a page chat with selected file tools keeps t
   const kept = { ...limits, provider: "ollama", model: "local", temperature: "0", autoCompact: false };
   expect(copy.saved).toEqual(provider === "ollama" ? { ...kept, maxTokens: "100" } : limits);
   expect(copy.written).toBe(provider === "ollama" ? undefined : true);
-  expect(openingOf({ ...typed, model: "other" }, workspace).saved).toEqual(provider === "ollama" ? kept : limits);
+  const other = openingOf({ ...typed, model: "other" }, workspace);
+  expect(other.saved).toEqual(provider === "ollama" ? kept : limits);
+  expect(other.written).toBe(true);
   const withoutTools = openingOf({ ...typed, tools: "none" }, workspace);
   expect(withoutTools.options.tools).toBe("none");
   expect(withoutTools.saved?.onlyTools).toBeUndefined();
+});
+
+test("a page chat keeps its OpenAI route and effort when a different model takes the words", () => {
+  io.tasks.mockReturnValue([{ taskId: "page", sessionId: "s", provider: "openai-responses", model: "gpt-5",
+    tools: "none", maxSteps: 4, maxTokens: 128, settings: { reasoningEffort: "high" } }]);
+  const start = { workspace: root, session: "page", provider: "openai" };
+  const same = openingOf(start, root);
+  expect(same.options.provider).toBe("openai-responses");
+  expect(same.saved).toMatchObject({ reasoningEffort: "high", maxTokens: "128" });
+  expect(same.written).toBeUndefined();
+  const next = openingOf({ ...start, model: "gpt-5.2" }, root);
+  expect(next).toMatchObject({ options: { provider: "openai-responses", model: "gpt-5.2" },
+    saved: { reasoningEffort: "high" }, written: true, copy: true });
+  expect(next.saved?.maxTokens).toBeUndefined();
+  expect(openingOf({ ...start, provider: "ollama" }, root).saved?.reasoningEffort).toBeUndefined();
 });
 
 test("a copy takes finished answers and restores plan mode from the latest turn", () => {

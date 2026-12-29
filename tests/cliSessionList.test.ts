@@ -91,7 +91,7 @@ it("goes on with a chat of the terminal, and with a copy of one from the browser
   expect((await amc("session", "open", "invoice")).starts).toEqual([["chat", "--agent", "default", "--session", mine]]);
   const copied = await amc("session", "open", web.sessionId);
   expect(copied.out).toContain("This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is.");
-  expect(copied.starts).toEqual([["chat", "--agent", "default", "--fork-from", web.sessionId, "--provider", "anthropic", "--model", "claude-opus-5-6"]]);
+  expect(copied.starts).toEqual([["chat", "--agent", "default", "--fork-from", web.sessionId, "--as-begun", "--provider", "anthropic", "--model", "claude-opus-5-6"]]);
   expect(await amc("session", "open", "old work")).toMatchObject({ starts: [["chat", "--agent", "default", "--fork-from", closed, "--as-begun"]], out: expect.stringContaining("This chat is finished. Going on makes a copy of it here. The old chat stays as it is.") });
 });
 

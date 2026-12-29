@@ -173,28 +173,39 @@ export function chatCommandLimits(workspace: string, typed: Pick<NativeChatOptio
   };
 }
 
+/** A copy keeps every stop. Where two name the same limit, pass the smaller number. */
+function copyStops(usual: readonly string[] | undefined, before: readonly string[] | undefined): readonly string[] | undefined {
+  if (!usual || !before) return usual ?? before;
+  const smaller = usual.filter(condition => {
+    const [name, value] = condition.split(":"), earlier = before.find(one => one.startsWith(name + ":"));
+    return earlier === undefined || Number(value) < Number(earlier.split(":")[1]);
+  });
+  return joinStops(smaller, before);
+}
+
 /**
  * When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about shortening leaves all of that
  * to the person, a typed `--stop` only its own condition, and a chat that goes on keeps what it began with, also when AMC
  * has read the size of its AI since then. A setting typed for this start (`--set`) comes before the kept ones.
  */
-export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi):
+export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi, copied?: readonly string[]):
   Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop"> {
-  const { contextWindow, compactThreshold, keepRecentSteps, autoCompact } = typed, goesOn = typed.session !== undefined || typed.forkFrom !== undefined;
-  const mine = goesOn ? settingsFrom({}) : settingsOf(terminalPerson(workspace), { workspace });
+  const { contextWindow, compactThreshold, keepRecentSteps, autoCompact } = typed;
+  const mine = typed.session !== undefined ? settingsFrom({}) : settingsOf(terminalPerson(workspace), { workspace });
   // How hard the AI thinks is no limit: usualThinking takes it along, or says that another AI cannot.
   const { "chat.effort": _level, ...asked } = typed.session === undefined ? forOneStart(typed.set) : {};
   const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, mine, asked)));
-  const kept = typed.session === undefined ? undefined : loadChatSettings(workspace, typed.session)?.stop?.split(" ");
-  const stop = joinStops(typed.stop, joinStops(usual.stop, kept));
+  const kept = typed.session === undefined ? copyStops(usual.stop, copied) : joinStops(usual.stop, loadChatSettings(workspace, typed.session)?.stop?.split(" "));
+  const chosen = copied && typed.set ? programOptions(ai.provider, asked).stop : undefined;
+  const stop = joinStops(typed.stop, joinStops(chosen, kept));
   const holds = contextWindow ?? (ai.provider === "ollama" && autoCompact === false && typed.session === undefined ? usual.contextWindow?.toString() : undefined);
   if (contextWindow !== undefined || compactThreshold !== undefined || keepRecentSteps !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow: holds, compactThreshold, keepRecentSteps, autoCompact, stop };
   return { stop, contextWindow: typed.session === undefined ? usual.contextWindow?.toString() : undefined, compactThreshold: usual.compactThreshold?.toString(), keepRecentSteps: usual.keepRecentSteps?.toString(), autoCompact: usual.autoCompact };
 }
 
 /** The steps for one answer: what the person typed, else the number a chat that goes on began with, or what the person usually wants. The stand-in AI needs two. */
-export function usualSteps(workspace: string, { maxSteps, session, set }: Pick<NativeChatOptions, "maxSteps" | "session" | "set">, provider: string): string {
-  const asked = maxSteps ?? (session === undefined ? forOneStart(set)["chat.steps"] : undefined);
+export function usualSteps(workspace: string, { maxSteps, session, set }: Pick<NativeChatOptions, "maxSteps" | "session" | "set">, provider: string, copied?: string): string {
+  const asked = maxSteps ?? (session === undefined ? forOneStart(set)["chat.steps"] : undefined) ?? copied;
   if (asked !== undefined) return String(asked);
   const began = session === undefined ? undefined : loadChatSettings(workspace, session)?.maxSteps;
   if (began !== undefined) return began;

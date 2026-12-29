@@ -119,7 +119,7 @@ function noCopy(workspace: string, list: ChatList, row: ChatRow): string | null 
 /** What `amc chat` needs to go on, or a reason in words. */
 function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args: readonly string[]; readonly note?: string; /** The person says yes to a copy first. */ readonly asks?: true } | string {
   const ai = row.ai === null || isPersonOnlyProvider(row.ai.provider as NativeTaskProvider) ? [] : ["--provider", row.ai.provider, ...(row.ai.model === null ? [] : ["--model", row.ai.model])];
-  const copy = ["--fork-from", row.sessionId!, ...(row.begun === "browser" ? [] : ["--as-begun"]), ...ai];
+  const copy = ["--fork-from", row.sessionId!, "--as-begun", ...ai];
   if (row.sessionId !== null && isPrivateChat(workspace, row.sessionId)) return PRIVATE_COPY;
   if (row.begun === "browser" && row.state === "busy") return "An answer is being written in this chat. Wait for its end, then try again.";
   if (row.begun === "browser" || row.state === "closed") {

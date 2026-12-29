@@ -1,4 +1,5 @@
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
+import { ABOUT } from "../agent/runLimits.js";
 import { usualBase } from "../llm/workspaceAis.js";
 import type { ChatRoute } from "./nativeChatRoute.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
@@ -24,9 +25,20 @@ interface ChatScopeInput {
 export const otherAddress = ({ provider, goesTo }: Pick<ChatRoute, "provider" | "goesTo">): string | null =>
   provider === "stub" || goesTo === usualBase(provider) ? null : `AI address: ${goesTo}`;
 
+/** The limits that the chat passes to each run. */
+export function chatLimitLines({ maxSteps, maxTokens, options }: ChatRoute): string[] {
+  const stops = options.stop?.filter(one => one !== ABOUT) ?? [], { commandMinutes, commandOutputKb } = options;
+  const commands = [commandMinutes && `${commandMinutes} minute${commandMinutes === "1" ? "" : "s"}`, commandOutputKb && `${commandOutputKb} KB of output`].filter(Boolean);
+  return [
+    `Limits per question: ${maxSteps} step${maxSteps === "1" ? "" : "s"}. Each AI answer can use up to ${maxTokens} tokens.`,
+    ...(stops.length ? [`Run limits: ${stops.join(", ")}.`] : []),
+    ...(commands.length ? [`Limits per command: ${commands.join(", ")}.`] : [])
+  ];
+}
+
 /** Every line at the start of a chat (Pro) and in `/status all`: which AI, which tools, what asks first. */
 export function chatScope({ route, options, goesTo, presetId, extensions, checks, plan, month, sessionId, forkFrom }: ChatScopeInput): string[] {
-  const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route, refuses = approvalMode === "refuse";
+  const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk } = route, refuses = approvalMode === "refuse";
   const lines: string[] = [], say = (line: string) => { lines.push(line); };
   say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
   const address = otherAddress(route);
@@ -48,7 +60,7 @@ export function chatScope({ route, options, goesTo, presetId, extensions, checks
   if (programs.length > 0) say(`Tool programs in this chat: ${programs.join(", ")}. See, try and switch them: /mcp. What they offer you: /${programs[0]}: and @${programs[0]}: with the Tab key. Without them: amc chat --no-mcp`);
   if (extensions.length > 0) say(`Signed native extensions: ${extensions.join(", ")}. /extensions lists their commands and reviewed digests.`);
   if (checks.length > 0) say(`Public task checks: ${checks.join(", ")}. Existing shell permissions and approvals still apply.`);
-  say(`Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`);
+  lines.push(...chatLimitLines(route));
   if (month !== null) say(month);
   if (plan !== null) say(plan);
   if (sessionId || forkFrom) say(`Chat: ${sessionId ?? "new"}${forkFrom === null ? "" : `. Continues from ${forkFrom}.`}`);
