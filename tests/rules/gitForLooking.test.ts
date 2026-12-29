@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import { LOOKING, LOOKS, gitForLooking } from "../../src/rules/keptNames.js";
 import { LOOKING_LINES } from "../../src/rules/onlyLooks.js";
@@ -75,4 +76,11 @@ test("only a rule for looking turns off every Git transport", () => {
   expect(gitForLooking(LOOKS).GIT_ALLOW_PROTOCOL).toBe("none");
   expect(gitForLooking("git status, git branch").GIT_ALLOW_PROTOCOL).toBe("none");
   expect(gitForLooking("git diff")).not.toHaveProperty("GIT_ALLOW_PROTOCOL");
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), "amc-local-remote-")));
+  folders.push(repo);
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: repo, env: ENV });
+  const list = (settings: Readonly<Record<string, string>>) => execFileSync("git", ["ls-remote", pathToFileURL(repo).href],
+    { cwd: repo, env: { ...ENV, ...settings }, encoding: "utf8", stdio: "pipe" });
+  expect(() => list(gitForLooking(LOOKS))).toThrow("transport 'file' not allowed");
+  expect(list({})).toBe("");
 });
