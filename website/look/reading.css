@@ -48,8 +48,11 @@ body.reading,body.reading.clean-theme{
 .reading main pre .note{color:var(--ink-3)}
 .reading .station-hero-plain{min-height:0;padding-top:clamp(48px,9vw,130px);background:none}
 .reading .station-hero :is(.station-hero-overlay,.station-hero-blocks){display:none}
+.reading .station-cta{padding:clamp(48px,9vw,130px) 0;background:none}.reading .station-cta .container{padding-bottom:0}
 .reading .station-nav-item{border-color:var(--line-2);border-radius:12px;background:var(--solid);color:var(--ink-2);backdrop-filter:none}
 .reading .station-nav-item:is(:hover,.station-nav-active){border-color:var(--lit);color:var(--lit)}
+/* A button takes its ground from base.css, so its words take their colour there too, not from the old look of the page. */
+body.reading main .btn:not(.btn-outline,.go){color:var(--ink)}
 .reading main a:not(.btn){text-underline-offset:.2em}
 .reading main :is(p,li,td,.doc-next) a:not([class]){text-decoration:underline}
 .reading .doc-next{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}

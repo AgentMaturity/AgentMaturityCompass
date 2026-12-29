@@ -99,6 +99,9 @@ test.describe('Accessibility', () => {
       const pale: string[] = [];
       for (const name of PAGES) {
         await page.goto(pathToFileURL(join(SITE, name)).href);
+        // The measuring tool decides nothing about words over a gradient, so the ground of a reading page is plain here.
+        await page.evaluate(() => { if (document.body.classList.contains('reading')) document.body.style.background = 'var(--ground)'; });
+        if (name.startsWith('station-')) await expect(page.locator('.station-cta'), name).toHaveCSS('background-image', 'none');
         // The tilted drawing of the source code lays its lines over each other for the measuring tool.
         const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).exclude('.o-lens').analyze();
         for (const node of violations.flatMap(issue => issue.nodes)) pale.push(`${name}: ${node.target.join(' ')}`);
