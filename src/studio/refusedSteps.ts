@@ -63,13 +63,17 @@ function againWords(workspace: string, call: EvidenceEvent | undefined): string 
 const stepKey = (turn: unknown, step: unknown, toolCallId: unknown): string => JSON.stringify([turn, step, toolCallId]);
 
 // A call can leave out its folder. Today's list cannot say which one it was then.
-function folderReader(workspace: string) {
+function folderReader(workspace: string, onFolders?: (paths: readonly string[]) => void) {
   const open = new Map<string, readonly string[]>();
   return (agentId: string, call: EvidenceEvent | undefined): string | undefined => {
     if (!call || JSON.parse(call.meta_json).toolName !== FOLDER_TOOL) return;
     const { folder } = callArguments(workspace, call);
     if (typeof folder !== "string" || !isAbsolute(folder)) return;
-    if (!open.has(agentId)) open.set(agentId, openFoldersNow(workspace, agentId));
+    if (!open.has(agentId)) {
+      const paths = openFoldersNow(workspace, agentId);
+      open.set(agentId, paths);
+      onFolders?.(paths);
+    }
     const path = resolve(folder);
     if (open.get(agentId)!.includes(path)) return redactSdkText(basename(path));
   };
@@ -102,13 +106,13 @@ export function lastFolderReads(workspace: string, rows: readonly EvidenceEvent[
 }
 
 /** By the id of the signed result row. `rows` are authenticated and opened. */
-export function stepAnswers(workspace: string, agentId: string, rows: readonly EvidenceEvent[]): ReadonlyMap<string, StepAnswer> {
+export function stepAnswers(workspace: string, agentId: string, rows: readonly EvidenceEvent[], onFolders?: (paths: readonly string[]) => void): ReadonlyMap<string, StepAnswer> {
   const asked = new Map<string, string>();
   const answered = new Map<string, RefusedStep & { readonly requestId: string | null }>();
   const onYes = new Map<string, string>();
   const answers = new Map<string, StepAnswer>();
   const calls = new Map<string, EvidenceEvent>(), ends = commandEnds(workspace), missing = valuesMissed(workspace);
-  const folderOf = folderReader(workspace);
+  const folderOf = folderReader(workspace, onFolders);
   for (const row of rows) {
     const ended = ends(row), missed = missing(row);
     if (row.event_type === "tool/call") {

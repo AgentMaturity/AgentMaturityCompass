@@ -202,3 +202,38 @@ test("a recorded read names just the folder that is still open to this agent", a
     expect((await search()).data.hits[0]).not.toHaveProperty("readFolder");
   } finally { await studio.close(); }
 });
+
+test("a chat reuses its folder names only while the same folders stay open", async () => {
+  clearAgentMarkersForTest();
+  const { basename } = await import("node:path");
+  const { SessionService } = await import("../src/session/sessionService.js");
+  const { openSessionEventStore } = await import("../src/persistence/openSessionEventStore.js");
+  const { readNativeTaskProjection } = await import("../src/studio/nativeTaskProjection.js");
+  const workspace = folder(), path = folder(), sessionId = "kept-folder-reads", agentId = "default";
+  initUsersConfig({ workspace, username: "robin", password: PASSWORD });
+  const change = (on: boolean) => sign(workspace, { folder: { path, agent: agentId, on } });
+  await change(true);
+  const session = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+  try {
+    session.open({ sessionId, agentId, harnessVersion: "folder-reads", compositionDigest: "a".repeat(64), policyDigest: "b".repeat(64) });
+    session.startTurn({ trigger: "user" });
+    session.recordUserMessage("List the notes");
+    session.startStep();
+    session.recordToolCall({ toolCallId: "list", toolName: "folder_read", args: JSON.stringify({ folder: path }), dispatch: "native", parentToken: null });
+    session.recordToolResult({ toolCallId: "list", outcome: "OK", exitCode: null, timedOut: false, denied: false, content: "notes" });
+    session.endStep({ stopReason: "end_turn", usage: null });
+    session.endTurn({ reason: "complete" });
+    session.sealTurn();
+    session.close({ reason: "completed" });
+  } finally { session.disposeWithoutClosing(); }
+  const look = (last?: ReturnType<typeof readNativeTaskProjection>) => readNativeTaskProjection(workspace, sessionId, agentId, last);
+  const open = look();
+  expect(open.events.some(event => event.readFolder === basename(path))).toBe(true);
+  expect(look(open).events).toBe(open.events);
+  await change(false);
+  const closed = look(open);
+  expect(closed.events.some(event => event.readFolder)).toBe(false);
+  expect(look(closed).events).toBe(closed.events);
+  await change(true);
+  expect(look(closed).events.some(event => event.readFolder === basename(path))).toBe(true);
+});

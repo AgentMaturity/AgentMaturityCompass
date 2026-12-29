@@ -37,6 +37,7 @@ import { stepAnswers, type StepAnswer } from "./refusedSteps.js";
 import { opendirSync, lstatSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
+import { openFoldersNow } from "../toolhub/openFolders.js";
 import { sha256Hex } from "../utils/hash.js";
 import { costsOf, thinkingRows, thinkingTimes, thoughtsOf } from "./chatReads.js";
 
@@ -128,7 +129,7 @@ export interface NativeTaskProjection {
   readonly writer?: ReturnType<typeof readSessionWriter>;
   readonly interruptedAt?: number;
   /** Internal only. The rows that this view was built from. Missing when the view also shows files that can change without a row (a question that waits, the output of a check). */
-  readonly sameWhile?: { readonly historySha256: string; readonly builtAt: number };
+  readonly sameWhile?: { readonly historySha256: string; readonly builtAt: number; readonly foldersSha256?: string };
   readonly history: NativeTaskHistory;
   readonly storeHeadEventHash: string;
   readonly validation: NativeValidationResult;
@@ -220,11 +221,14 @@ export function readNativeTimeline(workspace: string, sessionId: string, agentId
     ...(costs && { cost: costs.chat }), ...(answer !== undefined && { thoughts: asked ? thoughtsOf(workspace, asked) : null }) };
 }
 
-/** `last` is what this function gave at the look before, for the same chat. Every row is read and checked at each look. When none of them changed, the view of the last look is still right.
+const folderDigest = (paths: readonly string[]): string => sha256Hex(JSON.stringify(paths));
+
+/** `last` is what this function gave at the look before, for the same chat. Check the rows and any folder list used to name a read.
  * `before`: show the newest parts that stand before this position, for "Show earlier answers". */
 export function readNativeTaskProjection(workspace: string, sessionId: string, agentId: string, last?: NativeTaskProjection, before = Infinity): NativeTaskProjection {
   const read = loadSessionEventHistory({ workspace, sessionId, agentId });
-  if (last?.sameWhile && last.sameWhile.historySha256 === read.historySha256 && Date.now() - last.sameWhile.builtAt < WHOLE_LOOK_MS)
+  if (last?.sameWhile && last.sameWhile.historySha256 === read.historySha256 && Date.now() - last.sameWhile.builtAt < WHOLE_LOOK_MS
+    && (last.sameWhile.foldersSha256 === undefined || last.sameWhile.foldersSha256 === folderDigest(openFoldersNow(workspace, agentId))))
     return { ...last, storeHeadEventHash: read.storeHeadEventHash };
   const history = authenticatedHistory(workspace, sessionId, agentId, read);
   const rows = history.events;
@@ -255,7 +259,10 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     }
     if (row.event_type === "session/close") closed = true;
   }
-  const web = webAnswers(rows), writers = answerWriters(rows), answers = stepAnswers(workspace, agentId, rows), skills = skillsOfMessages(rows);
+  // Remember the exact list used for names, including an empty list in case a folder opens again.
+  let foldersSha256: string | undefined;
+  const answers = stepAnswers(workspace, agentId, rows, paths => { foldersSha256 = folderDigest(paths); });
+  const web = webAnswers(rows), writers = answerWriters(rows), skills = skillsOfMessages(rows);
   const messages = new Map<string, number | null>(), numberOf = messageCounter();
   const said: Said = new Map();
   const collectUpdate = (update: AcpSessionUpdate, source: EvidenceEvent): void => {
@@ -306,7 +313,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     handed = handedOver(workspace, rows, endings), kept = interrupted ? undefined : keptView(workspace, rows, said);
   const waiting = interrupted ? waitingOf(rows) : undefined;
   return { writer: readSessionWriter(newest), ...(interrupted ? { interruptedAt: newest.ts } : {}),
-    ...(requests.size || open.helpers.size || validationOutputs.length || events.some(event => event.readFolder) ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
+    ...(requests.size || open.helpers.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now(), ...(foldersSha256 && { foldersSha256 }) } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, ...(history.long ? { long: true as const } : {}), message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
