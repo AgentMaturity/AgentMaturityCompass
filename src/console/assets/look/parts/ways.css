@@ -211,6 +211,12 @@
   margin-top: 10px;
 }
 
+.u-get .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .u-lock p strong,
 .u-lock .u-bad {
   color: var(--ink);

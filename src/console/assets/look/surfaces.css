@@ -11,7 +11,7 @@
   white-space: normal;
 }
 
-.c-start > .small .link {
+.c-start > :is(.small, .c-whom) .link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
