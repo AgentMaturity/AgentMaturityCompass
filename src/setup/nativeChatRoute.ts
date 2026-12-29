@@ -4,6 +4,7 @@ import { parseRunLimits } from "../agent/runLimits.js";
 import { approvalModeGatedClasses, parseApprovalMode } from "../approvals/approvalModes.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { fineArgs, fineFlags } from "../cli/fineFlags.js";
+import { ADVICE_ONLY, planTools } from "../a4/planTools.js";
 import { onlyTools } from "../cli/onlyTools.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import type { ActionClass } from "../types.js";
@@ -105,7 +106,9 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   const { workspace, guide, validation, explicitApproval } = input, provider = guide.provider!, model = guide.model!, notes: string[] = [];
   const computed = chatDefaults(workspace, provider, guide.model);
   const defaults = input.savedTools === undefined ? computed : { ...computed, tools: input.savedTools };
-  const tools = input.options.tools ?? defaults.tools;
+  const advice = input.options.tools === undefined && defaults.tools === "workspace" && planTools(workspace, guide.agentId)?.length === 0;
+  if (advice) notes.push(ADVICE_ONLY);
+  const tools = advice ? "none" : input.options.tools ?? defaults.tools;
   if (!["none", "echo", "workspace"].includes(tools)) throw new Error("Choose --tools none, echo, or workspace.");
   const maxSteps = usualSteps(workspace, input.options, provider), typedStops = parseRunLimits(input.options.stop);
   if (!typedStops.ok) throw new Error(typedStops.reason);
@@ -141,7 +144,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   try { options = { ...options, ...mergeScopedMcpSelection({ ...options, mcp: options.mcp === false ? undefined : options.mcp }, workspace), mcp: options.mcp }; }
   catch (error) { throw error instanceof McpKeptOff ? new McpKeptOff(words(error.message), error.code) : error; }
   if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) throw new Error("--mcp-config-sha256 requires --mcp-config.");
-  const picked = onlyTools(workspace, options.onlyTools, { toolMode: tools, preset: input.fixedTools, delegate: options.delegate === true,
+  const picked = onlyTools(workspace, options.onlyTools, { agentId: guide.agentId, toolMode: tools, preset: input.fixedTools, delegate: options.delegate === true,
     mcp: (options.mcpConfig ?? []).length > 0, code: false, checks: validation?.checks });
   if (typeof picked === "string") throw new Error(picked);
   const asksPerson = modeGated || approvalClass !== undefined, reviewClass = approvalClass !== undefined && isActionClass(approvalClass) ? approvalClass : "WRITE_HIGH";

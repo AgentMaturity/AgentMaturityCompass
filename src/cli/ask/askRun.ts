@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
+import { planTools } from "../../a4/planTools.js";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
@@ -136,8 +137,8 @@ export async function openKey(folder: string, person: boolean, nobody: () => voi
   unlockVault(folder, passphrase);
 }
 
-function toolArgs(folder: string, opts: AskOptions, tools: string): string[] {
-  const wanted = opts.tools ?? (tools === "workspace" ? "read" : "none");
+function toolArgs(folder: string, agentId: string, opts: AskOptions, tools: string): string[] {
+  const wanted = opts.tools ?? (tools === "workspace" && planTools(folder, agentId)?.length !== 0 ? "read" : "none"); // an agent that only advises has no tools
   if (wanted === "none") return ["--tools", "none"];
   if (tools !== "workspace") throw new AskRefusal(NO_TOOL_RULES);
   return ["--tools", "workspace", "--approval-mode", wanted === "read" ? "plan" : "default"];
@@ -234,7 +235,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(address.baseUrl === undefined ? [] : ["--base-url", address.baseUrl]), ...(address.credential === undefined ? [] : ["--credential", address.credential]),
-      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
+      "--max-tokens", maxTokens, ...toolArgs(folder, agentId, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);
