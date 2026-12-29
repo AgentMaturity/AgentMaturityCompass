@@ -69,6 +69,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
         await row.waitFor();
         expect(await row.locator("strong").textContent()).toBe(covered ? "[name]" : title);
         expect(await row.locator("small").textContent()).toBe(covered ? "Chat · Read in [name]" : "Chat · Read in docs");
+        await expect.poll(() => page.locator("#live").textContent()).toMatch(covered ? /^\d found\.$/ : /^\d found\. First: Holiday opening hours$/);
         await page.keyboard.press("Escape");
       }
     }, { chats });
@@ -98,6 +99,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
       await page.keyboard.press("Escape");
       await page.locator("#cover-sign").click();
       expect(await page.locator(".c-head h1 [data-named]").textContent()).toBe(name);
+    }, appointments()));
+
+  test("a note is read aloud as it stands on the page, without the covered name", () =>
+    withChat(browser, async ({ page }) => {
+      await cover(page);
+      await page.locator('[data-act="chat-menu"]').click();
+      await page.locator('#pop [data-act="project"]').click();
+      await page.locator('#pop button[data-act="project-keep"]').click();
+      const words = "This chat belongs to “[name]” now.";
+      await page.locator("#toast").getByText(words).waitFor();
+      await expect.poll(() => page.locator("#live").textContent()).toBe(words);
     }, appointments()));
 
   test("search finds a covered chat under its covered project and keeps the other headings readable", () =>

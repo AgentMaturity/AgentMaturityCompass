@@ -224,12 +224,13 @@ describe("coming back to the chat list", () => {
     return { ...api, visit, marks, list, tick, stop: () => controller.abort() };
   }
 
-  test("a pause under a minute uses the ordinary new answer notice", async () => {
-    const page = await watch();
+  test.each([["New answer: Holiday", {}], ["New answer", { covered: "" }]])("a pause under a minute uses the ordinary new answer notice, %s", async (said, dataset) => {
+    const page = await watch({ title: "Holiday" });
+    Object.assign(document.documentElement.dataset, dataset);
     await page.tick(59_999);
     expect(page.visit).not.toHaveBeenCalled();
     expect(page.marks).not.toHaveBeenCalled();
-    expect(page.say).toHaveBeenCalledOnce();
+    expect(page.say).toHaveBeenCalledExactlyOnceWith(said);
     expect(page.toast).not.toHaveBeenCalled();
     page.stop();
   });
