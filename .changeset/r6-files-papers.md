@@ -6,7 +6,7 @@ You can give a PDF to every AI. When an AI takes no PDF, AMC reads the words of 
 
 The page **Old chats** and `amc sessions bring` take the ZIP file that ChatGPT or Claude sends you. AMC finds the chats in it, and nothing has to be unpacked.
 
-**Keep this as a skill** keeps a letter in one piece. Mark a name or a date and press **Add a blank**: next time AMC asks for it. An answer that is a list of steps still gets one field for each step.
+**Keep this as a skill** keeps a letter in one piece. Mark a name or a date and press **Add a blank**. Next time, write what goes there after the name of the skill, such as `/letter "Rosa Lind"`. An answer that is a list of steps still gets one field for each step.
 
 An answer or a whole chat can be saved as a Word file, with its headings, lists and tables. The line **Save as a Word file** stands in **More** under an answer and in the menu of a chat.
 
