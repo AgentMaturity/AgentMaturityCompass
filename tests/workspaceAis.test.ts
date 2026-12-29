@@ -72,10 +72,12 @@ test("AMC takes only an address that also fits on the list of allowed AIs", () =
   const typed = (address: string) => () => checkedAddress("openai", address);
   for (const [address, words] of [["https://ai_gate.example.org", /The sign _ cannot stand/], ["https://ai.example.org.", /dot at the end/],
     ["https://*.example.org", /star/], ["https://-ai.example.org", /begins and ends/], ["https://ai..example.org", /begins and ends/],
-    [`https://${"long.".repeat(51)}org`, /253/], ["https://ai.example.org/a%2Fb", /%2F/], ["https://ai.example.org//b", /one slash/]] as const)
+    [`https://${"long.".repeat(51)}org`, /253/], ["https://ai.example.org/a%2Fb", /%2F/], ["https://ai.example.org//b", /one slash/],
+    ["https://ai.example.org/k/AKIAIOSFODNN7EXAMPLE", /seems to hold a key/]] as const)
     expect(typed(address), address).toThrow(words);
   for (const [address, kept] of [["https://AI-1.Example.org:8443/a_b/", "https://ai-1.example.org:8443/a_b"], ["https://b\u00fccher.example.org", "https://xn--bcher-kva.example.org"],
-    ["https://10.0.0.5:8443", "https://10.0.0.5:8443"], ["https://[2001:db8::1]", "https://[2001:db8::1]"], ["https://gate", "https://gate"]] as const)
+    ["https://10.0.0.5:8443", "https://10.0.0.5:8443"], ["https://[2001:db8::1]", "https://[2001:db8::1]"], ["https://gate", "https://gate"],
+    ["https://ai.example.org/v1/0123456789abcdef0123456789abcdef/gate/openai", "https://ai.example.org/v1/0123456789abcdef0123456789abcdef/gate/openai"]] as const)
     expect(typed(address)(), address).toBe(kept);
 });
 

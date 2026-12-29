@@ -115,6 +115,23 @@ test("watching ends on cancellation while the list is empty", async () => {
   } finally { vi.useRealTimers(); }
 });
 
+test("a waiting list of allowed AIs is named here, and once more when another one takes its place", async () => {
+  vi.useFakeTimers();
+  try {
+    const waits = (summary: string) => ({ items: [{ ...row, toolName: "review", summary }, { ...row, id: "signed", needsSignature: true }] });
+    const first = "Allow OpenAI at old.example.org for every agent here", next = "Change where OpenAI may answer: OpenAI at new.example.org instead of old.example.org";
+    io.list.mockReturnValueOnce(waits(first)).mockReturnValue(waits(next));
+    const controller = new AbortController(), lines: string[] = [];
+    const watching = answerWaiting({ workspace: "desk", watch: true, page: "http://localhost/console/approvals", signIn: null,
+      io: { log: line => { lines.push(line); }, stop: controller.signal, words: vi.fn(), letter: vi.fn() } });
+    await vi.advanceTimersByTimeAsync(6_500);
+    controller.abort();
+    await watching;
+    expect(lines.filter(line => line.includes("on the page"))).toEqual([first, next].map(title =>
+      "2 other things wait on the page: http://localhost/console/approvals\n" + title));
+  } finally { vi.useRealTimers(); }
+});
+
 test.each(["SIGINT", "close"])("a terminal %s cancels an unanswered question and closes the sign-in", async event => {
   io.question.mockImplementation(() => undefined);
   const answers: (string | null)[] = [];

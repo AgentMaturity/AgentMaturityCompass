@@ -8,7 +8,7 @@ The native agent harness (`amc agent-loop run`, `amc agent-loop chat` and `guide
 
 An owner can sign an address and key name in **Connections** for this folder. Chat, `amc ask` and `amc review` use them together. When a signed list limits which AIs may answer, it must also allow that destination.
 
-If the AI moves to another host, an owner must [renew the list under House rules](CONSOLE.md#which-ais-may-answer). Check where the words go and who may approve the change. The list names the host. The signed address in `.amc/ais.yaml` also controls the port and path.
+If the AI moves to another server, port or path, an owner must [renew the list under House rules](CONSOLE.md#which-ais-may-answer). Check where the words go and who may approve the change. The list names the host, the port and the path. For a company at its usual address and for an AI on this computer it names only the host, so another port on this computer needs no new list.
 
 ## Installed programs in Chat
 

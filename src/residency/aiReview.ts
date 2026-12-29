@@ -9,7 +9,8 @@ import { getApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { readContained, writeContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
-import { aiChanges, aiDeclarationsOf, aiDestinations, AiRuleError, aisSchema, declaredAis, ownerAi, pageList, type AiDeclaration } from "./allowedAis.js";
+import { aiChanges, aiDeclarationsOf, aiDestinations, AiRuleError, aisSchema, declaredAis, nameAndAddress, pageList, type AiDeclaration } from "./allowedAis.js";
+import { ownerAi } from "./destinationMatch.js";
 import { destinationRegistrySchema, loadDestinationRegistrySnapshot } from "./destinationRegistry.js";
 import { reviewedDeviceModel } from "./deviceDestination.js";
 import { OFFLINE_REHEARSAL, type DestinationRegistrySnapshot, type DestinationRegistryV1 } from "./types.js";
@@ -39,11 +40,12 @@ function intent(snapshot: Snapshot, next: DestinationRegistryV1, input: {
   const { registry, digestSha256: previous } = snapshot;
   const place = registry.destinations.find(row => row.destinationId === "a4-local")!.region!.jurisdiction;
   const { added, changed, removed } = aiChanges(aiDeclarationsOf(registry), aiDeclarationsOf(next, input.ais));
-  const ais = declaredAis(next, true);
-  const names = ais.filter(a => added.includes(a.provider) || changed.includes(a.provider)).map(a => a.name).join(", ");
-  const title = added.length ? "Allow " + names + " for every agent here" : "Change where " + names + " may answer";
+  const ais = declaredAis(next, true, registry), wanted = ais.filter(a => added.includes(a.provider) || changed.includes(a.provider));
+  const addressed = wanted.filter(a => a.address).map(nameAndAddress).join(", ");
+  const title = added.length ? "Allow " + wanted.map(nameAndAddress).join(", ") + " for every agent here"
+    : "Change where " + wanted.map(a => a.name).join(", ") + " may answer" + (addressed && ": " + addressed);
   const paper = { place, ais, added, changed, removed, title,
-    removedNames: declaredAis(registry).filter(a => removed.includes(a.provider)).map(a => a.name),
+    removedNames: declaredAis(registry).filter(a => removed.includes(a.provider)).map(nameAndAddress),
     deviceModel: reviewedDeviceModel(registry, place), practice: registry.destinations.some(d => d.destinationId === OFFLINE_REHEARSAL) };
   return { previous, registrySha256: sha256Hex(YAML.stringify(next)), ais: input.ais, initiator: input.initiator,
     askedBy: input.askedBy, clientRequestId: input.clientRequestId, paper };
@@ -111,7 +113,7 @@ export function waitingForAis(workspace: string, snapshot: Snapshot, details: bo
     const yes = status === "DENIED" || status === "EXPIRED" ? evaluateApprovalQuorum({
       request: { ...request, status: "PENDING" }, decisions, now: request.createdTs
     }).received : quorum.received;
-    return { approvalRequestId: request.approvalRequestId, status, askedBy: payload.askedBy, ais: declaredAis(next, details),
+    return { approvalRequestId: request.approvalRequestId, status, askedBy: payload.askedBy, ais: declaredAis(next, details, snapshot.registry),
       added: payload.paper.added, removed: payload.paper.removed, yes, needed: quorum.required,
       note: status === "DENIED" ? decisions.find(d => d.decision === "DENY")?.reason ?? null : null };
   } catch { return null; }

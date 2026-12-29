@@ -9,8 +9,10 @@ export const aiDeclarations = { ...list({ ...object({ provider, jurisdiction: { 
   basis: only({ kind: { ...text, enum: ["contract", "decision", "other"] }, reference: { ...text, minLength: 1, maxLength: 200 },
     reviewedBy: { ...text, minLength: 1, maxLength: 120 } }) }, ["provider", "jurisdiction"]), additionalProperties: false }),
   maxItems: 16, description: "Each AI at most once. A company in another place needs a basis. AMC supplies the address." };
+const addresses = { address: { ...text, description: "The server, with its port and path. Absent: the usual address, and it did not change." },
+  addressBefore: { ...text, description: "After a change of the address: the one that the signed list names." } };
 const aiRows = list(object({ id: text, name: text, provider: nullableText, place: nullableText, basisKind: nullableText,
-  onThisComputer: flag, addressChange: text, reference: text, reviewedBy: text }, ["id", "name", "provider", "place", "basisKind", "onThisComputer"]));
+  onThisComputer: flag, addressChange: text, reference: text, reviewedBy: text, ...addresses }, ["id", "name", "provider", "place", "basisKind", "onThisComputer"]));
 const approvalRequestId = { ...text, pattern: "^apprreq_[a-f0-9]{32}$" };
 const pins = { expectedRegistrySha256: digest, clientRequestId: { ...text, pattern: "^[A-Za-z0-9_-]{8,128}$" } };
 const waiting = { ...full({ approvalRequestId, askedBy: text, ais: aiRows, added: stringList, removed: stringList,
@@ -18,7 +20,7 @@ const waiting = { ...full({ approvalRequestId, askedBy: text, ais: aiRows, added
 const allowed = full({ state: { ...text, enum: ["none", "ready", "byHand", "held"] }, place: nullableText,
   registrySha256: { ...digest, nullable: true }, vocabulary: stringList, practice: flag, deviceModel: nullableText, canChange: flag,
   ais: aiRows, waiting, needsYes: flag,
-  choices: list(full({ provider, name: text, allowed: flag, onThisComputer: flag, project: flag })) });
+  choices: list(object({ provider, name: text, allowed: flag, onThisComputer: flag, project: flag, ...addresses }, ["provider", "name", "allowed", "onThisComputer", "project"])) });
 const pending = { description: "The current list still applies. Read waiting for the request and votes.",
   content: jsonContent(full({ ok: { const: true }, data: allowed })) };
 const LOCKED = { "423": { description: "The vault is locked. Unlock it, then try again." } };

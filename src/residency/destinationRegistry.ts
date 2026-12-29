@@ -27,7 +27,8 @@ const safeUrl = (raw: string): boolean => {
 const profileSchema = z.strictObject({ path: z.string().min(1).max(1024).refine(path => !isAbsolute(path) && !/[\\\x00]/.test(path)
   && !path.split("/").includes("..")), storageUrl: z.string().refine(safeUrl) });
 const destinationSchema = z.strictObject({ destinationId: term,
-  match: z.strictObject({ hosts: z.array(z.string().refine(validHost)).min(1).max(128), pathPrefixes: z.array(z.string().refine(validPrefix)).min(1).max(128).optional() }),
+  match: z.strictObject({ hosts: z.array(z.string().refine(validHost)).min(1).max(128), pathPrefixes: z.array(z.string().refine(validPrefix)).min(1).max(128).optional(),
+    port: z.number().int().min(1).max(65_535).optional() }),
   channels: z.array(z.enum(EGRESS_CHANNELS)).min(1).max(EGRESS_CHANNELS.length),
   region: z.strictObject({ jurisdiction: term, code: term }).nullable(),
   transferBasis: z.strictObject({ kind: term, reference: declaration, reviewedBy: declaration }).nullable() });
