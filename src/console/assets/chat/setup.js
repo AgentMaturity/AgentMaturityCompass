@@ -5,6 +5,7 @@ import { fill, html } from "../look/html.js";
 import { ALONE_TEXT_BYTES, composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
+import { earlierFolder, reviewWorking } from "../self/parts.js";
 import { modelOf, noFolderHere, offerOf, whyOlder } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { withWhole } from "./forThisChat.js";
@@ -27,13 +28,21 @@ export const onWeb = task => task?.tools === "web" || searches(task);
 export const searchRules = (can, ai, web) => web && webAccess(can, ai).service ? can.scope.digest : null;
 
 // Older Studio versions report the same missing rule through the terminal command.
-export function workingRules({ can, agent: id }) {
+export function workingRules({ can, agent: id }, accessShown = false) {
+  if (can?.earlier) return html`${earlierFolder} ${!accessShown && can.earlier} ${reviewWorking(can.owner, id)}`;
   const message = can?.scope?.message;
   if (can?.scope?.ready || !message?.includes("amc firewall enable")) return "";
   return html`AMC has no working rules here yet, so an AI cannot use files in this folder.
-    ${can.owner ? html`<a href="./agent-rules?agent=${encodeURIComponent(id)}">Review working rules</a> for the whole workspace.
-      <a href="./house-rules">House rules</a>` : "Ask an owner to set up working rules."}
+    ${reviewWorking(can.owner, id)} ${can.owner && html`<a href="./house-rules">House rules</a>`}
     <span class="pro">${message}</span>`;
+}
+
+/** On a new chat keep any other notice, but show the folder warning only once. */
+export function chatNotice(state) {
+  const { can, notice, chat, sent, ai } = state;
+  if (notice && notice === can?.scope?.message) return workingRules(state) || notice;
+  if (chat || sent || ai?.helperId || !can?.earlier) return notice;
+  return html`${notice && html`${notice} `}${workingRules(state)}`;
 }
 
 const allowed = (can, task, check) => can.validation?.ready && can.scope.ready
@@ -115,18 +124,20 @@ export const folderRule = "Normally the AI can read and list files without askin
 /** What a set-up says in the place of the usual rule. */
 const ASKING = { untrusted: "This set-up asks you before every step.", plan: "This set-up only reads and plans. It changes nothing." };
 
-function permissions({ scope, limits, shell }, folder, task, tune, setup, settings, picker = "") {
+function permissions({ scope, limits, shell, earlier }, folder, task, tune, setup, settings, picker = "") {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
   const copy = task ? task.folderCopy : settings?.folderCopy;
   if (task?.copyGone) return ""; // its line in the box says so
-  if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. It reads and changes files there and asks you as usual. It runs no commands, tool programs or helpers.</p>
+  if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. ${earlier ? "The earlier rules apply there too." : "It reads and changes files there and asks you as usual."} It runs no commands, tool programs or helpers.</p>
     ${task && html`<p><a class="link" href="${changesLink(task)}">Take its changes over, or remove the copy</a></p>`}`;
   const actions = toolGroups(scope.tools, task ? task.toolNames : settings?.toolNames ?? setup?.toolNames).map(({ label }) => label);
   const chosen = { ...setup?.settings, ...task?.settings, ...tune };
   if (chosen["chat.helpers"]) actions.push(chosen["chat.helpers.may"] === "chat" ? "Send out helpers that may do the same, and ask you the same way" : "Send out helpers that read");
-  return html`<p>${ASKING[setup?.asking] ?? folderRule}${ASKING[setup?.asking] ? " Who has to say yes stands in " : ""}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
+  const asking = ASKING[setup?.asking];
+  const rule = asking ? asking + " Who has to say yes stands in " : earlier ? "The earlier rules limit these tools. " : folderRule;
+  return html`<p>${rule}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
     ${actions.length > 0 && html`<ul class="${picker && "simple-only"}">${actions.map((label) => html`<li>${label}</li>`)}</ul>`}
     ${scope.planned ? html`<p>The Setup of this agent names these tools. Its chats get no others.</p>` : !scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}

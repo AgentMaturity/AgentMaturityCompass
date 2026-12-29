@@ -9,7 +9,9 @@ import { GO_ON } from "./studyWords.js";
 import { backgroundPlace } from "./background.js";
 import { helpers, noHelper } from "./helpers.js";
 import { thinking, work } from "./workSeen.js";
+import { outsidePaths } from "./workFacts.js";
 import { checks, whatChanged } from "./workView.js";
+import { reviewWorking } from "../self/parts.js";
 // The conversation: the questions, the answers, and what stands under an answer.
 import { agentUrl } from "../home/facts.js";
 import { html } from "../look/html.js";
@@ -170,6 +172,11 @@ function writingNow(turn, index, view) {
     ${requests(view)}</div>`;
 }
 
+function earlierRefusal({ can, task }, steps) {
+  return can?.earlierPaths === true && task.tools === "workspace" && !task.folderCopy && task.toolsDigest === can.scope.digest
+    && steps.some(outsidePaths) && html`<p class="c-reach">The earlier rules keep this file out of reach. ${reviewWorking(can.owner, task.agentId)}</p>`;
+}
+
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
   const plan = !(last && fail) && studyPlan(now, turn);
@@ -179,7 +186,7 @@ function answer(turn, index, now, last) {
   // What is read aloud when it is new: the answer, and not the buttons below it. aloud.js knows what the person chose.
   const told = last && fresh ? lastWords(`${task.taskId}/${task.revision}`, turn.say, { name: nameOf(ai), plain: Boolean(task.helperId), end: why, failed: Boolean(fail) }) : null;
   return html`<div class="c-say"><div${last && fresh && html` data-result`}${told !== null && html` data-say="${told}"`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn, ai)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${last && backgroundPlace(now)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn, ai)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${earlierRefusal(now, turn.steps)}${last && helpers(now, turn)}${last && backgroundPlace(now)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${

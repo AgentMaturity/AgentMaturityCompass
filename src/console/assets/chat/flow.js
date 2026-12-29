@@ -15,7 +15,7 @@ import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, unreadHelpers, used } from "./server.js";
 import { onlyPrograms, programsOf } from "./servers.js";
 import { keepsAboutYou } from "../self/facts.js";
-import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
+import { chatNotice, onWeb, searchRules, usualWeb, webFor, withWork } from "./setup.js";
 import { startWith } from "./start.js";
 import { chatLocation } from "./taskAddress.js";
 import { isPrivate } from "./private.js";
@@ -53,7 +53,7 @@ export function now(state) {
     ...state, task, turns, waits, busy, writer, checkNext, setup: task ? task.setup && { name: task.setup } : mine ? sent.setup : state.setup,
     // A copy could get another AI or other settings, and then the name of the set-up would no longer be true.
     canCopyChat: task?.setup ? false : state.canCopyChat, fail: checkNext ? { ...fail, other: undefined } : fail,
-    notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
+    notice: chatNotice(state),
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: Boolean(state.web), // in a chat that runs: what counts from the next message on (web.js)
     folder: task ? task.tools === "workspace" && !onWeb(task) && !onlyPrograms(task) : state.folder,

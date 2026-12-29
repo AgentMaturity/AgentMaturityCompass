@@ -265,18 +265,19 @@ function may(_, button, api) {
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view, true) : "", locked = Boolean(why || view.pending || view.waits);
   const takes = Boolean(chat) && !folder && !view.work && ready; // it began without the folder
+  const accessHere = can.earlier ?? (takes ? "" : "The AI reads the files of this workspace. It asks you before it changes one.");
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${access.place && owner(api.me) ? line("globe", "The web", { to: access.place, text: `${access.text.split(" An owner ")[0]} Press here to choose who searches.` })
     : line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: takes ? "new-access" : "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: !takes && (Boolean(chat) || locked) || !ready,
-      text: ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}${takes ? "A chat keeps what it began with. Press here to take your words into a new chat with the folder." : "The AI reads the files of this workspace. It asks you before it changes one."}` : notReady(api.state) })}
+      text: ready ? [api.me?.thisComputer && "This needs an account.", accessHere, takes && "A chat keeps what it began with. Press here to take your words into a new chat with the folder."].filter(Boolean).join(" ") : notReady(api.state) })}
     ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
       text: view.task?.copyGone ? `The copy ${view.folderCopy} is gone, so this chat cannot go on.` : view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
     ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
-    ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
+    ${workingRules(api.state, ready)}${(folder || view.work) && folderOptions(view)}`);
 }
 
 /** Keep the unsent words when the person starts over to change access. "folder": the new chat has the folder, and with an empty field the last question goes along. */

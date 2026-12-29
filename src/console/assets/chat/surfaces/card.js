@@ -7,6 +7,7 @@ import { clock, day } from "../../look/dates.js";
 import { fill, html } from "../../look/html.js";
 import { ico } from "../../look/icons.js";
 import { address, btn, cmd } from "../../look/kit.js";
+import { reviewWorking } from "../../self/parts.js";
 import { stillHere } from "../../self/reads.js";
 import { field, keepDraft, write } from "../bar.js";
 import { shutMade } from "../made.js";
@@ -45,9 +46,11 @@ function steps(api, { surface, steps: all }) {
   const { me } = api;
   if (me?.thisComputer) return html`<div class="actions">${me.account ? btn("Sign in", { to: "./login", go: true }) : btn("Make an account", { act: "amc-account", val: "Make an account", go: true })}</div>
     <p class="small">${me.account ? "Sign in to go on from here." : "With an account you can go on from here. Your chats stay yours."}</p>`;
-  const can = all.filter(({ run }) => !run || Object.hasOwn(RUNS, run) && may(me, run)), not = all.filter((step) => !can.includes(step) && Object.hasOwn(RUNS, step.run));
+  const ownerStep = surface === "enforce" && !api.state.can?.owner && all.find(step => step.command === "rules update");
+  const can = all.filter(step => step !== ownerStep && (!step.run || Object.hasOwn(RUNS, step.run) && may(me, step.run)));
+  const not = all.filter((step) => !can.includes(step) && Object.hasOwn(RUNS, step.run));
   const [first] = can, busy = running !== null;
-  return html`<div class="actions">${can.map((step) => step.run ? btn(step.label, { act: "surface-run", val: step.run, go: step === first, off: busy })
+  return html`${ownerStep && html`<p>${reviewWorking(false)}</p>`}<div class="actions">${can.map((step) => step.run ? btn(step.label, { act: "surface-run", val: step.run, go: step === first, off: busy })
     : pressOf(step) ? btn(step.label, { ...pressOf(step), go: step === first }) : step.page && link(step.label, step.page, { go: step === first }))}</div>
     ${not.map(({ label, run }) => html`<p class="small">${label}: ${whoMay(run)}.</p>`)}
     ${can.map(({ label, command, page, run }) => command && cmd(`amc ${command}`, page || run ? `${label}, in the terminal` : null))}

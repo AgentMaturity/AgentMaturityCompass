@@ -40,7 +40,10 @@ const wayOf = (view) => {
   return WAYS.find((one) => one.way === counts);
 };
 /** `may`: what the AI may use, in words. */
-export const underField = (view, may) => wayOf(view).under(may, smallRuns(view));
+export const underField = (view, may) => {
+  const way = wayOf(view);
+  return way.way === "usual" && view.folder && view.can?.earlier ? `The earlier rules apply to ${may}.` : way.under(may, smallRuns(view));
+};
 /** Tool programs have a way too, also without a folder. */
 export const hasWay = ({ folder, mcp }) => Boolean(folder) || mcp?.names.length > 0;
 export const wayFor = (view) => (hasWay(view) ? view.way : undefined);
@@ -96,7 +99,7 @@ export const wayMenuActs = {
     const lines = WAYS.filter(({ way }) => way === counts || way !== "commands" && (view.folder || way !== "small") && !gone.includes(way) && (way === "small" ? ways.includes("ask-all") : way !== "ask-all" || (pro && ways.includes(way))));
     return menu(api, button, "Way of working", html`${lines.map(({ way, icon, name, text }) => {
       const usual = way === "usual" || (each && way === "ask-all") || (reads && way === "read"), not = way === "small" && way !== counts && !smallRuns(view) ? noSmall(view) : "";
-      return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: Boolean(not) || !usual && way !== "small" && way !== "commands" && !canWork(view, way), text: not || text });
+      return line(icon, name, { act: "use-way", val: usual ? "usual" : way, on: way === counts, off: Boolean(not) || !usual && way !== "small" && way !== "commands" && !canWork(view, way), text: not || (way === "usual" && view.folder && view.can.earlier) || text });
     })}
       ${why || !view.can.scope.ways ? html`<p>${why || notReady(api.state)}</p>` : !ways.includes("plan") ? html`<p>Somebody approved this agent with exactly its tools. Two of these ways take some away, so they are not there.</p>`
         : each ? html`<p>The set-up of this chat asks before every step.</p>` : reads ? html`<p>None of the tools of this chat changes something.</p>` : !ways.includes("ask-all") && html`<p>The rules of this folder ask before every step.</p>`}

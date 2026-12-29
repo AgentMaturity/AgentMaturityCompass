@@ -4,7 +4,7 @@ import { btn, cmd } from "../look/kit.js";
 import { back as wayBack, trustFirst } from "../look/parts/facts.js";
 import { table } from "../look/parts/table.js";
 import { account, owner, rolesOf, time } from "../self/facts.js";
-import { close, lead, waiting } from "../self/parts.js";
+import { close, earlierFolder, lead, reviewWorking, waiting } from "../self/parts.js";
 import { commandServers } from "./commandServers.js";
 import { openFolders } from "./openFolders.js";
 import { commandSites, siteTicks } from "./commandSites.js";
@@ -149,6 +149,7 @@ export function view(s) {
   if (pending) return pending;
   const { rules } = s;
   return html`${toChat()}${lead("What an AI may do", "These rules count for every AI in this folder.", owner(s.me) ? "" : "Only an owner can change them.")}
+    ${rules?.earlier && html`<p class="y-said">${earlierFolder} ${rules.earlier} ${reviewWorking(mayChange(s) && !s.me.isAdmin)}</p>`}
     ${s.message && html`<p class="y-said" data-result>${s.message}</p>`}
     ${!rules && html`<p role="alert">AMC could not read the rules now. Open the page again.</p>`}
     ${rules?.problem && html`<p role="alert">${rules.problem}</p>`}

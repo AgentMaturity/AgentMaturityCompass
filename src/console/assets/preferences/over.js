@@ -6,6 +6,7 @@ import { readApi } from "../hpKit.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { owner } from "../self/facts.js";
+import { earlierFolder, reviewWorking } from "../self/parts.js";
 import { canMeasure } from "./facts.js";
 
 const MOST = 5, DAYS = 30;
@@ -30,6 +31,8 @@ function overLines({ ais, copy, rules, house, folder, guard, people }) {
   const line = (title, text, name, to) => ({ title, text, control: btn(name, typeof to === "string" ? { to } : to) });
   const found = [];
   if (rules?.problem) found.push(line("AMC cannot use the rules here", rules.problem, "Look at the rules", "./ai-rules"));
+  else if (rules?.earlier) found.push({ title: earlierFolder, text: rules.earlier, control: reviewWorking(true) });
+  else if (rules?.closed?.open > 0) found.push(line("Some files that usually hold secrets are open", "Under Secret files, choose Close them.", "Look at the rules", "./ai-rules"));
   if (folder && !folder.words && (folder.items?.length > 0 || folder.blocks) && folder.state !== "trusted") found.push(line("This folder is not trusted", `${headWords(folder)} Nothing of it counts until you trust the folder.`, "Look at the folder", "./folders"));
   if (ais && !ais.providers?.some(({ credential }) => credential?.configured) && !ais.start?.ais?.length) {
     found.push(line("No AI is connected", "AMC holds no key for an AI. Connect one, or use an AI that runs on this computer.", "Connect an AI", "./integrations?view=ais"));

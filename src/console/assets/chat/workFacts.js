@@ -58,6 +58,9 @@ export const outsideList = (step) => step.refused?.by === "rule" && /^\[amc\] gu
 /** Whether a step wanted a file that the rules keep closed. */
 export const closedFile = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
 
+/** A file outside the signed list of places, distinct from a name that must stay closed. */
+export const outsidePaths = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' not in allowlist/.test(step.output || "");
+
 /** Whether AMC's filter kept a command from a web site that a person can open. A name that nobody knows is no closed site. The command could print these words itself, so they lead to a page and name nothing. */
 export const siteClosed = (step) => /^bash(?:\s|$)/.test(step.text) && /^amc: blocked a network connection to (?!.* did not resolve\.)/m.test(step.output || "");
 
@@ -105,6 +108,7 @@ export function stopped(step) {
   if (rule) return `A rule of this workspace does not allow it.${never === rule ? "" : ` Never: ${never}.`}`;
   if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
   if (closedFile(step)) return "This file is closed. An AI cannot open it with any tool for files.";
+  if (outsidePaths(step)) return "This place is not open to an AI here.";
   if (usedUp(step)) return `This agent has used up its number of ${usedUp(step)} for today. An owner can make that number larger.`;
   return { approval: UNANSWERED, visibility: "This chat does not offer that tool.", guard: byHook(reason ?? "") || "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "AMC did not let this step run.";

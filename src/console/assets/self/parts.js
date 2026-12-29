@@ -15,3 +15,9 @@ export function waiting(state, title) {
 export const command = (text, note) => html`<div class="cmd y-line"><code>${text}</code><span class="tiny">${note}</span>
   <button type="button" class="icon-btn" data-act="amc-copy" data-val="${text}" aria-label="Copy ${text}">${ico("copy")}</button></div>`;
 export const close = (label = "Close") => btn(label, { act: "amc-shut", quiet: true });
+
+/** The same review from Chat, Settings and the list of rules. Only the agent page asks for a signature. */
+export const earlierFolder = "This folder keeps the rules of an earlier AMC.";
+export const reviewWorking = (owner, agent = "default") => owner
+  ? btn("Review working rules", { to: "./agent-rules?agent=" + encodeURIComponent(agent) })
+  : "Ask an owner to review the working rules.";
