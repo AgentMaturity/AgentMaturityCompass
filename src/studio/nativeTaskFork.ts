@@ -100,6 +100,8 @@ export interface ForkHooks {
   assertToolPin(d: NativeTaskDescriptor): void;
   /** The signed list of tools of today, for a new chat with a folder. */
   toolsNow(actor: NativeTaskActor): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames">;
+  /** This chat had every tool that a new chat had when it began. */
+  hadAll(actor: NativeTaskActor, d: NativeTaskDescriptor, had: readonly string[]): boolean;
   capacity(needed: number, allowIdle: boolean): void;
   remember(d: NativeTaskDescriptor): Entry;
   prepare(actor: NativeTaskActor, entry: Entry, mode: CopyMode): Promise<void>;
@@ -130,14 +132,15 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   const { workspace, descriptors } = hooks;
 
   /**
-   * Today's signed list for a copy, with only the tools that the old chat had. A plan or a signed set-up can have given it
-   * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
-   * `more`: the one exception, commands, web pages or other folders that the AI asked for while the folder had none.
+   * Today's signed list for a copy, with only the tools that the old chat had. A plan, a signed set-up or the person can have
+   * given it fewer than the folder allowed, and then the copy has no more either.
+   * `more`: commands, web pages or other folders that the AI asked for while the folder had none. Null: nobody kept a tool
+   * from the old chat (`hadAll`), so the copy has what a new chat of this person has today.
    */
-  function toolsToday(actor: NativeTaskActor, folderCopy: string | undefined, had: readonly string[], more: readonly string[] = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
+  function toolsToday(actor: NativeTaskActor, folderCopy: string | undefined, had: readonly string[], more: readonly string[] | null = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
     const { toolsDigest, toolNames = [] } = hooks.toolsNow(actor);
     // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
-    const same = toolNames.filter(name => had.includes(name) || more.includes(name)).map(name => ({ name })), kept = namesInCopy(folderCopy, [...pinnable(eligibleStudioTools(same, "confined", true), same)].sort());
+    const same = toolNames.filter(name => more === null || had.includes(name) || more.includes(name)).map(name => ({ name })), kept = namesInCopy(folderCopy, [...pinnable(eligibleStudioTools(same, "confined", true), same)].sort());
     return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
   }
 
@@ -259,7 +262,8 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
           // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
           const { need, folder } = (asked ? lastNeed(workspace, rows) : undefined) ?? {};
           if (asked && need === undefined) throw new NativeTaskServiceError("NOTHING_ASKED", 409, "This chat did not ask for more. Start a new chat to use other tools.");
-          tools = toolsToday(actor, parent.folderCopy, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);
+          const had = parent.toolNames ?? offeredTools(workspace, rows);
+          tools = toolsToday(actor, parent.folderCopy, had, need !== undefined ? NEEDED_TOOLS[need] : hooks.hadAll(actor, parent, had) ? null : []);
           if (need !== undefined && (!tools?.toolNames?.includes(NEEDED_TOOLS[need][0]!) || folder !== undefined && !openFoldersNow(workspace, parent.agentId).includes(folder))) throw new NativeTaskServiceError("STILL_CLOSED", 409, STILL_CLOSED[need]);
           if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
         }

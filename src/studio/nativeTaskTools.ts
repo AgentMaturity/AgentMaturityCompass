@@ -5,16 +5,18 @@ import { assertChatServers } from "../mcp/chatServers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import type { ChatAi } from "../settings/chatSettings.js";
-import { listFits } from "../toolhub/listFits.js";
+import { keptList, listFits } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { searchState } from "../tools/webSearchService.js";
 import { chatTimes } from "./chatTimes.js";
+import { namesInCopy } from "./chatCopyFolder.js";
 import { withSetupWords } from "./chatSetup.js";
 import { namesForNewChat, pinnable } from "./chatToolNames.js";
 import { helpersRefusal } from "./helpersOfChat.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { assertNativeTaskValidationPin } from "./nativeTaskValidation.js";
+import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 
 /** What is known of the chat when its settings are read. */
 export type ChatOfAi = Parameters<typeof helpersRefusal>[1] & { readonly trial?: unknown };
@@ -38,9 +40,19 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
     ...(ai.tools !== "workspace" ? {} : { answerMinutes: Math.floor(chatTimes(workspace).turnTimeoutMs / 60_000),
       noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)
         .filter(name => name !== "web_search" || !chat.toolNames || chat.toolNames.includes(name))) }) });
+  /** Every tool that a new chat of the page with a folder has under this list. */
+  function namesOf(actor: NativeTaskActor, list: ReturnType<typeof loadVerifiedToolsConfigSnapshot>): string[] {
+    const offered = offeredTools(list).map(tool => tool.name);
+    return offered.length ? namesForNewChat(workspace, { ...actor, pageChat: true }, offered, selectSupportedNativeTools(list), false) : [];
+  }
+  /** Whether nobody kept a tool from this chat alone: it has every one that a new chat had under the signed list that it began with. */
+  function hadAll(actor: NativeTaskActor, { toolsDigest, folderCopy, setup, trial, detached }: NativeTaskDescriptor, had: readonly string[]): boolean {
+    if (toolsDigest === null || setup || trial || detached || !ordinaryWorkspace(workspace)) return false;
+    const config = keptList(workspace, toolsDigest);
+    return config !== null && namesInCopy(folderCopy, namesOf(actor, { ...loadVerifiedToolsConfigSnapshot(workspace), config, digestSha256: toolsDigest })).every(name => had.includes(name));
+  }
   function toolsNow(actor: NativeTaskActor): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {
-    const snapshot = loadVerifiedToolsConfigSnapshot(workspace), offered = snapshot.signatureValid ? offeredTools(snapshot).map(tool => tool.name) : [];
-    const names = offered.length ? namesForNewChat(workspace, { ...actor, pageChat: true }, offered, selectSupportedNativeTools(snapshot), false) : [];
+    const snapshot = loadVerifiedToolsConfigSnapshot(workspace), names = snapshot.signatureValid ? namesOf(actor, snapshot) : [];
     if (!names.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
     return { toolsDigest: snapshot.digestSha256, toolNames: names };
   }
@@ -56,5 +68,5 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
           needed?.some(name => !available.has(name) || (names && !names.includes(name)))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them and start a new chat.");
     }
   }
-  return { shellOptIn, offeredTools, chatAi, toolsNow, assertToolPin };
+  return { shellOptIn, offeredTools, chatAi, toolsNow, hadAll, assertToolPin };
 }

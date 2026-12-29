@@ -94,7 +94,7 @@ const inCopy = (view) => `It can go on in a copy with ${stepsStay(view) ? "your 
 
 /** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
 export const newRules = (view) => !openNow(view) && rulesChanged(view) && (view.fail?.kind === "newRules" ? html`<p class="c-goes" id="roleGateNote">The rules for this folder changed. Above stands how this chat goes on.</p>` : html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
-  ${inCopy(view)} It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
+  ${inCopy(view)}</p>
   <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`);
 
 const LATER = "amc.long.";
@@ -136,6 +136,9 @@ export const wholeActs = {
     if (!rulesChanged(now(api.state))) return;
     const { sent, fail, way, beforePlan, tune, web } = api.state, held = fail && sent && !sent.there && sent, rest = field()?.value ?? "";
     const line = await copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." });
+    // What a set-up, or the person, left out for this chat alone stays out (hadAll in src/studio/nativeTaskTools.ts).
+    const { can, chat } = api.state, fewer = line && can.scope.chatTools?.some((name) => !chat.task.toolNames?.includes(name));
+    if (fewer) api.draw({ next: html`${line} This chat keeps fewer tools than a new one has.` });
     if (!line || !held) return;
     const copy = api.state.open, type = (words) => { write(words); keepDraft(copy, words); api.set({ typed: words }); };
     type(rest);
