@@ -31,6 +31,8 @@ export interface ChatOwn {
   readonly free: () => boolean;
   /** `all`: every detail. Without it the lines that fit how much the person wants to see. */
   readonly status: (all: boolean) => readonly StatusLine[];
+  /** The sentence of the last message that begins with "Remember that ...", "" without one. */
+  readonly wish: () => string;
   /** The question that comes again and again. */
   readonly every: ChatEvery;
   /** The first words of the messages that wait until the answer is there. */

@@ -142,6 +142,8 @@ export function createChatDisplay(options: {
   readonly named?: (sessionId: string) => void;
   /** The program on this computer that has to load the AI first, null when a company runs it. */
   readonly loads?: () => string | null;
+  /** The AI of this chat may send out helpers when it does not plan. */
+  readonly helpers?: () => boolean;
   /** A terminal that can redraw one line (not TERM=dumb). */
   readonly spinner: boolean;
 }): ChatDisplay {
@@ -255,7 +257,7 @@ export function createChatDisplay(options: {
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
     if (/^turn \d+ ended: (complete|error|blocked|cancelled)$/.test(text)) { clear(); return; }
     if (isSetupLine(text)) return;
-    if (text.startsWith("plan mode: only ")) { clear(); wrapLine("Plan first: the AI only reads for this answer. /mode usual lets it work again.", options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); return; }
+    if (text.startsWith("plan mode: only ")) { clear(); wrapLine(`Plan first: the AI only reads for this answer${options.helpers?.() === true ? ", and it sends out no helpers" : ""}. /mode usual lets it work again.`, options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); return; }
     say(raw);
   };
 

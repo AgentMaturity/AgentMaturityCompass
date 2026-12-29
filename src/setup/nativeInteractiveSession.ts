@@ -69,7 +69,7 @@ import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
-import { createChatEvery } from "./nativeChatEvery.js";
+import { createChatEvery } from "./nativeChatEvery.js"; import { chatOffers } from "./nativeChatOffers.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions, searchQuestionsInLines } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
@@ -108,7 +108,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let smallAhead: ((sessionId: string) => Promise<void>) | null = null, loads = (): string | null => null;
   const chatDisplay = createChatDisplay({ named: id => { const give = smallAhead; smallAhead = null; if (give !== null) void give(id); },
     write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
-    columns: () => process.stdout.columns ?? null, spinner: !plain, loads: () => loads() });
+    columns: () => process.stdout.columns ?? null, spinner: !plain, loads: () => loads(), helpers: () => helped() });
   const plainIo = io;
   // What AMC says stands above the message box, once there is one. The name of a file or of a program can stand in it, so a control character shows and does nothing.
   let above = (write: () => void) => { write(); };
@@ -520,7 +520,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
-        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, every: repeats, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, every: repeats, wish: () => offers.wish(), record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
         until: async (label, work) => {
           const held = cancelActiveCommand;
           if (plain) say(`${label}.`); else chatDisplay.busy(label);
@@ -532,7 +532,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           : profile.presetId !== null ? "This chat follows a signed preset, so what asks first stays as it is. Start a new chat to change it." : null }; },
         write: async words => { if (process.env.TERM === "dumb") throw new Error("This terminal cannot put the words back into the box, so AMC opens no editor here."); returned = [await box.write(words)]; },
         leave: () => { leaving = true; } } };
-    const asksHere = () => route.approvalClass !== undefined || route.modeGated;
+    const asksHere = () => route.approvalClass !== undefined || route.modeGated, offers = chatOffers({ folder: () => route.tools === "workspace" && folderCopy() === undefined, helpers: () => helped(), aboutMe: () => told.aboutMe });
     const runDisplay = (): ChatProgramDisplay => ({ interactiveApprovals: asksHere(), askUser: route.tools === "workspace", stream: true });
     const runArgs = (extra: readonly string[] = []): string[] => ["agent-loop", "run", ...withHelpers(routeArgs(route.argsWith(stopsThisMonth(cwd, route, forkFrom === null ? sessionId : null))), route.options.helpers), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
       ...(asksHere() ? ["--interactive-approvals"] : []), ...(route.tools === "workspace" ? ["--interactive-ask-user"] : []),
@@ -700,7 +700,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         return;
       }
       const typedLine = readLine(line, CHAT_COMMANDS);
-      if (typedLine.kind === "message") { await ask(line, false, [], sent); return; }
+      if (typedLine.kind === "message") { await ask(line, false, [], sent); if (!stopping && !leaving) offers.under(line).forEach(one => say(chalk.dim(one))); return; }
       if (typedLine.kind === "refused") { io.error(typedLine.why); return; }
       const { command } = typedLine, words = sent.whole(typedLine.words);
       if (command !== undefined && command.name !== "edit" && (sent.pictures ?? []).length > 0) {
