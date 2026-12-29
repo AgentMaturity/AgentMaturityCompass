@@ -444,7 +444,8 @@ all, up to 50 at once. In the terminal, `amc skills review` goes through all tha
 meeting-notes` takes the ones that you know already, without showing their texts.
 
 On the page and with `amc skills accept` this works only for a skill that waits, that AMC could read whole and in which its scan
-found nothing. AMC cannot see everything, and it says so before you type the password. Each skill gets a signed row of its own
+found nothing. A skill with a file that usually holds keys, such as `.env`, has to be opened by itself, because AMC does not show
+that file. AMC cannot see everything, and it says so before you type the password. Each skill gets a signed row of its own
 that says whether AMC showed all of its text (`textOpened`), and its card says "from the list". In the terminal AMC prints the
 main text only, so a skill with more files has `textOpened: false` there. Every other skill has to be opened and read
 first. When one changes while you decide, AMC leaves it out, accepts the others and names both.

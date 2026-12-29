@@ -193,11 +193,12 @@ export const secret = (act, val, label) => html`<form data-act="${act}" data-val
   <div class="actions"><button type="submit" class="btn go">${label}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
 
 /** Before several are accepted at once: every text and file of them, then one password. */
+/** The box carries exactly the versions that it shows, so a tick that changes behind it changes nothing. */
 export const takeMany = papers => html`<h2 tabindex="-1">${papers.length === 1 ? "Read this skill" : `Read these ${papers.length} skills`}</h2>
   <p>AMC found nothing odd in these texts, but it cannot see everything.</p>
   <div class="q-texts">${papers.map(({ skill: k, files }) => html`<section><h3>${titleOf(k.name)} <small>${k.from}</small></h3>
-    ${files.map(file => html`${files.length > 1 && html`<p>${file.path}</p>`}<pre tabindex="0" aria-label="${k.name}, ${file.path}">${file.text ?? "AMC cannot show this file."}</pre>`)}</section>`)}</div>
-  <p>With your password your AIs may use ${papers.length === 1 ? "it" : "them"}. A skill that changes later waits again.</p>${secret("q-take", "", papers.length === 1 ? "Use it" : `Use these ${papers.length}`)}`;
+    ${files.map(file => html`${files.length > 1 && html`<p>${file.path}</p>`}${file.found && html`<p>${file.found}</p>`}<pre tabindex="0" aria-label="${k.name}, ${file.path}">${file.text ?? "AMC cannot show this file."}</pre>`)}</section>`)}</div>
+  <p>With your password your AIs may use ${papers.length === 1 ? "it" : "them"}. A skill that changes later waits again.</p>${secret("q-take", JSON.stringify(papers.map(({ skill: { name, digest } }) => ({ name, digest }))), papers.length === 1 ? "Use it" : `Use these ${papers.length}`)}`;
 
 /** Before an AI may start skills by itself: all of them (`name` is empty), or this one. */
 export function letItPick(name, adds) {

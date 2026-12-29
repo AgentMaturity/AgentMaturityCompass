@@ -50,7 +50,7 @@ export interface SkillCard {
   readonly acceptedAt: string | null;
   /** What keeps an AI from starting it by itself: its own file, the switch for all skills, or the one for this skill. */
   readonly onlyWhenAsked: OnlyWhenAsked | null;
-  /** It waits, AMC read it whole and found nothing: an owner may accept it from the list, without opening its text. */
+  /** It waits, AMC read it whole, found nothing and can show every file of it: an owner may accept it together with others. */
   readonly fitsTheList: boolean;
   /** This version was accepted that way. */
   readonly fromList: boolean;
@@ -273,6 +273,9 @@ function whatElse(one: GovernedSkill | HeldSkill, skill: Skill | undefined, stat
   ];
 }
 
+/** Whether a file of it usually holds keys, so that AMC shows no text of it. Then its yes needs a look at that file first. */
+const holdsClosedFile = (skill: Skill | undefined, scan: SkillTreeScan): boolean =>
+  skill !== undefined && scan.files.some(({ path }) => path !== basename(skill.sourcePath) && isClosedPath(path));
 const hintOf = (skill: Skill | undefined): string | null => skill?.argumentHint === undefined ? null : oneLine(skill.argumentHint);
 function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection, winner?: string): SkillEntry {
   const { name, governance: { treeSha256: digest, scope } } = one;
@@ -284,7 +287,7 @@ function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: Sk
     name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why: [why, ...whatElse(one, skill, state, winner)].join(" "),
     start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null, hint: hintOf(skill),
     files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null,
-    fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque } };
+    fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque && !holdsClosedFile(skill, scan) } };
 }
 
 function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillReading): SkillEntry {

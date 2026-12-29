@@ -90,10 +90,10 @@ export const skillActs = {
     const papers = await Promise.all(chosen.map(({ name, digest }) => get(detailPath(name, digest))));
     api.show(takeMany(papers), { label: "Read them, then decide", look: "ask" });
   },
-  "q-take": async (_, form, api) => {
-    const password = takePassword(form), chosen = tickedSkills(api.state);
-    if (!password || !chosen.length) return;
-    const { accepted, left, ...list } = await change(api, "skills/decisions", { skills: chosen.map(({ name, digest }) => ({ name, digest })), shown: true, password });
+  "q-take": async (read, form, api) => {
+    const password = takePassword(form);
+    if (!password) return;
+    const { accepted, left, ...list } = await change(api, "skills/decisions", { skills: JSON.parse(read), shown: true, password });
     api.shut();
     api.draw({ ...list, group: 0, ticked: [], kind: left.length ? "waiting" : "all",
       result: [accepted.length === 1 ? `${accepted[0]} is ready.` : accepted.length ? `${accepted.length} skills are ready.` : "", ...left.map(one => one.why)].filter(Boolean).join(" ") });

@@ -66,7 +66,7 @@ export function skillsOperations(): Paths {
       description: "Counts for all skills on this computer. Opening also adds the tool `skill.load` to the signed list of tools of this workspace when it is missing there.",
       body: object({ byItself: mayStart, password }, ["byItself"]), responses: { ...refused, "409": { description: "The list of tools does not verify or changed, AMC runs without signing, or it cannot read its records." } } },
     { method: "POST", path: "/skills/decisions", ...write, summary: "Accept several skills from the list",
-      description: "For skills that wait, that AMC read whole and in which it found nothing. Each one gets a signed row that says whether its text was shown before (`shown`). One that changed meanwhile is left out, and the others stay accepted.",
+      description: "For skills that wait, that AMC read whole and in which it found nothing. One with a file that usually holds keys has to be opened by itself. Each one gets a signed row that says whether its text was shown before (`shown`). One that changed meanwhile is left out, and the others stay accepted.",
       data: full({ ...listed, accepted: { ...stringList, description: "The names it accepted." }, left: list(full({ name: text, why: text })) }),
       body: object({ skills: { ...list(object({ name: text, digest: version })), minItems: 1, maxItems: 50 }, shown: { ...flag, enum: [true], description: "The page showed every text and file of them." }, password }, ["skills", "password"]),
       responses: { ...refused, "409": { description: `${changed} Or one of them has to be opened and read first.` } } },
