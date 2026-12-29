@@ -259,18 +259,19 @@ function scriptedReply(asked: string): string | null {
   return keys.length === 1 && typeof reply === "string" ? reply : null;
 }
 
+const SAMPLE_NOTICE = "Sample only. No AI model ran.";
+
 /** A plain sample with no assessment. A malformed input never falls back to echoing the internal brief. */
 function sampleEcho(asked: string): string {
-  const notice = "Sample only. No AI model ran.";
   const marker = "\nFictional input: ";
   const split = asked.lastIndexOf(marker);
   if (split >= 0) {
     try {
       const example: unknown = JSON.parse(asked.slice(split + marker.length));
-      if (typeof example === "string") return notice + "\n\nHere is the input to review.\n" + example;
+      if (typeof example === "string") return SAMPLE_NOTICE + "\n\nHere is the input to review.\n" + example;
     } catch { /* Keep the label. Never guess a reply. */ }
   }
-  return notice;
+  return SAMPLE_NOTICE;
 }
 
 function* stubChunks(request: EchoedRequest, studioSample: boolean, reader: string | undefined): Generator<StreamChunk> {
@@ -288,7 +289,9 @@ function* stubChunks(request: EchoedRequest, studioSample: boolean, reader: stri
     return;
   }
   const unasked = request.tools.length > 0 && tool === undefined && !hasToolResult(request);
-  const scripted = studioSample && !request.tools.length ? sampleEcho(asked) : scriptedReply(asked);
+  const reply = scriptedReply(asked);
+  const scripted = studioSample && !request.tools.length ? sampleEcho(asked)
+    : reader !== undefined && reply !== null ? `${SAMPLE_NOTICE}\n\n${reply}` : reply;
   const prepared = `These words are prepared. No AI read yours.\n\n${reader === "terminal" ? "Type /model to choose an AI" : "Connect an AI"}, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: ${asked}`;
   const text = scripted ?? (!request.tools.length || reader !== undefined ? prepared : `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`);
   yield { type: "block-start", index: 0, blockKind: "text" };
