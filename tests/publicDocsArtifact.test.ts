@@ -187,6 +187,10 @@ describe("public Docs Pages artifact", () => {
       expect(text, file).not.toMatch(/\/Users\/[A-Za-z]/);
       expect(text, file).not.toMatch(/Classification:\**\s*Internal/i);
     }
+    // The options of a command stand one below the other: a line break in a table is a break, not text.
+    const inventory = readFileSync(resolve(first, "docs/read/CLI_COMMAND_INVENTORY.html"), "utf8");
+    expect(inventory).toContain("</code><br><code>");
+    expect(inventory).not.toContain("&lt;br&gt;");
     expect(existsSync(resolve(root, "website/docs/content"))).toBe(false);
     expect(existsSync(resolve(root, "website/docs/vendor"))).toBe(false);
 

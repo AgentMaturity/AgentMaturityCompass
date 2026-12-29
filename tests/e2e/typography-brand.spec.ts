@@ -151,7 +151,7 @@ test.describe("plain HTML", () => {
 test("a table keeps its words in one piece, and a link in a sentence looks like a link", async ({ page }) => {
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const file of ["methodology.html", "docs/getting-started.html", "docs/cli.html", "docs/adapters.html", "station-health.html", "vs-promptfoo.html", "docs/read/STANDALONE_VERIFIER.html"]) {
+    for (const file of ["methodology.html", "docs/getting-started.html", "docs/cli.html", "docs/adapters.html", "station-health.html", "vs-promptfoo.html", "docs/read/STANDALONE_VERIFIER.html", "docs/read/CLI_COMMAND_INVENTORY.html"]) {
       await page.goto(`${baseUrl}/${file}`);
       const seen = await page.evaluate(() => {
         const cut: string[] = [];
@@ -168,10 +168,15 @@ test("a table keeps its words in one piece, and a link in a sentence looks like 
         }
         const plain = [...document.querySelectorAll("main :is(p, li, td, .doc-next) a:not([class])")]
           .filter(link => !getComputedStyle(link).textDecorationLine.includes("underline")).map(link => link.textContent);
-        return { cut, plain, tooWide: document.documentElement.scrollWidth > innerWidth };
+        const hidden = [...document.querySelectorAll(".o-article table")].filter(table => table.scrollWidth > table.clientWidth).map(table => table.textContent!.trim().slice(0, 40));
+        return { cut, plain, hidden, tooWide: document.documentElement.scrollWidth > innerWidth };
       });
-      expect(seen, `${file} at ${width} px`).toEqual({ cut: [], plain: [], tooWide: false });
+      expect(seen, `${file} at ${width} px`).toEqual({ cut: [], plain: [], hidden: [], tooWide: false });
     }
+    const lines = await page.locator("tr", { has: page.getByText("amc approvals approve", { exact: true }) }).locator("td").nth(2).locator("code")
+      .evaluateAll(options => options.map(option => option.getClientRects().length));
+    expect(lines.length).toBeGreaterThan(5);
+    expect(lines.every(count => count === 1), `each option stands in one line at ${width} px`).toBe(true);
   }
 });
 

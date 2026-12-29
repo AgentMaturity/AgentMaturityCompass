@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { Marked } from "marked";
+import { Marked, Renderer } from "marked";
 import { page } from "./frame.mjs";
 import { ico } from "./icons.mjs";
 
@@ -69,7 +69,8 @@ ${links.join("\n")}</details>`;
 }
 
 // Render the same allowlist as the in-browser reader. Raw HTML and images in
-// Markdown cannot start requests. Never copy a referenced file into the site.
+// Markdown cannot start requests: they stand as text, apart from a line break.
+// Never copy a referenced file into the site.
 export function writeGuides(output, publicDocs, headings) {
   const published = new Set(publicDocs);
   for (const id of publicDocs) {
@@ -77,8 +78,10 @@ export function writeGuides(output, publicDocs, headings) {
     const root = "../".repeat(2 + id.split("/").length - 1);
     const md = readFileSync(join(output,"docs/content",id+".md"),"utf8");
     const parser = new Marked({renderer: {
-      html({text}) { return text.startsWith("<!--") ? "" : escape(text); },
+      html({text}) { return text.startsWith("<!--") ? "" : text === "<br>" ? text : escape(text); },
       image({text}) { return escape(text); },
+      // A chain such as a/b/c in a table may break after a slash: its column stays in view.
+      tablecell(cell) { return Renderer.prototype.tablecell.call(this, cell).replace(/(?<=[a-z]\/)(?=[a-z][^<>]*<)/gi, "<wbr>"); },
       link({href, tokens}) {
         const label = this.parser.parseInline(tokens);
         const url = new URL(href, "https://docs.invalid/docs/"+id+".md");
