@@ -99,6 +99,9 @@ Open the menu of a chat and choose **Save it as a file**:
 
 - **Text (Markdown)** has every question and answer, with the AI and the time.
 - **Print or save as PDF** shows the whole chat as a page. **Print** opens the print window of your browser, which can also save a PDF.
+- **Save as a Word file** makes a `.docx` file, to go on writing in Word, Pages or another program. Headings, lists, tables, bold and slanted words come along. A formula stands there in one line, such as `10^6`.
+
+For one answer, open **More** under it. **Save as a Word file** stands there too, and **Open as a page** prints the answer or saves it.
 
 With **Pro** there are two more, for somebody who has to check that nothing was changed:
 

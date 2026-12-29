@@ -194,7 +194,7 @@ function linkAt(line, text, from, { live, linked }) {
 
 const DEEPEST = 12;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const HEAD = /^ {0,3}#{1,6}[ \t]+(.*)$/;
+const HEAD = /^ {0,3}(#{1,6})[ \t]+(.*)$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})([^`]*)$/;
 const QUOTE = /^ {0,3}> ?/;
 const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$/;
@@ -384,8 +384,8 @@ function blockAt(lines, at, options) {
   const own = FORMULA.test(line) && ownFormula(lines, at, options);
   if (own) return own;
   if (HEAD.test(line)) {
-    const title = HEAD.exec(line)[1].trimEnd().replace(/(?:^|[ \t])#+$/, "");
-    return [title && html`<p class="w-h">${strong(inline(title, options))}</p>`, at + 1];
+    const [, signs, own] = HEAD.exec(line), title = own.trimEnd().replace(/(?:^|[ \t])#+$/, "");
+    return [title && html`<p class="w-h" data-level="${signs.length}">${strong(inline(title, options))}</p>`, at + 1];
   }
   if (RULE.test(line)) return [html`<hr>`, at + 1];
   if (startsTable(lines, at, options.live)) return table(lines, at, options);

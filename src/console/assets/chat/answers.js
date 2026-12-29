@@ -88,6 +88,7 @@ function more(index, button, api) {
     ${brief && line("agents", "Let an agent do this", { act: "agent-make", val: index, text: "What you wrote becomes its job" })}
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
+    ${view.turns[index].say && line("save", "Save as a Word file", { act: "save-word", val: index, text: "To go on writing in Word or Pages" })}
     ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
     ${could && line("chat", "Start a new chat from here", { act: "branch", val: index, text: all ? "This one stays as it is" : "It gets the words up to here, with the text of attached files. Steps and pictures stay in this one" })}`);
 }
@@ -104,6 +105,7 @@ function page(index, _, api) {
     <p class="c-from-chat">${ico("file", 16)}<span>${nameNow(api)}${day && `, ${day}`}</span></p></article>
     <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${
       btn("Copy the text", { act: "copy", val: index, icon: "copy" })}${
+      say && btn("Save as a Word file", { act: "save-word", val: index, icon: "save" })}${
       btn("Save as a file", { act: "save", val: index, icon: "save" })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
   { label: "The answer as a page", look: "c-sheet" });
 }
