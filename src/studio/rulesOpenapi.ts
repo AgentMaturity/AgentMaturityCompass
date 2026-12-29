@@ -10,7 +10,7 @@ export const aiDeclarations = { ...list({ ...object({ provider, jurisdiction: { 
     reviewedBy: { ...text, minLength: 1, maxLength: 120 } }) }, ["provider", "jurisdiction"]), additionalProperties: false }),
   maxItems: 16, description: "Each AI at most once. A company in another place needs a basis. AMC supplies the address." };
 const aiRows = list(object({ id: text, name: text, provider: nullableText, place: nullableText, basisKind: nullableText,
-  onThisComputer: flag, reference: text, reviewedBy: text }, ["id", "name", "provider", "place", "basisKind", "onThisComputer"]));
+  onThisComputer: flag, addressChange: text, reference: text, reviewedBy: text }, ["id", "name", "provider", "place", "basisKind", "onThisComputer"]));
 const approvalRequestId = { ...text, pattern: "^apprreq_[a-f0-9]{32}$" };
 const pins = { expectedRegistrySha256: digest, clientRequestId: { ...text, pattern: "^[A-Za-z0-9_-]{8,128}$" } };
 const waiting = { ...full({ approvalRequestId, askedBy: text, ais: aiRows, added: stringList, removed: stringList,

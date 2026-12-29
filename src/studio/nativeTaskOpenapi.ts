@@ -414,7 +414,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       chatTools: { ...strings, description: "Every tool that a new chat of the console has with this folder. A chat with fewer tools names the ones that it keeps as toolNames." },
       planned: { ...object({ tools: strings, message: string }), description: "The tools that the finished Setup of this agent names. A chat with this agent gets no other tool." } }, undefined, ["ways", "questions", "chatTools", "smallChanges", "noSmallChanges", "planned"]),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
-      providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
+      providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" }, addressChange: string,
         olderOnly: { ...strings, description: "The models whose signed price names only the older of OpenAI's two ways. A new chat with one of them takes openai and not openai-responses." },
         web: object({ available: bool, message: string, cost: string, most: { ...integer, description: "The most searches for one answer that an owner allows here." }, closed: { ...integer, description: "How many sites an owner closed for every search." }, service: { ...bool, description: "The search service of the workspace finds the pages. Start such a chat with tools \"workspace\", the digest of the scope and toolNames [\"web_search\"]." } }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
