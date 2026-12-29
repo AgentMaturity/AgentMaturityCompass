@@ -79,7 +79,7 @@ async function answerOne(options: AnswerOptions, row: WaitingItem, place: string
   const forChat: AskedStep | null = !onlyNo && step !== null && chatYesRefusal(workspace, request, step, signIn === null) === null ? step : null;
   if (forChat !== null) io.log(`With a, ${chatYesMeans(workspace, request.toolName)}`);
   const giver = signIn === null ? { userId: cliInitiator(), authentication: "terminal" as const } : { userId: signIn.actor().userId, authentication: "authenticated" as const };
-  const commands = forChat !== null && commandsRefusal(workspace, request, forChat, giver) === null;
+  const commands = !onlyNo && step !== null && commandsRefusal(workspace, request, step, giver) === null;
   const letters = [...(onlyNo ? [] : ["y"]), ...(forChat === null ? [] : ["a"]), ...(commands ? ["r"] : []), "n", "s", "q"];
   const names: Record<string, string> = { y: "y yes", a: "a yes for this chat", r: "r yes and commands without asking in this chat", n: "n no", s: "s later", q: "q stop" };
   const prompt = `${letters.map(letter => names[letter]).join(", ")}: `;
@@ -115,7 +115,7 @@ async function answerOne(options: AnswerOptions, row: WaitingItem, place: string
     const now = read(workspace, row.agentId, row.id);
     if (now.status !== "PENDING") { io.log(ended(now.status)); return "answered"; }
     if (now.requestDigestSha256 !== shown.requestDigestSha256) { io.log("The question changed while you were reading. Nothing was recorded."); return "answered"; }
-    await record(options, shown, letter, words.trim(), letter === "a" || letter === "r" ? forChat : null);
+    await record(options, shown, letter, words.trim(), letter === "a" ? forChat : letter === "r" ? step : null);
     return "answered";
   } finally {
     clearInterval(watcher); io.stop.removeEventListener("abort", stop);

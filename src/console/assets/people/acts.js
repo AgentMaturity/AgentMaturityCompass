@@ -88,8 +88,8 @@ async function create(_, form, api) {
   const address = new URL("./login", location.href).href;
   show(api, "The first password", ticket(result, undefined, address));
   const locationBox = document.getElementById("inviteAddress");
-  void api.state.addressCheck.then(host => {
-    if (locationBox?.isConnected) fill(locationBox, instructions(host, address));
+  void api.state.addressCheck.then(devices => {
+    if (locationBox?.isConnected) fill(locationBox, instructions(devices, address));
   });
   const name = result.user.fullName || username;
   const next = workspaceRoles.includes("OPERATOR") ? "They can sign in and open Chat."
@@ -114,7 +114,8 @@ async function savePassword(name, form, api) {
   field.value = code.value = "";
   await apiPost("/users/password", body);
   api.shut();
-  api.draw({ message: passwordSavedText(name, person(api, name).roles.includes("OWNER")) });
+  api.set({ message: passwordSavedText(name, person(api, name).roles.includes("OWNER")) });
+  await refresh(api);
 }
 
 async function saveRoles(name, form, api) {
@@ -243,7 +244,7 @@ export const acts = {
     document.getElementById("yName").addEventListener("input", e => {
       if (!edited) login.value = signInName(e.target.value).slice(0, 64);
     });
-    api.set({ addressCheck: apiGet("/status").then(v => v.studio?.host ?? null, () => null) });
+    api.set({ addressCheck: apiNativeRequest("/api/v1/account/network/devices").catch(() => null) });
   },
   create: write(create),
   add: (_, button, api) => auditorFirst(api, editRoles(), "Add a person", "role-AUDITOR", "role-VIEWER"),
@@ -260,8 +261,11 @@ export const acts = {
   },
   copyPassword: (_, button, api) => api.copy(document.getElementById("newPassword").value),
   savePassword: write(savePassword),
-  revoke(name, _, api) {
-    api.ask(`Take ${name} out?`, `${name} can no longer sign in. This cannot be undone. AMC never gives this name to someone else. The records stay.`,
+  async revoke(name, _, api) {
+    const last = api.state.users.filter(p => p.status === "ACTIVE").length === 2;
+    const agents = last && await apiNativeRequest("/api/v1/a4/inbox").then(({ items }) => items.length > 0, () => false);
+    api.ask(`Take ${name} out?`, `${name} can no longer sign in. This cannot be undone. AMC never gives this name to someone else. The records stay.${
+      agents ? " The agents you have now go on as they are. The next change of a plan still needs a yes from somebody else." : ""}`,
       html`${btn(`Take ${name} out`, { act: "remove", val: name })}${close(`Keep ${name}`)}`);
   },
   remove: write(async (name, _, api) => {

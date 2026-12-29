@@ -61,7 +61,7 @@ async function go(api,ai) {
   if (api.me) { remember(ai); keepNext(ai); location.assign("./chat?chat=new"); }
 }
 
-const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, done:ai => go(api,ai) });
+const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, ...(way === "place" && { provider:current(api).provider }), done:ai => go(api,ai) });
 
 async function model(id,_,api) {
   const c = pick(ais(api.state),id);

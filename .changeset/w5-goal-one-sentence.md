@@ -11,3 +11,5 @@ Before the first round you can change the number of rounds and name files that m
 When a check of your project fails after a change, one sentence says so and the answer stays on the screen. `/show` opens what the check said. When a goal is not reached, `/goal` alone shows what its failed check said.
 
 `amc rules` shows what an AI may do in the folder. `amc credentials`, `amc skills`, `amc mcp`, `amc pass`, `amc backup` and `amc session` show their lists in the same way. Add `--help` for the other commands of a group. In a folder without AMC, the commands for chats say how to start.
+
+`amc rules show` and `/rules` also list the checks that run after a change. `/rules remove npm test` takes such a check away when no rule holds these words.

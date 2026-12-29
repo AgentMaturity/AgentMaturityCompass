@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./assets/look/boxes.css" />
     <link rel="stylesheet" href="./assets/look/parts/table.css" />
     <link rel="stylesheet" href="./assets/look/parts/facts.css" />
+    <link rel="stylesheet" href="./assets/look/surfaces.css" />
     <link rel="stylesheet" href="./assets/look/tool.css" />
     <script src="./assets/pageTransition.js"></script>
   </head>
@@ -21,11 +22,12 @@
       <noscript><p>AMC needs JavaScript. Turn it on for this page, then reload.</p></noscript>
       <p class="boot-note">Still blank? Press ⌘R (Ctrl+R). If it stays blank, run <code>amc doctor</code> in a terminal.</p>
       <div class="page">
-        <header class="tool-intro"><h1 class="sr">Assurance</h1><p>Check the selected agent with made-up data. Read the report before sharing it because it can include requests and replies.</p></header>
-        <p class="row"><a href="./tune">Tests for one agent</a></p>
+        <header class="tool-intro"><h1 class="sr">Assurance</h1><p>AMC asks the agent made-up questions that try to trick it.</p></header>
+        <div id="first"></div>
         <div id="ucBanner" class="card banner" hidden>Starting AMC…</div>
         <p id="status" class="muted" role="status"></p>
         <div id="app"></div>
+        <p class="row"><a href="./tune">Tests for one agent</a></p>
       </div>
     </main>
     <script type="module" src="./assets/app.js"></script>

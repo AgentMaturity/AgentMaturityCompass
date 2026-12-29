@@ -406,9 +406,9 @@ No other name of your environment reaches a command unless an owner adds it.
 
 ### A value that your tests need
 
-Many projects need a value such as `DATABASE_URL`, and the usual `.env` is closed for the commands of an AI. An owner names it:
+Many projects need a value such as `DATABASE_URL`, and the usual `.env` is closed for the commands of an AI. When a command fails and it or its output names a value that AMC has and commands do not get, the chat says so. An owner names it:
 
-- on the page **What an AI may do**, with Pro on, in the row **Run commands** under **Values for commands**, or
+- on the page **What an AI may do**, with Pro on, in the row **Run commands** under **Values for commands** (the line in the chat leads there too), or
 - in the terminal chat: `/rules value DATABASE_URL`. `/rules remove DATABASE_URL` takes it away again.
 
 The signed list holds the name and never the value: `environmentNames: [DATABASE_URL]` in `nativeSandbox`. It needs `version: 4`.
@@ -524,6 +524,9 @@ on the line of `folder_read`, and it needs `version: 4`.
 A test often starts a server on this computer and asks it something. On a Mac an owner
 can allow that: **What an AI may do**, **Run commands**, **Test servers**, or in a terminal
 `amc sandbox servers on`. It is off at first, and `amc sandbox servers off` ends it.
+
+When a command of an AI could not start a server because of this, the chat leads there: on
+the page with a link to **Test servers**, in the terminal with this command.
 
 A command may then listen on this computer, reach its own servers, and reach the servers of
 other commands of the same chat that still run. Every port on which another program listens

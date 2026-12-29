@@ -22,13 +22,25 @@ AMC Studio enforces local-first role-based access control using signed `/.amc/us
 
 A sign-in with a password lasts eight hours. In **Settings**, **Your account**, **Stay signed in** changes that for you: 1 hour, 4 hours or 8 hours, and up to 30 days where an owner allows it. A change counts from your next sign-in.
 
-An owner sets the most hours for everybody in **People and roles**, **Rules for signing in**: 1 hour, 8 hours, 1 day, 7 days or 30 days. Without a rule it is eight hours at most. The rule allows a time and gives it to nobody: each person who wants a longer one chooses it in their own settings. The rule stands in the signed list of accounts, and a signed row says who changed it. When you choose more than the rule allows, AMC saves nothing and says so. A shorter time counts at once: AMC ends each sign-in with a password that is older, also the one of the owner who changed it. With a long time, choose **Lock after** too, so that AMC locks when nobody is there. Every AMC that opens this folder must have this version. An older one drops the rule when it saves the list.
+An owner sets the most hours for everybody in **People and roles**, **Rules for signing in**. The setting has a link to it. The rule can be 1 hour, 8 hours, 1 day, 7 days or 30 days. Without a rule it is eight hours at most. The rule allows a time and gives it to nobody: each person who wants a longer one chooses it in their own settings. The rule stands in the signed list of accounts, and a signed row says who changed it. When you choose more than the rule allows, AMC saves nothing and says so. A shorter time counts at once: AMC ends each sign-in with a password that is older, also the one of the owner who changed it. With a long time, choose **Lock after** too, so that AMC locks when nobody is there. Every AMC that opens this folder must have this version. An older one drops the rule when it saves the list.
 
 **Lock AMC** in the menu under your letters locks every window of this browser. Only your password opens it again, and you go on where you were. Your AIs, chats and handed-over work go on meanwhile. **Settings**, **Your account**, **Lock after** does it by itself when nobody types or moves the mouse for 5 minutes, 15 minutes or 1 hour. It is off until you choose a time. Five wrong passwords make the lock wait 15 minutes. **Sign in as somebody else** signs you out.
 
 While AMC is locked, every request of this sign-in gets 401 with the code `LOCKED`. `POST /auth/lock` locks, `POST /auth/unlock` with the password opens, and `POST /auth/here` says that somebody is there. A page of AMC sends the last one at most once a minute. AMC keeps only the last moment. Signed rows say when AMC was locked and opened.
 
 What a lock does not do: somebody who can open the files of this computer can still read them, so use the lock of your computer too. Whoever types `amc` in a terminal here can still open the chats by a link. A sign-in by a link, by a company or in a hosted workspace has no password here, so it cannot be locked. Sign out instead.
+
+## A password of your own at the first sign-in
+
+When an owner invites you, adds your account on the page or sets a new password for you, the owner knows that password. So it does not count as yours. At your next sign-in AMC asks you for one of your own, before anything else. Then you are where you wanted to go. The new password has to differ from the one you were given.
+
+Until then this sign-in can do two things: choose an own password, or sign out. A yes or a no with it counts nowhere. Every other request gets 401 with the code `OWN_PASSWORD_FIRST`, also from a program that uses the sign-in. In a terminal AMC says the same, and `amc up` gives the address for signing in instead of a link. There `amc user password <you>` sets an own password: type the new one twice, then the one you were given. **People and roles** shows **No own password yet** beside the name.
+
+AMC asks nothing of an account that somebody made in the terminal with `amc user add`, or that an older AMC made. That changes when an owner sets a new password for it. People who sign in through a company or in a hosted workspace have no password here, so nothing changes for them.
+
+What this does not do: AMC cannot see who types. An owner who uses the first password before you do could choose the next one too. Then the one you were given does not work any more, and a signed row says when that happened. So use it soon, and ask the owner when it does not work.
+
+The signed list of accounts keeps the name of the person who made the password, and `GET /users` gives it as `passwordFrom`. Signed rows say who made the first password, who set a new one and when you chose your own. Every AMC that opens this folder must have this version. An older one drops the name when it saves the list. `POST /auth/own-password` takes `password` and `newPassword`.
 
 ## A second step at the sign-in
 

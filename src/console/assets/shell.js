@@ -5,7 +5,7 @@
 // the no-JavaScript fallback.
 
 import { desktopPreview, windowsPreview } from "./a4Html.js";
-import { dial, startSheet, startWords } from "./look/parts/start.js";
+import { dial, startSheet, startWords, waitsBehind } from "./look/parts/start.js";
 import { icon } from "./iconSet.js";
 import { experimentalPages } from "./pageTiers.js";
 import { supportPage } from "./workspaceControls.js";
@@ -527,7 +527,8 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
   if (kind === "signedOut") {
     doc.body.dataset.session = "none";
     const next = `${(doc.location?.pathname || "").split("/").pop() || "home"}${doc.location?.search || ""}`;
-    notice.innerHTML = `<p><strong>You are signed out.</strong> Sign in to go on. Then you come back to this page.</p>
+    const { title, line } = waitsBehind(next) ?? { title: "Sign in to go on.", line: "Then you come back to this page." };
+    notice.innerHTML = `<p><strong>You are signed out.</strong> ${title} ${line}</p>
       <p><a class="button" href="./login?next=${encodeURIComponent(next)}">Sign in</a></p>`;
     return;
   }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { bringThings, overAll, planTakingBack, type BringRecorder } from "../importers/bringApply.js";
 import { askCodex } from "../importers/bringCodexTools.js";
 import { bringPlaces, findPrograms } from "../importers/bringFinder.js";
+import { folderThings } from "../importers/bringFolder.js";
 import { cutLines } from "../importers/bringLines.js";
 import { asShown, isCopied, planBring, previewOf } from "../importers/bringPlan.js";
 import { PASTED_LIMIT, PASTED_MESSAGE, PROGRAM_IDS } from "../importers/bringTypes.js";
@@ -72,7 +73,7 @@ export async function handleBringRoute(pathname: string, method: string, req: In
   res.setHeader("cache-control", "no-store");
   try {
     ownerOf(context); // before anything is read, on this computer or in the request
-    if (pathname === "/api/v1/bring" && method === "GET") { apiSuccess(res, { found: findPrograms(bringPlaces(context.workspace)) }); return true; }
+    if (pathname === "/api/v1/bring" && method === "GET") { apiSuccess(res, { found: findPrograms(bringPlaces(context.workspace)), here: folderThings(context.workspace) }); return true; }
     if (method !== "POST") return false;
     switch (pathname) {
       case "/api/v1/bring/preview": {

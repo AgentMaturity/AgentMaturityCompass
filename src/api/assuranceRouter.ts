@@ -60,6 +60,7 @@ import {
   startingErrorStatus
 } from "./apiHelpers.js";
 import { optionalRequestFile, requestFile } from "./requestFile.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 
 export async function handleAssuranceRoute(
   pathname: string,
@@ -67,7 +68,9 @@ export async function handleAssuranceRoute(
   req: IncomingMessage,
   res: ServerResponse,
   workspace = process.cwd(),
-  principal?: string
+  principal?: string,
+  /** Who signed in: a test that asks an AI keeps to the month limit of this person. */
+  principalId?: string
 ): Promise<boolean> {
 
   /* ── GET /api/v1/assurance/packs — list packs ────────────────── */
@@ -519,7 +522,7 @@ export async function handleAssuranceRoute(
       const body = await bodyJsonSchema(req, assuranceRunBodySchema);
       const out = await assuranceRunForApi({
         workspace, scopeType: "AGENT", scopeId: body.scopeId ?? body.id,
-        pack: body.pack, windowDays: body.windowDays
+        pack: body.pack, windowDays: body.windowDays, ai: body.ai, person: browserPerson(principalId)
       }, { synchronousSeal: true });
       apiSuccess(res, out);
     } catch (err) {

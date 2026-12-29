@@ -15,6 +15,7 @@ import { canMove } from "./server.js";
 import { canRecap } from "./stands.js";
 import { canShorten } from "./shorten.js";
 import { SURFACES, surfaceOf } from "./surfaces/words.js";
+import { over } from "./turns.js";
 import { changesLink } from "./workView.js";
 
 /** The icon, the words, and what other programs call it. */
@@ -33,6 +34,7 @@ export const HERE = {
   picture: ["picture", "Make a picture", "image draw paint dall-e"],
   new: ["plus", "Start a new chat", "clear reset new"],
   shorten: ["memory", "Shorten this chat", "compact compress context summarize"],
+  language: ["globe", "The answer in another language", "translate translation language"],
   fork: ["copy", "New chat from here", "fork branch clone"],
   name: ["edit", "Give this chat another name", "rename name title"],
   "save-chat": ["save", "Save this chat as a file", "export download copy share"]
@@ -48,18 +50,22 @@ function can(act, state) {
   if (act === "aside") return canAside(now(state));
   if (act === "find-words") return Boolean(chat);
   if (act === "stands") return canRecap(state);
+  if (act === "language") { const { task, turns, busy } = now(state); return Boolean(turns.at(-1)?.say) && !busy && !readOnly && !over(task); }
   if (act === "new") return open !== "new";
   if (act === "shorten") return canShorten({ readOnly }, chat?.task);
   if (act === "fork") return controls(now(state)).some(([name]) => name === act);
   return Boolean(chat) && (act !== "name" || !chat.task.trial && canMove(chat.task));
 }
 
+/** What this chat can do now, for the list and for Find. */
+export const hereNow = (state) => Object.keys(HERE).filter((act) => can(act, state));
+
 const part = (title, lines) => lines.length > 0 && html`<section class="pop-lines c-part"><h3 class="c-group">${title}</h3>${lines}</section>`;
 
 /** @param {object} skills the lines of the skills, which menus.js makes
  *  @param {object} programs the tool programs of this chat, whose prepared requests and pages open in their own box */
 export const everything = (state, questions, skills, programs) => html`${
-  part("In this chat", Object.keys(HERE).filter((act) => can(act, state)).map((act) =>
+  part("In this chat", hereNow(state).map((act) =>
     line(HERE[act][0], act === "who" && !state.ai ? "Choose an AI" : HERE[act][1], { act: "slash", val: act, cls: "c-offer" })))}${
   part("AMC", SURFACES.map(({ id, icon, name, asks }) => line(icon, name, { act: "surface", val: id, text: asks, cls: "c-offer" })))}${
   part("Your questions", questionLines(questions))}${part("Skills", skills)}${part("From your tool programs", programs)}${
@@ -92,7 +98,7 @@ export function leaveSlash(act, api) {
 export function elsewhere(at, _, api) {
   const { to, act } = OTHER_NAMES[at], task = api.state.chat?.task;
   leaveSlash("", api);
-  if (act === "find") return openFind({ me: api.me });
+  if (act === "find") return openFind({ me: api.me, state: api.state });
   if (act === "help") return helpActs["amc-help"](undefined, undefined, api);
   return location.assign(to === "./changes" && task?.tools === "workspace" ? changesLink(task) : to);
 }

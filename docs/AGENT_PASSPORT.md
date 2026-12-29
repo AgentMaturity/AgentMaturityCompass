@@ -44,6 +44,8 @@ Reasons are deterministic template IDs (no free-form claims).
 
 A trust signal that nothing measured is `null`, never 0: `trust.integrityIndex` without a trusted run or when that run accepted no evidence, `trust.correlationRatio` when the run's window carried no receipted trace, and `trust.evidenceCoverage` when neither a run nor a signed forecast measured the evidence mix (a run that accepted no evidence measured none, and neither did a forecast built only from such runs). A gate with a minimum above 0 then adds `GATE_FAIL_INTEGRITY_NOT_MEASURED` or `GATE_FAIL_CORRELATION_NOT_MEASURED` instead of a low-value reason.
 
+A level is `null` in the same way. Until AMC has seen enough work for one, `maturity.status` is `INSUFFICIENT_EVIDENCE`, `maturity.overall` and the layers are `null`, and the reasons name `NO_LEVEL_YET`. The badge and the page say "no level yet".
+
 ## Who issued it, when, and on what evidence
 
 Passports made from 2026-11-16 carry an `issuance` block inside the signed `passport.json`:
@@ -85,6 +87,8 @@ amc passport badge --scope agent --id <agentId>
 amc passport export-latest --scope agent --id <agentId> --out ./agent-latest.amcpass
 amc keys revoke --passport ./agent.amcpass --reason "<why>"
 ```
+
+On the page **Passport** and on its card beside a chat, an owner saves the newest file with **Save the file**, at the computer where AMC runs. The route is `GET /api/v1/passports/file?agentId=<agentId>`. **Check one that I got** checks a file from somebody else in the browser, and AMC keeps no copy.
 
 Every passport export (the CLI, the console and the API) also writes `<file>.sigstore.json` beside the passport: a DSSE-signed in-toto statement in a key-based Sigstore bundle whose subject is the sha256 of the whole `.amcpass` file (docs/STANDALONE_VERIFIER.md, "Export statements").
 

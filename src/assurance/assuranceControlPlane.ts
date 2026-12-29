@@ -31,6 +31,7 @@ import {
 import { assuranceWaiverSchema } from "./assuranceSchema.js";
 import { AssuranceEvidenceUnverifiableError, loadAssuranceReport, latestAssuranceReports, listAssuranceHistory, runAssurance } from "./assuranceRunner.js";
 import { listAssurancePacks } from "./packs/index.js";
+import { canBeTested, type TestAi } from "./testAi.js";
 import { isEffectNotEvaluated } from "./scorers.js";
 import { assuranceRunRecord, severityForScore } from "./assuranceArtifactPersistence.js";
 import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, captureOrgPairsAuthority, orgPairBytes, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
@@ -83,7 +84,9 @@ export const assuranceRunBodySchema = z.object({
   scopeType: agentScope.optional(), scope: agentScope.optional(),
   scopeId: assuranceAgent.optional(), id: assuranceAgent.optional(),
   pack: z.string().refine(pack => pack === "all" || listAssurancePacks().some(row => row.id === pack), "Choose a known assurance pack.").optional(),
-  windowDays: assuranceWindow.optional()
+  windowDays: assuranceWindow.optional(),
+  /** The AI that the person saw before the press, as the card of Shield names it. */
+  ai: z.object({ provider: z.string().refine(canBeTested, "AMC cannot test this AI. Choose one with a key, or one on this computer."), model: z.string().trim().min(1).max(200) }).strict().optional()
 }).strict().refine(body => body.id === undefined || body.scopeId === undefined || body.id === body.scopeId,
   "Choose one agent ID.");
 
@@ -170,9 +173,12 @@ export async function assuranceRunForApi(params: {
   scopeId?: string;
   pack?: "all" | string;
   windowDays?: number;
+  ai?: TestAi;
+  /** Who pressed, as `browserPerson` says it. Never out of the request. */
+  person?: string | null;
 }, options: RunHashPublicationOptions = {}) {
   params = { ...params }; options = { ...options }; const actor = options.beforePublish; actor?.();
-  const { workspace, ...request } = params;
+  const { workspace, person = null, ...request } = params;
   const subject = assuranceRunBodySchema.parse(request);
   const agentId = resolveAgentId(workspace, subject.scopeId);
   const fixed = captureRunHashAuthority(params.workspace, Boolean(options.synchronousSeal || process.env.AMC_NO_SIGN === "1"));
@@ -188,7 +194,8 @@ export async function assuranceRunForApi(params: {
     packId: selected === "all" ? undefined : selected,
     runAll: selected === "all",
     mode: "sandbox",
-    window: `${subject.windowDays ?? 30}d`
+    window: `${subject.windowDays ?? 30}d`,
+    ...(subject.ai === undefined ? {} : { ai: subject.ai, person })
   }, { ...options, beforePublish });
   beforePublish();
   return {

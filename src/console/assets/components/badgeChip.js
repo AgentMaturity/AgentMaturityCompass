@@ -1,22 +1,7 @@
-function esc(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+/** What a passport says about itself, in the words of the card beside the chat (src/surfaces/read/passport.ts). */
+const SAYS = { VERIFIED: ["status-ok", "Backed by checked records"], INFORMATIONAL: ["status-warn", "For information only"], UNTRUSTED: ["status-bad", "Not to be trusted"] };
 
-function cssForStatus(status) {
-  const value = String(status ?? "UNTRUSTED").toUpperCase();
-  if (value === "VERIFIED") return "status-ok";
-  if (value === "INFO" || value === "INFORMATIONAL") return "status-warn";
-  return "status-bad";
+export function renderBadgeChip({ status }) {
+  const [look, words] = Object.hasOwn(SAYS, status) ? SAYS[status] : SAYS.UNTRUSTED;
+  return `<span class="${look}">${words}</span>`;
 }
-
-export function renderBadgeChip(params) {
-  const status = String(params?.status ?? "UNTRUSTED").toUpperCase();
-  const badge = String(params?.badge ?? "").trim();
-  return `<span class="${cssForStatus(status)}" title="${esc(badge)}">${esc(status)}</span>`;
-}
-

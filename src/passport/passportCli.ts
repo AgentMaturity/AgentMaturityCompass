@@ -37,7 +37,7 @@ function parseJsonOrYaml(raw: string): unknown {
 function renderBadge(passport: ReturnType<typeof inspectPassportArtifact>["passport"]): string {
   // Every passport is signed by the workspace about its own agent: the badge says so beside the status.
   const status = `${passport.status.label === "INFORMATIONAL" ? "INFO" : passport.status.label} self-issued`;
-  const maturity = typeof passport.maturity.overall === "number" ? passport.maturity.overall.toFixed(1) : "UNKNOWN";
+  const maturity = typeof passport.maturity.overall === "number" ? `${passport.maturity.overall.toFixed(1)}/5` : "no level yet";
   const assurance = typeof passport.checkpoints.lastAssuranceCert.riskAssuranceScore === "number"
     ? String(Math.round(passport.checkpoints.lastAssuranceCert.riskAssuranceScore))
     : "UNKNOWN";
@@ -59,7 +59,7 @@ function renderBadge(passport: ReturnType<typeof inspectPassportArtifact>["passp
   const value = typeof passport.valueDimensions.valueScore === "number"
     ? String(Math.round(passport.valueDimensions.valueScore))
     : "UNKNOWN";
-  return `AMC ${status} • maturity=${maturity}/5 • assurance=${assurance} • risks=${riskSummary} • value=${value} • ts=${new Date(passport.generatedTs).toISOString()}`;
+  return `AMC ${status} • maturity=${maturity} • assurance=${assurance} • risks=${riskSummary} • value=${value} • ts=${new Date(passport.generatedTs).toISOString()}`;
 }
 
 function escapePdfText(input: string): string {
@@ -249,12 +249,12 @@ function presentPassportShare(params: PassportShareRequest, passport: ReturnType
     `Status: ${passportStatusWords(passport.status.label)}`,
     `Evidence mix: ${passportEvidenceMixWords(passport)}`,
     "Self-issued: the workspace signed this about its own agent. The signature shows who wrote it and that it is unchanged, not that it is true.",
-    `Maturity Overall: ${passport.maturity.overall ?? "UNKNOWN"}`,
-    `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "UNKNOWN"}`,
-    `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "UNKNOWN"}`,
-    `Culture: ${passport.maturity.byFiveLayers.culture ?? "UNKNOWN"}`,
-    `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "UNKNOWN"}`,
-    `Skills: ${passport.maturity.byFiveLayers.skills ?? "UNKNOWN"}`,
+    `Maturity Overall: ${passport.maturity.overall ?? "No level yet"}`,
+    `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "No level yet"}`,
+    `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "No level yet"}`,
+    `Culture: ${passport.maturity.byFiveLayers.culture ?? "No level yet"}`,
+    `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "No level yet"}`,
+    `Skills: ${passport.maturity.byFiveLayers.skills ?? "No level yet"}`,
     `Public URL: ${publicUrl}`,
     `Verify URL: ${verificationUrl}`,
     `QR URL: ${qr.qrCodeUrl}`

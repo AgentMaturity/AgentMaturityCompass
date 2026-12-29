@@ -84,7 +84,7 @@ test("only the same account can unlock a window, with throttling and a fresh ori
   const answer = vi.fn(), closeNews = vi.fn(), setHeader = vi.fn(), throttle = { check: vi.fn(() => ({ allowed: true })), fail: vi.fn(), succeed: vi.fn() };
   const send = async (path: string, body = "{}", from = origin) => {
     const request = { workspace: at.project, req: { method: "POST", headers: { cookie: me.token, origin: from } }, res: { setHeader },
-      origins: [origin], pathname: "/auth/" + path, throttle, read: async () => body, answer, closeNews } as unknown as Parameters<typeof answerLockRoute>[0];
+      origins: [origin], pathname: "/auth/" + path, throttle, read: async () => body, answer, trustForwarded: false, closeNews } as unknown as Parameters<typeof answerLockRoute>[0];
     await answerLockRoute(request);
     return answer.mock.calls.at(-1)?.[0];
   };

@@ -7,7 +7,7 @@ import { show } from "./boxes.js";
 import { coverLine } from "./cover.js";
 import { html } from "./html.js";
 import { face, line, seg, shownAs } from "./kit.js";
-import { PLACES, workspaceName } from "./places.js";
+import { PLACES, spaceOf } from "./places.js";
 
 const LOOKS = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
 const DETAILS = [["simple", "Simple"], ["pro", "Pro"]];
@@ -25,11 +25,12 @@ export function choicesNow() {
 export function openPersonMenu(me) {
   const now = choicesNow(), own = shownAs(me);
   show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username, 40, own)}<span><strong dir="auto">${own.name ?? (me ? accountName(me) : "You are not signed in")}</strong>${
-    me && html`<small>${own.name && `${me.username}, `}${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
+    me && html`<small>${own.name && `${me.username}, `}${[...me.roles.map(plainCode), !("covered" in document.documentElement.dataset) && spaceOf(me)].filter(Boolean).join(", ")}</small>`}</span></div>
     ${choice("Look", "amc-look", now["amc-look"], LOOKS)}
     ${choice("Detail", "amc-detail", now["amc-detail"], DETAILS)}
     ${line("person", "Your profile", { to: "./profile" })}
     ${line("memory", "About you", { to: "./about-you" })}
+    ${line("globe", "What leaves this computer", { to: "./leaves" })}
     ${line("edit", "Skills", { to: "./skills" })}
     ${line("folder", "Bring your things", { to: "./bring" })}
     ${line("people", "People and roles", { to: "./users" })}

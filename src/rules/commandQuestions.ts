@@ -4,15 +4,16 @@
  * only look at this folder. It counts only in a chat of AMC, only inside the fence, and only while one yes would be enough.
  * The gate of the chat, the pipeline and the check just before the start each ask here anew. Nobody hands the answer on.
  */
-import { basename } from "node:path";
-import { existsSync } from "node:fs";
-import { loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
-import { commandRulesCoverCommand, commandRuleWords, denyPatternHits, readShellCommand, type JudgedCommand } from "../enforce/shellCommandJudge.js";
+import { basename, posix, resolve } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { commandRulesCoverCommand, commandRuleWords, denyPatternHits, readChatCommand, readShellCommand, scriptWords, type JudgedCommand } from "../enforce/shellCommandJudge.js";
 import { actionPolicyPath, loadActionPolicy } from "../governor/actionPolicyStore.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { commandVerdict, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
+import { insideWorkspace } from "../tools/builtin/workspacePath.js";
 import { approvalRuleForCall, commandsFenced } from "./callRule.js";
 import { commandsKeepNames, isName, LOOKS, openForCommands } from "./keptNames.js";
 import { looksOf, readsOnly, wholeLine } from "./onlyLooks.js";
@@ -48,7 +49,7 @@ export const CLOSE_NAMES_FIRST = "First close the secret files for commands, und
 /** Why no command may run without a question here now, or null. `ownYes`: the owner signs in the same step that one yes is enough. */
 export function askRefusal(workspace: string, list: ToolsConfig, ownYes = false): string | null {
   if (managedApprovalRequirement(loadManagedState(), COMMAND.toolName, null, COMMAND.actionClass) !== null) return "Your organisation wants a yes for each command, so this rule would change nothing.";
-  const { policy } = loadVerifiedApprovalPolicy(workspace);
+  const { verdict, policy: signed } = loadVerifiedApprovalPolicy(workspace), policy = verdict === "missing" ? defaultApprovalPolicy() : signed; // a new folder has only the usual rules
   if (policy === null) return "AMC could not check the rules about who has to say yes. Look at them in House rules first.";
   const { requiredApprovals, requireDistinctUsers } = approvalRuleForCall(policy, COMMAND);
   if (!ownYes && (requiredApprovals > 1 || requireDistinctUsers)) return "Two people have to say yes to a command here, so a rule cannot take the question away.";
@@ -77,7 +78,42 @@ export function keepsQuestion(command: string): string | null {
   }
   if (deletesOrSends(one.words) || inner.some(({ words: more }) => deletesOrSends(more))) return "Deleting and sending always ask.";
   if (inner.length > 0) return "This command starts another one. Name that one by itself, for example npm test.";
-  return one.words.some(outside) ? "This command names a place outside this folder, so AMC asks each time." : null;
+  return one.words.some(outside) ? OUTSIDE : null;
+}
+const OUTSIDE = "This command names a place outside this folder, so AMC asks each time.";
+
+/**
+ * Why a line keeps its question under a yes for all commands of a chat, or null. It loses the question when AMC reads the
+ * whole line and that yes would let each of its commands run alone. A signed rule names one whole command, see keepsQuestion.
+ */
+export function chatKeepsQuestion(workspace: string, { command, workdir }: { readonly command: string; readonly workdir: string }): string | null {
+  const reading = readChatCommand(command), commands = wholeLine(reading), several = reading.plan.segments.length > 1;
+  if (commands.length === 0) return several ? "AMC cannot judge each command of this line alone, so it asks each time." : "This command starts another one, so AMC asks each time.";
+  if (commands.some(({ words }) => deletesOrSends(words))) return "Deleting and sending always ask.";
+  const placeOf = (folder: string, path: string): string | null => { try { return insideWorkspace(workspace, resolve(folder, path)).full; } catch { return null; } };
+  let folder = placeOf(workspace, workdir), moved = false;
+  for (const { words } of commands) {
+    if (folder === null) return OUTSIDE;
+    const [program = "", to, ...more] = words, script = scriptWords(words);
+    if (several && MOVES.has(program)) {
+      // After one step into a folder of this one, each word still means a file in it. AMC follows no second step.
+      if (moved || program !== "cd" || to === undefined || to.startsWith("-") || more.length > 0) return "AMC cannot tell in which folder the commands of this line run, so it asks each time.";
+      [folder, moved] = [placeOf(folder, to), true];
+      if (folder === null) return OUTSIDE;
+    } else if (words.some(outside)) return OUTSIDE;
+    if (script !== null && scriptAsks(workspace, folder, script)) return "AMC cannot tell which file this command starts, or a rule names it, so AMC asks each time.";
+  }
+  return null;
+}
+const MOVES = new Set(["cd", "chdir", "pushd", "popd"]);
+
+/** Whether `sh check.sh` keeps its question: the file has to be in this folder, because a shell looks for a missing one elsewhere, and a rule about `./check.sh` counts here too. */
+function scriptAsks(workspace: string, folder: string, [path = "", ...words]: readonly string[]): boolean {
+  try {
+    if (!statSync(insideWorkspace(workspace, resolve(folder, path)).full).isFile()) return true;
+    const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), name = posix.normalize(path);
+    return !signatureValid || config === null || [name, `./${name}`].some((form) => ["always", "never"].includes(questionFor(workspace, config, { command: [form, ...words].join(" ") }).is));
+  } catch { return true; }
 }
 
 /** "never": it does not run. "always": it asks, also when somebody said yes for the whole chat. "free": it runs without a question. */

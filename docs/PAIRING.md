@@ -6,7 +6,7 @@ Pairing provides a simple, least-privilege path to connect an agent machine with
 
 For your first local account, type `amc account` in your own terminal in the folder of the workspace. It offers to start AMC when AMC does not run. Open the private link, choose a name and password and press **Go on**. Link your authenticator and save your recovery codes. See [Accounts](CONSOLE.md#accounts) for restrictions.
 
-To add a reviewer, open your picture and choose **People and roles** as an owner. When **Invite someone** is available, choose the name and role, then **Make the first password**. Give the sign-in details privately. With another person here you can no longer say yes to your own plans. For the agents you have on that day, that stays so when the person leaves. The box names the agents that are set up already: they stay set up, and only the next change of their plan needs a yes from somebody else. For other roles, use **Add** in Pro or `amc user add --username <name> --role <role>`.
+To add a reviewer, open your picture and choose **People and roles** as an owner. When **Invite someone** is available, choose the name and role, then **Make the first password**. Give the sign-in details privately. At the first sign-in the person chooses [a password of their own](RBAC.md#a-password-of-your-own-at-the-first-sign-in). With another person here you can no longer say yes to your own plans. For the agents you have on that day, that stays so when the person leaves. The box names the agents that are set up already: they stay set up, and only the next change of their plan needs a yes from somebody else. For other roles, use **Add** in Pro or `amc user add --username <name> --role <role>`.
 
 ### Watch Claude Code or Codex
 
@@ -57,7 +57,7 @@ Then open the link or the address that AMC printed, on the computer in front of 
 
 ### In your own network
 
-Studio answers only its own computer by default. An owner lets a network in under **Settings**, **This computer**, **Open AMC from another computer** (shown with **Pro**), at the computer where AMC runs. The page offers the networks of this computer, never an address that the whole internet can reach, and asks for the password. It counts after you close AMC and open it again.
+Studio answers only its own computer by default. An owner lets a network in under **Settings**, **This computer**, **Open AMC from another computer** (shown with **Pro**), at the computer where AMC runs. The page offers the networks of this computer, never an address that the whole internet can reach, and asks for the password. It counts after you close AMC and open it again. When you invite somebody, the card with the first password says whether another computer reaches this AMC, with which address, and leads to this setting.
 
 The way is not encrypted. Somebody in the same network could read your password and your chats. Use it only in a network that you trust, or use the way over SSH.
 
@@ -77,7 +77,7 @@ The computer that runs AMC needs no pairing code for itself. If a reverse proxy 
 Another device needs a pairing code:
 
 1. A signed-in owner opens **Your profile** and chooses **Create pairing code** under **Pair another device**, or **Make a code for a new device** in the settings. An owner can also run `amc pair create --ttl 10m` in the workspace. Give the ten-minute code privately to the person signing in.
-2. On the other device, open **Advanced: pairing code** on the sign-in page. Enter the code and your own account details. Choose **Sign in**.
+2. On the other device, open **More ways to sign in** on the sign-in page. Enter your username and password, and the code under **Pairing code**. Choose **Sign in**.
 3. AMC claims the code with `POST /pair/claim` and sets a pairing cookie before `/auth/login`.
 
 The code is single-use, its expiry is enforced, and it is never put in a QR payload. Claims are audited as `PAIR_CLAIMED` and `PAIR_EXPIRED`.

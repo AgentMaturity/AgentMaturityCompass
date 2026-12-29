@@ -61,7 +61,7 @@ import { nativeTaskRest } from "./nativeTaskRest.js";
 import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nativeTaskPlaces } from "./nativeTaskWake.js";
 import { assertNotPaused, endPause, markPause } from "./nativeTaskPause.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits, type NativeTaskService, type NativeTaskServiceOptions, type NativeTaskView } from "./nativeTaskTypes.js";
+import { chatNotHere, isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits, type NativeTaskService, type NativeTaskServiceOptions, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES, idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000, SWEEP_MS = 10_000;
@@ -99,7 +99,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   function assertOwner(actor: NativeTaskActor, d: NativeTaskDescriptor): void {
     assertActor(actor);
     if (!visible(actor, d))
-      throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "This chat was not found. Check the account and agent you chose.");
+      throw chatNotHere(visible({ ...actor, agentId: d.agentId }, d) ? d.agentId : undefined);
   }
   function remember(d: NativeTaskDescriptor): Entry {
     let entry = entries.get(d.taskId);
@@ -126,7 +126,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   }
   function owned(actor: NativeTaskActor, taskId: string): Entry {
     const d = descriptors.read(taskId);
-    if (!d) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "This chat was not found. Open the chat list again.");
+    if (!d) throw chatNotHere();
     assertOwner(actor, d);
     const entry = remember(d);
     if (entry.descriptor.revision !== d.revision || entry.descriptor.sessionId !== d.sessionId)

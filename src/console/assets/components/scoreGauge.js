@@ -29,7 +29,7 @@ export function renderScoreGauge(params) {
     return `
       <div class="card empty-state">
         <div><strong>${escapeHtml(label)}</strong></div>
-        <div class="muted">${status === "UNKNOWN" ? "Not measured yet" : plainCodeHtml(status)}</div>
+        <div class="muted">${status === "UNKNOWN" ? "Not measured yet" : status === "ERROR" ? "AMC could not check the whole record of this test, so it shows no score." : plainCodeHtml(status)}</div>
       </div>
     `;
   }

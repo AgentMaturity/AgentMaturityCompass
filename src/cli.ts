@@ -342,7 +342,7 @@ import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
-import { homeFolder } from "./setup/homeFolder.js";
+import { workFolder } from "./setup/homeFolder.js";
 import { success, fold, table, title, warning } from "./cliFormat.js";
 import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
@@ -1610,7 +1610,7 @@ async function renderInstantFullScore(
   console.log(chalk.gray(`  Generated in ${(elapsedMs / 1000).toFixed(1)}s | Questions: ${fullQuestionCount}`));
   console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}\n  ${publicAnchorLine(publicAnchorStatus(opts.workspace ?? process.cwd()))}`));
   console.log("");
-  console.log(chalk.bold(context.incompleteReason ?? `  Overall: L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel} · ${context.excludedCount} excluded · ${context.methodologyVersion}`));
+  console.log(chalk.bold(context.incompleteReason ?? `  Overall: ${summary.nothing ? "No level yet" : `L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel}`} · ${context.excludedCount} excluded · ${context.methodologyVersion}`));
   if (!context.incomplete) console.log(chalk.gray(`  ${summary.range.charAt(0).toUpperCase()}${summary.range.slice(1)}`));
   const recorded = report.recordedActivity?.events ?? 0;
   if (report.evidenceCoverage === 0 && recorded > 0) {
@@ -1623,7 +1623,7 @@ async function renderInstantFullScore(
     console.log(chalk.yellow(`  Next evidence step: ${statusExplanation.nextStep}`));
   }
   console.log("");
-  for (const layer of report.layerScores) {
+  for (const layer of summary.nothing ? [] : report.layerScores) {
     process.stdout.write(`  ${layer.layerName.padEnd(28)} L${layer.avgFinalLevel.toFixed(2)}\n`);
   }
   await printTopGaps(report.questionScores, report.questionApplicability);
@@ -2158,7 +2158,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (!await questionHasCome(commandPath(actionCommand))) process.exit(1); // the chat loaded this program early; nothing that counts for the answer is read before its question
   const command = commandPath(actionCommand);
   // Bare amc comes here only without a person at a terminal (opensChat). It reads the folder it is in.
-  const folder = command === "" ? null : homeFolder(command);
+  const folder = command === "" ? null : await workFolder(command);
   if (folder) process.chdir(folder);
   const opts = actionCommand.optsWithGlobals<{ agent?: string; color?: boolean }>();
   const named = opts.agent?.trim();
@@ -2185,8 +2185,10 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
   if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand);
-  if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
+  if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot)) {
+    console.error("AMC makes this folder ready. This takes a few seconds.");
     ensureInstantWorkspace(commandRoot, "default");
+  }
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
   if (path === "residency-policy" && (actionCommand.opts<{ list: boolean }>().list || !actionCommand.opts<{ region?: string }>().region)) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
@@ -4029,7 +4031,7 @@ program
     const { notaryLines, reasonLines, signatureLine } = await import("./cli/statusWords.js");
     const studio = studioStatus(workspace);
     const vault = vaultStatusNow(workspace);
-    process.stdout.write((studio.running ? success("AMC is running.") : "AMC is not running.") + "\n");
+    say(studio.running ? success("AMC is running.") : "The page of AMC is closed, also for programs that you connected. Open it with: amc up\nThe chat in the terminal works without it: amc chat");
     process.stdout.write(`Signing keys: ${!vault.exists ? "not set up" : vault.unlocked ? "unlocked" : "locked"}\n`);
     process.stdout.write((await import("./api/runtimeNowRouter.js")).workingNowLine(workspace) + "\n");
     if (studio.state) {
@@ -4054,7 +4056,7 @@ program
           say("Ready for work: no", ...reasonLines(reasons));
         }
       } catch (error) {
-        say(studio.running ? `Ready for work: not known, because AMC gave no clear answer (${toErrorMessage(error)})` : "Ready for work: no, because AMC is not running");
+        say(studio.running ? `Ready for work: not known, because AMC gave no clear answer (${toErrorMessage(error)})` : "Ready for connected programs: no, because the page of AMC is closed");
       }
     }
     const moved = workspaceMoved(workspace);
@@ -4090,7 +4092,7 @@ program
     } catch (error) {
       say(`Backup: AMC could not find out when the last one was made (${toErrorMessage(error)})`);
     }
-    process.stdout.write(success(studio.running ? "Check this folder: amc doctor" : "Start AMC: amc up") + "\n");
+    process.stdout.write(success(studio.running ? "Check this folder: amc doctor" : "Open the page of AMC: amc up") + "\n");
   });
 
 const configCmd = program.command("config").description("Inspect resolved runtime configuration");
@@ -5539,6 +5541,9 @@ program
           }, claim), null, 2));
           return;
         }
+        // First the sentence of the card Score. What follows is for scripts and for whoever looks into it. Without the keys to measure again changes nothing.
+        console.log(`${state.vault.noSign ? "AMC measured but could not sign the result, because the keys of this folder are locked. Without that it shows no level. At a terminal AMC asks for the keys. For a script, set AMC_VAULT_PASSPHRASE_FILE."
+          : (await (await import("./surfaces/surfaceCards.js")).surfaceCard("score", { workspace, agentId, sees: "all" })).says}\n`);
         if (context.incomplete) console.log(chalk.yellow(context.incompleteReason));
         console.log(success(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
         if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
@@ -5557,7 +5562,7 @@ program
       }
 
       // Full unified run
-      const { unifiedRun, renderUnifiedResult, renderCIAnnotations, checkUnifiedGrade } = await import("./unified/index.js");
+      const { unifiedRun, renderUnifiedResult, renderCIAnnotations, checkUnifiedGrade, surfaceCards } = await import("./unified/index.js");
       const result = await unifiedRun({
         workspace,
         agentId,
@@ -5586,7 +5591,7 @@ program
         console.log(JSON.stringify(withClaimFields(gate ? { ...output, gate } : output, claim), null, 2));
       } else {
         if (opts.ci) console.log(renderCIAnnotations(result));
-        printLabelledReport(renderUnifiedResult(result, { ci: opts.ci, claimLine: formatClaimLabel(renderClaimLabel(claim), "cli") }));
+        printLabelledReport(renderUnifiedResult(result, { ci: opts.ci, claimLine: formatClaimLabel(renderClaimLabel(claim), "cli"), ...(opts.ci ? {} : { cards: await surfaceCards({ workspace, agentId, sees: "all" }) }) }));
       }
 
       // Save the next steps for every weak area
@@ -11159,6 +11164,8 @@ withExecutedAssuranceOptions(assurance
         return;
       }
 
+      const chosen = await (await import("./assurance/testCommand.js")).aiForCommand({ workspace: process.cwd(), agentId: target.data.id ?? target.data.scopeId ?? "default" }, opts, demoPackIds ?? executedSelection.packIds);
+      if (chosen === null) { process.exitCode = 2; return; }
       const noSign = !opts.sign;
       if (noSign) {
         process.env.AMC_NO_SIGN = "1";
@@ -11180,16 +11187,16 @@ withExecutedAssuranceOptions(assurance
           window: target.data.windowDays === undefined ? opts.window : `${target.data.windowDays}d`,
           outputMarkdownPath: opts.out ? resolve(process.cwd(), opts.out) : undefined,
           noSign,
-          model: opts.model, attempts: opts.attempts ?? (demoPackIds ? 1 : undefined)
+          ...chosen, model: opts.model, attempts: opts.attempts ?? (demoPackIds ? 1 : undefined)
         });
       } catch (error) {
         if (noSign) delete process.env.AMC_NO_SIGN;
         // Fail closed: without a real agent to scan, emitting a score would
         // fabricate a result. Explain how to provide a target instead.
         if (error instanceof AgentResponderUnavailableError) {
-          console.error(chalk.red("Assurance scan aborted — no agent under test was reachable."));
-          console.error(chalk.gray(`Reason: ${error.reason}`));
-          console.error(chalk.cyan(`Fix: ${error.remediation}`));
+          console.error(chalk.red("AMC did not test this agent."));
+          console.error(error.reason);
+          console.error(error.remediation);
           process.exitCode = 2;
           return;
         }
@@ -11213,6 +11220,8 @@ withExecutedAssuranceOptions(assurance
         return;
       }
 
+      const inWords = (await import("./surfaces/read/shield.js")).heldInWords(report);
+      if (inWords !== null) console.log(inWords);
       console.log(chalk.green(`Assurance run complete: ${report.assuranceRunId}`));
       printClaimResult(claim, {});
       console.log(`Status: ${report.status}`);
@@ -18923,7 +18932,7 @@ program
     for (const cell of heatmap.cells) {
       const color = cell.heatColor === "green" ? chalk.green
         : cell.heatColor === "yellow" ? chalk.yellow
-        : cell.heatColor === "orange" ? chalk.hex("#FFA500")
+        : cell.heatColor === "orange" ? warning
         : chalk.red;
       console.log(color(`  ${cell.questionId.padEnd(12)} L${cell.finalLevel} ${(cell.confidence * 100).toFixed(0).padStart(3)}% ${cell.flagCount > 0 ? `(${cell.flagCount} flags)` : ""}`));
     }

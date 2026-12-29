@@ -101,7 +101,7 @@ const benchmarks: Control[] = [
 
 const saved = object({ ...artifact, passport: document, signature: document, piiScan: document, cachePath: text,
   cacheSigPath: text, transparencyCreatedHash: text, transparencyExportedHash: text });
-const verified = object({ ok: flag, passport: maybe(document), harness: document, errors: rows(document), fileSha256: digest });
+const verified = object({ ok: flag, passport: maybe(document), harness: document, errors: rows(document), fileSha256: digest, signedHere: flag });
 const issue = { ...namedScope, outFile: text };
 const passports: Control[] = [
   { method: "GET", path: "/passport/policy", access: reportReaders, summary: "Read passport policy and signature", data: policy },
@@ -116,7 +116,8 @@ const passports: Control[] = [
     bodyOptional: true, body: object({ ...issue, externalShare: flag, approvalRequestId: id }), data: saved,
     responses: { "202": { description: "Sharing awaits approval.", content: jsonContent(object(approval)) } } },
   { method: "POST", path: "/passport/verify", access: operators, summary: "Check a passport file against trusted keys",
-    body: object({ file: id }, ["file"]), data: verified,
+    description: "Send file, a path inside the workspace, or data, the bytes of the file in base64. With data the answer also says whether this folder signed it.",
+    body: object({ file: id, data: text }), data: verified,
     responses: { ...invalid, "422": { description: "The passport failed verification.", content: jsonContent(verified) } } },
   { method: "GET", path: "/passport/exports", access: reportReaders, summary: "List exported passport files",
     data: object({ exports: rows(object({ ...file, passportId: text, status: choice("VERIFIED", "INFORMATIONAL", "UNTRUSTED") })) }) },

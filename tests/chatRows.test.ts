@@ -133,7 +133,7 @@ it.each(["line", "time", "signature", "file"])("refuses a chat list with a damag
   const path = join(at.folder, ".amc", "jsonl", "events.jsonl");
   const lines = readFileSync(path, "utf8").trimEnd().split("\n");
   const index = lines.findIndex(line => line.includes(id) && line.includes("user/message"));
-  expect(index).toBeGreaterThanOrEqual(0);
+  expect(index).not.toBe(-1);
   const row = JSON.parse(lines[index]!) as object;
   lines[index] = kind === "line" ? "{" : JSON.stringify({ ...row, ...(kind === "time" ? { ts: "yesterday" } : { writer_sig: "" }) });
   writeFileSync(path, kind === "file" ? "not a record" : lines.join("\n") + "\n");
