@@ -31,7 +31,7 @@ export function standingChats(at: () => { workspace: string; outside: string }) 
   async function use(tool: string, args: object, { chat, copy, person = no, mode = "default", interactive = false, firstRound = false }: { firstRound?: boolean; chat?: string; copy?: string; person?: Person; mode?: string; interactive?: boolean } = {}) {
     const out: string[] = [], errors: string[] = [], known = new Set(requests().map(row => row.approvalRequestId));
     let failed = false, over = false, asked = 0;
-    const io: AgentLoopCliIo = { log: line => out.push(line), error: line => errors.push(line), exit: code => { failed = code !== 0; }, fail: () => { failed = true; } };
+    const io: AgentLoopCliIo = { log: line => out.push(line), error: line => errors.push(line), exit: code => { failed = code !== 0 && code !== 6; /* 6: AMC or a person refused a step, and the answer is there */ }, fail: () => { failed = true; } };
     const program = new Command().exitOverride();
     registerAgentCommands(program, io);
     const work = program.parseAsync(["agent-loop", "run", JSON.stringify({ tool, arguments: args }), "--provider", "stub", "--credentials-home", at().outside,

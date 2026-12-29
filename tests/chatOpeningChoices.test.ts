@@ -177,6 +177,7 @@ test("failure guidance follows the ending code and never repeats service respons
 
 test("recap respects visibility and distinguishes unreadable data from zero changes", () => {
   io.rows.mockReturnValue([]);
+  io.events.mockClear(); // the first line of a chat that goes on also reads the record, for its name
   io.sees.mockReturnValueOnce(false).mockReturnValue(true);
   expect(whereItStands(root, "c")).toBeNull();
   expect(io.events).not.toHaveBeenCalled();

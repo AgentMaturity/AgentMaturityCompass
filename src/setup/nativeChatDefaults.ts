@@ -170,8 +170,8 @@ export function chatCommandLimits(workspace: string, typed: Pick<NativeChatOptio
 
 /**
  * When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about shortening leaves all of that
- * to the person, a typed `--stop` only its own condition, and a chat that goes on keeps what it began with. A setting typed
- * for this start (`--set`) comes before the kept ones.
+ * to the person, a typed `--stop` only its own condition, and a chat that goes on keeps what it began with, also when AMC
+ * has read the size of its AI since then. A setting typed for this start (`--set`) comes before the kept ones.
  */
 export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi):
   Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop"> {
@@ -183,7 +183,7 @@ export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "s
   const kept = typed.session === undefined ? undefined : loadChatSettings(workspace, typed.session)?.stop?.split(" ");
   const stop = joinStops(typed.stop, joinStops(usual.stop, kept));
   if (contextWindow !== undefined || compactThreshold !== undefined || keepRecentSteps !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop };
-  return { stop, contextWindow: usual.contextWindow?.toString(), compactThreshold: usual.compactThreshold?.toString(), keepRecentSteps: usual.keepRecentSteps?.toString(), autoCompact: usual.autoCompact };
+  return { stop, contextWindow: typed.session === undefined ? usual.contextWindow?.toString() : undefined, compactThreshold: usual.compactThreshold?.toString(), keepRecentSteps: usual.keepRecentSteps?.toString(), autoCompact: usual.autoCompact };
 }
 
 /** The steps for one answer: what the person typed, else the number a chat that goes on began with, or what the person usually wants. The stand-in AI needs two. */

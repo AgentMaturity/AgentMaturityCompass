@@ -503,9 +503,9 @@ Which AI answers, and how hard it thinks.
 
 ### How much my own AIs can hold
 
-AMC takes the size from the lists of OpenRouter and Gemini. For another AI outside the AMC list, enter its name and token count on one line. For example, enter qwen3:8b = 32000.
+AMC takes the size from the lists of OpenRouter and Gemini, and asks AIs on this computer. For another AI, enter its name and token count on one line. For example, enter qwen3:8b = 32000.
 
-With a number that is too large, a long chat ends with an error. Ollama holds what its own setting for the length of the context says.
+With a number that is too large, a long chat ends with an error. AMC asks Ollama to hold this number of tokens, and a larger one needs more memory.
 
 - Name: `ai.memory-size`
 - Can be: up to 50 entries with a name

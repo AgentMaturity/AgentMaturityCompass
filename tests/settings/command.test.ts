@@ -135,7 +135,8 @@ describe("a value as a person types it", () => {
     ["a number without a unit", { kind: "number", min: 0, max: 1, step: 0.1, default: 1 }, ["0.3"], 0.3, "0.3"],
     ["words", text, ["Short", "answers", "first."], "Short answers first.", "Short answers first."],
     ["a list", list, ["one two", "three"], ["one two", "three"], "one two, three"],
-    ["words by name", map, ["send=ctrl+enter", "new=a=b"], { send: "ctrl+enter", new: "a=b" }, "send=ctrl+enter, new=a=b"]
+    ["words by name", map, ["send=ctrl+enter", "new=a=b"], { send: "ctrl+enter", new: "a=b" }, "send=ctrl+enter, new=a=b"],
+    ["words by name with blanks", map, ["send", "=", "ctrl+enter,", "new = b"], { send: "ctrl+enter", new: "b" }, "send=ctrl+enter, new=b"]
   ])("%s", (_name, control, words, value, says) => {
     expect(typed({ control }, words)).toEqual(value);
     expect(shown({ control }, value)).toBe(says);

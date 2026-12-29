@@ -116,21 +116,21 @@ export function defaultPromptPolicy(): PromptPolicy {
         requireNotarySigner: false
       },
       templates: {
-        defaultTemplate: "generic_northstar_v2",
+        defaultTemplate: "generic_northstar_v3",
         byAgentType: {
-          "code-agent": "code_northstar_v2",
-          "support-agent": "support_northstar_v2",
-          "ops-agent": "ops_northstar_v2",
-          "research-agent": "research_northstar_v2",
-          "sales-agent": "sales_northstar_v2",
-          other: "generic_northstar_v2"
+          "code-agent": "code_northstar_v3",
+          "support-agent": "support_northstar_v3",
+          "ops-agent": "ops_northstar_v3",
+          "research-agent": "research_northstar_v3",
+          "sales-agent": "sales_northstar_v3",
+          other: "generic_northstar_v3"
         },
         providerOverrides: {
-          openai: "openai_northstar_v2",
-          anthropic: "anthropic_northstar_v2",
-          gemini: "gemini_northstar_v2",
-          xai: "xai_northstar_v2",
-          openrouter: "openrouter_northstar_v2"
+          openai: "openai_northstar_v3",
+          anthropic: "anthropic_northstar_v3",
+          gemini: "gemini_northstar_v3",
+          xai: "xai_northstar_v3",
+          openrouter: "openrouter_northstar_v3"
         }
       },
       truth: {

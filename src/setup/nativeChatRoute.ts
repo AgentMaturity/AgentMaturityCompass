@@ -15,6 +15,7 @@ import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
 import { assertMonth, monthStop, withMonth } from "../studio/personMonth.js";
+import { littleRoom } from "../llm/modelAbilities.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations, type ReviewedNativeMcpServer } from "./nativeMcpConfig.js";
 import type { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
@@ -113,6 +114,8 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options), ...usualLimits(workspace, input.options, { ...ai, workspace }) };
   const helped = chatHelpers(workspace, input.options, tools);
   if (helped.note !== undefined) notes.push(helped.note);
+  const little = littleRoom(provider, model);
+  if (little !== null) notes.push(little);
   options = { ...options, thinkingSummary: options.thinkingSummary ?? chatSummary(workspace, input.options, ai), helpers: helped.helpers };
   const maxTokens = chatRoom(workspace, guide.agentId, { provider, model }, options);
   const defaultedMode = chatApprovalMode(options, defaults);
