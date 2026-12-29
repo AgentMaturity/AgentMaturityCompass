@@ -378,8 +378,8 @@ Create `examples/my-framework/` with:
 
 ```bash
 npm run build
-amc adapters list                      # should show your adapter
-amc adapters doctor --adapter my-framework  # should detect it
+amc adapters list      # should show your adapter
+amc adapters detect    # should find its command
 ```
 
 ---

@@ -43,7 +43,7 @@ amc-verify verify attestation.json \
 | `--as-of <RFC 3339>` | Every time comparison is made as of this instant. Default: now. |
 | `--expect-tenant`, `--expect-deployment`, `--expect-subject`, `--expect-profile` | What the record must be about. A record without the field fails scope. |
 | `--known-sequence <id>=<n>` | The highest sequence you already saw for an id (below). Repeatable. |
-| `--revocation-list <file>` | A signed passport revocation list (`amc keys revoke --passport` publishes it). Repeatable. At most 64 MiB. Without one, a passport's freshness is `not-evaluated`: nobody checked whether it was revoked. |
+| `--revocation-list <file>` | A signed passport revocation list (`amc keys revoke` with `--passport` publishes it). Repeatable. At most 64 MiB. Without one, a passport's freshness is `not-evaluated`: nobody checked whether it was revoked. |
 | `--evidence-dir <dir>` | Evidence files, addressed by the sha256 of their bytes; file names are ignored. Regular files only, at most 4,096 files of 64 MiB each and 256 MiB in all. |
 | `--json` | Print the verifier report instead of the summary. |
 

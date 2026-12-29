@@ -106,7 +106,7 @@ If traces already flow to an observability pipeline (OTLP, Langfuse, Helicone, D
 
 ```bash
 amc watch connect --help      # provider-specific connection options
-amc watch alerts              # live checks: cost spikes, error rates, leakage patterns
+amc watch alerts --agent <id>  # live checks: cost spikes, error rates, leakage patterns
 ```
 
 ## Then prove it

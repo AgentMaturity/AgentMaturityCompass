@@ -93,7 +93,7 @@ If the workspace's key records carry a named workspace id, as they do for a work
 ```bash
 amc backup create --out .amc/backups/drill.amcbackup
 amc backup verify .amc/backups/drill.amcbackup --pubkey <recorded-auditor.pub>
-amc backup restore .amc/backups/drill.amcbackup --to /tmp/amc-restore --force --pubkey <recorded-auditor.pub>
+amc backup restore .amc/backups/drill.amcbackup --workspace <operator-workspace> --to /tmp/amc-restore --force --pubkey <recorded-auditor.pub>
 AMC_WORKSPACE_DIR=/tmp/amc-restore amc verify all --json
 ```
 

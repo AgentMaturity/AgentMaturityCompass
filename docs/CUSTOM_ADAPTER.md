@@ -271,8 +271,8 @@ Before publishing or contributing a custom adapter:
 - `amc plugin workspace-verify` passes after installation.
 - `amc adapters list` shows the adapter.
 - `amc adapters detect` reports either an installed command or a clear missing-command warning.
-- `amc adapters env --adapter <id>` shows the expected base URL and dummy/lease API-key variables without exposing real provider keys.
-- `amc adapters run --adapter <id> -- <small command>` writes `agent_process_started`, stdout/stderr when present, and `agent_process_exited`.
+- `amc adapters env --agent <agentId> --adapter <id>` shows the expected base URL and dummy/lease API-key variables without exposing real provider keys.
+- `amc adapters run --agent <agentId> --adapter <id> -- <small command>` writes `agent_process_started`, stdout/stderr when present, and `agent_process_exited`.
 - Secrets in stdout/stderr are redacted.
 - The adapter works with a minimal real-world task and exits with an accurate code.
 - `amc adapters capabilities --agent <id> --adapter <id> --json` returns a trusted fail-closed receipt whose declaration and limitations match the publisher fixture evidence; host-runtime metadata or publisher self-attestation must not produce `verified`.

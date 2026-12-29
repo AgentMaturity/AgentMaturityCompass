@@ -59,7 +59,7 @@ Steps, in order (all run against the same workspace):
 | agent-run | `amc --agent default agent-loop run "<prompt>" --provider stub ...` [C15] | 0 | `out/agent-run.json` |
 | agent-verify | `amc agent-loop verify <session-id> --json --expect-monitor <recorded sha256>` [C16] | 0 | `out/agent-verify.json` |
 | evidence-export | `amc evidence export --format json --include-chain` [C17] | 0 | `out/evidence.json` |
-| binder-create | `amc audit binder create --scope agent --id default` [C18] | 0 | `out/binder.amcaudit` |
+| binder-create | `amc audit binder create --scope agent --id default --out out/binder.amcaudit` [C18] | 0 | `out/binder.amcaudit` |
 | binder-verify | `amc audit binder verify out/binder.amcaudit --pubkey <recorded auditor.pub>` [C19] | 0 | none |
 | assurance-gate | `amc assurance run --pack injection` [C20] | 2 | none |
 

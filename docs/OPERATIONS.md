@@ -73,7 +73,7 @@ amc maintenance prune-cache
 amc blobs key init
 amc blobs verify
 amc blobs key rotate
-amc blobs reencrypt
+amc blobs reencrypt --from <old version> --to <new version>
 ```
 
 ## 6) Vault/Signing Key Rotation

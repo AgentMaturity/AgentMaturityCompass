@@ -260,7 +260,7 @@ The **overall score** for an agent is a weighted average across dimensions, wher
 | Tier | Weight | Description |
 |------|--------|-------------|
 | `OBSERVED` | 1.0 | Captured by AMC gateway/monitor from running agent in real-time; not repudiable |
-| `ATTESTED` | 0.8 | External logs signed by a third party whose key is pinned for `independent-attestation` (`amc attest --attester-signature`); the operator's own attestation leaves them SELF_REPORTED |
+| `ATTESTED` | 0.8 | External logs signed by a third party whose key is pinned for `independent-attestation` (`amc attest` with `--attester-signature`); the operator's own attestation leaves them SELF_REPORTED |
 | `SELF_REPORTED` | 0.4 | Agent or operator self-declaration; weakest tier |
 
 An L5 assessment REQUIRES exclusively `OBSERVED` evidence. L4 permits `OBSERVED` and `ATTESTED`. L1–L3 accept all tiers.
@@ -959,7 +959,7 @@ amc assurance cert-verify ./amc-cert.tar.gz
 
 ## Appendix D: API Specification Summary
 
-The AMC Studio API exposes these scored/assurance endpoints:
+This draft named the endpoints below. For the paths of AMC today, read [API surfaces](API_SURFACES.md) and the [OpenAPI file](https://agentmaturity.co/openapi.yaml).
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -973,7 +973,7 @@ The AMC Studio API exposes these scored/assurance endpoints:
 | `/api/compliance/:framework` | GET | Compliance mapping for framework |
 | `/api/standard/schemas` | GET | Open Standard schema bundle |
 
-Full API reference: `docs/API_REFERENCE.md`. OpenAPI spec: `api/openapi.yaml`.
+Full API reference: `docs/API_REFERENCE.md`. OpenAPI spec: `website/openapi.yaml`.
 
 ---
 

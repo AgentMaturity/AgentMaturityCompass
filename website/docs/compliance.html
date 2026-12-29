@@ -203,7 +203,7 @@ amc bundle export --run latest --out evidence.amcbundle  <span class="comment">#
       <pre><code>amc domain list                                   <span class="comment"># See all 7 domains + packs</span>
 amc domain assess --domain health --agent my-agent  <span class="comment"># Assess against a domain</span>
 amc domain gaps --domain wealth --agent my-agent    <span class="comment"># Find compliance gaps</span>
-amc domain report --domain environment --output env.md  <span class="comment"># Generate report</span></code></pre>
+amc domain report --domain environment --agent my-agent --output env.md  <span class="comment"># Generate report</span></code></pre>
 
       <!-- Environment -->
       <div class="domain-card" id="domain-environment">
@@ -324,8 +324,8 @@ amc audit binder list
 amc audit binder verify binder.amcaudit --pubkey auditor.pub
 
 <span class="comment"># Export for external sharing (controlled access)</span>
-amc audit binder export-request
-amc audit binder export-execute</code></pre>
+amc audit binder export-request --scope workspace --agent my-agent --out review.amcaudit
+amc audit binder export-execute --approval &lt;approvalId&gt;</code></pre>
 
       <div class="callout callout-green">
         <strong>Every Industry Pack names</strong> a suggested risk level, the rules its area works under and its main risks. Pack content is experimental and AI-drafted, not reviewed by a qualified expert, and not legal advice.
