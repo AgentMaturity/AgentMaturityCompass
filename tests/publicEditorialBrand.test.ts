@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { getAssurancePack } from "../src/assurance/packs/index.js";
 import { INDUSTRY_ASSURANCE_PACK_IDS } from "../src/domains/domainRegistry.js";
+import { ciWorkflowContent } from "../src/guide/oneClickFix.js";
 
 const editorialPages = [
   "website/blog.html",
@@ -124,6 +125,9 @@ describe("AMC public editorial identity", () => {
       expect(INDUSTRY_ASSURANCE_PACK_IDS, `${pack} runs on a made-up example and gives no result about an agent`).not.toContain(pack);
     }
     expect(text).not.toMatch(/--target 3\b/);
+    // The workflow that `amc fix --ci` writes keeps a score and stops no build, so a post says that and no more.
+    expect(ciWorkflowContent(2)).not.toMatch(/--fail|--ci --|exit 1/);
+    for (const path of editorialPages) for (const near of read(path).split("amc fix --ci").slice(1)) expect(near.slice(0, 200), path).toContain("workflow that keeps the score of each change");
     expect(text).not.toMatch(/scores at 1\.0x|trust weight|evidence-weighted|roughly 40%/);
   });
 

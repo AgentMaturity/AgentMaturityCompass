@@ -64,11 +64,20 @@ Skips interactive questions. Uses defaults (all L0) for instant guide generation
 ### CI Gate (`--ci`)
 
 ```bash
-amc guide --ci --target 2
-# Exit code 1 if below L2, the highest level today
+amc guide --ci --target 1
+# Ends with 1 when the answers give L0
 ```
 
-Blocks deploys below your trust threshold. JSON output for pipeline integration. Severity-tagged gaps in output.
+At a terminal AMC asks five questions and counts your answers. Typed answers reach L1 at most, so a higher target never passes. Without a terminal each answer counts as L0, and the command ends with 1.
+
+In a pipeline, compare the recorded levels:
+
+```bash
+amc run --score-only --ci --fail-below regression
+# Ends with 1 when a question falls below an earlier level
+```
+
+This check compares signed records. [Prepare the folder first](GITHUB_ACTION.md).
 
 ### Continuous Watch (`--watch`)
 
@@ -191,7 +200,7 @@ amc guide --compliance EU_AI_ACT   # EU AI Act compliance guardrails only
 amc guide --compliance EU_AI_ACT,ISO_42001  # Multiple frameworks
 amc guide --apply                  # Apply guardrails to config file
 amc guide --apply --dry-run        # Preview apply without writing
-amc guide --ci --target 2          # CI gate mode
+amc guide --ci --target 1          # End with 1 when the answers give L0
 amc guide --diff                   # Compare with previous run
 amc guide --watch --apply          # Continuous monitoring
 amc guide --auto-detect            # Auto-detect framework
@@ -248,7 +257,7 @@ The high-risk obligations (Articles 9-15, 17) apply from **2 December 2027** to 
 
 - **Mechanic Workbench**: Guide complements Mechanic by providing agent-readable rules. Mechanic handles target-setting and simulation; Guide handles agent instruction generation.
 - **Assurance Lab**: Guide references specific assurance packs for each gap. Running `amc assurance run` after applying guardrails validates improvement.
-- **CI/CD Gates**: `amc guide --ci --target 2` integrates with `amc gate` for release blocking.
+- **CI/CD Gates**: `amc run --score-only --ci --fail-below regression` ends with 1 when a question falls below an earlier level. `amc gate` checks a signed bundle against a policy file.
 - **Dashboard**: Guide status is available via `amc guide --status --json` for dashboard integration.
 - **Evidence Collection**: Agent instructions include specific evidence types and counts needed per level.
 

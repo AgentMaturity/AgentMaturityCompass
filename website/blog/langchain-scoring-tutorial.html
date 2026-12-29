@@ -47,7 +47,7 @@
 <div class="meta">March 10, 2026 · AMC Team · 4 min read</div>
 
 <h1>Score Your LangChain Agent</h1>
-<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
+<aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of this post are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
 
 <p>You've built a LangChain agent. It has tools, memory, maybe even RAG. But how <em>trustworthy</em> is it really? Does it handle prompt injection? Does it respect scope boundaries? Would it survive an EU AI Act audit?</p>
 
@@ -153,13 +153,12 @@ amc --no-menu</code></pre>
 
 <h2>Bonus: Add a CI Gate</h2>
 
-<p>Don't let regressions ship. AMC can gate your CI pipeline to fail builds if the agent drops below a target level:</p>
+<p>Don't let regressions ship. AMC can stop a build when a question falls below a level that your agent had before:</p>
 
 <pre><code><span class="note"># In your CI/CD pipeline</span>
-amc guide --ci --target 2    <span class="note"># Fail if below L2, the highest level today</span>
+amc run --score-only --ci --fail-below regression</code></pre>
 
-<span class="note"># Or let AMC write the workflow file too</span>
-amc fix --ci                 <span class="note"># Writes guardrail rules and a GitHub Actions workflow</span></code></pre>
+<p>This check compares signed records, so <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GITHUB_ACTION.md">prepare the folder first</a>. To begin with less, <code>amc fix --ci</code> writes a GitHub Actions workflow that keeps the score of each change. It stops no build.</p>
 
 <h2>Bonus: EU AI Act Check</h2>
 

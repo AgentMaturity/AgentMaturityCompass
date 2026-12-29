@@ -338,6 +338,9 @@ describe("documented commands resolve", () => {
     const unknown = (domain: string): boolean => { try { parseDomain(domain); return false; } catch { return true; } };
     expect(copied.flatMap((file) => copiedCommands(file).flatMap((words) => /--domain[ =]([a-z][\w-]*)/.exec(words)?.[1] ?? [])
       .filter(unknown).map((domain) => `${file}: AMC has no domain ${domain}`))).toEqual([]);
+    /** `amc guide` counts typed answers, and those reach L1 at most: a build that asks it for more never passes. Without a target it asks for L3. */
+    expect(copied.flatMap((file) => shownCommands(read(file)).filter(({ words }) => /^\s*guide\b.*--ci\b/.test(words) && !/--target[ =]1\b/.test(words))
+      .map(({ line, words }) => `${file}:${line}: amc${words} never passes`))).toEqual([]);
   });
 
   it("the command page names the options, variables and end codes that AMC has", () => {

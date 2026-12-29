@@ -47,7 +47,7 @@
 <div class="meta">Updated July 10, 2026 · AMC Team · 7 min read</div>
 
 <h1>EU AI Act Compliance for AI Agents — What You Need to Know</h1>
-<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
+<aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of this post are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
 
 <p>The EU AI Act applies through a staged timeline, and whether an AI-agent deployment is high-risk depends on its intended purpose, role, and use case. Following the AI Omnibus political agreement, the European Commission's current timeline applies Annex III high-risk rules from <strong>2 December 2027</strong> and product-integrated high-risk rules from <strong>2 August 2028</strong>.</p>
 
@@ -189,7 +189,7 @@ amc fix
 <span class="note"># Write rules for the EU AI Act into a file in .amc/guides</span>
 amc guide --compliance EU_AI_ACT</code></pre>
 
-<p>The rules come from the gaps of your agent. They tell the agent what to do. AMC does not enforce them there. With <code>amc fix --ci</code>, AMC also writes a GitHub Actions workflow that checks the level.</p>
+<p>The rules come from the gaps of your agent. They tell the agent what to do. AMC does not enforce them there. With <code>amc fix --ci</code>, AMC also writes a GitHub Actions workflow that keeps the score of each change. It stops no build.</p>
 
 <h3>4. Generate the audit binder</h3>
 
@@ -209,11 +209,13 @@ amc report &lt;assessment-id&gt; --html eu-compliance-report.html</code></pre>
 <pre><code><span class="note"># Write the guide again when the level changes</span>
 amc guide --watch
 
-<span class="note"># CI gate: fail builds that drop below L2</span>
-amc guide --ci --target 2
+<span class="note"># CI gate: stop a build when a question falls below an earlier level</span>
+amc run --score-only --ci --fail-below regression
 
 <span class="note"># Track what improved since last assessment</span>
 amc guide --diff</code></pre>
+
+<p>The gate compares signed records, so <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GITHUB_ACTION.md">prepare the folder first</a>.</p>
 
 <p>Governance is not a one-time event. When Watch is configured and running, AMC can monitor selected signals and alert owners when evidence or posture drifts.</p>
 
