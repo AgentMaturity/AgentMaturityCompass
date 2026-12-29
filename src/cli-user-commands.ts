@@ -15,7 +15,9 @@ import { hasSpareCodeForm, recoveryWords } from "./auth/passwordRecoveryWords.js
 import type { Command } from "commander";
 import { lendCli } from "./auth/accountTimes.js";
 import { peopleState } from "./auth/firstPerson.js";
-import { assertEndDay, endOfDay } from "./auth/userSchema.js";
+import { assertEndDay, endOfDay, normalizeUsername } from "./auth/userSchema.js";
+import { oneLineText } from "./utils/terminalEscape.js";
+import { interactiveOperator } from "./vault/operatorContext.js";
 import { MIN_PASSWORD_LENGTH } from "./auth/passwordHash.js";
 import {
   parseRolesCsv,
@@ -89,6 +91,23 @@ async function passwordWithSpareCode(username: string, opts: { passwordFile?: st
 function usageError(text: string): string {
   const words = process.argv.slice(2).map(word => word.slice(word.indexOf("=") + 1));
   return words.some((word, index) => hasSpareCodeForm(word) || hasSpareCodeForm(words.slice(index, index + 4).join(""))) ? `${recoveryWords.codeOnCommandLine}\n` : text;
+}
+
+/** Count the accounts that can sign in now, as on the page People. */
+async function confirmLastPerson(workspace: string, username: string, yes: boolean): Promise<boolean> {
+  const active = userListCli(workspace).filter(person => person.status === "ACTIVE");
+  if (active.length !== 2) return true;
+  const leaving = active.find(person => person.username.toLowerCase() === normalizeUsername(username).toLowerCase());
+  if (!leaving || !active.some(person => person !== leaving && person.roles.includes("OWNER") && person.endsTs === undefined)) return true;
+  process.stderr.write("One person would be left. The owner could say yes alone to some steps.\n"
+    + "The agents you have now go on as they are. The next change of a plan still needs a yes from somebody else.\n");
+  if (yes) return true;
+  if (!interactiveOperator({ workspace }).ok) throw new Error("Nothing changed. To take the last other person out, add --yes to this command.");
+  try {
+    const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
+    const message = `This cannot be undone. Take ${oneLineText(leaving.username)} out?`;
+    return (await ask<{ remove: boolean }>([{ type: "confirm", name: "remove", default: false, message }])).remove === true;
+  } catch { return false; }
 }
 
 export function registerUserCommands(program: Command): void {
@@ -177,11 +196,14 @@ export function registerUserCommands(program: Command): void {
     .command("revoke")
     .description("Revoke a user account")
     .argument("<username>")
-    .action(async (username: string) => {
-      const out = await userRevokeCli({
-        workspace: process.cwd(),
-        username
-      });
+    .option("--yes", "confirm taking out the last other person without a question")
+    .action(async (username: string, _opts: unknown, command: Command) => {
+      const workspace = process.cwd();
+      if (!await confirmLastPerson(workspace, username, command.optsWithGlobals().yes === true)) {
+        process.stderr.write("Nothing changed.\n");
+        return;
+      }
+      const out = await userRevokeCli({ workspace, username });
       if (out.notice) process.stderr.write(out.notice + "\n");
       console.log(chalk.green(`User updated: ${out.username} status=${out.status}`));
     });
