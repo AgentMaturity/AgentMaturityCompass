@@ -73,7 +73,7 @@ const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "toolNames", "mcp", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input", "byItself"], cancel: ["expectedRevision"], release: ["expectedRevision", "intent"],
   resume: ["expectedRevision", "byItself"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
-  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools", "takeOver", "byItself"]
+  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools", "takeOver", "byItself", "again"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -526,6 +526,7 @@ export class ChatStandIn {
     const soon = action === "title" || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision", "byItself"].includes(key)));
     if (!FIELDS[action] || (soon && !this.later)) return unknown();
     if (Object.keys(body).some((field) => !FIELDS[action]!.includes(field)) ||
+      ("again" in body && (body.again !== true || body.words !== true || body.whole || body.newTools)) ||
       ("byItself" in body && body.byItself !== true) || ("intent" in body && body.intent !== "rest" && body.intent !== "end-permission")) return refuse(400, "NATIVE_INVALID_REQUEST");
     if (action === "turn" && body.clientRequestId === chat.view.lastClientRequestId) return done(202, this.#shown(chat));
     if (action !== "title" && body.expectedRevision !== chat.view.revision) return refuse(409, "NATIVE_STALE_REVISION");
