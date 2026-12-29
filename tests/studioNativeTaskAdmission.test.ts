@@ -394,3 +394,12 @@ describe("native Studio authenticated API admission", () => {
     expect(f.service.start).not.toHaveBeenCalled();
   });
 });
+
+it("the list takes everyAgent only as one explicit true", async () => {
+  const f = await fixture();
+  const list = (value: string) => fetch(f.origin + "/api/v1/native-tasks?agentId=default&everyAgent=" + value);
+  expect((await list("true")).status).toBe(200);
+  expect(f.service.list).toHaveBeenCalledWith(expect.objectContaining({ agentId: "default", everyAgent: true }), false);
+  for (const value of ["false", "TRUE", "", "1", "true&everyAgent=true"]) expect((await list(value)).status).toBe(400);
+  expect(f.service.list).toHaveBeenCalledOnce();
+});

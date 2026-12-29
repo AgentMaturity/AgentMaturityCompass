@@ -282,6 +282,9 @@ test("the owner previews a copy and confirms each change with the password", asy
   writeFileSync(file, "from the copy");
   const view = await ask("/work"), mark = view.body.data?.mark;
   expect(view).toMatchObject({ status: 200, body: { data: { open: ["receipt"], mark: expect.stringMatching(/^[a-f0-9]{64}$/) } } });
+  for (const leave of [["unknown"], ["receipt"]]) {
+    expect(await ask("/take-over", { chat, mark, leave, password })).toMatchObject({ status: 409, body: { code: "COPY_REFUSED" } });
+  }
   expect(await ask("/take-over", { chat, mark, password: "wrong" })).toMatchObject({ status: 403, body: { code: "PASSWORD_WRONG" } });
   expect(existsSync(join(workspace, "receipt"))).toBe(false);
   expect(await ask("/take-over", { chat, mark, password })).toMatchObject({ status: 200, body: { data: { files: 1 } } });
@@ -381,4 +384,66 @@ test("an owner sees the work already taken and what changed since before removin
   expect(await ask("/remove", { chat, password, removeMark: read.body.data?.removeMark })).toMatchObject({ status: 200, body: { data: { branch: "amc/orchids" } } });
   expect(copyStands(workspace, name)).toBe(false);
   expect(readFileSync(join(workspace, file), "utf8")).toBe("Orchid");
+});
+
+import { readEventPayload } from "../src/session/eventPayload.js";
+
+test.each(["new", "changed", "removed"])("leaving a %s file offers it again from the signed result", async kind => {
+  const { top, work, place, take } = await copy("partial-" + kind);
+  const path = kind === "new" ? "extra" : kind === "changed" ? "menu" : "old";
+  const original = existsSync(join(workspace, path)) ? readFileSync(join(workspace, path)) : null;
+  if (kind !== "new") writeFileSync(join(workspace, path), "one\n");
+  const other = "included-" + kind;
+  writeFileSync(join(top, other), "carry");
+  if (kind === "removed") rmSync(join(top, path));
+  else writeFileSync(join(top, path), "later");
+  const prior = baseOf(workspace, place.name);
+  try {
+    const first = await takeOver(place, (await work()).mark, undefined, yes, [path]);
+    expect(first?.files).toBe(1);
+    expect(readFileSync(join(workspace, other), "utf8")).toBe("carry");
+    if (kind === "new") expect(existsSync(join(workspace, path))).toBe(false);
+    else expect(readFileSync(join(workspace, path), "utf8")).toBe("one\n");
+    expect(baseOf(workspace, place.name)).not.toBe(prior);
+    const ledger = openLedger(workspace);
+    try {
+      const records = ledger.getAllEvents().filter(row => row.meta_json.includes("FOLDER_COPY_TAKE")).slice(-2);
+      expect(records).toHaveLength(2);
+      for (const row of records) {
+        const read = readEventPayload(workspace, row);
+        expect(read.status).toBe("ok");
+        if (read.status === "ok") expect(JSON.parse(read.bytes.toString("utf8"))).toMatchObject({ name: place.name, files: 1, left: 1 });
+      }
+    } finally { ledger.close(); }
+    const next = await work();
+    expect(next.files).toEqual([{ path, kind }]);
+    expect(await take(next.mark)).toMatchObject({ files: 1 });
+    expect((await work()).files).toEqual([]);
+    if (kind === "removed") expect(existsSync(join(workspace, path))).toBe(false);
+    else expect(readFileSync(join(workspace, path), "utf8")).toBe("later");
+  } finally {
+    if (original === null) rmSync(join(workspace, path), { force: true });
+    else writeFileSync(join(workspace, path), original);
+    rmSync(join(workspace, other), { force: true });
+  }
+});
+
+test("a file list must match the preview and leave something to take", async () => {
+  const { top, work, place } = await copy("selection");
+  writeFileSync(join(top, "selected"), "text");
+  const { mark } = await work();
+  await expect(takeOver(place, mark, undefined, yes, ["unknown"])).rejects.toThrow(/changed while/);
+  await expect(takeOver(place, mark, undefined, yes, ["selected"])).rejects.toThrow("Choose at least one file.");
+  expect(existsSync(join(workspace, "selected"))).toBe(false);
+});
+
+test("a link stays in the copy while another file goes over", async () => {
+  const { top, work, place, take } = await copy("leave-link");
+  symlinkSync("menu", join(top, "shortcut"));
+  writeFileSync(join(top, "regular"), "text");
+  const { mark } = await work();
+  await expect(take(mark)).rejects.toThrow(/link/);
+  expect(await takeOver(place, mark, undefined, yes, ["shortcut"])).toMatchObject({ files: 1 });
+  expect(existsSync(join(workspace, "shortcut"))).toBe(false);
+  expect(readFileSync(join(workspace, "regular"), "utf8")).toBe("text");
 });

@@ -284,3 +284,49 @@ test("a plan with an owner's signature runs without the switch for background wo
     expect(scheduleStatus(f.workspace, Date.now()).schedules[0]!.lastClaimedTs).toBeNull();
   } finally { await f.close(); }
 }, 150_000);
+
+test("the finished answer of a plan can begin a separate chat for its person", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
+  try {
+    saveSchedules(f.workspace, [definition(f)]);
+    await f.restart();
+    await expect.poll(() => taskIds(f).length, { timeout: 30_000, interval: 500 }).toBe(1);
+    const id = taskIds(f)[0]!, queue = taskQueue(f.workspace);
+    await expect.poll(() => queue.read(id)?.state, { timeout: 55_000, interval: 600 }).toBe("NOT_CHECKABLE");
+    const task = (await f.poll(id)).task;
+    expect(task.queue).toMatchObject({ plan: true, teardown: "sealed" });
+    const listed = await f.request("/api/v1/native-tasks?agentId=default");
+    expect(listed.body.data.tasks).toContainEqual(expect.objectContaining({ taskId: id, queue: expect.objectContaining({ plan: true }) }));
+    const copy = (identity: string, replaces = false) => f.request("/api/v1/native-tasks/" + id + "/fork?agentId=default",
+      { identity, body: { clientRequestId: crypto.randomUUID(), expectedRevision: task.revision, whole: true, ...(replaces && { replaces }) } });
+    expect((await copy("other")).status).toBe(404);
+    expect(await copy("owner", true)).toMatchObject({ status: 409, body: { code: "NATIVE_DETACHED_CONTROL" } });
+    const result = await copy("owner");
+    expect(result.status).toBe(202);
+    const child = new NativeTaskDescriptors(f.workspace).read(result.body.data.taskId);
+    expect(child?.forkedFrom?.taskId).toBe(id);
+    expect(child?.detached).toBeUndefined();
+    expect((await f.poll(id)).task.queue?.plan).toBe(true);
+  } finally { await f.close(); }
+}, 120_000);
+
+test("a plan waiting for its next question keeps its chat until the work ends", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { detached: true, pinNewMonitor: true });
+  try {
+    const timer = definition(f);
+    const followUp = { afterMs: 120_000, prompt: "What remains uncertain?" };
+    saveSchedules(f.workspace, [{ ...timer, dispatch: { ...timer.dispatch, followUp } }]);
+    await f.restart();
+    const queue = taskQueue(f.workspace);
+    await expect.poll(() => taskIds(f).length, { timeout: 30_000, interval: 500 }).toBe(1);
+    const id = taskIds(f)[0]!;
+    await expect.poll(() => queue.read(id)?.reason, { timeout: 55_000, interval: 500 }).toBe("FOLLOW_UP_AT");
+    const { task } = await f.poll(id);
+    expect(task.queue?.plan).toBe(true);
+    const result = await f.request("/api/v1/native-tasks/" + id + "/fork?agentId=default", {
+      identity: "owner", body: { clientRequestId: crypto.randomUUID(), expectedRevision: task.revision, whole: true }
+    });
+    expect(result).toMatchObject({ status: 409, body: { code: "NATIVE_DETACHED_CONTROL" } });
+    expect(taskIds(f)).toEqual([id]);
+  } finally { await f.close(); }
+}, 120_000);
