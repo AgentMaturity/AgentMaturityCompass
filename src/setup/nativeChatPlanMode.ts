@@ -44,13 +44,13 @@ function lastTurnPlanned(cwd: string, sessionId: string): boolean {
 }
 
 /**
- * Plan mode at chat start: --plan turns it on, --no-plan off; otherwise a resumed session whose last turn ran in plan mode
- * stays in it (so a resume line never silently switches to write mode), and a new chat takes the person's usual way
+ * Plan mode at chat start: --plan turns it on, --no-plan off; otherwise a resumed session, or a copy of one, whose last turn ran
+ * in plan mode stays in it (so a resume line never silently switches to write mode), and a new chat takes the person's usual way
  * (`start.way`). Never on without a flag where plan mode is refused.
  */
 export function initialPlanMode(cwd: string, options: { readonly plan?: boolean; readonly session?: string; readonly forkFrom?: string }, refusal: string | null): { readonly on: boolean; readonly restored: boolean } {
   if (options.plan !== undefined) return { on: options.plan, restored: false };
-  const restored = options.session !== undefined && refusal === null && lastTurnPlanned(cwd, options.session);
-  const usual = options.session === undefined && options.forkFrom === undefined && refusal === null && settingsOf(terminalPerson(cwd), { workspace: cwd }).get("start.way") === "plan";
+  const before = options.session ?? options.forkFrom, restored = before !== undefined && refusal === null && lastTurnPlanned(cwd, before);
+  const usual = before === undefined && refusal === null && settingsOf(terminalPerson(cwd), { workspace: cwd }).get("start.way") === "plan";
   return { on: restored || usual, restored };
 }
