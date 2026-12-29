@@ -125,7 +125,7 @@ function closedStore({ locked }) {
 
 function key(sheet) {
   if (sheet.locked) return closedStore(sheet);
-  return html`${ALL}${box(keyThing("Your key"), html`<form data-act="way-in"><label class="u-field"><span>Your key</span>
+  return html`${sheet.note ? html`<p class="u-note">${sheet.note}</p>` : ALL}${box(keyThing("Your key"), html`<form data-act="way-in"><label class="u-field"><span>Your key</span>
     <input type="password" id="u-key" maxlength="16384" autofocus placeholder="Paste it here" autocomplete="off" autocapitalize="off"
       spellcheck="false" aria-describedby="u-say"></label></form>
     <div class="u-say" id="u-say" role="status">${keyWords(sheet, NOTHING)}</div>

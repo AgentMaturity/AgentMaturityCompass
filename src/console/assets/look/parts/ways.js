@@ -88,7 +88,7 @@ async function readKeys() {
  *   can: what AMC offers now (`options`). waiting: words that a person wants to send. way: "key" or "chatgpt", when it is
  *   known already which one is needed. done: gets { provider, model, name, leaves, pictures } as soon as an AI can answer
  */
-export async function openWays(api, { can, helpers, waiting = "", way = "", provider = "", title = "Which AI should answer?", done }) {
+export async function openWays(api, { can, helpers, waiting = "", way = "", provider = "", title = "Which AI should answer?", note = "", done }) {
   const facts = api.me && !api.me.thisComputer && !api.me.roles.includes("OWNER")
     ? { mine: false, companies: [], locked: "" } : await readKeys(), late = new Promise((wake) => setTimeout(wake, PLAN_WAITS));
   const signIn = facts.mine && plan("status").then(({ state }) => state, () => null); // an AMC without it has no such row
@@ -97,7 +97,7 @@ export async function openWays(api, { can, helpers, waiting = "", way = "", prov
   const [state, found = []] = await Promise.all([Promise.race([signIn, late]), Promise.race([near, late])]);
   // Only an owner signs an address, because it counts for everybody here. The person without an account is told what is missing.
   const may = api.me?.thisComputer ? "account" : facts.mine && api.me?.roles.includes("OWNER") ? "sign" : "";
-  sheet = { ...facts, may, can, helpers, waiting, title, done, plan: state, found, step: "", limit: 10, days: 30 };
+  sheet = { ...facts, may, can, helpers, waiting, title, note, done, plan: state, found, step: "", limit: 10, days: 30 };
   document.getElementById("pop").addEventListener("close", closed);
   if (provider) return choose(api, provider);
   if (way && facts.mine) await open(api, way); else show(api);

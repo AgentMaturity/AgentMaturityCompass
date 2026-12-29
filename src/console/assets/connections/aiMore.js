@@ -6,9 +6,10 @@ import { sameTurn, signing } from "../chat/always.js";
 import { keys, myAis, options, signKept } from "../chat/server.js";
 import { readApi } from "../hpKit.js";
 import { html } from "../look/html.js";
-import { madeUp, modelOf, known, nameOf, onThisComputer, PROGRAMS } from "../chat/ais.js";
+import { companyOf, madeUp, modelOf, known, nameOf, onThisComputer, PROGRAMS } from "../chat/ais.js";
 import { address, btn } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
+import { openWays } from "../look/parts/ways.js";
 import { stillHere } from "../self/reads.js";
 import { amount, family, when } from "./facts.js";
 
@@ -143,12 +144,14 @@ const searchForm = () => document.querySelector('form[data-act="searchAt"]')?.el
 export function webSearch(s) {
   if (!mayName(s) || !s.keys.search) return "";
   const { address: at, company, problem, words } = s.keys.search, can = withKey(s), free = can.filter((id) => id !== company || problem);
+  const able = s.can?.providers.filter(({ web }) => web?.available).map(({ id }) => SEARCHERS[id]?.name ?? companyOf({ provider: id })) ?? [];
   return html`<section class="block" id="web-search"><h2>Web search</h2>
-    <p>Every AI here can look things up on the web, also while it works in a folder. You choose who searches for it.</p>
-    <p>${at ? problem || words : can.length ? `${can.map((id) => SEARCHERS[id].name).join(" or ")} gets the words of each search. A search costs about one cent, and your saved key pays.`
+    <p>${at && !problem ? "Every AI here can look things up on the web, also while it works in a folder."
+      : able.length ? `${able.join(" and ")} can look things up in a chat without a folder. No other AI here can yet.` : "No AI here can look things up yet."}</p>
+    <p>${at ? problem || words : can.length ? `${can.map((id) => SEARCHERS[id].name).join(" or ")} can search for every AI here, and gets the words of each search. A search costs about one cent, and your saved key pays.`
       : "Claude or OpenAI can do it with a key from there. A search costs about one cent."}</p>
     <div class="actions">${free.map((id) => btn(`Use ${SEARCHERS[id].name}`, { act: "searchWith", val: id }))}
-      ${!can.length && btn("Paste a key", { to: "./connect?what=ai&way=key" })}${at && btn("Stop using it", { act: "searchOff", quiet: true })}</div>
+      ${!can.length && btn("Paste a key", { act: "searchKey" })}${at && btn("Stop using it", { act: "searchOff", quiet: true })}</div>
     <form class="pro" data-act="searchAt"><label for="search-at">My own server: the address of a SearXNG server that you or your firm trust</label><input class="l-input" id="search-at" name="address" value="${company ? "" : at}" placeholder="https://search.example.org"
       maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" required><div class="actions"><button class="btn">${at && !company ? "Save" : "Use this server"}</button>${
     at && !company && btn("Test it", { act: "searchTest" })}${at && !company && problem && html`<a class="btn quiet" href="${problem.includes("House rules") ? "./house-rules" : "./ai-rules"}">Open that page</a>`}</div></form>
@@ -201,6 +204,15 @@ const signSearch = async (api, address, result) => {
   if (before) await closeSite(api, before);
 };
 const searchActs = {
+  // The key goes the same way as every key. Then the person decides whether its company searches for everybody here.
+  searchKey: (_, __, api) => openWays(api, { can: api.state.can, way: "key", title: "A key for web search",
+    note: "Claude or OpenAI can search the web for every AI here. The company of your key gets the words of each search. A search costs about one cent, and your key pays.",
+    done: async ({ provider }) => {
+      const id = family(provider), now = await again();
+      if (!api.me) return undefined;
+      api.draw(SEARCHERS[id] ? now : { ...now, result: `${companyOf({ provider })} does not search for the others. A key from Claude or OpenAI does.` });
+      return SEARCHERS[id] && searchActs.searchWith(id, null, api);
+    } }),
   searchWith: said(async (api, id) => {
     const { sites } = await readApi(PATH);
     if (api.me) api.show(searchQuestion(id, sites?.ownYes), { label: `Let ${SEARCHERS[id].name} search`, look: "ask" });

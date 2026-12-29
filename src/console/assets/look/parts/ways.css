@@ -60,6 +60,12 @@
   color: var(--ink-2);
 }
 
+/* What the key is for, when a page asks for one. */
+.u-note {
+  margin: 10px 12px 14px;
+  color: var(--ink-2);
+}
+
 .u-way {
   display: flex;
   align-items: center;
