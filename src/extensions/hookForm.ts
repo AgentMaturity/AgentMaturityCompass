@@ -36,7 +36,8 @@ export type HookForm = z.infer<typeof hookFormBody>;
 interface Made { readonly event: NativeCommandHookEvent; readonly matcher: string; readonly why?: string; readonly seconds?: number; readonly acceptTruncatedInput?: true; readonly name: string;
   readonly script: { readonly language: keyof typeof LANGUAGES; readonly text: string } | null; readonly program?: string; readonly warnings: readonly string[] }
 
-const KEEP_LIMIT = "It looks at the names in the action. A command, a program or a search in a whole folder can still reach such a file without naming it.";
+const KEEP_LIMIT = "It looks at the names in the action. A command, a program or a search in a whole folder can still reach such a file without naming it. To close a file for searches too, name it under Secret files on the page What an AI may do.";
+const KEEP_OTHERS = "Work for another AI program is refused while this hook is on, because that program opens files by itself.";
 const NAME = /^[A-Za-z0-9._@+*/ -]+$/;
 function keepNames(names: readonly string[]): readonly string[] {
   const clean = [...new Set(names.map(name => name.trim().replace(/\/+$/, "")).filter(Boolean))];
@@ -115,7 +116,7 @@ function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>, mi
   if (form.kind === "keep") {
     const { script, ...hook } = keepAwayHook(keepNames(form.names));
     // The names of the files arrive whole, however long the text is that goes into them; a command that is too long is refused by the script.
-    return { ...hook, acceptTruncatedInput: true, why: hook.why.length > 500 ? `${hook.why.slice(0, 497)}...` : hook.why, script: { language: "sh", text: script }, warnings: [KEEP_LIMIT] };
+    return { ...hook, acceptTruncatedInput: true, why: hook.why.length > 500 ? `${hook.why.slice(0, 497)}...` : hook.why, script: { language: "sh", text: script }, warnings: [KEEP_LIMIT, KEEP_OTHERS] };
   }
   if (form.kind === "format") {
     const { script, note, ...hook } = formatter(workspace, form.formatter, mine);

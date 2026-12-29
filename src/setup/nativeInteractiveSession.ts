@@ -81,7 +81,7 @@ import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } 
 import { comesBackByItself, shortCommands, shortEnd, shortStatus, type StatusLine } from "./starterStatus.js";
 import { costsNothing, factLines, fenceMatters, inCopyWords, keyLines, type ChatFacts } from "./starterWords.js";
 import { plainLines, seesAll } from "./terminalChoices.js";
-import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
+import { attachAllowedFiles, attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { escapeExceptColour } from "../utils/terminalEscape.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
@@ -548,7 +548,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (!named) {
         // The program that answers would take these words for the /name of a skill.
         if (sent.whole(words) !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
-        const attached = attachMentionedFiles(filesAt(), words, [], new Set([...taken?.pages ?? [], ...called]), guide.agentId);
+        const attached = await attachAllowedFiles(cwd, filesAt(), words, [], new Set([...taken?.pages ?? [], ...called]), guide.agentId);
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }

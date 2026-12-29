@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./assets/look/boxes.css" />
     <link rel="stylesheet" href="./assets/look/parts/table.css" />
     <link rel="stylesheet" href="./assets/look/parts/facts.css" />
+    <link rel="stylesheet" href="./assets/look/surfaces.css" />
     <link rel="stylesheet" href="./assets/look/tool.css" />
     <script src="./assets/pageTransition.js"></script>
   </head>
@@ -21,7 +22,11 @@
       <noscript><p>AMC needs JavaScript. Turn it on for this page, then reload.</p></noscript>
       <p class="boot-note">Still blank? Press ⌘R (Ctrl+R). If it stays blank, run <code>amc doctor</code> in a terminal.</p>
       <div class="page">
-        <header class="tool-intro"><h1 class="sr">Passport</h1><p>Choose an agent and check its signed score summary before sending it to someone else.</p></header>
+        <header class="tool-intro"><h1 class="sr">Passport</h1><p>One signed file about an agent. Others can check it without your folder.</p></header>
+        <div id="first"></div>
+        <section class="card" id="check"><h2>Check one that I got</h2><p>Choose the file that somebody gave you. AMC checks it on this computer and keeps no copy.</p>
+          <label class="field-in" for="passFile">The passport file</label><input id="passFile" type="file" accept=".amcpass" data-roles="OWNER,OPERATOR" />
+          <div id="passSays" role="status"></div></section>
         <div id="ucBanner" class="banner" hidden>Starting AMC…</div>
         <p id="status" class="muted" role="status"></p>
         <div id="app"></div>

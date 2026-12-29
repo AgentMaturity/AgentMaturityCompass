@@ -202,5 +202,5 @@ describe("session export verifies offline", () => {
     writeFileSync(out, JSON.stringify(bundle));
     const tampered = spawnSync(process.execPath, [cli, "session", "verify-export", out, "--expect-monitor", monitorKeyFingerprint], { cwd: holder, env, encoding: "utf8" });
     expect(tampered.status).not.toBe(0);
-  }, 60_000);
+  }, 120_000); // five starts of the built program, 48 s on a busy runner
 });

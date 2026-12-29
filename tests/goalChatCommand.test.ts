@@ -76,11 +76,12 @@ test("rounds go on until the signed check passes, and /goal shows it from the re
   expect(said).toContain("AMC works on this in up to 5 rounds and runs the checks of this folder after each: All tests.");
   expect(said).toContain("5 rounds at most. These files must stay as they are: README.md, notes/a.txt.");
   expect(said).toContain("Round 2 of 5");
-  expect(said).toContain("The goal is reached after 2 rounds. The checks passed.");
+  // The file came from outside, so AMC says that the AI changed nothing.
+  expect(said).toContain("The checks passed after 2 rounds. The AI changed nothing. So look whether the goal is reached.");
   const last = lastGoal(workspace, "default")!;
   expect(last).toMatchObject({ text: "all tests in src/a pass", handsOff: { "README.md": expect.any(String), "notes/a.txt": expect.any(String) }, rounds: 2, decision: { round: 2, decision: "complete" } });
   expect(said).toContain(last.sessionId);
-  expect((await type("")).said).toContain("2 rounds in under a minute. Reached: the checks passed.");
+  expect((await type("")).said).toContain("The AI changed nothing.");
   expect(lastGoal(workspace, "another-agent")).toBeNull();
 }, 120_000);
 
@@ -106,7 +107,7 @@ test("the same failure three times ends it, and /goal again takes the same words
   const again = await type("again", ["2"]);
   expect(again.asked).toEqual(["Enter starts it. Or type another number of rounds, or no: "]);
   expect(again.runs).toEqual([{ prompt: "the page is green", flags: ["--delegate", "--goal-rounds", "2", "--goal-hands-off", "README.md"] }]);
-  expect(again.said).toContain("The goal is reached after 1 round.");
+  expect(again.said).toContain("The checks passed after 1 round. The AI changed nothing.");
 }, 120_000);
 
 test("a file that must stay ends the goal when it changes", async () => {

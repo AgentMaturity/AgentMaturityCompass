@@ -25,7 +25,8 @@ import { capturePurposePublication, assertPurposePublicationCurrent } from "../k
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { KeyProviderError, KEY_PROVIDER_ERRORS } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
-import { cliActor, recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
+import { changedBy, cliActor, recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
+import { OWN_PASSWORD_NEEDED, passwordMadeBy, withNewPassword } from "./firstPassword.js";
 import { pruneSessions } from "./sessionPrune.js";
 import { olderThanRule, withinRule } from "./signInTime.js";
 import { endThisComputerSessions, lockedNow, matchingSessions, pendingLogin, SIGN_IN_LOCKED, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
@@ -271,7 +272,8 @@ export interface UsersMutationOptions { onAudit?: (id: string | null) => void; a
 async function recorded<T extends UserRecord & { lentEnded?: true }>(workspace: string, action: UserChange["action"], opts: UsersMutationOptions, record: T): Promise<T> {
   if (opts.actor) {
     const id = await recordUserChange(workspace, { action, username: record.username, userId: record.userId, roles: record.roles, ...(record.lentEnded && { lentEnded: true as const }),
-      ...(action === "full-name" && { fullName: record.fullName }), ...(action === "add" && record.endsTs !== undefined && { endsTs: record.endsTs }), actor: opts.actor });
+      ...(action === "full-name" && { fullName: record.fullName }), ...(action === "add" && record.endsTs !== undefined && { endsTs: record.endsTs }),
+      ...((action === "add" || action === "password") && record.passwordFrom !== undefined && { passwordFrom: record.passwordFrom }), actor: opts.actor });
     opts.onAudit?.(id);
   }
   return record;
@@ -303,7 +305,7 @@ export function respondUsersMutationError(request: Pick<IncomingMessage, "method
   if (request.method !== "POST") return false;
   let path: string;
   try { path = new URL(request.url ?? "/", "http://local.invalid").pathname; } catch { return false; }
-  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read", "/users/full-name"].includes(path) && !path.startsWith("/api/v1/account/")) return false;
+  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read", "/users/full-name", "/auth/own-password"].includes(path) && !path.startsWith("/api/v1/account/")) return false;
   if (error instanceof UsersAuthorizationChangedError || error instanceof UsersAdminTokenRefusedError) {
     send(403, { error: error.message }); return true;
   }
@@ -409,7 +411,7 @@ export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: U
   const params = { ...input, roles: [...input.roles] };
   const added = await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
-    const record = nextUser(config.users, params);
+    const record = passwordMadeBy(nextUser(config.users, params), changedBy(opts.actor));
     keepApart(params.workspace, config.users);
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
   }, opts);
@@ -450,9 +452,11 @@ export async function setUserRolesAsync(input: Parameters<typeof setUserRoles>[0
  */
 export async function setUserPasswordAsync(input: { workspace: string; username: string; password: string }, opts: UsersMutationOptions = {}): Promise<UserRecord> {
   const params = { ...input };
+  let madeBy: string | undefined;
   const updated = await mutateUsersConfigAsync(params.workspace, current => withChangedUser(current!, params.username, (user) => {
     if (user.status !== "ACTIVE") throw new UsersAccountOffError(user.username);
-    return { ...user, passwordHash: hashPassword(params.password, { username: user.username }), passwordChangedTs: Math.max(Date.now(), (user.passwordChangedTs ?? 0) + 1) };
+    madeBy = user.passwordFrom;
+    return withNewPassword(user, params.password, changedBy(opts.actor));
   }, false), opts);
   // The password is saved. What fails from here on must not look like a password that was not.
   try { revokeUserSessions(params.workspace, updated.userId); }
@@ -460,7 +464,8 @@ export async function setUserPasswordAsync(input: { workspace: string; username:
     process.stderr.write(`AMC: the old sign-ins of ${updated.username} could not be marked as ended (${error instanceof Error ? error.message : String(error)}). `
       + "They no longer work, because the password is new.\n");
   }
-  return recorded(params.workspace, "password", opts, updated);
+  await recorded(params.workspace, "password", opts, { ...updated, passwordFrom: updated.passwordFrom ?? madeBy });
+  return updated;
 }
 
 /** The owner reads on the next full sign-in that a link of this computer opened the chats. */
@@ -746,6 +751,8 @@ function verifyStoredSession(params: {
       return { ok: false, payload: null, error: "password changed" };
     }
     if (olderThanRule(verified.payload, users.signIn)) return { ok: false, payload: null, error: "session expired" };
+    // Nothing goes on with a password that somebody else knows, only the sign-in itself.
+    if (user.passwordFrom !== undefined && !requirePending) return { ok: false, payload: verified.payload, error: OWN_PASSWORD_NEEDED };
   }
   // Last, so that a locked sign-in is one that would count without the lock.
   if (lockedNow(session)) return { ok: false, payload: verified.payload, error: SIGN_IN_LOCKED };
@@ -762,7 +769,7 @@ export function signInFrom(workspace: string, cookies: string | undefined): stri
   if (!own || !before) return own || before;
   const live = (token: string) => {
     const { ok, error } = verifyTrackedSessionToken({ workspace, token, acceptScope: ["this_computer", "a4_comment"] });
-    return ok || error === SIGN_IN_LOCKED;
+    return ok || error === SIGN_IN_LOCKED || error === OWN_PASSWORD_NEEDED;
   };
   return !live(own) && live(before) ? before : own;
 }

@@ -30,6 +30,18 @@ While AMC is locked, every request of this sign-in gets 401 with the code `LOCKE
 
 What a lock does not do: somebody who can open the files of this computer can still read them, so use the lock of your computer too. Whoever types `amc` in a terminal here can still open the chats by a link. A sign-in by a link, by a company or in a hosted workspace has no password here, so it cannot be locked. Sign out instead.
 
+## A password of your own at the first sign-in
+
+When an owner invites you, adds your account on the page or sets a new password for you, the owner knows that password. So it does not count as yours. At your next sign-in AMC asks you for one of your own, before anything else. Then you are where you wanted to go. The new password has to differ from the one you were given.
+
+Until then this sign-in can do two things: choose an own password, or sign out. A yes or a no with it counts nowhere. Every other request gets 401 with the code `OWN_PASSWORD_FIRST`, also from a program that uses the sign-in. In a terminal AMC says the same, and `amc up` gives the address for signing in instead of a link. There `amc user password <you>` sets an own password: type the new one twice, then the one you were given. **People and roles** shows **No own password yet** beside the name.
+
+AMC asks nothing of an account that somebody made in the terminal with `amc user add`, or that an older AMC made. That changes when an owner sets a new password for it. People who sign in through a company or in a hosted workspace have no password here, so nothing changes for them.
+
+What this does not do: AMC cannot see who types. An owner who uses the first password before you do could choose the next one too. Then the one you were given does not work any more, and a signed row says when that happened. So use it soon, and ask the owner when it does not work.
+
+The signed list of accounts keeps the name of the person who made the password, and `GET /users` gives it as `passwordFrom`. Signed rows say who made the first password, who set a new one and when you chose your own. Every AMC that opens this folder must have this version. An older one drops the name when it saves the list. `POST /auth/own-password` takes `password` and `newPassword`.
+
 ## A second step at the sign-in
 
 An owner always signs in with the password and six numbers from an app on the phone. Everybody else can add this second step in **Your profile**, **How you sign in**, **Add a second step**: type your password, scan the picture, type the six numbers and keep the eight recovery codes. Your other sign-ins end. In a terminal AMC asks for the six numbers too.

@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 import chalk from "chalk";
+import { safety } from "../cliFormat.js";
 import { MCP_HASHES_AUDIT, recordedMcpHashScans } from "../enforce/untrustedInputGuard.js";
 import { openLedger } from "../ledger/ledger.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
@@ -68,11 +69,10 @@ export function runMcpLedgerCli(params: {
     console.log(JSON.stringify(receipt, null, 2));
     return;
   }
-  const riskColor: Record<string, string> = { CLEAN: "#2ecc40", REVIEW: "#ff851b", BLOCK: "#e05d44" };
   console.log(chalk.bold.cyan("\n🔐  MCP Trust Ledger"));
   console.log(chalk.gray("Servers:"), receipt.serverCount);
   console.log(chalk.gray("Lowest level:"), receipt.lowestLevel);
-  console.log(chalk.gray("Aggregate:"), chalk.hex(riskColor[receipt.aggregateRisk] ?? "#555").bold(receipt.aggregateRisk));
+  console.log(chalk.gray("Aggregate:"), safety(receipt.aggregateRisk, receipt.aggregateRisk));
   for (const entry of receipt.entries) {
     const badge = entry.criticalFindings > 0 ? chalk.red("CRITICAL") : entry.highFindings > 0 ? chalk.yellow("HIGH") : chalk.green("ok");
     console.log(`  ${entry.securityLevel} ${badge} ${entry.serverName ?? entry.path} (${entry.toolCount} tools)`);

@@ -130,7 +130,7 @@ test("/compact parts shows each part on one line and takes consecutive numbers b
   const { prompts, lines, problems } = await chat("old", "/compact parts", "one,two", "1,3", "1 – 2", "note.md", "shorter");
   expect(problems).toEqual([]);
   const start = lines.findIndex(line => line.includes("The parts of this chat"));
-  expect(start).toBeGreaterThanOrEqual(0);
+  expect(start).not.toBe(-1);
   expect(lines.slice(start + 1, start + 4).map(line => line.trim().replace(/ +/g, " "))).toEqual([
     "1 Answer 1 KB", "2 Result of a step not kept any more", "3 Picture 42 bytes"
   ]);

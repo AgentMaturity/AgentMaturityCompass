@@ -69,10 +69,15 @@ function parseCommandHookMatcher(matcher: string): readonly string[] | "*" {
   }
   return tokens;
 }
+/** What AMC's own hook "Keep the AI away from certain files" listened to at first, and what it listens to now. A hook that was made at first listens to all of it too. */
+export const FIRST_KEEP_AWAY = "fs.read|fs.write|fs.edit|apply_patch|ls|glob|grep|bash|job_start|terminal_open|terminal_send";
+export const KEEP_AWAY = `${FIRST_KEEP_AWAY}|folder_read|skill.load|mcp_*|acp_delegate*`;
+/** `folder_read` reads, lists and searches in a folder beside this one. A hook for one of these three is meant for it as well, or it would look away there. */
+const BESIDE = ["folder_read", "fs.read", "ls", "grep"];
 export function commandHookMatches(matcher: string, toolName: string): boolean {
-  const parsed = parseCommandHookMatcher(matcher);
+  const parsed = parseCommandHookMatcher(matcher === FIRST_KEEP_AWAY ? KEEP_AWAY : matcher), names = toolName === BESIDE[0] ? BESIDE : [toolName];
   if (parsed === "*") return true;
-  return parsed.some(token => token.endsWith("*") ? toolName.startsWith(token.slice(0, -1)) : token === toolName);
+  return parsed.some(token => names.some(name => token.endsWith("*") ? name.startsWith(token.slice(0, -1)) : token === name));
 }
 
 const commandSchema = z.union([

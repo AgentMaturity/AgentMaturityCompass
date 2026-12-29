@@ -31,6 +31,7 @@ const HUMAN_ANALYZER_PATHS = new Set([
   "/api/v1/policy/ai-rules/bring",
   "/api/v1/policy/scope-templates/compile",
   "/api/v1/policy/action/evidence-logic/compile",
+  "/api/v1/evidence/check",
   "/api/v1/governor/check",
   "/api/v1/governor/explain",
   "/api/v1/sandbox/docker-args",

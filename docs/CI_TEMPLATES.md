@@ -16,7 +16,7 @@ Make it trivial to answer:
 To run the current source instead, replace the install line with `curl -fsSL https://agentmaturity.co/install-source.sh | sh`. Two steps are stricter there:
 
 - `amc doctor --strict` ends with exit 1 until `amc firewall enable` has written a signed firewall policy. That command needs `AMC_VAULT_PASSPHRASE`.
-- `amc assurance run` needs a model to test: set `AMC_ASSURANCE_MODEL` or pass `--model`. Without one it ends with exit 2.
+- `amc assurance run` needs an AI to test: pass `--ai ollama/llama3.2`, or name the one of the gateway with `--model` or `AMC_ASSURANCE_MODEL`. Without one it ends with exit 2.
 
 ---
 

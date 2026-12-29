@@ -1,5 +1,6 @@
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
+import { table } from "../look/parts/table.js";
 import { read } from "../home/read.js";
 import { planUrl, stamp } from "../home/facts.js";
 import { stillHere } from "../self/reads.js";
@@ -92,7 +93,7 @@ function position(rule) {
 function edit(s) {
   const own = s.own;
   if (!own || own.agentId !== s.id || !own.kinds?.length) return "";
-  return html`<details id="own"><summary>Rules for this agent</summary><p>${own.sentence} ${own.savedBy}</p>
+  return html`<details id="own" ${location.hash === "#own" && html`open`}><summary>Rules for this agent</summary><p>${own.sentence} ${own.savedBy}</p>
     ${own.kinds.map(k => html`<p>${action(k.actionClass)} · House · ${position(k.house)} · This agent · ${position(k.agent)}</p>`)}
     ${role(s,"OWNER") && s.kill?.active === false && s.freeze?.active === false ? html`<form data-act="reviewRules">
     ${own.kinds.map(({actionClass:k}) => html`<label for="kind-${k}">${action(k)}</label>
@@ -104,6 +105,13 @@ function edit(s) {
       ${submit("Review changes")}</form>` : html`<p>Only an owner can change these rules while work is open.</p>`}</details>`;
 }
 
+/** The list of the page "What an AI may do", in its words, as on the card of Enforce beside the chat. */
+function listed({ may }) {
+  const rows = (may?.facts ?? []).filter(({ label }) => /^(?:Without a question|Asks first|Not allowed|Off in )/.test(label));
+  return rows.length > 0 && html`<section class="r-house"><h2>What it may do in this folder</h2>
+    ${table(["What AMC does","Steps"],rows.map(({ label,value }) => [label,value]))}</section>`;
+}
+
 export function view(s) {
   return tab(s,title,a => {
     if (a.watched) return html`<h1>AMC only watches ${a.name}.</h1><p>AMC cannot stop this program.</p>
@@ -113,15 +121,16 @@ export function view(s) {
     const rows = Array.isArray(s.rules?.outcomes) ? boardRows(s.rules) : [];
     const short = s.rules?.agentId === s.id && s.rules.policy === "signed" && openWork(s) && !a.stopped &&
       (a.registered || a.project) && inShort(rows);
-    return html`<div class="r-lead"><header class="lede"><h1>${short || version(s,a.project)}</h1>
+    return html`<div class="r-lead"><header class="lede"><h1>${short && s.may?.says || short || version(s,a.project)}</h1>
       ${short && a.project && html`<p>${version(s,a.project)}</p>`}
       <p>What the agent may do here. Stops and limits can change the answer.</p></header>
       ${pending ? btn("Read the request and decide", { to: planUrl(a.project), go:true }) :
         offerSwitch ? btn("Review working rules",{act:"previewWorking",go:true}) :
-        btn("House rules", { to:"./house-rules", go:true })}</div>
-      ${(pending || offerSwitch) && html`<a class="r-link" href="./house-rules">House rules</a>`}
+        s.may ? btn("Change what it may do", { to:"./ai-rules", go:true }) : btn("House rules", { to:"./house-rules", go:true })}</div>
+      ${(pending || offerSwitch || s.may) && html`<a class="r-link" href="./house-rules">House rules</a>`}
       ${!a.registered && !a.project && html`<p>AMC could not confirm this agent. These results alone do not show it exists.</p>`}
-      ${a.project && html`<h2>House rules</h2>`}${board(s,a,rows)}
+      ${listed(s)}
+      <details><summary>Kinds of actions in the house rules</summary>${board(s,a,rows)}</details>
       <p>House rules hold for every agent that works through AMC. An agent can have stricter rules.</p>
       ${s.controls === null && html`<p>AMC could not check the approval rules.</p>`}
       ${edit(s)}${plan(s,a.project)}
@@ -136,8 +145,9 @@ export function view(s) {
 
 export async function more(api,a) {
   const s = api.state;
-  const controls = await get("/api/v1/policy/controls").catch(() => null);
-  const patch = { controls };
+  const [controls,may] = await Promise.all([get("/api/v1/policy/controls").catch(() => null),
+    a.watched ? null : get("/api/v1/surfaces/enforce?agentId=" + enc(s.id)).then(answer => answer.card,() => null)]);
+  const patch = { controls,may };
   if (a.project) {
     Object.assign(patch, await read("gates",s));
     if (a.live) patch.releases = await get(projectPath(a.project) + "/releases").catch(() => null);

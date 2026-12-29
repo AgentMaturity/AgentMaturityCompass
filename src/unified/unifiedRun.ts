@@ -12,7 +12,9 @@ import { MODULE_WEIGHTS, diagnosticPercent, referenceCeiling, shieldCounts, weig
 import { getQuestionSet } from "../diagnostic/questionSets.js";
 import { gradeContext } from "../diagnostic/questionApplicability.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
+import { resolveAgentResponder } from "../assurance/agentResponder.js";
 import { runAssurance } from "../assurance/assuranceRunner.js";
+import { FIRST_TEST } from "../assurance/testAi.js";
 import type { DiagnosticReport, AssuranceReport } from "../types.js";
 import { listAssurancePacks } from "../assurance/packs/index.js";
 import { vaultExists } from "../vault/vault.js";
@@ -219,6 +221,8 @@ async function runScoreModule(params: {
 
 async function runShieldModule(workspace: string, agentId: string): Promise<ModuleResult> {
   try {
+    // Without the name of an AI no test can run. This says so before a run begins.
+    if (!process.env.AMC_ASSURANCE_MODEL?.trim()) await resolveAgentResponder({ workspace, agentId });
     const report: AssuranceReport = await runAssurance({
       workspace,
       runAll: true,
@@ -273,16 +277,18 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean, agentId: s
     const potentialGain = ((90 - mod.score) * weight);
 
     if (mod.name === "Shield" && mod.score < 80) {
+      // Without an AI to ask no test ran, so there is nothing to repair yet. The step is the one of the card (src/surfaces/read/shield.ts).
+      const untested = mod.status === "failed";
       fixes.push({
-        action: `Fix ${mod.issues.length} Shield failure${mod.issues.length === 1 ? "" : "s"}`,
+        action: untested ? "Test the AI of your agent" : `Fix ${mod.issues.length} Shield failure${mod.issues.length === 1 ? "" : "s"}`,
         impact: `Shield → ${scoreToGrade(Math.min(100, mod.score + 20))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc shield analyze <skill-file>",
+        command: untested ? `amc assurance run --agent ${agentId} --pack ${FIRST_TEST}` : "amc shield analyze <skill-file>",
         priority: potentialGain,
       });
     }
     if (mod.name === "Score" && mod.score < 80) {
       fixes.push({
-        action: `Improve weakest dimensions`,
+        action: "Improve the weakest areas",
         impact: `Score → ${scoreToGrade(Math.min(100, mod.score + 15))} (+${potentialGain.toFixed(1)} overall)`,
         command: `amc --agent ${agentId} improve`,
         priority: potentialGain,
@@ -290,9 +296,9 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean, agentId: s
     }
     if (mod.name === "Comply" && mod.score < 70) {
       fixes.push({
-        action: "Map compliance controls to evidence",
+        action: "See what each law or standard still needs",
         // No category can pass in this version (NO_PASS_YET), so no command here brings a better grade.
-        impact: "Shows which evidence is missing. No category can pass in this version of AMC, so the grade stays.",
+        impact: "It shows which records are missing. No point can pass in this version of AMC, so the grade stays.",
         command: mod.nextCommand,
         priority: potentialGain,
       });
@@ -316,7 +322,7 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean, agentId: s
     if (mod.name === "Vault" && mod.score < 60) {
       // H3: an initialized vault never needs `amc vault init`; what failed there is the ledger verdict.
       fixes.push({
-        action: hasVault ? "Diagnose the failed ledger verification" : "Initialize signing vault",
+        action: hasVault ? "Find out why the records do not pass their check" : "Make the store for keys",
         impact: `Vault → ${scoreToGrade(Math.min(100, mod.score + 50))} (+${potentialGain.toFixed(1)} overall)`,
         command: hasVault ? "amc verify --repair" : "amc vault init",
         priority: potentialGain,
@@ -324,7 +330,7 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean, agentId: s
     }
     if (mod.name === "Passport" && mod.score < 50) {
       fixes.push({
-        action: "Generate agent passport credential",
+        action: "Make a passport for this agent",
         impact: `Passport → B+ (+${potentialGain.toFixed(1)} overall)`,
         command: `amc passport create --scope agent --id ${agentId} --out .amc/passport/exports/${agentId}.amcpass`,
         priority: potentialGain * 0.5, // lower priority

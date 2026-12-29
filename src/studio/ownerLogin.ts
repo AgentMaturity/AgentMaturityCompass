@@ -8,6 +8,7 @@ import { activeUserRecord, authenticateUser, createPasswordSession, listVerified
 import { factorAccount, phoneLinked, SECOND_STEP_LOST, secondStepOf, type LinkPhone } from "../auth/secondStep.js";
 import { needsSecondStep, normalizeUsername, type UserRecord } from "../auth/userSchema.js";
 import { nameForRecord } from "../auth/passwordRecoveryWords.js";
+import { OWN_PASSWORD_NEEDED } from "../auth/firstPassword.js";
 import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
 import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -28,7 +29,7 @@ function previousBrowserSignIn(workspace: string, cookies?: string): string | nu
   }
   const current = verifyTrackedSessionToken({ workspace, token, acceptScope: "this_computer" });
   if (current.payload?.scope === "this_computer") return null;
-  if (current.error === "session expired" || current.error === "session revoked") return null;
+  if (current.error === "session expired" || current.error === "session revoked" || current.error === OWN_PASSWORD_NEEDED) return null;
   if (!current.ok) throw new SignInChanged();
   return token;
 }

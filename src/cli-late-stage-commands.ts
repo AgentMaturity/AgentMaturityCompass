@@ -1,4 +1,4 @@
-import { success } from "./cliFormat.js";
+import { success, warning } from "./cliFormat.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import chalk from "chalk";
@@ -1402,7 +1402,7 @@ export function registerLateStageCliCommands({
         console.log(`  Tier:      ${success(result.tierLabel)} (${result.tier})`);
         if (result.org) console.log(`  Org:       ${chalk.reset(result.org)}`);
         if (result.expiresAt) console.log(`  Expires:   ${chalk.gray(result.expiresAt)}`);
-        if (result.graceDaysRemaining > 0) console.log(`  Grace:     ${chalk.hex("#f59e0b")(`${result.graceDaysRemaining} days remaining`)}`);
+        if (result.graceDaysRemaining > 0) console.log(`  Grace:     ${warning(`${result.graceDaysRemaining} days remaining`)}`);
       }
       for (const err of result.errors) console.log(`  ${chalk.yellow("note:")} ${err}`);
       console.log(chalk.gray("  An enterprise licence gates no AMC feature and never changes a result.\n"));

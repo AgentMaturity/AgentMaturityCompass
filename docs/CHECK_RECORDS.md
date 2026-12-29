@@ -16,6 +16,8 @@ Your yes holds for one year, and the command names the last day. Type it again b
 
 On the page, an owner opens the menu under the initials, chooses **Folders** and presses **Confirm the key**. The same button stands on **Schedules**. It does the same as the first command. Keep a copy of the fingerprint outside the folder.
 
+The page **Evidence** says under the list whether a record is missing from the chain, and when AMC looked last. Press **Check again** to repeat the check. It reads the seals of all records, not the stored texts, and everybody who may read the records may ask for it.
+
 ## What the answers mean
 
 | It says | It means | Do this |

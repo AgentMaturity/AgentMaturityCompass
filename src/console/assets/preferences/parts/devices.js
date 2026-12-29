@@ -4,6 +4,7 @@ import { apiNativeRequest, apiPost } from "../../api.js";
 import { clock } from "../../look/dates.js";
 import { fill, html } from "../../look/html.js";
 import { btn, cmd } from "../../look/kit.js";
+import { addresses } from "../../people/facts.js";
 import { plainErrorText } from "../../plainError.js";
 import { close } from "../../self/parts.js";
 import { note } from "./note.js";
@@ -36,9 +37,6 @@ const form = (data) => html`<form class="y-invite" data-act="devices-save"><h2>O
   <label>Your password<input id="devPassword" name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
   <p id="devResult" class="y-wrong" role="alert"></p>
   <div class="actions"><button type="submit" class="btn go">Save</button>${close("Not now")}</div></form>`;
-
-/** The addresses for the other computer. They work only while the network is let in. */
-const addresses = ({ networks, chosen, now }) => networks.filter(({ cidr }) => chosen.includes(cidr)).map(({ address }) => `http://${address}:${now.port}/console/login`);
 
 export const devices = {
   id: "devices", group: "computer",

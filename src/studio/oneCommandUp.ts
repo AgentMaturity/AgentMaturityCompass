@@ -9,6 +9,7 @@
 import { ensureInstantVaultMode } from "../cli/instantVaultMode.js";
 import { peopleState } from "../auth/firstPerson.js";
 import { existsSync } from "node:fs";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import chalk from "chalk";
 import inquirer from "inquirer";
 import { trustForUpstreams, waitingUpstreams } from "../gateway/folderUpstreams.js";
@@ -89,8 +90,9 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
   if ((remember || envOptOut) && vaultExists(workspace)) {
     // A new passphrase cannot open the vault that exists; remembering one would only replace the right one.
     const looked = envOptOut ? "AMC_VAULT_PASSPHRASE (remembering is disabled by AMC_VAULT_REMEMBER=0)" : `AMC_VAULT_PASSPHRASE or in ${rememberedStores()}`;
-    throw new Error(`This workspace already has a vault, and no passphrase for it was found in ${looked}. `
-      + "Run: export AMC_VAULT_PASSPHRASE='<the vault passphrase>', then amc up again.");
+    const kept = localVaultPassphrasePath(workspace);
+    throw new Error(`This workspace already has a vault, and no passphrase for it was found in ${looked}. ${pathExists(kept) ? `AMC keeps it in ${kept} and uses it only after your yes. ` : ""}`
+      + "Type amc up in a terminal, and AMC opens the folder there. Without a terminal, run: export AMC_VAULT_PASSPHRASE='<the vault passphrase>', then amc up again.");
   }
   if (remember) {
     // LIVE-VAULT-03: generated only into a store that outlives this job, and never printed.
@@ -192,11 +194,15 @@ function nonInteractivePassphraseError(lead?: string): Error {
   ].join("\n"));
 }
 
+/** The command of a card without the name "default", where it means the same agent without it. With several agents AMC asks for the name. */
+function withoutDefault(workspace: string, command: string): string {
+  try { return chosenAgentId(workspace) === "default" ? command.replace("--agent default ", "") : command; } catch { return command; }
+}
+
 /** Keep the displayed score on the same evidence rules as Studio. Never fall back to an older level. */
 export async function printUpSummary(workspace: string, state: import("./studioState.js").StudioState,
   linked: boolean, alreadyRunning: boolean): Promise<boolean> {
-  // `own`: the folder has its own agent alone, and nobody gave that one a name.
-  const { currentAgent: agentId } = state, own = agentId === "default" && agentsSetUp(workspace).length < 2;
+  const { currentAgent: agentId } = state;
   if (!linked) {
     const host = state.host === "::1" ? "[::1]" : state.host;
     const message = alreadyRunning ? "AMC is already running in this folder." : "AMC is running.";
@@ -211,6 +217,8 @@ export async function printUpSummary(workspace: string, state: import("./studioS
   if (state.untrustedConfig) {
     process.stderr.write("AMC could not check some signed settings. Type amc doctor.\n");
   } else {
+    // A person who never named an agent does not read a name.
+    const named = agentId !== "default" || agentsSetUp(workspace).length > 1, from = named ? ` from ${agentId}` : "";
     try {
       const { listApprovalInbox } = await import("../approvals/approvalInbox.js");
       let incomplete = false;
@@ -218,24 +226,11 @@ export async function printUpSummary(workspace: string, state: import("./studioS
         // After a change of the rules, AMC cannot check a finished question any more. It waits for nobody.
         onInvalidContext: ({ status, expiresTs }) => { incomplete ||= (status === "PENDING" || status === "QUORUM_MET") && expiresTs > Date.now(); } });
       if (incomplete) throw new Error();
-      process.stdout.write(own ? `${rows.length === 0 ? "Nothing waits" : rows.length === 1 ? "1 question waits" : `${rows.length} questions wait`} for your yes.\n`
-        : `${agentId} has ${rows.length || "no"} ${rows.length === 1 ? "request" : "requests"} waiting for approval.\n`);
+      process.stdout.write(`${rows.length === 0 ? `Nothing${from} waits` : rows.length === 1 ? `1 request${from} waits` : `${rows.length} requests${from} wait`} for your yes.\n`);
     } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }
-    let score = "not checked yet.";
-    let step = latest ? "" : " To score this folder: amc run";
-    if (latest) {
-      const { agentAssessmentStatus } = await import("./agentAssessment.js");
-      const assessment = agentAssessmentStatus(workspace, agentId);
-      const result = assessment.latest;
-      if (result && result.runId === latest.runId && result.level !== null) {
-        score = `L${result.level} (${result.claimKind === "independently_reviewed" ? "checked by an outsider" : "recorded by AMC"})`;
-      } else if ("reason" in assessment && assessment.reason === "MONITOR_UNPINNED") {
-        if (linked) step = " Check the signing key with amc trust pin-monitor.";
-      } else if (!result || result.runId !== latest.runId || !result.reasons.includes("NO_ACCEPTED_EVIDENCE")) {
-        score = "unavailable. Check the records with amc verify";
-      } else step = " To score this folder: amc run";
-    }
-    process.stdout.write(`Latest score${own ? "" : ` for ${agentId}`}: ${score}${step}\n`);
+    // The same sentence and the same next step as on the card Score beside a chat.
+    const { surfaceCard } = await import("../surfaces/surfaceCards.js"), { says, steps: [step] } = await surfaceCard("score", { workspace, agentId, sees: "all" });
+    process.stdout.write(`${named ? `${agentId}: ` : ""}${says}${step?.command === undefined ? "" : ` ${step.label}: amc ${withoutDefault(workspace, step.command)}`}\n`);
   }
   if (!linked) process.stdout.write("To stop AMC, type amc down. More addresses: amc status.\n");
   return !!latest;
@@ -279,9 +274,9 @@ export async function runFirstBaselineIfNeeded(params: {
   if (params.hasLatestRun || !params.baseline) {
     return;
   }
-  console.log(chalk.bold("\nNo prior assessment found — running the first 8-surface baseline (amc run)..."));
+  console.log(chalk.bold("\nAMC has not looked at this agent yet, so it does that now, once (amc run)."));
   try {
-    const { unifiedRun, renderUnifiedResult } = await import("../unified/index.js");
+    const { unifiedRun, renderUnifiedResult, surfaceCards } = await import("../unified/index.js");
     const instant = params.ensureInstantWorkspace(params.workspace, params.agentId);
     const baseline = await unifiedRun({
       workspace: params.workspace,
@@ -293,7 +288,7 @@ export async function runFirstBaselineIfNeeded(params: {
       createdAgentContext: instant.createdAgentContext,
       vaultReason: instant.vault.reason
     });
-    console.log(renderUnifiedResult(baseline, { ci: false, firstRun: true }));
+    console.log(renderUnifiedResult(baseline, { ci: false, firstRun: true, cards: await surfaceCards({ workspace: params.workspace, agentId: params.agentId, sees: "all" }) }));
     if (baseline.diagnosticRunId) {
       // Studio built its dashboard before this first run existed; rebuild the directory it serves.
       try {
@@ -302,7 +297,7 @@ export async function runFirstBaselineIfNeeded(params: {
         console.log(chalk.yellow(`Dashboard not refreshed: ${error instanceof Error ? error.message : String(error)}. Run \`amc dashboard build\`.`));
       }
     }
-    console.log(chalk.green("\u2713 Baseline complete — your first score is saved. Follow \"What to do next\" above."));
+    console.log(chalk.green("\u2713 The first look is saved. The next steps stand above, under \"What to do next\"."));
   } catch (error) {
     console.log(chalk.yellow(`Baseline assessment could not run: ${error instanceof Error ? error.message : String(error)}. Run \`amc run\` manually.`));
   }

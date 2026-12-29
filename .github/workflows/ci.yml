@@ -41,11 +41,12 @@ jobs:
             }
 
   # The instrumented suite outgrew one runner (it hit the 45-minute step limit on 2026-11-03, one of six
-  # shards hit it again on 2026-12-01, and two of eight on 2026-12-24), so it runs in twelve
+  # shards hit it again on 2026-12-01, two of eight on 2026-12-24, and two of twelve on slow runners on
+  # 2026-12-29), so the limit is 60 minutes, and it runs in twelve
   # shards per Node version. Each shard writes a blob report; build-test merges them and enforces coverage once.
   test-shard:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -118,7 +119,7 @@ jobs:
       # Runner log lines are cut at 4,096 bytes for the reason given at build-test's merge step; the full log is uploaded.
       - name: Test shard
         if: github.event_name != 'pull_request' || matrix.node-version == '22'
-        timeout-minutes: 45
+        timeout-minutes: 60
         shell: bash
         env:
           AMC_COVERAGE_SHARD: "1"
