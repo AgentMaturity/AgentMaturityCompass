@@ -40,7 +40,7 @@ export function acpSupportsImageInput(route?: AcpPromptRoute): boolean {
     || (route.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2)
       && route.capabilities.protocol === "gemini-generate-content")
     || (route.encoderId === DEEPSEEK_CHAT_ID && route.encoderVersion === 3 && route.capabilities.protocol === "deepseek-chat-completions")
-    || (route.encoderId === OLLAMA_CHAT_ID && route.encoderVersion === 1 && route.capabilities.protocol === "ollama-chat");
+    || (route.encoderId === OLLAMA_CHAT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2) && route.capabilities.protocol === "ollama-chat");
 }
 
 /** Gemini's documented MIME intersection is narrower than the native codec.

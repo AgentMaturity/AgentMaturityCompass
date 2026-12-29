@@ -332,8 +332,11 @@ function readsStoredContent(value: unknown): boolean {
 export function requestTokenCeiling(requestBody: Buffer, url?: string): number | null {
   let body: unknown;
   try { body = JSON.parse(requestBody.toString("utf8")); } catch { return null; }
-  if (!record(body) || !Object.keys(body).every(key => CEILING_FIELDS.has(key))) return null;
+  if (!record(body)) return null;
   const config = body.generationConfig, options = body.options;
+  // Ollama refusing a long prompt cannot raise its output limit.
+  const refusesLongChat = body.truncate === false && record(options) && Number.isSafeInteger(options.num_predict) && Number(options.num_predict) > 0;
+  if (!Object.keys(body).every(key => CEILING_FIELDS.has(key) || (key === "truncate" && refusesLongChat))) return null;
   if (!onlyKnown(config, GEMINI_CONFIG_FIELDS) || !onlyKnown(options, OLLAMA_OPTION_FIELDS) || readsStoredContent(body)) return null;
   const configValue = (key: string) => (record(config) ? config[key] : undefined);
   if ([body.n, body.best_of, configValue("candidateCount")].some(count => count !== undefined && count !== 1)) return null;

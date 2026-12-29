@@ -274,14 +274,14 @@ const OVERFLOW_MESSAGES: readonly RegExp[] = Object.freeze([
   /^the input token count \(\d+\) exceeds the maximum number of tokens allowed\b/i,
   /^prompt contains \d+ tokens\b.{0,80}\btoo large for model with \d+ maximum context length\b/i,
   /^the input length exceeds the context length\b/i,
-  // llama.cpp's server, and LM Studio when the instruction alone is longer than what it loaded the model for.
+  // Ollama, llama.cpp's server, and LM Studio when the instruction alone is longer than what it loaded the model for.
   /^(?:the )?request (?:\(\d+ tokens\) )?exceeds the available context size\b/i,
   /^the number of tokens to keep from the initial prompt is greater than the context length\b/i
 ]);
 /** The excess is the requested output, which compaction cannot shrink: not a recoverable overflow. */
 const OUTPUT_EXCESS = /\b(?:max_tokens|max_completion_tokens|max_output_tokens|output tokens?)\b/i;
 
-/** `code`, `type` and `message` of a provider's error object (`{error:{...}}`, `[{error:{...}}]` or flat); a non-JSON body is the message. */
+/** The provider's structured error, a flat message, or Ollama's string error. A non-JSON body is the message. */
 function providerErrorFields(detail: string): { readonly code: string; readonly message: string } {
   let parsed: unknown;
   try { parsed = JSON.parse(detail); } catch { return { code: "", message: detail.trim() }; }
@@ -289,7 +289,7 @@ function providerErrorFields(detail: string): { readonly code: string; readonly 
   const outer = first !== null && typeof first === "object" ? first as Record<string, unknown> : {};
   const error = outer.error !== null && typeof outer.error === "object" ? outer.error as Record<string, unknown> : outer;
   const text = (value: unknown): string => typeof value === "string" ? value : "";
-  return { code: text(error.code), message: text(error.message).trim() };
+  return { code: text(error.code), message: text(error.message).trim() || text(outer.error).trim() };
 }
 
 /**

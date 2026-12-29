@@ -143,7 +143,7 @@ describe("P05 Ollama signed lifecycle (unexecuted)", () => {
       if (payload.status !== "ok") throw new Error("Missing recorded arguments");
       expect(payload.bytes.toString()).toBe(RAW);
       expect(JSON.parse(row.meta_json)).toMatchObject({ toolCallId: offered[index]!.id, toolName: offered[index]!.name,
-        providerName: { version: 1, headerEventId: first.headerEventId, encoderId: "ollama-chat", encoderVersion: 1 } });
+        providerName: { version: 1, headerEventId: first.headerEventId, encoderId: "ollama-chat", encoderVersion: 2 } });
     }
     result(h.writer, offered[0]!, true); result(h.writer, offered[1]!);
     h.finishStep(first); h.writer.startStep();
@@ -260,40 +260,70 @@ import { DEFAULT_AGENT_LOOP_CONFIG } from "../src/agent/loopTypes.js";
 import { DEFAULT_RETRY_RUNTIME } from "../src/agent/requestRetry.js";
 import { StubToolSeam } from "./helpers/agentLoopHarness.js";
 
+import { nativeRouteFor } from "../src/cli-agent-options.js";
+import { chatSse, runtimeHarness } from "./helpers/fixtureProviderHarness.js";
+
 test.each([
-  { window: 11, summarize: true, keepRecentSteps: 2, extra: 1 },
-  { window: 12, summarize: true, keepRecentSteps: 2, extra: 0 },
-  { window: 11, summarize: false, keepRecentSteps: 2, extra: 0 },
-  { window: 11, summarize: true, keepRecentSteps: 6, extra: 0 }
-])("Ollama keeps the latest exchange and shortens an earlier answer once only over its limit (%j)", async ({ window, summarize, keepRecentSteps, extra }) => {
+  { window: 9, summarize: true, keepRecentSteps: 2, extra: 1 },
+  { window: 10, summarize: true, keepRecentSteps: 2, extra: 0 },
+  { window: 9, summarize: false, keepRecentSteps: 2, extra: 0 },
+  { window: 9, summarize: true, keepRecentSteps: 6, extra: 0 }
+])("a local server reporting more than its window gets one summary and keeps the latest exchange (%j)", async ({ window, summarize, keepRecentSteps, extra }) => {
   const older = "Work already finished. ".repeat(60);
-  const h = harness([response([], { text: older }), response([], { text: "Current answer." }),
-    ...(extra ? [response([], { text: "Earlier work." })] : []), response()]);
-  const route = h.spec(null);
+  const h = await runtimeHarness({ model: MODEL, route: origin => nativeRouteFor("lmstudio", { baseUrl: origin }, MODEL), params: { max_tokens: 64 },
+    responses: [older, "Current answer.", ...(extra ? ["Earlier work."] : []), "Done."].map(text => chatSse({ text })) });
+  const route = h.spec();
+  const next = () => {
+    h.session.endTurn({ reason: "complete" });
+    h.session.sealTurn();
+    h.session.startTurn({ trigger: "user" });
+    h.session.recordUserMessage("Keep the complete history.");
+    h.session.startStep();
+  };
   const first = h.runtime.prepare(route);
   await drain(first.stream());
   h.finishStep(first);
-  h.laterUser();
+  next();
   const second = h.runtime.prepare(route);
   await drain(second.stream());
   const ended = h.finishStep(second);
   const compaction = { ...DEFAULT_COMPACTION, contextWindowTokens: window, summarize, keepRecentSteps };
   const compactor = new AutoCompactor(compaction, {
-    route, session: h.writer, llm: h.runtime, tools: new StubToolSeam({}), systemPromptEventId: route.systemPromptEventId,
+    route, session: h.session, llm: h.runtime, tools: new StubToolSeam({}), systemPromptEventId: route.systemPromptEventId,
     config: { ...DEFAULT_AGENT_LOOP_CONFIG, compaction }, retryRuntime: DEFAULT_RETRY_RUNTIME, acceptContext: vi.fn(), notify: vi.fn()
   });
   expect(await compactor.afterStep(2, 1, ended.eventId, stepUsage(second.settled?.assembly.usage), new AbortController().signal)).toBe(extra);
-  h.laterUser();
+  next();
   const third = h.runtime.prepare(route);
   await drain(third.stream());
   h.finishStep(third);
   h.close();
-  expect(h.sent).toHaveLength(3 + extra);
-  const sent = h.sent.at(-1)!.body.toString();
-  expect(sent).toContain("Read and report the result honestly.");
+  expect(h.received).toHaveLength(3 + extra);
+  const sent = h.received.at(-1)!.body.toString();
+  expect(sent).toContain("Say hello.");
   expect(sent).toContain("Current answer.");
   expect(sent.includes(older)).toBe(!extra);
   expect(sent.includes("Earlier work.")).toBe(Boolean(extra));
-  const requests = deriveSessionRequests({ workspace: h.root, sessionId: h.writer.sessionId });
-  expect(requests.map(row => row.bytes)).toEqual(h.sent.map(request => request.body));
+  const requests = deriveSessionRequests({ workspace: h.root, sessionId: h.session.sessionId });
+  expect(requests.map(row => row.bytes)).toEqual(h.received.map(request => request.body));
+});
+
+test("an Ollama chat continues from a signed first version tool call and both requests reconstruct", async () => {
+  const h = harness([response([nativeCall(providerToolWireName("fs.read"), 0)]), response()]);
+  const current = createOllamaRoute({ model: MODEL });
+  h.registry.replace({ ...current, adapter: { ...current.adapter, encoderVersion: 1 } });
+  const first = h.runtime.prepare(h.spec([schema("fs.read")]));
+  const [call] = calls(await drain(first.stream()));
+  result(h.writer, call!);
+  h.finishStep(first);
+  h.laterUser();
+  h.registry.replace(current);
+  const next = h.runtime.prepare(h.spec(null));
+  await drain(next.stream());
+  h.finishStep(next);
+  h.close();
+  expect(JSON.parse(h.sent[0]!.body.toString())).not.toHaveProperty("truncate");
+  expect(JSON.parse(h.sent[1]!.body.toString())).toMatchObject({ truncate: false });
+  expect(h.sent[1]!.body.toString()).toContain(RAW);
+  assertCold(h, [first, next]);
 });

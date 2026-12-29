@@ -1,4 +1,5 @@
 /** Authored, UNEXECUTED. Scripted bytes only; no Ollama/model/provider calls. */
+import { requestTokenCeiling } from "../src/budgets/budgets.js";
 import { describe, expect, test } from "vitest";
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { OLLAMA_CAPABILITIES, assertRequestCapabilities } from "../src/llm/adapter/providerCapabilities.js";
@@ -54,9 +55,10 @@ describe("P05 native Ollama wire (unexecuted)", () => {
       capabilities: { protocol: "ollama-chat", modelSupport: "not-probed", toolReplay: "native-call-key-and-ordered-results",
         features: { "image-input": "supported", "audio-input": "unsupported", "cache-write-usage": "unsupported" } } });
     expect(JSON.stringify(registry.describe())).not.toContain("11434");
-    expect(new RequestEncoderRegistry(BUILT_IN_REQUEST_ENCODERS).get("ollama-chat", 1)).toBe(ollamaChatEncoder);
+    expect(new RequestEncoderRegistry(BUILT_IN_REQUEST_ENCODERS).get("ollama-chat", 2)).toBe(ollamaChatEncoder);
     expect(usesProviderToolNames("ollama-chat", 1)).toBe(true);
-    expect(usesProviderToolNames("ollama-chat", 2)).toBe(false);
+    expect(usesProviderToolNames("ollama-chat", 2)).toBe(true);
+    expect(usesProviderToolNames("ollama-chat", 3)).toBe(false);
   });
   test("transmits the exact prepared Buffer to /api/chat with cancellation and no redirect", () => {
     const body = ollamaChatEncoder.encode(request()), controller = new AbortController();
@@ -185,4 +187,14 @@ describe("P05 native Ollama wire (unexecuted)", () => {
     expect(JSON.parse(ollamaChatEncoder.encode(replay).toString()).messages[2].thinking).toBe("preserve");
     expect(providerToolWireName("fs.read")).not.toBe(providerToolWireName("fs_read"));
   });
+});
+
+test("an Ollama chat asks for a refusal on overflow and earlier request bytes still reconstruct", () => {
+  const registry = new RequestEncoderRegistry(BUILT_IN_REQUEST_ENCODERS);
+  const original = '{"messages":[{"content":"Use offered tools.","role":"system"},{"content":"hello","role":"user"}],"model":"p05-fixture-model","options":{"num_predict":32},"stream":true}';
+  expect(registry.get("ollama-chat", 1)?.encode(request()).toString()).toBe(original);
+  const live = ollamaChatEncoder.encode(request());
+  expect(live.toString()).toBe(original.slice(0, -1) + ',"truncate":false}');
+  expect(requestTokenCeiling(live)).toBe(live.length + 4096 + 32);
+  expect(requestTokenCeiling(Buffer.from(live.toString().replace('"truncate":false', '"truncate":true')))).toBeNull();
 });

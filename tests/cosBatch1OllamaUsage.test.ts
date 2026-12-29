@@ -110,7 +110,7 @@ describe.each(["cli", "acp"] as const)("P01 %s-selected Ollama recorded usage", 
     expect(JSON.parse(h.sent[0]!.body.toString())).toMatchObject({ model: MODEL, options: { num_predict: 37 } });
     const header = events.find(event => event.event_type === "request/header")!;
     const outcome = events.find(event => event.event_type === "request/response")!;
-    expect(JSON.parse(header.meta_json)).toMatchObject({ providerId: "ollama", model: MODEL, encoderId: "ollama-chat", encoderVersion: 1 });
+    expect(JSON.parse(header.meta_json)).toMatchObject({ providerId: "ollama", model: MODEL, encoderId: "ollama-chat", encoderVersion: 2 });
     expect(JSON.parse(outcome.meta_json)).toMatchObject({ headerEventId: header.id, adapterId: "ollama-chat", adapterVersion: 1,
       outcome: "completed", usage: { reported: true, complete: true, inputTokens: row.input, outputTokens: row.output,
         cacheReadTokens: row.read, cacheWriteTokens: null, reasoningTokens: null } });

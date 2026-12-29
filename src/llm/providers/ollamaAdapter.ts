@@ -163,7 +163,7 @@ export async function* decodeOllama(response: HttpResponse): AsyncIterable<Strea
 }
 
 export const ollamaAdapter: LlmAdapter = Object.freeze({
-  id: OLLAMA_CHAT_ID, version: OLLAMA_CHAT_VERSION,
+  id: OLLAMA_CHAT_ID, version: 1,
   encoderId: OLLAMA_CHAT_ID, encoderVersion: OLLAMA_CHAT_VERSION,
   capabilities: OLLAMA_CAPABILITIES, assertParams: ollamaParams,
   envelope: ollamaEnvelope, decode: decodeOllama,

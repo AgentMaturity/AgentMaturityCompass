@@ -9,7 +9,7 @@ import { RequestEncodingError } from "../request/requestSpec.js";
 import { assertOllamaJsonValue } from "./ollamaJson.js";
 
 export const OLLAMA_CHAT_ID = "ollama-chat";
-export const OLLAMA_CHAT_VERSION = 1;
+export const OLLAMA_CHAT_VERSION = 2;
 export const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434";
 export const OLLAMA_WIRE_CONTRACT = Object.freeze({
   protocol: "ollama-chat", endpoint: "/api/chat", framing: "application/x-ndjson",

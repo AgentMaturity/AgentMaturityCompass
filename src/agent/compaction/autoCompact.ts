@@ -230,7 +230,7 @@ export class AutoCompactor {
     const thoughts = pruned.length === 0 ? [] : this.dropThoughts(turn, trigger);
     const due = this.summaryStep === null || step - this.summaryStep >= STEPS_BETWEEN_SUMMARIES;
     const spent = this.earlierSpent;
-    // Some local servers accept an overfull request and leave out its beginning. Before the next question,
+    // A local server can report more prompt tokens than its window holds. Before the next question,
     // let one summary reach the previous answer too. The current answer and every user message stay whole.
     const route = this.init.route.failover?.current(this.init.route) ?? this.init.route;
     const over = !continues && pressure.promptTokens > window && pruned.length === 0 && CUT_THE_ANSWER.includes(route.providerId);

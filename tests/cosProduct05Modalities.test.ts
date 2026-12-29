@@ -95,7 +95,8 @@ describe("P05 native modalities and version boundaries (unexecuted)", () => {
       const encoder = registry.get(id, version); expect(encoder).not.toBeNull();
       expect(() => encoder!.encode(request(ordered(), { ...params }))).toThrow();
     }
-    expect(registry.get("ollama-chat", 2)).toBeNull();
+    expect(registry.get("ollama-chat", 2)).toBe(ollamaChatEncoder);
+    expect(registry.get("ollama-chat", 3)).toBeNull();
   });
   test.each(["digest", "mime", "no-bytes", "gif", "assistant", "too-many"])("Ollama refuses %s instead of substituting or discarding an image", mutation => {
     let part: Extract<EncodablePart, { kind: "image" }> = image();

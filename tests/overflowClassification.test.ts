@@ -49,3 +49,17 @@ describe("context-window overflow classification on parsed provider error fields
     expect(isContextWindowExceededDetail("This model's maximum context length is 8192 tokens")).toBe(true);
   });
 });
+
+it.each([
+  ["request (5010 tokens) exceeds the available context size (4096 tokens), try increasing it", CWE],
+  ["the input length exceeds the context length", CWE],
+  ["Invalid tool: the input length exceeds the context length", BAD],
+  ["request exceeds the available context size for max_tokens", BAD]
+])("a native Ollama error identifies prompt overflow only at the start (%s)", (error, expected) => {
+  expect(httpFailureCode(400, JSON.stringify({ error }))).toBe(expected);
+});
+
+it("keeps the requested output guard when a flat message accompanies a string error code", () => {
+  const detail = { error: "invalid_request_error", code: "context_length_exceeded", message: "max_tokens exceeds the context" };
+  expect(httpFailureCode(400, JSON.stringify(detail))).toBe(BAD);
+});

@@ -11,7 +11,7 @@ import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
 import type { EvidenceEvent } from "../../types.js";
 import { OLLAMA_CHAT_ID, OLLAMA_CHAT_VERSION } from "../providers/ollamaContract.js";
 
-const callSchema = z.object({ encoderId: z.literal(OLLAMA_CHAT_ID), encoderVersion: z.literal(OLLAMA_CHAT_VERSION),
+const callSchema = z.object({ encoderId: z.literal(OLLAMA_CHAT_ID), encoderVersion: z.literal([1, OLLAMA_CHAT_VERSION]),
   model: z.string().min(1), wireName: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).strict();
 const besideSchema = z.object({ copiedEventId: z.string(), forkSource: z.object({ sessionId: z.string(), eventId: z.string(), eventHash: z.string() }), copiedCall: callSchema });
 export type OllamaCall = Readonly<z.infer<typeof callSchema>>;
@@ -36,7 +36,7 @@ export function offeredOllamaCall(events: readonly EvidenceEvent[], byId: Readon
   const named = (JSON.parse(row.meta_json) as { providerName?: Record<string, unknown> }).providerName;
   const asked = typeof named?.headerEventId === "string" ? byId.get(named.headerEventId) : undefined;
   const header = asked?.event_type === "request/header" ? parseRequestHeaderMeta(asked.meta_json) : null;
-  if (!asked || !header || header.encoderId !== OLLAMA_CHAT_ID || header.encoderVersion !== OLLAMA_CHAT_VERSION || row.event_type !== "tool/call"
+  if (!asked || !header || header.encoderId !== OLLAMA_CHAT_ID || row.event_type !== "tool/call"
       || events.indexOf(asked) >= events.indexOf(row) || named?.version !== 1 || named.encoderId !== header.encoderId || named.encoderVersion !== header.encoderVersion) {
     return "Ollama replay does not resolve to its original earlier request, model and signed payload";
   }
