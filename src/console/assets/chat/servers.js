@@ -8,6 +8,7 @@ import { row } from "../preferences/rows.js";
 import { account, localStudio, owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
 import { nameOf, offerOf } from "./ais.js";
+import { takeRules } from "./flow.js";
 import { isPrivate } from "./private.js";
 import { options } from "./server.js";
 import { nameOfServer } from "./serverNames.js";
@@ -69,7 +70,7 @@ export async function takeAlong(api, sent) {
   const served = await readServers(api.me);
   if (served) api.set({ served });
   if (!chosen({ ...api.state, ...sent }).length) return { names: [] };
-  try { api.set({ can: await options() }); } catch { /* what the page knows already is good enough to ask with */ }
+  try { takeRules(api, await options()); } catch { /* what the page knows already is good enough to ask with */ }
   return { names: programsOf({ ...api.state, ...sent }).names, digest: api.state.can.scope?.digest };
 }
 

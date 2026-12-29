@@ -40,9 +40,11 @@ function deciders(ctx) {
   return ctx.project.stage === ctx.stage && row?.gate === kind && row.gateId === (pending ? gate.gateId : null) ? row : null;
 }
 
-export function voters(ctx) {
-  const row = deciders(ctx);
-  return row?.count === list(row?.people).length ? list(row.people).map(name => name === ctx.me?.username ? "you" : name) : [];
+export function voters(ctx, subject = false) {
+  const row = deciders(ctx), people = list(row?.people), me = ctx.me?.username;
+  if (row?.count !== people.length) return [];
+  if (subject && people.includes(me)) return ["You", ...people.filter(name => name !== me)];
+  return people.map(name => name === me ? "you" : name);
 }
 
 /** May this person check what AMC understood? Then the page asks about the three things that decide what follows. */
@@ -93,7 +95,7 @@ export const KNOWN = "If AMC knew this agent before, its earlier risk counts too
 export const whoReads = (ctx) => (mayAlone(ctx) ? "You may approve it yourself." : ctx.agentKnown ? "The plan will say who approves it." : "Somebody else has to say yes.");
 /** No question is out yet, so nobody reads the plan: who has not been asked, by name where the server gives the names. */
 function notAsked(ctx) {
-  const names = voters(ctx).map((name) => (name === "you" ? "You" : name));
+  const names = voters(ctx, true);
   return names.length ? `${listed(names)} ${names.length > 1 || names[0] === "You" ? "have" : "has"} not been asked yet.` : "Nobody has been asked yet.";
 }
 
@@ -244,9 +246,9 @@ export function whoCan(ctx, gate = null) {
   const { count } = row;
   if (!Number.isSafeInteger(count)) return "AMC cannot say who may decide here right now.";
   if (!count) return "Nobody can decide here right now.";
-  const left = gate ? gate.required - gate.approvals : 0;
+  const left = gate ? gate.required - gate.approvals : ctx.readiness.nextGate?.required;
   const names = listed(voters(ctx), left === count ? "and" : "or");
-  if (names && left > 0 && left <= count) {
+  if (gate && names && left > 0 && left <= count) {
     const need = left === 1 ? "One person still has" : `${left === 2 ? "Two" : left} people still have`;
     return `${need} to say yes: ${names}.`;
   }

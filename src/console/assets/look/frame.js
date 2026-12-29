@@ -15,7 +15,7 @@
 //           the clean-up before the next one
 //
 // api.state is the state, frozen. api.set({ … }) changes it and draws nothing.
-// api.draw({ … }) changes it and draws the whole page again. The focus, the place on the page and typed words stay.
+// api.draw({ … }) changes it and draws the whole page again. Focus, scroll position, typed words and choices stay.
 //   So empty a field yourself before you draw. An element with data-result is read aloud and comes into view.
 //   data-say on it holds other words for the voice.
 // fill(element, html`…`) from html.js draws one part. Use it for what arrives while a person reads or types.
@@ -252,17 +252,22 @@ function showApprovals(world) {
 
 /* ---- drawing the page ---- */
 
-/** Draws the page and gives back what a person had in hand: typed words, the focus and the place on the page. */
+// Settings show the saved choice until AMC accepts the change.
+const keepChoice = field => field?.type === "select-one" && field.dataset.setting === undefined && !field.matches(":disabled");
+
+/** Draws the page and gives back what a person had in hand. */
 function redraw(page, content) {
   const first = Boolean(page.querySelector(".wait-note"));
   const focused = page.contains(document.activeElement) ? bookmark(document.activeElement) : undefined;
   const typed = typedWords(page);
+  const choices = [...page.querySelectorAll("select[id]")].filter(keepChoice);
   const opened = [...page.querySelectorAll("details[id][open]")].map(({ id }) => id);
   const told = page.querySelector("[data-result]")?.textContent;
   const at = scrollY;
   fill(page, content);
   page.classList.toggle("arrives", first);
   typed.forEach(putBack);
+  choices.forEach(putBackChoice);
   for (const id of opened) document.getElementById(id)?.setAttribute("open", "");
   scrollTo(0, at);
   const result = page.querySelector("[data-result]");
@@ -275,6 +280,16 @@ function redraw(page, content) {
   const next = focused() ?? result ?? page.querySelector("h1");
   if (next && !next.matches("a, button, input, textarea, select, summary")) next.tabIndex = -1;
   next?.focus({ preventScroll: true });
+}
+
+function putBackChoice(before) {
+  const options = [...before.options], picked = before.selectedOptions[0];
+  const first = options.find(option => option.defaultSelected) ?? options.find(option => !option.matches(":disabled"));
+  if (!picked || picked === first) return;
+  const field = document.getElementById(before.id);
+  if (!keepChoice(field) || field.value !== first?.value) return; // The page chose something else.
+  // Some lists use the position as the value, so check what it names too.
+  if ([...field.options].some(option => option.value === picked.value && option.label === picked.label && !option.matches(":disabled"))) field.value = picked.value;
 }
 
 function typedWords(page) {

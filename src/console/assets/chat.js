@@ -7,7 +7,8 @@ import { pictureActs } from "./chat/newPicture.js";
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { madeUp, same } from "./chat/ais.js";
+import { forNew, madeUp, offerOf, ordered, same } from "./chat/ais.js";
+import { renew } from "./look/parts/aiRules.js";
 import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
@@ -185,7 +186,10 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
 const firstNote = view => {
-  const setup = setupAi(view), name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, lastBegun(view));
+  const setup = setupAi(view), usual = setup ?? (!view.can.start?.damaged && forNew(view.can, ordered(view.can)[0]));
+  const moved = usual && offerOf(view.can, usual)?.addressChange;
+  if (moved) return html`<p class="small" role="status">${renew(moved)}</p>`;
+  const name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, lastBegun(view));
   return text && html`<p class="small" role="status">${text}${!setup && view.can.start?.damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 };
 
@@ -399,7 +403,7 @@ function typed(box, api, event) {
   grow(box);
   reviewAgain(api);
   // What waits for a reload: a question that did not arrive, and what stands in the field.
-  keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
+  keepDraft(state.open, [state.heldQuestion || !state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
   if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) {
     document.querySelector('[data-act="add"]').click();
     box.focus(); // a pressed button takes the focus. The list loads first, and the next letters belong to the message until it stands there

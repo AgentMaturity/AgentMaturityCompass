@@ -161,6 +161,24 @@ function emptyCatalog(root: string): LoadedCatalog {
   };
 }
 
+// The stored copy never leaves the loader. Freezing a Map would still allow set, delete and clear.
+let shipped: { stamps: string[]; catalog: LoadedCatalog } | undefined;
+
+/** Capture the sorted paths and nanosecond file identities before reading any content. */
+function fileStamps(root: string, files: string[]): string[] | undefined {
+  const stamps: string[] = [];
+  try {
+    for (const file of files) {
+      const stat = lstatSync(join(root, file), { bigint: true });
+      if (!stat.isFile()) return undefined;
+      stamps.push(`${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${file}`);
+    }
+    return stamps;
+  } catch {
+    return undefined; // No shortcut when metadata is unavailable. Try the normal read.
+  }
+}
+
 /** The catalog as written; compile, activation, the OSCAL export and A4 read it through loadAdmittedCatalog (P1-33). */
 export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
   const root = opts.root ?? defaultCatalogRoot();
@@ -172,9 +190,14 @@ export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
     if (!lstatSync(root).isDirectory()) throw new Error("not a directory");
     files = listFiles(root, root, issues).sort();
   } catch (err) {
+    if (opts.root === undefined) shipped = undefined;
     issues.push(issue("CAT_SCHEMA", ".", `catalog root ${root} cannot be read: ${(err as Error).message}`));
     return cat;
   }
+  const stamps = opts.root === undefined && issues.length === 0 ? fileStamps(root, files) : undefined;
+  if (stamps && shipped?.catalog.root === root && stamps.length === shipped.stamps.length &&
+      stamps.every((stamp, i) => stamp === shipped?.stamps[i])) return structuredClone(shipped.catalog);
+  if (opts.root === undefined) shipped = undefined;
   const present = new Set(files);
   for (const required of ["catalog.yaml", "vocabulary.yaml", "producers.yaml", "publisher-hosts.yaml"]) {
     if (!present.has(required)) issues.push(issue("CAT_SCHEMA", required, "required catalog file is missing"));
@@ -224,6 +247,11 @@ export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
     } else {
       issues.push(issue("CAT_STRAY_FILE", rel, "outside the documented catalog tree (docs/catalog/CONTROL_RECORD.md)"));
     }
+  }
+  // The admission gate needs two independent reads for every reviewed or qualified claim.
+  if (stamps && issues.length === 0 && [...cat.packs.values()].every(({ manifest }) =>
+    manifest.support === "experimental" || manifest.support === "retired")) {
+    shipped = { stamps, catalog: structuredClone(cat) };
   }
   return cat;
 }

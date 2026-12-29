@@ -1,11 +1,9 @@
-/** The browser declares places. Only Studio's fixed chat routes supply origins. */
+/** The browser declares places. Studio takes addresses from the trusted workspace. */
 import { z } from "zod";
-import { AI_COMPANIES } from "../llm/aiCompanies.js";
-import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
-import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
+import { AisUnreadable, placeOf } from "../llm/workspaceAis.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
-import { companyName } from "../you/aboutYouCompanies.js";
+import { companyName, mainAi } from "../you/aboutYouCompanies.js";
 import { canonicalize } from "../utils/json.js";
 import { isDeviceDestination } from "./deviceDestination.js";
 import { OFFLINE_REHEARSAL, type DestinationRecordV1, type DestinationRegistryV1 } from "./types.js";
@@ -24,33 +22,49 @@ export class AiRuleError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
-export function aiRoute(id: string): { provider: Provider; name: string; origin: string; host: string; onThisComputer: boolean } | null {
+const nameOf = (provider: string) => provider === "openai-responses" ? "OpenAI Responses" : provider === "gemini-audio" ? "Gemini Audio"
+  : companyName(provider);
+// A signed row names a host, without its scheme or port. Only literal loopback addresses stand for this computer.
+const here = (host: string) => isLoopbackHttp(new URL("http://" + host));
+
+export function aiRoute(workspace: string, id: string): {
+  provider: Provider; name: string; baseUrl: string; origin: string; host: string; onThisComputer: boolean
+} | null {
   const provider = providers.find(p => p === id);
   if (!provider) return null;
-  const base = provider === "ollama" ? OLLAMA_DEFAULT_BASE_URL : nativeRouteDefaults(provider)?.defaultBaseUrl;
-  if (!base) return null;
-  const url = new URL(base);
-  const name = provider === "openai-responses" ? "OpenAI Responses" : provider === "gemini-audio" ? "Gemini Audio"
-    : companyName(provider);
-  return { provider, name, origin: url.origin, host: url.hostname, onThisComputer: STUDIO_LOCAL_PROVIDERS.some(p => p === id) && isLoopbackHttp(url) };
+  try {
+    const baseUrl = placeOf(workspace, provider)?.baseUrl;
+    if (!baseUrl) return null;
+    const { origin, hostname: host } = new URL(baseUrl);
+    return { provider, name: nameOf(provider), baseUrl, origin, host, onThisComputer: here(host) };
+  } catch (error) {
+    if (error instanceof AisUnreadable) return null;
+    throw error;
+  }
 }
 
-export function aiDestinations(rows: readonly AiDeclaration[], place: string, vocabulary: readonly string[]): DestinationRecordV1[] {
+export function aiDestinations(rows: readonly AiDeclaration[], place: string, vocabulary: readonly string[], workspace: string): DestinationRecordV1[] {
+  return destinations(rows, place, vocabulary, provider => aiRoute(workspace, provider)?.host);
+}
+
+function destinations(rows: readonly AiDeclaration[], place: string, vocabulary: readonly string[],
+  hostOf: (provider: string) => string | undefined): DestinationRecordV1[] {
   const groups = new Map<string, DestinationRecordV1>();
   for (const { provider, jurisdiction, basis } of rows) {
-    const route = aiRoute(provider);
-    if (!route) throw new AiRuleError("A4_AI_ROUTE", "AMC cannot bind this AI to a signed place. Choose another AI.");
+    const host = hostOf(provider);
+    if (!host || host.includes("*") || !providers.some(p => p === provider) || (STUDIO_LOCAL_PROVIDERS.some(p => p === provider) && !here(host)))
+      throw new AiRuleError("A4_AI_ROUTE", "AMC cannot check this AI’s address. Check the address in Connections or choose another AI.");
     if (jurisdiction !== place && !/^[A-Z]{2}$/.test(jurisdiction) && !vocabulary.includes(jurisdiction))
       throw new AiRuleError("A4_AI_LOCATION", "Use a two-letter country code or a place AMC knows.");
-    if (jurisdiction !== place && route.onThisComputer)
+    if (jurisdiction !== place && here(host))
       throw new AiRuleError("A4_AI_LOCATION", "This AI runs on this computer. Choose the same place for both.");
     if (jurisdiction !== place && !basis)
       throw new AiRuleError("A4_AI_BASIS_REQUIRED", "This AI answers somewhere else. Say what allows that and who checked it.");
-    const prior = groups.get(route.host);
+    const prior = groups.get(host);
     if (prior && (prior.region?.jurisdiction !== jurisdiction || canonicalize(prior.transferBasis) !== canonicalize(basis ?? null)))
       throw new AiRuleError("A4_AI_CONFLICT", "These AIs share an address. Give them the same place and reason or choose only one.");
     const ids = [...(prior ? idsOf(prior) : []), provider].sort();
-    groups.set(route.host, { destinationId: "a4-ai-" + ids.join("."), match: { hosts: [route.host] }, channels: ["provider"],
+    groups.set(host, { destinationId: "a4-ai-" + ids.join("."), match: { hosts: [host] }, channels: ["provider"],
       region: { jurisdiction, code: "declared-by-owner" }, transferBasis: basis ?? null });
   }
   return [...groups.values()];
@@ -66,24 +80,30 @@ export const ownerAi = (row: DestinationRecordV1): boolean =>
   row.destinationId.startsWith("a4-ai-") && row.region?.code === "declared-by-owner";
 
 /** A host alone cannot distinguish two local ports, or two adapters at the same company. */
-export function declaredAiMatches(row: DestinationRecordV1, id: string | undefined, url: URL): boolean {
-  return !!id && idsOf(row).includes(id) && aiRoute(id)?.origin === url.origin;
+export function declaredAiMatches(workspace: string, row: DestinationRecordV1, id: string | undefined, url: URL): boolean {
+  return !!id && idsOf(row).includes(id) && row.match.hosts.includes(url.hostname) && aiRoute(workspace, id)?.origin === url.origin;
 }
 
-export function aiDeclarationsOf(registry: DestinationRegistryV1): AiDeclaration[] {
-  return aisSchema.parse(registry.destinations.filter(ownerAi).flatMap(row => idsOf(row).map(provider => ({
+const signedHost = (registry: DestinationRegistryV1, id: string) =>
+  registry.destinations.find(row => ownerAi(row) && idsOf(row).includes(id))?.match.hosts[0];
+
+/** Preserve the order of the owner's answers in the approval. Compare hosts from the two registries, never from the browser. */
+type LocatedAi = AiDeclaration & { host?: string };
+export function aiDeclarationsOf(registry: DestinationRegistryV1, answers?: readonly AiDeclaration[]): LocatedAi[] {
+  const ais = answers ?? aisSchema.parse(registry.destinations.filter(ownerAi).flatMap(row => idsOf(row).map(provider => ({
     provider, jurisdiction: row.region!.jurisdiction, ...(row.transferBasis ? { basis: row.transferBasis } : {})
   }))));
+  return ais.map(ai => ({ ...ai, host: signedHost(registry, ai.provider) }));
 }
 
-export function aiChanges(before: readonly AiDeclaration[], wanted: readonly AiDeclaration[]): {
+export function aiChanges(before: readonly LocatedAi[], wanted: readonly LocatedAi[]): {
   added: string[]; changed: string[]; removed: string[];
 } {
   const added: string[] = [], changed: string[] = [];
   for (const ai of wanted) {
     const prior = before.find(row => row.provider === ai.provider);
     if (!prior) added.push(ai.provider);
-    else if (prior.jurisdiction !== ai.jurisdiction || canonicalize(prior.basis ?? null) !== canonicalize(ai.basis ?? null))
+    else if (prior.host !== ai.host || prior.jurisdiction !== ai.jurisdiction || canonicalize(prior.basis ?? null) !== canonicalize(ai.basis ?? null))
       changed.push(ai.provider);
   }
   return { added, changed, removed: before.filter(ai => !wanted.some(row => row.provider === ai.provider)).map(ai => ai.provider) };
@@ -93,11 +113,22 @@ export function declaredAis(registry: DestinationRegistryV1, details = false): A
   id: string; name: string; provider: string; place: string; basisKind: string | null; onThisComputer: boolean; reference?: string; reviewedBy?: string
 }> {
   return registry.destinations.filter(ownerAi).flatMap(row => idsOf(row).map(provider => {
-    const route = aiRoute(provider);
-    return { id: row.destinationId, provider, name: route?.name ?? provider, place: row.region!.jurisdiction,
+    return { id: row.destinationId, provider, name: nameOf(provider), place: row.region!.jurisdiction,
       ...(details && row.transferBasis && { reference: row.transferBasis.reference, reviewedBy: row.transferBasis.reviewedBy }),
-      basisKind: row.transferBasis?.kind ?? null, onThisComputer: route?.onThisComputer === true };
+      basisKind: row.transferBasis?.kind ?? null, onThisComputer: here(row.match.hosts[0]!) };
   }));
+}
+
+/** Live notices belong to the page, never to a signed proposal. */
+export function addressChanges(workspace: string, registry: DestinationRegistryV1): ReadonlyMap<string, string> | null {
+  const changed = new Map<string, string>();
+  if (pageList(registry)) for (const { provider, host } of aiDeclarationsOf(registry)) {
+    const route = aiRoute(workspace, provider);
+    if (!route) return null;
+    if (route.host !== host)
+      changed.set(provider, `${route.name} has a different address from the one on the list. An owner can renew the list.`);
+  }
+  return changed;
 }
 
 /** Recognise only settings the page can reproduce. Never enable transfer bases on an operator's other destinations. */
@@ -116,6 +147,9 @@ export function pageList(registry: DestinationRegistryV1): boolean {
     && !(isDeviceDestination(row) && row.region?.jurisdiction === place))) return false;
   try {
     const ais = aiDeclarationsOf(registry);
-    return canonicalize(rows) === canonicalize(aiDestinations(ais, place, ais.map(a => a.jurisdiction)));
+    // Both ways of asking one company share a single workspace address.
+    if (ais.some(ai => ais.some(other => mainAi(ai.provider) === mainAi(other.provider) && ai.host !== other.host))) return false;
+    // An earlier list can name a host the workspace no longer uses. Check its exact shape against its own hosts.
+    return canonicalize(rows) === canonicalize(destinations(ais, place, ais.map(a => a.jurisdiction), id => signedHost(registry, id)));
   } catch { return false; }
 }

@@ -254,7 +254,7 @@ test.each(["some", "none", "new checks", "no storage", "none without storage", "
   const validation = { configSha256: "b".repeat(64), checkIds: ["notes"] };
   const can = { providers: [{ id: "ollama", local: true }], scope: { ready: true, digest: "old", chatTools: ["fs.read", "ls", "fs.write"] }, validation };
   const limits = { maxSteps: 5, maxTokens: 900 }, tune = { "chat.steps": 5, "chat.max-tokens": "short" };
-  const state = { ...stateFor({ can }, null), can, ai: setup, setup, tune, folder: "old", work: true, settings: { ...limits, validation, toolNames: ["fs.read", "ls"] } };
+  const state = { ...stateFor({ can }, null), can, chats: [], ai: setup, setup, tune, folder: "old", work: true, settings: { ...limits, validation, toolNames: ["fs.read", "ls"] } };
   const set = (patch: object) => Object.assign(state, patch);
   if (scenario.endsWith("storage")) vi.stubGlobal("sessionStorage", undefined);
   keepChoices(state, null);
@@ -265,8 +265,11 @@ test.each(["some", "none", "new checks", "no storage", "none without storage", "
   vi.stubGlobal("document", { getElementById: () => null });
   vi.stubGlobal("history", { replaceState: vi.fn() });
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
-  vi.stubGlobal("fetch", async (url: string) => Response.json({ ok: true, data: url.includes("/options") ? next : { setups: [signed] } }));
+  const list = { chats: [], notes: [], readFolders: { reports: "docs" } };
+  vi.stubGlobal("fetch", async (url: string) => Response.json({ ok: true,
+    data: url.includes("/options") ? next : url.includes("/chats/terminal?") ? list : { setups: [signed] } }));
   await rulesAgain({ state, draw: set, set });
+  await vi.waitFor(() => expect(state).toHaveProperty("readFolders", list.readFolders));
   const sent = startOptions(state);
   if (none) {
     expect(state).toMatchObject({ setup: null, folder: null, work: false, notice: "The rules of the folder changed. Choose the folder again." });

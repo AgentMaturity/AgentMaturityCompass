@@ -26,9 +26,9 @@ export const listChanged = (): AiRuleError => new AiRuleError("AI_LIST_CHANGED",
 export const reviewOpen = (): AiRuleError => new AiRuleError("AI_REVIEW_OPEN", "Two people are deciding about these settings. Wait for their answer.");
 const path = (id: string) => ".amc/residency/" + id + ".json";
 
-export function aiReplacement(registry: DestinationRegistryV1, ais: AiDeclaration[], vocabulary: readonly string[]): DestinationRegistryV1 {
+export function aiReplacement(workspace: string, registry: DestinationRegistryV1, ais: AiDeclaration[], vocabulary: readonly string[]): DestinationRegistryV1 {
   const place = registry.destinations.find(row => row.destinationId === "a4-local")!.region!.jurisdiction;
-  const rows = aiDestinations(ais, place, vocabulary);
+  const rows = aiDestinations(ais, place, vocabulary, workspace);
   return destinationRegistrySchema.parse({ ...registry, destinations: [...registry.destinations.filter(d => !ownerAi(d)), ...rows],
     rules: registry.rules.map(rule => ({ ...rule, acceptsTransferBasis: rows.some(row => !!row.transferBasis) })) });
 }
@@ -38,7 +38,7 @@ function intent(snapshot: Snapshot, next: DestinationRegistryV1, input: {
 }) {
   const { registry, digestSha256: previous } = snapshot;
   const place = registry.destinations.find(row => row.destinationId === "a4-local")!.region!.jurisdiction;
-  const { added, changed, removed } = aiChanges(aiDeclarationsOf(registry), input.ais);
+  const { added, changed, removed } = aiChanges(aiDeclarationsOf(registry), aiDeclarationsOf(next, input.ais));
   const ais = declaredAis(next, true);
   const names = ais.filter(a => added.includes(a.provider) || changed.includes(a.provider)).map(a => a.name).join(", ");
   const title = added.length ? "Allow " + names + " for every agent here" : "Change where " + names + " may answer";
@@ -51,6 +51,7 @@ function intent(snapshot: Snapshot, next: DestinationRegistryV1, input: {
 
 type Intent = ReturnType<typeof intent>;
 type Checked = { payload: Intent; next: DestinationRegistryV1 };
+class MovedProposal extends Error {}
 function read(workspace: string, request: ApprovalRequestRecord, snapshot: Snapshot): Checked {
   if (request.agentId !== agentId || request.toolName !== AI_REVIEW_TOOL || request.actionClass !== "SECURITY" ||
     request.riskTier !== "high" || request.requiredApprovals < 2 || !request.requireDistinctUsers ||
@@ -59,10 +60,22 @@ function read(workspace: string, request: ApprovalRequestRecord, snapshot: Snaps
   if (sha256Hex(bytes) !== request.boundHashes.intentHash) throw listChanged();
   const saved = proposal.parse(parseCanonicalJson(bytes));
   if (saved.previous !== snapshot.digestSha256 || saved.initiator !== request.initiator) throw listChanged();
-  const next = aiReplacement(snapshot.registry, saved.ais, saved.ais.map(ai => ai.jurisdiction));
+  const next = aiReplacement(workspace, snapshot.registry, saved.ais, saved.ais.map(ai => ai.jurisdiction));
   const payload = intent(snapshot, next, saved);
+  if (payload.registrySha256 !== saved.registrySha256) throw new MovedProposal();
   if (canonicalize(payload) !== bytes.toString("utf8")) throw listChanged();
   return { payload, next };
+}
+
+function movedSinceRequest(workspace: string, request: ApprovalRequestRecord, snapshot: Snapshot): boolean {
+  try {
+    read(workspace, request, snapshot);
+    return false;
+  } catch (error) {
+    // After the signed answers check out, bringing an AI home or joining two hosts can make the old places impossible.
+    return error instanceof MovedProposal || (error instanceof AiRuleError &&
+      (error.code === "A4_AI_LOCATION" || error.code === "A4_AI_CONFLICT"));
+  }
 }
 
 /** The approval pages receive the same checked paper as the owner. A stale or damaged proposal has no paper. */
@@ -113,7 +126,12 @@ export function requestAis(workspace: string, snapshot: Snapshot, next: Destinat
       read(workspace, item.request, snapshot);
       return;
     }
-    if (item.status === "PENDING" || item.status === "QUORUM_MET") throw reviewOpen();
+    if (item.status === "PENDING" || item.status === "QUORUM_MET") {
+      // A move can make a verified proposal impossible to publish. Start a new vote with no decisions carried over.
+      if (!item.chainIntegrity.valid || !item.contextIntegrity.valid || !movedSinceRequest(workspace, item.request, snapshot)) throw reviewOpen();
+      assertCurrent();
+      if (item.status === "PENDING") cancelApprovalRequestForIntent({ workspace, agentId, approvalId: item.request.approvalRequestId });
+    }
   }
   const intentId = "allowed-ais-" + snapshot.digestSha256 + "-" + randomUUID();
   writeContained(workspace, path(intentId), canonicalize(intentPayload), 0o600, "create");

@@ -21,7 +21,8 @@ import { reviewRefusals } from "./assembleBuild.js";
  */
 function nextGateOf(state: A4ReadinessState, query: A4ReadinessQuery, readiness: A4ReadinessV1): { next: NonNullable<A4ReadinessV1["nextGate"]>; keys: string[] | null } | null {
   const { project } = state;
-  const gate = project.step === "proposed" ? "direction" : project.step === "reviewed" ? "completion" : null;
+  const invite = project.stage === "assemble" && project.step === "built" && readiness.allowed.addMember?.allowed;
+  const gate = project.step === "proposed" ? "direction" : project.step === "reviewed" || invite ? "completion" : null;
   const open = gate === null ? null : readiness.gates[gate] as { status?: unknown; revisionNo?: unknown } | null;
   if (gate === null || query.stage !== project.stage || (open !== null && open.revisionNo === project.revision_no
     && ["PENDING", "QUORUM_MET", "CONSUMED", "DENIED"].includes(String(open.status)))) return null;
@@ -45,16 +46,17 @@ export function viewerReadiness(evaluated: { readiness: A4ReadinessV1; query: A4
   const review = readiness.allowed.review;
   const trusted = query.live.approvalPolicy === "valid" && query.live.integrity.valid;
   const preview = trusted ? nextGateOf(state, query, readiness) : null;
-  const nextGate = preview?.next ?? null;
+  // At the end of Setup an owner needs the count for invitations. Requests and names wait for Review.
+  const request = state.project.step === "built" ? null : preview?.next ?? null;
   const allowed = { ...readiness.allowed };
   if (held.length && review) allowed.review = { allowed: false, reasonCodes: [...new Set([...review.reasonCodes, ...held])] };
-  if (!nextGate && allowed.requestGate?.allowed) {
+  if (!request && allowed.requestGate?.allowed) {
     const step = state.project.step;
     const current = query.stage !== state.project.stage ? null : step === "proposed" ? readiness.gates.direction
       : step === "reviewed" ? readiness.gates.completion : null;
     const reason = current?.status === "DENIED" ? "A4_GATE_DENIED" : current ? "A4_GATE_OPEN" : "A4_STEP_ORDER";
     allowed.requestGate = { allowed: false, reasonCodes: [reason] };
   }
-  return { ...readiness, allowed, nextGate,
-    deciders: trusted ? decidersOf(workspace, state, query, readiness, nextGate, preview?.keys ?? null) : null };
+  return { ...readiness, allowed, nextGate: preview?.next ?? null,
+    deciders: trusted ? decidersOf(workspace, state, query, readiness, request, preview?.keys ?? null) : null };
 }

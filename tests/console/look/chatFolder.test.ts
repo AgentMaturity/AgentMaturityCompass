@@ -105,6 +105,22 @@ const signed = "The signed native turn ended with error; no successful task is c
 const startError = "AMC could not start this chat. Check your settings and try again.";
 const interrupted = "AMC stopped before the last answer was finished. It did not send your message a second time. Read the chat, then go on with your next message.";
 
+test("a new chat and its AI menu point to the same list when the agent’s AI moves", async () => {
+  const { start } = await import("../../../src/console/assets/look/frame.js");
+  await import("../../../src/console/assets/chat.js");
+  const { render } = vi.mocked(start).mock.calls[0]![0] as unknown as { render: (state: object) => unknown };
+  const { draw } = await import("../../../src/console/assets/look/parts/waysView.js");
+  const addressChange = "LM Studio has a different address from the one on the list. An owner can renew the list.";
+  const options = { ...can, owner: true, providers: [...can.providers, { id: "lmstudio", local: true, refused: "rules", addressChange }] };
+  const state = { ...view, can: options, open: "new", times: [], chats: [], greeting: "Alex",
+    agents: [{ agentId: "clinic", setupAi: { provider: "lmstudio", model: "firm" } }] };
+  for (const page of [String(render(state)), String(draw({ can: options, step: "", title: "Which AI should answer?" }))]) {
+    expect(page).toContain(addressChange);
+    expect(page).toContain('href="./house-rules#allowed-ais"');
+    expect(page).not.toContain("The rules here do not allow it");
+  }
+});
+
 async function folderPage(kind: string | null, patch: object = {}) {
   const { start } = await import("../../../src/console/assets/look/frame.js");
   await import("../../../src/console/assets/chat.js");

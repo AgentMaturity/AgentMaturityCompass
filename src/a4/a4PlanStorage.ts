@@ -88,7 +88,7 @@ function localReview(route: A4Route, projectId: string, input: z.infer<typeof st
   if (previous && (allowOfflineProbe || allowDeviceExample || (input.action !== "stage" && input.ais))) throw stale();
   if (allowDeviceExample && !onDeviceModel()) throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Use the AMC app with its built-in model on this computer.");
   const destinations = (() => {
-    try { return aiDestinations(input.action === "stage" ? [] : input.ais ?? [], input.jurisdiction, catalogTerms()?.jurisdictions ?? []); }
+    try { return aiDestinations(input.action === "stage" ? [] : input.ais ?? [], input.jurisdiction, catalogTerms()?.jurisdictions ?? [], workspace); }
     catch (error) {
       if (error instanceof AiRuleError) throw a4Fail(400, error.code, error.message);
       throw error;

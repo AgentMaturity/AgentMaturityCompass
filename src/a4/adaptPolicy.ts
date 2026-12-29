@@ -43,20 +43,16 @@ import { attempt, fail } from "./stages/common.js";
 
 const hexOf = (digest: string): string => digest.replace(/^sha256:/, "");
 
-let shippedLock: string | undefined;
 /**
  * The lock digest (lockDigestOf: `generatedBy` left out, as verifyCatalogLock leaves it out) of the catalog this AMC
- * ships (`plan.lockDigest`), the digest an active plan's lockfile is checked against. ponytail: memoized per process;
- * the shipped catalog changes only with an AMC upgrade, which restarts Studio.
+ * ships (`plan.lockDigest`). The loader checks the files and admission again on each read.
  */
 export function shippedLockDigest(): string {
-  if (shippedLock !== undefined) return shippedLock;
   try {
-    shippedLock = lockDigestOf(buildCatalogLock(loadAdmittedCatalog()));
+    return lockDigestOf(buildCatalogLock(loadAdmittedCatalog()));
   } catch {
     throw fail(409, "RESOURCE_UNREADABLE", "plan.lockDigest: the shipped catalog did not load cleanly");
   }
-  return shippedLock;
 }
 
 /**

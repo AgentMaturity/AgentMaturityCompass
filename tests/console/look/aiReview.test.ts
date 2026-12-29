@@ -19,6 +19,21 @@ const ais = [{ ...company, reviewedBy: "Kim" }, local];
 const id = "apprreq_one";
 const waiting = { approvalRequestId: id, askedBy: "<b>Jo", ais, yes: 1, needed: 2, added: ["ollama"], removed: ["openai"] };
 
+test("an owner checks the place again and asks for approval when an AI moves", () => {
+  const addressChange = "Anthropic has a different address from the one on the list. An owner can renew the list.";
+  const list = { ...stored, ais: [{ ...company, addressChange }] };
+  const house = String(view({ me, house: {}, allowedAis: list }));
+  expect(house).toContain(addressChange);
+  expect(house).not.toContain("Anthropic · Germany");
+  const state = firstAnswers({ ...setup, stored: list, choices: [{ name: "Anthropic", provider: "anthropic", onThisComputer: false }] });
+  expect(problem(state)).toBe("Where does Anthropic answer?");
+  expect(state.rows[0]).toMatchObject({ chosen: true, where: "", kind: "", reference: "", reviewedBy: "" });
+  const samePlace = firstAnswers({ ...setup, stored: list, wanted: [company] });
+  const paper = String(switchView({ ...samePlace, step: "paper" }));
+  expect(paper).toContain("Changed");
+  expect(paper).toContain("I checked this. Ask them");
+});
+
 test("unchanged reasons round trip, removal saves now and a wider list has one marked paper", () => {
   const state = firstAnswers(setup);
   expect(problem(state)).toBe("");
