@@ -28,7 +28,7 @@ function connecting({ can, plan, found }) {
     : "Uses your ChatGPT plan. OpenAI shows you what you share.", PLAN)}
     ${leads(can, COMPANIES) && way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others. You pay that company for what you use.", "key")}
     ${leads(can, PROGRAMS) && here(small, found)}
-    ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}
+    ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You pay for what you use, up to a limit that you set.", "openrouter")}
     ${!ruled(can) && plans(plan)}`;
 }
 

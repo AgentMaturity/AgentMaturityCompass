@@ -45,3 +45,6 @@ export function workspaceName(path = location.pathname) {
   const name = /^\/w\/([^/]+)\//.exec(path)?.[1];
   return name ? decodeURIComponent(name) : "Local workspace";
 }
+
+/** What stands beside the sign of AMC: that name, or the folder where AMC works here. Nothing for the usual folder, which is AMC too. */
+export const spaceOf = (me) => location.pathname.startsWith("/w/") ? workspaceName() : /^amc$/i.test(me?.folder ?? "") ? "" : me?.folder ?? "";

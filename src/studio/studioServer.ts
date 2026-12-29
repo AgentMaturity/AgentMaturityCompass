@@ -5,7 +5,7 @@ import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { URL } from "node:url";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
 import { CLI_BRIDGE_ROLES, cliBatchRefusal, cliExecRefusal, type CliBatchRequest, type CliBridgeAccess, type CliExecRequest,
   execCliCommand as cliBridgeExec, execCliBatch as cliBridgeBatch, listCliCommands as cliBridgeList } from "./cliBridge.js";
@@ -1812,7 +1812,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
           roles: session.payload.userId === "local-demo" ? ["VIEWER"] : session.payload.roles,
-          ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : {}),
+          ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : { folder: basename(resolve(options.workspace)) }),
           issuedTs: session.payload.issuedTs, expiresTs: session.payload.expiresTs,
           ...(ownerNotices.length > 0 && { ownerNotices })
         });

@@ -48,7 +48,7 @@ import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { newerActs, startNewer } from "./newer.js";
 import { noticeActs, startNotices, tabWaits } from "./notices.js";
 import { openedByItself, rememberPage } from "./startPage.js";
-import { PLACES, workspaceName } from "./places.js";
+import { PLACES, spaceOf } from "./places.js";
 import { startVisits } from "./visit.js";
 import { chatRole } from "../self/facts.js";
 
@@ -168,7 +168,7 @@ const placeLink = (now) => ({ id, name, to }) => html`<a href="${to}" data-place
   ico(id)}<span>${name}</span></a>`;
 
 const topBar = (now) => html`<header class="top">
-  <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span>
+  <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${spaceOf()}</span>
     <button type="button" id="cover-sign" data-act="amc-uncover" hidden></button></div>
   <nav class="nav glass" aria-label="Places">${PLACES.map(placeLink(now))}</nav>
   <div class="top-end">
@@ -218,6 +218,7 @@ function showPerson(world, me) {
       <span>You are looking at an example. Made-up data. No AI ran.</span>
       ${btn("Use AMC for real", { act: "amc-real" })}</aside>`));
   }
+  world.querySelector(".space").textContent = spaceOf(me);
   fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username, 40, shownAs(me)));
   showApprovals(world);
 }

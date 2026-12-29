@@ -64,6 +64,7 @@ function passwordFlow(host: boolean): Control[] {
         object({ userId: text, username: text, fullName: text, createdTs: integer, roles: { type: "array", items: text }, issuedTs: integer,
           expiresTs: integer, nativeCsrfToken: { type: ["string", "null"] },
           thisComputer: { const: true }, account: { type: "boolean" },
+          folder: { ...text, description: "The name of the folder where AMC works, without the way to it. Left out in the example." },
           settings: { type: ["object", "null"], description: "The settings of this person that pages need before they draw, without the ones that have their default. null: this person never changed a setting." },
           ownerNotices: { type: "array", description: "Left out when there is nothing to read. Somebody else set a password, or an owner was made or taken away in a terminal.",
             items: object({ kind: text, ts: integer, username: text, osUser: text, by: text, codesLeft: integer }, ["kind", "ts", "username"]) } },
