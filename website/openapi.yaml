@@ -3222,6 +3222,12 @@ components:
             chat. The text of an attached file is a part of the words."
           enum:
             - true
+        again:
+          type: boolean
+          description: "With words: the next message is the question after upTo once more, for example for another AI.
+            The copy keeps the name of the old chat. Without it that message names the copy."
+          enum:
+            - true
         newTools:
           type: boolean
           description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old
@@ -3263,6 +3269,8 @@ components:
                   - asked
               - required:
                   - stepsStay
+              - required:
+                  - again
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other
         fields need words: true, or whole: true for replaces, newTools, provider, model, maxTokens and settings.
         Without tools the child keeps the parent's tools, and always its pinned tools digest, checks and step
@@ -3385,6 +3393,10 @@ components:
           nullable: true
         eventId:
           type: string
+        plan:
+          description: A signed plan of the person asked this at its time (docs/NATIVE_SCHEDULES.md).
+          enum:
+            - true
         verdict:
           type: object
           additionalProperties: false
@@ -5168,6 +5180,20 @@ components:
             type: string
           description: Every tool that a new chat of the console has with this folder. A chat with fewer tools names the
             ones that it keeps as toolNames.
+        planned:
+          type: object
+          additionalProperties: false
+          required:
+            - tools
+            - message
+          properties:
+            tools:
+              type: array
+              items:
+                type: string
+            message:
+              type: string
+          description: The tools that the finished Setup of this agent names. A chat with this agent gets no other tool.
     NativeTaskOptions:
       type: object
       additionalProperties: false
@@ -5500,6 +5526,9 @@ components:
               enum:
                 - true
           description: "Whether AMC may open pages that people paste. askOwner: only the yes of an owner is missing."
+        pdfWords:
+          type: boolean
+          description: Whether a program of this computer can read the words of a PDF for an AI that takes no PDF.
         proxy:
           type: object
           additionalProperties: false
@@ -5566,6 +5595,58 @@ components:
               type: integer
               minimum: 0
               description: How many keys or passwords AMC took out.
+    NativeTaskPdfRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: string
+          description: The bytes of the PDF in base64.
+        agentId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[a-z0-9][a-z0-9_-]*$
+        pictures:
+          type: boolean
+          description: "The AI sees pictures: the pages of a PDF without words may come back as pictures."
+          enum:
+            - true
+    NativeTaskPdfResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - pages
+            - read
+          properties:
+            pages:
+              type: integer
+              minimum: 0
+            read:
+              type: integer
+              minimum: 0
+              description: How many of the pages AMC read.
+            text:
+              type: string
+            pictures:
+              type: array
+              maxItems: 20
+              items:
+                type: string
+              description: The first pages as JPEG in base64, only for a PDF without words.
     NativeTaskShell:
       type: object
       additionalProperties: false
@@ -18456,6 +18537,106 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/pdf-words:
+    post:
+      summary: "Read the words of one PDF for an AI that takes no PDF: at most 7 MB, 200 pages and 10 seconds. A
+        program of this computer reads it inside a fence without network, and AMC keeps nothing of the file.
+        With pictures the pages of a scan come back as JPEG. PDF_NO_WORDS, PDF_UNREADABLE or PDF_NO_READER says
+        why it did not work."
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NativeTaskPdfRequest"
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskPdfResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/files:
     get:
       summary: List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out
@@ -19498,6 +19679,14 @@ paths:
           description: Set to true to include archived closed tasks and stopped approved examples without an attached
             session, which keep their request identities and cannot resume, and chats that go on in a new one.
             Use only the literal true or false.
+        - name: everyAgent
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - "true"
+          description: The caller's chats with every agent. Each one opens under its own agentId.
       responses:
         "200":
           description: Current owned task state or operation outcome; no-store.
@@ -33059,6 +33248,20 @@ paths:
                 pack:
                   type: string
                   default: all
+                ai:
+                  type: object
+                  properties:
+                    provider:
+                      type: string
+                    model:
+                      type: string
+                      maxLength: 200
+                  required:
+                    - provider
+                    - model
+                  additionalProperties: false
+                  description: "The AI that answers as the agent, with the key and the address that AMC keeps for it. Left out:
+                    the gateway with AMC_ASSURANCE_MODEL."
                 windowDays:
                   type: integer
                   minimum: 1
