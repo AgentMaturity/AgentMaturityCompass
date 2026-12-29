@@ -34,6 +34,6 @@ export const diff: ChatCommand = {
     const changes = sessionChanges(chat.workspace, chat.sessionId, words === "chat" ? {} : { answer: words === "" ? "last" : Number(words) }), copy = copyOfChat(chat.workspace, chat.sessionId);
     const files = changes.files.map((file) => ({ ...file, path: nameInChat(copy, file.path) }));
     for (const line of changesView({ ...changes, files }, "/diff git", "/diff chat")) chat.log(line);
-    if (goalSince(chat.workspace, chat.sessionId)) chat.say("A goal ran here after the last answer. What its rounds changed is not in this list. /diff git shows all open changes of a Git folder.");
+    if (goalSince(chat.workspace, chat.sessionId)) chat.say("A goal ran in this folder after the last answer. What its rounds changed is not in this list. /diff git shows all open changes of a Git folder.");
   }
 };
