@@ -13,7 +13,7 @@ These response fields are optional. Check for each field before displaying it.
 | Request | What a client can show |
 | --- | --- |
 | `GET /auth/me` | `osUser` names the computer account running AMC. It appears for an owner signed in on that computer. |
-| `GET /api/v1/native-tasks/options` | `earlier` describes permissions in an older folder. `earlierPaths: true` means the review offers new file paths. |
+| `GET /api/v1/native-tasks/options` | `earlier` describes permissions in an older folder. `earlierPaths: true` means the review offers new file paths. `stricter` describes permissions where the signed rules are strict on purpose, so offer no review there. |
 | `GET /api/v1/policy/ai-rules` | `earlier` explains what the AI can do until an owner signs the working rules. |
 | `GET /api/v1/policy/allowed-ais` | `ais[].addressChange` means the AI now uses another host. Task options show the same warning in `providers[].addressChange`. Ask an owner to check and renew the signed list. |
 | `GET /api/v1/console/house-rules` | `noRuleSet: true` means the checked record shows no rule set was used. A null `ruleSet` alone leaves that question open. |

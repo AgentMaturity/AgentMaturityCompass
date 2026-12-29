@@ -124,19 +124,19 @@ export const folderRule = "Normally the AI can read and list files without askin
 /** What a set-up says in the place of the usual rule. */
 const ASKING = { untrusted: "This set-up asks you before every step.", plan: "This set-up only reads and plans. It changes nothing." };
 
-function permissions({ scope, limits, shell, earlier }, folder, task, tune, setup, settings, picker = "") {
+function permissions({ scope, limits, shell, earlier, stricter }, folder, task, tune, setup, settings, picker = "") {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
   const copy = task ? task.folderCopy : settings?.folderCopy;
   if (task?.copyGone) return ""; // its line in the box says so
-  if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. ${earlier ? "The earlier rules apply there too." : "It reads and changes files there and asks you as usual."} It runs no commands, tool programs or helpers.</p>
+  if (copy) return html`<p>The AI works in <strong>${copy}</strong>, a copy of the folder. ${earlier ? "The earlier rules apply there too." : stricter ? "The same stricter rules apply there." : "It reads and changes files there and asks you as usual."} It runs no commands, tool programs or helpers.</p>
     ${task && html`<p><a class="link" href="${changesLink(task)}">Take its changes over, or remove the copy</a></p>`}`;
   const actions = toolGroups(scope.tools, task ? task.toolNames : settings?.toolNames ?? setup?.toolNames).map(({ label }) => label);
   const chosen = { ...setup?.settings, ...task?.settings, ...tune };
   if (chosen["chat.helpers"]) actions.push(chosen["chat.helpers.may"] === "chat" ? "Send out helpers that may do the same, and ask you the same way" : "Send out helpers that read");
   const asking = ASKING[setup?.asking];
-  const rule = asking ? asking + " Who has to say yes stands in " : earlier ? "The earlier rules limit these tools. " : folderRule;
+  const rule = asking ? asking + " Who has to say yes stands in " : earlier ? "The earlier rules limit these tools. " : stricter ? "Stricter rules limit these tools. " : folderRule;
   return html`<p>${rule}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
     ${actions.length > 0 && html`<ul class="${picker && "simple-only"}">${actions.map((label) => html`<li>${label}</li>`)}</ul>`}
     ${scope.planned ? html`<p>The Setup of this agent names these tools. Its chats get no others.</p>` : !scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}

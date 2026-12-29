@@ -8,7 +8,7 @@ import { cardActs, forgetCard } from "../../src/console/assets/chat/surfaces/car
 import { forgetCards } from "../../src/console/assets/chat/surfaces/cards.js";
 import { talk } from "../../src/console/assets/chat/talk.js";
 import { turnsOf } from "../../src/console/assets/chat/turns.js";
-import { underField } from "../../src/console/assets/chat/ways.js";
+import { underField, wayMenuActs } from "../../src/console/assets/chat/ways.js";
 import { html } from "../../src/console/assets/look/html.js";
 import { over as setupCheck, overView } from "../../src/console/assets/preferences/over.js";
 
@@ -53,6 +53,22 @@ test("the folder choice and its settings say where a file may be read and what h
   expect(underField(start, "the folder")).not.toContain("asks before it changes something");
   const current = { ...can, earlier: undefined };
   expect(String(folderOptions({ ...start, can: current, task: null, setup: { asking: "plan" } }))).toContain("It changes nothing. Who has to say yes stands in");
+});
+
+test("rules that are strict on purpose stand in the place of the usual words, and nothing offers a review", () => {
+  vi.stubGlobal("document", { querySelectorAll: () => [], documentElement: { dataset: {} } });
+  const stricter = "The signed list limits what the AI can read. AMC only tries out file changes.", show = vi.fn();
+  const state = { ...start, can: { ...can, scope: { ...can.scope, ways: ["usual", "plan", "read", "ask-all"] }, earlier: undefined, earlierPaths: undefined, stricter } };
+  acts.may("", null, { me: me(true), state, show });
+  wayMenuActs.way(null, null, { state, show });
+  const [access, ways] = show.mock.calls.map(([page]) => String(page)), copy = String(folderOptions({ ...state, task: null, settings: { folderCopy: "copy-1" } }));
+  expect(access).toContain(`A folder</strong><small>${stricter}`);
+  expect(ways).toContain(`Ask as usual</strong><small>${stricter}`);
+  expect(underField(state, "the folder")).toBe("Stricter rules apply to the folder.");
+  expect(String(folderOptions({ ...state, task: null }))).toContain("Stricter rules limit these tools.");
+  expect(copy).toContain("The same stricter rules apply there.");
+  for (const text of [access, ways, copy, String(now(state).notice), String(taskSetup({ ...state, folder: true }))])
+    expect(text).not.toMatch(/earlier|Review working rules|asks you before it changes|asks you as usual|without asking, but it asks|your yes counts/);
 });
 
 test.each([true, false])("the Enforce card leaves the review to the owner (owner: %s)", async owner => {

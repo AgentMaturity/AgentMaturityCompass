@@ -265,7 +265,7 @@ function may(_, button, api) {
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view, true) : "", locked = Boolean(why || view.pending || view.waits);
   const takes = Boolean(chat) && !folder && !view.work && ready; // it began without the folder
-  const accessHere = can.earlier ?? (takes ? "" : "The AI reads the files of this workspace. It asks you before it changes one.");
+  const accessHere = can.earlier ?? can.stricter ?? (takes ? "" : "The AI reads the files of this workspace. It asks you before it changes one.");
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}

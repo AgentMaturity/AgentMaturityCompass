@@ -13,6 +13,8 @@ interface WorkingNotice {
   readonly earlier?: string;
   /** The switch replaces the earlier file paths. It leaves hand-written lists alone. */
   readonly earlierPaths?: true;
+  /** The same words where the rules are strict on purpose, so that nothing offers a review. */
+  readonly stricter?: string;
 }
 
 /** What the signed rules let an AI do with files, or null where the switch has nothing to add. `earlier`: an earlier AMC wrote both the list and the policy, and nobody
@@ -36,7 +38,8 @@ function filesNow(rules: RulesInForce, kinds?: readonly KindOutcome[]): { readon
 
 export function workingNotice(rules: RulesInForce, kinds?: readonly KindOutcome[]): WorkingNotice {
   const now = filesNow(rules, kinds);
-  return now?.earlier ? { earlier: now.words, ...(now.narrow && { earlierPaths: true }) } : {};
+  if (now === null) return {};
+  return now.earlier ? { earlier: now.words, ...(now.narrow && { earlierPaths: true }) } : { stricter: now.words };
 }
 
 /** A failed read supplies no advice. It cannot prevent a person from seeing a refusal or starting a chat. */
