@@ -179,7 +179,7 @@ describe("P01 actual ACP launcher composition with scripted native HTTP", () => 
       });
     }));
     const handle = startAcpStdio({ workspace: root, agentId: "default", providerId: "ollama", model: MODEL,
-      systemPrompt: "Use the exact selected native route.", maxTokens: 41, maxSteps: 1, tools: "none",
+      systemPrompt: "Use the exact selected native route.", compaction: { contextWindowTokens: 19000 }, maxTokens: 41, maxSteps: 1, tools: "none",
       credentialsMode: "operator-only", credentialsHome: join(root, "empty-home"), stdin: input,
       stdout: { write: chunk => {
         // Any banner or non-protocol output fails JSON parsing, rather than being skipped.
@@ -211,7 +211,7 @@ describe("P01 actual ACP launcher composition with scripted native HTTP", () => 
     expect(fetched).toHaveLength(1);
     const sent = fetched[0]!, body = sent.options?.body;
     if (!(body instanceof Uint8Array)) throw new Error("Native HTTP fixture did not receive encoded bytes");
-    expect(JSON.parse(Buffer.from(body).toString())).toMatchObject({ model: MODEL, options: { num_predict: 41 }, stream: true });
+    expect(JSON.parse(Buffer.from(body).toString())).toMatchObject({ model: MODEL, options: { num_predict: 41, num_ctx: 19000 }, stream: true });
     expect(new Headers(sent.options?.headers).has("authorization")).toBe(false);
     expect(frames.every(frame => frame.jsonrpc === "2.0")).toBe(true);
     expect(frames.some(frame => frame.method === "session/update")).toBe(true);

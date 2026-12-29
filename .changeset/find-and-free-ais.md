@@ -13,4 +13,4 @@
 - On a busy computer, a list that needs longer no longer brings the notice "One request got no answer" on top of the page. The part of the page that waits says so itself.
 - A new chat with Codex no longer shows a sentence about the price of an answer. Codex says itself who pays.
 
-**For scripts:** each row of `amc usage --json` has a new field `unpaidRequests`: requests without a price that nobody pays by use. `cost` stays as it was. `GET /api/v1/usage` and the inventory of agents give 0 in place of null when all requests of a row are of that kind, and no longer count them as unknown.
+**For scripts:** each row of `amc usage --json` has a new field `unpaidRequests`: requests without a price that nobody pays by use. `cost` stays as it was. `GET /api/v1/usage` and the inventory of agents give 0 in place of null when all requests of a row are of that kind, and no longer count them as unknown. Words such as hospital, teacher, restaurant, online shop or lawyer lead to the example of the industry that fits, in Find, in a new agent and on the website.

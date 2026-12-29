@@ -54,7 +54,7 @@ A question can say “AMC only tries this out here, so the page would not open.�
 
 The AI works in one folder. When it needs to read something in another one, it shows you that folder in the chat. An owner presses **Let it read there…**, reads what changes and signs. The chat goes on. The AI can read and search in that folder and changes nothing there. Your home folder as a whole and files that usually hold keys stay closed.
 
-In the terminal chat, type `f` at the question. With `/add-dir ../api` you open a folder before the AI asks. `/add-dir` alone shows the open folders and how you close one.
+In the terminal chat, type `f` at the question. With `/add-dir ../api` you open a folder before the AI asks. `/add-dir` alone shows the open folders and how you close one. After that, `@../api/port.txt` in a message sends the words of this file along. A picture or a PDF goes along only from the folder of the chat.
 
 ## See what changed, and take it back
 

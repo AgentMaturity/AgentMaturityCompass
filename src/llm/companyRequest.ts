@@ -12,7 +12,7 @@ import { assertWayOut, wayOutFailure } from "../net/networkFailure.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
-import { chatModels, companyListFor, keepEnds, LOCAL_PICTURES, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage, type LocalAnswer, UNSAID } from "./companyModels.js";
+import { chatModels, companyListFor, keepEnds, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage, type LocalAnswer, UNSAID } from "./companyModels.js";
 import { abilitiesOf, rememberAbilities, rememberOne, rememberSome } from "./modelAbilities.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { placeOf, usualBase, type AiPlace } from "./workspaceAis.js";
@@ -185,8 +185,8 @@ async function askLocal(workspace: string, providerId: string, { path, body }: L
 }
 
 /**
- * Asks a model server on this computer which levels of thinking this model takes, and keeps the answer. Only Ollama and
- * llama.cpp say it. Without an answer nothing is known, and a person can try the usual levels.
+ * Asks a model server on this computer which levels of thinking this model takes and how much it holds, and keeps the
+ * answer. Without an answer nothing is known, and a person can try the usual levels.
  */
 export async function learnLocalModel(workspace: string, providerId: string, model: string | null): Promise<void> {
   const one = Object.hasOwn(ONE_LOCAL_MODEL, providerId) ? ONE_LOCAL_MODEL[providerId]! : null, name = modelId.safeParse(model);
@@ -200,7 +200,7 @@ export async function learnLocalModel(workspace: string, providerId: string, mod
  * runs there, and keeps "it did not say" too. A program with one answer for all is asked again: its next version may say it.
  */
 export async function learnPictures(workspace: string, providerId: string, models: readonly CompanyModel[]): Promise<void> {
-  const one = Object.hasOwn(LOCAL_PICTURES, providerId) ? LOCAL_PICTURES[providerId]! : null;
+  const one = Object.hasOwn(ONE_LOCAL_MODEL, providerId) ? ONE_LOCAL_MODEL[providerId]! : null;
   const unknown = models.filter(({ id, leaves }) => leaves !== true && abilitiesOf(providerId, id)?.pictures === undefined).slice(0, MOST_ASKED);
   if (one === null || unknown.length === 0 || (one.holdsOne && models.length > 1)) return;
   const signal = AbortSignal.timeout(LOCAL_LIMIT_MS), ask = (model: string) => askLocal(workspace, providerId, one, model, signal);

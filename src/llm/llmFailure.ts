@@ -273,7 +273,10 @@ const OVERFLOW_MESSAGES: readonly RegExp[] = Object.freeze([
   /^prompt is too long: \d+ tokens > \d+ maximum\b/i,
   /^the input token count \(\d+\) exceeds the maximum number of tokens allowed\b/i,
   /^prompt contains \d+ tokens\b.{0,80}\btoo large for model with \d+ maximum context length\b/i,
-  /^the input length exceeds the context length\b/i
+  /^the input length exceeds the context length\b/i,
+  // llama.cpp's server, and LM Studio when the instruction alone is longer than what it loaded the model for.
+  /^(?:the )?request (?:\(\d+ tokens\) )?exceeds the available context size\b/i,
+  /^the number of tokens to keep from the initial prompt is greater than the context length\b/i
 ]);
 /** The excess is the requested output, which compaction cannot shrink: not a recoverable overflow. */
 const OUTPUT_EXCESS = /\b(?:max_tokens|max_completion_tokens|max_output_tokens|output tokens?)\b/i;
