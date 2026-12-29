@@ -381,3 +381,15 @@ test("Studio and the published contract tell a personal pause from an automatic 
     }
   }
 });
+
+test("the chat list and search document everyAgent and identify the agent of a hit", () => {
+  const { paths } = generateFullOpenApiSpec();
+  const list = paths["/api/v1/native-tasks"]!.get, search = paths["/api/v1/chats/search"]!.post;
+  for (const operation of [list, search]) expect(operation).toMatchObject({
+    parameters: expect.arrayContaining([expect.objectContaining({ name: "everyAgent", required: false, in: "query",
+      schema: expect.objectContaining({ type: "string", enum: ["true"] }) })])
+  });
+  expect(search).toMatchObject({ responses: { 200: { content: { "application/json": { schema: { properties: { data: { properties: {
+    hits: { items: { required: expect.arrayContaining(["agentId"]), properties: { agentId: { type: "string" } } } }
+  } } } } } } } } });
+});
