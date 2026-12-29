@@ -79,7 +79,7 @@ test("memory identifies the last completed placement, long answers and readable 
 });
 
 test("a short form keeps the number of earlier answers left out at each message", () => {
-  const drop = { v: 2, mode: "drop", reason: ANSWER_LEFT_OUT, trigger: { kind: "overflow" } };
+  const drop = { v: 2, mode: "drop", sources: [{ sourceEventId: "answer" }], reason: ANSWER_LEFT_OUT, trigger: { kind: "overflow" } };
   const messages = new Map([["ask", 3], ["wish", 4], ["more", 5]]);
   const other = [row("user/message", "ask"), row("loop/compact", "tool", { ...drop, reason: "tool result" }),
     row("loop/compact", "manual", { ...drop, v: 1 }), row("loop/compact", "prune", { ...drop, trigger: { kind: "automatic" } })];

@@ -208,8 +208,8 @@ test("the memory box counts omitted answers and says which ones the short form c
   const memory = { size: 8192, used: 4000, shortened: [], long: [{ message: 3, steps: 9 }] };
   const chat = { taskId: "local-chat", provider: "ollama", model: "local", state: "idle", turnEndReason: "complete" };
   const turn = { n: 4, you: "Write a short form of this chat, so that the work can go on with it alone.", say: "One task." };
-  const box = async (fields: object, message: number) => {
-    const task = { ...chat, memory: { ...memory, ...fields } };
+  const box = async (fields: object, message: number, route: object = {}) => {
+    const task = { ...chat, ...route, memory: { ...memory, ...fields } };
     const state = { open: task.taskId, times: [], chat: { task, events: [{ kind: "user", text: turn.you, message }] } };
     const show = vi.fn();
     vi.mocked(apiNativeRequest).mockResolvedValueOnce({ parts });
@@ -225,6 +225,25 @@ test("the memory box counts omitted answers and says which ones the short form c
   expect(line).toContain("This answer took 9 steps.");
   expect(line).toContain("The AI no longer sees 2 earlier answers.");
   expect(line).not.toContain("3 earlier answers");
+  expect(String(longLine(task, { n: 4 }))).toContain("The AI no longer sees 3 earlier answers.");
+  expect(String(longLine(task, { n: 5 }))).toBe("");
+  const gone = { answersLeftOut: [{ message: 4, count: 0, shortForm: true }] };
+  const words = "The AI no longer sees the short form of this chat. The record and the chat on screen keep everything.";
+  expect(await box(gone, 4)).toContain(words);
+  expect(String(longLine({ memory: gone }, { n: 4 }))).toContain(words);
+  const newer = { ...gone, placed: 7 };
+  expect(await box(newer, 7)).toContain("The AI no longer sees an earlier short form of this chat.");
+  expect(String(longLine({ memory: newer }, { n: 4 }))).toContain(words);
+  const more = { ...newer, answersLeftOut: [...gone.answersLeftOut, { message: 8, count: 1 }] };
+  expect(String(longLine({ memory: more }, { n: 8 }))).toContain("The AI no longer sees an earlier short form of this chat and 1 earlier answer.");
+  const advice = "When there is still no room, the AI no longer gets its oldest answers.";
+  expect(first).toContain(advice);
+  for (const provider of ["llamacpp", "lmstudio"]) expect(await box({}, 3, { provider })).toContain(advice);
+  for (const route of [{ provider: "anthropic" }, { model: "large:cloud" }, { model: "large-cloud" }, { provider: "vllm" }, { settings: { "chat.shorten": "never" } }]) {
+    expect(await box({}, 3, route)).not.toContain(advice);
+  }
+  vi.stubGlobal("localStorage", { getItem: () => JSON.stringify([{ provider: "ollama", model: "other", leaves: true }]) });
+  expect(await box({}, 3, { model: "other" })).not.toContain(advice);
   expect(String(takesPlace(turn, true, { task, busy: false, fail: null, readOnly: false, shortLeft: null }))).toContain("Use it");
   const placed = await box({ answersLeftOut, placed: 4 }, 4);
   expect(placed).toContain("The short form is in its place.");
@@ -233,6 +252,53 @@ test("the memory box counts omitted answers and says which ones the short form c
   const later = await box({ answersLeftOut: [...answersLeftOut, { message: 5, count: 1 }], placed: 4 }, 5);
   expect(later).toContain("The AI no longer sees 4 earlier answers.");
   expect(later).toContain("The AI wrote the short form without 3 earlier answers.");
+});
+
+test("the AI writes a short form first and only Use it puts that answer in place", async () => {
+  const { shortenActs, takesPlace } = await import("../../../src/console/assets/chat/shorten.js");
+  const ask = await import("../../../src/console/assets/chat/ask.js"), server = await import("../../../src/console/assets/chat/server.js");
+  const flow = await import("../../../src/console/assets/chat/flow.js");
+  const task = { taskId: "local", provider: "ollama", state: "idle", turnEndReason: "complete", memory: {} };
+  const state = { open: task.taskId, times: [], chat: { task, events: [{ kind: "user", text: "Continue", message: 3 }] } };
+  const api = { state, show: vi.fn(), shut: vi.fn(), draw: vi.fn(), toast: vi.fn() };
+  const send = vi.spyOn(ask, "ask").mockResolvedValue(undefined), placed = { ...task, memory: { placed: 4 } };
+  const put = vi.spyOn(server, "act").mockResolvedValue(placed), read = vi.spyOn(flow, "refresh").mockResolvedValue(undefined);
+  try {
+    shortenActs.shorten("", null, api);
+    expect(String(api.show.mock.calls[0]![0])).toContain("Write the short form");
+    vi.stubGlobal("document", { ...document, getElementById: () => ({ value: "Keep the date" }) });
+    await shortenActs["short-ask"]("", null, api);
+    const you = send.mock.calls[0]![1], turn = { you, say: "Monday.", n: 4 };
+    expect(you).toContain("This must stay: Keep the date. Do not use tools.");
+    const options = { task, busy: false, fail: null, readOnly: false, shortLeft: null };
+    expect(String(takesPlace(turn, true, options))).toContain("Use it");
+    shortenActs["short-leave"]("4", null, api);
+    expect(api.draw).toHaveBeenCalledWith({ shortLeft: 4 });
+    expect(takesPlace(turn, true, { ...options, shortLeft: 4 })).toBe("");
+    expect(put).not.toHaveBeenCalled();
+    await shortenActs["short-use"]("4", null, api);
+    expect(put).toHaveBeenCalledExactlyOnceWith(task, "shorten", { message: 4 });
+    expect(api.draw).toHaveBeenCalledWith({ chat: { ...state.chat, task: placed }, fresh: false });
+    expect(read).toHaveBeenCalledOnce();
+    const lost = { ...placed, memory: { placed: 4, answersLeftOut: [{ message: 5, count: 2, shortForm: true }] } };
+    const old = String(takesPlace(turn, false, { ...options, task: lost }));
+    expect(old).toContain("This took the place of the AI's work above.");
+    expect(old).not.toContain("Use it");
+  } finally { send.mockRestore(); put.mockRestore(); read.mockRestore(); }
+});
+
+test("a short form that left the memory can still be read from the chat", async () => {
+  const { apiNativeRequest } = await import("../../../src/console/assets/api.js");
+  const { memoryActs, shortened } = await import("../../../src/console/assets/chat/memory.js");
+  const summaryEventId = "form-1", task = { taskId: "local-chat", memory: { shortened: [{ message: 3, summaryEventId }],
+    answersLeftOut: [{ message: 5, count: 2, shortForm: true }] } };
+  expect(String(shortened(task, { n: 3 }))).toContain("Read the short form");
+  const show = vi.fn();
+  vi.mocked(apiNativeRequest).mockResolvedValueOnce({ words: "Use <blue>." });
+  await memoryActs["short-form"](summaryEventId, null, { show, state: { chat: { task } } });
+  const page = String(show.mock.calls[0]![0]);
+  expect(page).toContain("Use &lt;blue&gt;.");
+  expect(page).toContain("It took the place of the older part.");
 });
 
 test("reading a terminal chat shows its own count without asking for the memory of a browser chat", async () => {

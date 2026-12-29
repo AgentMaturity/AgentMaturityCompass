@@ -5,7 +5,7 @@ import { fill, html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { offerShort } from "./shorten.js";
-import { SMALL, madeUp } from "./ais.js";
+import { SMALL, known, madeUp } from "./ais.js";
 import { menu } from "./menus.js";
 import { earlierAnswers, noLongerSees } from "./near.js";
 import { partsOfMemory, shortForm } from "./server.js";
@@ -35,10 +35,13 @@ function state(task) {
   if (!size && task.provider === SMALL) return html`<p>This small AI holds a short chat only. When there is no room, it does not get the oldest messages.</p>`;
   if (!size) return html`<p>AMC does not know how much this AI can hold, so it cannot shorten the chat in time. You can say it in Settings.</p>
     <p>${btn("Open Settings", { to: "./settings#ai.memory-size" })}</p>`;
+  // Match AutoCompactor.localChat and exclude a model the program identified as remote.
+  const local = ["ollama", "lmstudio", "llamacpp"].includes(task.provider) && known(task).leaves !== true && !/[-:]cloud$/.test(task.model);
   return html`<p><strong>${full === null ? "AMC knows after the next answer how full it is." : `The memory of the AI is ${full} percent full.`}</strong></p>
     ${used > 0 && html`<p class="pro">${number(used)} of ${number(size)} tokens, as the last answer reported them.</p>`}
     <p>${task.settings?.["chat.shorten"] === "never" ? "You chose that AMC does not shorten this chat. It ends when the memory is full."
-      : "Before it is full, AMC puts a short form in the place of the older part. Your own words stay."}</p>`;
+      : "Before it is full, AMC puts a short form in the place of the older part. Your own words stay."
+        + (local ? " When there is still no room, the AI no longer gets its oldest answers." : "")}</p>`;
 }
 
 /** Whole percents that add up to 100. */
@@ -52,11 +55,11 @@ function shares(parts) {
 const bars = (parts) => html`<h3>What fills it</h3><ul class="c-shares">${shares(parts).map((share, index) => html`<li><span>${PARTS[index][1]}</span><span>${share}%</span>
   <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="4"/><rect class="in" width="${share}" height="4"/></svg></li>`)}</ul>`;
 
-function missingAnswers({ answersLeftOut, placed }) {
+function missingAnswers({ answersLeftOut, placed, shortened }) {
   if (!answersLeftOut?.length) return "";
-  const total = answersLeftOut.reduce((sum, { count }) => sum + count, 0);
   const before = answersLeftOut.reduce((sum, { count, message }) => message <= placed ? sum + count : sum, 0);
-  return html`<p>${noLongerSees(total)}${before > 0 && ` The AI wrote the short form without ${earlierAnswers(before)}.`}</p>`;
+  const latest = Math.max(placed ?? 0, shortened?.at(-1)?.message ?? 0);
+  return html`<p>${noLongerSees(answersLeftOut, latest)}${before > 0 && ` The AI wrote the short form without ${earlierAnswers(before)}.`}</p>`;
 }
 
 async function memory(_, button, api) {
@@ -80,7 +83,7 @@ async function memory(_, button, api) {
 /** The words come from the AI, and the AI wrote them from the content of the chat. They are shown as they are, and never as a page. */
 async function read(id, _, api) {
   const { words } = await shortForm(api.state.chat.task, id);
-  api.show(html`<h2 tabindex="-1">The short form</h2><p>Written by the AI. It stands in the memory of the AI in the place of the older part. The chat and the record have it all.</p>
+  api.show(html`<h2 tabindex="-1">The short form</h2><p>Written by the AI. It took the place of the older part. The chat and the record have it all.</p>
     <div class="c-short" tabindex="0" role="region" aria-label="The words of the short form">${words}</div>
     <button type="button" class="icon-btn pop-x" data-act="amc-shut" aria-label="Close">${ico("close")}</button>`, { label: "The short form", look: "ask" });
 }

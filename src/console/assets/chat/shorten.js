@@ -30,7 +30,7 @@ export function offerShort(state) {
 /** The line under the short form, before a new message goes out. */
 export function takesPlace(turn, last, { task, fail, readOnly, busy, shortLeft }) {
   if (!isWish(turn) || !turn.n) return "";
-  if (task.memory?.placed === turn.n) return html`<p class="c-note">${ico("memory", 18)}<span>This stands in the memory of the AI in the place of its work above. The record keeps it all.</span></p>`;
+  if (task.memory?.placed === turn.n) return html`<p class="c-note">${ico("memory", 18)}<span>This took the place of the AI's work above. The record keeps it all.</span></p>`;
   if (!last || busy || fail || !turn.say || task.turnEndReason !== "complete" || shortLeft === turn.n || !canShorten({ readOnly }, task)) return "";
   return html`<div class="c-every"><span>${ico("memory", 20)}<span>Put this in place of the AI's work above it? Your own words stay. You still see the chat, and the record keeps it all.</span></span>${
     btn("Use it", { act: "short-use", val: turn.n })}${btn("Leave it", { act: "short-leave", val: turn.n, quiet: true })}</div>`;

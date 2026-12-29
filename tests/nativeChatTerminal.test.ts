@@ -201,6 +201,11 @@ describe("chat display of a turn child's stderr", () => {
     view.child(notice(none) + notice("prompt measured 12843 of 9000 declared tokens; 0 tool output(s) pruned, 0 summary written"));
     expect(out().match(/no longer sees its beginning/g)).toHaveLength(1);
     expect(out()).toContain("/compact makes a short form");
+    const advice = "If the next question has no room, the AI no longer gets its oldest answers.";
+    expect(out()).not.toContain(advice);
+    view.beginTurn();
+    view.child(notice("prompt measured 7830 of 9000 declared tokens; 0 tool output(s) pruned, 0 summary written (local chat)"));
+    expect(out()).toContain(advice);
     view.beginTurn();
     const summary = notice("prompt measured 9001 of 9000 declared tokens; 0 tool output(s) pruned, 1 summary written");
     view.child(summary + summary);

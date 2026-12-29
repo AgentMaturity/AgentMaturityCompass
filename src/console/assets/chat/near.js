@@ -27,13 +27,22 @@ export function tellOnce({ taskId, near }) {
 export const nearLine = (near) => near && html`<p class="c-note" role="status">${ico("alert", 18)}<span>${WORDS[near.what](near.percent)}</span></p>`;
 
 export const earlierAnswers = (count) => `${count} earlier answer${count === 1 ? "" : "s"}`;
-export const noLongerSees = (count) => `The AI no longer sees ${earlierAnswers(count)}. The record and the chat on screen keep every answer.`;
+export function noLongerSees(omissions, latestForm = 0) {
+  const count = omissions.reduce((sum, one) => sum + one.count, 0);
+  const lost = omissions.findLast(one => one.shortForm);
+  if (lost) {
+    const which = lost === omissions.at(-1) && lost.message >= latestForm ? "the" : "an earlier";
+    return `The AI no longer sees ${which} short form of this chat${count ? ` and ${earlierAnswers(count)}` : ""}. The record and the chat on screen keep everything.`;
+  }
+  return `The AI no longer sees ${earlierAnswers(count)}. The record and the chat on screen keep every answer.`;
+}
 
 /** Each notice stays with the answer that needed the steps or the room. */
 export function longLine({ memory }, { n }) {
   const steps = n && memory?.long?.find(({ message }) => message === n)?.steps;
-  const count = n && memory?.answersLeftOut?.find(({ message }) => message === n)?.count;
-  const notice = count ? html`<p class="c-note">${ico("memory", 18)}<span>${noLongerSees(count)}</span></p>` : "";
+  const lost = memory?.answersLeftOut;
+  const notice = n && lost?.some(({ message }) => message === n)
+    ? html`<p class="c-note">${ico("memory", 18)}<span>${noLongerSees(lost.filter(({ message }) => message <= n))}</span></p>` : "";
   if (!steps || steps <= LONG) return notice;
   const times = memory.shortened.filter(({ message }) => message === n).length;
   return html`${notice}<p class="c-note">${ico("toolbox", 18)}<span>This answer took ${steps} steps.${times > 0 && ` AMC shortened its memory ${times === 1 ? "once" : `${times} times`}.`}</span></p>`;

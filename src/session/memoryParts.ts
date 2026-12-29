@@ -14,6 +14,7 @@ import type { TrustContext } from "../trust/trustContext.js";
 
 /** One short form that the AI wrote. `message`: the number of the person's message that it came after. */
 interface ShortForm { readonly at: number; readonly summaryEventId: string; readonly message: number | null }
+interface LeftOut { readonly message: number; readonly count: number; readonly shortForm?: true }
 export interface ChatMemory {
   /** Tokens of the last request, as the company counted them. Null when it did not say. */
   readonly used: number | null;
@@ -23,7 +24,7 @@ export interface ChatMemory {
   /** The message whose short form a person put in the place of the older part, the last one. */
   readonly placed: number | null;
   /** One receipt per earlier answer, grouped by the message that needed room. A short form keeps this history. */
-  readonly answersLeftOut?: readonly { readonly message: number; readonly count: number }[];
+  readonly answersLeftOut?: readonly LeftOut[];
   /** The steps of the answers that took more than {@link LONG_STEPS}, by the number of their message. */
   readonly long: readonly { readonly message: number; readonly steps: number }[];
 }
@@ -50,12 +51,33 @@ function placedMessage(reason: string): number | null {
   return message !== undefined && part === parts ? Number(message) : null;
 }
 
+/** "Use it" places the answer of the last completed turn. Its words alone never identify a short form. */
+export function answerHistory(rows: readonly EvidenceEvent[]): {
+  readonly forms: ReadonlySet<string>; readonly omitted: ReadonlyMap<string, "shortForm" | "answer">;
+} {
+  const forms = new Set<string>(), omitted = new Map<string, "shortForm" | "answer">();
+  let answer: string[] = [];
+  for (const row of rows) {
+    if (row.event_type === "turn/start") answer = [];
+    if (row.event_type === "assistant/block") answer.push(row.id);
+    const mark = receiptOf(row);
+    if (!mark) continue;
+    if (hasSummary(mark)) forms.add(row.id);
+    if (mark.mode === "drop" && placedMessage(mark.reason) !== null) {
+      for (const id of answer) forms.add(id);
+    }
+    if (isAnswerLeftOut(mark)) omitted.set(row.id, mark.sources.some(source => forms.has(source.sourceEventId)) ? "shortForm" : "answer");
+  }
+  return { forms, omitted };
+}
+
 /** `messages`: the numbers of the person's messages by their rows. */
 export function memoryOf(rows: readonly EvidenceEvent[], messages: ReadonlyMap<string, number | null> = new Map()): ChatMemory {
   const { turns, contextWindowTokens } = sessionContextAccounting(rows);
   const header = rows.filter(row => row.event_type === "request/header").at(-1);
   const shortened: ShortForm[] = [];
-  const steps = new Map<number, number>(), leftOut = new Map<number, number>();
+  const steps = new Map<number, number>(), leftOut = new Map<number, LeftOut>();
+  const { omitted } = answerHistory(rows);
   let message: number | null = null, placed: number | null = null;
   for (const row of rows) {
     message = messages.get(row.id) ?? message;
@@ -63,12 +85,16 @@ export function memoryOf(rows: readonly EvidenceEvent[], messages: ReadonlyMap<s
     const mark = receiptOf(row);
     if (!mark) continue;
     if (mark.mode === "drop") placed = placedMessage(mark.reason) ?? placed;
-    if (message !== null && isAnswerLeftOut(mark)) leftOut.set(message, (leftOut.get(message) ?? 0) + 1);
+    if (message !== null && omitted.has(row.id)) {
+      const earlier = leftOut.get(message) ?? { message, count: 0 };
+      leftOut.set(message, omitted.get(row.id) === "shortForm"
+        ? { ...earlier, shortForm: true } : { ...earlier, count: earlier.count + 1 });
+    }
     if (hasSummary(mark)) shortened.push({ at: row.ts, summaryEventId: row.id, message });
   }
   return { used: turns.filter(turn => turn.lastPromptTokens !== null).at(-1)?.lastPromptTokens ?? null,
     size: contextWindowTokens ?? (header && parseRequestHeaderMeta(header.meta_json)?.modelMetadata?.contextWindowTokens) ?? null, shortened: shortened.slice(-MOST_SHORT_FORMS), placed,
-    ...(leftOut.size && { answersLeftOut: Array.from(leftOut, ([message, count]) => ({ message, count })) }),
+    ...(leftOut.size && { answersLeftOut: [...leftOut.values()] }),
     long: [...steps].flatMap(([one, count]) => count > LONG_STEPS ? [{ message: one, steps: count }] : []).slice(-MOST_SHORT_FORMS) };
 }
 

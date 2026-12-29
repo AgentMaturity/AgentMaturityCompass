@@ -81,7 +81,9 @@ function shorterWords(notice: string): string | null {
   if (full === null) return null;
   const share = Math.round(Number(full[1]) / Number(full[2]) * 100);
   return `${share > 100 ? "This chat is longer than this AI can hold at once, so the AI no longer sees its beginning." : `This chat fills ${share}% of what this AI can hold at once.`
-  } AMC could not make it shorter by itself, because your own messages and the last steps stay as they are. /compact makes a short form, and /new starts a new chat.`;
+  } AMC could not make it shorter by itself, because your own messages and the last steps stay as they are.${
+    notice.endsWith(" (local chat)") ? " If the next question has no room, the AI no longer gets its oldest answers." : ""
+  } /compact makes a short form, and /new starts a new chat.`;
 }
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const WAITS = "Waiting for the AI";
