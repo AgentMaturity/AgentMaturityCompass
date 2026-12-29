@@ -88,8 +88,9 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
   if ((remember || envOptOut) && vaultExists(workspace)) {
     // A new passphrase cannot open the vault that exists; remembering one would only replace the right one.
     const looked = envOptOut ? "AMC_VAULT_PASSPHRASE (remembering is disabled by AMC_VAULT_REMEMBER=0)" : `AMC_VAULT_PASSPHRASE or in ${rememberedStores()}`;
-    throw new Error(`This workspace already has a vault, and no passphrase for it was found in ${looked}. `
-      + "Run: export AMC_VAULT_PASSPHRASE='<the vault passphrase>', then amc up again.");
+    const kept = localVaultPassphrasePath(workspace);
+    throw new Error(`This workspace already has a vault, and no passphrase for it was found in ${looked}. ${pathExists(kept) ? `AMC keeps it in ${kept} and uses it only after your yes. ` : ""}`
+      + "Type amc up in a terminal, and AMC opens the folder there. Without a terminal, run: export AMC_VAULT_PASSPHRASE='<the vault passphrase>', then amc up again.");
   }
   if (remember) {
     // LIVE-VAULT-03: generated only into a store that outlives this job, and never printed.
@@ -209,6 +210,8 @@ export async function printUpSummary(workspace: string, state: import("./studioS
   if (state.untrustedConfig) {
     process.stderr.write("AMC could not check some signed settings. Type amc doctor.\n");
   } else {
+    // A person who never named an agent does not read a name.
+    const named = agentId !== "default", from = named ? ` from ${agentId}` : "";
     try {
       const { listApprovalInbox } = await import("../approvals/approvalInbox.js");
       let incomplete = false;
@@ -216,23 +219,11 @@ export async function printUpSummary(workspace: string, state: import("./studioS
         // After a change of the rules, AMC cannot check a finished question any more. It waits for nobody.
         onInvalidContext: ({ status, expiresTs }) => { incomplete ||= (status === "PENDING" || status === "QUORUM_MET") && expiresTs > Date.now(); } });
       if (incomplete) throw new Error();
-      process.stdout.write(`${agentId} has ${rows.length || "no"} ${rows.length === 1 ? "request" : "requests"} waiting for approval.\n`);
+      process.stdout.write(`${rows.length === 0 ? `Nothing${from} waits` : rows.length === 1 ? `1 request${from} waits` : `${rows.length} requests${from} wait`} for your yes.\n`);
     } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }
-    let score = "not checked yet.";
-    let step = latest ? "" : " To score this folder: amc run";
-    if (latest) {
-      const { agentAssessmentStatus } = await import("./agentAssessment.js");
-      const assessment = agentAssessmentStatus(workspace, agentId);
-      const result = assessment.latest;
-      if (result && result.runId === latest.runId && result.level !== null) {
-        score = `L${result.level} (${result.claimKind === "independently_reviewed" ? "checked by an outsider" : "recorded by AMC"})`;
-      } else if ("reason" in assessment && assessment.reason === "MONITOR_UNPINNED") {
-        if (linked) step = " Check the signing key with amc trust pin-monitor.";
-      } else if (!result || result.runId !== latest.runId || !result.reasons.includes("NO_ACCEPTED_EVIDENCE")) {
-        score = "unavailable. Check the records with amc verify";
-      } else step = " To score this folder: amc run";
-    }
-    process.stdout.write(`Latest score for ${agentId}: ${score}${step}\n`);
+    // The same sentence and the same next step as on the card Score beside a chat.
+    const { surfaceCard } = await import("../surfaces/surfaceCards.js"), { says, steps: [step] } = await surfaceCard("score", { workspace, agentId, sees: "all" });
+    process.stdout.write(`${named ? `${agentId}: ` : ""}${says}${step?.command === undefined ? "" : ` ${step.label}: amc ${step.command}`}\n`);
   }
   if (!linked) process.stdout.write("To stop AMC, type amc down. More addresses: amc status.\n");
   return !!latest;

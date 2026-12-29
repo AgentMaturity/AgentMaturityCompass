@@ -4029,7 +4029,7 @@ program
     const { notaryLines, reasonLines, signatureLine } = await import("./cli/statusWords.js");
     const studio = studioStatus(workspace);
     const vault = vaultStatusNow(workspace);
-    process.stdout.write((studio.running ? success("AMC is running.") : "AMC is not running.") + "\n");
+    say(studio.running ? success("AMC is running.") : "The page of AMC is closed, also for programs that you connected. Open it with: amc up\nThe chat in the terminal works without it: amc chat");
     process.stdout.write(`Signing keys: ${!vault.exists ? "not set up" : vault.unlocked ? "unlocked" : "locked"}\n`);
     process.stdout.write((await import("./api/runtimeNowRouter.js")).workingNowLine(workspace) + "\n");
     if (studio.state) {
@@ -4054,7 +4054,7 @@ program
           say("Ready for work: no", ...reasonLines(reasons));
         }
       } catch (error) {
-        say(studio.running ? `Ready for work: not known, because AMC gave no clear answer (${toErrorMessage(error)})` : "Ready for work: no, because AMC is not running");
+        say(studio.running ? `Ready for work: not known, because AMC gave no clear answer (${toErrorMessage(error)})` : "Ready for connected programs: no, because the page of AMC is closed");
       }
     }
     const moved = workspaceMoved(workspace);
@@ -4090,7 +4090,7 @@ program
     } catch (error) {
       say(`Backup: AMC could not find out when the last one was made (${toErrorMessage(error)})`);
     }
-    process.stdout.write(success(studio.running ? "Check this folder: amc doctor" : "Start AMC: amc up") + "\n");
+    process.stdout.write(success(studio.running ? "Check this folder: amc doctor" : "Open the page of AMC: amc up") + "\n");
   });
 
 const configCmd = program.command("config").description("Inspect resolved runtime configuration");
