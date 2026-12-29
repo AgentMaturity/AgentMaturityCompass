@@ -5,6 +5,7 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { needle } from "../look/icons.js";
 import { btn, line } from "../look/kit.js";
+import { owner } from "../self/facts.js";
 import {
   COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
 } from "./ais.js";
@@ -255,7 +256,8 @@ function may(_, button, api) {
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
-    ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
+    ${access.place && owner(api.me) ? line("globe", "The web", { to: access.place, text: `${access.text.split(" An owner ")[0]} Press here to choose who searches.` })
+    : line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: takes ? "new-access" : "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: !takes && (Boolean(chat) || locked) || !ready,
       text: takes ? "A chat keeps what it began with. Press here to take your words into a new chat with the folder." : ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
     ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
