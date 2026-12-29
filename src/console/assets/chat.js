@@ -7,7 +7,7 @@ import { pictureActs } from "./chat/newPicture.js";
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { forNew, madeUp, offerOf, ordered, same } from "./chat/ais.js";
+import { forNew, known, madeUp, offerOf, ordered, recall, same } from "./chat/ais.js";
 import { renew } from "./look/parts/aiRules.js";
 import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
@@ -15,7 +15,7 @@ import { retryBox } from "./chat/admission.js";
 import { admissionActs, ask, halt, refuse } from "./chat/ask.js";
 import { bindWhole, wholeChat } from "./chat/forThisChat.js";
 import { atActs, atSign, findFile } from "./chat/atFile.js";
-import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
+import { bar, field, grow, keepDraft, moveWords, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
@@ -91,7 +91,7 @@ import { acts as standActs, countFiles, stands } from "./chat/stands.js";
 import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { moveSeconds } from "./chat/waits.js";
-import { earlier, emptyLists, moveList, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
+import { earlier, emptyLists, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
 import { folderActs, folderNote } from "./folders/card.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
@@ -186,7 +186,8 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
 const firstNote = view => {
-  const setup = setupAi(view), usual = setup ?? (!view.can.start?.damaged && forNew(view.can, ordered(view.can)[0]));
+  const setup = setupAi(view), last = lastBegun(view); // without an order, the AI that this browser chose last, or that of the newest chat
+  const usual = setup ?? (!view.can.start?.damaged && forNew(view.can, ordered(view.can)[0] ?? recall()[0] ?? (last && known(last))));
   const moved = usual && offerOf(view.can, usual)?.addressChange;
   if (moved) return html`<p class="small" role="status">${renew(moved)}</p>`;
   const name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, lastBegun(view));
@@ -542,9 +543,8 @@ const acts = {
   async new(_, __, api) {
     api.shut();
     if (opensAfter(api, "new")) return;
-    const { open, chat } = api.state, words = over(chat?.task) && draft(open);
-    if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
-    if (over(chat?.task)) moveList(open, "new"); // its waiting messages too: a closed chat has no place for them
+    const { open, chat } = api.state;
+    if (over(chat?.task)) moveWords(open, "new"); // typed, or waiting to go out, in a chat that was closed meanwhile: it has no place for them
     notPrivate();
     await openChat(api, "new");
     field()?.focus();

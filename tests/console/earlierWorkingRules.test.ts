@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { view } from "../../src/console/assets/aiRules/view.js";
 import * as api from "../../src/console/assets/api.js";
+import { copyActs } from "../../src/console/assets/chat/copyFolder.js";
 import { now } from "../../src/console/assets/chat/flow.js";
 import { acts } from "../../src/console/assets/chat/menus.js";
 import { folderOptions, taskSetup } from "../../src/console/assets/chat/setup.js";
@@ -44,7 +45,9 @@ test("the folder choice and its settings say where a file may be read and what h
   acts.may("", null, { me: me(true), state: start, show });
   const menu = String(show.mock.calls[0]![0]);
   expect(menu).toMatch(/A folder<\/strong><small>The AI can read files only in \.\/workspace\//);
-  expect(menu.split(access)).toHaveLength(2);
+  expect(menu).toMatch(/A copy of the folder<\/strong><small>The AI can read files only in \.\/workspace\//);
+  expect(menu).not.toContain("The AI works in a copy of its own");
+  expect(menu.split(access)).toHaveLength(3); // at both lines, and not once more below them
   expect(menu).toContain(review);
   for (const text of [menu, String(folderOptions({ ...start, task: null })), String(taskSetup({ ...start, folder: true }))]) {
     expect(text).toContain("The earlier rules limit these tools.");
@@ -53,6 +56,21 @@ test("the folder choice and its settings say where a file may be read and what h
   expect(underField(start, "the folder")).not.toContain("asks before it changes something");
   const current = { ...can, earlier: undefined };
   expect(String(folderOptions({ ...start, can: current, task: null, setup: { asking: "plan" } }))).toContain("It changes nothing. Who has to say yes stands in");
+});
+
+test.each([true, false])("a copy that would not help leads to the rules of the folder (owner: %s)", async owner => {
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  const why = "The rules of this folder let an AI change files in one place at most.", show = vi.fn();
+  vi.spyOn(api, "apiNativeRequest").mockResolvedValue({ why, copies: [] });
+  const box = async (more: object) => {
+    await copyActs["copy-folder"](null, { closest: () => true }, { me: me(owner), state: { ...start, can: { ...can, owner, ...more } }, show } as never);
+    return String(show.mock.lastCall![0]);
+  };
+  const earlier = await box({}), today = await box({ earlier: undefined });
+  for (const page of [earlier, today]) expect(page).toContain(why);
+  expect(earlier).toContain(old);
+  expect(earlier).toContain(owner ? 'href="./agent-rules?agent=clinic"' : "Ask an owner to review the working rules.");
+  expect(today).not.toMatch(/earlier AMC|Review working rules|Ask an owner/);
 });
 
 test.each([true, false])("the Enforce card leaves the review to the owner (owner: %s)", async owner => {

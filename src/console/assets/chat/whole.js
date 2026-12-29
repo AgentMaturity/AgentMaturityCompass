@@ -1,9 +1,10 @@
 // A whole chat goes on in a new one, with its steps: a chat of the terminal, and a chat with a folder, also after the rules of
 // the folder changed.
+import { waitForPage } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ask, newNumber } from "./ask.js";
-import { draft, field, keepDraft, write } from "./bar.js";
+import { field, goesOnIn, keepDraft, write } from "./bar.js";
 import { now, openChat, put, sameScope } from "./flow.js";
 import { pinAlong } from "./marks.js";
 import { act, canForget, canMove, chats, goOnHere, terminalChats } from "./server.js";
@@ -12,6 +13,7 @@ import { planned } from "./toolPick.js";
 import { over, stepsStay, wordsOnly } from "./turns.js";
 
 const tries = new Map(); // the number of a request whose answer got lost, by the number of the chat: a second press makes no second copy
+const made = new WeakMap(); // the number of the copy, by the chat as this page read it: AMC made it and could not open it, so a second press opens it
 
 /** Says why no copy was made, with the way that is left. */
 const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${btn("Close", { act: "amc-shut" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}`);
@@ -27,14 +29,10 @@ export function beginsWith(api, words, turns, id) {
   return line;
 }
 
-/** Copies the open chat, or `task` of the list, and opens the copy. `replaces`: the copy takes the place of the chat in the list.
- *  Returns the line that the copy begins with, once it is open. */
-export async function copyWhole(api, send, { task, replaces = false, next: words }) {
-  const { chat, changing, open } = api.state, id = (task ?? chat.task).taskId, me = api.me, here = open === id, turns = here ? now(api.state).turns : [];
-  if (changing) return;
-  const current = () => !api.state.signedOut && api.me === me && api.state.chat?.task.taskId === chat?.task.taskId; // the page can read the open chat again meanwhile, and `task` need not be open
+/** Asks AMC for the copy and puts it into the list. Returns its number, or nothing when it did not come and the person read why. */
+async function make(api, send, from, replaces, current) {
+  const id = from.taskId;
   if (!tries.has(id)) tries.set(id, newNumber());
-  api.shut();
   api.draw({ changing: true });
   api.toast("AMC copies the chat. This takes some seconds.");
   let copy;
@@ -53,14 +51,27 @@ export async function copyWhole(api, send, { task, replaces = false, next: words
   api.draw({ changing: false });
   if (!current()) return;
   if (copy.state === "failed") { noCopy(api, copy.error); return; }
+  made.set(from, copy.taskId);
+  if (replaces || over(from)) goesOnIn(id, copy.taskId); // before the old chat leaves the list. A finished one has no place for words
   if (replaces) {
-    if (!here) { keepDraft(copy.taskId, draft(id)); keepDraft(id, ""); } // the open chat: openChat takes the words along
     await pinAlong(api, id, copy.taskId);
     if (!current()) return;
   }
   api.set({ chats: put(api.state.chats, copy, replaces && id) });
-  await openChat(api, copy.taskId, replaces && here ? "replaceState" : "pushState", false, replaces && here);
-  if (api.state.signedOut || api.me !== me || api.state.open !== copy.taskId || api.state.chat?.task.taskId !== copy.taskId || over(api.state.chat.task)) return;
+  return copy.taskId;
+}
+
+/** Copies the open chat, or `task` of the list, and opens the copy. `replaces`: the copy takes the place of the chat in the list.
+ *  Returns the line that the copy begins with, once it is open. */
+export async function copyWhole(api, send, { task, replaces = false, next: words }) {
+  const { chat, changing, open } = api.state, from = task ?? chat.task, id = from.taskId, me = api.me, here = open === id, turns = here ? now(api.state).turns : [];
+  if (changing) return;
+  const current = () => !api.state.signedOut && api.me === me && api.state.chat?.task.taskId === chat?.task.taskId; // the page can read the open chat again meanwhile, and `task` need not be open
+  api.shut();
+  const copy = made.get(from) ?? await make(api, send, from, replaces, current);
+  if (!copy) return;
+  await openChat(api, copy, replaces && here ? "replaceState" : "pushState", false, replaces && here);
+  if (api.state.signedOut || api.me !== me || api.state.open !== copy || api.state.chat?.task.taskId !== copy || over(api.state.chat.task)) return;
   const line = beginsWith(api, words, turns, id);
   if (line === words) api.toast(words);
   return line;
@@ -170,8 +181,8 @@ export const wholeActs = {
     // What a set-up, or the person, left out for this chat alone stays out (hadAll in src/studio/nativeTaskTools.ts).
     const { can, chat } = api.state, fewer = line && can.scope.chatTools?.some((name) => !chat.task.toolNames?.includes(name));
     if (fewer) api.draw({ next: html`${line} This chat keeps fewer tools than a new one has.` });
-    // Reopening the copy already put the whole draft in the field. Only an uninterrupted opening sends it.
-    if (!line || !held || api.state.heldQuestion !== held.text) return;
+    // Reopening the copy already put the whole draft in the field. Only an uninterrupted opening sends it, and no page that is being left.
+    if (!line || !held || !await waitForPage() || api.state.heldQuestion !== held.text) return;
     const copy = api.state.open, rest = field()?.value ?? api.state.typed ?? "";
     api.set({ way, beforePlan, tune, web, heldQuestion: null });
     const went = await ask(api, held.text, held.files, undefined, false, false, false, true);

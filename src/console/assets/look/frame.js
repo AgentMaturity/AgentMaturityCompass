@@ -29,7 +29,7 @@ import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
-import { apiGet, getCurrentUser, withBase, keepChoices, lockAmc, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
+import { apiGet, getCurrentUser, installConsoleWorker, withBase, keepChoices, lockAmc, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
 import { chosen } from "../choices.js";
 import { plainErrorText } from "../plainError.js";
 import { showShellNotice } from "../shell.js";
@@ -63,7 +63,7 @@ export async function start({ page, title, place = page, load = async () => ({})
   document.title = `${title} · AMC`;
   const frame = drawFrame(place, keep);
   const protectedPage = !EMPTY_THEMSELVES.includes(page);
-  let watching = false, telling = false;
+  let watching = false, telling = false, offline;
   let state = Object.freeze({});
   let me = null;
   let leave;
@@ -149,9 +149,13 @@ export async function start({ page, title, place = page, load = async () => ({})
       fill(frame.page, signedOut(error) ? headline : html`${headline}${page === "stop-all" && html`<p>AMC did not answer. Start AMC again or end the agents’ own programs.</p>`}${trouble(error)}`);
     }
   };
-  listen({ ...acts, ...frameActs(api, frame, keep ? () => location.reload() : begin) }, api);
+  const open = async () => {
+    await begin();
+    if (api.me) offline ??= installConsoleWorker(); // last: the first time, the browser reads every file of AMC
+  };
+  listen({ ...acts, ...frameActs(api, frame, keep ? () => location.reload() : open) }, api);
   if (startReady && !await linkOpened(frame.page, keep)) return;
-  await begin();
+  await open();
 }
 
 /** A link can lead to a part that the page draws later, like `./home#cost`. The page goes there once, as long as nobody scrolled. */

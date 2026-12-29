@@ -31,7 +31,7 @@ const WHY = {
   NO_GIT: "A copy needs Git, and this folder has none. Open a terminal in this folder and type: git init. Then make a first commit.",
   ABOVE: "The Git folder lies outside this folder, and AMC writes only in this one. Open the folder that holds it.",
   NO_COMMIT: "Make a first commit, then AMC can copy the folder.",
-  RULES: "The rules of this folder let an AI change files in one place only, so a copy would not help.",
+  RULES: "The rules of this folder let an AI change files in one place at most. So a copy would not help.",
   PLACE: `Something else stands in ${COPIES}, so AMC puts no copy there.`,
   NAME: "Use small letters, digits and dashes for the name, for example new-prices.",
   TAKEN: "There is a copy or a branch with this name already. Choose another name.",
@@ -48,21 +48,22 @@ const writeGit = async (workspace: string, { backend }: CopyOptions): Promise<Gi
   return (...args) => git(...WRITES, ...args);
 };
 
-/** Whether the signed list lets an AI change a file at the top of a copy. A strict list opens one place below it. */
-function filesOpen(workspace: string): boolean {
+/** Whether the signed list lets an AI change a file at the top of a copy. A strict list opens one place below it. Null: AMC has no list that it can trust. */
+function filesOpen(workspace: string): boolean | null {
   const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), file = "a-new-file.txt";
-  return signatureValid && config !== null && config.tools.allowedTools.some(({ name, allow, deny }) => (name === "fs.write" || name === "fs.edit")
+  return !signatureValid || config === null ? null : config.tools.allowedTools.some(({ name, allow, deny }) => (name === "fs.write" || name === "fs.edit")
     && pathPatterns(allow?.paths ?? [], [])(file) === null && pathPatterns([], deny?.paths ?? [])(`${copyPlace("copy")}/${file}`) === null);
 }
 
-/** Why AMC cannot copy this folder, as far as it shows without Git, or null. */
+/** Why AMC cannot copy this folder, as far as it shows without Git, or null. The rules come before Git: nobody makes a Git project for a copy that would not help. */
 export function whyNoCopy(workspace: string): string | null {
-  const git = lstatSync(join(workspace, ".git"), { throwIfNoEntry: false });
+  const git = lstatSync(join(workspace, ".git"), { throwIfNoEntry: false }), open = filesOpen(workspace);
   if (getMode(workspace) === "agent") return WHY.AGENT;
   if (!ordinaryWorkspace(workspace)) return "This folder has strict rules, so every chat works in the folder itself.";
+  if (open === false) return WHY.RULES;
   if (git === undefined) return WHY.NO_GIT;
   if (!git.isDirectory()) return WHY.ABOVE;
-  return filesOpen(workspace) ? null : WHY.RULES;
+  return open ? null : WHY.RULES;
 }
 
 /** The copies that Git knows, each in its own place and nowhere else. */

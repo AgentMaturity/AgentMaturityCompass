@@ -1,5 +1,5 @@
 import { clock, day as dayOf } from "../look/dates.js";
-import { refused, ruled } from "../look/parts/aiRules.js";
+import { ruled, whyRefused } from "../look/parts/aiRules.js";
 import { alike, calledOf, companyOf, inMenu, known as remembered, modelOf, nameOf, PLAN, PROGRAMS, SMALL } from "../chat/ais.js";
 
 export const count = (n, thing) => `${["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][n] ?? n} ${thing}${n === 1 ? "" : "s"}`;
@@ -87,11 +87,12 @@ export function ais(s) {
     const id = c.id, p = s.can?.providers.find(one => one.id === id);
     const rank = order.indexOf(choice) + 1;
     const provider = choice.provider ?? id, model = choice.model ?? p?.models?.[0]?.id ?? null;
-    const blocked = c.kind === PLAN ? Boolean(s.can && ruled(s.can)) : s.can?.providers.find(one => one.id === provider)?.refused === "rules";
+    const offer = s.can?.providers.find(one => one.id === provider);
+    const blocked = c.kind === PLAN ? Boolean(s.can && ruled(s.can)) : offer?.refused === "rules";
     const stop = stopped(s, provider), price = costs.find(row => row.key === id);
     const one = remembered({ provider, model }), called = calledOf(one);
-    return { ...c, provider, model, rank, stop, price, blocked, extra, called, ai: called || (several ? modelOf(one) : nameOf(one)),
-      text: blocked ? refused : `${called ? `${modelOf(one)}. ` : ""}${c.host ? `Text goes to ${c.host}, the address that this workspace uses.` : words(id, c.name)}`,
+    return { ...c, provider, model, rank, stop, price, blocked, addressChange: offer?.addressChange, extra, called, ai: called || (several ? modelOf(one) : nameOf(one)),
+      text: blocked ? whyRefused(offer) : `${called ? `${modelOf(one)}. ` : ""}${c.host ? `Text goes to ${c.host}, the address that this workspace uses.` : words(id, c.name)}`,
       id: (c.kind === PLAN ? PLAN : `${c.kind}:${id}`) + (extra ? `:${model}` : ""), icon: c.kind === PLAN ? "person" : c.kind === "local" ? "computer" : "key",
       pay: c.kind === PLAN ? "Your ChatGPT plan" : c.kind === "local" ? "No key needed" : "Pay as you go",
       fig: stop || (id === PLAN ? "Only you" : price && !extra ? amount(price) : "") };

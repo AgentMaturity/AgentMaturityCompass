@@ -1,7 +1,7 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
 import { isPdf, readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
-import { unavailable, refused } from "../look/parts/aiRules.js";
+import { unavailable, whyRefused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { needle } from "../look/icons.js";
 import { btn, line } from "../look/kit.js";
@@ -9,7 +9,7 @@ import { owner } from "../self/facts.js";
 import {
   COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, PDF, pdfAsWords, pickName, readsPdf, remember, same, sees, stays, staysHere
 } from "./ais.js";
-import { allowed, field, keepDraft, write } from "./bar.js";
+import { allowed, bringWords, field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { canAside } from "./aside.js";
 import { inMenu, now, openChat } from "./flow.js";
@@ -111,7 +111,8 @@ async function who(_, button, api) {
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
 async function models(provider, _, api) {
-  if (offerOf(api.state.can, { provider })?.refused) return api.toast(refused);
+  const rule = offerOf(api.state.can, { provider });
+  if (rule?.refused) return api.toast(whyRefused(rule));
   const title = `Which AI of ${houseOf(provider)}?`, head = html`<h2 class="menu-head" tabindex="-1">${title}</h2>`;
   const look = { label: title, look: "menu c-pop c-right" };
   offered = [];
@@ -161,7 +162,8 @@ export function leavesNow({ turns }, ai) {
  * before, and is asked when the chat never went to a company until now.
  */
 export async function take(api, ai) {
-  if (offerOf(api.state.can, ai)?.refused) return api.toast(refused);
+  const rule = offerOf(api.state.can, ai);
+  if (rule?.refused) return api.toast(whyRefused(rule));
   const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
   const access = webAccess(view.can, ai);
   if (view.web && (task ? !access.available || access.service && !same(ai, was) : fail && !access.available)) {
@@ -274,7 +276,7 @@ function may(_, button, api) {
     ${line("folder", "A folder", { act: takes ? "new-access" : "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: !takes && (Boolean(chat) || locked) || !ready,
       text: ready ? [api.me?.thisComputer && "This needs an account.", accessHere, takes && "A chat keeps what it began with. Press here to take your words into a new chat with the folder."].filter(Boolean).join(" ") : notReady(api.state) })}
     ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
-      text: view.task?.copyGone ? `The copy ${view.folderCopy} is gone, so this chat cannot go on.` : view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
+      text: view.task?.copyGone ? `The copy ${view.folderCopy} is gone, so this chat cannot go on.` : view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : can.earlier ?? "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
     ${programsLine(view)}
     ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state, ready)}${(folder || view.work) && folderOptions(view)}`);
@@ -291,8 +293,7 @@ async function newAccess(what, __, api) {
   api.draw({ ai, ...first, web: !first.folder && webFor(api.state.can, ai, api.state.web !== false) });
   if (value) {
     keepDraft(open, "");
-    write(value);
-    keepDraft("new", value);
+    bringWords(api, value);
   }
   if (files.length > 0) api.draw({ files });
   if (what === "folder") return use(what, null, api);

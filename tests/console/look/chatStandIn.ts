@@ -573,6 +573,10 @@ export class ChatStandIn {
   /** The copy takes words only, or all of the chat with `whole`. `upTo` counts the messages of the person: 1 is the first question with its answer, 0 is none. */
   #fork(chat: Chat, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error: string) => void): void {
     const { provider = chat.view.provider, model = chat.view.model, replaces } = body as { provider?: ChatView["provider"]; model?: string; replaces?: boolean };
+    // As the real server: the same request gets the same copy, and a chat goes on in one copy only.
+    const made = [...this.chats.values()].find(({ view }) => view.clientRequestId === body.clientRequestId);
+    if (made) return done(202, this.#shown(made));
+    if (replaces && chat.view.continuedBy) return refuse(409, "NATIVE_TASK_CONTINUED", "This chat goes on in a new chat, so it takes no more messages. Open the new chat.");
     const asked = chat.events.flatMap(({ kind }, index) => (kind === "user" ? [index] : []));
     const events = chat.events.slice(0, asked[(body.upTo as number | undefined) ?? asked.length]);
     const tools = "f".repeat(64); // the list of today, as the options give it
