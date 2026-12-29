@@ -30,7 +30,7 @@ export function copiesOperations(): Paths {
       responses: { ...refused, "409": { description: "The chat works in the folder itself, the AI still works, or the copy is gone." } } },
     { method: "POST", path: "/copies/take-over", sessionOnly: true, summary: "Take the work of a copy over into the folder",
       description: "Only for an owner who signed in at this computer, with the password. AMC signs a row before Git starts and one with the result. When the folder changed in the same places, nothing changes.",
-      nativeIntent: true, body: { ...only({ chat, agentId: text, mark: text, leave: { ...list(text), description: "Files of the list that stay in the copy. The next list has them again." }, password }), required: ["chat", "mark", "password"] }, data: full({ files: integer, record }),
+      nativeIntent: true, body: { ...only({ chat, agentId: text, mark: text, leave: { ...list(text), maxItems: 64_000, description: "Files of the list that stay in the copy. The next list has them again." }, password }), required: ["chat", "mark", "password"] }, data: full({ files: integer, record }),
       responses: { ...refused, ...wrong, "409": { description: "The folder or the copy changed, or something stands in the way. Nothing was taken over." } } },
     { method: "POST", path: "/copies/remove", sessionOnly: true, summary: "Remove a copy of the folder",
       description: "Only for an owner who signed in at this computer, with the password. A copy with work that no commit holds, and that nobody took over, stays. The branch always stays.",

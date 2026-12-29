@@ -248,9 +248,9 @@ function useTestGit() {
   vi.spyOn(fenced, "gitIn").mockImplementation((folder, options) => gitIn(folder, { ...options, backend }));
 }
 
-test("the owner previews a copy and confirms each change with the password", async () => {
+function copyRequests(name: string) {
   useTestGit();
-  const chat = "a".repeat(64), name = "orchard", password = "fixture";
+  const chat = "a".repeat(64), password = "fixture";
   const confirm = vi.fn(async (value: string) => {
     if (value !== password) throw new StepRefusal(403, "PASSWORD_WRONG", "That is not your password.");
   });
@@ -272,6 +272,11 @@ test("the owner previews a copy and confirms each change with the password", asy
     expect(await handleCopiesRoute(path, method, req as never, res as never, { workspace, nativeTasks: native as never })).toBe(true);
     return { status, body: JSON.parse(text) as { code?: string; data?: { mark?: string } } };
   };
+  return { ask, chat, password, confirm, descriptor };
+}
+
+test("the owner previews a copy and confirms each change with the password", async () => {
+  const name = "orchard", { ask, chat, password, confirm, descriptor } = copyRequests(name);
   expect(await ask("", { name })).toMatchObject({ status: 201, body: { data: { name, branch: "amc/orchard" } } });
   expect(await ask("")).toMatchObject({ status: 200, body: { data: { copies: expect.arrayContaining([{ name, branch: "amc/orchard" }]) } } });
   descriptor.mockReturnValueOnce({ pendingTurn: false } as NativeTaskDescriptor);
@@ -381,4 +386,22 @@ test("an owner sees the work already taken and what changed since before removin
   expect(await ask("/remove", { chat, password, removeMark: read.body.data?.removeMark })).toMatchObject({ status: 200, body: { data: { branch: "amc/orchids" } } });
   expect(copyStands(workspace, name)).toBe(false);
   expect(readFileSync(join(workspace, file), "utf8")).toBe("Orchid");
+});
+
+test("an owner takes one file from a list with more than 300 others and leaves the rest in the copy", async () => {
+  const name = "garden", { ask, chat, password, confirm } = copyRequests(name);
+  expect((await ask("", { name })).status).toBe(201);
+  const top = copyTop(workspace, name), leave = Array.from({ length: 301 }, (_, i) => "note-" + i);
+  for (const path of [...leave, "wanted"]) writeFileSync(join(top, path), "in the garden");
+  const preview = await ask("/work"), mark = preview.body.data?.mark;
+  expect(preview).toMatchObject({ status: 200, body: { data: { more: false, files: expect.arrayContaining([{ path: "wanted", kind: "new" }]) } } });
+  const take = (paths: string[]) => ask("/take-over", { chat, password, mark, leave: paths });
+  expect(await take(Array.from({ length: 64_001 }, () => "a"))).toMatchObject({ status: 400, body: { code: "COPY_TOO_MANY",
+    error: "Leave at most 64,000 files in the copy at a time." } });
+  expect(await take([...leave, "not-listed"])).toMatchObject({ status: 409, body: { code: "COPY_REFUSED" } });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(await take(leave)).toMatchObject({ status: 200, body: { data: { files: 1 } } });
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(readFileSync(join(workspace, "wanted"), "utf8")).toBe("in the garden");
+  expect(leave.every(path => existsSync(join(top, path)) && !existsSync(join(workspace, path)))).toBe(true);
 });
