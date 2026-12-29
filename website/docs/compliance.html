@@ -31,7 +31,7 @@
     .domain-card .stats { display: flex; gap: 16px; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 8px; }
     .domain-card .stats span { display: flex; align-items: center; gap: 4px; }
     .framework-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 12px; margin-bottom: 24px; }
-    @media (max-width: 640px) { .deadline-banner { flex-direction: column; text-align: center; } }
+    @media (max-width: 640px) { .framework-grid { grid-template-columns: minmax(0, 1fr); } .deadline-banner { flex-direction: column; text-align: center; } }
   </style>
 <!-- site-head -->
 <link rel="icon" href="../look/needle.svg" type="image/svg+xml">
