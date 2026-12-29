@@ -11,7 +11,7 @@ export function commandSites(s, one, may) {
   // What the folder uses comes first. The rest is for Pro, unless it is open.
   const line = set => html`<li class="${set.on || set.fits ? "" : "pro"}"><span><strong>${set.title}</strong><br>${set.text}<br><small dir="auto">${set.sites.join(", ")}</small></span>${
     may && change({ sets: [set.id], on: !set.on }, set.on ? "Close" : "Open", `${set.on ? "Close" : "Open"}: ${set.title}`)}</li>`;
-  return html`<details class="i-which" id="which-reach"${(s.which === "reach" || location.hash === "#reach") && html` open`}><summary>Web sites for commands</summary>
+  return html`<details class="i-which" id="which-reach"${(s.which === "reach" || globalThis.location?.hash === "#reach") && html` open`}><summary>Web sites for commands</summary>
     ${refusal ? html`<p>${refusal}</p>` : open === 0 && html`<p>Commands reach no web site, so npm install and git fetch do not work.</p>`}
     ${wanted.length > 0 && html`<h3>Commands wanted to reach</h3><ul class="i-list">${wanted.map(name => html`<li><code dir="auto">${name}</code>${may && change({ name, on: true }, "Open", `Open: ${name}`)}</li>`)}</ul>
       <p>A command chose these names. Open only a site that you know.</p>`}

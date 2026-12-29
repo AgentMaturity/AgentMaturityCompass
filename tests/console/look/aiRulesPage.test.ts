@@ -238,3 +238,28 @@ test("the search paper asks for permission to search the web", () => {
   expect(page).toContain("Let agents search the web?");
   expect(page).not.toContain("Open web pages here?");
 });
+
+test("More folders says when a chat can read there and what commands can reach", () => {
+  const rows = [{ ...rules.rows[0], id: "read" }], folders = { open: [{ agent: "default", path: "/notes" }] };
+  const words = "New chats and “Go on under the new rules” let agents read here without giving commands access.";
+  const page = draw({ rules: { ...rules, rows, folders: { open: [] } } });
+  expect(page).toContain(words);
+  const viewer = draw({ me: me("VIEWER"), rules: { ...rules, rows, folders } });
+  expect(viewer).toContain(words);
+  expect(viewer).not.toContain('data-act="addFolder"');
+  expect(draw({ rules: { ...rules, rows } })).not.toContain(words);
+});
+
+test("a link from chat opens Values for commands in Simple", () => {
+  const rows = [{ ...rules.rows[2], id: "commands", on: true }];
+  const page = () => draw({ rules: { ...rules, rows, commands: { ...off, state: "on" }, limits: { names: [] } } });
+  try {
+    vi.stubGlobal("location", { hash: "#names", search: "?chat=first" });
+    expect(page()).toContain('<details class="i-which" id="which-names" open><summary>Values for commands</summary>');
+    expect(page()).toContain("Back to the chat");
+    for (const location of [{ hash: "#other" }, undefined]) {
+      vi.stubGlobal("location", location);
+      expect(page()).toContain('<details class="i-which pro" id="which-names">');
+    }
+  } finally { vi.unstubAllGlobals(); }
+});
