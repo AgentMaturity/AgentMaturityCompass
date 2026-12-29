@@ -39,3 +39,19 @@ test.each(["PENDING", "QUORUM_MET", "CONSUMED", "DENIED", "CHANGES_REQUESTED"])(
   "Setup respects the %s decision on a request for sign-off", status => {
     expect(worksHere(state("assemble", "native", "reviewed"), readiness(true, true, status))).toBe(false);
   });
+
+import { isRegulated } from "../../src/a4/a4Readiness.js";
+
+test.each(["low", "medium", "high"])("the sign-off for a %s risk Setup follows the approved plan", tier => {
+  const setup = state("assemble", "native");
+  const project = { ...setup, chain: [], revisions: [...setup.revisions,
+    { stage: "aspire", revision_no: 1, spec_json: JSON.stringify({ riskTier: tier }), resource_digests_json: "{}" }] } as unknown as A4ReadinessState;
+  const strict = () => isRegulated(project, {} as Parameters<typeof isRegulated>[1]);
+  expect(worksHere(project, readiness(false, true), strict)).toBe(tier !== "high");
+});
+
+test("a colleague joining after self-approval keeps the completed Setup at work", () => {
+  const ready = readiness(false, true);
+  const approved = { ...ready, gates: { ...ready.gates, direction: { selfApproved: true } } } as typeof ready;
+  expect(worksHere(state("assemble", "native"), approved, () => true)).toBe(true);
+});

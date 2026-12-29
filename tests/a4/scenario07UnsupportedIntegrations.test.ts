@@ -182,3 +182,37 @@ describe("scenario: unsupported integrations", () => {
     expect(await j.item("path_supported")).toMatchObject({ status: "READY" });
   });
 });
+
+import { planTools, finishedSetup } from "../../src/a4/planTools.js";
+
+test.each(["advice", "named", "earlier"])("the signed Setup limits a chat to the %s plan after a sign-off refusal", async kind => {
+  const j = await Journey.start();
+  const { workspace, alice, bob } = j.t;
+  await j.throughAspire();
+  const agent = String((await j.p.get(alice)).body.data!.agentId);
+  if (kind !== "advice") {
+    const { initToolsConfig } = await import("../../src/toolhub/toolhubValidators.js");
+    const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+    initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true,
+      allowedTools: [{ name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }] } });
+    writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  }
+  const choices = kind === "advice" ? {} : { autonomy: "act_with_approval", ...(kind === "named" ? { tools: ["fs.read"] } : {}) };
+  await j.propose("assemble", { ...ASSEMBLE_ANSWERS, ...choices });
+  expect(planTools(workspace, agent)).toBeNull();
+  expect((await j.complete("assemble", await j.approve("assemble", "direction"))).status).toBe(200);
+  expect(planTools(workspace, agent)).toBeNull();
+  await j.build("assemble");
+  const allowed = kind === "named" ? ["fs.read"] : kind === "advice" ? [] : null;
+  expect(planTools(workspace, agent)).toEqual(allowed);
+  const gate = await j.p.openGate(alice, "assemble", "completion");
+  expect((await j.p.decide(bob, gate, "deny")).status).toBe(201);
+  expect(planTools(workspace, agent)).toEqual(allowed);
+  expect(planTools(workspace, "unrelated")).toBeNull();
+});
+
+test.each(["GATE_DECIDED", "CHANGES_REQUESTED", "GATE_CONSUMED"] as const)("a replacement Setup follows its %s sign-off", kind => {
+  const events = [{ kind: "STEP", setup: "read" }, { kind: "GATE_CONSUMED", setup: null }, { kind: "STEP", setup: "write" }] as const;
+  expect(finishedSetup(events)).toBe("write");
+  expect(finishedSetup([...events, { kind, setup: null }])).toBe(kind === "GATE_CONSUMED" ? "write" : "read");
+});
