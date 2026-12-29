@@ -90,7 +90,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     expect(await last(page).getByRole("link", { name: "Keep this as a skill" }).getAttribute("href"))
       .toContain("&turn=1&agent=default");
     await page.locator('[data-act="may"]').click();
-    expect(await page.locator('[data-act="use"][data-val="web"]').isDisabled()).toBe(true);
+    const web = page.getByRole("link", { name: /^The web\b.*Nobody searches the web for the AIs here/ });
+    expect(await web.getAttribute("href")).toBe("./integrations?view=ais#web-search");
+    expect(await page.locator('[data-act="use"][data-val="web"]').count()).toBe(0);
     await page.keyboard.press("Escape");
     const record = page.locator(".is-last .c-meta a");
     expect(await record.innerText()).toBe("Recorded");

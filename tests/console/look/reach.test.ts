@@ -137,8 +137,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
       const below = viewport.width > 860 ? [] : ["Home", "Chat", "Agents", "Approvals, 2 waiting", "More"];
       const column = viewport.width > 980 ? ["New chat", "New private chat"] : [];
       expect(names).toEqual(["Skip to main content", "AMC, home", ...bar, "Find", "You and your settings", ...column,
-        "Two requests wait for your answer", "c-in", "Add a file, a picture or a skill", "AMC’s own tools", "What it may use: only this chat",
-        "How the AI works in this chat", "Which AI answers: none yet", "Send", "Set AMC up in four steps",
+        "Two requests wait for your answer", "What leaves this computer", "c-in", "Add a file, a picture or a skill", "AMC’s own tools", "What it may use: only this chat",
+        "How the AI works in this chat Tune", "Which AI answers: none yet", "Send", "Set AMC up in four steps",
         "Explain what an AI agent is", "Write a short mail", "Plan my week",
         "Score How far is this agent?", "Shield Does it hold when somebody tries to trick it?",
         "Enforce What may it do, and what does it ask first?", "Vault Where are the keys, and what stays closed?",
