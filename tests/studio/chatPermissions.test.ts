@@ -68,6 +68,20 @@ test("the retention timer handles only due archives and defers a held chat", asy
   } finally { stop(); vi.useRealTimers(); }
 });
 
+test("the words of a private chat that its person ended go also when the page was left, and without a choice in the settings", async () => {
+  leave({});
+  fixtures.remove.mockClear();
+  const now = Date.now(), ended = { ...chat, taskId: "ended", settings: { "chat.private": true }, archivedAt: now }, open = { ...ended, taskId: "open", archivedAt: undefined };
+  vi.spyOn(NativeTaskDescriptors.prototype, "list").mockReturnValue([ended, open, { ...ended, taskId: "ordinary", settings: {}, archivedAt: 1 }] as NativeTaskDescriptor[]);
+  fixtures.remove.mockImplementationOnce(() => { throw new Error("held"); });
+  vi.useFakeTimers({ now: now + 60_000 });
+  const stop = watchClosedChats(at.project, () => true);
+  try {
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    expect(fixtures.remove.mock.calls.map(([, one]) => (one as { number: string }).number)).toEqual(["ended"]);
+  } finally { stop(); vi.useRealTimers(); }
+});
+
 test("remote opening instructions use the server address and a safe fallback for an unknown login", () => {
   const base = "http://localhost:3300";
   expect(openFromAnother(base, {})).toEqual([]);

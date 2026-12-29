@@ -143,7 +143,7 @@ To delete the words of one chat, AMC moves the records up to its last one into t
 
 ## Have a private chat
 
-Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
+Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. When you leave the page while it does so, AMC finishes it by itself some minutes later. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
 
 Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. When you open the address of a private chat that has ended, AMC says that its words are gone. Only you read that. Everybody else reads that the chat was not found. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
