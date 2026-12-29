@@ -103,10 +103,12 @@ function withNamedAi(options: NativeChatOptions, begun: ChatSettings, own: strin
   // "openai" is the name of both ways to that company, and a chat goes on in its own.
   const same = named === own || named === mainAi(own), provider = same ? own : named;
   if (same && (model === undefined || model === begun.model)) return { options: { ...options, provider }, saved: begun, copy: false, words: null };
+  // Without a model, or with a company that AMC does not know, a list asks for the AI before this sentence. The line above names it then.
+  const chosen = provider === "stub" || model !== undefined && companyNamed(provider) !== null ? `, with ${inSentence(provider, model)}` : "";
   const { options: saved, notes } = same ? leaveUnfit(begun, provider, model!, { tools: begun.tools ?? "none", workspace, agentId: resolveAgentId(workspace) }) : { options: limitsOf(begun), notes: [] };
   return { options: { ...options, provider, session: undefined, forkFrom: sessionId, asBegun: true }, saved, copy: true, written: true,
     instead: `With its own AI it goes on as it is: amc chat --session ${sessionId}`,
-    words: [`${nameOf(workspace, sessionId).replace(/^chat/, "Chat")} goes on here in a copy, with ${inSentence(provider, model)}. The chat until now stays as it is, with ${inSentence(own, begun.model)}.`, ...notes].join(" ") };
+    words: [`${nameOf(workspace, sessionId).replace(/^chat/, "Chat")} goes on here in a copy${chosen}. The chat until now stays as it is, with ${inSentence(own, begun.model)}.`, ...notes].join(" ") };
 }
 
 /** The choices for a chat that the person named at the start. Read only after the folder is trusted. */

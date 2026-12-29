@@ -22,10 +22,10 @@ export type NativeFirstUseProvider = string;
 export const NATIVE_FIRST_USE_PROVIDER_LIST = `openai (Chat Completions), openai-responses, anthropic, deepseek, gemini, gemini-audio, ollama (local model server), ${COMPATIBLE.join(", ")} (OpenAI-compatible), or stub`;
 /** The AIs that a chat can use, by the names that a person knows. */
 export const chatAiNames = (): string => [...new Set(NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub").map(aiName))].join(", ");
-/** The company as a person writes it: AMC's own name for it, the name of its AI, or the name of the company. Null: AMC does not know it. */
+/** The company as a person writes it: AMC's own name for it, the name of its AI, or the name of the company, also as "LM-Studio" or "lm studio". Null: AMC does not know it. */
 export function companyNamed(written: string): string | null {
-  const word = written.trim().toLowerCase(), all = NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub");
-  return all.find(id => id === word) ?? all.find(id => aiName(id).toLowerCase() === word) ?? AI_COMPANIES.find(({ name }) => name.toLowerCase() === word)?.id ?? null;
+  const bare = (name: string): string => name.toLowerCase().replace(/[-_.\s]/g, ""), word = bare(written), all = NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub");
+  return all.find(id => bare(id) === word) ?? all.find(id => bare(aiName(id)) === word) ?? AI_COMPANIES.find(({ name }) => bare(name) === word)?.id ?? null;
 }
 function isNativeFirstUseProvider(value: string): value is NativeFirstUseProvider {
   return NATIVE_FIRST_USE_PROVIDERS.includes(value);

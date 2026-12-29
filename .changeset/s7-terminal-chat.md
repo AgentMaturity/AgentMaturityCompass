@@ -7,3 +7,5 @@
 A goal ends with its window: the round and the goal get a signed end, and the list of chats calls them finished. While `amc ask` or `amc review` runs in another window, `amc chat --continue` opens your newest chat without a question. The record names such a single question.
 
 `/remember`, `amc instructions add` and `amc me add` say "AMC knows this already." when the sentence is there, and write it once.
+
+`--ai` takes the name of a company as you write it, for example `LM-Studio` or `Azure_OpenAI`. When AMC does not know a name, it says so and shows the list.
