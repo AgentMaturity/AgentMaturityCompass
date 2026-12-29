@@ -1,3 +1,4 @@
+import { BUSY_AT_START, busyWords, RECORDS_BUSY, recordsBusy } from "../ledger/recordsBusy.js";
 import { userInfo } from "node:os";
 import { sha256Hex } from "../utils/hash.js";
 import { agentMarker } from "../vault/operatorContext.js";
@@ -177,6 +178,17 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
 export function reportContinueRefusal(io: AgentLoopCliIo, error: unknown, continued: string | undefined): boolean {
   if (continued === undefined || !(error instanceof SessionResumeRefused) || error.code !== "CONFIGURATION_MISMATCH") return false;
   io.error(chalk.red(escapeTerminalControls(`CONTINUE_CONFIGURATION_MISMATCH: session ${continued} was recorded under different execution settings or signed policy. ${error.message} Restore the original flags (provider, model, tools, approval, max-steps, compaction) or name another session with --session <id>.`)));
+  io.fail();
+  return true;
+}
+
+/** The runner calls onReady before it can submit a prompt. Later failures may follow a completed request. */
+export function reportRecordsBusy(io: AgentLoopCliIo, error: unknown, beforeReady: boolean, json: boolean): boolean {
+  if (!recordsBusy(error)) return false;
+  const code = beforeReady ? BUSY_AT_START : RECORDS_BUSY;
+  const message = busyWords(code);
+  if (json) io.log(JSON.stringify({ ok: false, refused: { code, summary: message } }));
+  io.error(message);
   io.fail();
   return true;
 }

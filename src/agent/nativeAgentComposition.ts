@@ -107,7 +107,7 @@ export function composeNativePrompt(profile: AgentPromptProfile, options: Native
 
 /** Composed from a profile (a root agent), or inherited as already-rendered text and control (a delegated child). */
 type NativeAgentPrompt =
-  | { readonly profile: AgentPromptProfile }
+  | { readonly profile: AgentPromptProfile; readonly notify?: LoopHooks["notify"] }
   | { readonly text: string; readonly hooks: LoopHooks };
 
 export interface NativeAgentInit {
@@ -175,7 +175,7 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
       // Rendered before any row: an unknown `{{variable}}` throws with nothing sent.
       systemPrompt = renderPrompt(assembly);
       promptSections = assembly.sections.map(section => section.name);
-      hooks = { ...NO_HOOKS, preStep: init.aroundPreStep?.(prompt.preStep) ?? prompt.preStep };
+      hooks = { ...NO_HOOKS, notify: init.prompt.notify ?? NO_HOOKS.notify, preStep: init.aroundPreStep?.(prompt.preStep) ?? prompt.preStep };
     } else {
       systemPrompt = init.prompt.text;
       promptAssembly = systemPrompt;

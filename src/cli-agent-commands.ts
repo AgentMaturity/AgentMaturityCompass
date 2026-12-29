@@ -44,7 +44,7 @@ import { fallbackRoutesFor } from "./cli/agentFallbackRoutes.js";
 import { echoToolSeam } from "./agent/echoTool.js";
 import { MAX_ACTIVE_CHILDREN_HELP, NO_DELEGATE_STOP_HELP, VALIDATION_REPAIR_HELP, VERIFY_ON_STOP_OFF_HELP, WEB_SEARCH_SEARXNG_HELP, resolveBreadthRun, withBreadthRunOptions } from "./cli/agentLoopBreadthOptions.js";
 import { leaseFileToken, withLeaseFileOption } from "./cli/agentLoopLeaseFile.js";
-import { answerDespiteCleanup, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
+import { answerDespiteCleanup, reportContinueRefusal, reportEvidenceIntegrityRefusal, reportRecordsBusy, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
 import { agentToolset, toolsetConfinementNotice, type AgentToolset } from "./agent/agentToolset.js";
 import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
@@ -769,11 +769,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(continuity.chatOwner === undefined ? {} : { steeringOwner: continuity.chatOwner }),
           ...(opts.steer === undefined ? {} : { onSteer: { afterMs: steerAfter, text: opts.steer } })
         }); } catch (error) {
+          const beforeQuestion = ownSession === null && opts.workflowPlan === undefined && opts.goalRounds === undefined && mcpServers.length === 0;
           if (reportMcpPromptRefused(io, error) || reportContinueRefusal(io, error, continuity.continued ? opts.session : undefined)
-            || reportEvidenceIntegrityRefusal(io, error, opts.json)) return;
+            || reportEvidenceIntegrityRefusal(io, error, opts.json) || reportRecordsBusy(io, error, beforeQuestion, output.format === "json" && !opts.stream)) return;
           const answered = answerDespiteCleanup<typeof outcome>(io, error); if (answered === null) throw error; outcome = answered; cleanupUnconfirmed = true;
         }
-
         breadth.reportRun(outcome, priorTurnEndings, validation !== undefined, cleanupUnconfirmed);
       } finally {
         for (const timer of timers) clearTimeout(timer);

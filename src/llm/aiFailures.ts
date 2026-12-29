@@ -1,8 +1,10 @@
+import { BUSY_AT_START, busyWords, RECORDS_BUSY } from "../ledger/recordsBusy.js";
 import type { LlmFailure } from "./llmFailure.js";
 
 /** The beginning of KEY_PROGRAM. `recordedAiFailure` finds a record by it, so it stays the same when the advice behind it changes. */
 const NO_KEY = "Your password program gave AMC no key for this AI, so nothing was sent.";
 const words = {
+  [BUSY_AT_START]: busyWords(BUSY_AT_START), [RECORDS_BUSY]: busyWords(RECORDS_BUSY),
   PLAN_USED_UP: "Your ChatGPT plan has nothing left for this right now. OpenAI shows the details on its own page. Another AI can go on.",
   PLAN_NOT_ALLOWED: "OpenAI does not allow this account to use its plan in AMC. Use a key or another AI.",
   SIGN_IN_AGAIN: "OpenAI did not accept the sign-in. Try once more. If it stays so, sign in again.",
@@ -76,6 +78,7 @@ function limitReached(message: string): AiCode | null {
 
 export function recordedAiFailure(plan: boolean, code: string, message: string): AiCode | null {
   switch (code) {
+    case BUSY_AT_START: case RECORDS_BUSY: return code;
     case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT"
       : message === words.PICTURE_LIMIT ? "PICTURE_LIMIT" : limitReached(message);
     case "AUTH": return plan ? message?.endsWith(words.PLAN_NOT_ALLOWED) ? "PLAN_NOT_ALLOWED" : "SIGN_IN_AGAIN" : "KEY_REFUSED";
