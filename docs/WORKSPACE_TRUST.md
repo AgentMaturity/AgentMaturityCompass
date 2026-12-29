@@ -169,12 +169,12 @@ agent mode) cannot record consent, through `amc trust workspace` or any other en
   consented tools policy grants, so a repository that relaxes them after consent
   cannot exceed that policy, though calls they had narrowed (to `SIMULATE`, or
   under a budget) can then run.
-- A session never asks for consent, by design: a TTY run is refused with the
+- A session never asks for consent by itself, by design: a TTY run is refused with the
   message above, and the operator re-runs with the flag or `amc trust workspace`.
   A prompt that any terminal can answer would give an agent driving a terminal on
   this machine a way to consent; the explicit forms leave a command in the
-  operator's own history. Only `amc` alone and `amc bring` ask, and only a person
-  at a terminal: they first show what the folder brings, and no is the usual answer.
+  operator's own history. `amc` alone, `amc bring`, the setup commands and `/trust`
+  ask a person at a terminal. They first show what the folder brings, and no is the usual answer.
 - The question, and a no to it, adopt none of the folder's keys on this machine.
   The consent does, and AMC says so when the command ends.
 - The verdict of a check, and a yes from the terminal, are not written to the evidence ledger; the consent record is
