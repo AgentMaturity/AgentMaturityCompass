@@ -1749,7 +1749,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (await answerLockRoute({ workspace: options.workspace, req, res, pathname, origins: traceAdmission.origins(), throttle: signingThrottle,
-        read: () => readBody(req, 16_384), answer: (status, body) => json(res, status, body), closeNews: () => orgSse.checkClients() })) return;
+        read: () => readBody(req, 16_384), answer: (status, body) => json(res, status, body), trustForwarded, closeNews: () => orgSse.checkClients() })) return;
       if ((pathname === "/auth/sessions" && req.method === "GET") || (pathname === "/auth/logout" && req.method === "POST")) {
         const raw = req.method === "POST" ? await readBody(req, options.maxRequestBytes ?? 1_048_576) : undefined;
         const { ok, payload } = sessionFromRequest({ workspace: options.workspace, req });
@@ -5176,7 +5176,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           userId: user.userId,
           username: user.username, fullName: user.fullName,
           roles: user.ownRoles ?? user.roles, lent: user.lent, endsTs: user.endsTs, ended: user.ended,
-          status: user.status, secondStep: user.secondStep,
+          status: user.status, secondStep: user.secondStep, passwordFrom: user.passwordFrom,
           createdTs: user.createdTs
         }));
         json(res, 200, { users });

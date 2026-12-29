@@ -595,7 +595,7 @@ interface CommandOffers {
 function commandOffers(workspace: string, request: ApprovalRequestRecord, step: AskedStep, userId: string | null): CommandOffers {
   const command = shellStep(step.call)?.command ?? "", closed = closedSetFor(workspace, command), gitAbove = gitBeginsAbove(workspace, command);
   const needsName = !gitAbove && userId !== null && browserPerson(request.initiator) === userId && commitWithoutName(workspace, userId, command);
-  const chatYes = chatYesRefusal(workspace, request, step, false) === null, chatCommands = chatYes && commandsRefusal(workspace, request, step, { userId, authentication: "authenticated" }) === null;
+  const chatYes = chatYesRefusal(workspace, request, step, false) === null, chatCommands = commandsRefusal(workspace, request, step, { userId, authentication: "authenticated" }) === null;
   return { ...(needsName && { needsName }), ...(gitAbove && { gitAbove }), ...(closed !== null && { needsSites: closed }), ...(chatYes && { chatYes }), ...(chatCommands && { chatCommands }),
     ...(chatYes && onlyLooks(workspace, command) && { looks: true }) };
 }

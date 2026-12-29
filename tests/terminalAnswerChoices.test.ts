@@ -117,7 +117,7 @@ test("a site opens for the next message only after review and confirmation", asy
   const { child, prompt, reply } = terminal();
   child.emit("message", asked);
   await reply;
-  expect(io.allow).toHaveBeenCalledWith(workspace, { page }, expect.any(Function), expect.any(Function));
+  expect(io.allow).toHaveBeenCalledWith(workspace, { page }, expect.any(Function), expect.any(Function), expect.any(Function));
   expect(io.opened).toHaveBeenCalledWith(expect.stringContaining("open this page now"));
   expect(io.sign.mock.calls[0]![2][0][0]).toContain("next message");
   prompt.close();

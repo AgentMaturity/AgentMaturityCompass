@@ -28,7 +28,8 @@ export interface NativeTaskContext {
 const packTextFor = (provider: string, system: { openai: string; anthropic: string; gemini: string }): string =>
   provider === "anthropic" ? system.anthropic : provider === "gemini" || provider === "gemini-audio" ? system.gemini : system.openai;
 
-export function loadNativeTaskContext(input: { workspace: string; agentId: string; provider: string; regulated: boolean }): NativeTaskContext {
+/** `opening` stands before the rules of an agent without a pack. Usually that is the default prompt of a chat. */
+export function loadNativeTaskContext(input: { workspace: string; agentId: string; provider: string; regulated: boolean; opening?: string }): NativeTaskContext {
   const loaded: string[] = [], skipped: string[] = [], parts: string[] = [];
   const refuse = (what: string): void => {
     if (input.regulated) {
@@ -50,7 +51,7 @@ export function loadNativeTaskContext(input: { workspace: string; agentId: strin
     loaded.push(`context-plugin:${plugin.plugin.sha256}@${plugin.plugin.source}`);
   }
   if (loaded.length === 0) return { systemPrompt: null, loaded, skipped };
-  const systemPrompt = withoutPlaceholders((loaded[0]!.startsWith("prompt-pack:") ? parts : [NATIVE_DEFAULT_SYSTEM_PROMPT, ...parts]).join("\n\n"));
+  const systemPrompt = withoutPlaceholders((loaded[0]!.startsWith("prompt-pack:") ? parts : [input.opening ?? NATIVE_DEFAULT_SYSTEM_PROMPT, ...parts]).join("\n\n"));
   // Refused like one that does not verify.
   if (Buffer.byteLength(systemPrompt, "utf8") > AGENT_INSTRUCTIONS_MAX_BYTES) {
     refuse(`prompt pack and context plugin exceed ${AGENT_INSTRUCTIONS_MAX_BYTES} bytes together`);

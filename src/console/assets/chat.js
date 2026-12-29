@@ -144,8 +144,12 @@ async function load() {
     // Without a number in the address nobody asked for this chat, so a new one begins. The list still has it.
     if (error.code === TOO_LONG && open) return { ...state, ...stateFor(state, null), full: params.has("chat") && id };
     const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE"; // the other chats and a new one stay in reach
-    if (!open?.helperId && !unchecked) throw error;
-    return { ...state, ...stateFor(state, null), notice: unchecked ? error.message : programProblem(error) };
+    const notHere = error?.status === 404 && !open; // a link to a chat of somebody else, or to one that is gone. The person goes on in a new one
+    const other = notHere && error.data?.detail?.agentId; // an own chat, with another agent than the address names
+    if (other) { location.replace("./chat?" + new URLSearchParams({ agent: other, chat: id })); return new Promise(() => {}); }
+    if (notHere) history.replaceState(history.state, "", chatLocation("new"));
+    if (!open?.helperId && !unchecked && !notHere) throw error;
+    return { ...state, ...stateFor(state, null), notice: unchecked || notHere ? error.message : programProblem(error) };
   }
 }
 
@@ -190,7 +194,7 @@ const sameInTerminal = ({ agent, ai, can, chats }) => {
   return cmd(["amc chat", agent !== "default" && `--agent ${agent}`, name && `--ai ${/^[\w./:@+-]+$/.test(name) ? name : `'${name.replaceAll("'", "'\\''")}'`}`].filter(Boolean).join(" "), "The same in the terminal");
 };
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
-  <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
+  <h1>Chat</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
   ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
   ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>

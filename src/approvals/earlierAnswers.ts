@@ -17,7 +17,7 @@ import { deletesOrSends, keepsQuestion, signedRuleFor } from "../rules/commandQu
 import { shellStep } from "./standing/grant.js";
 import type { ListReader } from "./standing/list.js";
 
-const DAYS = 30, MOST = 500, ENOUGH = 5, IDEAS = 5;
+const DAYS = 30, MOST = 500, ENOUGH = 5, IDEAS = 5, NAMED = 4;
 const times = (n: number): string => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
 
 interface Asked { readonly request: ApprovalRequestRecord; readonly answers: readonly ApprovalDecisionRecord[] }
@@ -47,6 +47,16 @@ function sameness(step: AskedCall | null): string | null {
 const said = ({ answers }: Asked, decision: ApprovalDecisionRecord["decision"], userId?: string): boolean =>
   answers.some((row) => row.decision === decision && (userId === undefined || row.userId === userId));
 const YES = "APPROVE_EXECUTE";
+const TERMINAL = ", at the terminal of this computer";
+/** The name at the terminal is the one of the computer account. It may be the same person as an account here, so it is told as what it is. */
+const nameOf = ({ username, authentication }: Pick<ApprovalDecisionRecord, "username" | "authentication">): string => authentication === "terminal" ? username + TERMINAL : username;
+
+/** Who said yes, and to how many of these questions. The reader comes first, then the most. */
+function whoAllowed(yes: readonly Asked[], reader: ListReader): [name: string, count: number][] {
+  const counts = new Map<string, number>();
+  for (const { answers } of yes) for (const name of new Set(answers.filter(({ decision }) => decision === YES).map((row) => row.userId === reader.userId ? "You" : nameOf(row)))) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts].sort((a, b) => Number(b[0] === "You") - Number(a[0] === "You") || b[1] - a[1] || a[0].localeCompare(b[0]));
+}
 
 function ago(ms: number): string {
   const minutes = Math.floor(ms / 60_000), [n, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 2_880 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1_440), "day"];
@@ -62,12 +72,12 @@ export const earlierLine = inCheckPass((workspace: string, request: ApprovalRequ
     return step !== null && sameness(step) === same && callMatchesRequest(workspace, asked.request, step.call!) ? [{ asked, step }] : [];
   });
   const what = shellStep(asking!.call!) === null ? "step" : "command", span = `in this folder in the last ${DAYS} days`;
-  const yes = before.filter(({ asked }) => said(asked, YES)), no = before.filter(({ asked }) => said(asked, "DENY")).length;
-  const yours = reader.userId === null ? 0 : yes.filter(({ asked }) => said(asked, YES, reader.userId!)).length, others = yes.length - yours;
+  const yes = before.map(({ asked }) => asked).filter((asked) => said(asked, YES)), no = before.filter(({ asked }) => said(asked, "DENY")).length;
   // One no, given in this chat: the question names it already, with the time.
   if (yes.length === 0 && (no === 0 || (no === 1 && earlierNo(workspace, request) !== null))) return null;
-  const words = [yours > 0 ? `You allowed this same ${what} ${times(yours)} ${span}.` : others > 0 ? `Other people allowed this same ${what} ${times(others)} ${span}.` : `This same ${what} got no yes ${span}.`];
-  if (yours > 0 && others > 0) words.push(`Other people allowed it ${times(others)}.`);
+  const allowed = whoAllowed(yes, reader), words = allowed.length === 0 ? [`This same ${what} got no yes ${span}.`] : allowed.slice(0, NAMED).map(([name, count], i) =>
+    `${name}${name.endsWith(TERMINAL) ? "," : ""} allowed ${i === 0 ? `this same ${what} ${times(count)} ${span}` : `it ${times(count)}`}.`);
+  if (allowed.length > NAMED) words.push("Others allowed it too.");
   if (no > 0) words.push(`It got a no ${times(no)}.`);
   // The newest step that has a result. A step that a rule or a person stopped has none that says how the command does.
   const last = before.filter(({ step }) => step.endedTs !== null && (step.outcome === "OK" || step.outcome === "ERROR")).sort((a, b) => b.step.endedTs! - a.step.endedTs!)[0];
@@ -119,7 +129,7 @@ function asksEachTime(command: string): boolean {
 
 function howGiven(asked: readonly Asked[], reader: ListReader, auditor: boolean): Teaching["answers"] {
   const { rubberStampThresholdMs: fast, rubberStampApprovalRateThreshold: rate, rubberStampMinDecisions: enough } = getInsiderRiskConfig();
-  const all = asked.flatMap(({ request, answers }) => answers.map((row) => ({ who: row.userId, name: row.username, no: row.decision === "DENY", fast: row.decisionTs - request.createdTs < fast })));
+  const all = asked.flatMap(({ request, answers }) => answers.map((row) => ({ who: row.userId, name: nameOf(row), no: row.decision === "DENY", fast: row.decisionTs - request.createdTs < fast })));
   const words = (rows: typeof all): string => {
     const no = rows.filter((row) => row.no).length, quick = rows.filter((row) => row.fast).length, quickYes = rows.filter((row) => row.fast && !row.no).length;
     const text = [rows.length === 1 ? `1 answer, a ${no === 0 ? "yes" : "no"}.` : `${rows.length} answers, ${no === 0 ? "none" : no} of them no.`];

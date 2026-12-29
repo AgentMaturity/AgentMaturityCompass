@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { FOLDER_TOOL } from "../toolhub/folderFields.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
 import { runProcess } from "../exec/runProcess.js";
 import type { ProcessOutcome } from "../exec/processTypes.js";
@@ -19,7 +20,7 @@ import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import { organisationHookSetup, type OrganisationHooks } from "./managedRequiredHooks.js";
 import { isPersonHooks, loadPersonHooks, personHooksLeftOut, personHooksRoot, startForAllFolders } from "./personHooks.js";
 import {
-  commandHookMatches, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
+  commandHookMatches, FIRST_KEEP_AWAY, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
 } from "./nativeCommandHookConfig.js";
 
@@ -122,7 +123,7 @@ export async function runNativeCommandHook(handler: NativeCommandHookHandler, in
   references: readonly NativeCommandHookReference[], signal?: AbortSignal, files?: readonly string[], root = workspace): Promise<NativeCommandHookRun> {
   const started = performance.now();
   let inputs: readonly Record<string, unknown>[];
-  try { inputs = inputsFor(handler, input, workspace); } catch { return { ...NO_RUN, handler, reason: "AMC could not read this patch for the hook" }; }
+  try { inputs = inputsFor(handler, input, workspace, files); } catch { return { ...NO_RUN, handler, reason: "AMC could not read this patch for the hook" }; }
   // A program that knows no patch runs once for each file of it. The first no counts, and a question counts more than nothing.
   let answer: NativeCommandHookRun | undefined;
   for (const one of inputs) {
@@ -317,7 +318,9 @@ export class NativeCommandHooks implements NativeHookRuntime {
       }
       const stale = this.refusal(); // immediately before each spawn, not once per decision
       if (stale !== undefined) return { deny: this.write(event, { code: "HOOKS_UNTRUSTED", decision: "deny" }, extra) ?? stale };
-      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal, files, this.root);
+      // The first version of AMC's own hook that keeps files away knows no file outside this folder. It finds the name in the input.
+      const first = call?.name === FOLDER_TOOL && handler.matcher === FIRST_KEEP_AWAY;
+      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), first ? { ...detail, tool_files: files ?? null } : detail), this.context.workspace, this.load.references, signal, first ? undefined : files, this.root);
       const unwritten = this.write(event, run, extra);
       if (unwritten !== undefined) return { deny: `${this.identity(handler)}: ${unwritten}` };
       if (run.decision === "deny") return { deny: `${this.identity(handler)}: ${run.reason ?? "hook denied"}` };

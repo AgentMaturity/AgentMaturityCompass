@@ -3,6 +3,7 @@ import { mintDelegationPacketAsync, UnsignablePacketError } from "../fleet/deleg
 import { removeHandoffPacketIfCurrent, type HandoffPacket } from "../fleet/handoffPacket.js";
 import { parseDelegationScope } from "./delegationScope.js";
 import { parseSubagentStopConditions } from "./subagentStopConditions.js";
+import { READ_ONLY_TOOLS } from "./turnVerification.js";
 import { writeDelegationEvidence, mintNativeDelegationReceipt } from "./delegationEvidenceWriter.js";
 import type { ActionClass } from "../types.js";
 import {
@@ -423,8 +424,11 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
   let startedRef: unknown;
   try {
     childSessionId = mintSessionId();
+    // The runner of AMC takes away the tools outside the scope, and outside the list of the kind of helper. Another program keeps its own tools, so it never counts as one that only reads.
+    const readsOnly = runner.hookControl !== undefined && (scopeClasses?.every(one => one === "READ_ONLY") === true
+      || request.agentDefinition?.tools?.every(tool => READ_ONLY_TOOLS.has(tool)) === true);
     startedRef = session.recordLoopEvent({ kind: "delegation-started", childRunAs: identity.runAs, childSessionId,
-      governedAs: identity.governedAs, depth: identity.depth, packetId });
+      governedAs: identity.governedAs, depth: identity.depth, packetId, ...(readsOnly ? { readsOnly } : {}) });
     if (runner.hookControl === undefined) {
       // The child's own session records the control it runs under only when the
       // runner is a driver runner (./subagentRunner.ts). A runner that declares

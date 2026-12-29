@@ -3,13 +3,14 @@
  * every check of a run in a script stays in force. It opens the key of the folder, finds the AI and gives the tools.
  */
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
+import { keptAwayByHooks } from "../../extensions/keptAway.js";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
-import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
+import { attachAllowedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
 import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
@@ -99,10 +100,11 @@ export function goToFolder(person: () => boolean): void {
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
 async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[] }> {
-  const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-";
-  const attached = attachMentionedFiles(process.cwd(), fromPipe ? "" : typed, opts.file, undefined, resolveAgentId(process.cwd()));
-  const missing = moved && attached.notes.length > 0 ? [MOVED(process.cwd())] : [];
-  if (attached.refused.length > 0) throw new AskRefusal([...attached.refused, ...missing].join("\n"));
+  const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-", home = process.cwd(), agentId = resolveAgentId(home);
+  const attached = await attachAllowedFiles(home, home, fromPipe ? "" : typed, opts.file, undefined, agentId);
+  const away = [...await keptAwayByHooks(home, agentId, (opts.image ?? []).filter(file => existsSync(file)))].map(file => `Not attached: ${plainLine(relative(home, file))}. Your hook keeps this file away from the AI.`);
+  const missing = moved && attached.notes.length > 0 ? [MOVED(home)] : [], refused = [...attached.refused, ...away];
+  if (refused.length > 0) throw new AskRefusal([...refused, ...missing].join("\n"));
   for (const note of [...attached.notes, ...missing]) host.error(note);
   const said: string[] = [];
   const read = await readHeadlessPrompt({ log: host.error, error: line => { said.push(plainLine(line)); }, fail: () => undefined, readStdin: host.readStdin },

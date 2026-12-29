@@ -17,7 +17,7 @@ import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
-import { fixtureSessionCookie, nextFixtureCode } from "./helpers/ownerFactor.js";
+import { fixtureSessionCookie, nextFixtureCode, ownPasswordChosen } from "./helpers/ownerFactor.js";
 
 const PASSWORD = "notice-pass-12345", osUser = osUserName(), ADMIN = "owner-notices-admin-token";
 const roots: string[] = [], servers: Array<{ close: () => Promise<void> }> = [];
@@ -112,11 +112,13 @@ describe("a password from somebody else", () => {
     expect(unread("max")).toEqual([]);
   });
 
-  test("with one owner and one approver, the approver reads on the next page that the owner knows the password", async () => {
+  test("with one owner and one approver, the approver chooses an own password first and then reads who made the old one", async () => {
     const { root, id } = workspace({ max: ["APPROVER"], vic: ["VIEWER"] });
     await setUserPasswordAsync({ workspace: root, username: "max", password: PASSWORD }, { actor: sessionActor({ userId: id("ada"), username: "ada" }) });
-    const { signIn, call } = await studio(root);
-    const max = await signIn("max"), vic = await signIn("vic"), before = readFileSync(usersConfigPath(root));
+    const { url, signIn, call } = await studio(root), first = await signIn("max");
+    expect(await call("GET", "/auth/me", first)).toMatchObject({ status: 401, body: { code: "OWN_PASSWORD_FIRST", username: "max", madeBy: "ada" } });
+    const max = { cookie: await ownPasswordChosen(url, first.cookie, PASSWORD, `${PASSWORD} of max`) };
+    const vic = await signIn("vic"), before = readFileSync(usersConfigPath(root));
     const me = await call("GET", "/auth/me", max);
     expect(me.body).toMatchObject({ username: "max", roles: ["APPROVER"], ownerNotices: [{ kind: "new-password", username: "max", by: "ada" }] });
     expect(Object.keys(me.body.ownerNotices![0]!).sort()).toEqual(["by", "kind", "ts", "username"]);
@@ -140,7 +142,7 @@ describe("a password from somebody else", () => {
     writeFileSync(usersConfigPath(root), YAML.stringify({ ...stored(), ownerNotices: [...stored().ownerNotices!, ...later] }));
     const digestSha256 = sha256Hex(readFileSync(usersConfigPath(root)));
     writeFileSync(usersConfigSigPath(root), JSON.stringify({ digestSha256, signature: signHexDigest(digestSha256, getSigningKey(root, "config-signature")), signedTs: Date.now(), signer: "auditor" }));
-    const { signIn, call } = await studio(root), max = await signIn("max");
+    const { url, signIn, call } = await studio(root), max = { cookie: await ownPasswordChosen(url, (await signIn("max")).cookie, PASSWORD, `${PASSWORD} of max`) };
     const seen = (await call("GET", "/auth/me", max)).body.ownerNotices!.map(notice => notice.ts);
     expect(seen).toHaveLength(2);
     lockVault(root); vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
@@ -187,6 +189,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in a browser: an owner he
     await person.locator("#loginUser").fill("max");
     await person.locator("#loginPass").fill(chosen);
     await person.locator("#loginBtn").click();
+    // The page keeps the given password for this one step, so the person types only an own one.
+    await person.getByRole("heading", { name: "Choose a password of your own" }).waitFor({ timeout: 12_000 });
+    await person.getByLabel("Your own password").fill("max keeps this one 456");
+    await person.getByRole("button", { name: "Save my password" }).click();
     const notice = person.getByRole("region", { name: "An account changed" });
     await notice.waitFor({ timeout: 12_000 });
     expect(await notice.innerText()).toContain("by ada on the Users page.");

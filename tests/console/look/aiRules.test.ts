@@ -63,7 +63,7 @@ test.each(["chat", "rules"])("the %s form explains the missing own yes before se
   const toast = vi.fn(), api = { set: vi.fn(), toast, state: { needCurrent: () => true } };
   try {
     await (place === "chat" ? neededActs : acts).askCommands("", { elements: { ownYes: {} } }, api);
-    expect(toast).toHaveBeenCalledExactlyOnceWith("Looking around without asking needs your own yes. Tick that too, or leave both.");
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Looking around without asking needs your own yes. Tick that too, or take this tick away.");
     expect(ask).not.toHaveBeenCalled();
   } finally { vi.unstubAllGlobals(); here.mockRestore(); ask.mockRestore(); }
 });
