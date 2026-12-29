@@ -5,13 +5,14 @@ import { view } from "../../../src/console/assets/people/view.js";
 import { acts } from "../../../src/console/assets/people/acts.js";
 import { invite, ticket, reset, editRoles, instructions } from "../../../src/console/assets/people/forms.js";
 
+const HERE = "http://127.0.0.1:3212/console/login";
 const users = Array.from({ length: 100 }, (_, i) => ({ ...person, username: "person" + i, status: "ACTIVE" }));
 test("the invitation offers an operator a chat, not a second vote", () => {
   expect(String(invite())).toContain('id="operator"');
   expect(String(invite())).toContain("Chats with AIs and gives agents work.");
-  expect(String(ticket({ user: { username: "ines", workspaceRoles: ["OPERATOR"] } }, null, ""))).toContain("Open Chat");
+  expect(String(ticket({ user: { username: "ines", workspaceRoles: ["OPERATOR"] } }, null, HERE))).toContain("Open Chat");
   expect(String(invite())).toContain("Reads the pages. Changes nothing.");
-  const viewer = String(ticket({ user: { username: "vera", workspaceRoles: ["VIEWER"] } }, null, ""));
+  const viewer = String(ticket({ user: { username: "vera", workspaceRoles: ["VIEWER"] } }, null, HERE));
   expect(viewer).toContain("Tell them to sign in. They can look at the agents and the records.");
   expect(viewer).not.toContain("Add vera to a job");
 });
@@ -48,7 +49,7 @@ test("people, including withdrawn accounts, cannot add markup or acquire actions
 });
 
 test("the invitation, ticket, role and password steps escape data", () => {
-  const result = ticket({ user: { ...person, fullName: "Ines <i>" }, firstPassword: "<b>" }, "127.0.0.1", "address");
+  const result = ticket({ user: { ...person, fullName: "Ines <i>" }, firstPassword: "<b>" }, null, HERE);
   for (const form of [invite(), result, reset(person.username), editRoles(person)]) {
     const text = String(form);
     expect(text).not.toMatch(/undefined|null|<b>|NaN/);
@@ -59,12 +60,18 @@ test("the invitation, ticket, role and password steps escape data", () => {
   expect(String(result)).toContain("&lt;b&gt;");
 });
 
-test("only a reachable host offers the address, including when the address check finishes late", () => {
-  const address = "http://desk/console/login";
-  expect(String(instructions(undefined, address))).toContain("Checking the address");
-  expect(String(instructions(null, address))).not.toContain(address);
-  expect(String(instructions("::1", address))).not.toContain(address);
-  expect(String(instructions("0.0.0.0", address))).toContain(address);
+test("the address goes out only when another computer can open it, also when the check of the address ends late", () => {
+  const desk = "http://desk/console/login", net = { networks: [{ cidr: "10.1.0.0/16", address: "10.1.0.7" }], chosen: ["10.1.0.0/16"], now: { on: true, port: 3212, pairing: true }, waits: false };
+  const say = (devices: object | null | undefined, address: string) => String(instructions(devices as never, address));
+  expect(say(undefined, desk)).toContain("Checking the address");
+  // This window came by a name of its own, so others reach it by that name too.
+  expect(say(null, desk)).toContain(desk);
+  for (const address of [HERE, "http://localhost:3212/console/login", "http://[::1]:3212/console/login"]) {
+    expect(say(null, address)).not.toContain("Copy the address");
+    expect(say(net, address)).toMatch(/http:\/\/10\.1\.0\.7:3212\/console\/login[^]*Make a code in Settings/);
+    expect(say({ ...net, now: { on: false } }, address)).toContain("This AMC opens on this computer only.");
+    expect(say({ ...net, waits: true }, address)).toContain("counts after you close AMC and open it again");
+  }
 });
 
 test("only signed rules describe the bigger changes and a name for signatures is escaped", () => {

@@ -49,3 +49,13 @@ export async function fixtureSessionCookie(workspace: string, url: string, usern
   if (login.status !== 200 || !cookie) throw new Error(`Studio test sign-in failed for ${username} (HTTP ${login.status}).`);
   return cookie;
 }
+
+/** Somebody else made the password of this sign-in. The person chooses an own one and goes on with a new sign-in. */
+export async function ownPasswordChosen(url: string, cookie: string, password: string, newPassword: string): Promise<string> {
+  const answer = await fetch(`${url}/auth/own-password`, {
+    method: "POST", headers: { "content-type": "application/json", origin: new URL(url).origin, cookie }, body: JSON.stringify({ password, newPassword })
+  });
+  const next = answer.headers.getSetCookie().map((line) => line.split(";", 1)[0]!).find((pair) => !pair.endsWith("="));
+  if (answer.status !== 200 || !next) throw new Error(`Studio test sign-in kept no own password (HTTP ${answer.status}).`);
+  return next;
+}

@@ -221,8 +221,10 @@ describe("interactive Inquirer selection prompts", () => {
     const authChoices = (questions as Array<{ name: string; choices?: unknown }>)
       .find((question) => question.name === "authType")?.choices;
     if (typeof authChoices !== "function") throw new Error("Expected template-specific auth choices");
-    expect(authChoices({ templateId: "openai" })).toEqual(["bearer_env"]);
-    expect(authChoices({ templateId: "gemini" })).toEqual(["query_env", "header_env"]);
+    const ways = (templateId: string) => (authChoices({ templateId }) as Array<{ name: string; value: string }>).map(({ value }) => value);
+    expect(authChoices({ templateId: "openai" })).toContainEqual({ name: "In the usual place, as most AIs want it", value: "bearer_env" });
+    expect(ways("openai")).toEqual(["bearer_env", "none"]);
+    expect(ways("gemini")).toEqual(["query_env", "header_env", "none"]);
   });
 
   test("offers numeric maturity levels in owner-mode diagnostics", async () => {

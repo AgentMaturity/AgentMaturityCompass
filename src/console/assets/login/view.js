@@ -48,9 +48,9 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
       Open this address on the other device and enter the pairing code.</p>
     <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 
-function password({ step, host, demo, team, company, companies = [], onlyCompany, refused }) {
+function password({ step, host, demo, team, company, companies = [], onlyCompany, refused, next }) {
   const command = step === "command";
-  return lock(command ? "Make your account" : waitsBehind(new URLSearchParams(location.search).get("next"))?.title ?? "Welcome back.", html`
+  return lock(command ? "Make your account" : waitsBehind(next)?.title ?? "Welcome back.", html`
     ${command && html`<p>Keep AMC running. In another terminal in this workspace, type <code>amc account</code>.
       Open the link it gives you. If you have already made your account, sign in below.</p>
       <details><summary>Set up an owner by hand</summary><p>In the workspace folder run

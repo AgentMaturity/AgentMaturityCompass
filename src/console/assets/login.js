@@ -17,7 +17,7 @@ const status = document.getElementById("status");
 const host = /^\/(w|host)\//.test(location.pathname);
 const demo = /^\/w\/demo\//.test(location.pathname);
 const team = location.pathname.startsWith("/host/"); // the sign-in of a company: it leads to its workspaces
-let state = { mac: macApp(), host, demo, team };
+let state = { mac: macApp(), host, demo, team, next: new URLSearchParams(location.search).get("next") };
 let busy = false;
 const acts = { ...own, "amc-quiet": quiet, "amc-uncover": coverActs["amc-uncover"] };
 
