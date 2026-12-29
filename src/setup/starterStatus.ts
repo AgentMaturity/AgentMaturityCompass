@@ -18,9 +18,9 @@ import { aiInWords, costsNothing, inCopyWords, whoGetsWords, whoSaysYes, type Ch
 
 const inTry = <T>(work: () => T, otherwise: T): T => { try { return work(); } catch { return otherwise; } };
 
-/** Starting over cannot help when even the first request was too large. */
-export function stoppedAnswer(summary: NativeChatChildSummary, turn: number | undefined, ended: string | null): string | null {
-  if (turn === 1 && Array.isArray(summary.diagnostics)) {
+/** Starting over cannot help when even the first request was too large. A copy begins at turn 1 too, but there the old answers fill it. */
+export function stoppedAnswer(summary: NativeChatChildSummary, turn: number | undefined, ended: string | null, copy: boolean): string | null {
+  if (turn === 1 && !copy && Array.isArray(summary.diagnostics)) {
     const last = (summary.diagnostics as unknown[]).filter(row => field(row, "turn") === turn).at(-1);
     const code = field(field(last, "guidance"), "code");
     if (field(last, "step") === 1 && code === "CONTEXT_WINDOW_EXCEEDED" && (ended === null || ended === code)) {

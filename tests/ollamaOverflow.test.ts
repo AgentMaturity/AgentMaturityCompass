@@ -43,7 +43,7 @@ const error = "request (5010 tokens) exceeds the available context size (4096 to
 
 test("when even the first question does not fit, the terminal names a larger memory or another model", () => {
   const diagnostics = [{ turn: 1, step: 1, guidance: { code: "CONTEXT_WINDOW_EXCEEDED" } }];
-  const words = stoppedAnswer({ sessionId: "s", driverStatus: "idle", assistantText: [], endings: [{ reason: "error", turn: 1 }], diagnostics }, 1, null);
+  const words = stoppedAnswer({ sessionId: "s", driverStatus: "idle", assistantText: [], endings: [{ reason: "error", turn: 1 }], diagnostics }, 1, null, false);
   expect(words).toContain("AMC's own words");
   expect(words).toContain("ai.memory-size");
   expect(words).not.toContain("/new");

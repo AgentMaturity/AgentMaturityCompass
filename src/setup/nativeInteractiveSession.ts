@@ -661,7 +661,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Exit code 6 with every step on the screen: each line said what was refused, so one more line comes only when an end is not known.
       const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
       // An AI that did not answer has a reason in the record, and that is one sentence.
-      const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? stoppedAnswer(summary, ending.turn, chatDisplay.failure()) : null;
+      const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? stoppedAnswer(summary, ending.turn, chatDisplay.failure(), pendingFork !== null) : null;
       if (!stopped && !seen && !check.alone && noReply === null && !((plan !== null || (outcome.code === 0 && ending?.reason === "complete")) && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (route.tools === "workspace" && chatDisplay.record() === null) for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are recorded outcomes, not failed

@@ -23,7 +23,7 @@ import { initWorkspace } from "../../src/workspace.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
 import { installLayer } from "../helpers/managedLayer.js";
 import { seedChat } from "../helpers/recordedChat.js";
-import { asTerminal, flagIn, talk, type Talk } from "../helpers/terminalChat.js";
+import { amcPrints, asTerminal, flagIn, talk, type Talk } from "../helpers/terminalChat.js";
 import { trustFolderForTest } from "../helpers/trustFolder.js";
 import { at, ownHome } from "./home.js";
 
@@ -210,6 +210,17 @@ describe("amc chat", () => {
     expect(talked.said.match(/Limits per question: 1 step\./g)).toHaveLength(2);
     expect(talked.said.match(/max-tokens:3130/g)).toHaveLength(2);
     expect(talked.said.match(/Limits per command: 2 minutes, 32 KB of output\./g)).toHaveLength(2);
+  }, 60_000);
+
+  test("a first question that does not fit blames AMC's own words only in a new chat, and the old answers in a copy", async () => {
+    seedChat(at.project, "earlier", "Before?", "Yes.", { ...OLLAMA, settings: OLLAMA });
+    amcPrints(argv => !argv.includes("run") ? undefined : JSON.stringify({ sessionId: "does-not-fit", driverStatus: "idle", assistantText: [], endings: [{ reason: "error", turn: 1 }],
+      diagnostics: [{ turn: 1, step: 1, guidance: { code: "CONTEXT_WINDOW_EXCEEDED" } }], validation: { status: "not-requested" } }));
+    const why = async (more: Partial<NativeChatOptions>) => (await talk(runNativeInteractiveSession, at, ["One"], { ...OLLAMA, ...more })).lines.filter(line => /too little|too long/.test(line));
+    expect(await why({})).toEqual(["This AI holds too little for AMC's own words and your first question together. Raise ai.memory-size or choose another AI with /model."]);
+    const copy = ["This chat is too long for this AI. /compact makes it shorter, and /new starts a new one."];
+    expect(await why({ session: "earlier", model: "a-smaller-model" })).toEqual(copy);
+    expect(await why({ forkFrom: "earlier" })).toEqual(copy);
   }, 60_000);
 
   test("a copy going from a local AI to a priced model takes the usual price and the smaller token stop", async () => {
