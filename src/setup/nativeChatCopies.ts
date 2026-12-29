@@ -91,7 +91,7 @@ export function refusedInWords(workspace: string, sessionId: string | null, code
   if (code === RECORD_BROKEN) return BROKEN_HERE;
   if (code === "LIVE_WRITER") return `This chat is still open somewhere else: in a terminal, in the browser, or in a program that has not ended yet. Nothing was sent to an AI. Close it there and ask again.${copy}`;
   if (code === "CONFIGURATION_MISMATCH") return `This chat was begun with other settings, for example another address of the AI, another way of asking or other rules of this folder, and a chat keeps what it began with. Nothing was sent to an AI.${copy}`;
-  if (code === "SEALED") return `This chat is closed for good. Nothing was sent to an AI.${copy}`;
+  if (code === "SEALED") return `This chat is finished. Nothing was sent to an AI.${copy}`;
   if (code === BROKE_OFF_JUST_NOW) return "This chat broke off a moment ago, and its program may still be at work. AMC waits one minute. Nothing was sent to an AI. Ask again then.";
   return `AMC could not ${sessionId === null ? "begin" : "go on with"} this chat. Nothing was sent to an AI.`;
 }

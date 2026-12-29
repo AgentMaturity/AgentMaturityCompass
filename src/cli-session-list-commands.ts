@@ -10,7 +10,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { sayKeptToPlan } from "./cli-session-plan-command.js";
 import { resolveAgentId } from "./fleet/paths.js";
-import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
+import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, LOCKED, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { faultWords } from "./session/recordFaults.js";
 import { resumeSession } from "./session/sessionResume.js";
@@ -22,6 +22,7 @@ import { plainLines } from "./setup/terminalChoices.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
 import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
+import { UNREADABLE } from "./studio/nativeTaskNames.js";
 import { noCopyWords } from "./studio/nativeTaskFork.js";
 import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { chatMarks, markChats } from "./studio/nativeTaskLocalData.js";
@@ -46,7 +47,7 @@ function when(at: number): string {
   const day = new Date(at), year = day.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" as const };
   return day.toLocaleString("en-GB", { day: "numeric", month: "short", ...year, hour: "2-digit", minute: "2-digit" });
 }
-const STATES: Readonly<Record<ChatRow["state"], string | null>> = { open: null, busy: "open in another window", stopped: "its last answer broke off", closed: "closed for good" };
+const STATES: Readonly<Record<ChatRow["state"], string | null>> = { open: null, busy: "open in another window", stopped: "its last answer broke off", closed: "finished" };
 function rowLine(row: ChatRow, number: string): string {
   const ai = row.ai && [row.ai.provider, row.ai.model].filter(Boolean).join(" ");
   return oneLineText([`${number}  ${row.name}`, when(row.at), row.messages === 1 ? "1 message" : `${row.messages} messages`, ai,
@@ -66,10 +67,10 @@ async function chooseChat(workspace: string, list: ChatList, ask: AskPerson): Pr
 export function chatLines(list: ChatList, options: { readonly words?: string; readonly away?: boolean; readonly full?: boolean; readonly limit?: number } = {}): string[] {
   const { words = "", limit = 20 } = options, short = shortNumbers(list.rows);
   const chosen = words ? chatsNamed(list.rows, words) : list.rows.filter(row => row.away === (options.away === true));
-  const put = words || options.away ? 0 : list.rows.length - chosen.length, more = chosen.length - limit;
+  const put = words || options.away ? 0 : list.rows.length - chosen.length, more = chosen.length - limit, locked = list.notes.includes(LOCKED); // the note says why, once
   return [
     ...list.unreadable.map(entry => `${oneLineText(entry.sessionId)} · ${entry.disposition === "quarantined" ? "quarantined" : `cannot be read (${entry.code})`} · ${oneLineText(entry.reason, 1024)}`),
-    ...chosen.slice(0, limit).map(row => rowLine(row, options.full ? row.sessionId ?? row.number : short.get(row.number)!)),
+    ...chosen.slice(0, limit).map(row => rowLine(locked && row.name === UNREADABLE ? { ...row, name: "locked" } : row, options.full ? row.sessionId ?? row.number : short.get(row.number)!)),
     ...(chosen.length === 0 && words ? ["No chat has these words in its name."] : []),
     ...(chosen.length === 0 && !words && options.away ? ["Nothing is put away."] : []),
     ...(more > 0 ? [`${more} more. To see them, type: amc sessions list${words ? ` ${words}` : ""}${options.away ? " --away" : ""} --limit ${chosen.length}`] : []),
@@ -119,7 +120,7 @@ function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args:
     if (why !== null) return row.begun === "browser" ? `${why} Go on with it in the browser.` : why;
     return { args: ["--fork-from", row.sessionId!, ...ai], note: row.begun === "browser"
       ? "This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is."
-      : "This chat is closed for good. Going on makes a copy of it here. The old chat stays as it is." };
+      : "This chat is finished. Going on makes a copy of it here. The old chat stays as it is." };
   }
   if (row.state === "busy" && !holdsAnswer(workspace, row.sessionId!)) return "This chat is open in another window, and its first answer is not finished. So there is nothing to copy yet.";
   if (row.state === "busy") return { args: ["--fork-from", row.sessionId!, ...ai], note: "This chat is open in another window. Close it there, or go on in a copy of it here.", asks: true };

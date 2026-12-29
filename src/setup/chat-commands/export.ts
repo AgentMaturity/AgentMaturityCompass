@@ -18,7 +18,7 @@ function placeFor(workspace: string, typed: string, now = new Date()): string {
     for (let n = 1; ; n += 1) { const path = join(workspace, `${base}${n === 1 ? "" : `-${n}`}.html`); if (!there(path)) return path; }
   }
   const ending = extname(name).toLowerCase();
-  if (ending === ".json") throw new Error("A sealed file needs a chat that is closed for good. The page can be checked too: /export report.html");
+  if (ending === ".json") throw new Error("A sealed file needs a chat that is finished. The page can be checked too: /export report.html");
   if (ending !== "" && ending !== ".html" && ending !== ".htm") throw new Error("The page needs a name that ends in .html, as in /export report.html.");
   const path = resolve(workspace, ending === "" ? `${name}.html` : name), shown = escapeTerminalControls(basename(path));
   if (there(path)) throw new Error(`${shown} exists. Choose another name.`);

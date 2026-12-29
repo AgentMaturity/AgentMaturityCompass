@@ -137,6 +137,6 @@ export function assertNativeInteractiveSelection(workspace: string, agentId: str
   if (current.source !== "native") throw new Error("This chat was made by another program. AMC can show it with /inspect, but not go on with it.");
   if (current.agentId !== agentId) throw new Error(`This chat belongs to the agent ${current.agentId ?? "unknown"}. Start amc chat with --agent to go on with it.`);
   if (current.state === "active") throw new Error("This chat is open in another window. Close it there, or make a copy here with /fork.");
-  if (!current.canResume && current.state !== "interrupted") throw new Error("This chat is closed for good. A copy can go on: use /fork.");
+  if (!current.canResume && current.state !== "interrupted") throw new Error("This chat is finished. A copy can go on: use /fork.");
   return current;
 }
