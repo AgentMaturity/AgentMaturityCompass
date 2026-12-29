@@ -98,4 +98,12 @@ test("a save names the addresses on the paper, and after a refusal the box opens
   await save();
   expect(read.mock.calls.at(-1)![1].body).toMatchObject({ addresses: { openai: "ai.example.org/halle" } });
   expect(saved).toHaveBeenCalledOnce();
+  // Also when the list cannot be read a second time, the owner reads why nothing was saved.
+  read.mockRejectedValueOnce(Object.assign(new Error("It changed while you were reading. Open it again."), { code: "AI_LIST_CHANGED" }))
+    .mockRejectedValueOnce(new Error("AMC does not answer."));
+  changeList(api, saved);
+  await save();
+  expect(shown()).toContain("It changed while you were reading. Open it again.");
+  expect(shown()).not.toContain("AMC does not answer.");
+  expect(saved).toHaveBeenCalledOnce();
 });
