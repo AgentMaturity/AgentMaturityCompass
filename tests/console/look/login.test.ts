@@ -235,4 +235,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the first minute", ()
       await page.waitForURL("**/console/chat");
     } finally { await page.close(); await f.close(); }
   }, BUSY_MAC);
+
+  for (const [name, word] of [["sam", "sam"], ["Ann Lee", "'Ann Lee'"], ["O'Neil", "'O'\\''Neil'"], ["", ""]] as const)
+    test("Copy the line uses the username field for " + (name || "an empty name"), () =>
+      withLook(browser, async ({ page, console: base, answers }) => {
+        answers.me = null;
+        answers.instead = path => path === "/auth/first-owner" ? reply(200, { setup: "closed" }) : false;
+        await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
+          writeText: async (text: string) => { document.body.dataset.copied = text; }
+        } }));
+        await page.goto(base + "/login");
+        await page.locator("#loginUser").fill(name);
+        await page.locator("#loginForgot summary").click();
+        await page.getByRole("button", { name: "Copy the line" }).click();
+        if (name) await expect.poll(() => page.locator("body").getAttribute("data-copied")).toBe("amc user password " + word + " --spare-code");
+        else {
+          await page.getByText("Type your username first. It belongs in the line.").waitFor();
+          expect(await page.locator("#loginUser:focus").count()).toBe(1);
+          expect(await page.locator("body").getAttribute("data-copied")).toBeNull();
+        }
+      }));
 });

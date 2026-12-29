@@ -51,7 +51,7 @@ function status(store: KeyStore) {
   }
   const { signIn } = store;
   const about = signIn && { signIn: signIn.state === "waiting" ? { state: "waiting", expiresAt: Date.now() + 600_000 } : { state: signIn.state, reason: ENDED[signIn.state] } };
-  return { ...(store.locked ? { store: "locked", reason: LOCKED } : { store: "open" }), companies: AI_COMPANIES.map((company) => ({
+  return { search: { address: "", company: null, problem: null, words: "" }, ...(store.locked ? { store: "locked", reason: LOCKED } : { store: "open" }), companies: AI_COMPANIES.map((company) => ({
     ...company, saved: store.locked ? null : store.saved.includes(company.id), from: null, canList: !UNTESTED.includes(company.id), ...(company.id === "openrouter" && about) })) };
 }
 

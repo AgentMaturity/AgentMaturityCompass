@@ -419,7 +419,7 @@ export class ChatStandIn {
     const input = this.input ?? { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
       maxTextBytes: 262_144, maxFileBytes: 655_360, maxSerializedPartsBytes: 10_485_248, maxPromptFrameBytes: 12_582_912, modelSupport: "not-probed" };
     const provider = (name: string) => ({
-      id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
+      id: name, address: (this.settings.shared["ai.addresses"] as Record<string, string> | undefined)?.[name], web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
       credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(keyCompany(name)), source: null }
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];

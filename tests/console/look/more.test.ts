@@ -587,4 +587,58 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       expect(await page.locator(".c-turn").count()).toBe(51);
     }, { chats, at: `?chat=${view.taskId}` });
   });
+
+  for (const menu of ["You and your settings", "Name, save or remove this chat"])
+    for (const height of [900, 760]) test(menu + " shows its last line at " + height, () => withChat(browser, async ({ page }) => {
+      await press(page, menu);
+      const list = box(page).locator(".pop-in"), lastLine = list.locator("button, a").last();
+      await lastLine.waitFor();
+      const fade = () => list.evaluate(el => Number(getComputedStyle(el, "::after").opacity));
+      const room = () => lastLine.evaluate(el => el.closest(".pop-in")!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+      if (height === 760) {
+        await expect.poll(fade).toBe(1);
+        const lines = list.locator("button:visible:enabled, a:visible");
+        for (const line of await lines.all()) {
+          await line.focus();
+          await expect.poll(() => line.evaluate(el => {
+            const menu = el.closest(".pop-in")!, bounds = menu.getBoundingClientRect(), row = el.getBoundingClientRect();
+            const edge = getComputedStyle(menu, "::after");
+            const covered = Number(edge.opacity) > 0 ? parseFloat(edge.height) + parseFloat(edge.bottom) : 0;
+            return row.top >= bounds.top && row.bottom <= bounds.bottom - covered;
+          })).toBe(true);
+        }
+        await expect.poll(fade).toBe(0);
+        expect(await lastLine.evaluate(el => document.activeElement === el)).toBe(true);
+      } else expect(await list.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      expect(await room()).toBeGreaterThanOrEqual(0);
+    }, { options: { viewport: { width: 1440, height } } }));
+
+  for (const ready of [true, false]) test("the slash list checks for an answer before translating " + ready, () =>
+    withChat(browser, async ({ page }) => {
+      await field(page).fill("/");
+      const menu = page.getByRole("dialog", { name: "What do you want to do?" });
+      await menu.locator("[data-seek]").fill("translate");
+      expect(await menu.locator('.c-offer[data-val="language"]:visible').count()).toBe(ready ? 1 : 0);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Control+k");
+      await page.locator("#find-in").fill("translate");
+      await page.locator("#hit-in-chat-language").waitFor();
+      expect(await page.locator("#hit-in-chat-language").getAttribute("data-act")).toBe(ready ? "slash" : null);
+    }, { at: ready ? "" : "?chat=new" }));
+
+  for (const from of ["answer menu", "open page"]) test("save one answer as a Word file from its " + from, () => {
+    const chats = clinic(), { view } = chats.add(["First question", "First answer", "Second question", "Second answer"], { title: "Notes /July?" });
+    return withChat(browser, async ({ page }) => {
+      await page.getByRole("button", { name: "More for answer 1" }).click();
+      if (from === "open page") await box(page).getByRole("button", { name: /^Open as a page/ }).click();
+      const [file] = await Promise.all([page.waitForEvent("download"), box(page).getByRole("button", { name: /^Save as a Word file/ }).click()]);
+      expect(file.suggestedFilename()).toBe("Notes July.docx");
+      const { partsOf } = await import("../../../src/console/assets/officeText.js");
+      const { readFileSync } = await import("node:fs");
+      const parts = partsOf(readFileSync(await file.path()), file.suggestedFilename());
+      const document = new TextDecoder().decode(parts.find(part => part.name === "word/document.xml")!.data);
+      expect(document).toContain("First answer");
+      expect(document).not.toMatch(/question|Second answer/);
+    }, { chats, at: "?chat=" + view.taskId });
+  });
 });

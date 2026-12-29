@@ -91,3 +91,22 @@ test("Find offers chat commands by their labels and everyday words", async () =>
     }
   }
 });
+
+test.each(["AMC", "amc", "Clinic"])("the top bar names a distinct folder for %s", async folder => {
+  vi.stubGlobal("location", { pathname: "/console/chat" });
+  const { spaceOf } = await import("../../../src/console/assets/look/places.js");
+  expect(spaceOf({ folder })).toBe(folder === "Clinic" ? folder : "");
+});
+
+test.each([
+  ["how much does it cost", "./home#cost"], ["what did I spend", "./home#cost"],
+  ["how do I search the web", "./integrations?view=ais#web-search"], ["how can I add a colleague", "./users"]
+])("Find answers %s", async (words, to) => {
+  const { withOtherNames } = await import("../../../src/console/assets/look/otherNames.js");
+  expect(search(words, withOtherNames(pages))[0]?.to).toBe(to);
+});
+
+test.each(["log in", "sign in", "what is on"])("Find keeps the subject of %s", words => {
+  const choices = [{ name: "Log" }, { name: "Sign" }, { name: "On" }, { name: "Sign in" }, { name: "Log in" }];
+  expect(search(words, choices).map(p => p.name)).toEqual([words === "what is on" ? "On" : words === "log in" ? "Log in" : "Sign in"]);
+});
