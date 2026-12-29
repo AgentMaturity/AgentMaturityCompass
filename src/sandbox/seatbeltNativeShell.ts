@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
 import { commandCertificates } from "./egress/commandCertificates.js";
-import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withRefusals } from "./egress/sessionEgress.js";
+import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withoutProxyNote, withRefusals } from "./egress/sessionEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
 import { closedInside, lookAfter, placesForRecord, placesNote } from "./closedPlaces.js";
@@ -238,7 +238,7 @@ export function seatbeltNativeShell(): SandboxBackend {
           failure: !applied ? { kind: "runner-failure", reason: "Seatbelt did not confirm the profile before the command; the command did not run under it and no unconfined fallback was attempted." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? outcome.exitCode : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(homeReading === undefined ? outcome.stderr.text : homeNote(failed, outcome.stderr.text), proxy ?? null)), after) + serverNote, writableRoots: applied ? writableRoots : [],
+          stdout: withoutProxyNote(outcome.stdout.text, proxy ?? null), stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(homeReading === undefined ? outcome.stderr.text : homeNote(failed, outcome.stderr.text), proxy ?? null)), after) + serverNote, writableRoots: applied ? writableRoots : [],
           // Not a failure: the command itself ran and ended as the outcome says.
           treeExitProven: outcome.treeExitProven && left.clear, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { EgressUnavailable, narrowSessionEgress, proxyEnvironment, sessionEgressNarrowing, startPolicyEgress, withRefusals }
+import { EgressUnavailable, narrowSessionEgress, proxyEnvironment, sessionEgressNarrowing, startPolicyEgress, withoutProxyNote, withRefusals }
   from "../../src/sandbox/egress/sessionEgress.js";
 import type { SandboxPolicy } from "../../src/sandbox/sandboxTypes.js";
 import type { ShellEgressProxy } from "../../src/sandbox/egress/shellEgressProxy.js";
@@ -89,5 +89,11 @@ describe("withRefusals", () => {
     expect(withRefusals("", proxy(["amc: blocked a"]))).toBe("amc: blocked a\n");
     expect(withRefusals("err\n", proxy(["a", "b"]))).toBe("err\na\nb\n");
     expect(withRefusals("err", proxy(["a"]))).toBe("err\na\n");
+  });
+  test("leaves out what Node says about the proxy that AMC made, also where node --test repeats it", () => {
+    const note = (mark: string) => `${mark}(node:12) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\n${mark}(Use \`node --trace-warnings ...\` to show where the warning was created)\n`;
+    expect(withRefusals(`${note("")}err\n`, proxy([]))).toBe("err\n");
+    expect(withoutProxyNote(`TAP version 13\n${note("# ")}not ok 1 - price\n`, proxy([]))).toBe("TAP version 13\nnot ok 1 - price\n");
+    expect(withoutProxyNote(note("# "), null)).toBe(note("# "));
   });
 });
