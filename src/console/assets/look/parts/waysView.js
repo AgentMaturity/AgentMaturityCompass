@@ -139,9 +139,8 @@ const untested = ({ provider, said }) => html`${ALL}${box(keyThing(companyOf({ p
     btn("Use an AI on this computer", { act: "way-open", val: "local", quiet: true })}`)}${
   facts(`Go to ${companyOf({ provider })}`, "You pay for what you use", "Yes")}`, "on")}`;
 
-const pickOne = (models, chosen) => html`<span class="u-pick"><select id="u-name" name="model"${!chosen && html` autofocus`}>${
-  models.map(({ id, name }) => html`<option value="${id}"${id === chosen && html` selected`}>${name}</option>`)}</select>${
-  ico("down", 20)}</span>`;
+const pickOne = (models, chosen) => html`<select id="u-name" name="model"${!chosen && html` autofocus`}>${
+  models.map(({ id, name }) => html`<option value="${id}"${id === chosen && html` selected`}>${name}</option>`)}</select>`;
 const typeOne = html`<input id="u-name" name="model" autofocus required maxlength="200" autocomplete="off" autocapitalize="off"
   spellcheck="false" pattern="[a-zA-Z0-9][a-zA-Z0-9.\\/:_+@\\-]*">`;
 
@@ -164,41 +163,74 @@ const where = ({ companies }) => html`${back("key", "Back to the key")}<section 
 
 /* ---- an AI on this computer ---- */
 
-function tile({ id, name: called, models }, pick) {
-  const how = !models ? "Not running" : id === SMALL ? "Ready now" : "Found";
+/** Where AMC looks for each program by itself. nativeRouteDefaults.ts holds the same addresses. */
+export const USUAL = { ollama: "127.0.0.1:11434", lmstudio: "127.0.0.1:1234", vllm: "127.0.0.1:8000", llamacpp: "127.0.0.1:9931" };
+/** Another address that an owner signed for a program, or nothing. */
+const placeOf = ({ can }, id) => offerOf(can, { provider: id })?.address;
+
+function tile(sheet, { id, name: called, models }) {
+  const { pick } = sheet, how = !models ? "Not running" : id === SMALL ? "Ready now" : "Found";
   const inside = html`<strong>${called}</strong><span>${models && ico("check", 18)}${how}</span>`;
   return models ? html`<button type="button" class="u-tile" data-act="way-pick" data-val="${id}" aria-pressed="${
     String(id === pick)}">${inside}</button>` : html`<span class="u-tile none">${inside}</span>`;
 }
 
+const out = (to, name) => html`<a class="link" href="${to}" target="_blank" rel="noopener noreferrer">${name}</a>`;
 const localGoes = (ai) => (stays(ai) ? "Stay on this computer"
   : ai.leaves ? `Go to the cloud of ${companyOf(ai)}` : `Go to ${companyOf(ai)} on this computer`);
 const lookAgain = (go) => btn("Look again", { act: "way-open", val: "local", go, quiet: !go });
+const typeIt = ({ may, pick }) => may && btn(pick ? "Another address" : "Type its address", { act: "way-open", val: "place", quiet: true });
+/** Stands where a program is asked at another address than usual. */
+const atPlace = (sheet, id) => placeOf(sheet, id) && html`<p>AMC asks it at ${placeOf(sheet, id)}. ${sheet.may === "sign" && html`<button type="button" class="u-in" data-act="way-usual"
+  data-val="${id}">Use the usual address again</button>`}</p>`;
+/** For somebody who never ran an AI here. The pages open only on a press, and AMC loads nothing. */
+const GET = html`<p class="u-get">None here yet? Ollama is a free program that runs an AI on this computer. You get it at ${out("https://ollama.com/download", "ollama.com")}.
+  LM Studio is a free app that does the same, with a window where you choose the AI. You get it at ${out("https://lmstudio.ai/download", "lmstudio.ai")}.</p>`;
 
 /** One program with its AIs. Where it has more than one, the person can take another. */
-function program({ name: called, models }, ai, others) {
+function program(sheet, { id: provider, name: called, models }, ai, others) {
   return html`${front(`AMC looked and found ${called}.`, `It needs no key. ${goesTo(ai)}`,
-    models.length > 1 && html`<label class="u-field"><span>Which AI?</span>${pickOne(models, ai.id)}</label>`,
-    html`${btn(`Use ${called}`, { act: "way-local", go: true })}${lookAgain(false)}${
+    html`${atPlace(sheet, provider)}${models.length > 1 && html`<label class="u-field"><span>Which AI?</span>${pickOne(models, ai.id)}</label>`}`,
+    html`${btn(`Use ${called}`, { act: "way-local", go: true })}${lookAgain(false)}${typeIt(sheet)}${
       others.map(({ id, name: other }) => btn(other, { act: "way-pick", val: id, quiet: true }))}`)}${
     facts(localGoes(ai), ai.leaves ? `As ${called} says` : "Free", "Yes")}`;
 }
 
-function localFront({ programs, pick, model }) {
-  const found = programs.find(({ id }) => id === pick);
-  if (!found) return front("Nothing found.", "Open the Ollama app, or start the server in LM Studio. Then look again.",
-    cmd("ollama serve", "Starts Ollama"), lookAgain(true));
+function localFront(sheet) {
+  const { programs, pick, model } = sheet, found = programs.find(({ id }) => id === pick);
+  if (!found) {
+    const moved = programs.find(({ id, models }) => !models && placeOf(sheet, id));
+    return front("Nothing found.", moved ? `${moved.name} does not answer. Start it there, then look again.` : "Open the Ollama app, or start the server in LM Studio. Then look again.",
+      html`${moved ? atPlace(sheet, moved.id) : GET}${cmd("ollama serve", "Starts Ollama")}`, html`${lookAgain(true)}${typeIt(sheet)}`);
+  }
   if (found.models.length === 0) return front(`${found.name} runs, but it has no AI yet.`,
     `Load one in ${found.name}, then look again.`, "", lookAgain(true));
   if (pick === SMALL) return html`${front("The small AI is ready now.",
     "It is free and needs no key. It has room for a short chat, and it answers only you, at this Mac.", "",
     btn("Use the small AI", { act: "way-local", go: true }))}${facts("Stay on this computer", "Free", "No")}`;
-  return program(found, { provider: pick, ...found.models.find(({ id }) => id === model) },
+  return program(sheet, found, { provider: pick, ...found.models.find(({ id }) => id === model) },
     programs.slice(3).filter(({ id, models }) => models && id !== pick));
 }
 
 const local = (sheet) => html`${ALL}${box(html`<div class="u-fan" role="group" aria-label="The AIs on this computer">${
-  sheet.programs.slice(0, 3).map((one) => tile(one, sheet.pick))}</div>`, localFront(sheet))}${unavailable(sheet.can)}`;
+  sheet.programs.slice(0, 3).map((one) => tile(sheet, one))}</div>`, localFront(sheet))}${unavailable(sheet.can)}`;
+
+/** A program that answers at another address than AMC looks at by itself. */
+function place({ can, may, which = "lmstudio", typed = "", said, far }) {
+  const offered = Object.entries(PROGRAMS).filter(([id]) => can.providers.some((p) => p.id === id && !p.refused));
+  const thing = html`<div class="u-fan" aria-hidden="true"><i></i><span class="u-tile none"><strong>Your program</strong><span>At its own address</span></span></div>`;
+  if (may !== "sign") return html`${back("local", "Back")}${box(thing, front("Another address needs an account.",
+    "It counts for everybody who works here, so AMC writes down who chose it.", cmd("amc models address lmstudio http://127.0.0.1:1235 --yes", "Or in a terminal"),
+    btn("Make an account", { act: "amc-account", val: "Make an account", go: true })))}`;
+  return html`${back("local", "Back")}${box(thing, html`<form data-act="way-place">${front(said ? "Nothing changed." : "Where does your AI answer?",
+    said || "The program shows its address where you start its server.", html`
+    <label class="u-field"><span>Which program?</span><select id="u-which" name="program">${
+      offered.map(([id, name]) => html`<option value="${id}"${id === which && html` selected`}>${name}</option>`)}</select></label>
+    <label class="u-field"><span>Its address</span><input id="u-at" name="address" value="${typed}" placeholder="http://127.0.0.1:1235" required autofocus
+      maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <p>AMC then asks it there, for everybody who works here.</p>`, html`${btn("Use this address", { act: "way-place", go: true })}${
+    far && btn("A server elsewhere", { to: "./integrations?view=ais#firm-server", quiet: true })}`)}</form>`)}`;
+}
 
 /* ---- a yes on the page of a company ---- */
 
@@ -236,6 +268,6 @@ const replaceIt = ({ question }) => front(question, "The old one stays until Ope
 const router = (sheet) => html`${ALL}${box(card(sheet), html`${sheet.question ? replaceIt(sheet) : limits(sheet)}${
   facts("Go to OpenRouter, then to the AI you pick", "You pay OpenRouter", "Yes")}`)}`;
 
-const STEPS = { "": list, key, where, untested, name, local, wait, [PLAN]: plan, openrouter: router };
+const STEPS = { "": list, key, where, untested, name, local, place, wait, [PLAN]: plan, openrouter: router };
 export const draw = (sheet) => html`<h2 class="u-title" tabindex="-1">${sheet.title}</h2>${STEPS[sheet.step](sheet)}
   <button type="button" class="icon-btn pop-x" data-act="amc-shut" aria-label="Close">${ico("close")}</button>`;

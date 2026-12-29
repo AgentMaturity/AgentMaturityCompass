@@ -178,9 +178,10 @@ export function mount(main, api) {
   change.observe(document.documentElement, { attributes: true, attributeFilter: ["data-depth"] });
   document.addEventListener("visibilitychange", visible);
   const timer = periodic(s) && setInterval(check, s.waitUntil ? 5000 : 60000);
-  if (location.hash === "#web-search" && !s.jumped && main.querySelector("#web-search")) { // Find leads to this part
+  const part = ["#web-search", "#firm-server"].includes(location.hash) && !s.jumped && main.querySelector(location.hash);
+  if (part) { // Find and the sheet for an AI lead to these parts
     api.set({ jumped: true });
-    main.querySelector("#web-search").scrollIntoView({ block: "center" });
+    part.scrollIntoView({ block: "center" });
   }
   if (s.view === "ai" && s.can && !s.opened && !s.can.demo) {
     api.set({ opened: true });

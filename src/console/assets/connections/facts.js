@@ -73,7 +73,7 @@ export function ais(s) {
   if (s.plan?.state === "connected") list.push({ id: PLAN, name: "ChatGPT plan", kind: PLAN });
   for (const p of s.can?.providers ?? []) {
     if (p.id === SMALL || (Object.hasOwn(PROGRAMS, p.id) && known.some(ai => ai.provider === p.id))) {
-      list.push({ id: p.id, name: companyOf({ provider: p.id }), kind: "local" });
+      list.push({ id: p.id, name: companyOf({ provider: p.id }), kind: "local", place: p.address });
     }
   }
   return list.flatMap(c => {
