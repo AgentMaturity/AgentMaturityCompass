@@ -618,3 +618,34 @@ test.each(["MacIntel", "Linux x86_64"])("the step shortcut on %s toggles the las
   expect(pressed(event)).toBeNull();
   expect(last.firstElementChild.scrollIntoView).toHaveBeenCalledTimes(2);
 });
+
+describe("the evidence in a chat record", () => {
+  const state = { verification: "failed" as const, verificationStoreHead: "first", pinOnlyMessage: "Confirm the signing key.", error: null };
+  const show = (notice: object, readOnly = false) => {
+    const task = { taskId: "t", agentId: "default", provider: "stub", revision: 1, tools: "workspace", history,
+      sessionId: "s", updatedAt: 1, state: "closed", verification: state.verification, turnEndReason: "complete", ...notice };
+    return String(record({ task, turns: [{}], readOnly }));
+  };
+
+  test.each([true, false])("a newer record offers another check only to someone who can run it, read only %s", async readOnly => {
+    const { verificationNotice } = await import("../../../src/studio/nativeTaskVerdict.js");
+    const text = show(verificationNotice(state, "second"), readOnly);
+    expect(text).toContain("Newer records came after the last check.");
+    expect(text.includes("Choose “Verify evidence” in the menu of this chat to check again.")).toBe(!readOnly);
+  });
+
+  test("a second reason stays beside the request to check again", async () => {
+    const { verificationNotice } = await import("../../../src/studio/nativeTaskVerdict.js");
+    const text = show(verificationNotice({ ...state, error: "The record is incomplete." }, "second"));
+    expect(text).toContain("The record is incomplete. Refresh the record and verify it again before trusting the signing key.");
+    expect(text).not.toContain("Newer records came after the last check.");
+  });
+
+  test("the record explains when the signing key alone needs confirmation", async () => {
+    const { verificationNotice } = await import("../../../src/studio/nativeTaskVerdict.js");
+    const notice = verificationNotice(state, "first");
+    expect(notice.verificationReason).toBe("MONITOR_PIN_REQUIRED");
+    expect(show(notice)).toContain("Nobody has confirmed whose key signed it.");
+    expect(show(notice)).toContain(state.pinOnlyMessage);
+  });
+});

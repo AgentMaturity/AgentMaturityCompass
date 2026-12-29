@@ -240,3 +240,40 @@ test.each([
     expect(view).toContain("Choose an AI");
   }
 });
+
+describe("an idea for the job", () => {
+  const idea = { id: "permit", name: "Permit list", task: "Sort permits by date.", stationId: "public", riskTier: "high" };
+  const choose = async (job: string) => {
+    const api = whole(), show = vi.fn();
+    api.set({ at: 0, ideas: [idea], answers: { ...api.state.answers, job } });
+    reply = () => no(404, "NOT_FOUND");
+    await brief.briefActs.idea(idea.id, null, { ...api, show });
+    return { api, show };
+  };
+
+  test("an empty job takes the idea directly and is empty again on leaving", async () => {
+    const { api, show } = await choose("");
+    expect(show).not.toHaveBeenCalled();
+    expect(api.state.answers.job).toBe(idea.task);
+    brief.briefActs.noidea("", null, api);
+    expect(api.state.answers.job).toBe("");
+  });
+
+  test("the person can keep their own words after comparing the two jobs", async () => {
+    const { api, show } = await choose("Find visits.");
+    const box = String(show.mock.calls[0]![0]);
+    expect(box).toContain("Find visits.");
+    expect(box).toContain(idea.task);
+    expect(box).toMatch(/data-act="amc-shut"[^>]*>[^]*?Keep my words/);
+    expect(api.state).toMatchObject({ idea: null, answers: { job: "Find visits." } });
+  });
+
+  test.each(["", "Sort by name."])("leaving an accepted idea keeps the person's last words %s", async edit => {
+    const { api } = await choose("Find visits.");
+    await brief.briefActs["idea-sure"](idea.id, null, api);
+    expect(api.state).toMatchObject({ field: "public", risk: "high", answers: { job: idea.task } });
+    if (edit) api.set({ answers: { ...api.state.answers, job: edit } });
+    brief.briefActs.noidea("", null, api);
+    expect(api.state).toMatchObject({ idea: null, field: "health", risk: "low", answers: { job: edit || "Find visits." } });
+  });
+});
