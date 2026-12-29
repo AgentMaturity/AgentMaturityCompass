@@ -156,3 +156,15 @@ test("folders distinguish same-minute files and only name readers and count pape
   expect(view).toContain("File 2");
   expect(view).toContain("./auditBinder?binderId=y");
 });
+
+test.each([
+  ["quick", "The whole check also looks for missing records at the end."],
+  ["no-note", "There is no note yet of where the records ended."],
+  ["unread-note", "AMC could not read its note of where the records ended."],
+  ["other-store", "The chats of this folder lie in another store."],
+  ["fewer", "An earlier check saw more records than this one."]
+])("Evidence explains why the end is unknown for %s", (why, words) => {
+  const shown = chainWords({ ...CHAIN, end: "not-checked", why }, 100, NOW);
+  expect(shown.state).toBe("grey");
+  expect(shown.lines[0]).toContain(words);
+});

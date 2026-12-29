@@ -393,4 +393,11 @@ describe("Studio, hosted workspaces and the versioned API", () => {
       expect(missingDescriptions([...endpoints], documented), "Document all " + listener + " operations.").toEqual([]);
     }
   });
+
+  test("any reader may check the chain and only an owner may download a passport", () => {
+    expect(routes).toContain("POST /api/v1/evidence/check");
+    expect(resolveApiRolePolicy("/api/v1/evidence/check", "POST").roles).toContain("VIEWER");
+    expect(routes).toContain("GET /api/v1/passports/file");
+    expect(resolveApiRolePolicy("/api/v1/passports/file", "GET").roles).toEqual(["OWNER"]);
+  });
 });
