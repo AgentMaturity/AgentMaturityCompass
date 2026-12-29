@@ -18,7 +18,7 @@ export function lock(title, body, name = "", lit = 0) {
     <section class="w-lens">${face(name, 72)}<h1 tabindex="-1">${title}</h1>${body}</section></div>`;
 }
 
-function credentials(first, owner, team) {
+function credentials(first, owner) {
   return html`${first && (owner ? html`<input id="firstOwnerCode" name="setupCode" type="hidden" autocomplete="off">` :
     html`<div class="field-in"><label for="firstOwnerCode">Setup code</label>
     <input id="firstOwnerCode" name="setupCode" type="password" autocomplete="off" required>
@@ -32,21 +32,23 @@ function credentials(first, owner, team) {
         ${first && html`minlength="12" maxlength="1024" aria-describedby="w-len"`}>
       <button type="button" class="link" data-act="peek" aria-controls="loginPass">Show it</button>
       ${first && html`<small id="w-len" aria-live="polite">${remaining(0)}</small>`}</div>
-    ${!first && !team && html`<details><summary>Advanced: pairing code</summary><div class="field-in">
-      <label for="pairCode">Pairing code from an owner (LAN mode only)</label>
-      <input id="pairCode" name="pairingCode" autocomplete="off"></div></details>`}
     ${error}<button id="loginBtn" type="submit" class="btn go full">${first ? "Go on" : "Sign in"}</button>`;
 }
 
-const advanced = html`<details><summary>Emergency: use admin token</summary>
-    <p>For emergencies only, when a username and password cannot open AMC.</p>
+/** What few people need stands behind one line. The pairing code belongs to the form above, which sends it along. */
+const moreWays = (code) => html`<details id="moreWays"><summary>More ways to sign in</summary>
+    ${code && html`<p><strong>A pairing code.</strong> An owner gives you one when you open AMC from another computer. Type your username and password above too.</p>
+      <div class="field-in"><label for="pairCode">Pairing code</label><input id="pairCode" name="pairingCode" form="loginForm" autocomplete="off"></div>`}
+    <p><strong>Pair another device.</strong> An owner lets this network in: Settings, This computer, “Open AMC from another computer”.
+      Open this address on the other device and enter the pairing code.</p>
+    <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p>
+    <p><strong>The admin token.</strong> For emergencies only, when a username and password cannot open AMC.</p>
     <form data-act="admin" method="post" class="field-in"><label for="adminTokenInput">Admin token</label>
       <input id="adminTokenInput" name="adminToken" type="password" autocomplete="off" required>
-      <button id="adminTokenBtn" type="submit" class="btn">Use admin token</button></form></details>
-  <details><summary>Pair another device (LAN mode)</summary>
-    <p>An owner lets this network in: Settings, This computer, “Open AMC from another computer”.
-      Open this address on the other device and enter the pairing code.</p>
-    <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
+      <button id="adminTokenBtn" type="submit" class="btn">Use admin token</button></form></details>`;
+
+/** The line for a forgotten password. The button puts the name in that stands in the field. */
+const spareLine = html`<code>amc user password &lt;you&gt; --spare-code</code>${btn("Copy the line", { act: "copySpare", icon: "copy" })}`;
 
 function password({ step, host, demo, team, company, companies = [], onlyCompany, refused }) {
   const command = step === "command";
@@ -61,8 +63,8 @@ function password({ step, host, demo, team, company, companies = [], onlyCompany
     ${refused && html`<p role="alert">${refused}</p>`}
     ${companies.map(({ name, href }) => html`<a class="btn full${onlyCompany ? " go" : ""}" href="${href}">Sign in with ${name}</a>`)}
     ${companies.length > 0 && !onlyCompany && html`<p>Or with a name and a password:</p>`}
-    ${!onlyCompany && html`<form id="loginForm" method="post" data-act="login">${credentials(false, false, team)}</form>`}
-    ${companyLine(company)}<div class="w-help">${!command && !demo && !onlyCompany && loginHelp(host)}${!team && advanced}</div>`);
+    ${!onlyCompany && html`<form id="loginForm" method="post" data-act="login">${credentials(false, false)}</form>`}
+    ${companyLine(company)}<div class="w-help">${!command && !demo && !onlyCompany && loginHelp(host, spareLine)}${!team && moreWays(!onlyCompany)}</div>`);
 }
 
 const roleWord = role => role[0] + role.slice(1).toLowerCase();
@@ -112,7 +114,7 @@ function folder({ step, codes }) {
 function protectForm(data) {
   if (data.step === "first") return html`<form id="loginForm" method="post" data-act="login">${credentials(true, data.owner)}
     ${data.me?.thisComputer && btn("Do this later", { to: "./chat", quiet: true })}</form>
-    ${!data.owner && html`<p>Code expired or already used? Refresh this page for the next step.</p>`}${advanced}`;
+    ${!data.owner && html`<p>Code expired or already used? Refresh this page for the next step.</p>`}${moreWays(false)}`;
   if (data.step === "enroll") return html`<p>Open your authenticator app, add an account and scan the picture.</p>
     <details><summary id="ownerManual">Can’t scan? Enter a setup key</summary>
       <p>Choose a time-based key. Name the account AMC.</p>

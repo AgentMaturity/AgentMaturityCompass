@@ -23,12 +23,21 @@ const HOST_HINT = html`<ol>
         </ol>`;
 // What a person can do who forgot the password. Nothing on this page takes a spare code for one: that way is a terminal
 // on the computer that keeps the workspace.
-const FORGOT = html`<p><strong>Ask an owner of this workspace.</strong> They open Users, press New password beside your name and tell
+const SPARE = html`<code>amc user password &lt;you&gt; --spare-code</code>`;
+/** @param {import("./look/html.js").Html} [line] the command of the second way, with a button where the page can copy it */
+export const forgotHelp = (line = SPARE) => html`<p><strong>Ask an owner of this workspace.</strong> They open People and roles, press New password beside your name and tell
           you the new one. If you are an owner whose
           phone and codes are gone too, they make a new account for you under another name and switch the old one off.</p>
         <p><strong>You are an owner and have a spare code.</strong> That is one of the eight recovery codes you saved when you linked your phone.
-          On the computer that keeps this workspace, open a terminal in its folder and run <code>amc user password &lt;you&gt; --spare-code</code>.
-          AMC also needs the vault passphrase: it uses the saved one after your yes, or asks for it.</p>
+          Go to the computer that keeps this workspace:</p>
+        <ol>
+          <li>Open the app Terminal. On a Mac press Cmd and Space, type Terminal and press Enter.</li>
+          <li>Type <code>cd</code> and a space. Drag the folder where AMC works into that window and press Enter.</li>
+          <li>Copy this line, paste it there and press Enter: ${line}</li>
+          <li>AMC needs the vault passphrase. It uses the saved one after your yes, or asks for it. A passphrase that AMC made
+            itself stands in that folder, in the file <code>.amc/local-vault-passphrase</code>.</li>
+          <li>Type one of your codes, then a new password. After that, sign in here.</li>
+        </ol>
         <p><strong>Neither.</strong> While the vault still opens on that computer, make a new owner there: run
           <code>amc user add --username &lt;new name&gt; --role OWNER</code>, then <code>amc user protect &lt;new name&gt;</code>, and sign in with
           that name. If the vault does not open and no other owner can sign in, there is no way back into this workspace. Start a new one in a
@@ -40,15 +49,16 @@ const HOST_FORGOT = html`<p>AMC cannot change the password of a shared-host logi
 const NO_ACCOUNT = "No console account exists yet in this workspace. In the terminal where you ran amc up, run "
   + "amc user init --username <you> (asks for a password), then sign in here.";
 
-/** @returns {import("./look/html.js").Html} The same advice in the standalone and embedded forms. */
-export function loginHelp(hostMode) {
+/** The same advice in the standalone and embedded forms.
+ * @param {boolean} [hostMode] @param {import("./look/html.js").Html} [line] see forgotHelp @returns {import("./look/html.js").Html} */
+export function loginHelp(hostMode, line) {
   return html`<details class="auth-help">
         <summary>No account yet? How to get one</summary>
         ${hostMode ? HOST_HINT : LOCAL_HINT}
       </details>
       <details class="auth-help" id="loginForgot">
         <summary>Forgot your password?</summary>
-        ${hostMode ? HOST_FORGOT : FORGOT}
+        ${hostMode ? HOST_FORGOT : forgotHelp(line)}
       </details>`;
 }
 
