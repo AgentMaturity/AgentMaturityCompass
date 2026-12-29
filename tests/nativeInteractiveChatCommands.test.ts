@@ -379,3 +379,35 @@ test("the first question of /every counts as a message sent by the person", asyn
     expect(rows.map(row => row.auditType)).not.toContain("CHAT_MESSAGE_WENT_BY_ITSELF");
   } finally { ledger.close(); }
 });
+
+test("a new chat shows its history, last steps and /allowed from the keyboard without asking the AI", async () => {
+  vi.stubEnv("TERM", "xterm-256color");
+  vi.stubEnv("SCREEN_READER", "");
+  const readline = await import("node:readline");
+  const { createInterface } = await vi.importActual<typeof readline>("node:readline");
+  const { PassThrough } = await import("node:stream");
+  const input = new PassThrough(), output = new PassThrough();
+  const terminal = createInterface({ input, output, terminal: true });
+  const open = vi.spyOn(readline, "createInterface").mockReturnValueOnce(terminal);
+  const ask = terminal.question.bind(terminal);
+  // Ctrl+R shows earlier questions, Ctrl+O shows steps and Tab completes /allowed.
+  const keys = ["\x12\x0f/allow\t\r", "/exit\r"];
+  const questions = vi.spyOn(terminal, "question").mockImplementation((prompt, options, answer) => {
+    ask(prompt, options, answer);
+    setImmediate(() => { input.write(keys.shift() ?? "/exit\r"); });
+  });
+  try {
+    const result = await chat();
+    expect(result.problems).toEqual([]);
+    expect(result.said).toContain("There are no earlier questions yet.");
+    expect(result.said).toContain("There is no answer yet. Ask something first.");
+    expect(result.said).toContain("Nothing runs without a question in this chat.");
+    expect(result.questions).toEqual([]);
+  } finally {
+    questions.mockRestore();
+    open.mockRestore();
+    terminal.close();
+    input.destroy();
+    output.destroy();
+  }
+});
