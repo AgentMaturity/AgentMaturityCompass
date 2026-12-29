@@ -2,6 +2,7 @@
 // along as a text file does. The file itself is not sent. For an AI that takes no PDF the same happens with a PDF: a program of
 // this computer reads its words for AMC (src/documents/pdfWords.ts), and the pages of a scan come back as pictures.
 import { OfficeProblem, readOffice } from "../officeText.js";
+import { plainErrorText } from "../plainError.js";
 import { pdfWords } from "./server.js";
 import { inKB } from "./setup.js";
 
@@ -35,8 +36,9 @@ const base64 = (file) => new Promise((done, fail) => {
 async function readPdf(file, { most, largest, sees }) {
   assertName(file);
   if (file.size > largest) throw new OfficeProblem(`This PDF has ${inKB(file.size)}. Up to ${inKB(largest)} fit.`);
-  const { pages, read, text, pictures } = await pdfWords(await base64(file), sees).catch(({ code, message }) => {
-    throw new OfficeProblem(code === "NATIVE_PDF_NO_WORDS" ? `${message} ${sees ? "Send a page as a picture." : "This AI cannot see pictures."}` : message);
+  const { pages, read, text, pictures } = await pdfWords(await base64(file), sees).catch((error) => {
+    const why = plainErrorText(error);
+    throw new OfficeProblem(error.code === "NATIVE_PDF_NO_WORDS" ? `${why} ${sees ? "Send a page as a picture." : "This AI cannot see pictures."}` : why);
   });
   if (!pictures) return asText(file, text, most, read < pages ? `The first ${read} of ${pages} pages. Only their words go along` : `${pages === 1 ? "1 page" : `${pages} pages`}. Only its words go along`);
   const name = file.name.replace(/\.pdf$/i, "").slice(0, 150);

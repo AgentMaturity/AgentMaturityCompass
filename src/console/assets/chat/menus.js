@@ -422,6 +422,7 @@ async function readFiles(api, files, here) {
   if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
   const { can, ai } = api.state, input = pictures(api.state).length > 0 || readsPdf(can, ai) || audio(api.state) ? offerOf(can, ai).input : null;
   const pdfs = !pdfAsWords(can, ai) ? new Map() : await readPdfs(files.filter(isPdf), { most: can.limits.maxPromptBytes, largest: offerOf(can, ai).input.maxImagesBytes, sees: pictures(api.state).length > 0 });
+  if (api.state.signedOut) return "";
   files = files.flatMap((file) => pdfs.get(file)?.pictures ?? file); // the pages of a scan stand in its place
   const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
   const one = (file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name) || isPdf(file)
