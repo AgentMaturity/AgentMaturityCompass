@@ -1,3 +1,6 @@
+import { cpSync, existsSync } from "node:fs";
+import { cliProgram } from "./helpers/cliProgram.js";
+import { nothingSignedYet } from "../src/security/folderTrustPrompt.js";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -427,4 +430,48 @@ describe("security review of the initialiser ordering and the person paths", () 
       expect(asked.logged.some(line => /^ {2}and \d+ more$/.test(line))).toBe(true);
     });
   });
+});
+
+it("amc trust workspace sets up a fresh folder only for the person giving trust", async () => {
+  vi.stubEnv("HOME", home);
+  const cwd = process.cwd(), program = await cliProgram(), prior = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  const out: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation(line => { out.push(String(line)); return true; });
+  vi.spyOn(console, "log").mockImplementation(line => { out.push(String(line)); });
+  vi.spyOn(console, "error").mockImplementation(line => { out.push(String(line)); });
+  const run = async (terminal: boolean, ...args: string[]) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-trust-cli-")));
+    dirs.push(dir);
+    process.chdir(dir);
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: terminal });
+    process.exitCode = undefined;
+    out.length = 0;
+    await program.parseAsync(["trust", "workspace", ...args], { from: "user" });
+    return dir;
+  };
+  try {
+    for (const flag of ["--status", "--json", "--revoke"]) {
+      const dir = await run(true, flag);
+      expect(existsSync(join(dir, ".amc")), flag).toBe(false);
+      expect(folderContentVerdict(dir).loaded).toBe(false);
+    }
+    const piped = await run(false);
+    expect(existsSync(join(piped, ".amc"))).toBe(false);
+    expect(out.join("\n")).toContain("stdin is not a terminal");
+    const ready = await run(true);
+    expect(out.join("\n")).toContain("AMC set up this folder");
+    expect(folderContentVerdict(ready)).toEqual({ loaded: true, reason: "consented" });
+    expect(nothingSignedYet(ready)).toBe(false);
+    const copy = realpathSync(mkdtempSync(join(tmpdir(), "amc-trust-copy-")));
+    dirs.push(copy);
+    cpSync(join(ready, ".amc"), join(copy, ".amc"), { recursive: true });
+    expect(nothingSignedYet(copy)).toBe(false);
+    expect(folderContentVerdict(copy).loaded).toBe(false);
+  } finally {
+    process.chdir(cwd);
+    process.exitCode = undefined;
+    if (prior) Object.defineProperty(process.stdin, "isTTY", prior);
+    else Reflect.deleteProperty(process.stdin, "isTTY");
+    vi.restoreAllMocks();
+  }
 });
