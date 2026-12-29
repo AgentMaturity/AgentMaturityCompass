@@ -2,14 +2,12 @@
 "agent-maturity-compass": minor
 ---
 
-**Read it and decide** on Approvals opens the plan of an agent in words, with the same yes and no as on Home. A plan says who has not been asked yet, and when nobody can decide it.
+Open **Approvals** and choose **Read it and decide** to review an agent’s plan. The plan shows who still needs to decide and says when nobody can.
 
-An agent that is set up stays set up when a person joins or leaves. Only the next change of its plan asks the people that the rules name then. The maker and one other person can finish a Setup with a low or medium risk. **Invite someone** names the agents that a first colleague touches.
+In **New agent**, AMC asks before replacing your words with a suggestion. The plan combines your answers and explains each tool. The test chat identifies the first message that AMC wrote.
 
-The tools that the finished Setup of an agent names are the most that it gets. This counts in a chat, in a plan by the clock, with `amc chat --agent`, with `amc ask`, in an editor and for its helpers. An agent that gives advice only uses no tools. Its page, its rules, `/enforce` and the menu of a chat say the same.
+A finished Setup limits which tools the agent and its helpers can use. This applies in chats, scheduled work, editors and `amc ask`. An agent set up for advice alone gets no tools.
 
-In **New agent**, an idea asks before it takes the place of your own words. The plan joins several answers to one sentence and says what each tool does. **Agents** shows the part and the step of each agent on its way.
+When someone joins or leaves, existing agents keep their plans. The next change needs the approvals specified by the current rules. Invitations stay open until enough people can decide.
 
-The chat with the test of a Setup says that AMC wrote its first message. A closed chat says when newer records came after its last check.
-
-`GET /api/v1/governor/outcomes` has the new field `planned`, and the options of a chat have `scope.planned`: the tools that the finished Setup names.
+Programs can read planned tools in `planned` on `GET /api/v1/governor/outcomes` and `scope.planned` in chat options.

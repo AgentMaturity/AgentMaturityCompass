@@ -2,16 +2,12 @@
 "agent-maturity-compass": minor
 ---
 
-`amc chat --continue --ai <company/model>` and `--model <name>` take the AI that you name. The chat goes on in a copy at once, one line names the chat and both AIs, and the chat until now stays as it is. The copy keeps the tools and the limits of its chat.
+Run `amc chat --continue` to reopen your newest chat. If another window has it open, choose a copy or the previous chat. A copy can start at the last finished answer while the AI writes the next one.
 
-A goal ends with its window: the round and the goal get a signed end, and the list of chats calls them finished. While `amc ask` or `amc review` runs in another window, `amc chat --continue` opens your newest chat without a question. The record names such a single question.
+Use `--ai <company/model>` or `--model <name>` with `--continue` to go on with another AI in a copy. The original chat stays as it was. A copy keeps the tool choices, step limits, command limits and stops of the chat you continue. A stricter personal stop still applies. Check the limits with `/status`.
 
-`/remember`, `amc instructions add` and `amc me add` say "AMC knows this already." when the sentence is there, and write it once.
+You can continue a browser chat with a different model using the words of the chat. The terminal gives you a command to reopen that copy later. `/rewind` and `/fork` let you return to earlier answers.
 
-`--ai` takes the name of a company as you write it, for example `LM-Studio` or `Azure_OpenAI`. When AMC does not know a name, it says so and shows the list.
+For scripts, `amc agent-loop run --fork-from <id> --fork-finished` copies through the last finished answer.
 
-`amc session show` asks for the passphrase once when the words of a chat are locked. A script gets one line that says what opens them.
-
-A chat of the page that may use only some tools has the same tools when it goes on in the terminal.
-
-The size that you typed for a model of Ollama counts also when AMC never shortens a chat.
+freeze-exception: SH-UI - `amc agent-loop run --fork-finished` with `--fork-from` copies through the last finished answer.

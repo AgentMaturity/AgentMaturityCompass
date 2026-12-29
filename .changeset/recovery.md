@@ -2,4 +2,4 @@
 "agent-maturity-compass": minor
 ---
 
-If files go missing, AMC keeps the newest planned copy with the fewest missing files for recovery. Larger copies get more time. When a folder's record differs from what this computer remembers, AMC points you to `amc session check`.
+If files go missing, AMC can keep an extra scheduled backup alongside the number you chose. It keeps the newest copy with the fewest missing files. Larger backups get more time to finish.

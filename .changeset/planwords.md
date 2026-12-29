@@ -2,4 +2,6 @@
 "agent-maturity-compass": minor
 ---
 
-Find opens this month’s costs on the welcome page. The agent list says when nobody can answer a request. When AMC cannot check an agent’s plan, the rules page explains why the agent gets no tools.
+Review the agent’s name and your choices before saving rules. If AMC cannot check the agent’s plan, the rules page explains why the agent gets no tools.
+
+**House rules** says when a folder has never used a rule set. Settings points out files that usually hold secrets.

@@ -2,8 +2,8 @@
 "agent-maturity-compass": minor
 ---
 
-When a local AI needs room, AMC leaves out older answers before the short form of your chat. You can see how many answers the AI no longer sees. When AMC tries again with less text, it can reuse unchanged notes about the folder. Use `/status` to check the open chat.
+When a chat fills up, AMC can leave out older answers and try a local AI once more. AMC leaves out the short form last. Your words stay, and the screen and the record keep every answer.
 
-`amc review` uses the AI address and key name saved for this folder. When you open or try a backup, AMC tells you which folder to use. Opening a copy for reading leaves no key marks for temporary files.
+The page and terminal show how many answers the AI no longer sees. **What the AI remembers** shows how many were missing when the AI wrote the short form. In the terminal, `/compact` uses the open chat’s memory size.
 
-Before you save rules, AMC shows the agent's name and your choices. House rules tells you when the folder has never used a rule set.
+Programs can read each message’s count in `memory.answersLeftOut`. A row with `shortForm: true` means AMC left out a short form.

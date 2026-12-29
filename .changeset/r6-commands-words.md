@@ -2,12 +2,12 @@
 "agent-maturity-compass": minor
 ---
 
-**The first command.** The paper that lets an AI run commands offers looking around too, also in the terminal: `l` signs both, and the paper names every line that this adds. Looking around now covers lines of a file (`sed -n 3,20p file`), names of files (`find src -name x`), commits (`git log -5`) and which files changed (`git diff --stat`, `git show --stat`).
+When you first allow commands, you can also allow commands that just look around. In a terminal, read the list and type `l` to sign for both.
 
-**A yes for the commands of a chat** covers a line with several commands, such as `npm run lint && npm test`. A command in it that deletes, moves or sends still asks. When a rule changed, or a new chat began from this one, the next question says why AMC asks again. `/allowed` also names what the rules of the folder let run.
+Examples include `sed -n 3,20p file`, `find src -name x`, `git log -5` and `git diff --stat`. Use `/allowed` to see which commands the folder’s rules allow.
 
-**AMC says what to do next.** The terminal says in words which rule or hook stopped a step. When a command fails and prints the name of a value that commands do not get, such as `DATABASE_URL`, or cannot start a server, the chat names the setting and leads there.
+An approval for commands in one chat can cover `npm run lint && npm test`. Commands that delete, move or send still need a separate decision. AMC says when a new chat or a rule change means you must decide again.
 
-**Files that a hook keeps away** stay away from every tool that opens files, and from a file that you name with `@`, or in `amc ask` with `--file` or `--image`. AMC tells you which one it left out.
+If a rule or hook stops a step, the terminal tells you why. A hook can also keep files out of `@` attachments and `amc ask --file` or `--image`. AMC names the files it left out.
 
-**Goals in the terminal.** When rules let the checks run without a question, `/goal` runs them once before the AI begins. If they pass already, you can name another check. At the end AMC says when the AI changed nothing. After an answer whose helpers could only read, no check runs.
+When a command needs a server or a missing setting, Chat directs you to the setting. If a website is out of reach, check `/rules reach`.

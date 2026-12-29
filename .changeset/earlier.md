@@ -2,6 +2,8 @@
 "agent-maturity-compass": minor
 ---
 
-Chat shows what an AI can do in a folder from an earlier AMC. An owner can review and sign the working rules there or in a terminal. Settings points out files that usually hold secrets. When LM Studio or Ollama does not answer, Chat shows how to reach it.
+An older folder keeps its working rules until an owner signs a change. Choose **Review working rules** in Chat or run `amc rules update` to compare the rules.
 
-freeze-exception: SH-UI - `amc rules update` lets an owner review, sign or restore the rules from a terminal.
+Use `amc rules update --back` to review and restore the earlier rules. For scripts, `--json` shows the change and `--yes <digest>` signs that exact change. Where the rules require a named owner, that owner signs on the page.
+
+freeze-exception: SH-UI - `amc rules update` lets an owner review, sign or restore working rules in the terminal.
