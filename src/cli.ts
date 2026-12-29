@@ -2185,7 +2185,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
   if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand);
-  if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
+  if ((path === "chat" || (path === "trust workspace" && Object.keys(actionCommand.opts()).length === 0)) && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
     ensureInstantWorkspace(commandRoot, "default");
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
   if (path === "residency-policy" && (actionCommand.opts<{ list: boolean }>().list || !actionCommand.opts<{ region?: string }>().region)) return;
