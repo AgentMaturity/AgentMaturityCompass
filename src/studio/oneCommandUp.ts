@@ -9,6 +9,7 @@
 import { ensureInstantVaultMode } from "../cli/instantVaultMode.js";
 import { peopleState } from "../auth/firstPerson.js";
 import { existsSync } from "node:fs";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import chalk from "chalk";
 import inquirer from "inquirer";
 import { trustForUpstreams, waitingUpstreams } from "../gateway/folderUpstreams.js";
@@ -192,6 +193,11 @@ function nonInteractivePassphraseError(lead?: string): Error {
   ].join("\n"));
 }
 
+/** The command of a card without the name "default", where it means the same agent without it. With several agents AMC asks for the name. */
+function withoutDefault(workspace: string, command: string): string {
+  try { return chosenAgentId(workspace) === "default" ? command.replace("--agent default ", "") : command; } catch { return command; }
+}
+
 /** Keep the displayed score on the same evidence rules as Studio. Never fall back to an older level. */
 export async function printUpSummary(workspace: string, state: import("./studioState.js").StudioState,
   linked: boolean, alreadyRunning: boolean): Promise<boolean> {
@@ -223,7 +229,7 @@ export async function printUpSummary(workspace: string, state: import("./studioS
     } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }
     // The same sentence and the same next step as on the card Score beside a chat.
     const { surfaceCard } = await import("../surfaces/surfaceCards.js"), { says, steps: [step] } = await surfaceCard("score", { workspace, agentId, sees: "all" });
-    process.stdout.write(`${named ? `${agentId}: ` : ""}${says}${step?.command === undefined ? "" : ` ${step.label}: amc ${step.command}`}\n`);
+    process.stdout.write(`${named ? `${agentId}: ` : ""}${says}${step?.command === undefined ? "" : ` ${step.label}: amc ${withoutDefault(workspace, step.command)}`}\n`);
   }
   if (!linked) process.stdout.write("To stop AMC, type amc down. More addresses: amc status.\n");
   return !!latest;
@@ -267,7 +273,7 @@ export async function runFirstBaselineIfNeeded(params: {
   if (params.hasLatestRun || !params.baseline) {
     return;
   }
-  console.log(chalk.bold("\nNo prior assessment found — running the first 8-surface baseline (amc run)..."));
+  console.log(chalk.bold("\nAMC has not looked at this agent yet, so it does that now, once (amc run)."));
   try {
     const { unifiedRun, renderUnifiedResult, surfaceCards } = await import("../unified/index.js");
     const instant = params.ensureInstantWorkspace(params.workspace, params.agentId);
@@ -290,7 +296,7 @@ export async function runFirstBaselineIfNeeded(params: {
         console.log(chalk.yellow(`Dashboard not refreshed: ${error instanceof Error ? error.message : String(error)}. Run \`amc dashboard build\`.`));
       }
     }
-    console.log(chalk.green("\u2713 Baseline complete — your first score is saved. Follow \"What to do next\" above."));
+    console.log(chalk.green("\u2713 The first look is saved. The next steps stand above, under \"What to do next\"."));
   } catch (error) {
     console.log(chalk.yellow(`Baseline assessment could not run: ${error instanceof Error ? error.message : String(error)}. Run \`amc run\` manually.`));
   }

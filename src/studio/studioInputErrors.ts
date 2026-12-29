@@ -58,6 +58,6 @@ export function studioSetupError(error: unknown): { status: 409; body: { error: 
   const candidate = error as { code?: unknown; reason?: unknown; remediation?: unknown } | null;
   if (candidate?.code !== "AGENT_RESPONDER_UNAVAILABLE" || typeof candidate.reason !== "string") return null;
   // Without a chosen AI the only other way is a model id in the environment of AMC, which a person at a page does not have.
-  const why = candidate.reason === NO_MODEL_NAMED ? CHOOSE_FOR_TEST : [candidate.reason, candidate.remediation].filter(part => typeof part === "string" && part !== "").join(" ");
+  const why = candidate.reason === NO_MODEL_NAMED ? CHOOSE_FOR_TEST : [candidate.reason, candidate.remediation].filter(part => typeof part === "string" && part !== "").map(part => /[.!?]$/.test(String(part)) ? part : `${part}.`).join(" ");
   return { status: 409, body: { error: why, code: "AGENT_RESPONDER_UNAVAILABLE" } };
 }
