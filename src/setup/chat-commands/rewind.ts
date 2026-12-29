@@ -6,7 +6,7 @@ import { STAYS } from "../../studio/putFilesBack.js";
 import { nameInChat } from "../../toolhub/copyPlaces.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
-import { chatCopyFor, copyWords, type ChatCopy } from "../nativeChatCopies.js";
+import { chatCopyFor, copyWords, orInChatBefore, type ChatCopy } from "../nativeChatCopies.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const DOES = { restore: "the text from before comes back", recreate: "comes back, it is not there now", remove: "goes away, the AI made it", already: "is back already" } as const;
@@ -57,11 +57,11 @@ export const rewind: ChatCommand = {
     const operator = interactiveOperator({ workspace: chat.workspace });
     if (!operator.ok) throw new Error(`Only a person at a terminal can put files back, and ${operatorRefusalText(operator)}. No file was changed.`);
     if (chat.sessionId === null) { chat.say("Nothing changed in this chat yet."); return; }
-    const rows = chatHistory(chat.workspace, chat.sessionId), { answer } = answerOf(rows, which === "chat" ? undefined : which === undefined ? "last" : Number(which));
+    const id = chat.sessionId, rows = chatHistory(chat.workspace, id), { answer } = orInChatBefore(chat.workspace, id, () => answerOf(rows, which === "chat" ? undefined : which === undefined ? "last" : Number(which)));
     const copy = copyOfChat(chat.workspace, chat.sessionId), names = namesIn(copy), touched = filesOfAnswer(chat.workspace, rows, answer), before = answer === null ? "this chat" : `answer ${answer}`, of = answer === null ? "This chat" : `Answer ${answer}`;
     // A bare word that is no file of the last answer is a word that this command does not know.
     if (which === undefined && /^\w+$/.test(name) && !touched.some(({ path }) => path.split("/").at(-1) === name)) throw new Error(HOW);
-    const files = name === "" ? touched : fileNamed(touched, name, of, copy);
+    const files = name === "" ? touched : orInChatBefore(chat.workspace, id, () => fileNamed(touched, name, of, copy));
     /** Why no file can go back now. The chat alone still can. */
     let why: string | null = null, plan: RewindPlan | null = null;
     try { assertRewindCanRun(); if (files.length > 0) plan = planSessionRewind(chat.workspace, chat.sessionId, answer === null ? 0 : answer - 1, null, files.map(({ path }) => path)); }

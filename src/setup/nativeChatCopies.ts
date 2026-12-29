@@ -7,7 +7,7 @@ import { RECORD_BROKEN_FIRST, RECORD_DOES_NOT_CHECK_OUT } from "../session/recor
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { turnOf } from "../session/sessionRewind.js";
-import { chatHistory } from "../session/sessionRewindChanges.js";
+import { answerOf, chatHistory } from "../session/sessionRewindChanges.js";
 import { rewindForFork } from "../session/sessionRewindEvidence.js";
 import type { EvidenceEvent } from "../types.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -107,4 +107,24 @@ export function nothingWasSent(workspace: string, since: number, opened: string 
     for (const row of events) if (!old.has(row.session_id) && !begun.has(row.session_id)) (row.ts < since ? old : begun).add(row.session_id);
     return !events.some(row => row.event_type === "request/header" && (begun.has(row.session_id) || (row.session_id === opened && row.ts >= since)));
   } catch { return false; }
+}
+
+/** The chat that this copy began from, with its number of answers and the way there. Null when this chat is no copy, or AMC cannot read that one. */
+function chatBefore(workspace: string, sessionId: string): string | null {
+  try {
+    const open = chatHistory(workspace, sessionId).find(row => row.event_type === "session/open")!, { parentSession: from } = JSON.parse(open.meta_json) as { readonly parentSession?: { readonly sessionId: string } };
+    if (from === undefined) return null;
+    const { answers } = answerOf(chatHistory(workspace, from.sessionId), undefined);
+    return `The chat before it has ${answers === 1 ? "1 answer" : `${answers} answers`}. To go back in that one, first type: /resume ${from.sessionId.slice(0, 8)}`;
+  } catch { return null; }
+}
+
+/** A copy counts only its own answers. When it has not what the person asks for, this names the chat before it. */
+export function orInChatBefore<T>(workspace: string, sessionId: string, look: () => T): T {
+  try { return look(); }
+  catch (error) {
+    const before = chatBefore(workspace, sessionId);
+    if (before === null || !(error instanceof Error)) throw error;
+    throw new Error(`${error.message} ${before}`, { cause: error });
+  }
 }
