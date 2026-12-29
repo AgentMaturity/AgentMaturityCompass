@@ -118,3 +118,18 @@ test.each([
 ] as const)("the record distinguishes account decisions for %j", (meta, words) => {
   expect(sentenceFor("USER_CHANGE", { ...meta, username: "Pat" }, "Ana", "seen")).toBe(words);
 });
+
+test("requests and refusals use the page label for an AMC tool and the recorded name for other tools", () => {
+  const program = "mcp_notes_0123456789abcdef", longest = "x".repeat(256);
+  for (const [toolName, label] of [["fs.read", "“Read files”"], ["bash", "“Run a command”"], [program, program], [longest, longest]]) {
+    expect(sentenceFor("tool/call", { toolName }, null, "seen")).toBe(`An agent asked to use ${label}.`);
+    expect(sentenceFor("TOOL_CALL_DENIED", { toolName }, null, "seen")).toBe(`AMC refused a request to use ${label}.`);
+  }
+});
+
+test("requests and refusals use the general sentence when the tool name is missing, empty, too long or not text", () => {
+  for (const toolName of [undefined, "", "x".repeat(257), ["bash"], 42]) {
+    expect(sentenceFor("tool/call", { toolName }, null, "seen")).toBe("An agent asked to use a tool.");
+    expect(sentenceFor("TOOL_CALL_DENIED", { toolName }, null, "seen")).toBe("AMC refused an action.");
+  }
+});
