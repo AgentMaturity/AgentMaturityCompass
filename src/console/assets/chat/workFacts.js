@@ -134,6 +134,8 @@ export function outputWords(output) {
 /** The record calls a command failed that ended with another number than 0. For a person a search that found nothing is done (src/tools/commandEnd.ts). */
 export const stateOf = step => step.ended?.fine ? "completed" : step.status;
 
+/** A helper starts without a question. Where a yes is needed, the chat waits for it (`approvals`), and the step says so. */
+const HELPS = { delegate: "Asks a helper", delegate_continue: "Goes on with a helper" };
 export function stepLine(step, task) {
   const status = stateOf(step), program = toolOfProgram(task, step.text.split(" ")[0]), text = program ?? step.text;
   const [name, target] = /^(\S+)\s+(.+)$/.exec(text)?.slice(1) ?? [text];
@@ -143,6 +145,7 @@ export function stepLine(step, task) {
   if (simulated(step)) return "Preview only · " + text;
   const meant = step.ended ? `. ${step.ended.words[0].toUpperCase()}${step.ended.words.slice(1)}.` : "";
   if (status === "completed") return done + object + (meant || (words && name === "bash" ? ". It ended without an error." : ""));
+  if (["pending", "in_progress"].includes(status) && !program && Object.hasOwn(HELPS, name) && !task?.approvals?.length) return HELPS[name];
   if (status === "pending") return "Wants to " + verb + object;
   const end = { failed: stopped(step) ? "not allowed" : "failed", cancelled: "stopped", canceled: "stopped", in_progress: "in progress" };
   return `${verb[0].toUpperCase() + verb.slice(1)}${object} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}${meant}`;

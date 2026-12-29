@@ -3,6 +3,8 @@
 import { apiNativeRequest } from "../api.js";
 import { bookmark } from "../look/boxes.js";
 import { fill, html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { btn } from "../look/kit.js";
 import { now } from "./flow.js";
 import { act } from "./server.js";
 import { agent } from "./taskAddress.js";
@@ -45,6 +47,13 @@ const content = canStop => last.list?.length ? html`<details class="c-work"${las
 /** Stands under the last answer, also while it is written. */
 export const helpers = ({ task, readOnly }, turn) => task && !task.helperId && !task.terminal && sentHelpers(turn) && html`<div id="c-helpers">${
   last.of === keyOf(task) && content(!readOnly)}</div>`;
+
+/** What people write when they want a helper. In a text about programs, "a helper function" is something else. */
+const WANTS = /\b(?:use|ask|start|send|give|get|call|have|let|with)\b[^.?!\n]{0,30}\b(?:helpers?|sub-?agents?)\b(?! (?:function|method|class|module|file|script|library|component|type|text))/i;
+/** Under an answer to such words, when no helper worked because the AI may use none in this chat. */
+export const noHelper = ({ task, readOnly }, turn) => turn.say && task && !readOnly && !task.helperId && !task.terminal && !task.trial && !task.queue && !sentHelpers(turn)
+  && task.settings?.["chat.helpers"] !== true && WANTS.test(turn.you) && html`<p class="c-note">${ico("agents", 18)}<span>No helper worked on this. ${task.tools === "workspace"
+    ? html`The AI may not use helpers in this chat. ${btn("Look at the switch", { act: "tune", quiet: true })}` : "Helpers need a chat with a folder."}</span></p>`;
 
 /** Draws only this part, and only when something changed. Opened steps, their place and what the person holds stay as they are. */
 function show(api) {

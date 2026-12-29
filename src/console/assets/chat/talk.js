@@ -7,7 +7,7 @@ import { requests, waitingLine } from "./requests.js";
 import { isReport, reportText, studyPlan, studyQuestion } from "./study.js";
 import { GO_ON } from "./studyWords.js";
 import { backgroundPlace } from "./background.js";
-import { helpers } from "./helpers.js";
+import { helpers, noHelper } from "./helpers.js";
 import { thinking, work } from "./workSeen.js";
 import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
@@ -183,7 +183,7 @@ function answer(turn, index, now, last) {
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
     ${last && task.rulesOut && html`<p class="c-note">${ico("alert", 18)}<span>This chat works without the rules of ${agentName(task.agentId, now.agents) || "its agent"}, because AMC cannot read them.
       <a href="${agentUrl(task.agentId)}">Look at the agent</a></span></p>`}
-    ${longLine(task, turn)}${last && nearLine(now.near)}${last && webLine(now, turn)}${last && endLine(now)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && webLine(now, turn)}${last && noHelper(now, turn)}${last && endLine(now)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
 }
 
 const paper = (name, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${name}">
