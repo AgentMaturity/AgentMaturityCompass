@@ -210,6 +210,7 @@ import { manageSignIns } from "../auth/sessionRecords.js";
 import { clearSignIn } from "../auth/browserSignIn.js";
 import { accountRequest, InvalidName, nameRequest } from "../auth/printedName.js";
 import { noticesReadSchema } from "../auth/ownerNotices.js";
+import { osUserName } from "../auth/userAudit.js";
 import { passwordFromOwnerSchema, PasswordRefusedError, setPasswordAsOwner } from "../auth/passwordFromOwner.js";
 import { enforceRoleOrAdmin, hasAnyRole, type AccessContext } from "../auth/rbac.js";
 import type { UserRole } from "../auth/roles.js";
@@ -1792,10 +1793,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           });
           return;
         }
-        const session = sessionFromRequest({
-          workspace: options.workspace,
-          req
-        });
+        const session = sessionFromRequest({ workspace: options.workspace, req });
         if (!session.ok || !session.payload) {
           json(res, 401, { error: session.error ?? "not authenticated" });
           return;
@@ -1814,6 +1812,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           roles: session.payload.userId === "local-demo" ? ["VIEWER"] : session.payload.roles,
           ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : { folder: basename(resolve(options.workspace)) }),
           issuedTs: session.payload.issuedTs, expiresTs: session.payload.expiresTs,
+          ...(own?.roles.includes("OWNER") && session.payload.roles.includes("OWNER") && addressTrusted && ipAllowedByCidrs(clientIp, LOOPBACK_CIDRS) && { osUser: osUserName() }),
           ...(ownerNotices.length > 0 && { ownerNotices })
         });
         return;

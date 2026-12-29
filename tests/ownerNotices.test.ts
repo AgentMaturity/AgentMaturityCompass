@@ -2,7 +2,7 @@
  * What a person reads the next time somebody else set a password, or made or took away an owner in a terminal
  * (src/auth/ownerNotices.ts). The entries are part of the signed list of accounts.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -12,6 +12,7 @@ import { addUser, initUsersConfig, listUsers, ownerNoticesFor, readOwnerNoticesA
 import { userAddCliAsync, userPasswordCliAsync, userRevokeCliAsync, userRoleSetCliAsync } from "../src/auth/authCli.js";
 import type { UserRole } from "../src/auth/roles.js";
 import { cliActor, osUserName, sessionActor } from "../src/auth/userAudit.js";
+import { hide, learnNames } from "../src/console/assets/look/coverRule.js";
 import { getSigningKey, signHexDigest } from "../src/crypto/keys.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -30,7 +31,7 @@ afterEach(async () => {
 
 /** ada is the first owner; the others are added without a notice, as by a version before this one. */
 function workspace(others: Record<string, UserRole[]> = {}) {
-  const root = mkdtempSync(join(tmpdir(), "amc-owner-notices-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-owner-notices-")));
   roots.push(root);
   initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
   initUsersConfig({ workspace: root, username: "ada", password: PASSWORD });
@@ -50,6 +51,37 @@ async function studio(root: string) {
   };
   return { url: api.url, signIn: async (name: string) => ({ cookie: await fixtureSessionCookie(root, api.url, name, PASSWORD) }), call };
 }
+
+test("the screen cover learns the computer account for an owner signed in on this computer", async () => {
+  const { root } = workspace({ max: ["APPROVER"] });
+  const { signIn, call } = await studio(root);
+  const owner = await signIn("ada");
+  const me = await call("GET", "/auth/me", owner);
+  expect(me.status).toBe(200);
+  expect(Object.hasOwn(me.body, "ownerNotices")).toBe(false);
+  expect(me.body.osUser === osUser).toBe(true);
+  learnNames(me.body);
+  try {
+    expect(hide(osUser) === "[name]").toBe(true);
+    learnNames({ username: "ada", osUser: "desk.team" });
+    expect(hide("Desk.team changed the account for max")).toBe("[name] changed the account for max");
+  } finally { learnNames(null); }
+  for (const headers of [await signIn("max"), { "x-amc-admin-token": ADMIN }] as const) {
+    const response = await call("GET", "/auth/me", headers);
+    expect(response.status).toBe(200);
+    expect(Object.hasOwn(response.body, "osUser")).toBe(false);
+  }
+  expect((await call("GET", "/auth/me", {})).status).toBe(401);
+
+  const proxy = await startStudioApiServer({ workspace: root, host: "127.0.0.1", port: 0, token: ADMIN, trustedProxyHops: 1,
+    trustedProxyCidrs: ["127.0.0.1/32"], allowedCidrs: ["127.0.0.1/32", "10.0.0.0/8"] });
+  servers.push(proxy);
+  for (const headers of [owner, { ...owner, "x-forwarded-for": "10.0.0.7" }] as const) {
+    const response = await fetch(proxy.url + "/auth/me", { headers });
+    expect(response.status).toBe(200);
+    expect(Object.hasOwn(await response.json(), "osUser")).toBe(false);
+  }
+});
 
 describe("an owner is made or taken away in a terminal", () => {
   test("everybody who was an owner before reads it, also after losing the role a minute later", async () => {
