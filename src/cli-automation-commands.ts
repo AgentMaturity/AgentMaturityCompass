@@ -119,11 +119,39 @@ function registerPass(program: Command): void {
     .action(async (name: string) => { await (await import("./cli/passCommand.js")).runPassEnd(name); });
 }
 
+/** Bare AMC asks before using a copied folder's signed rules. The chat still checks the saved decision. */
+async function firstVisit(workspace: string): Promise<void> {
+  const { suppliedTrustConsent, workspaceTrustVerdict, requireWorkspaceTrust } = await import("./security/workspaceTrust.js");
+  if (suppliedTrustConsent(undefined) !== null) return;
+  const verdict = workspaceTrustVerdict(workspace);
+  if (verdict.state !== "first-use" || verdict.surface.signer === null) return;
+  const { interactiveOperator } = await import("./vault/operatorContext.js");
+  if (!interactiveOperator({ workspace }).ok) return;
+  const { folderCard } = await import("./studio/folderTrust.js"), { trustPaper } = await import("./security/folderTrustPrompt.js");
+  const { escapeTerminalControls } = await import("./utils/terminalEscape.js");
+  const card = folderCard(workspace);
+  if (card.state === "unreadable") throw new Error(card.words!);
+  const later = "To trust it later, type amc trust workspace.";
+  if (!card.complete) throw new Error(`AMC could not list everything in this folder. Check its files first. ${later}`);
+  process.stderr.write(escapeTerminalControls(["This computer does not know this folder yet.",
+    "Check .amc/tools.yaml and .amc/agents.yaml first. Their rules would apply with your rights.", ...trustPaper(workspace)].join("\n")) + "\n");
+  const { default: inquirer } = await import("inquirer");
+  const { trust } = await inquirer.prompt<{ trust: boolean }>([{ type: "confirm", name: "trust", default: false, message: "Trust this folder on this computer?" }]);
+  if (!trust) throw new Error(`AMC did not open a chat. ${later}`);
+  if (card.digest !== folderCard(workspace).digest || !interactiveOperator({ workspace }).ok)
+    throw new Error("The folder changed. Check it again, then type amc.");
+  const result = requireWorkspaceTrust(workspace, "command");
+  if (!result.ok) throw new Error(result.reason);
+}
+
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
   const typed = process.argv.slice(2);
   process.argv = withShortForm(process.argv);
   if (showsListAlone(typed)) program.hook("postAction", () => { if (!process.exitCode) console.log(`\nMore: amc ${typed[0]} --help`); });
-  if (opensChat(process.argv.slice(2))) process.argv = [...process.argv, "chat"];
+  if (opensChat(process.argv.slice(2))) {
+    process.argv = [...process.argv, "chat"];
+    program.hook("preAction", async (_, command) => { if (command.name() === "chat") await firstVisit(process.cwd()); });
+  }
   registerAsk(program, setUp);
   registerReview(program, setUp);
   registerEditor(program);
