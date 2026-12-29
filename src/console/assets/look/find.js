@@ -12,7 +12,7 @@ import { SURFACES } from "../chat/surfaces/words.js";
 const MOST = 8, OF_A_KIND = 3; // so many chats or settings that the pages keep some room
 const wordsOf = (text) => String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** They say nothing about what somebody looks for: "test my agent". */
-const LITTLE = new Set(["a", "an", "the", "my", "it", "to", "of", "for", "how", "what", "where", "when", "why", "which", "do", "does", "i", "is", "are", "can", "this", "me", "you", "and", "or", "with", "will", "get", "want", "there"]);
+const LITTLE = new Set(["a", "an", "the", "my", "it", "to", "of", "for", "how", "what", "where", "when", "why", "which", "do", "does", "i", "is", "are", "can", "this", "me", "you", "and", "or", "with", "will", "get", "want", "there", "much", "many", "did", "from"]);
 
 const subject = (text) => { const all = wordsOf(text), some = all.filter((word) => !LITTLE.has(word)); return some.length > 0 ? some : all; };
 
@@ -39,7 +39,9 @@ const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><
 export function openFind({ me, state, typing = true } = {}) {
   const doing = actions(me), [places, ...others] = sections(), own = surfaces();
   const all = typing ? [places, ["Do", doing], ["AMC beside the chat", own], ...others] : [places, ...others];
-  const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], industries: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
+  const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], industries: [], 
+    // The costs of a month stand on Home only for somebody with an account.
+    pages: withOtherNames([places, ...others].flatMap(([, own]) => own)).filter(({ to }) => !me?.thisComputer || to !== "./home#cost") };
   show(html`<label class="find-in">${ico("search", 24)}<input id="find-in" type="text" role="combobox" enterkeyhint="go" autocomplete="off"
       autocapitalize="off" spellcheck="false" aria-label="Find" aria-expanded="true" aria-controls="found" aria-autocomplete="list"
       placeholder="What do you want to do or find?" ${typing && html`autofocus`}></label>
