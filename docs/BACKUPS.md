@@ -2,7 +2,7 @@
 
 AMC supports signed, encrypted, offline-verifiable workspace backups.
 
-A copy can hold 1,000,000 files and folders, with a limit of 2,147,483,647 bytes packed or unpacked.
+A copy can hold up to 1,000,000 files and folders and about 2 GB, packed or unpacked.
 
 ## Commands
 - `amc backup preview [--workspace <source>]`
