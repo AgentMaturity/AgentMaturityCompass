@@ -950,7 +950,7 @@ export function registerLateStageCliCommands({
           process.exit(1);
         }
       } catch (error: any) {
-        console.error(chalk.red(`Init failed: ${error.message}`));
+        console.error(chalk.red(`Init failed: ${toErrorMessage(error)}`));
         process.exit(1);
       }
     });

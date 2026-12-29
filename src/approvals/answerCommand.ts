@@ -6,6 +6,7 @@ import { ownerCodeReader } from "../auth/ownerProofCli.js";
 import { maskedPrompt } from "../cli/initPassphrase.js";
 import { readApprovalAnswer } from "../setup/nativeApprovalAnswer.js";
 import { processRunning, readStudioState, studioProbeBase } from "../studio/studioState.js";
+import { promptAborted } from "../utils/errors.js";
 import { pathExists } from "../utils/fs.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { answerWaiting } from "./answerLoop.js";
@@ -21,6 +22,7 @@ async function signIn(workspace: string): Promise<AnswerSignIn | null> {
     if (!name.trim()) return null;
     try { return await signInToAnswer(workspace, name.trim(), () => maskedPrompt("Your password", () => true), ownerCodeReader()); }
     catch (error) {
+      if (promptAborted(error)) throw error;
       const code = error instanceof NativeApprovalLoginError ? error.code : "";
       process.stderr.write(`${code === "LOGIN_REFUSED" || code === "PASSWORD_INVALID" ? "The name or the password is wrong."
         : code === "OWNER_CHECK" ? "The code is wrong, or this account has no authenticator yet. Link one on the page first."

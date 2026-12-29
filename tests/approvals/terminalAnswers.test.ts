@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { answerHere, atTerminal } from "../../src/approvals/answerCommand.js";
 import { showAllowed } from "../../src/approvals/allowedCommand.js";
 import { answerWaiting } from "../../src/approvals/answerLoop.js";
+import { unanswered } from "../helpers/terminalAnswers.js";
 
 const io = vi.hoisted(() => ({
   gate: vi.fn(), users: vi.fn(), login: vi.fn(), password: vi.fn(), close: vi.fn(), actor: vi.fn(), end: vi.fn(),
@@ -140,6 +141,14 @@ test("an invalid number, a non-terminal and a failed sign-in never open the list
   expect(errors).not.toContain("private");
   expect(io.login).toHaveBeenCalledTimes(3);
   expect(io.chats).not.toHaveBeenCalled();
+});
+
+test("a password without an answer ends the sign-in, and nobody is asked for the name again", async () => {
+  io.password.mockRejectedValueOnce(unanswered());
+  await expect(answerHere("desk", false)).rejects.toMatchObject({ name: "ExitPromptError" });
+  expect(io.login).toHaveBeenCalledOnce();
+  expect(errors).toBe("");
+  expect(io.list).not.toHaveBeenCalled();
 });
 
 test("the number shown identifies the permission to end and an unsigned end is visible", async () => {

@@ -19,6 +19,7 @@ import { unlockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { operatorTrustHome } from "./helpers/trustContext.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 // A person at a terminal who types the word asked for (the real check needs a TTY; see the "person check" tests).
 const person = { answer: null as string | null, asked: [] as string[], check: async (_ws: string, word: string, what: string) => { person.asked.push(word); return person.answer === null ? null : person.answer === word ? null : `refused: ${what}`; } };
@@ -62,6 +63,9 @@ describe("person check", () => {
     await amc("skills", "review", "deploy", "--accept", digest);
     expect(check).toHaveBeenCalledWith(workspace, "accept", "accept skill deploy as it is now", "amc skills review");
     expect(err.join("\n")).toBe("refused: accept skill deploy as it is now");
+    check.mockRejectedValueOnce(unanswered());
+    await amc("skills", "review", "deploy", "--accept", digest);
+    expect(err).toEqual([UNANSWERED]);
     expect(readSkillTrust()).toMatchObject({ reviews: {} });
     person.answer = null;
   });

@@ -13,6 +13,7 @@ import { addUser, initUsersConfig, revokeUser, usersConfigPath, usersConfigSigPa
 import { loginNativeApprovals, signInToAnswer } from "../src/approvals/nativeApprovalLogin.js";
 import { readNativeApprovalPasswordFromStdin, registerNativeApprovalLoginCommands } from "../src/approvals/nativeApprovalLoginCli.js";
 import { readNativeApprovalActor } from "../src/setup/nativeApprovalIdentity.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 // Authored for the deferred combined run. Authentication, signing, session
 // tracking and filesystem operations remain real; only final output-sync faults
@@ -86,6 +87,17 @@ describe("native approval login preserves existing authenticated authority", () 
     expect(receipt.roles).toContain("OWNER");
     const token = readFileSync(f.tokenFile, "utf8").trim();
     expect(verifyTrackedSessionToken({ workspace: f.workspace, token }).payload?.authentication).toBe("totp");
+  });
+
+  it("a password or a code without an answer ends the sign-in as that, and no file is left", async () => {
+    const f = fixture(), username = "administrator", stopped = { name: "ExitPromptError" };
+    const noAnswer = () => Promise.reject(unanswered()), itsPassword = async () => "admin-fixture-password";
+    fixtureLogin(f.workspace, username); // from now on AMC asks for a code too
+    for (const [first, second] of [[noAnswer, undefined], [itsPassword, noAnswer]] as const) {
+      await expect(signInToAnswer(f.workspace, username, first, second)).rejects.toMatchObject(stopped);
+      await expect(loginNativeApprovals({ ...f, username }, first, second)).rejects.toMatchObject(stopped);
+    }
+    expect(existsSync(f.tokenFile)).toBe(false);
   });
 
   it("creates a private tracked local session usable by the real approval helper, without returning its token", async () => {
@@ -191,6 +203,12 @@ describe("approval login CLI and explicit password input", () => {
     expect(c.fail).toHaveBeenCalledOnce(); expect(c.reader).toHaveBeenCalledWith(false);
     expect(JSON.parse(c.output.join(""))).toMatchObject({ ok: false, code: "LOGIN_REFUSED" });
     expect(c.output.join("\n")).not.toContain("wrong-secret-canary"); expect(existsSync(f.tokenFile)).toBe(false);
+  });
+  it("says that its question got no answer, and nothing about a failed login", async () => {
+    const f = fixture(), c = cli(f.workspace);
+    c.reader.mockRejectedValueOnce(unanswered());
+    await c.program.parseAsync(["approvals", "login", "--username", "reviewer", "--token-file", f.tokenFile], { from: "user" });
+    expect([c.output, c.fail.mock.calls.length, existsSync(f.tokenFile)]).toEqual([[UNANSWERED], 1, false]);
   });
   it("rejects password arguments before invoking the password reader", async () => {
     const f = fixture(), c = cli(f.workspace);
