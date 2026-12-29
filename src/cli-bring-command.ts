@@ -68,8 +68,9 @@ async function skills(workspace: string): Promise<Kind> {
 
 async function programs(workspace: string): Promise<Kind> {
   const { all } = await programsToBring(workspace, undefined, false), coming = all.filter(one => one.thing.shown.comes).length;
-  const { look: saved } = mcpWaiting(workspace, listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)).entries), codex = existsSync(home(".codex", "config.toml"));
-  return { name: "Tool programs", state: some([can(coming), wait(saved.length, `your look at ${saved.length === 1 ? "its" : "their"} tools`), codex && coming === 0 && "Codex has a list of its own"]),
+  const { entries } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), { look: saved } = mcpWaiting(workspace, entries), codex = existsSync(home(".codex", "config.toml"));
+  const here = all.filter(({ thing }) => !thing.shown.comes && entries.some(one => one.id === thing.item.name && one.here === "allowed")).length;
+  return { name: "Tool programs", state: some([can(coming), wait(saved.length, `your look at ${saved.length === 1 ? "its" : "their"} tools`), here > 0 && `${here} ${here === 1 ? "is" : "are"} in AMC`, codex && coming === 0 && "Codex has a list of its own"]),
     steps: [...(coming > 0 || codex ? [["mcp", "bring"]] : []), ...(coming > 0 ? [] : saved.map(({ scope, id }) => ["mcp", "review", `${scope}:${id}`]))] };
 }
 
@@ -132,31 +133,35 @@ const linesOf = ({ name, state, steps = [], more = [] }: Kind): string => [`${na
 /** What waits for a yes of its own in a folder that somebody trusts. */
 const WAIT_ALONE: ReadonlySet<string> = new Set(["Skills and commands", "Tool programs", "Helpers (your own agents)", "Hooks"]);
 
+/** Stands in the environment of what `amc bring` starts after its first yes: the list is on the screen then, and nobody has to say yes to it again. */
+const GOES_ON = "AMC_BRING_GOES_ON";
+
 /** After the yes to a folder: what counts from now on, and what still waits, each with its command. */
 export async function trustedWords(workspace: string): Promise<string> {
-  const counts = countsWithTrust(workspace), waits = (await kindsHere(workspace)).filter(({ name, steps = [], more = [] }) => WAIT_ALONE.has(name) && steps.length + more.length > 0);
+  const counts = countsWithTrust(workspace), waits = process.env[GOES_ON] === "1" ? [] : (await kindsHere(workspace)).filter(({ name, steps = [], more = [] }) => WAIT_ALONE.has(name) && steps.length + more.length > 0);
   return ["You trust this folder on this computer.", counts.length === 0 ? "It has no file for an AI at its top yet, such as AGENTS.md." : `An AI that works here gets: ${counts.join(", ")}.`,
     ...(waits.length === 0 ? [] : ["These wait for a yes of their own:", ...waits.map(linesOf), "To go through all of it: amc bring"])].join("\n");
 }
 
 const yes = async (message: string, usual = false): Promise<boolean> => (await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", default: usual, message }])).go;
 /** AMC once more, in this terminal, with other words. It asks its own questions. */
-const amc = (workspace: string, words: readonly string[]): number => spawnSync(process.execPath, [...quietly(process.env), process.argv[1]!, ...words], { cwd: workspace, stdio: "inherit" }).status ?? 1;
+const amc = (workspace: string, words: readonly string[], goesOn = false): number =>
+  spawnSync(process.execPath, [...quietly(process.env), process.argv[1]!, ...words], { cwd: workspace, stdio: "inherit", env: { ...process.env, ...(goesOn ? { [GOES_ON]: "1" } : {}) } }).status ?? 1;
 
 async function bringAll(workspace: string): Promise<void> {
-  const kinds = await kindsHere(workspace);
+  const kinds = await kindsHere(workspace), goesOn = process.env[GOES_ON] === "1";
   if (kinds.length === 0) { say("AMC found nothing from Claude Code, Codex or pi, in this folder or in your home folder."); return; }
-  say("From other tools, in this folder and in your home folder. The files there stay as they are.\n");
+  say(goesOn ? "Now that you trust it, this can come along:\n" : "From other tools, in this folder and in your home folder. The files there stay as they are.\n");
   for (const kind of kinds) say(linesOf(kind));
   const steps = kinds.flatMap(({ name, steps: own = [] }) => own.map(words => ({ name, words })));
   if (steps.length === 0 || !interactiveOperator({ workspace }).ok) return;
-  say("");
-  if (!await yes("Go through them now? Each step asks you before it changes anything.", true)) return;
+  if (!goesOn) say("");
+  if (!goesOn && !await yes("Go through them now? Each step asks you before it changes anything.", true)) return;
   for (const { name, words } of steps) {
     say(`\n${name}: ${typed(words)}`);
-    const ended = amc(workspace, words);
+    const ended = amc(workspace, words, words[0] === "trust");
     // What this folder holds is known only now, so the list is made anew.
-    if (words[0] === "trust") { if (ended === 0 && folderContentVerdict(workspace).loaded) { amc(workspace, ["bring"]); return; } }
+    if (words[0] === "trust") { if (ended === 0 && folderContentVerdict(workspace).loaded) { say(""); amc(workspace, ["bring"], true); return; } }
   }
   say("\nThat was all. See what is left: amc bring");
 }
