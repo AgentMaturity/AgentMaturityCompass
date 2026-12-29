@@ -15931,8 +15931,8 @@ paths:
       x-amc-roles:
         - OWNER
         - OPERATOR
-      description: One agent at a time, with the vault unlocked. The real AI of the agent gets the questions, and
-        AMC judges its answers.
+      description: One agent at a time. The keys of the folder have to be open, because AMC signs the result. The
+        real AI of the agent gets the questions, and AMC judges its answers.
       security:
         - amcAdminToken: []
         - amcSessionCookie: []

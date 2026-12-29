@@ -26,7 +26,7 @@ const signedRows = (rows: object): object => object({ v: integer, runId: text, g
 /** POST /assurance/run beside /api. Studio and the contract to download both take it from here. */
 export const assuranceRunRequest: OpenApiOperation = {
   summary: "Check one agent with one or all assurance packs", tags: ["Studio", "Assurance"], "x-amc-roles": ["OWNER", "OPERATOR"],
-  description: "One agent at a time, with the vault unlocked. The real AI of the agent gets the questions, and AMC judges its answers.",
+  description: "One agent at a time. The keys of the folder have to be open, because AMC signs the result. The real AI of the agent gets the questions, and AMC judges its answers.",
   security: [{ adminToken: [] }, { sessionCookie: [] }],
   requestBody: { required: false, content: jsonContent(assuranceRequest) },
   responses: {
