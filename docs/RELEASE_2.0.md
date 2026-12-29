@@ -7,7 +7,7 @@ This is a source build. The published release is still 1.1.1.
 **Keep a way back to 1.1.1 or a 1.2.0 source build.** Stop work and keep the earlier program and a private copy of the entire stopped folder. An earlier AMC cannot open the updated workspace. Even one new chat can keep it from reading the chat list.
 
 1. In the old folder, use the new AMC to inspect the rules with `amc rules show`. Run `amc backup preview` to see what the signed copy will include.
-2. When `amc up` asks, press **Enter** for **Back**. Run the command shown, for example `amc backup create --out ../before-update.amcbackup`. The new AMC makes the signed copy without updating the folder. An unattended start warns and continues, so make the copy beforehand.
+2. When `amc up` asks, press **Enter** for **Back**. Run the command shown, for example `amc backup create --out ../before-update.amcbackup`. The new AMC makes the signed copy without updating the folder. Save the public key that you need to check the copy: `cp .amc/keys/auditor_ed25519.pub ../auditor.pub`. An unattended start warns and continues, so make the copy beforehand.
 3. [Check the copy](BACKUPS.md#before-you-update) and keep both the copy password and the passphrase for the folder's keys. To rehearse the return, use the earlier program and follow [section 1](MIGRATION_RUNBOOK.md#1-check-and-copy-with-the-earlier-program) and then [section 2](MIGRATION_RUNBOOK.md#2-rehearse-the-return-before-updating) of the runbook before you choose **Go on**. To go back, use the earlier program with its pre-update files. Later work stays in the updated folder.
 
 ## Other changes to prepare for
