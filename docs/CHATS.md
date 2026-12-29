@@ -218,7 +218,7 @@ While the record of a folder does not check out, AMC starts no chat there. The c
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 
-The words of your chats are locked with the passphrase of the folder. When this computer does not remember it, the list, the search, `amc session show` and `amc session check` ask for it once. A script names a private file with it in `AMC_VAULT_PASSPHRASE_FILE`.
+The words of your chats are locked with the passphrase of the folder. When this computer does not remember it, AMC asks for it once at a terminal, before a command shows, checks or changes something of a chat. A script names a private file with it in `AMC_VAULT_PASSPHRASE_FILE`.
 
 A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. When you chose only some tools for it, the copy has only these too. When this folder offers none of them any more, AMC says so and starts nothing. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
 

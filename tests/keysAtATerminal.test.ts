@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { STUB_PROVIDER_MODEL } from "../src/agent/stubProvider.js";
 import { legalHoldRegistryRoot } from "../src/residency/legalHoldRegistry.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -85,3 +86,32 @@ test.each([
   const { output } = await typed(kind, words, [{ waitFor: QUESTION[kind], send: `${kind === "bare" ? "y" : OWN}\r` }, { waitFor: done }]);
   expect(output).not.toMatch(/Vault locked|are locked|again and answer|amc vault unlock/);
 }, 120_000);
+
+/** They read the words of a chat. AMC names most of them itself, on the page What changed and below an answer. */
+const READERS = ["session changes", "session rewind {chat} --to-turn 0 --dry-run", "session compact {chat} --list", "session replay-request {chat}",
+  `session spill-read amc-spill:v2:${"a".repeat(64)}:${"b".repeat(32)}-made-up`, "session verify", "agent-loop verify {chat}", "told {chat}", "verify", "verify all", "evidence verify"];
+/** They also sign, so the person says yes to the keys. */
+const SIGNERS = ["session recover {chat}", "session anchor {chat}"];
+const WORDS_QUESTION = "Passphrase of this folder";
+const LOCKED = /vault unlock|payload authentication|payloads not evaluated|TAMPERED|(?:is|are) locked|could not read|hash-chain: SKIP/;
+
+test.each(["bare", "own"] as const)("a command that reads a chat opens its words in a folder of the kind %s", async kind => {
+  const answer = kind === "own" ? [{ waitFor: WORDS_QUESTION, send: `${OWN}\r` }] : [];
+  const run = await typed(kind, `agent-loop run hello --provider stub --model ${STUB_PROVIDER_MODEL}`, answer);
+  const chat = /agent-loop verify ([0-9a-f-]{36})/.exec(run.output)?.[1] ?? "";
+  for (const words of READERS) {
+    const { output } = await typed(kind, words.replace("{chat}", chat), answer);
+    expect(output, words).not.toMatch(LOCKED);
+    expect(output.includes(WORDS_QUESTION), words).toBe(kind === "own");
+  }
+  for (const words of SIGNERS) {
+    const { output } = await typed(kind, words.replace("{chat}", chat), [{ waitFor: QUESTION[kind], send: `${kind === "bare" ? "y" : OWN}\r` }]);
+    expect(output, words).not.toMatch(LOCKED);
+  }
+}, 240_000);
+
+test("a script is not asked for the words, and AMC says that it did not read them", () => {
+  const { status, stdout } = spawnSync(process.execPath, [cli, "session", "verify"], { cwd: folder("own"), encoding: "utf8", input: `${OWN}\n`, env: shell() });
+  expect(status).toBe(1);
+  expect(stdout).toContain("payloads not evaluated");
+}, 60_000);

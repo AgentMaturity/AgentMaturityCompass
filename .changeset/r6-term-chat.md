@@ -10,5 +10,5 @@ Type `/` in a terminal chat to see commands as you type. Choose with the arrow k
 - Press Ctrl+O again to read just the new output. Use `/context` or `/compact parts` to tell your messages from AMC’s notes.
 - `/diff` tells you whether a goal ran after the last answer. `/pr` and `/pr send` work before your first question.
 - With `/browser` you can create an account in the same window.
-- Use a short chat number with `amc session show`. When the chat is locked, AMC asks for the passphrase once. `amc session find` gives the command to open it.
+- Use a short chat number with `amc session show`. When the words of your chats are locked, AMC asks for the passphrase once, in `amc verify`, `amc told` and `amc session changes` too. `amc session find` gives the command to open a chat.
 - If you mistype a command, AMC suggests up to two matches, with everyday commands first.

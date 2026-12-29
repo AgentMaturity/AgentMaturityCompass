@@ -105,7 +105,7 @@ function checkWords(chat: string, checked: Checked): CheckWords {
     : `Checked: AMC found no fault in the record of ${chat}, and it is signed with the key that you confirmed for this folder.`, ...end, ...names, NOT_SHOWN] };
   if (report.unanchoredErasureRecords?.length) return open(`Not checked to the end: a note says that words of ${chat} were deleted, and no confirmed key signed that note. AMC does not know who deleted them.`);
   if (report.restoredAfterErasure?.length) return open(`Look at this first: words of ${chat} are there again, although a signed note says that they were deleted.`);
-  if (locked || report.payloadsNotEvaluated?.length) return open("Not checked to the end: the words of the chats here are locked. Type the command in a terminal, where AMC asks for the passphrase, or type amc vault unlock first.");
+  if (locked || report.payloadsNotEvaluated?.length) return open("Not checked to the end: the words of the chats here are locked. Type the command in a terminal, where AMC asks for the passphrase, or set AMC_VAULT_PASSPHRASE_FILE.");
   if (report.erasedReferences?.length || report.requests.some(({ status }) => status === "payload-pruned")) return open(`Not checked to the end: words of ${chat} were deleted, so AMC cannot check all of it.`);
   const waits = waiting.length, sound = soundBesideOpenSessions(report);
   const aside = report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : [];

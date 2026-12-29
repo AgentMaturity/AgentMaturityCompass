@@ -107,7 +107,7 @@ export function metaOf(row: EvidenceEvent): Record<string, unknown> {
 }
 export const turnOf = (row: EvidenceEvent): number => extractEnvelope(row.meta_json)?.turn ?? 0;
 const unreadable = (row: EvidenceEvent): SessionRewindRefused =>
-  new SessionRewindRefused("UNREADABLE", `A recorded row of session ${row.session_id} could not be read (if the vault is locked, unlock it with amc vault unlock; if that session's records were pruned or erased, AMC cannot tell what it changed), so AMC cannot tell which files changed. Nothing was changed.`);
+  new SessionRewindRefused("UNREADABLE", `A recorded row of session ${row.session_id} could not be read (if this folder is locked, type the command in a terminal, where AMC asks for the passphrase; if that session's records were pruned or erased, AMC cannot tell what it changed), so AMC cannot tell which files changed. Nothing was changed.`);
 /** The words of a row, as signed; an unreadable one refuses the rewind, because unseen evidence is never read as "no change". */
 export function wordsOf(workspace: string, row: EvidenceEvent): string {
   const read = readEventPayload(workspace, row);

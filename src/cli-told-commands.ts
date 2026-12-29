@@ -52,7 +52,9 @@ export function registerToldCommands(program: Command): void {
     .action(async (chat: string | undefined, { turn, words, out, json }: { turn?: string; words?: boolean; out?: string; json?: boolean }) => {
       const workspace = process.cwd();
       try {
-        const sessionId = chat === undefined ? newest(workspace) : (await import("./cli-session-list-commands.js")).recordNamed(workspace, chat), told = await toldInSession(workspace, sessionId, questionNumber(turn));
+        const { openVaultForChats, recordNamed } = await import("./cli-session-list-commands.js");
+        await openVaultForChats(workspace, !json && process.stdout.isTTY === true);
+        const sessionId = chat === undefined ? newest(workspace) : recordNamed(workspace, chat), told = await toldInSession(workspace, sessionId, questionNumber(turn));
         if (out !== undefined) {
           if (holdsAboutYou(told)) console.error("What AMC keeps about you stands in this file. Look at it before you pass it on.");
           writeFileSync(out, toldMarkdown(told), { flag: "wx", mode: 0o600 });

@@ -257,6 +257,7 @@ import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js"
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
 import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
+import { openVaultForChats } from "./cli-session-list-commands.js";
 import { placeOf, readsBackupSource, registerCopyCommands } from "./cli-copy-commands.js";
 import { copyPassword } from "./cli/copyPassword.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
@@ -341,7 +342,7 @@ import { forgetStoreKey, forgetVaultPassphrase, unlockWithRememberedPassphrase }
 import { resolveCredentialsPaths } from "./credentials/credentialsPaths.js";
 import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { askBeforeMeasuring, askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockBeforeQuestions, unlockSavedForReading } from "./vault/operatorContext.js";
+import { askBeforeMeasuring, askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockBeforeQuestions } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { nothingSignedYet } from "./security/folderTrustPrompt.js";
 import { workFolder } from "./setup/homeFolder.js";
@@ -6311,7 +6312,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
       const code = await runVerifyRepair({ apply: opts.apply, yes: opts.yes, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
       if (code !== 0) process.exit(code);
     } else if (opts.apply || opts.yes) { console.error("--apply and --yes only work with --repair"); process.exit(2); }
-    if (!opts.apply && !opts.relabelLegacy) await unlockSavedForReading(process.cwd());
+    if (!opts.repair && !opts.relabelLegacy) await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true); // the plan of --repair opened them
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
     if (!opts.repair && !opts.relabelLegacy) {
@@ -6375,6 +6376,7 @@ withTrustFlags(verifyCmd
   .option("--json", "emit JSON", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true, headAnchor: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
+    await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
     const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
     await noteVerification(process.cwd(), checked, opts);
     const out = { ...checked, ...sealCheckVerdict(checked, opts) };
@@ -7570,6 +7572,7 @@ withTrustFlags(evidence
   .option("--json", "emit JSON output", false), { expectMonitor: true, ledgerOnly: true, quarantine: true, sealCheck: true, headAnchor: true })
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
+    await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
     const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
     await noteVerification(process.cwd(), checked, opts);
     const out = { ...checked, ...sealCheckVerdict(checked, opts) };

@@ -20,7 +20,7 @@ import { registerSessionContinuityCommands } from "./cli-session-continuity-comm
 import { registerSessionSpillReadCommand } from "./cli-session-spill-read-command.js";
 import { registerSessionExportCommands } from "./cli-session-export-commands.js";
 import { registerSessionCheckCommand } from "./cli-session-check-command.js";
-import { registerSessionListCommands } from "./cli-session-list-commands.js";
+import { openVaultForChats, registerSessionListCommands } from "./cli-session-list-commands.js";
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js"; import { registerSessionHeadCommand } from "./cli-session-head-command.js";
 import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
@@ -28,6 +28,7 @@ import { finishVerify, ledgerExitCode, sealCheckVerdict, sealVerificationNotes, 
 import type { SessionStoreBackendId } from "./persistence/sessionEventStore.js";
 import { admitKey, buildVerifierReport, withPins } from "./trust/index.js";
 import { fileSha256 } from "./trust/signatureCheck.js";
+import { interactiveOperator, unlockBeforeQuestions } from "./vault/operatorContext.js";
 import { QUARANTINE_ROLLBACK_UNCHECKED, type SessionOrphanFinding } from "./session/sessionOrphanDisposition.js";
 
 interface VerifySessionOptions extends TrustFlags {
@@ -116,10 +117,20 @@ function describeSteering({ surface, principalRef, targetTurn, disposition }: In
   return `${label} ${status} (${oneLineText(disposition.reason, 512)}).`;
 }
 
+/** They read the words of a chat, which the keys of the folder lock. What a commit, a check or a rewind signs comes after the person's own yes. */
+const READS_WORDS: ReadonlySet<string> = new Set(["changes", "checks", "commit", "rewind", "replay-request", "spill-read"]);
+/** They sign without another question, so a person says yes to the keys first. `compact --list` only reads. The rest of the group opens the keys by itself or does without. */
+const SIGNS: ReadonlySet<string> = new Set(["recover", "compact", "note-draft", "anchor"]);
+
 export function registerSessionCommands(program: Command): void {
   const session = program
     .command("session")
-    .description("Native signed sessions: inspect, compact, verify, replay and recover; open, name and sort your chats (list them with amc sessions list)");
+    .description("Native signed sessions: inspect, compact, verify, replay and recover; open, name and sort your chats (list them with amc sessions list)")
+    .hook("preAction", async (_session, command) => {
+      const name = command.name(), { decryptContent, json, list, workspace = process.cwd() } = command.opts<{ decryptContent?: boolean; json?: boolean; list?: boolean; workspace?: string }>();
+      if (READS_WORDS.has(name) || decryptContent || (name === "compact" && list)) await openVaultForChats(workspace, !json && process.stdout.isTTY === true);
+      else if (SIGNS.has(name) && interactiveOperator({ workspace }).ok) await unlockBeforeQuestions(workspace, `session ${name}`, "Nothing changed.");
+    });
 
   registerSessionCompactionCommands(session);
   registerSessionNoteDraftCommand(session); // HL-22
@@ -143,6 +154,7 @@ export function registerSessionCommands(program: Command): void {
       const { verifyLedgerIntegrity } = await import("./ledger/ledger.js");
       const { renderLedgerVerdict } = await import("./cli-evidence-store-commands.js");
       const trust = trustFromFlags(opts, ["ledger-row"]);
+      await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
       // B1: payloads a locked vault keeps closed are NOT EVALUATED (renderLedgerVerdict, exit 1), never tampering.
       const checked = await verifyLedgerIntegrity(process.cwd(), {
         trust, blobKeyOptional: true, sessionQuarantine: true, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {})
@@ -300,7 +312,7 @@ export function registerSessionCommands(program: Command): void {
           console.log(updateDecisions.length || spine.some(row => row.steering || row.steeringRefusal) ? escapeTerminalControls(json) : json);
           return;
         }
-        const { openVaultForChats } = await import("./cli-session-list-commands.js"), { LOCKED_CHAT } = await import("./session/chatRows.js"), { vaultExists, vaultStatus } = await import("./vault/vault.js");
+        const { LOCKED_CHAT } = await import("./session/chatRows.js"), { vaultExists, vaultStatus } = await import("./vault/vault.js");
         await openVaultForChats(process.cwd()); // Only a person at a terminal is asked, or has a passphrase that this computer remembers.
         const locked = vaultExists(process.cwd()) && !vaultStatus(process.cwd()).unlocked;
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
