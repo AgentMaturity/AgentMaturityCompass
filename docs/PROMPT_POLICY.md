@@ -60,6 +60,8 @@ A template name in the policy ends in the version of its text. A new workspace g
 | 2 | The same, except for an example that the request calls made up: the AI leaves `evidenceRefs` out of it and does not invent one. |
 | 3 | An ordinary question gets an ordinary answer: a letter comes back as a letter. The AI says in plain words when it does not know something, and names the file or the command that shows what it did. The rules about evidence count when a request asks for evidence, for an audit or for the format `amc.output.v1`. |
 
+An agent without a signed pack is told the same about an ordinary question, on the page Chat, in the terminal and in an editor. A new workspace has no pack until somebody builds one.
+
 When the signed policy sets `truth.enforcementMode: ENFORCE`, the Bridge refuses an answer that claims something without evidence. Version 3 then tells the AI the rules about evidence for every answer.
 
 AMC never changes the text of a version. A workspace whose signed policy names version 1 or 2 keeps it, and its packs still verify. To move to version 3:

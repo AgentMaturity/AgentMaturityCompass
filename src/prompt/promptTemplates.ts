@@ -1,6 +1,7 @@
 import type { PromptPack, PromptPackProvider } from "./promptPackSchema.js";
 import type { PromptPolicy, PromptTemplateAgentType } from "./promptPolicySchema.js";
 import { EVIDENCE_REF_FORM_HINT } from "../truthguard/truthguardRules.js";
+import { DEFAULT_HARNESS_IDENTITY } from "./assembly/promptRegistry.js";
 
 const formatName: Record<PromptPackProvider, string> = {
   openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini", xai: "xAI", openrouter: "OpenRouter", generic: "Generic"
@@ -52,6 +53,10 @@ const RULES_FOR_A_PERSON: readonly string[] = [
   "Never ask for a password or a key, and never repeat one that you see.",
   "Use only the tools that this session gives you. When a step needs a person's yes, AMC asks for it. Accept a no."
 ];
+const HOW_TO_WORK = ["How to work:", ...RULES_FOR_A_PERSON.map((rule) => `- ${rule}`)];
+/** What an AI is told whose agent has no signed pack: on the page and in an editor, and in the terminal behind the words about AMC. */
+export const USUAL_INSTRUCTION = `You are a careful assistant.\n\n${HOW_TO_WORK.join("\n")}`;
+export const USUAL_IDENTITY = `${DEFAULT_HARNESS_IDENTITY}\n\n${HOW_TO_WORK.join("\n")}`;
 /** The rules of a pack in the words of its template, so that the signed pack and the text for the AI say the same. */
 export const northstarRules = (templateId: string): string[] => [...isVersion3(templateId) ? RULES_FOR_A_PERSON : RULES];
 
