@@ -142,7 +142,7 @@ describe("full OpenAPI contract", () => {
     expect(spec.openapi).toBe("3.0.3");
     const endpoints = Object.entries(spec.paths).filter(([path]) => path.includes("native-tasks"));
     expect(endpoints.map(([path]) => path).sort()).toEqual([
-      "/v1/native-tasks", "/v1/native-tasks/files", "/v1/native-tasks/open-page", "/v1/native-tasks/options", "/v1/native-tasks/{taskId}",
+      "/v1/native-tasks", "/v1/native-tasks/files", "/v1/native-tasks/open-page", "/v1/native-tasks/options", "/v1/native-tasks/pdf-words", "/v1/native-tasks/{taskId}",
       ...["archive", "background", "background/stop", "cancel", "draft", "fork", "go-past", "helpers", "helpers/{helperId}", "helpers/{helperId}/stop", "live", "memory", "shorten", "next", "output", "release", "resume", "steer", "timeline", "title", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
     ].sort());
     expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/background"])).toEqual(["get"]);
@@ -167,7 +167,7 @@ describe("full OpenAPI contract", () => {
         expect(new URL(base + concretePath).pathname).toBe("/api" + concretePath);
       }
       for (const operation of Object.values(methods as Record<string, any>)) {
-        expect(operation.security).toEqual(/\/(draft|files|next|open-page)$/.test(path) ? [{ amcSessionCookie: [] }] : [{ amcAdminToken: [] }, { amcSessionCookie: [] }]);
+        expect(operation.security).toEqual(/\/(draft|files|next|open-page|pdf-words)$/.test(path) ? [{ amcSessionCookie: [] }] : [{ amcAdminToken: [] }, { amcSessionCookie: [] }]);
         for (const scheme of operation.security.flatMap((requirement: object) => Object.keys(requirement))) {
           expect(spec.components.securitySchemes).toHaveProperty(scheme);
         }

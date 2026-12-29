@@ -199,7 +199,7 @@ test("Shield identifies the gateway model even beside a different AI", () => {
   data.reports.mockReturnValue([]);
   vi.stubEnv("AMC_ASSURANCE_MODEL", "pinned");
   const card = readShield({ ...look(), chatAi: { provider: "ollama", model: "other" } });
-  expect(card.facts[0]?.value).toBe("pinned, through the gateway of AMC");
+  expect(card.facts[0]?.value).toBe("pinned, through the gateway of AMC. This can cost money.");
   expect(card.steps[0]?.command).toBe("assurance run --agent desk --pack security-starter");
 });
 
