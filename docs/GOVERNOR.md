@@ -40,7 +40,11 @@ A new workspace starts with signed rules under which a person's yes makes a call
 
 ## Switching the working rules on, and back
 
-In a workspace that an earlier version of AMC made, a yes only leads to a simulation, or no tool works at all. An owner who is signed in to Studio can give it the working rules with `POST /api/v1/policy/working-rules`:
+An earlier folder may have no tools, or it may only try out file changes. Run `amc rules show` to see what counts. Run `amc rules update` or type `/rules update` in a terminal chat to review the changes. An owner can sign with `y`. Enter means no. Use `amc rules update --back` to review the way back before signing. In a shared or regulated folder, an owner uses **Review working rules** on the agent's **Rules** page.
+
+Without a terminal, `amc rules update --json` shows the review and changes nothing. Read `words` before giving a script the matching `digest`. Run `amc rules update --yes <digest>` to sign exactly that review with the owner's keys. To go back, include `--back` in both commands. If the review changes, start again.
+
+An owner signed in to Studio can also use `POST /api/v1/policy/working-rules`.
 
 1. Send `{"set":"working"}`. AMC writes nothing. It answers with everything that would change, in full sentences (`words`) and for each kind of action (`kinds`), and with a `digest`.
 2. Send `{"set":"working","approve":"<digest>"}`. AMC signs exactly those changes. If anything changed in between, it refuses, and the owner looks again.

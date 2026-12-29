@@ -12,6 +12,8 @@ This is a source build. The published release is still 1.1.1.
 
 ## Start in Chat
 
+After the update, your folder keeps its signed rules. Choose **Review working rules** in Chat or run [`amc rules update`](GIVE_RULES.md#review-the-rules-after-an-update) to see what would change.
+
 Open Home and type a question. You can get the first answer on this computer before making an AMC account. Choose a ChatGPT plan for personal use, a key, OpenRouter, an AI on this computer or Codex on a Mac. The practice option uses made-up data. When you type the address of an AI on this computer, AMC offers it again in the next folder.
 
 Add a PDF, a Word file or a table with **+**, and every AI can use its words. When an AI takes no PDF, AMC reads the words of the file on this computer. You can read them before you send. You can save an answer or a whole chat as a Word file. The page **Old chats** takes the ZIP file that ChatGPT or Claude sends you.

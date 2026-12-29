@@ -12,6 +12,16 @@ A new folder begins like this:
 - One person says yes before it changes a file.
 - Commands and web pages are off.
 
+## Review the rules after an update
+
+An update leaves your signed rules in place. In an earlier folder, tools may be off. Where the AI can read only `./workspace/`, AMC may just try out file changes.
+
+Choose **Review working rules** in Chat, or type `/rules update` in a terminal chat. Outside a chat, run `amc rules update` in the folder. Read what would change and what would stay. An owner types `y` to sign. Press Enter to keep the rules as they are.
+
+The signed rules count at once. In the terminal, type `/exit` and start `amc chat` again to get the new tools. If AMC asks you to trust the folder again, run `amc trust workspace --status`. Review everything that changed. Run `amc trust workspace` if you trust all the changes.
+
+To review the way back, use `amc rules update --back`. [What stays when you go back](GOVERNOR.md#switching-the-working-rules-on-and-back) depends on which tools worked before.
+
 ## Try a rule before you need it
 
 Write a command, a file or a web address under **Would this run?** and press **Look**. AMC says **Yes**, **It asks first** or **Never**, and which rule decided. Nothing starts.
