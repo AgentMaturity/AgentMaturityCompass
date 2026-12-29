@@ -3,7 +3,7 @@ import { companyOf, recall } from "../../chat/ais.js";
 
 export const refused = "Not allowed by the rules here";
 export const rulesNotice = "The rules of this workspace do not allow this AI yet. Nothing was sent. An owner can allow it under House rules.";
-export const allow = owner => owner && html`<a class="link" href="./house-rules#allowed-ais">Allow it</a>`;
+const allow = owner => owner && html`<a class="link" href="./house-rules#allowed-ais">Allow it</a>`;
 const openRules = html`<a class="link" href="./house-rules#allowed-ais">Open House rules</a>`;
 export const renew = message => html`${message} ${openRules}`;
 /** Why the rules refuse an AI: it has another address than the one on the list, or the list does not name it. `offer`: what AMC says about it. */
