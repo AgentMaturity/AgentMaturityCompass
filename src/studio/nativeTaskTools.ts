@@ -21,6 +21,9 @@ import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 /** What is known of the chat when its settings are read. */
 export type ChatOfAi = Parameters<typeof helpersRefusal>[1] & { readonly trial?: unknown };
 
+/** The one tool of a chat that may only search the web, or only use tool programs (src/console/assets/chat/send.js). */
+const WITHOUT_FOLDER: readonly string[] = ["web_search", "tool_search"];
+
 interface TaskTools {
   readonly workspace: string;
   readonly amcHome: string | undefined;
@@ -45,9 +48,10 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
     const offered = offeredTools(list).map(tool => tool.name);
     return offered.length ? namesForNewChat(workspace, { ...actor, pageChat: true }, offered, selectSupportedNativeTools(list), false) : [];
   }
-  /** Whether nobody kept a tool from this chat alone: it has every one that a new chat had under the signed list that it began with. */
+  /** Whether nobody kept a tool from this chat alone: it has every one that a new chat had under the signed list that it began with.
+   *  A chat for the web, or for tool programs, has one tool and no folder. Its person chose that, also where the old list had nothing else. */
   function hadAll(actor: NativeTaskActor, { toolsDigest, folderCopy, setup, trial, detached }: NativeTaskDescriptor, had: readonly string[]): boolean {
-    if (toolsDigest === null || setup || trial || detached || !ordinaryWorkspace(workspace)) return false;
+    if (toolsDigest === null || setup || trial || detached || had.every(name => WITHOUT_FOLDER.includes(name)) || !ordinaryWorkspace(workspace)) return false;
     const config = keptList(workspace, toolsDigest);
     return config !== null && namesInCopy(folderCopy, namesOf(actor, { ...loadVerifiedToolsConfigSnapshot(workspace), config, digestSha256: toolsDigest })).every(name => had.includes(name));
   }

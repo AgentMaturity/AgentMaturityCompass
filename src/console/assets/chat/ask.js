@@ -190,13 +190,14 @@ async function underNewRules(api, sent, error) {
   const can = await options().catch(() => null), chat = can && api.state.chat && await read(sent.open, 0, api.state.chat).catch(() => null), begun = Boolean(api.state.chat);
   if (!can || begun && !chat) return failed(api, sent, "folder", { why: sentence(error) });
   if (!stillHere(api, sent)) return failed(api, sent, "newRules", {});
-  const folder = !begun && sent.folder && can.scope?.ready ? can.scope.digest : null, { toolNames, validation, ...settings } = sent.settings ?? {};
+  // Tools and checks that the person chose from the old list are looked at by AMC again, and it knows this number already. When none
+  // of these tools is left, the chat does not begin with all the others: the person chooses the folder again.
+  const { toolNames, validation, ...settings } = sent.settings ?? {}, left = toolNames?.filter((name) => can.scope?.chatTools?.includes(name));
+  const folder = !begun && sent.folder && can.scope?.ready && left?.length !== 0 ? can.scope.digest : null;
   api.set({ can, ...(begun ? { chat } : { folder }) });
   if (!begun && !folder) return failed(api, sent, "folder", { why: sentence(error) });
-  // Tools and checks that the person chose from the old list are looked at by AMC again, and it knows this number already.
-  const left = toolNames?.filter((name) => can.scope.chatTools?.includes(name));
   return failed(api, sent, "newRules", { begun }, begun ? sent : { ...sent, id: newNumber(), copy: newNumber(), folder,
-    settings: { ...settings, ...(left?.length > 0 && { toolNames: left }), ...(validation?.configSha256 === can.validation?.configSha256 && validation && { validation }) } });
+    settings: { ...settings, ...(left && { toolNames: left }), ...(validation?.configSha256 === can.validation?.configSha256 && validation && { validation }) } });
 }
 
 async function arrived(api, sent, task) {
