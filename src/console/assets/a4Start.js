@@ -424,7 +424,7 @@ function peopleMove(ctx, { required, eligible, recorded = 0, rolesAllowed = [], 
   const more = Math.max(solo ? required : required - eligible, 0);
   const owner = canInvite(ctx), missing = list(missingRoleVotes), roles = missing.length ? missing : list(rolesAllowed);
   const known = owner ? knownReviewers(ctx, roles.length ? roles : ["APPROVER", "OWNER"]) : [];
-  const why = [solo ? "Adding a person ends self-approval on this workspace for good, so from then on others approve your steps." : "",
+  const why = [solo ? "With another person here, others approve this plan. That stays so for the agents you have now, also when they leave." : "",
     open ? "Adding a person cancels this request. Ask for approval again after adding them." : "", owner ? `${NOT_INDEPENDENT}.` : ""].filter(Boolean).join(" ");
   if (known.length) return { people: true, known, why, now: `${more <= 1 ? "One other person has" : `${more} other people have`} to say yes. Add who may decide on this plan.${
     missing.length ? ` AMC needs ${missing.map(aRole).join(" and ")}.` : ""}${open ? " Then ask for approval again." : ""}` };

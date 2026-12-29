@@ -10,7 +10,7 @@ const warning = html`<div id="yAgents"></div>`;
 /** What the first other person here changes for the agents of this folder: `items` as AMC lists them, none while it looks. */
 export function forAgents(items = []) {
   const names = pick => listed(items.filter(({ stage }) => stage !== "retired").filter(pick).map(({ name }) => name)), ready = names(one => one.worksHere), open = names(one => !one.worksHere);
-  return html`<p>With somebody else here, you can no longer say yes to your own plans. That stays so, also after they leave.</p>
+  return html`<p>With somebody else here, you can no longer say yes to your own plans. For the agents you have now, that stays so when they leave.</p>
     ${ready && html`<p>Set up already: <strong>${ready}</strong>. Nothing changes there, and you go on using them. Only the next change of such a plan needs a yes from somebody else.</p>`}
     ${open && html`<p>Not finished yet: <strong>${open}</strong>. The next yes there comes from somebody else. AMC asks again where a question is open now.</p>`}`;
 }

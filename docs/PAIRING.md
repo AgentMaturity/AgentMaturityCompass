@@ -6,7 +6,7 @@ Pairing provides a simple, least-privilege path to connect an agent machine with
 
 For your first local account, type `amc account` in your own terminal in the folder of the workspace. It offers to start AMC when AMC does not run. Open the private link, choose a name and password and press **Go on**. Link your authenticator and save your recovery codes. See [Accounts](CONSOLE.md#accounts) for restrictions.
 
-To add a reviewer, open your picture and choose **People and roles** as an owner. When **Invite someone** is available, choose the name and role, then **Make the first password**. Give the sign-in details privately. Adding another person permanently ends approval of your own project work. The box names the agents that are set up already: they stay set up, and only the next change of their plan needs a yes from somebody else. For other roles, use **Add** in Pro or `amc user add --username <name> --role <role>`.
+To add a reviewer, open your picture and choose **People and roles** as an owner. When **Invite someone** is available, choose the name and role, then **Make the first password**. Give the sign-in details privately. With another person here you can no longer say yes to your own plans. For the agents you have on that day, that stays so when the person leaves. The box names the agents that are set up already: they stay set up, and only the next change of their plan needs a yes from somebody else. For other roles, use **Add** in Pro or `amc user add --username <name> --role <role>`.
 
 ### Watch Claude Code or Codex
 
