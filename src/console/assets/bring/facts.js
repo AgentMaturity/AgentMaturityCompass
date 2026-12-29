@@ -17,8 +17,8 @@ export function ofFolder(here) {
   const read = here && joined(skills(here).filter(Boolean));
   return !here ? [] : [
     { what: some(here.hooks, "hook"), why: "A hook starts a program by itself.", press: "Look at them", to: "./hooks?take=1" },
-    { what: helpers(here), why: "A chat can hand work to them.", press: "Bring them", to: "./settings#helpers" },
-    { what: some(here.rules, "rule"), why: "They forbid the AI something.", press: "Bring them", to: "./ai-rules#bring" },
+    { what: helpers(here), why: "A chat can hand work to a helper.", press: "Bring them", to: "./settings#helpers" },
+    { what: some(here.rules, "rule"), why: "A rule here forbids the AI something.", press: "Bring them", to: "./ai-rules#bring" },
     { what: read, why: "AMC reads them in the folder itself.", press: "Read them", to: "./skills" }
   ].filter(one => one.what);
 }
