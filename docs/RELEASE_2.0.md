@@ -12,15 +12,17 @@ This is a source build. The published release is still 1.1.1.
 
 ## Start in Chat
 
-Open Home and type a question. You can get the first answer on this computer before making an AMC account. Choose a ChatGPT plan for personal use, a key, OpenRouter, an AI on this computer or Codex on a Mac. The practice option uses made-up data.
+Open Home and type a question. You can get the first answer on this computer before making an AMC account. Choose a ChatGPT plan for personal use, a key, OpenRouter, an AI on this computer or Codex on a Mac. The practice option uses made-up data. When you type the address of an AI on this computer, AMC offers it again in the next folder.
+
+Add a PDF, a Word file or a table with **+**, and every AI can use its words. When an AI takes no PDF, AMC reads the words of the file on this computer. You can read them before you send. You can save an answer or a whole chat as a Word file. The page **Old chats** takes the ZIP file that ChatGPT or Claude sends you.
 
 Give a chat a folder and the AI can read the files in it. Commands are off in a new folder. When the AI needs a command or a web page, it shows what it needs, and an owner reads the change and signs it in the chat. On the page that takes the owner's password each time. The chat goes on, and AMC asks before the command runs. `amc chat` gives the same chat in a terminal. See [Work in a folder](WORK_IN_A_FOLDER.md).
 
-An owner can sign once that commands which only look, such as `ls src`, run without a question. When you work alone in a folder, one yes can cover the small changes or the commands of a chat, for 8 hours at most. Know what you allow: such a command can start a program that changes or deletes files in the folder. A chat can also work in a Git copy of the folder, where it runs no commands. You take its changes over when you have read them.
+An owner can sign once that commands which only look, such as `ls src` or `git log -5`, run without a question. The first paper for commands offers that too. When you work alone in a folder, one yes can cover the small changes or the commands of a chat, for 8 hours at most. Know what you allow: such a command can start a program that changes or deletes files in the folder. A chat can also work in a Git copy of the folder, where it runs no commands. You take its changes over when you have read them.
 
 Type `/goal` and one sentence, and the AI works until your checks pass or its rounds are used. A check can use a file that the AI changed, so read the changes before you rely on the work.
 
-Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport and A4 stand in the chat: behind the button **AMC** in every message box and behind `/score` to `/a4`. Each opens a card beside the chat with one answer, a few facts and the next step. You can make an agent from a chat. What you wrote becomes its job, and the plan opens beside the chat. A new chat with the agent on the page begins with the AI that you chose in its Setup, and AMC sends its job and its rules along.
+Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport and A4 stand in the chat: behind the button **AMC** in every message box and behind `/score` to `/a4`. Each opens a card beside the chat with one answer, a few facts and the next step. On the card **Shield**, **Test it** asks the AI of your chat eight tricky questions and shows every answer. You can make an agent from a chat. What you wrote becomes its job, and the plan opens beside the chat. A new chat with the agent on the page begins with the AI that you chose in its Setup, and AMC sends its job and its rules along.
 
 Open **About you** to tell AMC how to answer and choose which AIs may see your notes. In **Connections**, use **Bring your things** to review notes and skills from Claude Code or Codex. Keys and sign-ins stay behind. AMC can also ask your password program for the key of an AI company each time, and then it keeps no key itself. See [A key from your password program](KEY_PROGRAM.md). An owner can choose **Keep this as a skill** under a finished answer, read the draft and save it.
 
@@ -31,6 +33,9 @@ Share a case file and send its check code separately. The recipient can check th
 ## If you run a team or a script
 
 - Name the agent when there are several. Many commands exit 1 without a name. HTTP requests return 409 with `AGENT_NOT_NAMED`. Score history shows just that agent. `amc mechanic gap` and `amc mechanic plan create` use the chosen agent when you omit the scope.
+- When an owner makes a password for somebody, AMC asks this person for one of their own at the next sign-in. Until then a yes or a no of the account counts nowhere, and HTTP requests with its sign-in get 401 with `OWN_PASSWORD_FIRST`. Accounts that you have already go on as before.
+- A chat with an agent gets at most the tools that its finished Setup names. A request for others gets 409 with `PLAN_TOOLS`. An agent without a finished Setup keeps the tools that it has.
+- In a passport `maturity.overall` is `null` while there is no level, and the reasons name `NO_LEVEL_YET`.
 - `latest` includes a failed run if it was the most recent. Read `null` as “not measured”. Keep it separate from a measured zero.
 - A second `amc audit request approve` exits 1. The server refuses a browser approval if the person could not see the full call. Only an owner on this computer can send a test message.
 - `POST /api/v1/policy/ai-rules` needs the owner's password to switch commands on and answers 403 without it. A paper for a web site answers 409 when its list changed after the owner read it. `amc session check <chat>` exits 0 for a sound chat while other chats of the folder are open.
