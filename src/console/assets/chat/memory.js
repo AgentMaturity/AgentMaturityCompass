@@ -7,6 +7,7 @@ import { btn } from "../look/kit.js";
 import { offerShort } from "./shorten.js";
 import { SMALL, madeUp } from "./ais.js";
 import { menu } from "./menus.js";
+import { earlierAnswers, noLongerSees } from "./near.js";
 import { partsOfMemory, shortForm } from "./server.js";
 
 const HALF = 50, NEARLY = 80; // percent
@@ -51,14 +52,22 @@ function shares(parts) {
 const bars = (parts) => html`<h3>What fills it</h3><ul class="c-shares">${shares(parts).map((share, index) => html`<li><span>${PARTS[index][1]}</span><span>${share}%</span>
   <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="4"/><rect class="in" width="${share}" height="4"/></svg></li>`)}</ul>`;
 
+function missingAnswers({ answersLeftOut, placed }) {
+  if (!answersLeftOut?.length) return "";
+  const total = answersLeftOut.reduce((sum, { count }) => sum + count, 0);
+  const before = answersLeftOut.reduce((sum, { count, message }) => message <= placed ? sum + count : sum, 0);
+  return html`<p>${noLongerSees(total)}${before > 0 && ` The AI wrote the short form without ${earlierAnswers(before)}.`}</p>`;
+}
+
 async function memory(_, button, api) {
   const { task } = api.state.chat, forms = task.memory.shortened, title = "What the AI remembers";
-  const content = html`<div class="c-memory">${task.memory.size && state(task)}<div id="c-parts" aria-live="polite"><p>One moment. AMC adds up what fills it.</p></div>
-    ${offerShort(api.state)}
+  const content = task.terminal ? missingAnswers(task.memory) : html`<div class="c-memory">${task.memory.size && state(task)}<div id="c-parts" aria-live="polite"><p>One moment. AMC adds up what fills it.</p></div>
+    ${missingAnswers(task.memory)}${offerShort(api.state)}
     ${forms.length > 0 && html`<p>AMC shortened this chat ${forms.length === 1 ? "once" : `${forms.length} times`}. The record has it all.</p>
       ${btn("Read the last short form", { act: "short-form", val: forms.at(-1).summaryEventId })}`}</div>`;
   if (button.closest("dialog")) api.show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: "menu c-pop c-right" });
   else menu(api, button, title, content, "c-right");
+  if (task.terminal) return;
   const words = await partsOfMemory(task).then(({ parts, littleRoom }) => html`${
     littleRoom ? html`<p>${littleRoom}</p>` : !task.memory.size && state(task)}${bars(parts)}`).catch((error) => {
     if (error?.status === 401) throw error;
@@ -78,7 +87,7 @@ async function read(id, _, api) {
 
 /** The line under the question during whose answer AMC shortened the chat. */
 export function shortened(task, { n }) {
-  const form = n && task?.memory?.shortened.findLast(({ message }) => message === n);
+  const form = n && task?.memory?.shortened?.findLast(({ message }) => message === n);
   return form && html`<p class="c-note c-shortened">${ico("memory", 18)}<span>AMC shortened the older part. The record has it all.
     <button type="button" class="c-act" data-act="short-form" data-val="${form.summaryEventId}">Read the short form</button></span></p>`;
 }

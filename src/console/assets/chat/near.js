@@ -26,10 +26,15 @@ export function tellOnce({ taskId, near }) {
 
 export const nearLine = (near) => near && html`<p class="c-note" role="status">${ico("alert", 18)}<span>${WORDS[near.what](near.percent)}</span></p>`;
 
-/** "64 steps. AMC shortened its memory 2 times." */
+export const earlierAnswers = (count) => `${count} earlier answer${count === 1 ? "" : "s"}`;
+export const noLongerSees = (count) => `The AI no longer sees ${earlierAnswers(count)}. The record and the chat on screen keep every answer.`;
+
+/** Each notice stays with the answer that needed the steps or the room. */
 export function longLine({ memory }, { n }) {
   const steps = n && memory?.long?.find(({ message }) => message === n)?.steps;
-  if (!steps || steps <= LONG) return "";
+  const count = n && memory?.answersLeftOut?.find(({ message }) => message === n)?.count;
+  const notice = count ? html`<p class="c-note">${ico("memory", 18)}<span>${noLongerSees(count)}</span></p>` : "";
+  if (!steps || steps <= LONG) return notice;
   const times = memory.shortened.filter(({ message }) => message === n).length;
-  return html`<p class="c-note">${ico("toolbox", 18)}<span>This answer took ${steps} steps.${times > 0 && ` AMC shortened its memory ${times === 1 ? "once" : `${times} times`}.`}</span></p>`;
+  return html`${notice}<p class="c-note">${ico("toolbox", 18)}<span>This answer took ${steps} steps.${times > 0 && ` AMC shortened its memory ${times === 1 ? "once" : `${times} times`}.`}</span></p>`;
 }

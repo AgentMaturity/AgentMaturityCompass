@@ -118,8 +118,8 @@ export async function handleChatsRoute(
       apiSuccess(res, { chats: rows.map(forPage), notes, ...(named.length && { readFolders: Object.fromEntries(named.map(row => [row.number, folders.get(row.number)])) }) });
     } else if (TERMINAL.test(pathname) && method === "GET") {
       const me = actor(), session = TERMINAL.exec(pathname)![1]!;
-      const row = oneOfTerminal(me, session), { events, droppedEvents } = readNativeTaskProjection(workspace, session, me.agentId);
-      apiSuccess(res, { chat: forPage(row), events, droppedEvents });
+      const row = oneOfTerminal(me, session), { events, droppedEvents, memory: { answersLeftOut } } = readNativeTaskProjection(workspace, session, me.agentId);
+      apiSuccess(res, { chat: forPage(row), events, droppedEvents, ...(answersLeftOut && { memory: { answersLeftOut } }) });
     } else if (GO_ON.test(pathname) && method === "POST") {
       const me = actor(), session = GO_ON.exec(pathname)![1]!, { clientRequestId } = await bodyJsonSchema(req, goOn);
       if (context.revalidateAuthority?.() === false) return true;

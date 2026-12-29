@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { memoryOf, memoryParts, placedReason, shortFormWords } from "../src/session/memoryParts.js";
 import { shortenParts } from "../src/session/shortenParts.js";
+import { ANSWER_LEFT_OUT } from "../src/session/surfaceCompactionValidation.js";
 import type { EvidenceEvent } from "../src/types.js";
 
 const io = vi.hoisted(() => ({ entries: vi.fn(), read: vi.fn(), bound: vi.fn(() => []) }));
@@ -12,7 +13,8 @@ vi.mock("../src/session/sessionContextAccounting.js", () => ({
 vi.mock("../src/session/requestHeaderMeta.js", () => ({
   parseRequestHeaderMeta: () => ({ modelMetadata: { contextWindowTokens: 4096 } })
 }));
-vi.mock("../src/session/surfaceCompactionValidation.js", () => ({
+vi.mock("../src/session/surfaceCompactionValidation.js", async original => ({
+  ...await original<object>(),
   compactionReceipt: (row: EvidenceEvent) => JSON.parse(row.meta_json),
   isFencedModelSummary: (s: string) => s.startsWith("[summary]")
 }));
@@ -74,6 +76,18 @@ test("memory identifies the last completed placement, long answers and readable 
   expect(shortFormWords("", rows, "partial")).toBeNull();
   expect(shortFormWords("", rows, "summary")).toBeNull();
   expect(shortFormWords("", rows, "summary")).toBe("one\ntwo");
+});
+
+test("a short form keeps the number of earlier answers left out at each message", () => {
+  const drop = { v: 2, mode: "drop", reason: ANSWER_LEFT_OUT, trigger: { kind: "overflow" } };
+  const messages = new Map([["ask", 3], ["wish", 4], ["more", 5]]);
+  const other = [row("user/message", "ask"), row("loop/compact", "tool", { ...drop, reason: "tool result" }),
+    row("loop/compact", "manual", { ...drop, v: 1 }), row("loop/compact", "prune", { ...drop, trigger: { kind: "automatic" } })];
+  expect(memoryOf(other, messages)).not.toHaveProperty("answersLeftOut");
+  const rows = [...other, row("loop/compact", "first", drop), row("loop/compact", "second", drop),
+    row("user/message", "wish"), row("loop/compact", "placed", { mode: "drop", reason: placedReason(4, 1, 1) }),
+    row("user/message", "more"), row("loop/compact", "third", drop)];
+  expect(memoryOf(rows, messages)).toMatchObject({ placed: 4, answersLeftOut: [{ message: 3, count: 2 }, { message: 5, count: 1 }] });
 });
 
 test("context notes count separately from user words and PDF estimates are capped", () => {

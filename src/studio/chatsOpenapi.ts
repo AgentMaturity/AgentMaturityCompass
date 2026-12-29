@@ -9,6 +9,9 @@ const marks = { type: "object", additionalProperties: object({ away, pinned: { c
 const kept = { "404": { description: "The person has no such chat." }, "409": { description: "A rule, a legal hold, or the record of work keeps the words, or the chat is still open. The answer says which. AMC deleted nothing." } };
 const number = { ...text, description: "The number of the chat, as the list of chats gives it." };
 const session = { ...text, description: "The number of the chat, as the list of the terminal gives it." };
+const positive = { ...integer, minimum: 1 };
+export const answersLeftOutSchema = { type: "array", items: only({ message: positive, count: positive }),
+  description: "How many earlier answers the AI left out to make room for each message. The record keeps them all." };
 const row = full({ number: session, name: text, ai: { anyOf: [full({ provider: text, model: { type: ["string", "null"] } }), { type: "null" }] }, at: integer, messages: integer,
   state: { ...text, enum: ["open", "busy", "stopped", "closed"], description: "busy: it is open in a terminal. stopped: its last answer was cut off. closed: it takes no more messages." } });
 const notHere = { "404": { description: "The person has no such chat of the terminal, or it goes on in the browser already." } };
@@ -65,7 +68,8 @@ export function chatsOperations(): Paths {
       data: object({ chats: { type: "array", items: row }, notes: { type: "array", items: { ...text, description: "What the person should know about chats that are not here." } },
         readFolders: { type: "object", additionalProperties: text, description: "By chat number, the name of the last other folder read in a visible chat of this agent." } }, ["chats", "notes"]), responses: { ...nobody, ...broken } },
     { method: "GET", path: "/chats/terminal/{session}", parameters: { session }, summary: "Read a chat of the terminal", sessionOnly: true, query: { agentId: text },
-      data: full({ chat: row, events: { type: "array", items: { type: "object" }, description: "As the events of a native task." }, droppedEvents: integer }), responses: { ...nobody, ...notHere, ...broken } },
+      data: object({ chat: row, events: { type: "array", items: { type: "object" }, description: "As the events of a native task." }, droppedEvents: integer,
+        memory: full({ answersLeftOut: answersLeftOutSchema }) }, ["chat", "events", "droppedEvents"]), responses: { ...nobody, ...notHere, ...broken } },
     { method: "POST", path: "/chats/terminal/{session}/go-on", parameters: { session }, summary: "Go on with a chat of the terminal in a new chat", sessionOnly: true, nativeIntent: true, query: { agentId: text },
       description: "Copies the whole conversation with its steps, for the same AI. The chat of the terminal does not change. The same clientRequestId gives the same copy.", status: 202,
       body: only({ clientRequestId: { ...text, format: "uuid" } }), data: { type: "object", description: "The new chat, as a native task." },

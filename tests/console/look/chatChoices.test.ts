@@ -198,6 +198,94 @@ test("the memory box gives the local program's advice even without a chat limit"
   }
 });
 
+test("the memory box counts omitted answers and says which ones the short form could use", async () => {
+  const { apiNativeRequest } = await import("../../../src/console/assets/api.js");
+  const { memoryActs } = await import("../../../src/console/assets/chat/memory.js");
+  const { longLine } = await import("../../../src/console/assets/chat/near.js");
+  const { takesPlace } = await import("../../../src/console/assets/chat/shorten.js");
+  const parts = { mine: 1, told: 2, tools: 0, pictures: 0, answers: 3 };
+  const answersLeftOut = [{ message: 3, count: 2 }, { message: 4, count: 1 }];
+  const memory = { size: 8192, used: 4000, shortened: [], long: [{ message: 3, steps: 9 }] };
+  const chat = { taskId: "local-chat", provider: "ollama", model: "local", state: "idle", turnEndReason: "complete" };
+  const turn = { n: 4, you: "Write a short form of this chat, so that the work can go on with it alone.", say: "One task." };
+  const box = async (fields: object, message: number) => {
+    const task = { ...chat, memory: { ...memory, ...fields } };
+    const state = { open: task.taskId, times: [], chat: { task, events: [{ kind: "user", text: turn.you, message }] } };
+    const show = vi.fn();
+    vi.mocked(apiNativeRequest).mockResolvedValueOnce({ parts });
+    await memoryActs.memory("", { closest: () => true }, { state, show });
+    return String(show.mock.calls[0]![0]);
+  };
+  expect(await box({}, 3)).not.toContain("no longer sees");
+  const first = await box({ answersLeftOut: answersLeftOut.slice(0, 1) }, 3);
+  expect(first).toContain("The AI no longer sees 2 earlier answers.");
+  expect(first).toContain("Shorten now");
+  const task = { ...chat, memory: { ...memory, answersLeftOut } };
+  const line = String(longLine(task, { n: 3 }));
+  expect(line).toContain("This answer took 9 steps.");
+  expect(line).toContain("The AI no longer sees 2 earlier answers.");
+  expect(line).not.toContain("3 earlier answers");
+  expect(String(takesPlace(turn, true, { task, busy: false, fail: null, readOnly: false, shortLeft: null }))).toContain("Use it");
+  const placed = await box({ answersLeftOut, placed: 4 }, 4);
+  expect(placed).toContain("The short form is in its place.");
+  expect(placed).toContain("The AI wrote the short form without 3 earlier answers.");
+  expect(placed).not.toContain("Shorten now");
+  const later = await box({ answersLeftOut: [...answersLeftOut, { message: 5, count: 1 }], placed: 4 }, 5);
+  expect(later).toContain("The AI no longer sees 4 earlier answers.");
+  expect(later).toContain("The AI wrote the short form without 3 earlier answers.");
+});
+
+test("reading a terminal chat shows its own count without asking for the memory of a browser chat", async () => {
+  const { read } = await import("../../../src/console/assets/chat/server.js");
+  const { apiNativeRequest } = await import("../../../src/console/assets/api.js");
+  const { memoryActs, shortened } = await import("../../../src/console/assets/chat/memory.js");
+  const { longLine } = await import("../../../src/console/assets/chat/near.js");
+  const number = "11111111-2222-4333-8444-555555555555", chat = { number, messages: 4, state: "open", ai: { provider: "ollama" } };
+  const request = vi.mocked(apiNativeRequest).mockClear();
+  request.mockResolvedValueOnce({ chat, events: [], droppedEvents: 0 });
+  expect((await read(number)).task).not.toHaveProperty("memory");
+  request.mockResolvedValueOnce({ chat, events: [], droppedEvents: 0, memory: { answersLeftOut: [{ message: 3, count: 1 }] } });
+  const opened = await read(number), words = "The AI no longer sees 1 earlier answer.";
+  expect(String(longLine(opened.task, { n: 3 }))).toContain(words);
+  expect(shortened(opened.task, { n: 3 })).toBeFalsy();
+  const show = vi.fn();
+  await memoryActs.memory("", { closest: () => true }, { state: { open: number, chat: opened }, show });
+  expect(String(show.mock.calls[0]![0])).toContain(words);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test.each([false, true])("one notice stays under the right question when the retry gives an answer (%s)", async replied => {
+  const { talk } = await import("../../../src/console/assets/chat/talk.js");
+  const { turnsOf } = await import("../../../src/console/assets/chat/turns.js");
+  const task = { taskId: "local-id", state: "idle", provider: "ollama", model: "desk", tools: "none", turnEndReason: replied ? "complete" : "error",
+    memory: { shortened: [], long: [], answersLeftOut: [{ message: 3, count: 2 }] } };
+  const turns = turnsOf([{ kind: "user", message: 2, text: "Earlier question" }, { kind: "assistant", text: "Earlier reply." },
+    { kind: "user", message: 3, text: "Another question " + "with notes ".repeat(150) },
+    { kind: "user", attachment: { mimeType: "application/pdf", byteLength: 4096 } },
+    ...(replied ? [{ kind: "assistant", text: "All set." }] : [])], task);
+  const page = String(talk({ turns, task, used: [{ kind: "language" }], writer: task, busy: false }));
+  expect(page).toContain("Show all of it");
+  expect(page).toContain("A PDF, 4 KB");
+  if (replied) expect(page).toContain("Used: your language");
+  expect(page.match(/The AI no longer sees 2 earlier answers\./g)).toHaveLength(1);
+  expect(page.indexOf("The AI no longer sees")).toBeGreaterThan(page.indexOf(replied ? "All set." : "Another question"));
+});
+
+test("the memory notice stays when the page has already shown a limit for the day or chat", async () => {
+  const { longLine, nearLine, tellOnce } = await import("../../../src/console/assets/chat/near.js");
+  const seen = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => seen.get(key), setItem: (key: string, value: string) => seen.set(key, value) });
+  const memory = { shortened: [{ message: 3 }], long: [{ message: 3, steps: 12 }], answersLeftOut: [{ message: 3, count: 1 }] };
+  for (const what of ["requests", "tokens", "dollars", "actions", "month", "chat"]) {
+    const task = { taskId: "local", near: { what, percent: 90 }, memory };
+    expect(String(nearLine(tellOnce(task)))).toContain("90 percent");
+    expect(tellOnce(task)).toBeNull();
+    const notice = String(longLine(task, { n: 3 }));
+    expect(notice).toContain("The AI no longer sees 1 earlier answer.");
+    expect(notice).toContain("AMC shortened its memory once.");
+  }
+});
+
 test("the chat menu asks for plans only with an account", async () => {
   const { apiNativeRequest } = await import("../../../src/console/assets/api.js");
   const { fillYours } = await import("../../../src/console/assets/chat/a4/yours.js");

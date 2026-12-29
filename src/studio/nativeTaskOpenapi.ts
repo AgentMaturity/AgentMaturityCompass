@@ -8,6 +8,7 @@ import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS,
 import { MAX_NATIVE_PDF_BYTES } from "../attachments/nativeImageInput.js";
 import { MAX_NATIVE_AUDIO_BYTES } from "../attachments/nativeAudioInput.js";
 import { MOST_EVENTS } from "./nativeTaskProjection.js";
+import { answersLeftOutSchema } from "./chatsOpenapi.js";
 import { CHAT_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
 import { WORK_KINDS } from "../you/aboutYouStore.js";
 import { WAITING_REASONS } from "./nativeTaskWaiting.js";
@@ -302,7 +303,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       memory: { ...object({ used: { type: ["integer", "null"] }, size: { type: ["integer", "null"] },
         shortened: { type: "array", maxItems: 200, items: object({ at: integer, summaryEventId: string, message: { type: ["integer", "null"] } }) },
         placed: { type: ["integer", "null"], description: "The message whose short form a person put in the place of the older part, the last one." },
-        long: { type: "array", maxItems: 200, items: object({ message: integer, steps: integer }), description: "The steps of the answers that took more than eight." } }),
+        answersLeftOut: answersLeftOutSchema,
+        long: { type: "array", maxItems: 200, items: object({ message: integer, steps: integer }), description: "The steps of the answers that took more than eight." } }, undefined, ["answersLeftOut"]),
         description: "Tokens of the last request as the company counted them, tokens that the AI can hold, and where a short form took the place of an older part. Null where nobody said a number." },
       stop: { ...object({ condition: { type: "string", enum: ["max-turns", "max-tokens", "deadline", "max-cost-usd", "repeated-call", "malformed-responses", "denials", "month"] }, at: { type: "number" }, holds: { type: "boolean" }, more: { type: "number" }, unmeasured: { type: "boolean", const: true }, about: { type: "boolean", const: true }, fixed: { type: "boolean", const: true } }, undefined, ["more", "unmeasured", "about", "fixed"]),
         description: "The limit that the last answer reached. While holds is true, the chat takes no message before go-past." },
