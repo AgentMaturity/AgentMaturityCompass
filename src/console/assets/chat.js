@@ -145,6 +145,8 @@ async function load() {
     if (error.code === TOO_LONG && open) return { ...state, ...stateFor(state, null), full: params.has("chat") && id };
     const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE"; // the other chats and a new one stay in reach
     const notHere = error?.status === 404 && !open; // a link to a chat of somebody else, or to one that is gone. The person goes on in a new one
+    const other = notHere && error.data?.detail?.agentId; // an own chat, with another agent than the address names
+    if (other) { location.replace("./chat?" + new URLSearchParams({ agent: other, chat: id })); return new Promise(() => {}); }
     if (notHere) history.replaceState(history.state, "", chatLocation("new"));
     if (!open?.helperId && !unchecked && !notHere) throw error;
     return { ...state, ...stateFor(state, null), notice: unchecked || notHere ? error.message : programProblem(error) };

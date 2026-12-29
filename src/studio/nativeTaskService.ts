@@ -99,7 +99,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   function assertOwner(actor: NativeTaskActor, d: NativeTaskDescriptor): void {
     assertActor(actor);
     if (!visible(actor, d))
-      throw chatNotHere();
+      throw chatNotHere(visible({ ...actor, agentId: d.agentId }, d) ? d.agentId : undefined);
   }
   function remember(d: NativeTaskDescriptor): Entry {
     let entry = entries.get(d.taskId);
