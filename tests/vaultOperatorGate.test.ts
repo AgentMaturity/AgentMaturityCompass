@@ -437,3 +437,18 @@ it("keeps the folder passphrase separate from the key of its credential store", 
   expect(operator.rememberedStoreKey(store, env)).toBeNull();
   expect(operator.getRememberedVaultPassphrase(workspace, env)?.passphrase).toBe(PASS);
 });
+
+it.each(["bring", "mcp bring", "mcp review", "rules bring"])("%s asks only when it has something to sign and a no ends the command", async path => {
+  const { workspace, env } = rememberedWorkspace(), operator = await freshModules();
+  setTTY(process.stdin, true);
+  vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  operator.unlockWithRememberedPassphrase(workspace, env);
+  await operator.confirmRememberedUnlock(workspace, path);
+  expect(prompt).not.toHaveBeenCalled();
+  prompt.mockResolvedValueOnce({ sign: false });
+  await expect(operator.askBeforeSigning(workspace, path, "Nothing was changed.")).rejects.toMatchObject({
+    message: `Nothing was changed. AMC signed nothing, because you answered no. To go on, type amc ${path} again and answer y.`
+  });
+  expect(prompt).toHaveBeenCalledTimes(1);
+  expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+});
