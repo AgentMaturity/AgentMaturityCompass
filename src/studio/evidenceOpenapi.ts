@@ -47,7 +47,7 @@ export function evidenceOperations(): Paths {
         text: { enum: ["fits", "changed", "not-read"] }, before: { enum: ["fits", "broken", "first"] },
         after: { enum: ["fits", "broken", "last"] } }), responses: recordErrors },
     { method: "POST", path: "/evidence/check", summary: "Check the whole chain of records now",
-      description: "It only reads. One check of a folder runs at a time, and who asks meanwhile gets the same answer. A large folder can take minutes.",
+      description: "It changes no record. A failure goes on the list of problems, as after amc verify. One check of a folder runs at a time, and who asks meanwhile gets the same answer. A large folder can take minutes.",
       data: object({ chain, total: integer }) },
     { method: "GET", path: "/evidence/sessions/{sessionId}/actions", summary: "Read all actions of one chat in order",
       query: { agentId }, data: object({ actions: { type: "array", items: object({ index: integer, tool: text,

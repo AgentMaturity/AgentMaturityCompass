@@ -66,7 +66,7 @@ function check(workspace: string, stopped: () => boolean, begun: (child: ChildPr
   return work;
 }
 
-/** A person asks for a whole check now. It only reads. */
+/** A person asks for a whole check now. It changes no record. A failure goes on the list of problems, as after `amc verify` (checkIncidents.ts). */
 export const checkRecordsNow = (folder: string): Promise<void> => check(realpathSync(folder), () => false, () => {});
 
 export function scheduleRecordCheck(folder: string): () => void {
