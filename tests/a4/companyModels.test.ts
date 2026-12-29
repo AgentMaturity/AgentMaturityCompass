@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chatMaxTokens } from "../../src/llm/chatOutputLimit.js";
 import { paramsFor } from "../../src/cli-agent-options.js";
 import { ollamaHolds } from "../../src/llm/companyModels.js";
+import { learnLocalModel } from "../../src/llm/companyRequest.js";
 import { abilitiesOf, littleRoom } from "../../src/llm/modelAbilities.js";
 import { AI_COMPANIES, companyKeyName, type AiCompanyId } from "../../src/llm/aiCompanies.js";
 import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
@@ -225,6 +226,14 @@ test("LM Studio can report picture support after an earlier version had no answe
   fresh = true;
   expect((await models(f, "lmstudio")).body.data).toMatchObject({ models: [{ pictures: true }] });
   expect(companies.asked.filter(one => one.path === "/api/v1/models")).toHaveLength(2);
+});
+
+test("only a local address gets the question about the size of an Ollama model", async () => {
+  const { workspace } = a4Workspace({ solo: true });
+  for (const address of ["https://elsewhere.example", "http://127.0.0.1:51247/?extra", "http://127.0.0.1:51247/"]) {
+    await learnLocalModel(workspace, "ollama", "small", address);
+  }
+  expect(companies.asked.map(({ origin, path }) => origin + path)).toEqual(["http://127.0.0.1:51247/api/show"]);
 });
 
 test("each program on this computer says how much of a chat it holds, and AMC asks Ollama for that much", async () => {

@@ -15,7 +15,7 @@ import { containsCredential } from "./adapter/credentialGuard.js";
 import { chatModels, companyListFor, keepEnds, ONE_LOCAL_MODEL, readListPage, type CompanyList, type CompanyModel, type ListPage, type LocalAnswer, UNSAID } from "./companyModels.js";
 import { abilitiesOf, rememberAbilities, rememberOne, rememberSome } from "./modelAbilities.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
-import { placeOf, usualBase, type AiPlace } from "./workspaceAis.js";
+import { checkedAddress, placeOf, usualBase, type AiPlace } from "./workspaceAis.js";
 
 export const modelId = z.string().min(1).max(512).refine(value => !/[\s\u0000-\u001f\u007f]/u.test(value));
 /** A model's name as a person may read it. */
@@ -173,9 +173,11 @@ export async function listCompanyModels(workspace: string, providerId: string, p
 }
 
 /** The answer of a model server on this computer to a question about its models; null: it gave none. */
-async function askLocal(workspace: string, providerId: string, { path, body }: LocalAnswer, model: string, signal: AbortSignal): Promise<Readonly<Record<string, unknown>> | null> {
+async function askLocal(workspace: string, providerId: string, { path, body }: LocalAnswer, model: string, signal: AbortSignal, baseUrl?: string): Promise<Readonly<Record<string, unknown>> | null> {
   try {
-    const at = requestAt(providerId, placeOf(workspace, providerId));
+    const place = placeOf(workspace, providerId);
+    const at = requestAt(providerId, baseUrl == null || baseUrl.replace(/\/+$/, "") === place?.baseUrl ? place
+      : { baseUrl: checkedAddress(providerId, baseUrl), own: true, keyName: null });
     if (at === null) return null;
     const response = await askCompany(workspace, providerId, urlAt(at, path), { signal, headers: { accept: "application/json", "content-type": "application/json" },
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body(model)) }) });
@@ -188,10 +190,10 @@ async function askLocal(workspace: string, providerId: string, { path, body }: L
  * Asks a model server on this computer which levels of thinking this model takes and how much it holds, and keeps the
  * answer. Without an answer nothing is known, and a person can try the usual levels.
  */
-export async function learnLocalModel(workspace: string, providerId: string, model: string | null): Promise<void> {
+export async function learnLocalModel(workspace: string, providerId: string, model: string | null, baseUrl?: string): Promise<void> {
   const one = Object.hasOwn(ONE_LOCAL_MODEL, providerId) ? ONE_LOCAL_MODEL[providerId]! : null, name = modelId.safeParse(model);
   if (one === null || !name.success) return;
-  const answer = await askLocal(workspace, providerId, one, name.data, AbortSignal.timeout(LOCAL_LIMIT_MS)), said = answer === null ? null : one.says(answer, name.data);
+  const answer = await askLocal(workspace, providerId, one, name.data, AbortSignal.timeout(LOCAL_LIMIT_MS), baseUrl), said = answer === null ? null : one.says(answer, name.data);
   if (said !== null) rememberOne(providerId, name.data, said);
 }
 
