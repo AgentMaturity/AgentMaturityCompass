@@ -55,7 +55,10 @@ function state(a, s) {
   if (a.pending) {
     if (a.pending.stopped) return "A request is on hold";
     if (a.pending.you === "decide") return "Waits for you";
-    if (["only_no", "decided", "no_role"].includes(a.pending.you)) return [a.pending.canDecide].flat().length === 0 ? "Nobody can decide it yet" : "Waits for someone else";
+    if (["only_no", "decided", "no_role"].includes(a.pending.you)) {
+      const { canDecide } = a.pending;
+      return (Array.isArray(canDecide) ? canDecide.length : canDecide) === 0 ? "Nobody can decide it yet" : "Waits for someone else";
+    }
     return "A request is open";
   }
   if (a.here) return "Works here, in Chat";
