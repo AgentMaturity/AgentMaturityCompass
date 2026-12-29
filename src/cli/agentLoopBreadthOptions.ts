@@ -136,7 +136,13 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   const passName = workflowPass === undefined ? "goal rounds" : "workflow pass";
   const cancel = (cause = "user"): void => { io.error(chalk.yellow(`\ncancelling the ${passName} (cause: ${cause})…`)); abort.abort(); };
   // A closed window or a chat that is gone: nobody reads on, and the end still has to be recorded, as for one answer (armTurnSignals).
-  const alone = (): void => { for (const out of [process.stdout, process.stderr]) out.on("error", () => {}); abort.abort(); };
+  const closedOutput = (): void => {};
+  const alone = (): void => {
+    for (const out of [process.stdout, process.stderr]) {
+      if (!out.listeners("error").includes(closedOutput)) out.on("error", closedOutput);
+    }
+    abort.abort();
+  };
   const ends = [["SIGINT", () => cancel()], ["SIGTERM", () => cancel("signal: SIGTERM")], ["SIGHUP", alone], ...(opts.interactiveAskUser ? [["disconnect", alone] as const] : [])] as const;
   // A non-model pass never reaches the turn's onReady, so --cancel-after is armed against the pass itself.
   let cancelTimer: NodeJS.Timeout | undefined;
@@ -150,7 +156,11 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       for (const [event, act] of ends) process.on(event, act);
       if ((context.cancelAfterMs ?? 0) > 0) cancelTimer = setTimeout(() => cancel("--cancel-after"), context.cancelAfterMs);
     },
-    dispose: () => { for (const [event, act] of ends) process.removeListener(event, act); if (cancelTimer !== undefined) clearTimeout(cancelTimer); },
+    dispose: () => {
+      for (const [event, act] of ends) process.removeListener(event, act);
+      for (const out of [process.stdout, process.stderr]) out.removeListener("error", closedOutput);
+      if (cancelTimer !== undefined) clearTimeout(cancelTimer);
+    },
     reportRun: (outcome, priorTurnEndings, validationRequested, cleanupUnconfirmed = false) => {
       const orphanSessions = outcome.orphanSessions ?? outcome.resumed?.orphanSessions;
       const orphanNotice = orphanSessions === undefined ? {} : { orphanSessions };
