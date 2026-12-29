@@ -148,6 +148,33 @@ test.describe("plain HTML", () => {
   });
 });
 
+test("a table keeps its words in one piece, and a link in a sentence looks like a link", async ({ page }) => {
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const file of ["methodology.html", "docs/getting-started.html", "docs/cli.html", "docs/adapters.html", "station-health.html", "vs-promptfoo.html", "docs/read/STANDALONE_VERIFIER.html"]) {
+      await page.goto(`${baseUrl}/${file}`);
+      const seen = await page.evaluate(() => {
+        const cut: string[] = [];
+        for (const cell of document.querySelectorAll("main :is(td, th), .o-article :is(td, th)")) {
+          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let text = texts.nextNode() as Text | null; text; text = texts.nextNode() as Text | null) {
+            if (text.parentElement?.closest("code")) continue;
+            for (const word of text.data.matchAll(/[A-Za-z]{3,}/g)) {
+              const range = document.createRange();
+              range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length);
+              if (new Set([...range.getClientRects()].map(box => Math.round(box.top))).size > 1) cut.push(word[0]);
+            }
+          }
+        }
+        const plain = [...document.querySelectorAll("main :is(p, li, td, .doc-next) a:not([class])")]
+          .filter(link => !getComputedStyle(link).textDecorationLine.includes("underline")).map(link => link.textContent);
+        return { cut, plain, tooWide: document.documentElement.scrollWidth > innerWidth };
+      });
+      expect(seen, `${file} at ${width} px`).toEqual({ cut: [], plain: [], tooWide: false });
+    }
+  }
+});
+
 test("a guide opens from search with the keyboard", async ({ page }) => {
   await page.goto(baseUrl + "/docs/");
   const input = page.getByRole("combobox", { name: "Search documentation" });

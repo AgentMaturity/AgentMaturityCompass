@@ -277,7 +277,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 }
 .step-num {
   flex-shrink: 0; width: 36px; height: 36px; background: var(--green);
-  color: #000; border-radius: 50%; display: flex; align-items: center;
+  color: var(--bg); border-radius: 50%; display: flex; align-items: center;
   justify-content: center; font-weight: 700; font-size: 0.9rem;
   font-family: var(--mono); margin-top: 2px;
 }
