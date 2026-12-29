@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, test } from "vitest";
 import { agentDashboardDir, buildDashboard } from "../src/dashboard/build.js";
 import { serveDashboard } from "../src/dashboard/serve.js";
@@ -40,9 +41,10 @@ describe("the dashboard Studio serves", () => {
     const source = appJs.match(/function renderNextActions\(d\) \{[\s\S]*?\n\}\n/)?.[0];
     expect(source).toBeDefined();
     const mount = { innerHTML: "" };
-    const render = new Function("document", "esc", "escJs", "DIM_SHORT", `${source}\nreturn renderNextActions;`)(
-      { getElementById: (id: string) => (id === "task-grid-mount" ? mount : null) }, String, String, {}
-    ) as (data: unknown) => void;
+    const render = runInNewContext(`${source}\nrenderNextActions`, {
+      document: { getElementById: (id: string) => (id === "task-grid-mount" ? mount : null) },
+      esc: String, escJs: String, DIM_SHORT: {}
+    }) as (data: unknown) => void;
 
     render({
       overall: 0,
