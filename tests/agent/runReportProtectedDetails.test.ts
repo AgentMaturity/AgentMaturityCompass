@@ -116,7 +116,7 @@ test("a run whose protected details cannot be opened gets a report that says so,
   await runAgentLoopVerification(sessionId, {}, io);
   expect(io.fail).toHaveBeenCalledOnce();
   expect(said.join("\n")).toContain(closed(sessionId));
-  expect(said.join("\n")).toContain("The vault is locked");
+  expect(said.join("\n")).toContain("The words of these chats are locked.");
 
   vi.stubEnv("AMC_VAULT_PASSPHRASE", passphrase);
   expect(await verifyAgentRun(ws, sessionId, trust)).toMatchObject({ ok: true, sessionChainErrors: [] });
