@@ -181,6 +181,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc backup create` | Create signed encrypted backup bundle | `--workspace <dir>`<br>`--out <file>` | - |
 | `amc backup list` | List the copies of this workspace on this computer | `--json` | - |
 | `amc backup open` | Take the files out of a copy into a new folder, to read them | `--to <folder>`<br>`--pubkey <file>` | - |
+| `amc backup preview` | List the files selected for a copy without changing the folder | `--workspace <dir>` | - |
 | `amc backup print` | Print backup manifest summary | - | - |
 | `amc backup restore` | Restore a verified backup into target directory | `--workspace <dir>`<br>`--to <dir>`<br>`--inspection-source <dir>`<br>`--force`<br>`--accept-ledger-failure`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned` | - |
 | `amc backup try` | See whether a copy of this workspace opens and is whole | - | - |
@@ -1231,6 +1232,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc rules remove` | Take the rules for this command away, or the check that runs it | `--json` | - |
 | `amc rules show` | Show what an AI may do in this folder | `--json` | - |
 | `amc rules try` | Ask whether a command, a file or a web address would run. Nothing starts | `--json` | - |
+| `amc rules update` | Review and sign the working rules for this folder | `--back`<br>`--yes <digest>`<br>`--json` | - |
 | `amc run` | Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command | `--require-observability-evaluation-proof`<br>`--window <window>`<br>`--fail-below <grade>`<br>`--baseline-sha256 <digest>`<br>`--ci`<br>`--score-only`<br>`--question-set <version>`<br>`--industry-pack-weights`<br>`--json`<br>`--fix` | - |
 | `amc run-alias` | Name diagnostic runs for report and history workflows | - | `run-name` |
 | `amc run-alias list` | List diagnostic run aliases for the active agent | - | `run-name list` |
@@ -1554,7 +1556,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc user list` | List RBAC users | - | - |
 | `amc user password` | Set a new password for a console account; its signed-in sessions end | `--password-file <path>`<br>`--session-file <path>`<br>`--current-password-file <path>`<br>`--as-user <username>`<br>`--authenticator-file <path>`<br>`--spare-code` | - |
 | `amc user protect` | Pair an owner's first authenticator with a private setup code | `--json`<br>`--out <file>` | - |
-| `amc user revoke` | Revoke a user account | - | - |
+| `amc user revoke` | Revoke a user account | `--yes` | - |
 | `amc user role` | Set user roles | - | - |
 | `amc user role set` | Replace roles for a user | `--roles <roles>` | - |
 | `amc user verify` | Verify users.yaml signature | - | - |

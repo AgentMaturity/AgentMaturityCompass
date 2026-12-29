@@ -6,7 +6,7 @@ The AI can read the files of one folder, change them and run commands there. You
 
 **In the browser.** Open a terminal in the folder and type `amc account`. AMC asks whether it should start here, and opens the page for your account. With an account, `amc up` is enough. Then open **Chat**. The button below the box says what the AI may use. If it says **Only this chat** or **The web**, press it and choose **A folder**.
 
-**In a terminal.** Go to the folder, type `amc chat` and choose an AI. It may read the folder and asks you before it changes a file.
+**In a terminal.** Go to the folder, type `amc chat` and choose an AI. In a new folder it may read files and asks before changing one. For an older folder, use `/rules` to [review what it may do](GIVE_RULES.md#review-the-rules-after-an-update).
 
 Write the job as you would to a colleague, for example: “The date in notes/menu.md is wrong. Find the right one in notes/plan.md and correct it.”
 
@@ -32,6 +32,8 @@ When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, bec
 In a new folder, commands are off. When the AI needs one, it shows you the command in the chat. An owner presses **Let agents run commands here…**, reads what changes and signs. On the page, AMC asks for the owner's password each time. The chat goes on, and AMC asks you before the command runs.
 
 In the terminal chat, type `f`. If you work alone, one paper says what changes, also that your own yes is enough from then on. You sign it with `y` and need no account. AMC asks you once more before the command runs. Where more people work, and in a workspace from `amc init --regulated`, an owner opens commands on the page.
+
+When AMC offers `l`, read the extra rules first. This choice also lets commands that just look around run without asking, such as `git log -5`. Type `/allowed` to see what the rules allow.
 
 You can also switch commands on before you begin:
 

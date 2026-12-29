@@ -2,7 +2,6 @@
 "agent-maturity-compass": minor
 ---
 
-Continue a chat with another AI and keep the tools you chose.
-See whose answer a shared step still needs, or leave the chat after saying no.
-Read what leaves your computer with `/vault` and see each agent’s latest activity with `/fleet`.
-When a local AI runs out of room, AMC can shorten earlier answers and keep your words.
+When a step needs two people, the terminal shows whose decision is still needed. Type `yes` or `no`. You can retry a sign-in file or leave with `/exit`.
+
+Use `/vault` to see what leaves your computer and `/fleet` to see each agent’s latest activity. If AMC finds a difference in the folder’s records, it points you to `amc session check`.

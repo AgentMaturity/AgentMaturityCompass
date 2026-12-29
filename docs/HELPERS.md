@@ -2,6 +2,8 @@
 
 A helper is another AI that the AI of your chat sends out. Other programs call it a subagent. It gets one task, works on it with its own memory, and gives its answer back. Several helpers can work at the same time, so a long search does not fill your chat.
 
+You can try helpers in your own chat. [Schedules](#ask-an-ai-at-set-times) need an owner who can sign a plan. In a shared folder, any step needing other people’s approval still waits for them.
+
 ## Let an AI use helpers
 
 1. Start a new chat and choose **A folder** under **What may it use in this chat?**
@@ -39,7 +41,7 @@ When the folder has signed checks, AMC runs them after an answer that used helpe
 
 While helpers work, the chat shows a line such as **3 helpers work** under the running answer. Open it to see each helper with its name, its task, its last step and how long it has worked.
 
-- **Open** shows its steps, the same way as the steps of the chat.
+- **Open** shows its steps. A completed read in another folder names that folder while its rules still allow access.
 - **Stop** ends this helper. The others and the answer go on. The AI of the chat reads "A person stopped this helper."
 
 After the answer the line stays there and says how each helper ended. Pro also shows the number of its record and how many tokens it used.
@@ -104,7 +106,7 @@ AMC shows the reason beside the switch:
       actionClass: READ_ONLY
 ```
 
-New folders have these lines from the start. In a folder with an older list that nobody changed, an owner opens **Agents**, then the rules of the agent, and switches the working rules on. AMC shows what changes before the owner signs. Without the switch in the chat, no AI gets helpers from this list alone.
+New folders have these lines from the start. For an earlier folder, an owner can [review the working rules](GIVE_RULES.md#review-the-rules-after-an-update) first. AMC shows what changes before the owner signs. Without the switch in the chat, no AI gets helpers from this list alone.
 
 ## Bring your helpers over from Claude Code
 
@@ -139,13 +141,13 @@ Pro also sets the longest answer, the steps for one answer that reads files, the
 
 There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too. In a chat with one of your agents, the plan asks that agent and names it.
 
-The first plan of a folder needs three steps. The page **Schedules** shows them in order. Confirm the key of the folder, copy one file to a safe place, and choose the times. Your question waits there meanwhile, and the form opens by itself.
+If the folder’s key still needs confirmation, **Schedules** shows three steps. [Check the key](WORKSPACE_TRUST.md#on-the-page), keep the file AMC names somewhere safe, then choose the times and sign. Your question waits while you do this. You will need the file again in a year.
 
 ### A plan that reads files
 
-With the tick, you can ask: "Look at this folder and tell me what is new." The AI then lists, searches and opens the files of this folder. It can see when each file last changed. It changes none of them. It runs no command, opens no web page and starts no helper. Files that a chat may not read stay closed for a plan too.
+With the tick, you can ask: "Look at this folder and tell me what is new." The AI then lists, searches and opens the files of this folder. It can see when each file last changed. It changes none of them. It runs no command, opens no web page and starts no helper. Files that a chat may not read stay closed for a plan too. An agent whose Setup leaves out file reading cannot read files on a schedule either.
 
-Nobody is asked while it reads, because nobody sits beside it. Your password allows this once, for the whole plan. What the AI reads goes to the company of the AI, the same way as your words.
+Nobody is asked while it reads, because nobody sits beside it. Your password allows this once, for the whole plan. If you choose an online AI, its company receives the files it reads along with your question.
 
 One answer then takes several requests, 24 at most. In Pro you choose from 2 to 64.
 
@@ -164,13 +166,13 @@ To go on from an answer, write below it. AMC begins a new chat with the question
 
 AMC must be running at that time. If it was not, it asks once, as soon as it runs again. More missed times are skipped. A question for one single time waits a week at most. A plan that counts hours asks for the first time right away.
 
-Each run sends the question to the company of the AI and can cost money. An AI on this computer costs nothing.
+Each question to an online AI can cost money. Check where your words go before signing.
 
 ### When a plan does not ask
 
 | AMC says | What you can do |
 | --- | --- |
-| AMC cannot check the record of an answer yet. | Type `amc trust pin-monitor` in a terminal in this folder. You do this once. |
+| AMC cannot check the record of an answer yet. | Choose **Confirm the key** or run `amc trust pin-monitor` in this folder. Renew it before it expires. |
 | This AI answers only while you are here. | Choose an AI with a key, or one on this computer. |
 | It got no answer three times in a row. | Open the last chat to see why, then press **Try again**. |
 | The tools of this folder changed after an owner signed this plan. | Press **Change**, look at the plan and sign it again. |
@@ -259,7 +261,7 @@ An owner opens the page of an agent, **Watch the score**, and presses **Warn me*
 
 Leave a field empty when it does not count. **Look at the limits** shows them as sentences, and Pro shows the text that you sign. **Sign the limits** switches them on, for all agents of the workspace.
 
-AMC then compares after each score: one that you start on the page, one that you start with `amc`, and one by plan. It takes the middle of the last five scores. With fewer than five earlier ones it compares with the last one and calls a drop unconfirmed.
+AMC then compares after each score: one that you start on the page, one that you start with `amc run`, and one by plan. It takes the middle of the last five scores. With fewer than five earlier ones it compares with the last one and calls a drop unconfirmed.
 
 A drop writes one signed record, and Home shows it, for example "The score of Default Agent fell from 3.2 to 2.4." The same score never warns twice. The first later score above the limits closes the warning. A warning pauses nothing.
 
@@ -364,7 +366,7 @@ Every helper has a signed record of its own in the evidence of the workspace, wi
 A new `amc chat` follows the same switch. With **May use helpers** on, its AI can send out helpers when the chat has the tools of the folder. The first lines say how many at once, and for how long.
 
 - `amc settings set chat.helpers on` switches it on for all new chats. `amc chat --set chat.helpers=on` does it for one chat. When you ask for a helper in a chat without helpers, AMC names this command under the answer.
-- In the terminal helpers only read, and they think like the chat. The first lines say so, also when the page allows them more.
+- Helpers enabled with `chat.helpers` in the terminal read files and think like the chat. They cannot change files. The first lines say so, also when the page allows them more.
 - The chat shows a helper as a step, "Asked a helper:" with its task. `/show 1` opens what it said.
 - When the chat asks you before everything, a helper asks too, under its own name.
 - While the AI only plans (`/plan`), it reads by itself and sends out no helper.

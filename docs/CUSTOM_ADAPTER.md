@@ -91,12 +91,13 @@ capabilities:
       - Provider-native session and tool lifecycle is not guaranteed by gateway wrapping
       - Configured redaction excludes secrets and raw sensitive fields from evidence
   verification:
-    status: fixture_verified
+    status: unverified
     authority: publisher
-    evidenceRefs:
-      - tests/my-framework-adapter.test.ts
+    evidenceRefs: []
 notes: Routes My Framework through the AMC gateway using a short-lived lease.
 ```
+
+Keep `status: unverified` until you run a test of your adapter. Then list the actual test files under `evidenceRefs` when declaring `fixture_verified`.
 
 Field contract:
 

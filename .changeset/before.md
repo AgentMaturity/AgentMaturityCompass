@@ -2,8 +2,6 @@
 "agent-maturity-compass": minor
 ---
 
-You can use the new AMC to make a signed, encrypted copy before updating an older folder. The folder stays unchanged. The signed copy itself is the record.
+Run `amc backup preview` to see which files an owner can copy before updating an older folder. The new AMC can sign and encrypt the copy without changing that folder. The signed copy itself records the backup.
 
-Run `amc backup preview` to see the files AMC will copy.
-
-freeze-exception: SH-UI - `amc backup preview` See which files AMC will copy without changing the folder.
+freeze-exception: SH-UI - `amc backup preview` lists the selected files here or in the folder named by `--workspace`.

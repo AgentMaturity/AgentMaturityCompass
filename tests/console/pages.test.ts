@@ -81,6 +81,13 @@ describe("service worker precache", () => {
     }
   });
 
+  test("every page script is available offline", () => {
+    const scripts = readdirSync("src/console/assets", { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".js") && name !== "sw.js");
+    const cached = new Set(entries);
+    expect(scripts.filter((name) => !cached.has(`/console/assets/${name.replaceAll("\\", "/")}`))).toEqual([]);
+  });
+
   test("the shell, sign-in and round-2 modules are precached", () => {
     for (const name of ["assets/focusableScroll.js", "assets/industryPackView.js", "assets/ops.js", "assets/components/claimBadge.js",
       "assets/complianceEvidence.js", "assets/complianceEvidence.css", "compliance",

@@ -754,7 +754,7 @@
       "route": "ollama",
       "protocol": "ollama-chat",
       "adapter": "ollama-chat@1",
-      "encoder": "ollama-chat@1",
+      "encoder": "ollama-chat@2",
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {

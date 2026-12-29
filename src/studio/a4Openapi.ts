@@ -349,7 +349,8 @@ export function a4Schemas(): Record<string, unknown> {
   const trialRequired = ["clientRequestId", "expectedHeadSeq", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
   return {
-    A4Error: { type: "object", required: ["ok", "error", "code"], properties: { ok: { type: "boolean", enum: [false] }, error: string, code: string,
+    A4Error: { type: "object", required: ["ok", "error", "code"], properties: { ok: { type: "boolean", enum: [false] }, error: string,
+      code: { ...string, description: "For UPDATE_REQUIRED (409), make a copy before updating the folder. Then try the project again." },
       detail: {}, head: { type: "object" }, diff: string } },
     A4Response: object({ ok: { type: "boolean", enum: [true] }, data }),
     // Keep the envelope closed. withClaimResponses supplies the field schemas through ClaimResult.

@@ -24,7 +24,7 @@ that run. Do not edit by hand: `npm run check:capability-matrix` runs the tests 
 | `deepseek` | deepseek-chat-completions | deepseek-chat@2 | deepseek-chat@3 | AMC | not run |
 | `gemini` | gemini-generate-content | gemini-generate-content@2 | gemini-generate-content@1 | AMC | not run |
 | `gemini-audio` | gemini-generate-content | gemini-generate-content@2 | gemini-generate-content@2 | AMC | not run |
-| `ollama` | ollama-chat | ollama-chat@1 | ollama-chat@1 | AMC | not run |
+| `ollama` | ollama-chat | ollama-chat@1 | ollama-chat@2 | AMC | not run |
 | `groq` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
 | `mistral` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
 | `xai` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |

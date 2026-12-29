@@ -1,8 +1,12 @@
 # Getting Started with AMC
 
-Use AMC in an empty folder to try a chat. Choose a project folder to work with files you already have.
+**On your own computer.** Use AMC in an empty folder to try a chat. Choose a project folder to work with files you already have.
 For a test with made-up data, follow [one recorded action](START_HERE.md#first-recorded-action).
 To try the guided example as a local owner, open **More** on Home and choose **Try a guided example**. Pick a field and choose **Use this example**.
+
+**Joining a team.** Use the address and account your team gave you. If an owner invited you or reset your password, [choose your own password](RBAC.md#a-password-of-your-own-at-the-first-sign-in) before approving work. A company sign-in follows your company’s rules.
+
+**Updating a folder.** [Make a copy](BACKUPS.md#before-you-update) before you let the new AMC update older records. The folder keeps its [working rules](GIVE_RULES.md#review-the-rules-after-an-update) until an owner signs a change.
 
 ## Install
 
@@ -36,9 +40,11 @@ The hosted installer pins the published 1.1.1 GitHub release and verifies the do
 
 ## Start: type `amc`
 
-Open a new terminal. Type `amc` in any folder. A chat opens in the terminal. The first time you choose an AI from a list. The next new chat in this folder begins with the same one. `/` shows everything you can do, and `/score` to `/a4` show the eight products of AMC and A4 ([in the terminal](CHAT_WITH_AN_AI.md#in-a-terminal)).
+Open a new terminal. Type `amc` in any folder. A chat opens in the terminal. The first time you choose an AI from a list. New chats use your usual AI or the one you chose for your last new chat. `/` shows everything you can do, and `/score` to `/a4` show the eight products of AMC and A4 ([in the terminal](CHAT_WITH_AN_AI.md#in-a-terminal)).
 
-For the same in your browser, type `amc up` and open the link that it prints. From home AMC normally uses `~/AMC` or `~/AMC-workspace`. In a folder below one that has AMC already, it asks whether to work there.
+Try `/rules` to see what this AI can do. In a chat with your files, [`/goal`](HELPERS.md#work-towards-a-goal-in-the-terminal) lets the AI work until your checks pass or a limit stops it. Outside the chat, [`amc bring`](NATIVE_SKILLS.md#everything-at-once-amc-bring) shows what you can copy from Claude Code, Codex or pi.
+
+To chat in your browser, type `amc up` and open the link that it prints. From home AMC normally uses `~/AMC` or `~/AMC-workspace`. In a folder below one that has AMC already, it asks whether to work there.
 Read the folder line and open the private link on this computer. Use `amc down` where you started AMC to close it.
 
 `amc menu` shows what else you can do in a folder. Some choices depend on your setup.
@@ -192,7 +198,7 @@ command behind it:
 
 | Destination | Reached only when |
 |---|---|
-| Your LLM provider | You route calls through the gateway or run a scored agent |
+| Your LLM provider | You choose an online AI in Chat, ask a question, run a review or send work to that AI |
 | Langfuse / Helicone / Lunary | You ran `amc watch connect` for that provider |
 | The pack registry | You ran `amc pack search`, `install`, or `publish` |
 
@@ -266,7 +272,7 @@ This auto-detects your framework (LangChain, CrewAI, Claude Code, Cursor, etc.),
 After your agent works with the new guardrails, run the full score again and see what improved:
 
 ```bash
-amc
+amc run
 amc guide --diff    # Shows closed gaps, new gaps, level changes
 ```
 
@@ -289,8 +295,8 @@ amc guide --compliance          # All 5 frameworks (EU AI Act, ISO 42001, NIST, 
 # Full diagnostic — shows every dimension and where you're weak
 amc score formal-spec my-agent
 
-# Full check — what's your biggest gap?
-amc
+# Run the full assessment
+amc run
 ```
 
 ### Common improvements by level
@@ -598,7 +604,7 @@ amc admin --help        # Administration
 
 ## JSON Output
 
-Every command supports `--json` for automation:
+Check each command’s help for `--json` before using it in a script.
 
 ```bash
 amc --json

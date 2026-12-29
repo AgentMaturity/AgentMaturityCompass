@@ -4,6 +4,12 @@ The native agent harness (`amc agent-loop run`, `amc agent-loop chat` and `guide
 
 `amc agent-loop providers --json` prints the bundled adapter contracts, explicit unknowns and the reporting rules. It never probes a server, a model, a credential or a cache. `docs/providers/CAPABILITY_MATRIX.md` lists, for every route here except the stub, what a contract test proved against a local fixture of that wire.
 
+## An AI at its own address
+
+An owner can sign an address and key name in **Connections** for this folder. Chat, `amc ask` and `amc review` use them together. When a signed list limits which AIs may answer, it must also allow that destination.
+
+If the AI moves to another host, an owner must [renew the list under House rules](CONSOLE.md#which-ais-may-answer). Check where the words go and who may approve the change. The list names the host. The signed address in `.amc/ais.yaml` also controls the port and path.
+
 ## Installed programs in Chat
 
 [Codex as a personal helper](ACP_DELEGATES.md#a-helper-in-a-personal-chat) runs on macOS through Studio. The label `helper-codex` identifies the program in the record. The `helper-text` version 1 encoder reconstructs the text handed to Codex on standard input. Codex chooses its own model and controls the network request. AMC cannot reconstruct that network request or check what Codex did internally. There is no helper option for `--provider`, scheduled work or fallback.
@@ -125,7 +131,7 @@ In the chat these levels are called "No thinking", "A little", "Medium", "Hard",
 The table above says what a company can be asked for. Not every model takes every level. AMC goes by the first of these that says something:
 
 1. What the company's own list of models says. xAI, OpenRouter, DeepSeek and Anthropic name the levels there.
-2. What the program on your computer says about the model. When you choose a model of Ollama or llama.cpp, AMC asks that program at its usual address on this computer (`POST /api/show`, `GET /props`).
+2. What the program on your computer says about the model. AMC asks Ollama at the address you chose (`POST /api/show`). For llama.cpp it uses `GET /props`.
 3. The pages of the companies, read on 2026-12-25: [xAI](https://docs.grok.com), [Mistral](https://docs.mistral.ai), [Groq](https://console.groq.com/docs/reasoning), [OpenAI](https://developers.openai.com/api/docs/guides/reasoning), Anthropic and Google.
 
 Where nothing names a level, the chat offers a few to try, and your usual choice does not count for that model. This is so for Together, Fireworks and vLLM. AMC refuses a level that a model is known to lack before it sends anything. "Very hard" is offered from Grok 4.6 on, because Grok 4.5 takes it as "Hard" without a word. Only Grok 4.3 can answer without thinking. LM Studio names no way to set the level, so the AI decides there. None of this was verified with a key.
@@ -183,9 +189,13 @@ AMC shortens a long chat before the memory of the AI is full, so it needs the si
 
 For an AI on your computer AMC asks its program:
 
-- **Ollama** holds 4,096 tokens of a chat by itself on most computers. Ollama 0.12.6 and later refuse chats over AMC’s limit, while older versions still drop the beginning. AMC sets the limit for each request (`num_ctx`) at 1,024 tokens for each GB of memory of this computer, for example 16,384 with 16 GB. It is at least 8,192, at most 65,536, and never more than the model can hold. A `num_ctx` of 8,192 or more in the model's own file counts instead. More tokens take more memory. When a model becomes slow or does not start, type a smaller number (`ai.memory-size`): your number wins. The size that you typed counts also when AMC never shortens a chat.
+- **Ollama** gets the size as `num_ctx` when AMC knows it. For a local model AMC allows 1,024 tokens per GB of memory, for example 16,384 with 16 GB. This estimate ranges from 8,192 to 65,536. A `num_ctx` of 8,192 or more in the model's own file takes precedence over that estimate. AMC caps both at the size the model reports. Your own `ai.memory-size` takes precedence even when automatic shortening is off. A larger number needs more memory.
 - **LM Studio** and **llama.cpp** say for how many tokens they loaded the model, and **vLLM** says it in its list. AMC shortens a chat by that number. When it is below 8,192, AMC does not shorten the chat, because its own words and tools take about 3,000 tokens and it would have to do so after every answer. `amc chat` then says so at the start and names the way to more.
 - When a program does not say it, you type the size.
+
+New Ollama requests use `ollama-chat@2` and send `truncate: false`. This asks Ollama to refuse an overfull chat. A server that ignores this setting may drop the beginning. AMC can still check requests recorded with version 1.
+
+With automatic shortening on, AMC can [try a shorter request once](AGENT_LOOP_CONTINUITY.md#when-a-request-is-too-large-for-the-model). A local chat can leave out earlier answers first and the short form last. Your words stay, and the screen and record keep every answer.
 
 The limits above still hold: on Anthropic, `off` is `thinking: {type: "disabled"}` and the other levels are `output_config.effort`, both subject to the per-model rules above (a level that a model lacks is refused; `off` is refused on models that cannot turn thinking off). Ollama documents that some models ignore `think: false` and that `max` needs a recent server; AMC sends what the table says and the server's answer stands.
 

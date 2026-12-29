@@ -74,7 +74,7 @@ curl -fsSL https://agentmaturity.co/install-source.sh | sh
 
 The installer builds the **public GitHub branch** on your computer and prints the commit it used.
 This build reports version 2.0.0 and is not published yet as a package. The older `install.sh` installs release 1.1.1, without the chat described here.
-You had AMC before? [Read the update guide](docs/RELEASE_2.0.md) first.
+Updating an older folder? [Make and check a copy first](docs/BACKUPS.md#before-you-update). The [update guide](docs/RELEASE_2.0.md) explains how to go back.
 For Windows and other ways, see [installation](docs/INSTALL.md). The Windows source installer has not been tested on a real Windows machine yet.
 
 ## Three steps
@@ -84,7 +84,7 @@ For Windows and other ways, see [installation](docs/INSTALL.md). The Windows sou
 3. **Look at the record.** Type `amc account` in a new terminal in the folder that AMC named, and make your account: a name, a password and the code app of your phone. Then press **Recorded** under the answer to see what AMC wrote down and signed. In a terminal, `amc session check` checks your newest chat. [Check your records](docs/CHECK_RECORDS.md) shows how to check the whole folder.
 
 Prefer the terminal? Type `amc` in any folder and choose an AI from the list. In the chat, `/score` to `/a4` show what AMC knows about your agent, and `/` shows everything. Or type `amc ask --ai ollama/llama3.2 "Your question"` for one answer from an AI on your computer. `amc down` stops AMC.
-Started from your home folder, AMC keeps its work in `~/AMC`.
+From your home folder, AMC usually keeps its work in `~/AMC`.
 Read on in [your first five minutes](docs/FIRST_FIVE_MINUTES.md), follow [one answer and its record](docs/START_HERE.md#first-recorded-action), or look up [a word you do not know](docs/FIRST_FIVE_MINUTES.md#words-you-will-meet).
 
 **Give an agent a job.** On **Home**, choose **Give an agent a job** and answer five questions. AMC writes a plan and starts nothing.
@@ -118,6 +118,9 @@ To see one first, open **More** on Home and choose **Try a guided example**. As 
 |---|---|
 | Chat with an AI | [Chat with an AI](docs/CHAT_WITH_AN_AI.md) |
 | Let an AI work in a folder | [Work in a folder](docs/WORK_IN_A_FOLDER.md) |
+| Bring over skills, commands or helpers | [Review them with `amc bring`](docs/NATIVE_SKILLS.md#everything-at-once-amc-bring) |
+| Work towards a goal or ask an AI at set times | [Helpers and schedules](docs/HELPERS.md) |
+| Continue a long chat | [What the AI remembers](docs/CHATS.md#when-the-ai-runs-out-of-room) |
 | Use a key, a plan, tools or skills | [Connect AIs and tools](docs/CONNECT_AIS_AND_TOOLS.md), [sign in with ChatGPT or use Claude](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) |
 | Say what an AI may do | [Give an AI rules](docs/GIVE_RULES.md) |
 | Give an agent a job, with people who check it | [Build an agent](docs/BUILD_AN_AGENT.md) |
@@ -138,7 +141,7 @@ Apple has not checked the Mac app (it is not notarized), and nobody has started 
 ## Take part
 
 [![Published release](https://img.shields.io/github/v/release/AgentMaturity/AgentMaturityCompass)](https://github.com/AgentMaturity/AgentMaturityCompass/releases)
-[![Test source files](https://img.shields.io/badge/test%20source%20files-4%2C033-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
+[![Test source files](https://img.shields.io/badge/test%20source%20files-4%2C076-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
 
 ```sh
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
@@ -148,7 +151,7 @@ corepack pnpm run build
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to change AMC and how to add checks, questions and adapters.
-The project has <!-- amc:count:testFiles -->4,033<!-- /amc:count --> test source files. [CI shows their results](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml).
+The project has <!-- amc:count:testFiles -->4,076<!-- /amc:count --> test source files. [CI shows their results](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml).
 Found a security problem? [Tell the project in private](SECURITY.md#responsible-disclosure).
 
 ## License

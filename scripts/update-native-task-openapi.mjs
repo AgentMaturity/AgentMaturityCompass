@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { amcVersion } from "../dist/version.js";
+import { generateFullOpenApiSpec } from "../dist/studio/openapi.js";
 import { resolveListenPolicy } from "../dist/studio/listenPolicy.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "../dist/studio/nativeTaskOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "../dist/studio/projectTraceOpenapi.js";
@@ -42,6 +43,11 @@ function schema30(value) {
   if (Object.hasOwn(result, "const")) {
     result.enum = [result.const];
     delete result.const;
+  }
+  // Keep null as a distinct choice when a response can also be a value such as "locked".
+  if (result.anyOf?.some(branch => branch.type === "null")) {
+    result.anyOf = result.anyOf.map(branch => branch.type === "null"
+      ? { type: "object", nullable: true, enum: [null] } : branch);
   }
   if (result.oneOf?.some(branch => branch.type === "null")) {
     const branches = result.oneOf.filter(branch => branch.type !== "null");
@@ -130,6 +136,22 @@ output = publishBlock(output, "PATHS", experimentPaths, 2, appendPaths, "EXPERIM
 const diagnostics = publicPaths(withClaimResponses(diagnosticOperations(), STUDIO_RESULT_ROUTES, false));
 for (const item of Object.values(diagnostics)) item.servers = experimentServers;
 output = publishBlock(output, "PATHS", diagnostics, 2, appendPaths, "DIAGNOSTIC");
+
+// Use Studio's response schemas, role checks and claim labels for clients of the chat and recovery pages.
+const studio = generateFullOpenApiSpec().paths;
+const workspacePaths = publicPaths({
+  "/auth/me": studio["/auth/me"],
+  "/passport/verify": studio["/passport/verify"],
+  "/api/v1/policy/allowed-ais": { get: studio["/api/v1/policy/allowed-ais"].get },
+  "/api/v1/policy/ai-rules": { get: studio["/api/v1/policy/ai-rules"].get },
+  ...Object.fromEntries([
+    "/api/v1/console/house-rules", "/api/v1/chats/terminal", "/api/v1/chats/terminal/{session}",
+    "/api/v1/chats/search", "/api/v1/copies/take-over", "/api/v1/keeping/copies",
+    "/api/v1/keeping/copies/try", "/api/v1/keeping/copies/plan", "/api/v1/keeping/copies/plan/end"
+  ].map(route => [route, studio[route]]))
+});
+for (const route of ["/auth/me", "/passport/verify"]) workspacePaths[route].servers = experimentServers;
+output = publishBlock(output, "PATHS", workspacePaths, 2, appendPaths, "WORKSPACE");
 
 // Keep the score paths in their original sections and retain the public report envelope.
 const scores = publicPaths(withClaimResponses(scoreOperations(), API_RESULT_ROUTES, true));

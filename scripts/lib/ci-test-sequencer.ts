@@ -315,6 +315,21 @@ const slowTestSeconds = new Map([
   ["tests/wp10LessonTransfer.test.ts", 121],
   ["tests/yesOutcomes.test.ts", 47],
   ["tests/you/aboutYouContext.test.ts", 60],
+
+  // Estimates for new or expanded tests until CI reports their times. Use 1.3 times the local Mac duration.
+  ["tests/a4/setupToolChoices.test.ts", 35],
+  ["tests/automationFolders.test.ts", 26],
+  ["tests/backupBeforeUpdate.test.ts", 26],
+  ["tests/backupDuringChat.test.ts", 58],
+  ["tests/backupHistory.test.ts", 69],
+  ["tests/backupPlan.test.ts", 141],
+  ["tests/backupTimeout.test.ts", 33],
+  ["tests/chatCompactOverflow.test.ts", 36],
+  ["tests/earlierCommandReaders.test.ts", 20],
+  ["tests/nativeFailureGuidance.test.ts", 36],
+  ["tests/ollamaOverflow.test.ts", 102],
+  ["tests/reviewAddress.test.ts", 36],
+  ["tests/rulesUpdate.test.ts", 29],
 ]);
 
 export function balanceTestShards<T>(files: readonly T[], count: number, pathOf: (file: T) => string): T[][] {

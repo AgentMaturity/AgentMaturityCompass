@@ -2,4 +2,6 @@
 "agent-maturity-compass": minor
 ---
 
-Read the rules and history of an earlier AMC folder before deciding whether to update it.
+Check the rules and search the history of an older folder without updating it.
+
+Run `amc backup open` or `amc backup try` from a folder set up by the new AMC. To prepare an empty folder, run `amc init` there first.

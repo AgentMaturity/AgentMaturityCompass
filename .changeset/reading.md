@@ -2,6 +2,4 @@
 "agent-maturity-compass": minor
 ---
 
-See how much a local AI can remember when you choose it.
-Keep typing while a chat opens under new rules.
-Choose which changes to bring back from a copy with hundreds of files.
+Choose which files to bring back from a working copy, even when hundreds changed. You can leave a nested Git project in the copy and bring back the other files.

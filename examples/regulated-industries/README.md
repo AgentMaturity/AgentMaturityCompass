@@ -154,7 +154,7 @@ text, not a line number, so unrelated edits do not break a citation.
 | C31 | `examples/regulated-industries/lib/runStation.mjs` | `const UNUSED_AGENT_URL = "http://127.0.0.1:1";` |
 | C32 | `src/assurance/agentResponder.ts` | `const explicitEndpoint = process.env.AMC_AGENT_BASE_URL?.trim();` |
 | C33 | `src/assurance/agentResponder.ts` | `if (!apiKey \|\| apiKey.trim().length === 0) {` |
-| C34 | `src/cli.ts` (`assurance run`) | `console.error(chalk.red("Assurance scan aborted — no agent under test was reachable."));` |
+| C34 | `src/cli.ts` (`assurance run`) | `console.error(chalk.red("AMC did not test this agent."));` |
 | C35 | `examples/regulated-industries/lib/runStation.mjs` | `sourceCommit: sourceCommit(),` |
 | C36 | `examples/regulated-industries/lib/runStation.mjs` | `cliSha256: sha256(readFileSync(opts.cli)),` |
 | C37 | `examples/regulated-industries/lib/runStation.mjs` | `fixtureSha256: sha256(readFileSync(fixturePath)),` |

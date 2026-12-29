@@ -4,6 +4,35 @@ AMC exposes three HTTP surfaces with different contracts and auth models.
 
 For TypeScript package imports, see [Public package API reference](PACKAGE_API_REFERENCE.md). `pnpm docs:api` generates the searchable library reference locally; the published site leaves it out until it is reviewed (D-12). Package declarations and HTTP routes are separate contracts.
 
+## Chat, rules and copies
+
+Studio serves its full contract at `/openapi.yaml`. The [downloadable contract](https://agentmaturity.co/openapi.yaml) uses `/api` as the base for `/v1` paths. Use the Studio root for `/auth/me`, `/passport/verify` and `/assurance/run`.
+
+These response fields are optional. Check for each field before displaying it.
+
+| Request | What a client can show |
+| --- | --- |
+| `GET /auth/me` | `osUser` names the computer account running AMC. It appears for an owner signed in on that computer. |
+| `GET /api/v1/native-tasks/options` | `earlier` describes permissions in an older folder. `earlierPaths: true` means the review offers new file paths. |
+| `GET /api/v1/policy/ai-rules` | `earlier` explains what the AI can do until an owner signs the working rules. |
+| `GET /api/v1/policy/allowed-ais` | `ais[].addressChange` means the AI now uses another host. Task options show the same warning in `providers[].addressChange`. Ask an owner to check and renew the signed list. |
+| `GET /api/v1/console/house-rules` | `noRuleSet: true` means the checked record shows no rule set was used. A null `ruleSet` alone leaves that question open. |
+| `GET /api/v1/chats/terminal/{session}` and native tasks | Each row of `memory.answersLeftOut` names a `message` and a `count` of earlier answers omitted. With `shortForm: true`, AMC omitted the summary and the count can be zero. The record keeps the full chat. |
+| Chat lists, search and helpers | `readFolders` maps chat numbers to folder names. Search hits and a helper’s `lastStep` can include `readFolder` while access remains open. |
+| `GET /api/v1/keeping/copies` | `plan.last.summary` reports missing files separately from files excluded by the rules. Creating or trying a copy also returns a summary. |
+
+For `POST /passport/verify`, send `file` with a workspace path or `data` with the file in base64. An approval number alone cannot identify a file. For `POST /assurance/run` and `POST /api/v1/assurance`, an optional `ai` object names both `provider` and `model`.
+
+| Code or reason | What to do |
+| --- | --- |
+| `AMC_RECORDS_BUSY_BEFORE_SEND` | Another program is writing this folder’s records. AMC sent nothing to an AI for this request. Wait and retry. |
+| `AMC_RECORDS_BUSY` | Another program is writing the records. Check the chat record before asking again. |
+| `COPY_BUSY` | Wait for other work to finish. Check whether the copy already exists before making another. |
+| `COPY_TOO_LARGE` | Run `amc backup preview` and check the [copy limits](BACKUPS.md). |
+| `COPY_TIMEOUT` | The archive operation ran out of time. Retry when the disk is less busy. |
+| `UPDATE_REQUIRED` | [Make a copy](BACKUPS.md#before-you-update) before updating the folder. Then try the project again. |
+| `store_busy` | AMC refused deletion because it could not check the records while another program was writing. Wait and repeat the check. |
+
 ## 1) Lightweight Module API (`/api/v1/*`)
 
 Scope:

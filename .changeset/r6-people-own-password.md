@@ -2,8 +2,10 @@
 "agent-maturity-compass": minor
 ---
 
-A second person now has a password that only they know. When an owner invites somebody or sets a new password for them, AMC asks for an own one at the next sign-in, on the page and in the terminal. Until then a yes or a no of that account counts nowhere. **People and roles** shows who has no own password yet, and the records say who made the first one and when the person chose their own. Accounts that you have already go on as before.
+When an owner invites you or resets your password, choose your own password at the next sign-in. This works in the browser and the terminal. Your decisions count once you set your password.
 
-A question says by name who allowed the same step before: you, another account, or the terminal of this computer. The card for an invited person gives the address for another computer while an owner lets the network in. Otherwise it says that AMC opens on this computer only, and it leads to the setting. A link to a chat or to a question says before the sign-in what it leads to, and a chat of somebody else gets one plain sentence. Before the last other person is taken out, AMC says that the agents go on as they are, and that the next change of a plan still needs a yes from somebody else.
+**People and roles** shows who still needs a password. The record names who issued the first password and when the person chose their own. Invitations say which computer can open the link. The sign-in page explains how to recover a forgotten password.
 
-In a script, `amc user revoke <name> --yes` confirms that the owner will be the last person left.
+When removing the last other person, an owner sees how this affects future changes to agent plans. In a script, `amc user revoke <name> --yes` confirms that decision.
+
+freeze-exception: SH-UI - `amc user revoke --yes` confirms removal of the last other person in a script.
