@@ -19,6 +19,8 @@ import type { A4Producer } from "../a4RouterStages.js";
 import { stageSpecOf } from "../a4State.js";
 export { stageSpecOf } from "../a4State.js";
 import { a4HypothesisSchema, type A4Answer, type A4Hypothesis, type A4Question, type A4Stage, type A4Step } from "../a4Schema.js";
+import { listValue } from "./providerAnswer.js";
+export { listValue } from "./providerAnswer.js";
 
 const question = (id: string, prompt: string, kind: A4Question["kind"], required: boolean, dependsOn: string[] = []): A4Question =>
   ({ id, stage: "aspire", prompt, dependsOn, required, kind });
@@ -79,11 +81,6 @@ export const PRODUCERS: readonly A4Producer[] = (["understand", "explain", "prop
 export const ASPIRE_SPEC_SCHEMA = "amc.a4-aspire-spec/v1";
 export const ASPIRE_CLAIM_BOUNDARY = "A brief is a statement of intent; no outcome is claimed.";
 
-/** A list answer: an array of strings, or text with one entry per line. */
-export function listValue(value: unknown): string[] {
-  const items = Array.isArray(value) ? value : typeof value === "string" ? value.split("\n") : [];
-  return items.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.trim()).filter((entry) => entry.length > 0);
-}
 export const textValue = (value: unknown): string | null => (typeof value === "string" && value.trim().length > 0 ? value.trim() : null);
 const answered = (value: unknown): boolean => listValue(value).length > 0;
 

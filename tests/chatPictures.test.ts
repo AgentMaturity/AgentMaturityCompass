@@ -59,7 +59,7 @@ test("a PDF named in a question, dropped or given with --file goes along as the 
   expect(attachMentionedFiles(at.project, "Read", ["report.pdf"]).pictures).toEqual([path]);
   const result = await talk(runNativeInteractiveSession, at, ["Read @report.pdf", "Again"], { provider: "anthropic", model: "claude-opus-5" });
   expect(flagIn(result, "--image")).toEqual([path, undefined]);
-  expect(result.said).toContain("Attached the PDF @report.pdf.");
+  expect(result.said).toContain("Attached the PDF report.pdf. The whole file goes out, also its author and title.");
   for (const provider of ["anthropic", "gemini", "openai-responses"]) expect(loadNativeImageFiles([path], provider)).toEqual([{ filename: "report.pdf", mediaType: "application/pdf", bytes }]);
   expect(() => loadNativeImageFiles([path], "ollama")).toThrow("This AI gets no PDF");
 });

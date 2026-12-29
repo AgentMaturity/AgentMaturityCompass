@@ -33,6 +33,7 @@ test("an owner alone can finish Setup when the AI run is closed and review is al
 
 test.each(["built", "reviewed"])("a strict Setup at %s waits for sign-off when other people approved its direction", step => {
   expect(worksHere(state("assemble", "native", step), readiness(false, true))).toBe(false);
+  expect(worksHere(state("assemble", "native", step), readiness(false, true), () => false)).toBe(true);
 });
 
 test.each(["PENDING", "QUORUM_MET", "CONSUMED", "DENIED", "CHANGES_REQUESTED"])(

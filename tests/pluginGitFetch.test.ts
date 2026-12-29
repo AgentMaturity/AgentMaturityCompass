@@ -372,7 +372,7 @@ describe("amc skills add-plugin --git", () => {
     expect(said).toContain(`Added plugin tools from ${TEST_URL} at ${repo.commit} at ${placed}`);
     expect(readSkillTrust()).toMatchObject({ plugins: [{ name: "tools", root: placed, source: { url: TEST_URL, commit: repo.commit } }] });
     expect(temps()).toEqual([]);
-    expect(await amc("skills", "list")).toContain(`tools:fmt: not loaded (unreviewed)`);
+    expect(await amc("skills", "list")).toContain(`tools:fmt waits for your yes.`);
     expect(out.join("\n")).toContain(`; fetched from ${TEST_URL} at ${repo.commit}`);
     const catalog = governedSkillCatalog(workspaceSkillRoots(ws, amcHome));
     expect((skillDiscoveryRow(catalog, "s") as { held: unknown[] }).held).toEqual([expect.objectContaining({ name: "tools:fmt", source: `${TEST_URL} at ${repo.commit}` })]);

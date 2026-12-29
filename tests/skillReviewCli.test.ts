@@ -115,7 +115,7 @@ describe("amc skills by-itself", () => {
 describe("amc skills", () => {
   it("lists, shows the inbox, shows the text for review, and records only the exact digest a person accepts", async () => {
     skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
-    expect(await amc("skills", "list")).toMatch(/deploy: not loaded \(unreviewed\)/);
+    expect(await amc("skills", "list")).toContain("deploy waits for your yes.");
     expect(await amc("skills", "inbox")).toMatch(/deploy/);
     const shown = await amc("skills", "review", "deploy");
     expect(shown).toContain("Run the deploy.");
@@ -127,7 +127,7 @@ describe("amc skills", () => {
     await amc("skills", "review", "deploy", "--accept", digest);
     expect(out.join("\n")).toMatch(/Recorded: accepted deploy/);
     expect(await amc("skills", "list", "--json")).toContain('"tier": "reviewed"');
-    expect(await amc("skills", "inbox")).toBe("Nothing waits for a review.");
+    expect(await amc("skills", "inbox")).toBe("No skill waits for you.");
   });
 
   it("refuses review, sign and add-plugin in an agent's process", async () => {
@@ -150,7 +150,7 @@ describe("amc skills", () => {
       vi.stubEnv("AMC_HOME", home);
       skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
       await amc("skills", "sign", "deploy", "--key", join(base, "k.pem"), "--pubkey", join(base, "p.pem"));
-      expect(await amc("skills", "list")).toMatch(/deploy: loads \(signed\)/);
+      expect(await amc("skills", "list")).toContain("deploy works, it is signed.");
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });

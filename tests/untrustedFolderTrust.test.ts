@@ -310,7 +310,9 @@ describe("amc trust workspace for a folder's own files", () => {
     ensureSigningKeys(dir); // as a first run leaves it: keys made here, no trust
     expect((await trust(dir, false)).err.join("\n")).toContain("Trusting this folder's files needs you at your own terminal, and stdin is not a terminal. Nothing was changed.");
     expect(folderContentVerdict(dir).loaded).toBe(false);
-    expect((await trust(dir, true)).out.join("\n")).toContain("its instruction files, skills, hooks, project MCP servers and .env file now load.");
+    const message = (await trust(dir, true)).out.join("\n");
+    expect(message).toContain("You trust this folder on this computer.");
+    expect(message).toContain("An AI that works here gets these from the next question on: instruction file AGENTS.md, skill notes.");
     expect(folderContentVerdict(dir)).toEqual({ loaded: true, reason: "consented" });
   });
 

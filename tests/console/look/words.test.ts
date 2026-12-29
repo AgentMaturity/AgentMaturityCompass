@@ -7,7 +7,7 @@ const show = (text: string, options?: { live?: boolean }) => String(words(text, 
 describe("the forms that an AI uses", () => {
   test("paragraphs, lines, headings, rules and quotes", () => {
     expect(show("One\nline\n\nTwo")).toBe("<p>One<br>line</p><p>Two</p>");
-    expect(show("## A plan ##\ntext")).toBe('<p class="w-h"><strong>A plan</strong></p><p>text</p>');
+    expect(show("## A plan ##\ntext")).toBe('<p class="w-h" data-level="2"><strong>A plan</strong></p><p>text</p>');
     expect(show("a\n\n---\n\nb")).toBe("<p>a</p><hr><p>b</p>");
     expect(show("> said\n> > again\n\nmine")).toBe("<blockquote><p>said</p><blockquote><p>again</p></blockquote></blockquote><p>mine</p>");
   });

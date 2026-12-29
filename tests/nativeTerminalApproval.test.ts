@@ -108,6 +108,7 @@ describe("terminal approval at the chat terminal", () => {
 
   it("says in plain words what a command does, and no code word", async () => {
     const args = JSON.stringify({ command: "ls && rm -rf build", description: "Clean up" });
+    vi.spyOn(rules, "signsHere").mockReturnValue(false);
     const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
     expect(r.logs).toContain("  Command: ls && rm -rf build\n");
     expect(r.logs).toContain("  The AI wrote: Clean up\n  Lists files.\n  Deletes files or folders. They do not go to the bin.\n  Careful: It deletes whole folders with everything in them.\n");
@@ -188,6 +189,7 @@ describe("terminal approval at the chat terminal", () => {
   });
 
   it("keeps signed-in reviewers where the rule asks for two different people", async () => {
+    vi.spyOn(rules, "signsHere").mockReturnValue(false);
     const f = fixture("WRITE_HIGH");
     const r = await review(f, WRITE, "y");
     expect(r.logs).toContain("Needs 2 approvals");
@@ -326,7 +328,10 @@ it("a command that is only partly shown offers no way to approve it alone", asyn
   const suggest = vi.spyOn(rules, "ownYesWay").mockReturnValue("Make my own yes enough");
   const args = { command: "echo " + "a".repeat(2500) };
   const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
-  expect(r.logs).toContain("cannot show in full");
+  expect(r.logs).toContain("Part of this call is not shown here, so it cannot be allowed from this terminal alone.");
+  expect(r.logs).toContain("Two people have to say yes to this step, and you work here alone. So it cannot run now.");
+  expect(r.answer).toHaveBeenCalledWith(expect.stringContaining("n (no) or ? (more)"), expect.anything(), ["n", "?"]);
+  expect(r.rows).toEqual([]);
   expect(suggest).not.toHaveBeenCalled();
   expect(r.logs).not.toContain("Make my own yes enough");
 });

@@ -151,7 +151,7 @@ test.each([false, true])("/compact parts identifies both the person's words and 
   expect(problems).toEqual([]);
   const labels = lines.filter(line => line.includes("Your message") || line.includes("Note from AMC"));
   expect(labels.map(line => line.trim().replace(/ +/g, " "))).toEqual([
-    "1 Your message 17 bytes", "2 Note from AMC 14 bytes"
+    "1 Your message 17 bytes The March invoice", "2 Note from AMC 14 bytes Read the guide"
   ]);
 });
 
