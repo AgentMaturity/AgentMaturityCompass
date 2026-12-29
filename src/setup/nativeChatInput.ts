@@ -9,6 +9,7 @@ import { askedLines, takeLines } from "../cli/ask/fileLines.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { chatServersSchema, type ChatServers } from "../mcp/mcpForChat.js";
 import { canonicalImportRefusal, OUTSIDE, refusedPathDetail } from "../prompt/context/instructionImports.js";
+import { attachedText } from "../documents/pdfsAtTerminal.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { openFolderAround } from "../tools/builtin/folderReadTool.js";
 import { FILE_NAMES, namesIn } from "./nativeChatFiles.js";
@@ -41,10 +42,7 @@ export interface AttachedPrompt {
 export function attachMentionedFiles(workspace: string, text: string, named: readonly string[] = [], others: ReadonlySet<string> = new Set(), agentId?: string): AttachedPrompt {
   const blocks: string[] = [];
   const notes: string[] = [], refused: string[] = [], pictures: string[] = [];
-  const attach = (title: string, content: string): void => {
-    const fence = "`".repeat(Math.max(3, ...[...content.matchAll(/`+/g)].map(run => run[0].length + 1)));
-    blocks.push(`Attached file ${title}:\n${fence}\n${content}${content.endsWith("\n") ? "" : "\n"}${fence}`);
-  };
+  const attach = (title: string, content: string): void => { blocks.push(attachedText(title, content)); };
   const seen = new Set<string>();
   let total = 0;
   const mentioned = [...text.matchAll(FILE_NAMES)].filter(match => match[2] === undefined || !others.has(match[2])).map(match => match[1] ?? match[2]!.replace(/[.,;:!?)]+$/, ""));
@@ -81,8 +79,8 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     if (type !== null) {
       if (beside !== null) { leaveOut(`Not attached: ${shown} lies in a folder beside this one, and from there only words go along. Copy it into this folder.`); continue; }
       pictures.push(path);
-      // AMC reads no PDF, so it can take nothing out of one.
-      notes.push(type === PDF_MEDIA_TYPE ? `Attached the PDF ${shown}. The whole file goes out, also its author and title. A page can cost 1,500 to 3,000 tokens.` : `Attached the picture ${shown}.`);
+      // What goes along of a PDF depends on the AI, so src/documents/pdfsAtTerminal.ts says it.
+      if (type !== PDF_MEDIA_TYPE) notes.push(`Attached the picture ${shown}.`);
       continue;
     }
     let part: { readonly bytes: Buffer; readonly name: string } | null = null;

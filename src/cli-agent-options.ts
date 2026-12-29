@@ -472,7 +472,7 @@ const NATIVE_ADAPTERS: readonly { readonly providerId: string; readonly adapter:
   ...OPENAI_COMPATIBLE_ROUTES.map(({ providerId, adapter }) => ({ providerId, adapter }))
 ]);
 
-function nativeAdapterFor(providerId: string): LlmAdapter {
+export function nativeAdapterFor(providerId: string): LlmAdapter {
   const entry = NATIVE_ADAPTERS.find(candidate => candidate.providerId === providerId);
   if (entry === undefined) {
     throw new Error(`unknown provider ${JSON.stringify(providerId)}; native CLI/ACP routes are `

@@ -32,7 +32,7 @@ import { shapeNote, type Shape } from "./shapeFile.js";
 const ANSWER_SHAPE = "ANSWER_SHAPE", ANSWER_SHAPE_RESULT = "ANSWER_SHAPE_RESULT";
 const OUTPUT = "amc_output", TRIES = 2;
 const NO_SHAPES = "This AI cannot fill in a shape through AMC. Choose another one with --ai.";
-const NO_PICTURES = "This AI cannot look at pictures through AMC. Choose another one with --ai.";
+export const NO_PICTURES = "This AI cannot look at pictures through AMC. Choose another one with --ai.";
 const TOO_LONG = "The answer reached its longest length before the object was complete. AMC printed nothing. Ask for less, or choose another AI with --ai.";
 const WRONG_TWICE = (record: string): string => `The AI answered twice, and both answers had the wrong shape. AMC printed nothing. Both are in record ${record.slice(0, 8)}.`;
 const PERSONA = `Answer with one call of the function ${OUTPUT}. Take every value from the question and its files. Never make up a value.`;

@@ -73,7 +73,7 @@ import { createChatEvery } from "./nativeChatEvery.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions, searchQuestionsInLines } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
-import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
+import { droppedPicture, picturesFor } from "./nativeChatFiles.js";
 import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
 import { receiptOf } from "./nativeChatReceipt.js";
 import { chatOwnCommands } from "./nativeChatOwnCommand.js";
@@ -552,9 +552,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
-      const blind = picturesRefusal(pictures, route.sees, route.provider);
-      if (blind !== null) { wrapLine(blind, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, sent.back()]; return; }
-      notes.forEach(say);
+      const along = await picturesFor(pictures, route.sees, route.provider);
+      if (along.refusal !== null) { wrapLine(along.refusal, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, sent.back()]; return; }
+      [...notes, ...along.notes].forEach(say); prompt = [prompt, ...along.texts].join("\n\n"); pictures = along.files;
       try {
         assertNativeChatProfileCurrent(profile);
         const extensionTurn = extensions.prepareTurn();
