@@ -128,7 +128,24 @@ export const terminalEnd = ({ task, turns, changing }) => html`<div class="pane 
     stepsStay({ task, turns }) && " with your questions and the finished answers. The steps stay there"}. The one in the terminal stays as it is.</p><div class="actions">${btn("Copy the command for the terminal", { act: "amc-copy", icon: "copy",
     val: `amc session open ${task.taskId}${agent() === "default" ? "" : ` --agent ${agent()}`}` })}${btn("Go on here", { act: "go-on-here", go: true, icon: "chat", off: changing })}</div></div>`;
 
+/** Nobody writes into the chat that a plan made, so the words of the person begin a new one that has its answer. */
+export const planEnd = (view) => view.task?.queue?.plan && !view.busy && !view.stale && !view.readOnly && canMove(view.task) && view.turns.some(({ n }) => n !== null)
+  && html`<form class="pane c-over" data-act="after-plan"><p>AMC asked this by itself, by your plan. What you write here begins a new chat that has this answer.</p>
+    <label class="sr" for="c-after">Your message</label><textarea id="c-after" name="words" rows="2" required placeholder="Ask about this answer">${view.afterPlan ?? ""}</textarea>
+    <div class="actions"><button type="submit" class="btn go"${view.changing && html` disabled`}>Send</button>${btn("New chat", { act: "new" })}</div></form>`;
+
 export const wholeActs = {
+  async "after-plan"(_, form, api) {
+    const words = form.elements.words.value.trim(), { task } = api.state.chat;
+    if (!words) return;
+    api.set({ afterPlan: words }); // they stand there again when AMC could not make the new chat
+    const line = await copyWhole(api, (clientRequestId) => act(task, "fork", { clientRequestId, whole: true, ...(otherRules(task, api.state.can) && { newTools: true }) }),
+      { next: "A new chat with the answer of your plan. The old one stays as it is." });
+    if (!line) return;
+    const copy = api.state.open;
+    api.set({ afterPlan: "" });
+    if (await ask(api, words, []) === false && api.state.open === copy) { write(words); keepDraft(copy, words); }
+  },
   "go-on-here": (_, __, api) => copyWhole(api, (clientRequestId) => goOnHere(api.state.chat.task.taskId, clientRequestId),
     { replaces: true, next: "From here the chat goes on on this page." }),
   /** A question that AMC refused because of the new rules goes out in the copy, with what the person chose for it. What they typed since then stays in the field. */

@@ -83,7 +83,7 @@ import { wayMenuActs } from "./chat/ways.js";
 import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
-import { addTerminal, tellFull, terminalEnd, wholeActs } from "./chat/whole.js";
+import { addTerminal, planEnd, tellFull, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as besideActs, hearBeside } from "./chat/beside.js";
 import { hearWindows } from "./chat/windows.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
@@ -219,10 +219,10 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${stands(view)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${stands(view)}${planEnd(view) || (view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && sameInTerminal(view)}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${studyLine(view)}${bar(view)}`)}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && sameInTerminal(view)}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -252,7 +252,7 @@ function mount(main, api) {
   hold();
   paintPictures(main);
   grow(box);
-  box?.addEventListener("keydown", sendOnEnter);
+  for (const it of [box, main.querySelector("#c-after")]) it?.addEventListener("keydown", sendOnEnter);
   box?.addEventListener("keydown", (event) => nextBlank(event, api));
   box?.addEventListener("keydown", (event) => earlier(event, api));
   box?.addEventListener("input", (event) => typed(box, api, event));

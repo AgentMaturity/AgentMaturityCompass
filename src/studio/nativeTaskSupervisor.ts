@@ -475,7 +475,12 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       return shown(await service.release(actor, id, rev, intent));
     },
     async resume(actor, id, rev, byItself) { manual(actor, id); return service.resume(actor, id, rev, byItself); },
-    async fork(actor, id, input) { manual(actor, id); return service.fork(actor, id, input); },
+    async fork(actor, id, input) {
+      // A plan got its answer, so its person goes on in a copy. The chat of the plan stays as it is.
+      const d = descriptors.read(id), ofPlan = !!d?.detached && d.principalId === actor.principalId && planned(checked(d));
+      manual(actor, id, ofPlan && !(input as { readonly replaces?: unknown }).replaces);
+      return service.fork(actor, id, input);
+    },
     async verify(actor, id, rev) { manual(actor, id, true); return shown(await service.verify(actor, id, rev)); },
     archive(actor, id, rev) { manual(actor, id, true); return shown(service.archive(actor, id, rev)); },
     cancel(actor, id, rev) {
