@@ -7,8 +7,9 @@
  * OpenRouter openrouter.ai/docs/api/api-reference/models/get-models and .../docs/api/reference/limits (its key check);
  * xAI docs.grok.com/developers/rest-api-reference/inference/models; Ollama docs.ollama.com/api/tags.
  */
+import { totalmem } from "node:os";
 import { z } from "zod";
-import { endsOf, rememberEnds, type ModelAbilities } from "./modelAbilities.js";
+import { endsOf, rememberEnds, ROOM_FOR_A_CHAT, type ModelAbilities } from "./modelAbilities.js";
 import { EFFORT_LEVELS } from "./reasoningParams.js";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -125,7 +126,7 @@ const ollamaFacts = (row: Row): Partial<Facts> => {
 /** Model servers on this computer: the first model that can chat is suggested, because the person put it there. */
 const LOCAL_LISTS: Readonly<Record<string, CompanyList>> = {
   ollama: { ...openAiLike, path: "/api/tags", rows: "models", idOf: (row) => row.name, facts: ollamaFacts },
-  lmstudio: openAiLike, vllm: openAiLike, llamacpp: openAiLike
+  lmstudio: openAiLike, vllm: { ...openAiLike, facts: (row) => ({ leaves: null, reads: count(row.max_model_len) }) }, llamacpp: openAiLike
 };
 
 const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
@@ -216,10 +217,26 @@ export function chatModels(list: CompanyList, listed: readonly { readonly id: st
 /** Nothing said about the thinking of a model. */
 export const UNSAID = { levels: null, stops: null, usual: null, longest: null } as const;
 /**
- * What a model server on this computer says about one model: its thinking, and whether it looks at pictures. Ollama:
- * `POST /api/show`, `thinking` with `values` (yes, no or levels) and `default`, and "vision" in `capabilities`
- * (docs.ollama.com/api-reference/show-model-details). llama.cpp: `GET /props`, `chat_template_caps` and `modalities` of the
- * model that it holds (its server README). Both read 2026-12-28.
+ * How much of a chat AMC asks Ollama to hold (`num_ctx` of each request). By itself Ollama holds 4,096 tokens on most
+ * computers and drops the beginning of a longer chat without a word (docs.ollama.com/context-length, read 2026-12-29).
+ * More takes more memory, so it is 1,024 tokens for each GB of it, from 8,192 to 65,536. A number in the model's own file
+ * counts instead, and the person's own wins (`ai.memory-size`).
+ * ponytail: goes by the memory of this computer, also for an Ollama on another one.
+ */
+export function ollamaHolds(answer: Row, gigabytes = totalmem() / 2 ** 30): number | null {
+  const facts = answer.model_info, most = isRow(facts) ? count(facts[`${text(facts["general.architecture"])}.context_length`]) : null;
+  if (most === null || text(answer.remote_model) !== null || text(answer.remote_host) !== null) return most;
+  const own = Number(/^\s*num_ctx\s+(\d+)\s*$/m.exec(text(answer.parameters) ?? "")?.[1] ?? 0);
+  return Math.min(most, own >= ROOM_FOR_A_CHAT ? own : Math.min(65_536, Math.max(ROOM_FOR_A_CHAT, Math.round(gigabytes) * 1024)));
+}
+
+/**
+ * What a model server on this computer says about one model: its thinking, whether it looks at pictures, and how much it
+ * holds at once. Ollama: `POST /api/show`, `thinking` with `values` (yes, no or levels) and `default`, "vision" in
+ * `capabilities`, and `model_info` (docs.ollama.com/api-reference/show-model-details). llama.cpp: `GET /props`,
+ * `chat_template_caps`, `modalities` and `n_ctx` of the model that it holds (its server README). LM Studio:
+ * `GET /api/v1/models`, beside each `key` its `capabilities.vision` and, once it is loaded, its `context_length`
+ * (lmstudio.ai/docs/developer/rest/list). Read 2026-12-28 and 2026-12-29.
  */
 export interface LocalAnswer {
   readonly path: string;
@@ -230,21 +247,20 @@ export interface LocalAnswer {
   readonly says: (answer: Row, model: string) => ModelAbilities | null;
 }
 export const ONE_LOCAL_MODEL: Readonly<Record<string, LocalAnswer>> = {
-  ollama: { path: "/api/show", body: (model) => ({ model }), says: ({ thinking, capabilities }) => {
-    const pictures = has(capabilities, "vision");
-    if (!isRow(thinking) || !Array.isArray(thinking.values)) return pictures === null ? null : { ...UNSAID, pictures };
+  ollama: { path: "/api/show", body: (model) => ({ model }), says: (answer) => {
+    const { thinking, capabilities } = answer, pictures = has(capabilities, "vision"), reads = ollamaHolds(answer);
+    if (!isRow(thinking) || !Array.isArray(thinking.values)) return pictures === null && reads === null ? null : { ...UNSAID, pictures, reads };
     const { values } = thinking, { levels } = levelsIn(values), thinks = values.some((value) => value !== false);
-    return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null, pictures };
+    return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null, pictures, reads };
   } },
   llamacpp: { path: "/props", holdsOne: true, says: (answer) => {
     const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels")), pictures = flag(at(answer, "modalities", "vision"));
-    return said.levels === null && pictures === null ? null : { ...UNSAID, ...said, pictures };
-  } }
-};
-/** Who says which models look at pictures. LM Studio: `GET /api/v1/models`, `capabilities.vision` beside each `key` (lmstudio.ai/docs/developer/rest/list, read 2026-12-28). */
-export const LOCAL_PICTURES: Readonly<Record<string, LocalAnswer>> = { ...ONE_LOCAL_MODEL,
+    const reads = count(at(answer, "default_generation_settings", "n_ctx"));
+    return said.levels === null && pictures === null && reads === null ? null : { ...UNSAID, ...said, pictures, reads };
+  } },
   lmstudio: { path: "/api/v1/models", says: ({ models }, model) => {
-    const pictures = Array.isArray(models) ? flag(at(models.find((row) => at(row as Row, "key") === model) as Row, "capabilities", "vision")) : null;
-    return pictures === null ? null : { ...UNSAID, pictures };
+    const row = (Array.isArray(models) ? models : []).find((one) => at(one as Row, "key") === model) as Row, pictures = flag(at(row, "capabilities", "vision"));
+    const loaded = at(row, "loaded_instances"), reads = count(at((Array.isArray(loaded) ? loaded[0] : undefined) as Row, "config", "context_length"));
+    return pictures === null && reads === null ? null : { ...UNSAID, pictures, reads };
   } }
 };

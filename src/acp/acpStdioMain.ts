@@ -114,7 +114,7 @@ import { browserAboutYou, type AboutYouInChat } from "../you/aboutYouChat.js";
  * have overload sets TypeScript cannot union, and because naming the surface
  * actually used keeps a test free to pass any emitter rather than a real tty.
  */
-export interface AcpInputStream {
+interface AcpInputStream {
   on(event: "data", listener: (chunk: Buffer) => void): unknown;
   once(event: "end", listener: () => void): unknown;
   off(event: "data", listener: (chunk: Buffer) => void): unknown;
