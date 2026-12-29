@@ -5,6 +5,7 @@ import { Command } from "commander";
 import { registerApprovalCliCommands } from "../../src/approvals/approvalCliCommands.js";
 import { listApprovalRequests } from "../../src/approvals/approvalChainStore.js";
 import { decideApprovalForIntent } from "../../src/approvals/approvalEngine.js";
+import { waitingList } from "../../src/approvals/waitingList.js";
 import { approvalCallFor } from "../../src/evidence/sessionAudit.js";
 import YAML from "yaml";
 import { aiDestinations, aisSchema } from "../../src/residency/allowedAis.js";
@@ -166,7 +167,10 @@ test("two people allow an AI elsewhere at one exact address, and another server,
   await at(bonn);
   expect(ask(bonn).verdict).toBe("allowed");
   await at(dallas);
+  const change = "Change where OpenAI may answer: OpenAI at " + dallas + " instead of " + bonn;
   const second = await allowed(people, rules, [openai], { openai: dallas }, async id => {
+    // The question in the terminal takes its words from this list.
+    expect(waitingList(workspace).items).toContainEqual(expect.objectContaining({ id, toolName: "residency.allowed-ais", summary: change }));
     expect(await shownInTerminal(workspace, id)).not.toContain("example.org");
     const { call } = JSON.parse(await shownInTerminal(workspace, id, people.bob));
     expect(call.title).toContain("OpenAI at " + dallas + " instead of " + bonn);
@@ -178,7 +182,7 @@ test("two people allow an AI elsewhere at one exact address, and another server,
     }
     await at(dallas);
   });
-  expect(second.title).toBe("Change where OpenAI may answer: OpenAI at " + dallas + " instead of " + bonn);
+  expect(second.title).toBe(change);
   for (const read of [second.paper.ais, second.waiting]) expect(read).toEqual([expect.objectContaining({ address: dallas, addressBefore: bonn })]);
   expect(ask(dallas).verdict).toBe("allowed");
   expect(records(workspace).at(-1)).toContain(`"address":"${dallas}","addressBefore":"${bonn}"`);
