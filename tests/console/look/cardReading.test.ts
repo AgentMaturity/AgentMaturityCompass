@@ -1,15 +1,19 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { apiGet } from "../../../src/console/assets/api.js";
 import { cardOf, forgetCards, readCard } from "../../../src/console/assets/chat/surfaces/cards.js";
 
-vi.mock("../../../src/console/assets/chat/bar.js", () => ({ field: () => document.getElementById("c-in"), write: vi.fn(), keepDraft: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/made.js", () => ({ shutMade: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/programView.js", () => ({ scope: vi.fn() }));
-vi.mock("../../../src/console/assets/chat/slash.js", () => ({ leaveSlash: vi.fn() }));
-vi.mock("../../../src/console/assets/look/boxes.js", () => ({ bookmark: () => vi.fn() }));
-vi.mock("../../../src/console/assets/self/reads.js", () => ({ stillHere: vi.fn() }));
-vi.mock("../../../src/console/assets/api.js", () => ({ apiGet: vi.fn() }));
-afterEach(() => { forgetCards(); vi.resetAllMocks(); });
+import * as bar from "../../../src/console/assets/chat/bar.js";
+import * as made from "../../../src/console/assets/chat/made.js";
+
+beforeEach(() => {
+  vi.spyOn(bar, "write").mockImplementation(() => {});
+  vi.spyOn(bar, "keepDraft").mockImplementation(() => {});
+  vi.spyOn(made, "shutMade").mockImplementation(() => {});
+});
+vi.mock("../../../src/console/assets/api.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../src/console/assets/api.js")>(), apiGet: vi.fn()
+}));
+afterEach(() => { forgetCards(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 const card = { surface: "a4", agentId: "default", state: "look", brief: "One", says: "Owner's project", facts: [], steps: [], page: "./a4", at: null };
 
 test("a card still on the way at sign-out stays out of the next session", async () => {
@@ -35,4 +39,25 @@ test("Ask the AI attaches the counts while the person still sees the project", a
     expect(draw.mock.calls[0]![0].files[0].text).toContain("1 in progress");
     expect(cardOf("a4")).toEqual(card);
   } finally { forgetCard(); vi.unstubAllGlobals(); }
+});
+
+// TypeScript infers only the null default of the page script's optional AI.
+const readForChat = readCard as (surface: string, forAi: boolean, chat: {
+  helpers?: boolean; ai?: { provider: string; model: string } | null
+}) => ReturnType<typeof readCard>;
+
+test.each([true, false])("the page tells Enforce whether helpers are on in this chat (%s)", async helpers => {
+  const enforce = { ...card, surface: "enforce", page: "./ai-rules" };
+  vi.mocked(apiGet).mockResolvedValue({ data: { card: enforce } });
+  expect(await readForChat("enforce", false, { helpers })).toEqual(enforce);
+  expect(apiGet).toHaveBeenCalledWith("/api/v1/surfaces/enforce?agentId=default&helpers=" + (helpers ? "on" : "off"));
+});
+
+test("Shield names the AI of this chat only when the person asks for the card", async () => {
+  const ai = { provider: "ollama", model: "letters:3" };
+  vi.mocked(apiGet).mockResolvedValue({ data: { card: { ...card, surface: "shield" } } });
+  await readForChat("shield", false, { ai });
+  await readForChat("shield", true, { ai });
+  expect(apiGet).toHaveBeenNthCalledWith(1, "/api/v1/surfaces/shield?agentId=default&ai=ollama%2Fletters%3A3");
+  expect(apiGet).toHaveBeenNthCalledWith(2, "/api/v1/surfaces/shield?agentId=default&view=counts");
 });

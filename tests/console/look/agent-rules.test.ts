@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { states } from "./pageStates.js";
 import { view } from "../../../src/console/assets/run/rules.js";
 import { screen, ok } from "./runBrowser.js";
@@ -83,4 +83,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("agent-rules", async ({ 
 }, async page => {
   await page.locator('main a[href="./house-rules"]').click();
   await page.waitForURL("**/house-rules");
+});
+
+test.each(["#own", "", "#house"])("the link to an agent's own rules opens that section only for #own (%s)", hash => {
+  const own = { agentId: "agent0", state: "signed", kinds: [{ actionClass: "READ_ONLY",
+    house: { outcome: "runs" }, agent: { outcome: "blocked" } }] };
+  vi.stubGlobal("location", { hash });
+  try {
+    const page = String(view({ ...states()[0], own }));
+    const section = page.match(/<details id="own"[^>]*>/)?.[0];
+    expect(section).toBeDefined();
+    expect(section?.includes("open")).toBe(hash === "#own");
+  } finally { vi.unstubAllGlobals(); }
 });

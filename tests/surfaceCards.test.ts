@@ -1,8 +1,13 @@
+import * as rules from "../src/rules/listView.js";
+import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
+import { surfaces } from "../src/setup/chat-commands/surfaces.js";
+import { at } from "./settings/home.js";
+import { ownWorkspace } from "./settings/workspace.js";
 import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { handleSurfacesRoute } from "../src/api/surfacesRouter.js";
 import { fleetAgentsDir } from "../src/fleet/paths.js";
 import { readFleet } from "../src/surfaces/read/fleet.js";
@@ -79,4 +84,32 @@ test("the score card links to the requested agent and refuses a similar name", a
     handleSurfacesRoute(p, m, req, res, { workspace: project }), project, "GET", "/api/v1/surfaces/score?agentId=" + agent);
   expect((await score("desk")).json?.data.card).toMatchObject({ agentId: "desk", page: "./agent?agent=desk" });
   expect((await score("desk2")).status).toBe(404);
+});
+
+describe("the rules of the current chat", () => {
+  ownWorkspace();
+
+  test.each([true, false])("the page and /enforce show the same permission when helpers are on (%s)", async enabled => {
+    const project = at.project, agentId = "default";
+    const current = rules.rulesView(project);
+    vi.spyOn(rules, "rulesView").mockReturnValue({ ...current, rows: [
+      { id: "read", title: "Read", on: true, sentence: "Yes, without a question", action: null },
+      { id: "helpers", title: "Ask helpers", on: true, sentence: "Yes, without a question", action: null }
+    ] });
+    const path = "/api/v1/surfaces/enforce?helpers=" + (enabled ? "on" : "off");
+    const result = await callRoute((p, m, req, res) => handleSurfacesRoute(p, m, req, res,
+      { workspace: project, roles: new Set(["OWNER"]) }), project, "GET", path);
+    const label = enabled ? "Without a question" : "Off in this chat";
+    const value = enabled ? "Read, Ask helpers" : "Ask helpers";
+    expect(result.json?.data.card).toMatchObject({
+      facts: expect.arrayContaining([{ label, value }]),
+      steps: expect.arrayContaining([expect.objectContaining({ page: "./agent-rules?agent=default#own" })])
+    });
+    const lines: string[] = [];
+    const show = (text: string): void => { lines.push(text.trim().replace(/\s+/g, " ")); };
+    const chat = { workspace: project, agentId, model: null, provider: "stub", say: show, log: show,
+      switches: () => enabled ? [] : ["--no-delegate"], pick: () => Promise.resolve(null) };
+    await surfaces.find(command => command.name === "enforce")!.run("", chat as unknown as ChatCommandView);
+    expect(lines).toContain(`${label} ${value}`);
+  });
 });
