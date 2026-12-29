@@ -53,7 +53,7 @@ An operator sees when AMC last made a copy, and that it is older than the days i
 
 If the records name a missing file, AMC copies what remains. It counts missing files separately from files the signed copy rules leave out. Run `amc verify` in the original folder to see which records name missing files. Checking the signed copy confirms the files it contains. Restoring it cannot bring back an absent file.
 
-The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It leaves the copy alone and reports a wrong password or a damaged copy. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
+The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It leaves the copy alone and reports a wrong password or a damaged copy. You can keep using the page meanwhile. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
 
 **Get it back** shows the command `amc backup open <name>`. Run it or `amc backup try <name>` from a folder set up by this AMC. AMC records the check there. An empty folder or one from an earlier AMC cannot do that. On another computer, run `amc init` in a separate empty folder first.
 

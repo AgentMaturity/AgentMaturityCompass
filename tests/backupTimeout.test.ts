@@ -1,18 +1,24 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkerOptions } from "node:worker_threads";
+import { gzipSync } from "node:zlib";
 import { beforeEach, expect, test, vi } from "vitest";
 import { handleKeepingRoute } from "../src/api/keepingRouter.js";
 import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
-import { listCopies, makeCopy } from "../src/ops/backup/copyDesk.js";
-import * as tar from "../src/security/safeTarArchive.js";
+import { copyFolder, listCopies, makeCopy } from "../src/ops/backup/copyDesk.js";
 import { unlockVault } from "../src/vault/vault.js";
 import { callRoute } from "./helpers/routeCall.js";
 import { at } from "./settings/home.js";
 import { ownWorkspace } from "./settings/workspace.js";
 
-// Start the built copy worker. Only the chosen tar call reports a timeout.
-const stall = vi.hoisted(() => ({ call: 0, deadline: "" }));
+// Start the built copy worker. Only the chosen tar call reports a timeout, and the first one can take a while.
+const stall = vi.hoisted(() => ({ call: 0, hold: 0, deadline: "" }));
+vi.mock("node:child_process", async original => {
+  const module = await original<typeof import("node:child_process")>();
+  return { ...module, spawnSync: vi.fn(module.spawnSync) };
+});
 vi.mock("node:worker_threads", async original => {
   const threads = await original<typeof import("node:worker_threads")>();
   class CopyWorker extends threads.Worker {
@@ -24,7 +30,9 @@ vi.mock("node:worker_threads", async original => {
         const run = child.spawnSync;
         let call = 0;
         child.spawnSync = (name, ...args) => {
-          if (name !== "tar" || ++call !== ${stall.call}) return run(name, ...args);
+          if (name !== "tar") return run(name, ...args);
+          if (++call === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${stall.hold});
+          if (call !== ${stall.call}) return run(name, ...args);
           writeFileSync(${JSON.stringify(stall.deadline)}, String(args[1].timeout));
           return { error: { code: "ETIMEDOUT" }, stderr: Buffer.from("private location") };
         };
@@ -40,7 +48,7 @@ ownWorkspace();
 beforeEach(() => {
   vi.stubEnv("HOME", at.home);
   unlockVault(at.project);
-  stall.call = 0;
+  stall.call = stall.hold = 0;
   stall.deadline = join(at.home, "deadline");
 });
 const password = "fixture-copy-password";
@@ -50,17 +58,16 @@ const send = (file?: string) => {
     at.project, "POST", "/api/v1/keeping/copies" + (file ? "/try" : ""), { file, password });
 };
 
-test.each([1, 2, 5])("Settings reports the time allowed for archive call %i", async call => {
+test.each([1, 2, 4])("Settings reports the time allowed for archive call %i", async call => {
   const records = join(at.project, ".amc", "records");
   mkdirSync(records, { recursive: true });
-  writeFileSync(join(records, "large"), Buffer.alloc(2 * 1024 ** 2));
+  writeFileSync(join(records, "large"), randomBytes(2 * 1024 ** 2));
   stall.call = call;
   const result = await send();
   expect(result.status).toBe(409);
   expect(result.json).toMatchObject({ code: "COPY_TIMEOUT" });
   const seconds = Number(readFileSync(stall.deadline, "utf8")) / 1000;
-  if (call === 1) expect(seconds).toBeGreaterThan(60);
-  else expect(seconds).toBe(60);
+  expect(seconds).toBeGreaterThan(60);
   expect(result.json?.error).toContain(`timed out after ${seconds} seconds. Try again when the computer is less busy.`);
   expect(result.body).not.toContain("private location");
   expect(listCopies(at.project)).toEqual([]);
@@ -68,13 +75,35 @@ test.each([1, 2, 5])("Settings reports the time allowed for archive call %i", as
 
 test("trying a copy reports a timeout separately from a wrong password or damaged file", async () => {
   const { file } = await makeCopy(at.project, password);
-  const read = tar.readTarGzipFiles;
-  vi.spyOn(tar, "readTarGzipFiles").mockImplementation((bytes, label, limits) => {
-    if (label === "backup payload") throw new tar.ArchiveTimeout(73, label);
-    return read(bytes, label, limits);
-  });
+  stall.call = 1;
   const result = await send(file);
   expect(result.status).toBe(409);
   expect(result.json).toMatchObject({ code: "COPY_TIMEOUT" });
-  expect(result.json?.error).toContain("timed out after 73 seconds. Try again when the computer is less busy.");
+  expect(result.json?.error).toContain("timed out after 60 seconds. Try again when the computer is less busy.");
+});
+
+test("Studio answers others while it looks into a copy", async () => {
+  const { file } = await makeCopy(at.project, password);
+  stall.hold = 1_000;
+  let answers = 0;
+  const others = setInterval(() => { answers++; }, 20);
+  try { expect((await send(file)).status).toBe(200); } finally { clearInterval(others); }
+  expect(answers).toBeGreaterThan(10);
+});
+
+test("trying a prepared file starts no archive program and blames the file", async () => {
+  const { file } = await makeCopy(at.project, password);
+  // Its only entry claims to be 8 GB large.
+  const entry = Buffer.alloc(1536);
+  entry.write("manifest.json", 0);
+  entry.write("77777777777", 124);
+  entry.write("0", 156);
+  writeFileSync(join(copyFolder(), file), gzipSync(entry));
+  stall.call = 1;
+  vi.mocked(spawnSync).mockClear();
+  const result = await send(file);
+  expect(result.status).toBe(409);
+  expect(result.json).toMatchObject({ code: "COPY_BROKEN", error: expect.not.stringContaining("busy") });
+  expect(vi.mocked(spawnSync)).not.toHaveBeenCalled();
+  expect(existsSync(stall.deadline)).toBe(false);
 });

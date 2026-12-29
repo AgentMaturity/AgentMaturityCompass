@@ -32,7 +32,7 @@ import { canonicalSigningKey, signingKeyId } from "../../keys/algorithmPolicy.js
 import { withEphemeralHighWater } from "../../keys/highWater.js";
 import { buildVerifierReport, checkDigestSignature, envelopePublicKey, untrustedReasons, verdictExitCode, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../../trust/index.js";
 import { boundedFile } from "../../standard/externalEvidenceFiles.js";
-import { ArchiveTimeout, createTarGzipArchive, readTarGzipFiles } from "../../security/safeTarArchive.js";
+import { createTarGzipArchive, readSmallArchive, readTarGzipFiles } from "../../security/safeTarArchive.js";
 import { backupFileState, captureBackupOutput, sameBackupFile } from "./backupOutput.js";
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../../keys/purposePublication.js";
 import { assertKeysetComplete, assertKeysetRestorable, boundProviderKey } from "../../keys/keyset.js";
@@ -50,7 +50,7 @@ import { withPins, workspaceSelfTrust } from "../../trust/trustContext.js";
 import { assertProtectedBackupCopy } from "./protectedBackup.js";
 import { realWorkspace, withBackupDeletion, withOwnScratch } from "./backupDeletion.js";
 import { physicalPathWithMissingSuffix, isWithin } from "../../utils/pathSafety.js";
-import { backupLimits, BackupReadError, checkBackupBytes, checkSelection } from "./backupLimits.js";
+import { backupLimits, BackupReadError, checkBackupBytes, checkSelection, couldNotLook } from "./backupLimits.js";
 import { captureChatFiles, captureFiles } from "./chatSnapshot.js";
 import { checkBundle, packPayload } from "./copyWorker.js";
 
@@ -533,7 +533,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
 }
 
 function loadBundle(bytes: Buffer): (path: string) => Buffer | undefined {
-  const files = readTarGzipFiles(bytes, "backup bundle", backupLimits);
+  const files = readSmallArchive(bytes, "backup bundle", backupLimits);
   const root = files.has("manifest.json") ? "" :
     [...files.keys()].find(path => /^[^/]+\/manifest\.json$/.test(path))?.slice(0, -"manifest.json".length) ?? "";
   return path => files.get(root + path)?.bytes;
@@ -595,18 +595,17 @@ export function plannedCopyMissing(workspace: string, folder: string, file: stri
 }
 
 function inspectBundle(params: VerifyBackupInput, purpose: "recovery" | "replacement" | "plan", bytes: Buffer) {
-  const errors: string[] = [], signatures: IssuerAdmission[] = [];
+  const errors: string[] = [], signatures: IssuerAdmission[] = [], sha256 = sha256Hex(bytes);
   let files: ReturnType<typeof readTarGzipFiles> | null = null;
   let manifest: BackupManifest | null = null;
   const finish = () => {
-    const report = buildVerifierReport({ artifact: { kind: "backup", path: resolve(params.backupFile), sha256: sha256Hex(bytes) },
+    const report = buildVerifierReport({ artifact: { kind: "backup", path: resolve(params.backupFile), sha256 },
       context: params.trust, integrityErrors: errors, signatures, anchoring: { status: "not-applicable", detail: null } });
     return { verification: { ok: report.trusted, errors, manifest, report }, files };
   };
   let read: ReturnType<typeof loadBundle>;
   try { read = loadBundle(bytes); } catch (error) {
-    if (purpose !== "recovery" && error instanceof ArchiveTimeout) throw error;
-    if (purpose === "plan" && error instanceof Error && error.cause !== undefined) throw error;
+    if (purpose !== "recovery" && couldNotLook(error)) throw error;
     errors.push(`backup bundle extract failed: ${String(error)}`);
     return finish();
   }
@@ -627,7 +626,7 @@ function inspectBundle(params: VerifyBackupInput, purpose: "recovery" | "replace
     const payloadSha = sha256Hex(encrypted);
     if (payloadSha !== manifest.payload.payloadSha256) errors.push("payload sha mismatch");
     if (payloadDigest.toString("utf8").trim() !== payloadSha) errors.push("payload.sha256 file mismatch");
-    if (purpose === "plan") return finish();
+    if (purpose === "plan" || (purpose === "replacement" && verdictExitCode(finish().verification.report) === 1)) return finish();
     const passphrase = params.passphrase ?? backupPassphraseFromEnv();
     if (!passphrase || passphrase.length === 0) {
       errors.push("backup passphrase required for full verification");
@@ -635,12 +634,12 @@ function inspectBundle(params: VerifyBackupInput, purpose: "recovery" | "replace
     }
     try {
       const decrypted = decryptBackupPayload({ encrypted, passphrase, envelope: manifest.payload.encryption as BackupEncryptionEnvelope });
-      files = readTarGzipFiles(decrypted, "backup payload", backupLimits);
+      files = readTarGzipFiles(decrypted, "backup payload", backupLimits, errors.length === 0);
       errors.push(...verifyDecryptedFiles(files, manifest));
       // Comparing a prior output before replacement needs byte integrity only. Its checkpoint can have advanced.
       if (!errors.length && purpose === "recovery") errors.push(...verifyControlCheckpoints(files, params.checkpointWorkspace));
     } catch (error) {
-      if (purpose === "replacement" && error instanceof ArchiveTimeout) throw error;
+      if (purpose === "replacement" && error instanceof Error && error.cause !== undefined) throw error; // A wrong password has a code of its own.
       errors.push(`payload decrypt failed: ${String(error)}`);
     }
     return finish();

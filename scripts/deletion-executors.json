@@ -1958,7 +1958,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:04c09e657b2051e2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 753,
+      "line": 752,
       "call": "rmSync",
       "source": "if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });",
       "status": "gated",
@@ -1968,7 +1968,7 @@
     {
       "siteId": "src/ops/backup/copyPlan.ts:deleteVaultSecret:edab1dde2c4ec59a:1",
       "path": "src/ops/backup/copyPlan.ts",
-      "line": 59,
+      "line": 58,
       "call": "deleteVaultSecret",
       "source": "if (!deleteVaultSecret(workspace, SECRET)) return;",
       "status": "non-data-exempt",
@@ -1977,7 +1977,7 @@
     {
       "siteId": "src/ops/backup/copyPlan.ts:unlinkSync:31d3f915000832b5:1",
       "path": "src/ops/backup/copyPlan.ts",
-      "line": 69,
+      "line": 68,
       "call": "unlinkSync",
       "source": "withBackupDeletion([realpathSync(workspace)], \"backup.copy-plan-tidy\", () => { for (const { file } of old) unlinkSync(join(folder, file)); });",
       "status": "gated",

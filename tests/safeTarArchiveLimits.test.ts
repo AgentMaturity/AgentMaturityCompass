@@ -6,9 +6,10 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  assertSafeTarMemberPath, createTarGzipArchive, extractValidatedTarGzipArchive, inspectTarGzipArchive, readTarGzipFiles, type TarArchiveLimits
+  assertSafeTarMemberPath, createTarGzipArchive, extractValidatedTarGzipArchive, inspectTarGzipArchive, readSmallArchive, readTarGzipFiles, type TarArchiveLimits
 } from "../src/security/safeTarArchive.js";
 
 vi.mock("node:child_process", async original => {
@@ -84,7 +85,7 @@ describe("safe tar archive limits", () => {
     expect(tar).not.toHaveBeenCalled();
   });
 
-  it("uses packed bytes for both listings and extraction to memory and disk", () => {
+  it("gives an archive from outside a minute for each step, and more only after its signature was checked", () => {
     const source = join(root, "source"), file = join(root, "copy.tgz"), destination = join(root, "out");
     mkdirSync(source);
     mkdirSync(destination);
@@ -99,19 +100,77 @@ describe("safe tar archive limits", () => {
     expect(readTarGzipFiles(bytes, "fixture", limits).get("data")?.bytes.equals(data)).toBe(true);
     extractValidatedTarGzipArchive({ file, label: "fixture", limits, destination });
     expect(readFileSync(join(destination, "data")).equals(data)).toBe(true);
+    expect(readTarGzipFiles(bytes, "fixture", limits, true).size).toBe(199);
     // The count is known after the first listing.
     expect(tar.mock.calls.map(call => call[2])).toMatchObject(
-      [61, 62, 62, 61, 62, 62].map(seconds => ({ timeout: seconds * 1000, killSignal: "SIGKILL" }))
+      [60, 60, 60, 60, 60, 60, 61, 62, 62].map(seconds => ({ timeout: seconds * 1000, killSignal: "SIGKILL" }))
     );
   });
 
   it("stops a stalled program and reports the archive deadline even without error text", async () => {
     const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
     const tar = vi.mocked(spawnSync);
-    tar.mockImplementationOnce((_command, _args, options) =>
+    const stalled = () => tar.mockImplementationOnce((_command, _args, options) =>
       actual.spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], { ...options, timeout: 100 }));
-    expect(() => readTarGzipFiles(Buffer.from("fixture"), "backup", LIMITS)).toThrow(/backup.*timed out after 60 seconds/);
+    stalled();
+    // Nobody checked this file. It can be at fault, so nothing is said about the computer.
+    expect(() => readTarGzipFiles(Buffer.from("fixture"), "backup", LIMITS)).toThrow(/backup.*timed out after 60 seconds$/);
     expect(tar.mock.results.at(-1)?.value).toMatchObject({ signal: "SIGKILL", error: { code: "ETIMEDOUT" } });
+    stalled();
+    expect(() => readTarGzipFiles(Buffer.from("fixture"), "backup", LIMITS, true)).toThrow(/timed out after 60 seconds\. Try again when the computer is less busy\./);
+  });
+
+  const small = (file: string | Buffer, limits = { ...LIMITS, maxListingBytes: 100_000 }) =>
+    readSmallArchive(typeof file === "string" ? readFileSync(file) : file, "fixture", limits);
+
+  it.each([["the archive program of this computer", []], ["pax", ["--format=pax"]], ["ustar", ["--format=ustar"]]])(
+    "reads the few files of a copy without the archive program, as packed by %s", (_name, format) => {
+      archive("copy", { "root/list.json": "{}", "root/keys/one.pub": "key", "root/locked": "x".repeat(700), "root/empty": "" });
+      const file = join(root, "again.tgz");
+      expect(spawnSync("tar", [...format, "-czf", file, "-C", join(root, "src-copy"), "."]).status).toBe(0);
+      const tar = vi.mocked(spawnSync);
+      tar.mockClear();
+      const files = small(file);
+      expect(tar).not.toHaveBeenCalled();
+      // A Mac packs what it notes about a file as a file of its own.
+      const own = [...files].filter(([path]) => !/(?:^|\/)\._/.test(path)).map(([path, { bytes }]) => [path, bytes.toString()]);
+      expect(Object.fromEntries(own)).toEqual({ "root/list.json": "{}", "root/keys/one.pub": "key", "root/locked": "x".repeat(700), "root/empty": "" });
+    });
+
+  it("refuses a prepared file at the first entry above the limit and never calls that a fault of the computer", () => {
+    // One entry, spelled by hand: the name, the size in the twelve bytes from 124, and the type.
+    const entry = (name: string, size: string | Buffer, body = "", type = "0"): Buffer => {
+      const head = Buffer.alloc(512);
+      head.write(name, 0);
+      Buffer.from(size).copy(head, 124);
+      head.write(type, 156);
+      return Buffer.concat([head, Buffer.from(body), Buffer.alloc(-body.length & 511)]);
+    };
+    const list = entry("list.json", "00000000002", "{}");
+    expect(small(gzipSync(list)).get("list.json")?.bytes.toString()).toBe("{}");
+    const tar = vi.mocked(spawnSync);
+    tar.mockClear();
+    for (const [file, why] of [
+      [gzipSync(entry("list.json", "77777777777")), "member size exceeds the 100000-byte limit"],
+      // A size with its first bit set is spelled in bytes, because it is larger than the usual digits can say.
+      [gzipSync(entry("list.json", Buffer.from("800000000400000000000000", "hex"))), "member size exceeds the 100000-byte limit"],
+      [gzipSync(entry("list.json", "00000300000", "{}")), "is cut off"],
+      [gzipSync(entry("list.json", "", "", "2")), "member size exceeds"],
+      [gzipSync(entry("list.json", "00000000000", "", "2")), "unsupported link or special archive type"],
+      [gzipSync(entry("note", "00000000020", "16 path=../other", "x")), "unsupported link or special archive type"],
+      [gzipSync(entry("../list.json", "00000000002", "{}")), "escapes the extraction root"],
+      [gzipSync(Buffer.concat([list, list])), "duplicate member paths"],
+      [gzipSync(Buffer.alloc(1_000_000)), "failed to unpack fixture"],
+      [gzipSync(list).subarray(0, 40), "failed to unpack fixture"],
+      [Buffer.concat([Buffer.from("BZh9"), Buffer.alloc(100)]), "failed to unpack fixture"],
+      [Buffer.alloc(LIMITS.maxCompressedBytes + 1), "compressed size exceeds"]
+    ] as const) {
+      const refused = (() => { try { return small(file); } catch (error) { return error as Error; } })();
+      expect.soft(refused).toMatchObject({ message: expect.stringContaining(why) });
+      expect.soft(refused).not.toHaveProperty("code");
+      expect.soft((refused as Error).cause).toBeUndefined();
+    }
+    expect(tar).not.toHaveBeenCalled();
   });
 
   it("treats ./ and ./. as the archive root", () => {

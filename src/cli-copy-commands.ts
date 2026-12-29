@@ -9,7 +9,7 @@ import { copyPassword, inspectable, newCopyPassword, nobodyToAsk } from "./cli/c
 import { copyFolder, listCopies, newPlace, readBack } from "./ops/backup/copyDesk.js";
 import { readContainedStream } from "./utils/containedFs.js";
 import { boundedRead } from "./utils/boundedRead.js";
-import { backupBusy, BackupReadError, BackupSizeError } from "./ops/backup/backupLimits.js";
+import { backupBusy, BackupReadError, BackupSizeError, COPY_NOT_READ, couldNotLook } from "./ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "./security/safeTarArchive.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
@@ -62,7 +62,7 @@ async function open(file: string, opts: { to?: string; pubkey?: string }): Promi
   try {
     const manifest = printBackup(backupFile);
     signedHere = manifest.workspace.pathHint === realpathSync(workspace); key = manifest.signing.auditorFingerprint;
-  } catch (error) { return wrong(error instanceof ArchiveTimeout ? error.advice : "This file is not a copy that AMC made, or it is damaged."); }
+  } catch (error) { return wrong(couldNotLook(error) ? COPY_NOT_READ : "This file is not a copy that AMC made, or it is damaged."); }
   let trust = signedHere ? backupReplacementTrust(workspace)
     : loadTrustContext(opts.pubkey ? { pubkey: { path: resolve(opts.pubkey), purposes: ["artifact-seal"] } } : {});
   if (!signedHere && !opts.pubkey) {
@@ -151,7 +151,9 @@ async function tryOne(file: string): Promise<void> {
   const place = placeOf(file);
   if (!existsSync(place)) return wrong(`There is no file ${place}. To see the copies on this computer: amc backup list`);
   if (nobodyToAsk() || !await opensKey(process.cwd())) return;
-  say(readBack(process.cwd(), place, await copyPassword()));
+  const password = await copyPassword();
+  try { say(readBack(process.cwd(), place, password)); }
+  catch (error) { wrong(error instanceof ArchiveTimeout ? error.advice : couldNotLook(error) ? COPY_NOT_READ : inspectable(error)); }
 }
 
 export function registerCopyCommands(backup: Command): void {

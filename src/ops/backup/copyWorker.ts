@@ -9,13 +9,15 @@ import { sha256Hex } from "../../utils/hash.js";
 import { MACHINE_STATE_ROOT_ENV, stateRootEnv } from "../../utils/machineStateRoots.js";
 import { encryptBackupPayload, type BackupEncryptionEnvelope } from "./backupCrypto.js";
 import { backupLimits, BackupReadError, BackupSizeError, checkBackupBytes } from "./backupLimits.js";
+import type { OpenedCopy } from "./copyDesk.js";
 import { checkedCopy, type CheckedCopy } from "./verifyBackupPayload.js";
 
 type Payload = { envelope: BackupEncryptionEnvelope; payloadSha: string };
 type Checked = { archiveSha256: string; backupId: string; readBack: CheckedCopy };
 type Comparison = { workspace: string; folder: string; files: readonly string[]; missing: number; trust: TrustContext };
+type Trial = { workspace: string; backupFile: string; passphrase: string; trust: TrustContext };
 type Job = ({ temp: string; passphrase: string } & ({ stage: "payload" } | { stage: "bundle"; workspace: string; trust: TrustContext }))
-  | ({ stage: "compare" } & Comparison);
+  | ({ stage: "compare" } & Comparison) | ({ stage: "try" } & Trial);
 
 /** Studio keeps its signing keys. The comparison reads existing copies without their passwords. */
 function beside<T>(job: Job): Promise<T> {
@@ -78,11 +80,20 @@ export async function recoveryCopy(input: Comparison, background = false): Promi
   return best;
 }
 
+/** Opens a copy while Studio goes on answering. The file can come from anybody who reaches the folder. */
+export function tryBeside(input: Trial): Promise<OpenedCopy> {
+  return beside({ ...input, stage: "try" });
+}
+
+async function perform(job: Job): Promise<unknown> {
+  if (job.stage === "compare") return recoveryCopy(job);
+  if (job.stage === "payload") return packPayload(job.temp, job.passphrase);
+  if (job.stage === "bundle") return checkBundle(job.temp, job.passphrase, job.workspace, job.trust);
+  return (await import("./copyDesk.js")).openCopy(job);
+}
+
 if (!isMainThread && workerData?.amcCopy) {
-  const { amcCopy: job } = workerData as { amcCopy: Job };
-  const work = job.stage === "compare" ? recoveryCopy(job) : job.stage === "payload"
-    ? packPayload(job.temp, job.passphrase) : checkBundle(job.temp, job.passphrase, job.workspace, job.trust);
-  void work.then(result => parentPort?.postMessage({ result }), error => parentPort?.postMessage({
+  void perform((workerData as { amcCopy: Job }).amcCopy).then(result => parentPort?.postMessage({ result }), error => parentPort?.postMessage({
     timeoutSeconds: error instanceof ArchiveTimeout ? error.seconds : undefined,
     unreadable: error instanceof BackupReadError, size: error instanceof BackupSizeError ? error.size : undefined
   }));

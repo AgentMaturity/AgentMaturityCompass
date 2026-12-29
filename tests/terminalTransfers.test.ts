@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { registerCopyCommands } from "../src/cli-copy-commands.js";
+import { COPY_NOT_READ } from "../src/ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "../src/security/safeTarArchive.js";
 import { registerSkillCarryCommands } from "../src/cli-skills-carry.js";
 import { registerSettingsSetsCommands } from "../src/cli-settings-sets-commands.js";
@@ -164,8 +165,9 @@ test("backup open requires a new directory and passes foreign key trust for read
     })
     .mockReturnValue({ workspace: { pathHint: "other" }, signing: { auditorFingerprint: "fixture" } });
   expect(await run("backup", "open", file)).toContain("damaged");
-  io.manifest.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
-  expect(await run("backup", "open", file)).toContain("timed out after 61 seconds. Try again when the computer is less busy.");
+  const notNow = () => { throw Object.assign(new Error("private place"), { code: "EACCES" }); };
+  io.manifest.mockImplementationOnce(notNow);
+  expect((await run("backup", "open", file)).trim()).toBe(COPY_NOT_READ);
   expect(await run("backup", "open", file, "--pubkey", file, "--to", root)).toContain("writes over nothing");
   expect(io.restore).not.toHaveBeenCalled();
   io.restore.mockResolvedValue({
@@ -198,6 +200,10 @@ test("backup open requires a new directory and passes foreign key trust for read
   expect(process.exitCode).toBe(1);
   io.read.mockReturnValue({ whole: false, wrongPassword: true });
   expect(await run("backup", "try", file)).toContain("not the password");
+  io.read.mockImplementationOnce(notNow);
+  expect((await run("backup", "try", file)).trim()).toBe(COPY_NOT_READ);
+  io.read.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
+  expect((await run("backup", "try", file)).trim()).toBe("The archive tool timed out after 61 seconds. Try again when the computer is less busy.");
 });
 
 test("skill previews require a separate decision for taking only the chosen files", async () => {

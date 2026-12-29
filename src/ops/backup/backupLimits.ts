@@ -29,6 +29,10 @@ export class BackupReadError extends Error {
   constructor() { super("AMC could not read the whole copy. Try again with a new file."); }
 }
 
+/** AMC could not look: it may not read the file now, or time or memory ran out. That says nothing about the copy in it. */
+export const couldNotLook = (error: unknown): boolean => error instanceof Error && ("code" in error || error.cause !== undefined);
+export const COPY_NOT_READ = "AMC could not read the file just now. Check that you may read it, then try again.";
+
 export const BACKUP_BUSY = "Others work in this folder now. Try again in a minute.";
 export const SETUP_BUSY = "AMC is updating or using this folder. Wait for setup and other work to finish, then try again.";
 export function backupBusy(error: unknown): boolean {

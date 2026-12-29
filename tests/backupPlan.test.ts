@@ -165,24 +165,23 @@ test("a system failure stops the comparison of older copies", () => {
   vi.spyOn(contained, "readContained").mockImplementationOnce(() => { throw Object.assign(new Error("busy"), { code: "EMFILE" }); });
   expect.soft(check).toThrow("busy");
   const cause = Object.assign(new Error(), { code: "EAGAIN" });
-  vi.spyOn(tar, "readTarGzipFiles").mockImplementationOnce(() => { throw new Error("could not start", { cause }); });
+  vi.spyOn(tar, "readSmallArchive").mockImplementationOnce(() => { throw new Error("could not start", { cause }); });
   expect(check).toThrow("could not start");
 });
 
-test.each(["timeout", "changed listing"])("the plan reports the new copy and keeps every file after a %s during comparison", async problem => {
+test.each(["failure", "changed listing"])("the plan reports the new copy and keeps every file after a %s during comparison", async problem => {
   const [file] = records(1);
   const tick = daily();
   const whole = await tick();
   renameSync(file!, join(at.home, "held"));
   const previous = await tick();
-  const timeout = new tar.ArchiveTimeout(73);
   vi.spyOn(worker, "recoveryCopy").mockImplementationOnce(async () => {
-    if (problem === "timeout") throw timeout;
+    if (problem === "failure") throw new Error("fixture");
     const then = new Date(Date.now() - 4 * day);
     utimesSync(path(whole.file), then, then);
     return null;
   });
-  const latest = await tick(problem === "timeout" ? timeout.advice : "AMC could not tidy up the older copies.");
+  const latest = await tick("AMC could not tidy up the older copies.");
   expect(latest.summary).toContain("missing 1 file");
   expect(names()).toEqual([latest.file, previous.file, whole.file]);
 }, 60_000);

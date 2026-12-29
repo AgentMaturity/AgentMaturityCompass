@@ -24,7 +24,7 @@ export function keepingOperations(): Paths {
       responses: { ...refused, "400": { description: "The password is too short." },
         "409": { description: "For COPY_BUSY check whether the copy exists before retrying. For COPY_TOO_LARGE check the files with amc backup preview. For COPY_TIMEOUT try again when the disk is less busy. A lock or a hold can also prevent a copy." } } },
     { method: "POST", path: "/keeping/copies/try", sessionOnly: true, nativeIntent: true, summary: "Open a copy with its password and compare its files",
-      description: "The copy stays as it is. COPY_TIMEOUT means the check ran out of time.", body: only({ file: text, password: text }),
+      description: "The copy stays as it is. COPY_TIMEOUT means the check ran out of time. COPY_FAILED means that AMC could not read the file just now.", body: only({ file: text, password: text }),
       data: full({ file: text, files: integer, madeTs: integer, summary, current: { ...flag, description: "False when the copy is older than the rules and holds that count now. AMC then takes it out for reading only." } }),
       responses: { ...refused, "404": { description: "No copy with this name in the folder." } } },
     { method: "POST", path: "/keeping/copies/plan", sessionOnly: true, nativeIntent: true, summary: "Make a copy by itself every day or every week while AMC runs", body: only({ every: { enum: ["day", "week"] }, keep: { type: "integer", minimum: 2, maximum: 60 }, password: text }),

@@ -4,7 +4,6 @@ import { realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { DeletionDenied } from "../../residency/deletionGate.js";
-import { ArchiveTimeout } from "../../security/safeTarArchive.js";
 import { StepRefusal } from "../../studio/localOwner.js";
 import { deleteVaultSecret, getVaultSecret, setVaultSecret } from "../../vault/vault.js";
 import { isVaultLockedError } from "../../vault/vaultLockedError.js";
@@ -96,7 +95,7 @@ async function look(workspace: string, allowed: () => boolean): Promise<void> {
     attempts.set(workspace, { failed: null, last });
   } catch (error) {
     if (isVaultLockedError(error)) return; // The page says that AMC is locked.
-    const why = error instanceof ArchiveTimeout ? error.advice : error instanceof StepRefusal ? error.message
+    const why = error instanceof StepRefusal ? error.message
       : last ? "AMC could not tidy up the older copies." : "AMC could not make the planned copy.";
     attempts.set(workspace, { ...(last && { last }), failed: { ts: Date.now(), why } });
   }

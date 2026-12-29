@@ -11,9 +11,11 @@ import { StepRefusal } from "../../studio/localOwner.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { isVaultLockedError } from "../../vault/vaultLockedError.js";
+import type { TrustContext } from "../../trust/index.js";
 import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
 import { backupReplacementTrust, BackupPublicationIncompleteError, createBackupAsync, inspectBackup } from "./backupEngine.js";
-import { BACKUP_BUSY, backupBusy, BackupReadError, BackupSizeError } from "./backupLimits.js";
+import { BACKUP_BUSY, backupBusy, BackupReadError, BackupSizeError, COPY_NOT_READ, couldNotLook } from "./backupLimits.js";
+import { tryBeside } from "./copyWorker.js";
 import { checkedCopy, type CheckedCopy } from "./verifyBackupPayload.js";
 
 export const COPY_PASSWORD_LENGTH = 10;
@@ -47,23 +49,27 @@ export function listCopies(workspace: string): CopyCard[] {
   }).sort((a, b) => b.madeTs - a.madeTs);
 }
 
-type ReadBack = CheckedCopy | { whole: false; wrongPassword: boolean };
+export type OpenedCopy = CheckedCopy | { whole: false; wrongPassword: boolean };
 /**
  * Opens a copy of this workspace and compares every file in it with its signed list. `current` is false for a whole copy that
  * is older than the rules and holds that count now: AMC gives such a copy back for reading only.
  */
-export function readBack(workspace: string, backupFile: string, passphrase?: string): ReadBack {
+export function openCopy({ workspace, backupFile, passphrase, trust }: { workspace: string; backupFile: string; passphrase?: string; trust: TrustContext }): OpenedCopy {
   let opened: ReturnType<typeof inspectBackup>;
-  // An archive that somebody cut off throws before anything can be compared.
-  try { opened = inspectBackup({ backupFile, passphrase, trust: backupReplacementTrust(workspace) }, "replacement"); }
+  try { opened = inspectBackup({ backupFile, passphrase, trust }, "replacement"); }
   catch (error) {
-    if (error instanceof ArchiveTimeout) throw refusal(error);
+    if (couldNotLook(error)) throw error;
     return { whole: false, wrongPassword: false };
   }
   const { verification: { ok, errors, manifest }, files } = opened;
   if (!ok || !manifest || !files) return { whole: false, wrongPassword: errors.length === 1 && errors[0]!.startsWith("payload decrypt failed") };
-  recordRecoverySample(workspace, "backup", true, manifest.createdTs);
   return checkedCopy(manifest, files, workspace);
+}
+
+export function readBack(workspace: string, backupFile: string, passphrase?: string): OpenedCopy {
+  const back = openCopy({ workspace, backupFile, passphrase, trust: backupReplacementTrust(workspace) });
+  if (!("wrongPassword" in back)) recordRecoverySample(workspace, "backup", true, back.madeTs);
+  return back;
 }
 
 function refusal(error: unknown): StepRefusal {
@@ -131,9 +137,16 @@ const copyAt = (workspace: string, file: string): string | null => listCopies(wo
 export function tryCopy(workspace: string, file: string, password: string): Promise<{ file: string; files: number; madeTs: number; current: boolean; summary: string }> {
   const place = copyAt(workspace, file);
   if (place === null) throw new StepRefusal(404, "COPY_GONE", "This copy is not in the folder any more. Open the page again.");
-  return alone(() => {
-    const back = readBack(workspace, place, password.trim());
-    if (!("wrongPassword" in back)) return { file, files: back.files, madeTs: back.madeTs, current: back.current, summary: back.summary };
+  return alone(async () => {
+    let back: OpenedCopy;
+    try { back = await tryBeside({ workspace, backupFile: place, passphrase: password.trim(), trust: backupReplacementTrust(workspace) }); }
+    catch (error) {
+      throw error instanceof ArchiveTimeout ? refusal(error) : new StepRefusal(409, "COPY_FAILED", COPY_NOT_READ);
+    }
+    if (!("wrongPassword" in back)) {
+      recordRecoverySample(workspace, "backup", true, back.madeTs);
+      return { file, files: back.files, madeTs: back.madeTs, current: back.current, summary: back.summary };
+    }
     if (back.wrongPassword) throw new StepRefusal(403, "COPY_PASSWORD_WRONG", "This is not the password of this copy.");
     throw new StepRefusal(409, "COPY_BROKEN", "This copy is damaged, or another workspace signed it. Do not count on it, and make a new one.");
   });

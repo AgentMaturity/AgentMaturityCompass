@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 import { handleKeepingRoute } from "../src/api/keepingRouter.js";
@@ -6,7 +6,7 @@ import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
 import * as copies from "../src/ops/backup/copyDesk.js";
 import * as engine from "../src/ops/backup/backupEngine.js";
 import * as worker from "../src/ops/backup/copyWorker.js";
-import { BACKUP_BUSY, BackupReadError, BackupSizeError } from "../src/ops/backup/backupLimits.js";
+import { BACKUP_BUSY, BackupReadError, BackupSizeError, COPY_NOT_READ } from "../src/ops/backup/backupLimits.js";
 import { DeletionDenied } from "../src/residency/deletionGate.js";
 import { endPlan, planState, setPlan, watchCopyPlan } from "../src/ops/backup/copyPlan.js";
 import { sealRestore } from "../src/ops/backup/sealRestore.js";
@@ -43,6 +43,11 @@ test("a locked copy can be opened by name only for its workspace", async () => {
   expect(() => copies.tryCopy(at.project, "../" + card.file, password)).toThrow(/not in the folder/);
   await expect(copies.tryCopy(at.project, card.file, "wrong password")).rejects.toMatchObject({ code: "COPY_PASSWORD_WRONG" });
   expect(await copies.tryCopy(at.project, card.file, password)).toMatchObject({ files: card.files, madeTs: card.madeTs, summary: card.summary });
+  // That AMC may not read the file now says nothing about the copy in it.
+  const place = join(copies.copyFolder(), card.file);
+  chmodSync(place, 0);
+  await expect(copies.tryCopy(at.project, card.file, password)).rejects.toMatchObject({ code: "COPY_FAILED", message: COPY_NOT_READ });
+  chmodSync(place, 0o600);
 });
 
 test("Studio answers while it checks the files and lists a copy only after a full read", async () => {
