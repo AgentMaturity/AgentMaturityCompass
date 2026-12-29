@@ -43,6 +43,7 @@ export function steps(list, finished = false, id = "", task = null, again = fals
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
     ${finished && !task?.folderCopy && list.some(siteClosed) && html`<p class="c-reach">A command could not reach a web site, because it is closed. ${again && owner(getCurrentUser())
       ? html`<button type="button" class="btn quiet" data-act="reach-open">Open the site…</button>` : html`<a class="link" href="./ai-rules#reach">See which one</a>`}</p>`}
+    ${finished && !task?.folderCopy && [...new Set(list.flatMap(step => step.missed ?? []))].map(name => html`<p class="c-reach"><span><code>${name}</code> has a value where AMC runs, but commands do not get it.</span> <a class="link" href="./ai-rules#names">Values for commands</a></p>`)}
     ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`} ${again && list.some(step => step.refused?.again) && html`open`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
 
