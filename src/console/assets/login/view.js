@@ -2,7 +2,7 @@ import { html } from "../look/html.js";
 import { btn, face } from "../look/kit.js";
 import { seal } from "../look/parts/seal.js";
 import { companyLine } from "../look/parts/company.js";
-import { dial, startView } from "../look/parts/start.js";
+import { dial, startView, waitsBehind } from "../look/parts/start.js";
 import { owner } from "../self/facts.js";
 import { loginHelp } from "../loginView.js";
 import { codesAdvice } from "../ownerCheck.js";
@@ -50,7 +50,7 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
 
 function password({ step, host, demo, team, company, companies = [], onlyCompany, refused }) {
   const command = step === "command";
-  return lock(command ? "Make your account" : "Welcome back.", html`
+  return lock(command ? "Make your account" : waitsBehind(new URLSearchParams(location.search).get("next"))?.title ?? "Welcome back.", html`
     ${command && html`<p>Keep AMC running. In another terminal in this workspace, type <code>amc account</code>.
       Open the link it gives you. If you have already made your account, sign in below.</p>
       <details><summary>Set up an owner by hand</summary><p>In the workspace folder run
