@@ -480,6 +480,7 @@ function accountPassword(meta: Fields, who: string): string | null {
   const account = name(meta.username) ?? "an account", madeBy = name(meta.passwordFrom), actor = object(meta.actor), by = object(actor.by);
   if (meta.action === "add" && madeBy) return `${who} made the account of ${account} and its first password.`;
   if (meta.action !== "password") return null;
+  if (actor.kind === "spare-code") return `${account} got a new password with a spare code, typed in a terminal.`; // AMC cannot tell who typed it
   if ((actor.userId ?? by.userId) !== meta.userId) return `${name(by.username) ?? who} set a new password for ${account}.`;
   return madeBy ? `${account} chose a password of their own. ${madeBy} had made the one before.` : `${account} changed their password.`;
 }
