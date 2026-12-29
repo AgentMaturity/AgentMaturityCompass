@@ -12,11 +12,12 @@ import { companyNamed } from "./nativeFirstUseGuide.js";
 import { rowPicker } from "./starterAi.js";
 import { plainLines } from "./terminalChoices.js";
 
-/** A copy goes on as its chat was begun, except for what the person typed. */
+/** A copy goes on as its chat was begun, except for what the person typed. For the AI of another company only what limits the chat stays. */
 function inACopy<T extends Partial<NativeChatOptions>>(workspace: string, typed: T, sessionId: string): T {
   const copy = { ...typed, forkFrom: sessionId }, { settings } = chatBegun(workspace, sessionId);
-  return settings === null || (typed.provider !== undefined && (companyNamed(typed.provider) ?? typed.provider) !== settings.provider) ? copy
-    : withChatSettings({ ...copy, tools: typed.tools ?? settings.tools }, settings);
+  if (settings === null) return copy;
+  const { tools, onlyTools, stop, helpers } = settings, same = typed.provider === undefined || (companyNamed(typed.provider) ?? typed.provider) === settings.provider;
+  return withChatSettings({ ...copy, tools: typed.tools ?? tools }, same ? settings : { tools, onlyTools, stop, helpers });
 }
 
 /** What the person typed, with the chat to go on with. Null when there is none or the person takes none. A chat that another window has open is never taken away from it. */
