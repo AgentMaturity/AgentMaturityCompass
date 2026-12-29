@@ -60,8 +60,11 @@ export function comesBackByItself(argv: readonly string[], typed: readonly strin
   });
 }
 
-function filled(reading: ChatContextReading | null): string {
-  if (reading === null || reading.promptTokens === null) return "nothing is in it yet.";
+function filled({ facts, summary, context: reading }: ShortStatus): string {
+  if (facts.sessionId === null && facts.forkFrom === null) return "nothing is in it yet.";
+  // The terminal keeps its last reading across /new, /resume and /fork.
+  if (facts.forkFrom !== null || summary?.sessionId !== facts.sessionId || reading === null || reading.promptTokens === null)
+    return "AMC knows after the next answer how full it is.";
   if (reading.windowTokens === null || reading.windowTokens <= 0) return "AMC does not know how much this AI reads at once. Set the size with ai.memory-size.";
   const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
   return `about ${full}% of what this AI reads at once.${full >= 60 ? " /compact makes the chat shorter." : ""}`;
@@ -87,7 +90,8 @@ export interface ShortStatus {
 /** Prose is `say`, a line with a command is `copy`: it stays in one piece. */
 export type StatusLine = { readonly say: string } | { readonly copy: string };
 
-export function shortStatus({ facts, toolset, summary, context, commands }: ShortStatus): StatusLine[] {
+export function shortStatus(status: ShortStatus): StatusLine[] {
+  const { facts, toolset, summary, commands } = status;
   const { workspace, route, plan } = facts, { earlier } = chatRuleNotice(workspace, route.guide.agentId, route.tools);
   const may = limits(toolset, earlier !== undefined), month = monthLine(workspace, terminalPerson(workspace), route);
   return [
@@ -97,7 +101,7 @@ export function shortStatus({ facts, toolset, summary, context, commands }: Shor
     { say: `Your yes: ${plan ?? earlier ?? whoSaysYes(route)}` },
     ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
     ...chatLimitLines(route).map(say => ({ say })),
-    { say: `How full: ${filled(context)}` },
+    { say: `How full: ${filled(status)}` },
     { say: `Used: ${summary === null ? "no answer yet" : usageInWords(summary.usage, costsNothing(workspace, route))}.${month === null ? "" : ` ${month}`}` },
     ...(commands === null ? [{ say: "Nothing is recorded yet. The record begins with your first question." }]
       : [{ copy: `Go on later: ${commands.resume}` }, { copy: `Check the record: ${commands.check}` }]),
