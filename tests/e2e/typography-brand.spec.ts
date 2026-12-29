@@ -181,6 +181,14 @@ test("a table keeps its words in one piece, and a link in a sentence looks like 
   }
 });
 
+test("the note of the blog stands in the column of its posts, and a badge carries no bullet", async ({ page }) => {
+  await page.goto(`${baseUrl}/blog.html`);
+  const edges = (selector: string) => page.locator(selector).first().evaluate(box => [box.getBoundingClientRect().left, box.getBoundingClientRect().right]);
+  expect(await edges(".editor-note")).toEqual(await edges(".blog-card"));
+  await page.goto(`${baseUrl}/a4.html`);
+  await expect(page.locator(".labels li").first()).toHaveCSS("list-style-type", "none");
+});
+
 test("with less motion the demo shows its whole recording at once and stays still", async ({ browser }) => {
   const page = await browser.newPage({ reducedMotion: "reduce" });
   await page.goto(`${baseUrl}/demo.html`);
