@@ -10,6 +10,7 @@ import { agentMarker, askBeforeSigning } from "../vault/operatorContext.js";
 import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
 import { McpScopeError } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
+import { reviewTogether } from "./mcpAddReviewCli.js";
 
 /**
  * `amc mcp bring`: copies the tool programs that Claude Code, Codex and the open folder's .mcp.json name. The page "Bring
@@ -89,7 +90,10 @@ export function registerMcpBringCommand(mcp: Command): void {
         if (opts.json) { console.log(jsonForTerminal({ ok: left.length === 0, found: listed.map(asJson), copied, left })); }
         else {
           for (const { name, why } of left) console.error(`${shown(name)} was not copied. ${why}`);
-          for (const { id, keys } of copied) console.log([`Copied ${id}. It is off until you allow its tools.`, ...keys.map(key => `  Save its key: amc credentials set ${key}`), `  Look at its tools: amc mcp review ${id}`].join("\n"));
+          // One that waits for its key would not start, so a person looks at it when the key is there.
+          const now = person ? copied.filter(one => one.keys.length === 0) : [];
+          for (const one of copied) console.log([`Copied ${one.id}. It is off until you allow its tools.`, ...one.keys.map(key => `  Save its key: amc credentials set ${key}`), ...(now.includes(one) ? [] : [`  Look at its tools: amc mcp review ${one.id}`])].join("\n"));
+          if (now.length > 0) await reviewTogether(workspace, now.map(one => one.id));
           if (copied.length === 0 && listed.length > 0) console.log(coming.length === 0 || person ? NOTHING : `${NOTHING} Type amc mcp bring in a terminal and choose, or add --yes.`);
         }
         if (left.length > 0) process.exitCode = 1;

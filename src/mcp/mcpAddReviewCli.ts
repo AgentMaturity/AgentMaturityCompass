@@ -6,16 +6,17 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
-import type { LoadedNativeMcpConfiguration, NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ActionClass } from "../types.js";
-import { earlierYes, jsonForTerminal, kindsOf, MCP_ADD_DEFAULT_CLASS, mcpAddReviewLines, ownYes, pagesBefore, pagesOf, readsPages, selectMcpTools, shownServerText, toolsIn, withPages, type McpAddSelection } from "./mcpAddReview.js";
+import { askBeforeSigning } from "../vault/operatorContext.js";
+import { earlierYes, jsonForTerminal, kindsOf, MCP_ADD_DEFAULT_CLASS, mcpAddReviewLines, ownYes, pagesBefore, pagesOf, readsPages, savedStart, selectMcpTools, shownServerText, toolsIn, withPages, type McpAddSelection } from "./mcpAddReview.js";
 import { whyMcpFailed } from "./mcpCheck.js";
 import { mcpKindsHere, startingKind, tooFewHere } from "./mcpLook.js";
-import { McpReviewStopped, mcpConfigForEveryFolder, nameQuestion, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
+import { McpReviewStopped, mcpConfigForEveryFolder, nameQuestion, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead, type McpYes } from "./mcpReviewSteps.js";
 import { mcpKeysOf } from "./mcpRemove.js";
 import { MCP_USE_UNREADABLE, mcpInUse, mcpKeptOff, switchMcp } from "./mcpUse.js";
-import { writeScopedMcpConfig, type ScopedMcpConfig } from "./mcpScopes.js";
+import { findScopedMcp, scopedMcpDirs, writeScopedMcpConfig, type ScopedMcpConfig } from "./mcpScopes.js";
 import { changesSinceYes, mcpChangeLines } from "./mcpWords.js";
 import { nativeMcpFailureDiagnostics, type NativeMcpCatalog } from "./nativeMcpClient.js";
 import { nativeMcpAllowsUnchangedSubset } from "./nativeMcpReviewPin.js";
@@ -52,7 +53,7 @@ export const signInAtTerminal = (id: string): McpSignInPerson => ({
   mayRegister: host => askYes(nameQuestion(id, host))
 });
 
-type StopReview = (message: string, code?: string) => void;
+type StopReview = (message: string, code?: string) => null;
 type Discovered = McpToolsRead & { readonly input: McpAddReviewInput };
 
 async function discoverMcpReview(input: McpAddReviewInput, say: (line: string) => void, stop: StopReview): Promise<Discovered | null> {
@@ -101,16 +102,18 @@ async function discoverMcpReview(input: McpAddReviewInput, say: (line: string) =
   return null;
 }
 
-/** A program of the folder that nobody allowed here: the whole start and the names of its keys, before anything runs. */
-function mayStart({ again, scope, config, yes }: McpAddReviewInput, say: (line: string) => void): boolean | Promise<boolean> {
-  if (!again || ownYes(scope, again)) return true;
+/** A program of the folder that nobody allowed here: the whole start and the names of its keys, before anything runs. False: there is nothing to ask. */
+function saysStart({ again, scope, config }: McpAddReviewInput, say: (line: string) => void): boolean {
+  if (!again || ownYes(scope, again)) return false;
   const { server } = config, keys = mcpKeysOf({ config }), whole = (text: string) => shownServerText(text, 4_096);
   say(`${server.id} is saved in this folder, and nobody allowed it here${again.here === "changed" ? " as it stands now" : ""}. This is what AMC would ${server.transport === "streamable-http" ? "call" : "start"}:`);
   if (server.transport === "streamable-http") say(`  Address: ${whole(server.url)}`);
   else for (const [name, text] of [["Program", server.command], ...(server.args ?? []).map((one, at) => [`Argument ${at + 1}`, one === "" ? "(empty)" : one])]) say(`  ${name}: ${whole(text!)}`);
   say(keys.length === 0 ? "It gets no saved key." : `It gets ${keys.length === 1 ? "this saved key" : "these saved keys"} of yours: ${keys.join(", ")}. Something else may use ${keys.length === 1 ? "it" : "them"} too.`);
-  return yes || askYes(`${server.transport === "streamable-http" ? "Call" : "Start"} it once to read its tools? Type yes, anything else to stop: `);
+  return true;
 }
+const mayStart = async (input: McpAddReviewInput, say: (line: string) => void): Promise<boolean> => !saysStart(input, say) || input.yes
+  || askYes(`${input.config.server.transport === "streamable-http" ? "Call" : "Start"} it once to read its tools? Type yes, anything else to stop: `);
 
 /** All tools, or the named ones. A second look keeps out what the person left out before, and names what is new. */
 function chosenTools(input: McpAddReviewInput, catalog: NativeMcpCatalog, say: (line: string) => void): McpAddSelection {
@@ -122,12 +125,22 @@ function chosenTools(input: McpAddReviewInput, catalog: NativeMcpCatalog, say: (
   return selectMcpTools(catalog, names.filter(name => !known.has(name) || grants?.some(grant => grant.name === name)), "you left it out before");
 }
 
-export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise<void> {
+/** A program whose tools the person has read, before their yes. */
+interface Looked {
+  readonly input: McpAddReviewInput; readonly discovery: Discovered; readonly standing: McpYes | null; readonly selection: McpAddSelection; readonly actionClass: ActionClass;
+  readonly say: (line: string) => void; readonly stop: StopReview;
+}
+const manyTools = (count: number): string => `${count} tool${count === 1 ? "" : "s"}`;
+const CHATS_END = "Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.";
+
+/** Everything before the yes: AMC starts the program once and shows its tools. Null when it ends there, and the person knows why. `agreed`: they said yes to the start already. */
+async function lookAt(given: McpAddReviewInput, agreed = false): Promise<Looked | null> {
   let input = given.scope === "user" ? { ...given, config: mcpConfigForEveryFolder(given.config, given.workspace, given.again?.file.config.pin?.launch) } : given;
   const say = (line: string) => { if (input.json) process.stderr.write(`${line}\n`); else console.log(line); };
   const stop = (message: string, code = "mcp-add-not-allowed") => {
     if (input.json) console.log(JSON.stringify({ ok: false, code, message, path: input.path, reviewed: false }, null, 2)); else console.error(message);
     process.exitCode = 1;
+    return null;
   };
   const snapshot = loadVerifiedToolsConfigSnapshot(input.workspace, undefined, { contained: true }), policy = snapshot.config;
   // The allowlist is per folder. New review pins also bind to the workspace signing authority.
@@ -135,14 +148,15 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (!snapshot.signatureValid || !policy) {
     return stop(`This folder's tool policy (.amc/tools.yaml) does not verify (${snapshot.reason ?? "unknown reason"}), so no tool can be added to it. ${unreviewed(input)}`);
   }
-  if (!await mayStart(input, say)) return stop(unreviewed(input));
+  if (!agreed && !await mayStart(input, say)) return stop(unreviewed(input));
+  await askBeforeSigning(input.workspace, input.again ? "mcp review" : "mcp add", input.again ? "Nothing was allowed." : "Nothing was saved.");
   const discovery = await discoverMcpReview(input, say, stop);
-  if (!discovery) return;
+  if (!discovery) return null;
   input = discovery.input;
   const { catalog } = discovery, { again } = input, id = input.config.server.id;
   // Nothing changed since the yes that the file holds, so this folder can say yes to the same bytes.
   const standing = again?.asSaved && ownYes(input.scope, again) && sameMcpReview(again.file, input.config, discovery) ? standingMcpYes(again.file) : null;
-  if (standing && again!.allowed) { say(`${id} is allowed in this folder already, and nothing changed since your yes.`); return; }
+  if (standing && again!.allowed) { say(`${id} is allowed in this folder already, and nothing changed since your yes.`); return null; }
   let selection: McpAddSelection, actionClass = standing?.actionClass ?? input.actionClass ?? MCP_ADD_DEFAULT_CLASS;
   try {
     selection = standing?.selection ?? chosenTools(input, catalog, say);
@@ -150,7 +164,6 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
     const kept = selection.granted.map(tool => ({ ...tool, actionClass: tool.actionClass ?? kinds.find(({ name }) => name === tool.name)?.actionClass ?? input.actionClass ?? begins(tools.get(tool.name)!) }));
     if (!standing) ({ selection, actionClass } = kindsOf({ ...selection, granted: kept }, actionClass));
   } catch (error) { return stop(`${(error as Error).message} ${unreviewed(input)}`); }
-  const count = toolsIn(selection), tools = `${count} tool${count === 1 ? "" : "s"}`;
   const changes = changesSinceYes(input.scope, again, catalog);
   if (earlierYes(input.scope, again).pin && !changes) say("Its tools are the same as at your yes.");
   for (const line of changes ? mcpChangeLines(changes) : []) say(line);
@@ -168,17 +181,53 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (input.config.server.sampling === true) say("This program may also ask your AI in a terminal chat. AMC shows you each request first.");
   if (input.allowUnchangedSubset) say("When some of its tools change later, AMC goes on with the ones that stayed the same.");
   if (selection.granted.length === 0) return stop(`No tool can be allowed. ${unreviewed(input)}`);
-  say("Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.");
   const staysOff = mcpInUse(input.workspace, input.credentialsHome) === "damaged" ? MCP_USE_UNREADABLE : mcpKeptOff(`${input.scope}:${id}`, input.credentialsHome)?.words;
   say(staysOff === undefined ? `After your yes, each new chat in this folder starts ${id}. To stop that: amc mcp off ${id}` : `Your yes does not switch ${id} on. ${staysOff}`);
-  const allowed = input.yes || await askYes(`Allow ${tools}${readsPages(selection) ? ", and its pages for reading" : ""}? Type yes to sign, anything else to stop: `);
-  if (!allowed) return stop(unreviewed(input));
+  return { input, discovery, standing, selection, actionClass, say, stop };
+}
+
+export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise<void> {
+  const looked = await lookAt(given);
+  if (looked === null) return;
+  const { input, selection, say, stop } = looked;
+  say(CHATS_END);
+  if (input.yes || await askYes(`Allow ${manyTools(toolsIn(selection))}${readsPages(selection) ? ", and its pages for reading" : ""}? Type yes to sign, anything else to stop: `)) await allow(looked);
+  else stop(unreviewed(input));
+}
+
+/** Saved programs that a person chose together: one yes starts each of them once, and one yes allows the tools of all that answered. */
+export async function reviewTogether(workspace: string, names: readonly string[]): Promise<void> {
+  const dirs = scopedMcpDirs(workspace), one = names.length === 1, later = (left: readonly string[]): void => { for (const name of left) console.log(`Look at its tools later: amc mcp review ${name}`); };
+  const inputs = names.map((name): McpAddReviewInput => {
+    const { path, sha256, scope, here, signatureValid } = findScopedMcp(workspace, name, dirs), saved = { file: loadNativeMcpConfiguration(path, sha256, { noFollow: true }), signatureValid };
+    return { workspace, dirs, scope, path, config: savedStart(scope, saved), only: undefined, kinds: earlierYes(scope, saved).grants ?? [], yes: false, json: false, again: { ...saved, allowed: here === "allowed", asSaved: true, here } };
+  });
+  const say = (line: string): void => { console.log(line); };
+  for (const input of inputs) { say(""); saysStart(input, say); }
+  say(`${one ? "This program runs" : "These programs run"} with your rights. ${one ? "It" : "They"} can read files outside this folder and use the network.`);
+  if (!await askYes(`Start ${one ? "it" : "each"} once now to read ${one ? "its" : "their"} tools? Type yes, or press Enter to do it later: `)) { later(names); return; }
+  const read: Looked[] = [];
+  for (const input of inputs) { say(""); const looked = await lookAt(input, true); if (looked !== null) read.push(looked); }
+  if (read.length === 0) return;
+  say(`\n${CHATS_END}`);
+  const count = read.reduce((sum, { selection }) => sum + toolsIn(selection), 0), pages = read.some(({ selection }) => readsPages(selection));
+  if (!await askYes(`Allow ${manyTools(count)}${read.length === 1 ? "" : ` of ${read.length} programs`}${pages ? ", and the pages for reading" : ""}? Type yes to sign, anything else to stop: `)) { say("Nothing was allowed."); later(read.map(({ input }) => input.config.server.id)); return; }
+  for (const looked of read) { say(""); await allow(looked); }
+}
+
+/** After the yes: signs the tools for this folder and switches the program on. */
+async function allow({ input, discovery, standing, selection, actionClass, say, stop }: Looked): Promise<void> {
+  const { catalog } = discovery, id = input.config.server.id, tools = manyTools(toolsIn(selection));
+  // As it stands now: the program before this one changed it, or somebody else did.
+  const { signatureValid, config: policy } = loadVerifiedToolsConfigSnapshot(input.workspace, undefined, { contained: true });
+  if (!signatureValid || !policy) { stop(`The rules of this folder (.amc/tools.yaml) changed while you read. ${unreviewed(input)}`); return; }
   let saved: Awaited<ReturnType<typeof saveMcpYes>>;
   const yes = standing ?? prepareMcpYes(input, discovery, selection, actionClass, input.allowUnchangedSubset === true);
   try { saved = await saveMcpYes(input, policy, yes, catalog); }
   catch (error) {
     if (!(error instanceof McpReviewStopped)) throw error;
-    return stop(`The pinned review or tool policy could not be signed (is the vault unlocked? amc vault unlock). ${unreviewed(input)}`, "mcp-add-signing-refused");
+    stop(`The pinned review or tool policy could not be signed (is the vault unlocked? amc vault unlock). ${unreviewed(input)}`, "mcp-add-signing-refused");
+    return;
   }
   const { path, sha256, signaturePath, pinState, pinLabel, evidenceSession } = saved;
   // The yes stands. Whether each new chat starts it is a second thing, and one that can be switched later.

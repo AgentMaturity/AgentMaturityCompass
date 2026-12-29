@@ -93,7 +93,7 @@ const READS = new Set(["sandbox sites", "sandbox servers", "rules folders", "rul
   "workorder list", "workorder show", "workorder verify", "integrations source observe", "pass list"]);
 
 /** Governance paths that first look what is there. They ask when something will be signed (askBeforeSigning), so a look needs no keys. */
-const LATER = new Set(["bring", "mcp bring", "rules bring"]);
+const LATER = new Set(["bring", "mcp bring", "mcp review", "rules bring"]);
 
 /** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
 const ACCOUNT_DECLINED = "AMC left your account unchanged. Type amc account again. Then answer y to continue.";
