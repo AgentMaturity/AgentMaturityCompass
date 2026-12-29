@@ -73,7 +73,7 @@ import { isCovered } from "./look/coverRule.js";
 import { asideActs } from "./chat/aside.js";
 import { nameTab } from "./look/notices.js";
 import { forgetThoughts, readThoughts, workActs } from "./chat/workSeen.js";
-import { notice as noticeWish, rememberActs } from "./chat/remember.js";
+import { answered, notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
 import { keepTick, talk } from "./chat/talk.js";
 import { fromAddress } from "./chat/setups.js";
@@ -479,6 +479,11 @@ const acts = {
   ...projectActs,
   ...wayActs,
   ...rememberActs,
+  "offer-agent"(index, button, api) {
+    answered(api);
+    api.draw({ fresh: false });
+    return makeActs["agent-make"](index, button, api);
+  },
   ...planActs,
   ...planEditActs,
   ...wayMenuActs, ...everyChatActs, ...neededActs,

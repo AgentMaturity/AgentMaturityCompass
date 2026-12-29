@@ -26,7 +26,7 @@ import { longLine, nearLine } from "./near.js";
 import { stopLine, stopWords } from "./stopAt.js";
 import { failCard } from "./fails.js";
 import { folderNote } from "./folderNote.js";
-import { rememberCard } from "./remember.js";
+import { agentCard, rememberCard } from "./remember.js";
 import { webLine } from "./web.js";
 import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
@@ -234,7 +234,7 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard({ ...now.fail, short: canShorten(now, now.task), copy: canCopy(now) && now.task.taskId }, later(now))}${last && now.card}</li>`;
+    last && !waits && said && agentCard(turn, index)}${last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard({ ...now.fail, short: canShorten(now, now.task), copy: canCopy(now) && now.task.taskId }, later(now))}${last && now.card}</li>`;
 }
 
 /**
