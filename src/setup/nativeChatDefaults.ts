@@ -10,6 +10,7 @@ import { withoutUnfit } from "../cli/fineFlags.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { canSummarise } from "../llm/thinkingSummary.js";
 import { waitingMcp } from "../mcp/mcpForChat.js";
+import { hooksNote } from "../extensions/hooksLeftThere.js";
 import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
 import { FINE_IDS } from "../settings/chat/fine.js";
@@ -210,7 +211,7 @@ export const NOT_ABOUT_ME = "The AI gets nothing that AMC knows about you. The r
 export function startNotes(workspace: string, tools: string, told: ChatTold, credentialsHome?: string): readonly string[] {
   const first = [...versionNote(workspace), ...(told.aboutMe ? [] : [NOT_ABOUT_ME])];
   if (tools !== "workspace") return first;
-  const waits = settingsOf(terminalPerson(workspace), { workspace }).get("start.tips") ? waitingMcp(workspace, credentialsHome) : [];
+  const waits = settingsOf(terminalPerson(workspace), { workspace }).get("start.tips") ? [...waitingMcp(workspace, credentialsHome), ...hooksNote(workspace)] : [];
   return [...first, ...instructionNote(workspace), ...waits];
 }
 /** What the program that asks the AI has to know of it. */

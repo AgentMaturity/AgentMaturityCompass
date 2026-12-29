@@ -46,15 +46,19 @@ export function mcpWaiting(workspace: string, saved: readonly ScopedMcpConfig[],
     folder: folderToolsToBring(workspace, scopedMcpDirs(workspace, credentialsHome)) };
 }
 
+/** What the file .mcp.json of this folder still holds, in one sentence for the terminal. */
+const inFolder = (folder: number | null): readonly string[] => folder === 0 ? [] : [folder === null ? "This folder has a file .mcp.json for tool programs. To see what AMC can take over: amc mcp bring"
+  : folder === 1 ? "The file .mcp.json of this folder names a tool program that AMC does not have yet. To see it and take it over: amc mcp bring"
+    : `The file .mcp.json of this folder names ${folder} tool programs that AMC does not have yet. To see them and take them over: amc mcp bring`];
+export const folderMcpNote = (workspace: string, credentialsHome?: string): readonly string[] => inFolder(folderToolsToBring(workspace, scopedMcpDirs(workspace, credentialsHome)));
+
 /** The same in sentences for the start of a chat in the terminal. */
 export function waitingMcp(workspace: string, credentialsHome?: string): readonly string[] {
   const { look: [first, ...more], folder } = mcpWaiting(workspace, listScopedMcpConfigs(workspace, scopedMcpDirs(workspace, credentialsHome)).entries, credentialsHome);
   return [
     ...(first === undefined ? [] : [more.length === 0 ? `The tool program ${first.id} waits for your look before an AI can use it: amc mcp review ${first.scope}:${first.id}`
       : `${more.length + 1} tool programs wait for your look before an AI can use them: amc mcp list`]),
-    ...(folder === 0 ? [] : [folder === null ? "This folder has a file .mcp.json for tool programs. To see what AMC can take over: amc mcp bring"
-      : folder === 1 ? "The file .mcp.json of this folder names a tool program that AMC does not have yet. To see it and take it over: amc mcp bring"
-        : `The file .mcp.json of this folder names ${folder} tool programs that AMC does not have yet. To see them and take them over: amc mcp bring`])
+    ...inFolder(folder)
   ];
 }
 

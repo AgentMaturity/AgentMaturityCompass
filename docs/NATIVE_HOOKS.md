@@ -50,7 +50,7 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 
 **In a chat on the page.** When a hook stops a step, the step says "A hook stopped it" and shows the words of the hook. It also says when the hook is one of yours for all folders. When AMC cannot use a whole hooks file as it is now, the step says whether it is the one of this folder or yours for all folders. When a hook refuses a question, a card says so and leads to the page Hooks.
 
-**In the terminal chat.** `/hooks` says whether the hooks of the folder run, each hook as a sentence, and when a change counts. It decides nothing. **Read again** on the page reads the folder anew.
+**In the terminal chat.** `/hooks` says whether the hooks of the folder run, each hook as a sentence, and when a change counts. It decides nothing. **Read again** on the page reads the folder anew. When Claude Code or Codex has hooks for this folder that nobody took over, the first lines of a chat say so, because they do not run in AMC.
 
 **Make a hook by a form.** Press **New hook**. Two hooks are ready:
 
