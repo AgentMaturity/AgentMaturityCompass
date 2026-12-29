@@ -18,6 +18,16 @@ const rules = { problem: null, digest, privateChats: true, commands: off, closed
 const me = (role: string) => ({ userId: "u1", username: "mia", roles: [role], nativeCsrfToken: "t" });
 const draw = (state: object) => String(view({ me: me("OWNER"), rules, message: "", ...state }));
 
+test("the rules link back to the chat and its agent only when a chat sent the person here", () => {
+  expect(draw({})).not.toContain("Back to the chat");
+  vi.stubGlobal("location", { search: "?agent=writer&chat=notes%26more&other=one" });
+  try {
+    const page = draw({});
+    expect(page).toContain('href="./chat?agent=writer&amp;chat=notes%26more"');
+    expect(page).toContain("Back to the chat");
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("six rows stand in the simple view, and the table of all tools under Pro", () => {
   const page = draw({}), [simple, pro] = [page.slice(0, page.indexOf('<div class="pro">')), page.slice(page.indexOf('<div class="pro">'))];
   for (const name of names) expect(simple).toContain(`<h2>${name}</h2>`);
