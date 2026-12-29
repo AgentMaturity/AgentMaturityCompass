@@ -38,7 +38,7 @@ import {
 } from "./passportStore.js";
 import { publishPassportRevocation } from "./passportRevocationList.js";
 import { computePassportExpiresTs } from "./passportConstants.js";
-import { verifyPassportArtifactFile, verifyPassportWorkspace } from "./passportVerifier.js";
+import { verifyPassportArtifactFile, verifyPassportWorkspace, type PassportVerifyResult } from "./passportVerifier.js";
 import { loadTrustContext, workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { untrustedReasons } from "../trust/verifierReport.js";
 
@@ -309,7 +309,9 @@ export function passportVerifyForApi(params: {
 }
 
 /** A passport that a person chose in the browser, in base64. AMC checks a copy of its own and keeps none. `signedHere`: this folder made it. */
-export function passportVerifyBytesForApi({ workspace, data, trust }: { workspace: string; data: string; trust: TrustContext }) {
+export function passportVerifyBytesForApi({ workspace, data, trust }: {
+  workspace: string; data: string; trust: TrustContext;
+}): PassportVerifyResult & { signedHere: boolean } {
   const copies = mkdtempSync(join(tmpdir(), "amc-passport-check-"));
   try {
     const file = join(copies, "chosen.amcpass");
