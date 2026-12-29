@@ -7,7 +7,7 @@ import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stale, stillHere, workspace } from "../self/reads.js";
 import { dayWords, endOfDay, lasting, password, signInName } from "./facts.js";
-import { answers, editRoles, ends, instructions, invite, more, rename, reset, stepOff, ticket } from "./forms.js";
+import { answers, editRoles, ends, instructions, invite, more, rename, reset, second, stepOff, ticket } from "./forms.js";
 
 const show = (api, label, content) => api.show(content, { label, look: "ask" });
 const person = (api, name) => api.state.users.find(p => p.username === name);
@@ -51,9 +51,15 @@ function explain(error) {
 /** The day in the form as the last moment of it. Undefined: none was chosen. */
 const chosenDay = fields => fields.get("until") ? endOfDay(fields.get("until")) : undefined;
 
+const active = ({ state }) => state.users.filter(p => p.status === "ACTIVE");
+/** The plans of the agents here. None when AMC cannot read them: a box then stands without their names. */
+const plansNow = () => apiNativeRequest("/api/v1/a4/inbox").then(({ items }) => items, () => []);
+
 /** Somebody with a last day is most often an auditor on a visit, so that role comes first until a person chooses one. */
 function auditorFirst(api, content, label, auditor, other) {
   show(api, label, content);
+  const alone = document.getElementById("yAlone");
+  if (alone) void plansNow().then(plans => { if (alone.isConnected) fill(alone, second(plans.filter(plan => plan.worksHere).map(plan => plan.name))); });
   const day = document.getElementById("yDay"), role = document.getElementById(auditor);
   let chosen = false;
   role.form.addEventListener("change", ({ target }) => {
@@ -210,10 +216,7 @@ export const acts = {
     api.set({ message: `${username} signs as ${saved.fullName} from now on.` });
     await refresh(api);
   }),
-  more(name, _, api) {
-    const active = api.state.users.filter(p => p.status === "ACTIVE");
-    show(api, name, more(person(api, name), { mine: name === api.me.username, away: active.filter(p => p.lent?.for === name) }));
-  },
+  more: (name, _, api) => show(api, name, more(person(api, name), { mine: name === api.me.username, away: active(api).filter(p => p.lent?.for === name) })),
   ends: (name, _, api) => show(api, "Last day", ends(person(api, name))),
   saveEnds: write(async (username, form, api) => {
     const endsTs = chosenDay(new FormData(form));
@@ -221,7 +224,7 @@ export const acts = {
     await saveTimes(api, "ends", { username, endsTs }, `The account of ${username} ends after ${dayWords(endsTs)}.`);
   }),
   endsNever: write((username, _, api) => saveTimes(api, "ends", { username, endsTs: null }, `The account of ${username} does not end by itself any more.`)),
-  answers: (name, _, api) => show(api, "Who answers", answers(person(api, name), api.state.users.filter(p => p.status === "ACTIVE" && p.username !== name && !p.roles.includes("OWNER")))),
+  answers: (name, _, api) => show(api, "Who answers", answers(person(api, name), active(api).filter(p => p.username !== name && !p.roles.includes("OWNER")))),
   saveAnswers: write(async (away, form, api) => {
     const fields = new FormData(form), username = fields.get("who"), untilTs = chosenDay(fields);
     if (!untilTs) return api.toast("Choose a day first.");
@@ -229,11 +232,11 @@ export const acts = {
   }),
   lentEnd: write((username, _, api) => saveTimes(api, "lent", { username, end: true }, `${username} has only the own rights again.`)),
   invite(_, button, api) {
-    if (canName(api.state.me) && api.state.users.filter(row => row.status === "ACTIVE").length === 1) return askName(api, true);
+    if (canName(api.state.me) && active(api).length === 1) return askName(api, true);
     acts.openInvite(null, button, api);
   },
   openInvite(_, button, api) {
-    auditorFirst(api, invite(), "Invite someone", "auditor", "approver");
+    auditorFirst(api, invite(active(api).length === 1), "Invite someone", "auditor", "approver");
     const login = document.getElementById("yLogin");
     let edited = false;
     login.addEventListener("input", () => { edited = Boolean(login.value); });
@@ -243,7 +246,7 @@ export const acts = {
     api.set({ addressCheck: apiNativeRequest("/api/v1/account/network/devices").catch(() => null) });
   },
   create: write(create),
-  add: (_, button, api) => auditorFirst(api, editRoles(), "Add a person", "role-AUDITOR", "role-VIEWER"),
+  add: (_, button, api) => auditorFirst(api, editRoles(undefined, active(api).length === 1), "Add a person", "role-AUDITOR", "role-VIEWER"),
   roles: (name, _, api) => show(api, "Change role", editRoles(person(api, name))),
   saveRoles: write(saveRoles),
   reset(name, _, api) {
@@ -257,8 +260,10 @@ export const acts = {
   },
   copyPassword: (_, button, api) => api.copy(document.getElementById("newPassword").value),
   savePassword: write(savePassword),
-  revoke(name, _, api) {
-    api.ask(`Take ${name} out?`, `${name} can no longer sign in. This cannot be undone. AMC never gives this name to someone else. The records stay.`,
+  async revoke(name, _, api) {
+    const agents = active(api).length === 2 && (await plansNow()).length > 0;
+    api.ask(`Take ${name} out?`, `${name} can no longer sign in. This cannot be undone. AMC never gives this name to someone else. The records stay.${
+      agents ? " The agents you have now go on as they are. The next change of a plan still needs a yes from somebody else." : ""}`,
       html`${btn(`Take ${name} out`, { act: "remove", val: name })}${close(`Keep ${name}`)}`);
   },
   remove: write(async (name, _, api) => {
