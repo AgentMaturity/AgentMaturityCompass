@@ -1,5 +1,6 @@
 import { toolClaim, claimLegend } from "./components/claimBadge.js";
 import { esc, recordDetails } from "./pageKit.js";
+import { cmd } from "./look/kit.js";
 
 const periods = { "1d": "Last 24 hours", "7d": "Last 7 days", "14d": "Last 14 days", "30d": "Last 30 days", "90d": "Last 90 days" };
 const pct = value => Number.isFinite(value) ? (value * 100).toFixed(1).replace(/\.0$/, "") + "%" : "No score yet";
@@ -54,7 +55,7 @@ function missing({ neededToSatisfy: needs = [], evidenceRefs: refs = [] }) {
 }
 
 function checkRow(item, agent) {
-  const words = missing(item);
+  const words = missing(item), test = /Run assurance pack '([^']+)'/.exec((item.neededToSatisfy ?? []).join("\n"))?.[1];
   const label = item.descoped ? "Outside scope" : toolClaim({ ...item, statusDimensions: item.dimensions }, words) || "Needs evidence";
 
   const refs = item.evidenceRefs ?? [];
@@ -63,7 +64,7 @@ function checkRow(item, agent) {
     <summary><span>${esc(item.category)}</span> <span class="check-result">${label}</span></summary>
     <p>${esc(item.description)}</p>
     ${item.descoped ? `<p>${esc(item.descoped)}</p>` : ""}
-    ${words.includes("a test with") ? `<p><a href="./assurance?agent=${encodeURIComponent(agent)}">Test the agent</a></p>` : ""}
+    ${words.includes("a test with") ? `<p>The test for this point runs in a terminal:</p>${cmd(`amc assurance run --agent ${agent} --pack ${test}`, null)}` : ""}
     <p>Records for this point: ${refs.length}</p>
     ${refs.length ? `<ul>${refs.map((row, at) => `<li><a href="./evidence?record=${encodeURIComponent(row.eventId)}">Open record ${at + 1}</a>
       <span class="pro">${esc(row.eventType + " · " + row.eventId + " · " + row.eventHash)}</span></li>`).join("")}</ul>` : ""}
