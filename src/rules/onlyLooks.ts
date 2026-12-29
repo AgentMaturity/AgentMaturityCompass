@@ -19,7 +19,7 @@ export const LOOKING_PROGRAMS: readonly string[] = ["cat", "cmp", "cut", "diff",
 export const readsOnly = ([program = "", ...rest]: readonly string[]): boolean => LOOKING_PROGRAMS.includes(basename(program)) && localProgram(program, rest);
 
 /** One example of each kind of line of these three that only looks, for the paper that a person signs. */
-export const LOOKING_LINES: readonly string[] = ["git log -5", "git show --stat", "git diff --stat", "git diff --name-only", "find src -name x", "sed -n 1,20p"];
+export const LOOKING_LINES: readonly string[] = ["git log -5", "git show --stat", "git diff --stat", "git diff --name-only", "find src -name x", "sed -n 1,20p README.md"];
 
 const GIT_NAMES = /^--(?:stat|shortstat|numstat|name-only|name-status)$/;
 const GIT_LOG = /^(?:-\d+|--(?:oneline|graph|all|reverse|merges|no-merges|first-parent|decorate|no-decorate|abbrev-commit|max-count=\d+))$/;
