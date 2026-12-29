@@ -15,7 +15,7 @@ import { openLedgerConnection } from "../../src/ledger/ledgerConnection.js";
 import { runMigrations } from "../../src/ledger/ledgerSchema.js";
 import { readBoundedSubjectEvidence, subjectSearchDeadline, visitSubjectEvidence } from "../../src/session/subjectSearchHistory.js";
 import { beforeCommandUpdate, readsEarlierWorkspace, withCommandUpdates } from "../../src/setup/updateNotice.js";
-import { duplicate, isKnownCurrentStore, probeUpdate, updateMark } from "../../src/setup/updateProbe.js";
+import { duplicate, isKnownCurrentStore, probeUpdate, updateMark, updateMessage } from "../../src/setup/updateProbe.js";
 import { closeAllSqlitePools } from "../../src/storage/sqlitePool.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { appendSession, checkpointWorkspace } from "../helpers/checkpointWorkspace.js";
@@ -193,6 +193,20 @@ test("a link in place of the records is named as the reason", async () => {
   renameSync(file, file + ".moved");
   symlinkSync(file + ".moved", file);
   await expect(read(() => readsEarlierWorkspace(resolve(file, "../..")))).rejects.toThrow(`${file} is a symlink; refusing to follow it`);
+});
+
+test.each([
+  [[], true], [["anthropic"], true],
+  [["anthropic", "https://ai.firm.example/v1"], false], [["anthropic", "--remove"], false], [["anthropic", "--test"], false], [["--reset"], false]
+])("amc models address %j only reads an earlier folder: %s", async (words, reads) => {
+  const { workspace } = example(), told = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  vi.spyOn(process, "cwd").mockReturnValue(workspace);
+  const command = new Command().argument("[company]").argument("[address]").option("--remove").option("--test").option("--reset").parse(words, { from: "user" });
+  await withCommandUpdates(async () => {
+    await beforeCommandUpdate("models address", command);
+    expect(readsEarlierWorkspace(workspace)).toBe(reads);
+  });
+  expect(told.mock.calls.join("").includes(updateMessage)).toBe(!reads);
 });
 
 test("a preview that needs to record an event stops and gives the two commands", async () => {

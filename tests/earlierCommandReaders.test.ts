@@ -84,6 +84,7 @@ test.each([
   ["models address", "Every question goes to the usual address of its AI company."],
   ["models address anthropic", "go to the usual address"],
   ["rules folders", "Agents read no folder outside this one."],
+  ["rules propose", "nothing is written"],
   ["rules show", "This folder keeps the rules of an earlier AMC. amc rules update"],
   ["rules try ls", "AMC started nothing."],
   ["rules update", "Nothing changed."],
