@@ -6,6 +6,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
+import { listValue } from "./spec/aspire.js";
 import { readA4Store } from "./a4Store.js";
 
 /** What the record says about one Setup, in its order: it was carried out (with its answers), or its sign-off was given, refused or sent back with changes to make. */
@@ -34,7 +35,9 @@ function toolsOf(setup: string): readonly string[] | null {
   if (session) return session.tools === "workspace" ? session.toolNames ?? null : [];
   // Another program runs this agent. A chat of AMC with it keeps to the same answers.
   const said = (id: string): unknown => answers.find(({ questionId }) => questionId === id)?.value, tools = said("tools");
-  return said("autonomy") !== "act_with_approval" ? [] : Array.isArray(tools) && tools.length > 0 ? tools.map(String) : null;
+  if (said("autonomy") !== "act_with_approval") return [];
+  if (tools === undefined || (Array.isArray(tools) && tools.length === 0)) return null;
+  return listValue(tools);
 }
 
 /** Null: no Setup of this agent was ever carried out, so the signed list of the folder counts alone. A Setup that was refused at its sign-off still limits. */
