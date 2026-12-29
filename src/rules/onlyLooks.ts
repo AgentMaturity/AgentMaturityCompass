@@ -31,10 +31,17 @@ function gitShowsNames(workspace: string, [program, verb, ...rest]: readonly str
   if (verb === "show") return names && other.every((word) => word === "--oneline");
   return verb === "diff" && names && other.every((word) => word === "--cached" || word === "--staged") && (other.length > 0 || startsNoFilter(workspace));
 }
+/** With these in it, Git reads other settings than `config`, or other lists of files than `index`. */
+const READS_ELSEWHERE = /^(?:commondir|config\.worktree|sharedindex\..*)$/i;
+/** How the list of files marks another Git folder inside this one (mode 160000). Such a folder has settings of its own. */
+const INNER_GIT = Buffer.from([0, 0, 0xe0, 0]);
 /** Git gives each changed file to a filter that its settings name, and a filter is a program. AMC looks only at the settings of a usual folder. In doubt they name one. */
 function startsNoFilter(workspace: string): boolean {
-  const git = join(workspace, ".git");
-  try { return !/filter|include/i.test(readFileSync(join(git, "config"), "utf8")) && !existsSync(join(git, "config.worktree")); } catch { return false; }
+  const git = join(workspace, ".git"), index = join(git, "index");
+  try {
+    return !/filter|include/i.test(readFileSync(join(git, "config"), "utf8")) && !readdirSync(git).some((name) => READS_ELSEWHERE.test(name))
+      && !(existsSync(index) && readFileSync(index).includes(INNER_GIT));
+  } catch { return false; }
 }
 
 const FIND_CHOOSES: ReadonlySet<string> = new Set(["-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-mindepth"]);
