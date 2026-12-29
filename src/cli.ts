@@ -342,7 +342,7 @@ import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
-import { homeFolder } from "./setup/homeFolder.js";
+import { workFolder } from "./setup/homeFolder.js";
 import { success, fold, table, title, warning } from "./cliFormat.js";
 import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
@@ -2158,7 +2158,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (!await questionHasCome(commandPath(actionCommand))) process.exit(1); // the chat loaded this program early; nothing that counts for the answer is read before its question
   const command = commandPath(actionCommand);
   // Bare amc comes here only without a person at a terminal (opensChat). It reads the folder it is in.
-  const folder = command === "" ? null : homeFolder(command);
+  const folder = command === "" ? null : await workFolder(command);
   if (folder) process.chdir(folder);
   const opts = actionCommand.optsWithGlobals<{ agent?: string; color?: boolean }>();
   const named = opts.agent?.trim();
