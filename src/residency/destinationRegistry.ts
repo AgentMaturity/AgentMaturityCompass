@@ -137,6 +137,7 @@ export function initDestinationRegistry(workspace: string, registry: Destination
   assertOwnerMode(workspace, "residency init");
   const parsed = destinationRegistrySchema.parse(registry), path = destinationRegistryPath(workspace), bytes = YAML.stringify(parsed);
   if (Buffer.byteLength(bytes) > MAX_REGISTRY_BYTES) throw new Error("registry_unreadable");
+  getSigningKey(workspace, "config-signature"); // closed keys stop here: a list without its signature refuses every session of the folder
   writeFileAtomic(path, bytes, 0o600); return { path, sigPath: signDestinationRegistry(workspace) };
 }
 

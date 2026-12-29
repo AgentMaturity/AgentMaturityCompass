@@ -3,21 +3,24 @@
  * built command in a real terminal, in a folder that bare `amc` made and in one with a passphrase of the person's own.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { STUB_PROVIDER_MODEL } from "../src/agent/stubProvider.js";
 import { ledgerDekPath } from "../src/ledger/encryption/dataKeys.js";
+import { destinationRegistryPath } from "../src/residency/destinationRegistry.js";
 import { legalHoldRegistryRoot } from "../src/residency/legalHoldRegistry.js";
 import { blobCurrentKeyPath } from "../src/storage/blobs/blobKeys.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
 import { setUpFolder } from "./helpers/askFolder.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const driver = fileURLToPath(new URL("./fixtures/nativeInteractiveTasksPty.py", import.meta.url));
+const suites = fileURLToPath(new URL("../examples/eval-suites", import.meta.url));
 const OWN = "a-passphrase-of-this-person";
 /** Only the beginning of the question: a narrow terminal breaks it in the middle of a word. */
 const QUESTION = { bare: "signs with the keys of this folder", own: "signs with the vault keys" };
@@ -43,7 +46,7 @@ async function typed(kind: Kind, words: string, actions: { waitFor: string; send
   const cwd = folder(kind), env = shell(more), child = spawn("python3", [driver], { cwd, env, stdio: "pipe", shell: false });
   let stdout = "";
   child.stdout.setEncoding("utf8").on("data", (text: string) => { stdout += text; });
-  child.stdin.end(JSON.stringify({ cwd, command: [process.execPath, cli, ...words.split(" ")], env, actions, waitSeconds: 60 }));
+  child.stdin.end(JSON.stringify({ cwd, command: [process.execPath, cli, ...words.split(" ").map(word => word.replace("{suites}", suites))], env, actions, waitSeconds: 60 }));
   await new Promise(done => child.once("close", done));
   const result = JSON.parse(stdout) as { code: number; output: string; failure: string | null };
   if (result.failure) throw new Error(`${result.failure}\n${result.output}`);
@@ -100,11 +103,37 @@ test.each([
   ["explain AMC-1.1 --not-applicable elsewhere", "own", "is marked as not applying to default"],
   ["quickscore --auto", "bare", "Self-reported"],
   ["sandbox downloads empty", "own", "download"],
-  ["run --score-only", "own", "Lifecycle artifact"]
+  ["run --score-only", "own", "Lifecycle artifact"],
+  ["eval suite run {suites}/stub-smoke/suite.yaml", "bare", "recorded as EVAL_SUITE_RUN"]
 ] as const)("amc %s in a folder of the kind %s asks for the keys and then does its work", async (words, kind, done) => {
   const { output } = await typed(kind, words, [{ waitFor: QUESTION[kind], send: `${kind === "bare" ? "y" : OWN}\r` }, { waitFor: done }]);
   expect(output).not.toMatch(/Vault locked|are locked|again and answer|amc vault unlock/);
 }, 120_000);
+
+test("the keys come before a question of the command, and before it writes a file", async () => {
+  const results = join(root, "results.json"), baseline = join(root, "baseline.json"), yes = { waitFor: QUESTION.bare, send: "y\r" }, no = { waitFor: QUESTION.bare, send: "n\r" };
+  await typed("bare", `eval suite run {suites}/stub-smoke/suite.yaml --out ${results}`, [yes]);
+  expect((await typed("bare", `eval suite baseline ${results} --out ${baseline}`, [no])).output).toContain("To go on, type amc eval suite baseline again and answer y.");
+  expect(existsSync(baseline)).toBe(false);
+  expect((await typed("bare", `eval suite baseline ${results} --out ${baseline}`, [yes])).code).toBe(0);
+  const labels = sha256Hex(readFileSync(join(suites, "evaluator-demo", "labels", "style.yaml")));
+  const declined = await typed("bare", `eval suite calibrate {suites}/evaluator-demo/suite.yaml --accept-labels ${labels}`, [yes, { waitFor: "Type accept", send: "no\r" }]);
+  expect(declined.code).toBe(1);
+}, 180_000);
+
+test("a loop that is measured, shown and exported opens the keys each time", async () => {
+  const signs = { waitFor: QUESTION.own, send: `${OWN}\r` }, files = "--suite {suites}/evolve-stub/suite.yaml --safety-suite {suites}/evolve-stub/safety.yaml --persona-file {suites}/evolve-stub/baseline-persona.txt";
+  const pinned = { AMC_EXPECTED_MONITOR_FINGERPRINT: sha256Hex(readFileSync(join(folder("own"), ".amc/keys/monitor_ed25519.pub"))) }; // an export needs a signing key that a person confirmed
+  for (const [words, asks, done] of [
+    [`evolve run ${files} --loop-id try --generations 1 --population 1`, signs, "next: amc evolve show try"],
+    ["evolve show try", { ...signs, waitFor: WORDS_QUESTION }, "signature and evidence verified"],
+    ["evolve export try", signs, "Exported loop try"]
+  ] as const) {
+    const { code, output } = await typed("own", words, [asks], pinned);
+    expect(output, words).toContain(done);
+    expect(code, words).toBe(0);
+  }
+}, 180_000);
 
 /** They read the words of a chat. AMC names most of them itself, on the page What changed and below an answer. */
 const READERS = ["session changes", "session rewind {chat} --to-turn 0 --dry-run", "session compact {chat} --list", "session replay-request {chat}",
@@ -136,3 +165,17 @@ test("a script is not asked for the words, and AMC says that it did not read the
   expect(status).toBe(1);
   expect(stdout).toContain("payloads not evaluated");
 }, 60_000);
+
+test("a list of places is signed after a yes, and a no writes no part of it", async () => {
+  const signed = destinationRegistryPath(folder("bare")), written = join(root, "places.yaml"), region = "region: { jurisdiction: US, code: us-laptop }, transferBasis: null";
+  writeFileSync(written, `schemaVersion: amc.residency-destinations/v1
+profile: { path: .amc/residency/profile.yaml, storageUrl: "http://localhost/amc" }
+destinations: [{ destinationId: this-laptop, match: { hosts: [localhost] }, channels: [storage], ${region} }]
+rules: [{ ruleId: us-only, controlId: made-up-01, appliesTo: { dataClasses: [health], jurisdictions: [US] }, allowedJurisdictions: [US], acceptsTransferBasis: false }]
+`);
+  const no = await typed("bare", `residency init --file ${written}`, [{ waitFor: QUESTION.bare, send: "n\r" }]);
+  expect(no.output).toContain("AMC signed nothing, because you answered no. To go on, type amc residency init again and answer y.");
+  expect(existsSync(signed)).toBe(false);
+  const yes = await typed("bare", `residency init --file ${written}`, [{ waitFor: QUESTION.bare, send: "y\r" }, { waitFor: "Wrote and signed" }]);
+  expect(yes.code, yes.output).toBe(0);
+}, 120_000);
