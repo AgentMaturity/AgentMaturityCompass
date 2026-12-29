@@ -56,7 +56,7 @@ function inFolder(root: string, rel: string, each: (rel: string, stat: Stats | n
 }
 
 /** The text files of a folder and of the folders in it. */
-function texts(kind: BringKind, root: string, rel: string, nameOf: (rel: string) => string = below, depth = 1): Part {
+export function texts(kind: BringKind, root: string, rel: string, nameOf: (rel: string) => string = below, depth = 1): Part {
   return inFolder(root, rel, (path, stat) => {
     if (stat?.isDirectory() === true) return depth < DEEPEST ? texts(kind, root, path, nameOf, depth + 1) : left(below(path), `AMC looks ${DEEPEST} folders deep.`);
     if (path.endsWith(".md")) return thing(kind, root, path, stat?.isFile() === true ? stat.size : null, nameOf(path));
@@ -84,7 +84,7 @@ function folderSize(folder: string): number | null {
   return bytes;
 }
 
-const skills = (root: string, rel: string): Part => inFolder(root, rel, (path, stat) => {
+export const skills = (root: string, rel: string): Part => inFolder(root, rel, (path, stat) => {
   if (stat?.isSymbolicLink() === true) return thing("skill", root, path, null, basename(path));
   const isSkill = stat?.isDirectory() === true && look(root, `${path}/SKILL.md`) !== null;
   return isSkill ? thing("skill", root, path, folderSize(join(root, path)), basename(path)) : NOTHING;

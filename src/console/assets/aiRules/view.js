@@ -145,7 +145,7 @@ export function view(s) {
     ${!rules && html`<p role="alert">AMC could not read the rules now. Open the page again.</p>`}
     ${rules?.problem && html`<p role="alert">${rules.problem}</p>`}
     ${rules?.rows.length > 0 && html`${tryIt(s)}<ul class="card i-rows">${rules.rows.map(one => row(s, one))}</ul>
-    ${mayChangeList(s) && html`<p class="i-bring"><button type="button" class="btn quiet" data-act="bring">Bring rules from Claude Code or Codex</button></p>`}
+    ${mayChangeList(s) && html`<p class="i-bring" id="bring"><button type="button" class="btn quiet" data-act="bring">Bring rules from Claude Code or Codex</button></p>`}
     <div class="pro"><section class="block"><h2>All tools</h2><div class="card i-tools">${table(["Tool", "Kind", "What happens now", "Switch"], rules.tools.map(one => tool(s, one)))}</div></section>
       <p>These rules also count for Claude Code, Gemini CLI, pi and DeepSeek Harness, when AMC's hooks control them here.</p>
       <p>Private chats: ${rules.privateChats ? "allowed" : "not allowed"}. <a class="link" href="./settings#rules">Change this in Settings</a></p>
