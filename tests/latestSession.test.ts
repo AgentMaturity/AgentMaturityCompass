@@ -143,7 +143,7 @@ it("prints ledger-sourced ids with terminal controls escaped: amc session latest
   expect(logged.join("\n")).not.toContain("\u001b[2J");
 });
 
-it("passes over a newer chat of the browser, and says how to go on with a copy of it", async () => {
+it("passes over a newer chat of the browser, and says nothing about it to somebody else", async () => {
   session("in-terminal").releaseWithoutClosing(); session("in-browser").releaseWithoutClosing();
   const descriptors = new NativeTaskDescriptors(workspace), clientRequestId = randomUUID(), principalId = "session:LOCAL_USER:somebody", now = Date.now();
   descriptors.lock(() => { descriptors.write({ kind: "amc/studio-native-task/v1", taskId: nativeTaskId(principalId, clientRequestId), principalId, agentId: "default", demo: false,
@@ -151,9 +151,9 @@ it("passes over a newer chat of the browser, and says how to go on with a copy o
     pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash: sha256Hex("body"), revision: 1 }] }); });
   expect(resolveLatestSession({ workspace, agentId: "default" })).toMatchObject({ ok: true, session: { sessionId: "in-terminal" }, newerInBrowser: "in-browser" });
   const { continuedSession } = await import("../src/cli/agentLoopContinuityOptions.js");
-  const said: string[] = [], hint = "Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open in-browser";
+  const said: string[] = [];
   expect(continuedSession({ log: vi.fn(), error: line => said.push(line), fail: vi.fn() }, { workspace, agentId: "default" })).toBe("in-terminal");
-  expect(said).toEqual([hint]);
+  expect(said).toEqual([]);
   expect(resolveLatestSession({ workspace, agentId: "reviewer" })).not.toHaveProperty("newerInBrowser");
 });
 

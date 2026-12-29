@@ -4,7 +4,8 @@ import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js";
-import { withContinuityChatOptions } from "../src/cli/agentLoopContinuityOptions.js";
+import { continuedSession, withContinuityChatOptions } from "../src/cli/agentLoopContinuityOptions.js";
+import { registerSessionContinuityCommands } from "../src/cli-session-continuity-commands.js";
 import { recordNamed, registerSessionListCommands } from "../src/cli-session-list-commands.js";
 import { registerToldCommands } from "../src/cli-told-commands.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
@@ -39,7 +40,9 @@ async function amc(...args: string[]): Promise<{ readonly out: string; readonly 
   vi.spyOn(process.stdout, "write").mockImplementation(text => { said.push(String(text).trimEnd()); return true; });
   started.length = 0; process.exitCode = undefined;
   const program = new Command().exitOverride();
-  registerSessionListCommands(program.command("session"), async command => { started.push(command); return 0; }, async () => answer);
+  const session = program.command("session");
+  registerSessionListCommands(session, async command => { started.push(command); return 0; }, async () => answer);
+  registerSessionContinuityCommands(session);
   registerToldCommands(program);
   registerLateStageCliCommands({ program, activeAgent: () => undefined, demo: program.command("demo"), dashboard: program.command("dashboard"),
     watch: program.command("watch"), monitor: program.command("monitor"), integrations: program.command("integrations"), openExternalUrl: () => false });
@@ -174,11 +177,43 @@ it("says why it cannot go on with a chat, and starts nothing", async () => {
   expect(await amc("session", "open", "zzzz")).toMatchObject({ failed: true, out: "No chat begins with these letters or has this name. To see your chats, type: amc sessions list" });
 });
 
-it("tells an account that does not fit why chats are missing", async () => {
-  browserChat(account("asha"), ["Asha's question"]);
+/** What `amc chat --continue` says about the newest chat, and the one that it goes on with. */
+function goesOn(): { readonly said: readonly string[]; readonly with: string | null } {
+  const said: string[] = [];
+  return { with: continuedSession({ log: vi.fn(), error: line => said.push(line), fail: vi.fn() }, { workspace: at.folder, agentId: "default" }), said };
+}
+
+it("tells an account that does not fit why chats are missing, and where they go on", async () => {
+  const { sessionId } = browserChat(account("asha"), ["Asha's question"]);
+  const why = "The chats of the browser belong to another account. Your account in AMC needs the same name as your account on this computer. To go on with them in the browser, type: amc up";
   const { out } = await amc("sessions", "list");
-  expect(out).toContain("The chats of the browser belong to another account.");
+  expect(out).toContain(why);
   expect(out).not.toContain("Asha's question");
+  for (const words of [["open"], ["open", sessionId], ["rename", sessionId, "Garden"]]) {
+    const { out: said, failed, starts } = await amc("session", ...words);
+    expect({ said: said.split("\n").at(-1), failed, starts }).toEqual({ said: why, failed: true, starts: [] });
+  }
+  const newest = [`The newest chat was begun in the browser. ${why}`, "No chat here can go on in this terminal. To begin one, type: amc chat", `  ${sessionId}: begun in the browser`];
+  expect(goesOn()).toEqual({ said: newest, with: null });
+  expect((await amc("session", "latest")).out).toBe(newest.join("\n"));
+});
+
+it("names a newer chat of the browser with a command that opens it, and no chat of somebody else", async () => {
+  const me = account(COMPUTER_ACCOUNT), before = terminalChat(["Write the March invoice"], { at: Date.now() - 60_000 });
+  const { sessionId } = browserChat(me, ["How do I water tomatoes?"], { at: Date.now() - 40_000 });
+  const hint = `Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open ${sessionId}`;
+  expect(goesOn()).toEqual({ said: [hint], with: before });
+  expect((await amc(...hint.split(" amc ")[1]!.split(" "))).starts).toEqual([expect.arrayContaining(["--fork-from", sessionId])]);
+  const asha = account("asha", ["OPERATOR"], false);
+  browserChat(asha, ["Asha's question"], { at: Date.now() - 30_000 });
+  expect(goesOn(), "mine is the one before it").toEqual({ said: [hint], with: before });
+  const later = terminalChat(["And April?"], { at: Date.now() - 20_000 });
+  browserChat(asha, ["Asha asks again"], { at: Date.now() - 10_000 });
+  expect(goesOn()).toEqual({ said: [], with: later });
+  browserChat(me, ["Only for me"], { at: Date.now(), more: { settings: { "chat.private": true } } });
+  expect(goesOn().said).toEqual(["Your newest chat is a private one in the browser. To go on with it there, type: amc up"]);
+  writeFileSync(join(at.folder, ".amc", "mode.json"), JSON.stringify({ mode: "agent" }));
+  expect(goesOn().said).toEqual(["The newest chat was begun in the browser. To see your chats, type: amc sessions list"]);
 });
 
 it("answers an agent process with a refusal only", async () => {

@@ -7,7 +7,8 @@ import chalk from "chalk";
 import { Option, type Command } from "commander";
 import { ABOUT, parseRunLimits, type RunLimits } from "../agent/runLimits.js";
 import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
-import { newerInBrowserText, resolveLatestSession } from "../session/latestSession.js";
+import { newestWords } from "../session/chatRows.js";
+import { resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
 import { CleanupUnconfirmed } from "../agent/cleanupUnconfirmed.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
@@ -94,10 +95,11 @@ export interface ContinuityRun {
 
 /** Resolve `--continue` to a session id, or report why none can be continued; null after a reported refusal. */
 export function continuedSession(io: AgentLoopCliIo, context: { readonly workspace: string; readonly agentId: string }, latest = resolveLatestSession(context)): string | null {
-  if (latest.newerInBrowser !== undefined) io.error(escapeTerminalControls(newerInBrowserText(latest.newerInBrowser)));
+  const { newer, reason } = newestWords(context.workspace, context.agentId, latest);
+  if (newer !== null) io.error(escapeTerminalControls(newer));
   if (latest.ok) return latest.session.sessionId;
   // Session and agent ids come from the ledger (imported sessions included): escaped like the chat picker's rows.
-  io.error(chalk.red(escapeTerminalControls(latest.reason)));
+  io.error(chalk.red(escapeTerminalControls(reason!)));
   for (const row of latest.skipped) io.error(chalk.dim(escapeTerminalControls(`  ${row.sessionId}: ${row.reason}`)));
   io.fail();
   return null;

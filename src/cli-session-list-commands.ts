@@ -27,7 +27,7 @@ import { UNREADABLE } from "./studio/nativeTaskNames.js";
 import { noCopyWords } from "./studio/nativeTaskFork.js";
 import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { chatMarks, markChats } from "./studio/nativeTaskLocalData.js";
-import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
+import { isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
 
@@ -58,7 +58,7 @@ function rowLine(row: ChatRow, number: string): string {
 /** Without a name the person takes a chat from the list, the newest first. Null when they take none. */
 async function chooseChat(workspace: string, list: ChatList, ask: AskPerson): Promise<ChatRow | null> {
   const rows = list.rows.filter(row => !row.away), short = shortNumbers(list.rows);
-  if (rows.length === 0) throw new Error("There is no chat here yet. Start one: amc chat");
+  if (rows.length === 0) throw new NativeTaskServiceError("CHAT_NOT_FOUND", 404, "There is no chat here yet. Start one: amc chat");
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Name the chat, by the letters in front of it or by its name: amc session open <chat>. To see them all: amc sessions list");
   const { rowPicker } = await import("./setup/starterAi.js");
   return rowPicker({ plain: plainLines(workspace), log: say, ask })("Go on with which chat?", rows.map(row => ({ name: rowLine(row, short.get(row.number)!), value: row })));
@@ -209,13 +209,15 @@ function awayOlder(workspace: string, list: ChatList, olderThan: string): string
 export function registerSessionListCommands(session: Command, start: StartAmc = startAmc, ask: AskPerson = askPerson): void {
   const withList = async (command: Command, act: (list: ChatList, workspace: string) => Promise<void> | void): Promise<void> => {
     const workspace = process.cwd(), { agent } = command.opts<{ agent?: string }>();
+    let list: ChatList | null = null;
     try {
       assertChatPerson(workspace);
       await openVaultForChats(workspace);
-      const list = chatsOrWhy(workspace, resolveAgentId(workspace, agent));
+      list = chatsOrWhy(workspace, resolveAgentId(workspace, agent));
       if (list !== null) await act(list, workspace);
     } catch (error) {
       console.error(chalk.red(oneLineText(error instanceof Error ? error.message : String(error), 1024)));
+      if ((error as { code?: unknown }).code === "NATIVE_CHAT_NOT_FOUND") for (const note of list?.notes ?? []) console.error(note);
       process.exitCode = 1;
     }
   };

@@ -222,11 +222,11 @@ The words of your chats are locked with the passphrase of the folder. When this 
 
 A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. When you chose only some tools for it, the copy has only these too. When this folder offers none of them any more, AMC says so and starts nothing. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
 
-`amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it. A question of `amc ask` or `amc review` that still runs is no chat, so AMC passes over it.
+`amc chat --continue` takes your newest chat of the terminal. When a chat of yours in the browser is newer, AMC names the command that copies it, or says why it does not show it here. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it. A question of `amc ask` or `amc review` that still runs is no chat, so AMC passes over it.
 
 With the name of another AI, for example `amc chat --continue --ai ollama/llama3.2` or `--model <name>`, the chat goes on in a copy at once, as after `/model`. One line names the chat and both AIs. The copy keeps the tools and the limits of its chat, and the chat until now stays as it is. `amc chat --session 3f2a` does the same for a chat of the list.
 
-AMC shows you the browser chats of the account that has the same name as your account on this computer. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
+AMC shows you the browser chats of the account that has the same name as your account on this computer. When yours has another name, AMC says so. You then go on with those chats in the browser, with `amc up`. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
 
 `--full` shows whole numbers for the other `amc session` commands. `--chats --json` gives the list to a program. `--json` alone gives the activity of other programs, as before.
 
