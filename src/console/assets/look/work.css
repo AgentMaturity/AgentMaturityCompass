@@ -92,7 +92,7 @@ ol.c-work { padding-inline-start: 0; }
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: calc(50vh / var(--z)); overflow-y: auto; }
 /* An open list gives way, so the message box stays in view, also with messages that wait. */
 .c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) { display: flex; flex-direction: column; max-height: calc(62vh / var(--z)); }
-.c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) > * { flex: none; }
+.c-dock > * { flex: none; } /* counts only in this row. ":has() > *" would cost a long chat a look at every element for each new word */
 .c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) > .c-plan { flex: 0 1 auto; min-height: 88px; }
 .c-example { min-height: calc(60vh / var(--z)); }
 .c-example .c-scroll { container-type: normal; }

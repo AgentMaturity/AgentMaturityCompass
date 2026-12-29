@@ -18,7 +18,7 @@ const nameOf = (element) => [element.tagName, element.id, element.getAttribute("
   element.getAttribute("aria-label")].join("|");
 /** Only what is drawn counts: the narrow and the wide form of a page can hold the same control twice, and one is hidden. */
 const allWith = (name) => [...document.querySelectorAll(CONTROLS)]
-  .filter((element) => element.getClientRects().length > 0 && nameOf(element) === name);
+  .filter((element) => nameOf(element) === name && element.getClientRects().length > 0); // a place is asked for last: that is slow in a long chat
 
 /** Remembers a control, or a heading or a row that has an id. The function it returns finds it again, also when that part of the page was drawn anew. */
 export function bookmark(control) {
