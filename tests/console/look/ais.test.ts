@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
-import { COMPANIES, PROGRAMS, useAddresses, houseName, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
+import { COMPANIES, PROGRAMS, useAddresses, houseName, companyOf, forNew, goesTo, noPdf, pdfAsWords, readsPdf, sees, whyOlder, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
 import { aiFor, inMenu, stateFor, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
 import { answeredBy, endWarning, factsLine, pricesNote } from "../../../src/console/assets/chat/aiFacts.js";
 import { MODEL_SERVERS } from "./keyStandIn.js";
@@ -45,11 +45,11 @@ describe("the menu and the own names", () => {
   const can = (...ais: object[]) => ({ providers, start: { ais } });
   const models = (list: { model: string }[]) => list.map(({ model }) => model);
 
-  test("the menu holds the person's own AIs in their order, two of one company too, and without an order the last six", () => {
+  test("the menu puts the chosen AIs in order and fills the remaining places with recent ones", () => {
     for (let n = 1; n <= 8; n += 1) remember(ai("ollama", { model: `m-${n}` }));
     expect(models(inMenu(can()))).toEqual(["m-8", "m-7", "m-6", "m-5", "m-4", "m-3"]);
     const own = can(ai("anthropic", { model: "large" }), ai("openai"), ai("anthropic", { model: "small" }));
-    expect(models(inMenu(own))).toEqual(["large", "small"]); // OpenAI has no key
+    expect(models(inMenu(own))).toEqual(["large", "small", "m-8", "m-7", "m-6", "m-5"]); // OpenAI has no key
     expect(models(inMenu(can(ai("anthropic", { model: "large" })), ai("anthropic", { model: "large" })))).toEqual(["m-8", "m-7", "m-6", "m-5", "m-4", "m-3"]);
   });
 
@@ -228,4 +228,41 @@ test("a local program keeps its name and a company names its workspace address",
     expect(houseName(ai("ollama"))).toBe("Ollama");
     expect(houseName(ai("openai-responses"))).toBe("OpenAI at ai.example.org");
   } finally { useAddresses([]); }
+});
+
+test.each(["localhost.office.example", "127.office.example", "localhost", "127.0.0.2", "[::1]"])("the page distinguishes the computer running AMC at %s", async hostname => {
+  vi.resetModules();
+  vi.stubGlobal("location", { hostname });
+  try {
+    const page = await import("../../../src/console/assets/chat/ais.js");
+    const where = hostname.endsWith(".example") ? "the computer that runs AMC" : "this computer";
+    expect(page.goesTo(ai("stub"))).toBe("No AI reads your words. They stay on " + where + ".");
+    expect(page.goesTo(ai("anthropic"))).toContain("The record stays on " + where + ".");
+  } finally { vi.unstubAllGlobals(); vi.resetModules(); }
+});
+
+test("the chosen AI determines whether a PDF goes out as a file or as words", () => {
+  const input = { imageMimeTypes: ["application/pdf", "image/png"] };
+  const can = { pdfWords: true, providers: [
+    { id: "openai-responses", input, credential: { configured: true } },
+    { id: "anthropic", input, credential: { configured: true }, refused: "closed" },
+    { id: "ollama", input: { imageMimeTypes: [] } }
+  ] };
+  const cloud = ai("openai-responses"), local = ai("ollama");
+  expect(sees(can, cloud)).toEqual(["image/png"]);
+  expect(readsPdf(can, cloud)).toBe(true);
+  expect(pdfAsWords(can, cloud)).toBe(false);
+  expect(pdfAsWords(can, local)).toBe(true);
+  expect(pdfAsWords(can, { ...local, helperId: "one" })).toBe(false);
+  expect(noPdf(can, local)).toContain("These of yours do: OpenAI Responses.");
+});
+
+test("a new chat respects the spending route and a continuing chat keeps its provider", () => {
+  const choice = ai("openai", { model: "gpt-5.4" });
+  const can = { providers: [{ id: "openai-responses" }, { id: "openai" }] };
+  expect(forNew(can, choice, null).provider).toBe("openai-responses");
+  expect(forNew(can, choice, choice)).toBe(choice);
+  const limited = { providers: [{ id: "openai", olderOnly: ["gpt-5.4"] }, { id: "openai-responses" }] };
+  expect(whyOlder(limited, choice)).toContain("spending limit");
+  expect(forNew(limited, choice, null)).toBe(choice);
 });
