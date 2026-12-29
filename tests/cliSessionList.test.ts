@@ -2,14 +2,19 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js";
 import { withContinuityChatOptions } from "../src/cli/agentLoopContinuityOptions.js";
 import { recordNamed, registerSessionListCommands } from "../src/cli-session-list-commands.js";
+import { registerToldCommands } from "../src/cli-told-commands.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { lockVault } from "../src/vault/vault.js";
 import { chatMarks, markChats } from "../src/studio/nativeTaskLocalData.js";
 import { account, at, browserChat, COMPUTER_ACCOUNT, identity, ownFolder, terminalChat } from "./helpers/keptChats.js";
+
+const chat = vi.hoisted(() => vi.fn());
+vi.mock("../src/setup/nativeInteractiveSession.js", async original => ({ ...await original<typeof import("../src/setup/nativeInteractiveSession.js")>(), runNativeInteractiveSession: chat }));
 
 ownFolder();
 const before = process.cwd();
@@ -26,6 +31,7 @@ async function amc(...args: string[]): Promise<{ readonly out: string; readonly 
   started.length = 0; process.exitCode = undefined;
   const program = new Command().exitOverride();
   registerSessionListCommands(program.command("session"), async command => { started.push(command); return 0; }, async () => answer);
+  registerToldCommands(program);
   registerLateStageCliCommands({ program, activeAgent: () => undefined, demo: program.command("demo"), dashboard: program.command("dashboard"),
     watch: program.command("watch"), monitor: program.command("monitor"), integrations: program.command("integrations"), openExternalUrl: () => false });
   try { await program.parseAsync(args, { from: "user" }); } catch (error) { said.push((error as Error).message); process.exitCode = 1; }
@@ -49,6 +55,25 @@ it("lists chats by name, finds them by words, and gives a program the same", asy
   expect((await amc("sessions", "list", "--limit", "1")).out).toContain("1 more. To see them, type: amc sessions list --limit 2");
   expect(JSON.parse((await amc("sessions", "list", "tomatoes", "--json")).out)).toEqual([expect.objectContaining({ number: taskId, name: "How do I water tomatoes?", begun: "browser", messages: 2 })]);
   expect(JSON.parse((await amc("sessions", "list", "--chats", "--json")).out)).toHaveLength(2);
+});
+
+it("amc chat and amc told take a chat by the letters in front of it in the list", async () => {
+  const mine = terminalChat(["Write the March invoice"]), theirs = terminalChat(["Another agent"], { agentId: "helper" });
+  terminalChat(["One"], { sessionId: "twin-1" }); terminalChat(["Two"], { sessionId: "twin-2" });
+  const typed = async (...words: string[]): Promise<unknown> => {
+    chat.mockClear();
+    const program = new Command().exitOverride();
+    registerAgentCommands(program);
+    await program.parseAsync(["chat", ...words], { from: "user" });
+    return chat.mock.calls[0]?.[0];
+  };
+  expect(await typed("--session", mine.slice(0, 4), "Go on")).toMatchObject({ session: mine, question: "Go on" });
+  expect(await typed("--fork-from", mine.slice(0, 4))).toMatchObject({ forkFrom: mine });
+  expect(await typed("--agent", "helper", "--session", theirs.slice(0, 4))).toMatchObject({ session: theirs });
+  expect(await typed("--session", "zzzz"), "the chat says that it does not know it").toMatchObject({ session: "zzzz" });
+  await expect(typed("--session", "twin")).rejects.toThrow("Two chats begin with twin. Type more letters.");
+  expect((await amc("told", mine.slice(0, 4))).out).toBe("AMC asked no AI for this question.");
+  expect((await amc("told", "zzzz")).out).toContain("AMC does not find this chat.");
 });
 
 it("puts a chat away, shows it on request, and brings it back", async () => {

@@ -101,10 +101,14 @@ export async function openVaultForChats(workspace: string, ask = process.stdout.
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }
 
-/** The record of a chat that the person names as in the list, for example by its first letters. Anything else stays as it was typed. */
-export function recordNamed(workspace: string, typed: string): string {
+/** The record of a chat that the person names as in the list, for example by its first letters. Letters of two chats are refused. Anything else stays as it was typed. */
+export function recordNamed(workspace: string, typed: string, agent?: string): string {
   if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(typed)) return typed;
-  try { return chatBy(listChats(workspace, resolveAgentId(workspace)).rows, typed).sessionId ?? typed; } catch { return typed; }
+  try { return chatBy(listChats(workspace, resolveAgentId(workspace, agent)).rows, typed).sessionId ?? typed; }
+  catch (error) {
+    if ((error as { code?: unknown }).code === "NATIVE_CHAT_AMBIGUOUS") throw error;
+    return typed;
+  }
 }
 
 /** Why the terminal cannot copy this chat, or null. The copy itself checks all of it again. */
