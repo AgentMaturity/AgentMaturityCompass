@@ -28,7 +28,7 @@ const help = {
   stations: "Choose every sector this agent will work in. Use a second sector if the work crosses industries.",
   governance: "Choose regulated for a high or critical risk project that needs stronger review.",
   autonomy: "Start with advice if the agent only needs to answer. Tools can change things in your workspace.",
-  tools: "With approval, select only what the agent needs. Every tool call needs approval. Give advice only uses no tools.",
+  tools: "Select only what the agent needs. It reads without a question, and asks before it changes something. Give advice only uses no tools.",
   path: "Choose the way this agent will run. Check which actions AMC can see and stop before you rely on it.",
   target: "AMC prepares the deployment files. A person still needs to apply them.",
   jurisdictions: "Leave this blank to use the markets from Aspire. Choose “I’m not sure” to record that the location needs checking.",
