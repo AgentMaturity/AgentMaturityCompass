@@ -26,9 +26,9 @@ afterEach(() => {
   removeLayer();
 });
 
-function project(): string {
+function project(more: object = {}): string {
   const { tools } = startingToolsConfig();
-  return folder(toolsConfigSchema.parse({ tools: { ...tools, version: 4, allowedTools: [...tools.allowedTools, { ...fencedCommandTool(), questions: { always: ["npm test"] } }] } }));
+  return folder(toolsConfigSchema.parse({ tools: { ...tools, ...more, version: 4, allowedTools: [...tools.allowedTools, { ...fencedCommandTool(), questions: { always: ["npm test"] } }] } }));
 }
 const removeQuestion = (dir: string, ask: () => Promise<boolean>) =>
   signChange(dir, changeFor(dir, { remove: "npm test" }), () => {}, ask);
@@ -90,6 +90,20 @@ test("/rules remove stops passing a named value to commands", async () => {
   expect(await chatRule(dir, "")).toContain("REPORT_FORMAT (no value here)");
   expect(await chatRule(dir, "remove REPORT_FORMAT", "yes")).toContain("Commands no longer get REPORT_FORMAT.");
   expect(listText(dir)).not.toContain("REPORT_FORMAT");
+});
+
+test("a check after changes stands among the rules, and remove takes it away", async () => {
+  const check = (id: string, command: string) => ({ id, title: command, command, timeoutMs: 120_000, layer: "runtime" as const });
+  const dir = project({ afterEdits: { checks: [check("lint", "npm run lint"), check("test", "npm test")] } });
+  expect(await chatRule(dir, "")).toContain("Checks after a change: npm run lint, npm test");
+  expect(await chatRule(dir, "remove npm run lint", "")).toContain("Nothing changed.");
+  expect(await chatRule(dir, "remove npm run lint", "y")).toContain("AMC no longer runs this check: npm run lint.");
+  expect(await chatRule(dir, "")).toContain("Checks after a change: npm test");
+  // A rule and a check hold the same words: the rule goes first, and the check stays until the person asks again.
+  expect(await chatRule(dir, "remove npm test", "y")).not.toContain("no longer runs this check");
+  expect(await chatRule(dir, "remove npm test", "y")).toContain("AMC no longer runs this check: npm test.");
+  expect(listText(dir)).not.toContain("afterEdits");
+  await expect(chatRule(dir, "remove npm test", "y")).rejects.toThrow("No rule and no check holds exactly this command.");
 });
 
 test("declining /rules reach keeps the signed sites unchanged", async () => {

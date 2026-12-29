@@ -10,6 +10,8 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { verifyAgentRun, type AgentRunSummary } from "../src/agent/runReport.js";
+import { northstarRules } from "../src/prompt/promptTemplates.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { readSessionRootDescriptor } from "../src/transparency/sessionRootDescriptor.js";
 
@@ -79,6 +81,15 @@ function rows(sessionId: string) {
 }
 
 describe("CLI workspace tools use the actual native session writer", () => {
+  it("records all five ordinary chat rules in the terminal without a pack", async () => {
+    const summary = await runCli(["--tools", "none"]);
+    const prompt = rows(summary.sessionId).find(row => row.event_type === "system/prompt");
+    const saved = readEventPayload(workspace, prompt!);
+    const rules = northstarRules("generic_northstar_v3");
+    expect(rules).toHaveLength(5);
+    for (const rule of rules) expect(saved.status === "ok" && saved.bytes.toString("utf8")).toContain(rule);
+  });
+
   it.each(["fresh", "resume", "fork"] as const)("records governed evidence for a %s run", async (mode) => {
     let seed: AgentRunSummary | null = null;
     if (mode !== "fresh") {

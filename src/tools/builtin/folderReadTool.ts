@@ -46,12 +46,20 @@ function seenIn(closed: readonly string[]): (path: string, directory: boolean) =
 }
 
 /** The open folder in which this agent may read what stands at `path`, or null. A person who names a file there gives it along on the same terms. */
-export function openFolderAround(workspace: string, agentId: string, path: string): string | null {
-  if (isWithin(workspace, path)) return null;
+export function openFolderAround(workspace: string, agentId: string, path: string): { root: string; real: string; allows: (name: string) => boolean } | null {
+  if (isWithin(workspace, path) || UNREADABLE.test(path)) return null;
   try {
     const real = realpathSync.native(path), { folders, closed } = openFor(workspace, agentId), seen = seenIn(closed);
-    return folders.find((folder) => isWithin(folder, real) && closedFolder(workspace, folder) === null
-      && (real === folder || seen(relative(folder, real).replaceAll("\\", "/"), statSync(real).isDirectory()))) ?? null;
+    const root = folders.find((folder) => isWithin(folder, real) && closedFolder(workspace, folder) === null
+      && (real === folder || seen(relative(folder, real).replaceAll("\\", "/"), statSync(real).isDirectory())));
+    if (root === undefined) return null;
+    const allows = (name: string): boolean => {
+      try {
+        const entry = resolve(real, name), target = realpathSync.native(entry);
+        return target === entry && seen(relative(root, target).replaceAll("\\", "/"), statSync(target).isDirectory());
+      } catch { return false; }
+    };
+    return { root, real, allows };
   } catch { return null; }
 }
 

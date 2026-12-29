@@ -27,7 +27,7 @@ import { buildOpenRouterProviderTemplate } from "./providerTemplates/openrouter.
 import { buildXaiProviderTemplate } from "./providerTemplates/xai.js";
 import { runPromptLint } from "./promptLint.js";
 import { loadPromptPolicy, promptPolicyPath } from "./promptPolicyStore.js";
-import { promptPackSchema, type PromptPack, type PromptProviderFiles } from "./promptPackSchema.js";
+import { promptPackProviderSchema, promptPackSchema, type PromptPack, type PromptProviderFiles } from "./promptPackSchema.js";
 import { northstarRules, selectPromptTemplateId, renderNorthstarSystemPrompt } from "./promptTemplates.js";
 import type { PromptPolicy, PromptTemplateAgentType } from "./promptPolicySchema.js";
 
@@ -199,7 +199,8 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
         summary: redactPolicyText(cgxPack.mission.summary, policy).slice(0, 400),
         sources: ["cgx:mission", "cgx:truthConstraints", "cgx:topTransformTasks"]
       },
-      constraints: northstarRules(selectedTemplate),
+      // An owner may keep an older version for one company. The pack then lists the rules of each version that some AI of this agent reads.
+      constraints: [...new Set(promptPackProviderSchema.options.flatMap((provider) => northstarRules(selectPromptTemplateId({ policy, agentType, provider }))))],
       recurrence: {
         cadenceHours: policy.promptPolicy.recurrence.refreshCadenceHours,
         selfReflectionChecklist: [

@@ -13,6 +13,7 @@ import { proposeNextAction, readinessItemBuilders, type A4ReadinessItem, type A4
 import type { A4Producer } from "../a4RouterStages.js";
 import { flatSlots, type A4Answer, type A4Question, type A4Step } from "../a4Schema.js";
 import { INTEGRATION_PATHS, integrationClaimFor } from "../assemblePaths.js";
+import { parseProvider } from "./providerAnswer.js";
 import { answersDigestOf, answerValues, askGapCodes, askGaps, carriedGaps, carriedValuesOf, listValue, type CarryingAnswerGaps, stageSpecOf, textValue, understandingCurrent } from "./aspire.js";
 
 const question = (id: string, prompt: string, kind: A4Question["kind"], required: boolean, dependsOn: string[] = []): A4Question =>
@@ -21,7 +22,7 @@ const question = (id: string, prompt: string, kind: A4Question["kind"], required
 /** Aspire answers Assemble carries (Understand records them `source: "carried"`); they are changed only at Aspire. */
 export const CARRIED = ["riskTier", "stations"] as const;
 export const AUTONOMY = ["advise", "act_with_approval"] as const;
-export { NATIVE_PROVIDERS };
+export { parseProvider };
 /** A validation check id as Studio's native task start takes it (src/studio/nativeTaskValidation.ts). */
 const CHECK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -77,18 +78,6 @@ export function assembleSpecOf(state: Pick<A4ReadinessState, "revisions">): Retu
 /** The Aspire answers Assemble carries, as the newest Aspire revision records them (absent ones are left out). */
 export function carriedValues(state: Pick<A4ReadinessState, "revisions">): Map<string, unknown> {
   return carriedValuesOf(state, CARRIED);
-}
-
-/** `stub`, or `provider:model` for a model-requiring provider; null when it names no native provider. */
-export function parseProvider(value: unknown): { provider: (typeof NATIVE_PROVIDERS)[number]; model: string | null } | null {
-  const text = textValue(value);
-  if (text === null) return null;
-  const at = text.indexOf(":");
-  const provider = (at < 0 ? text : text.slice(0, at)).trim();
-  const model = at < 0 ? null : text.slice(at + 1).trim() || null;
-  if (!(NATIVE_PROVIDERS as readonly string[]).includes(provider) || (provider === "stub" && model !== null) || (provider !== "stub" && model === null)) return null;
-  if (model !== null && (model.length > 200 || /[\x00-\x1f\x7f]/.test(model))) return null;
-  return { provider: provider as (typeof NATIVE_PROVIDERS)[number], model };
 }
 
 /**

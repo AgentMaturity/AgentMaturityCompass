@@ -96,4 +96,15 @@ describe("withRefusals", () => {
     expect(withoutProxyNote(`TAP version 13\n${note("# ")}not ok 1 - price\n`, proxy([]))).toBe("TAP version 13\nnot ok 1 - price\n");
     expect(withoutProxyNote(note("# "), null)).toBe(note("# "));
   });
+
+  test("keeps program text on a line that starts like Node's trace advice", () => {
+    const warning = "(node:12) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.";
+    const advice = "(Use `node --trace-warnings ...` to show where the warning was created)";
+    for (const end of ["\n", "\r\n"]) {
+      for (const line of [advice + " result", "# " + advice, advice + "\rresult"]) {
+        expect.soft(withoutProxyNote(warning + end + line + end, proxy([]))).toBe(line + end);
+      }
+      expect(withoutProxyNote(warning + end + advice + end + "result", proxy([]))).toBe("result");
+    }
+  });
 });
