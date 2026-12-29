@@ -44,10 +44,12 @@ export function studioInputError(pathname: string, error: unknown): { status: 40
   const refused = refusedNameWords(error);
   if (refused !== null) return { status: 400, body: { error: refused, code: "BAD_INPUT" } };
   if (BAD_INPUT.test(message)) return { status: 400, body: { error: `${message}. Pick roles from the list.`, code: "BAD_INPUT" } };
-  // A file the caller named that is not there: say so without the server's full path.
-  if ((OPENS_NAMED_FILE.has(pathname) && (error as NodeJS.ErrnoException | null)?.code === "ENOENT") || message.startsWith("Benchmark path not found: ")) {
+  // A file the caller named that is not there, or that is a folder: say so without the server's full path.
+  const opens = OPENS_NAMED_FILE.has(pathname), code = (error as NodeJS.ErrnoException | null)?.code;
+  if ((opens && (code === "ENOENT" || code === "EISDIR")) || message.startsWith("Benchmark path not found: ")) {
     return { status: 400, body: { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" } };
   }
+  if (opens && message.startsWith("failed to list ")) return { status: 400, body: { error: "AMC cannot open this file as a package. Check the path and try again.", code: "BAD_INPUT" } };
   return null;
 }
 

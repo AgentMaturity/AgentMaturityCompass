@@ -64,6 +64,15 @@ describe("over HTTP", () => {
       const answer = await f.post(path, body);
       expect([answer.status, JSON.parse(answer.text)], path).toEqual([400, { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" }]);
     }
+    // A folder is no file, and a file of another kind is no package.
+    mkdirSync(join(f.workspace, "letters"), { recursive: true });
+    writeFileSync(join(f.workspace, "letters", "letter.txt"), "a letter");
+    const folder = await f.post("/passport/verify", { file: "letters" });
+    expect([folder.status, JSON.parse(folder.text)]).toEqual([400, { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" }]);
+    for (const path of ["letters", "letters/letter.txt"]) {
+      const answer = await f.post("/federation/import", { path });
+      expect([answer.status, JSON.parse(answer.text)], path).toEqual([400, { error: "AMC cannot open this file as a package. Check the path and try again.", code: "BAD_INPUT" }]);
+    }
     const nothing = await f.post("/passport/verify", {});
     expect([nothing.status, JSON.parse(nothing.text)]).toEqual([400, { error: "file or data is required" }]);
   });
