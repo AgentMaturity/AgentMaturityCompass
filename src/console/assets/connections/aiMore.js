@@ -6,7 +6,7 @@ import { sameTurn, signing } from "../chat/always.js";
 import { keys, myAis, options, signKept } from "../chat/server.js";
 import { readApi } from "../hpKit.js";
 import { html } from "../look/html.js";
-import { madeUp, modelOf, known, nameOf, onThisComputer } from "../chat/ais.js";
+import { alike, madeUp, modelOf, known, nameOf, onThisComputer } from "../chat/ais.js";
 import { address, btn } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { stillHere } from "../self/reads.js";
@@ -29,13 +29,15 @@ const ask = async (id, api) => {
   if (api.me && api.state.open === id) api.draw({ left: { id, ...answer } });
   return answer.words;
 };
-/** The menu of the chat holds the AIs of the order. An own name stands there with the real one below it. */
+/** It is no part of the order, and the menu of the chat shows it behind the own ones, because it answered in this browser. */
+export const cameByItself = (s, c) => !c.rank && s.remembered.some((one) => alike(one, c));
+/** The menu of the chat holds the AIs of the order first. An own name stands there with the real one below it. */
 export function inMenu(s, c, may, use) {
-  const { called, rank } = c, real = c.model && modelOf(known(c));
+  const { called, rank } = c, real = c.model && modelOf(known(c)), before = cameByItself(s, c), there = rank > 0 || before;
   return html`<section><h2>In your chat menu</h2>
-    <p>${rank ? `Place ${rank} of ${s.about.order.length}.` : "The menu in Chat shows the AIs that you put there."}</p>
+    <p>${rank ? `Place ${rank} of ${s.about.order.length}.` : before ? "The menu shows it behind the AIs that you put there, because it answered in this browser." : "The menu in Chat shows the AIs that you put there."}</p>
     ${may && html`<button type="button" class="l-sw" role="switch" data-act="inMenu" data-val="${c.id}"
-      aria-label="Show ${real} in my chat menu" aria-checked="${String(rank > 0)}"><i></i>${rank ? "Yes" : "No"}</button>`}
+      aria-label="Show ${real} in my chat menu" aria-checked="${String(there)}"><i></i>${there ? "Yes" : "No"}</button>`}
     ${may && rank > 0 && html`<form data-act="nameIt" data-val="${c.id}"><label for="ai-name">Your own name for it</label>
       <input class="l-input" id="ai-name" name="name" maxlength="40" value="${called}" placeholder="${real}" autocomplete="off">
       <button class="btn">Save the name</button></form>
