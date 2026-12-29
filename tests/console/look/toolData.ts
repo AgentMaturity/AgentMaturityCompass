@@ -8,7 +8,7 @@ export const tools = {
   leases: ["/leases/status", "/leases"],
   industrypacks: ["/industry-packs/list"],
   benchmarks: ["/bench/exports", "/bench/imports", "/bench/comparison/latest", approvals],
-  assurance: ["/assurance/policy", "/assurance/runs", "/assurance/cert/latest", "/assurance/waiver/status",
+  assurance: ["/api/v1/surfaces/shield?agentId=default", "/assurance/policy", "/assurance/runs?agentId=default", "/assurance/cert/latest", "/assurance/waiver/status",
     "/status", "/shield/exploit-confirmation/scopes", "/shield/exploit-confirmation/proofs"],
   audit: ["/status", "/audit/policy", "/audit/map/active", "/audit/binders"],
   standard: ["/standard/schemas", "/status"],
@@ -38,7 +38,7 @@ export const tools = {
     "/transparency/merkle/verify",
     "/transparency/merkle/root"
   ],
-  passport: ["/status", "/passport/exports", "/passport/cache/latest?scope=agent&id=default", "/agents"],
+  passport: ["/api/v1/surfaces/passport?agentId=default", "/status", "/passport/exports", "/passport/cache/latest?scope=agent&id=default", "/agents"],
   drift: ["/agents/default/status", "/api/v1/drift/alerts/verify"],
   experiments: [
     "/experiments/list?agentId=default",

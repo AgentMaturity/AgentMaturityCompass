@@ -183,10 +183,10 @@ describe("actual public evidence and passport rendering", () => {
     const lines = [
       "AMC Passport Share Certificate", `Generated: ${new Date().toISOString()}`, "Agent: default",
       `Passport ID: ${passport.passportId}`, `Status: ${passportStatusWords(passport.status.label)}`, `Evidence mix: ${passportEvidenceMixWords(passport)}`,
-      "Self-issued: the workspace signed this about its own agent. The signature shows who wrote it and that it is unchanged, not that it is true.", `Maturity Overall: ${passport.maturity.overall ?? "UNKNOWN"}`,
-      `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "UNKNOWN"}`, `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "UNKNOWN"}`,
-      `Culture: ${passport.maturity.byFiveLayers.culture ?? "UNKNOWN"}`, `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "UNKNOWN"}`,
-      `Skills: ${passport.maturity.byFiveLayers.skills ?? "UNKNOWN"}`, `Public URL: ${shared.publicUrl}`, `Verify URL: ${shared.verificationUrl}`, `QR URL: ${shared.qrCodeUrl}`,
+      "Self-issued: the workspace signed this about its own agent. The signature shows who wrote it and that it is unchanged, not that it is true.", `Maturity Overall: ${passport.maturity.overall ?? "No level yet"}`,
+      `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "No level yet"}`, `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "No level yet"}`,
+      `Culture: ${passport.maturity.byFiveLayers.culture ?? "No level yet"}`, `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "No level yet"}`,
+      `Skills: ${passport.maturity.byFiveLayers.skills ?? "No level yet"}`, `Public URL: ${shared.publicUrl}`, `Verify URL: ${shared.verificationUrl}`, `QR URL: ${shared.qrCodeUrl}`,
     ];
     const expected = originals.find(row => row.originalPath === "src/passport/passportCli.ts")!.functions.renderPdfFromLines(lines);
     const actual = readFileSync(shared.file!); expect(actual.equals(expected)).toBe(true); byteStructure(actual);

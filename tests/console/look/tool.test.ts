@@ -242,7 +242,7 @@ test.each(["budgets", "leases", "audit", "assurance"])("%s keeps assessment noti
     expect(banner.querySelector("summary")?.textContent).toContain("Not checked yet");
     const strip = doc.getElementById("claimStrip")!;
     expect(strip.querySelectorAll(".claim-note")).toHaveLength(1);
-    expect(strip.textContent).toContain("AMC has no evidence of its own for this yet.");
+    expect(strip.textContent).toContain("Tests do not raise the score.");
     const legend = doc.getElementById("claim-legend")!;
     expect(legend.open).toBe(false);
     expect(legend.querySelector("b")).toBeNull();

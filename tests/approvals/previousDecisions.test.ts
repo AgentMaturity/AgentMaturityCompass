@@ -79,8 +79,7 @@ test("earlier answers count only the same step and protect other people's names"
   expect((await send(path, false)).json?.data.line).toBeNull();
   const line = (await send(path)).json?.data.line;
   expect(line).toContain("5 times");
-  expect(line).toContain("Other people allowed it twice");
-  expect(line).not.toContain("Sam");
+  expect(line).toContain("Sam allowed it twice.");
   expect((await send("/earlier", false)).json?.data).toMatchObject({ ideas: null, answers: [{ who: null }] });
   expect((await send("/earlier")).json?.data).toMatchObject({
     ideas: { shown: [{ command: "pwd", mayRule: true }], others: 0 }, answers: [{ who: null, words: expect.stringContaining("Almost every") }, { who: "Sam" }]

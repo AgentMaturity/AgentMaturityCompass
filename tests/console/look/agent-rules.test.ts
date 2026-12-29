@@ -64,6 +64,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("agent-rules", async ({ 
     return fallback?.(url,m) || false;
   };
   await page.goto(base + "/agent-rules?agent=notes");
+  await page.getByText("Kinds of actions in the house rules").click();
   await page.getByText("Write a small change").click();
   expect(await page.getByText("Review <b>").isVisible()).toBe(true);
   await page.getByText("AMC cannot say yet what happens after a yes.").waitFor();
