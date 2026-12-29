@@ -141,7 +141,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     expect(await options.count()).toBe(0);
     expect(await box.innerText()).toContain("Nothing in AMC has the words “Ω”. Try one word.");
     await field.fill("a");
-    expect(await options.count()).toBe(8);
+    await expect.poll(() => options.count()).toBe(11); // Eight matches and three industry examples.
     const marked = async () => [await box.locator("[aria-selected=true]").getAttribute("id"), await field.getAttribute("aria-activedescendant")];
     const [first] = await marked();
     await look.page.keyboard.press("ArrowDown");
