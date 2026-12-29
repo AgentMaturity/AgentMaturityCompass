@@ -54,6 +54,18 @@ function normalized(request: DeletionRequest): DeletionRequest {
     ...(parsed.data.target.sessionIds ? { sessionIds: [...new Set(parsed.data.target.sessionIds)].sort() } : {}),
     ...(parsed.data.target.sessionHashes ? { sessionHashes: [...new Set(parsed.data.target.sessionHashes)].sort() } : {}) } };
 }
+/** SQLite and control-file locks already wait up to five seconds. Never replay a partly written audit. */
+export function storeBusy(error: unknown): boolean {
+  for (let depth = 0; depth < 8 && error instanceof Error; depth++, error = error.cause) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "LOCK_TIMEOUT" || /^SQLITE_(?:BUSY|LOCKED)(?:_|$)/.test(code ?? "")) return true;
+    if (error instanceof DeletionDenied && error.verdict.verdict === "unknown" && error.verdict.reason === "store_busy") return true;
+  }
+  return false;
+}
+function denyUnavailable(request: DeletionRequest, error: unknown): never {
+  return deny(request, { verdict: "unknown", reason: storeBusy(error) ? "store_busy" : "registry_unreadable" });
+}
 function assertUnlocked(request: DeletionRequest): Clear {
   const verdict = holdVerdict({ workspace: request.workspace, target: request.target });
   if (verdict.verdict !== "clear") return deny(request, verdict);
@@ -61,7 +73,7 @@ function assertUnlocked(request: DeletionRequest): Clear {
     const audit = appendOpsAuditEvent({ workspace: request.workspace, auditType: "DELETION_ALLOWED", payload: {
       executor: request.executor, target: request.target, holdVerdict: verdict } });
     if (!audit.eventId || !/^[a-f0-9]{64}$/.test(audit.eventHash)) throw new Error("audit_unacknowledged");
-  } catch { return deny(request, { verdict: "unknown", reason: "registry_unreadable" }); }
+  } catch (error) { return denyUnavailable(request, error); }
   return verdict;
 }
 /** Preflight only; use withDeletionGate to keep the hold writer lock across the actual synchronous effect. */
@@ -71,7 +83,7 @@ export function assertDeletionAllowed(request: DeletionRequest): Clear {
   try { return withLegalHoldLock(call.workspace, () => { entered = true; return assertUnlocked(call); }); }
   catch (error) {
     if (entered || error instanceof DeletionDenied) throw error;
-    return deny(call, { verdict: "unknown", reason: "registry_unreadable" });
+    return denyUnavailable(call, error);
   }
 }
 /** Native async functions and PromiseLike returns are refused; the callback must perform its effect synchronously. */
@@ -91,7 +103,7 @@ export function withDeletionGate<T>(request: DeletionRequest, operation: () => T
   } catch (error) {
     // A callback error is unrelated to hold admission and must retain its original error contract.
     if (entered || error instanceof DeletionDenied) throw error;
-    return deny(call, { verdict: "unknown", reason: "registry_unreadable" });
+    return denyUnavailable(call, error);
   }
 }
 /** An unset scope never guesses another workspace from a deletion path. */
