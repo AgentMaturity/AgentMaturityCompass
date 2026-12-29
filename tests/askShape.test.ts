@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { budgetsPath, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
@@ -18,8 +18,13 @@ const RIGHT = { number: "A-17", total: 12.5 };
 const filled = (input: Record<string, unknown>): Reply => ({ tool: "amc_output", input });
 
 describe("amc ask --shape", () => {
-  const here = askFolder();
   const others: string[] = [];
+  beforeEach(() => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-shape-person-")));
+    others.push(home);
+    vi.stubEnv("AMC_HOME", home);
+  });
+  const here = askFolder();
   afterEach(() => { removeLayer(); for (const folder of others.splice(0)) rmSync(folder, { recursive: true, force: true }); });
   const file = (schema: unknown, name = "invoice.json"): string => { writeFileSync(join(here.folder, name), typeof schema === "string" ? schema : JSON.stringify(schema)); return name; };
   const ask = (replies: Reply[], more: Parameters<typeof here.ask>[1] = {}): Promise<Asked> => {
@@ -195,5 +200,53 @@ describe("amc ask --shape", () => {
     expect([out, code]).toEqual(["", 1]);
     expect(errors).toContain("A check of this folder, one of yours for all folders or one of your organisation refused this question, so AMC sent nothing.");
     expect(here.ai.sent).toEqual([]);
+  });
+
+  it.each(["plain", "fenced", "after a wrong call"])("accepts a complete object in the answer (%s)", async how => {
+    const json = JSON.stringify(RIGHT);
+    const replies = how === "after a wrong call" ? [filled({ number: 1 }), json] : [how === "plain" ? json : "```json\n" + json + "\n```"];
+    const { code, out, errors } = await ask([...replies]);
+    expect(code, errors).toBe(0);
+    expect(JSON.parse(out)).toEqual(RIGHT);
+    expect(here.ai.sent).toHaveLength(replies.length);
+    expect(noted("ANSWER_SHAPE_RESULT")).toMatchObject([{ requests: replies.length }]);
+  });
+
+  it("a retry with words before its object leaves the output empty", async () => {
+    const { code, out } = await ask([filled({}), "Here is the invoice:\n" + JSON.stringify(RIGHT)]);
+    expect([code, out]).toEqual([1, ""]);
+    expect(here.ai.sent).toHaveLength(2);
+    expect(noted("ANSWER_SHAPE_RESULT")).toMatchObject([{ fits: false, requests: 2 }]);
+  });
+
+  it("two output calls in one answer leave the output empty", async () => {
+    const { code, out } = await ask([{ tool: "amc_output", input: RIGHT, twice: true }]);
+    expect([code, out]).toEqual([1, ""]);
+    expect(noted("ANSWER_SHAPE_RESULT")).toMatchObject([{ fits: false }]);
+  });
+
+  it("a script gets one JSON refusal, a message on the error output and exit code one", async () => {
+    const { Command } = await import("commander");
+    const { registerAutomationCommands } = await import("../src/cli-automation-commands.js");
+    const program = new Command().exitOverride(), setup = vi.fn();
+    registerAutomationCommands(program, setup);
+    const proxy = vi.spyOn(await import("../src/cli/throughProxy.js"), "ranThroughProxy").mockReturnValue(false);
+    const code = process.exitCode, out = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await program.parseAsync(["ask", "--json", "--shape", file(SCHEMA), "--tools", "read", "Count"], { from: "user" });
+      const refusal = "A question with a shape uses no tools. Leave out --tools.";
+      expect(process.exitCode).toBe(1);
+      expect(out).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(out.mock.calls[0]![0]))).toMatchObject({ answer: null, record: null, exitCode: 1, refusal });
+      expect(errors).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(setup).not.toHaveBeenCalled();
+      expect(here.ai.sent).toEqual([]);
+    } finally {
+      out.mockRestore();
+      errors.mockRestore();
+      proxy.mockRestore();
+      process.exitCode = code;
+    }
   });
 });

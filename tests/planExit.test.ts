@@ -85,6 +85,8 @@ describe("plan_exit", () => {
     expect(initialPlanMode(workspace, { session: planning.sessionId }, null)).toEqual({ on: true, restored: true });
     expect(initialPlanMode(workspace, { session: planning.sessionId, plan: false }, null)).toEqual({ on: false, restored: false });
     expect(initialPlanMode(workspace, { session: planning.sessionId }, "no workspace tools")).toEqual({ on: false, restored: false });
+    expect(initialPlanMode(workspace, { forkFrom: planning.sessionId }, null)).toEqual({ on: true, restored: true });
+    expect(initialPlanMode(workspace, { forkFrom: planning.sessionId, plan: false }, null)).toEqual({ on: false, restored: false });
     // MUTATION: skip applyPlanMode and turn 2 calls fs.write.
     await runCli([write, "--plan", "--session", planning.sessionId, "--keep-open"]);
     expect(existsSync(join(workspace, "workspace", "output", "planned.txt"))).toBe(false);
