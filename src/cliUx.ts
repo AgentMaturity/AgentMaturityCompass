@@ -321,6 +321,12 @@ const START_ROWS: ReadonlyArray<[path: string, shown: string, description: strin
   ["doctor", "doctor", "Check whether AMC works in this folder."]
 ];
 
+/** What somebody meant who typed a name that AMC does not have: everyday commands when one is near, never more than two. */
+export function meantCommands(typed: string, paths: string[]): string[] {
+  const near = suggestCommandPaths(typed, paths), everyday = near.filter(path => path === "chat" || START_ROWS.some(([one]) => one === path));
+  return (everyday.length > 0 ? everyday : near).slice(0, 2);
+}
+
 export function renderGroupedHelp(program: Command): string {
   const existing = commandPathSet(program);
   const rows = START_ROWS.filter(([path]) => path === "" || existing.has(path))

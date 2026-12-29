@@ -61,6 +61,7 @@ import {
   renderCommandInventoryMarkdown,
   renderGroupedHelp,
   renderHelpProfile,
+  meantCommands,
   suggestCommandPaths,
   type HelpProfileName
 } from "./cliUx.js";
@@ -19420,9 +19421,9 @@ program.action(async (_opts, command: Command) => {
     const unknownToken = String(rootArgs[0]);
     console.error(chalk.red(`error: unknown command '${unknownToken}'`));
     if (unknownToken === "version") console.error(chalk.yellow("Did you mean: amc --version"));
-    const suggestions = suggestCommandPaths(unknownToken, flattenCommandPaths(program), 6);
+    const suggestions = meantCommands(unknownToken, flattenCommandPaths(program));
     if (suggestions.length > 0) {
-      console.error(chalk.yellow("Closest command paths:"));
+      console.error(chalk.yellow("Did you mean:"));
       for (const suggestion of suggestions) {
         console.error(`  amc ${suggestion}`);
       }
@@ -23675,9 +23676,9 @@ program.parseAsync(process.argv).catch(async (error: unknown) => {
   if (unknownToken) {
     console.error(chalk.red(message));
     const commandPaths = flattenCommandPaths(program);
-    const suggestions = suggestCommandPaths(unknownToken, commandPaths, 6);
+    const suggestions = meantCommands(unknownToken, commandPaths);
     if (suggestions.length > 0) {
-      console.error(chalk.yellow("Closest command paths:"));
+      console.error(chalk.yellow("Did you mean:"));
       for (const suggestion of suggestions) {
         console.error(`  amc ${suggestion}`);
       }
