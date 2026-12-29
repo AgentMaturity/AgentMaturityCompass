@@ -146,13 +146,14 @@ describe("an owner switches the working rules on, and back", () => {
   }, 240_000);
 
   it("names the wider reach too while work is stopped, and when a yes runs no change here", async () => {
-    const stopped = earlier(), tried = earlier(), policy = defaultActionPolicy();
+    const stopped = earlier(), without = earlier(), tried = earlier(), policy = defaultActionPolicy();
     for (const dir of [stopped, tried]) writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
-    createFreezeIncident({ workspace: stopped, agentId: "default", ruleId: "test-stop", previousRunId: "first", currentRunId: "second",
+    for (const workspace of [stopped, without]) createFreezeIncident({ workspace, agentId: "default", ruleId: "test-stop", previousRunId: "first", currentRunId: "second",
       deltas: { overallDrop: 1, integrityDrop: 0, correlationDrop: 0, maxLayerDrop: 0 }, actionClasses: ["READ_ONLY", "WRITE_LOW"], reason: "test" });
     initActionPolicy(tried, { ...policy, actions: policy.actions.map((rule) => rule.actionClass === "WRITE_LOW" ? { ...rule, allowExecute: false } : rule) });
     const change = "The list of tools then lets the AI change every file of this folder, not only ./workspace/output/.", closed = "Files that usually hold secrets are closed.";
     expect(await reach(stopped)).toEqual(["The list of tools then lets the AI read and search every file of this folder, not only ./workspace/.", change, closed]);
+    expect(await reach(without), "no tool worked here until now").toEqual(["The list of tools then lets the AI read, search and change every file of this folder.", closed]);
     expect(await reach(tried)).toEqual(["The AI may then read and search every file of this folder without a question, not only ./workspace/.", change, closed]);
   }, 240_000);
 

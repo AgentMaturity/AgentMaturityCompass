@@ -177,7 +177,7 @@ function widerReach(now: RulesInForce, then: RulesInForce, after: readonly KindO
     const line = `${asks === "" ? "The list of tools then lets the AI" : "The AI may then"} % ${named(next)}${asks}${was.length > 0 ? `, not only ${named(was)}` : ""}.`;
     lines.set(line, [...lines.get(line) ?? [], verb]);
   }
-  const words = [...lines].map(([line, verbs]) => line.replace("%", verbs.join(" and ")));
+  const words = [...lines].map(([line, verbs]) => line.replace("%", new Intl.ListFormat("en-GB").format(verbs)));
   return words.length === 0 || !secretsKept(then.tools!) ? words : [...words, "Files that usually hold secrets are closed."];
 }
 
