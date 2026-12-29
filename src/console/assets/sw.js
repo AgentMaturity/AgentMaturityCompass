@@ -540,6 +540,7 @@ function staticAssets() {
     assetPath("assets/oldChats/actions.js"),
     assetPath("assets/oldChats/read.js"),
     assetPath("assets/oldChats/view.js"),
+    assetPath("assets/oldChats/zip.js"),
     assetPath("assets/bring/actions.js"),
     assetPath("assets/bring/facts.js"),
     assetPath("assets/bring/view.js"),

@@ -21,7 +21,7 @@ const how = open => html`<details class="o-how" id="o-how"${open && html` open`}
     ["Claude Code", "the folder .claude/projects in your home folder"],
     ["Codex", "the folder .codex/sessions in your home folder"],
     ["pi", "the folder .pi/agent/sessions in your home folder"],
-    ["ChatGPT and Claude on the web", "Ask there for a copy of your data. Open the ZIP file. Then choose conversations.json."]
+    ["ChatGPT and Claude on the web", "Ask there for a copy of your data. Then choose the ZIP file that you get."]
   ], "Where the other programs keep their chats")}
   <p>A name that begins with a dot is hidden. On a Mac, press ⌘⇧. in the window for choosing to see it.</p>
   <p>Your browser may ask if it can upload the files. They stay on this computer. AMC keeps only the chats that you tick, and the other program stays as it is.</p></details>`;

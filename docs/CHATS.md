@@ -219,7 +219,7 @@ The file is not locked, so whoever gets it can read it. AMC puts no key and no p
 
 The page **Old chats** takes chats that you had in Claude Code, Codex or pi, and in ChatGPT or Claude on the web. You find it under **Bring your things**, and with **Find**.
 
-1. Press **Choose a folder** or **Choose files**. The page says where each program keeps its chats. For ChatGPT and Claude, ask there for a copy of your data, open the ZIP file, and choose `conversations.json`.
+1. Press **Choose a folder** or **Choose files**. The page says where each program keeps its chats. For ChatGPT and Claude, ask there for a copy of your data and choose the ZIP file that you get. AMC takes only the chats out of it, also when it holds a gigabyte of pictures. `conversations.json` alone works too.
 2. AMC shows the chats that it found, the newest first. Take out the tick where you do not want a chat.
 3. Press **Bring**. A chat that is here already has no tick. When it went on in the other program meanwhile, you can bring it again. The longer one then takes its place.
 

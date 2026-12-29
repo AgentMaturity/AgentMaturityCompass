@@ -1,8 +1,9 @@
 /** `amc sessions bring` and `amc sessions brought`: old chats of other programs, for the person at this terminal (docs/CHATS.md). */
 import type { Command } from "commander";
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
+import { basename, extname, join } from "node:path";
 import { PROGRAMS, readOldChats, type OldChat } from "./console/assets/oldChats/read.js";
+import { chatTexts, isZip } from "./console/assets/oldChats/zip.js";
 import { bringOldChats, deleteOldChats, MOST_OLD_CHATS, oldChat, oldChats, searchOldChats, type OldChatRow } from "./studio/oldChats.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { toErrorMessage } from "./utils/errors.js";
@@ -17,10 +18,22 @@ function filesIn(path: string): readonly string[] {
   const look = (here: string, deep: number): void => {
     const stat = lstatSync(here);
     if (stat.isDirectory() && deep < 8) { for (const name of readdirSync(here)) look(join(here, name), deep + 1); return; }
-    if (stat.isFile() && stat.size <= MOST_FILE_BYTES && [".jsonl", ".json"].includes(extname(here))) found.push({ path: here, at: stat.mtimeMs });
+    if (stat.isFile() && (isZip(here) || (stat.size <= MOST_FILE_BYTES && [".jsonl", ".json"].includes(extname(here))))) found.push({ path: here, at: stat.mtimeMs });
   };
   look(path, 0);
   return found.sort((a, b) => b.at - a.at).slice(0, MOST_FILES).map(one => one.path);
+}
+
+/** The texts of a file that can hold chats. Of a ZIP file only the parts with chats are read. */
+async function* textsOf(path: string): AsyncGenerator<string> {
+  if (!isZip(path)) { yield readFileSync(path, "utf8"); return; }
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    yield* chatTexts({ size: fstatSync(fd).size, read: (from, to) => {
+      const bytes = Buffer.alloc(to - from);
+      return Promise.resolve(bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, from)));
+    } });
+  } finally { closeSync(fd); }
 }
 
 const line = ({ id, title, program, at, turns, folder }: Pick<OldChatRow, "title" | "program" | "at" | "folder"> & { readonly id: string; readonly turns: number }): string =>
@@ -45,9 +58,13 @@ export function registerOldChatsCommands(sessions: Command): void {
   sessions.command("bring <path>").description("Bring old chats over from Claude Code, Codex, pi, ChatGPT or Claude").option("--yes", "bring them without a question")
     .action((path: string, { yes = false }: { yes?: boolean }) => answer(async (person, options) => {
       const found = new Map<string, OldChat>();
-      for (const file of filesIn(path)) for (const chat of readOldChats(readFileSync(file, "utf8"))) if (!found.has(`${chat.program} ${chat.source}`)) found.set(`${chat.program} ${chat.source}`, chat);
+      for (const file of filesIn(path)) {
+        try {
+          for await (const text of textsOf(file)) for (const chat of readOldChats(text)) if (!found.has(`${chat.program} ${chat.source}`)) found.set(`${chat.program} ${chat.source}`, chat);
+        } catch (error) { if (!isZip(file)) throw error; console.error(escapeTerminalControls(`${oneLineText(basename(file), 80)}: ${toErrorMessage(error)}`)); } // the other files go on
+      }
       const chats = [...found.values()].sort((a, b) => b.at - a.at).slice(0, MOST_OLD_CHATS);
-      if (chats.length === 0) return "AMC found no chat there. It reads the chat files of Claude Code, Codex and pi, and conversations.json of ChatGPT and Claude.";
+      if (chats.length === 0) return "AMC found no chat there. It reads the chat files of Claude Code, Codex and pi, and the ZIP file or conversations.json that ChatGPT and Claude send.";
       console.log(escapeTerminalControls([...chats.slice(0, 20).map(chat => line({ ...chat, id: "", turns: chat.turns.length })), ...(chats.length > 20 ? [`and ${chats.length - 20} more`] : []), ""].join("\n")));
       if (!yes && !await sure(`Bring ${count(chats.length)} over? The files stay as they are.`)) return process.stdin.isTTY ? "Nothing changed." : `Nothing changed. To do it: amc sessions bring ${JSON.stringify(path)} --yes`;
       for (let at = 0; at < chats.length; at += AT_ONCE) bringOldChats(person, chats.slice(at, at + AT_ONCE), options);
