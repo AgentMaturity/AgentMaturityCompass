@@ -120,7 +120,9 @@ test("a suggestion only reads until pressed and a lost reply keeps both request 
   const set = (patch: object) => Object.assign(state, patch);
   const api = { state, draw: set, set, toast: vi.fn() };
   const sent: Record<string, unknown>[] = [];
+  const health = vi.fn(() => Response.json({ ok: true }));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url === "/healthz") return health();
     if (init.method === "POST") sent.push(JSON.parse(String(init.body)));
     if (url.includes("/turn?")) throw new Error("lost");
     const data = url.includes("/next?") ? next : url.includes("/fork?") ? { taskId: "b".repeat(64), revision: 1, state: "idle" } : chat;
@@ -129,8 +131,14 @@ test("a suggestion only reads until pressed and a lost reply keeps both request 
   await suggest(api);
   expect(state.fail).toMatchObject({ next });
   expect(sent).toHaveLength(0);
-  await acts["ask-next"]("", {}, api);
-  await acts["ask-next"]("", {}, api);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await acts["ask-next"]("", {}, api);
+    await acts["ask-next"]("", {}, api);
+    // Both lost replies share one health check in this tab.
+    await vi.runOnlyPendingTimersAsync();
+    expect(health).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
   expect(sent[0]).toMatchObject({ words: true, upTo: 0, replaces: true, expectedRevision: 2, provider: "openai", model: "m" });
   expect(sent[1]).toMatchObject({ expectedRevision: 1, prompt: "Write a note" });
   expect(sent.slice(2)).toEqual(sent.slice(0, 2));
