@@ -1,9 +1,10 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { sections } from "../../../src/console/assets/look/places.js";
+import { SETTING_GROUPS } from "../../../src/settings/settingTypes.js";
 import { everyPage } from "./tourAnswers.js";
 import { clinic, withChat } from "./clinic.js";
-import { BUSY_MAC, withLook, startBrowser } from "./standIn.js";
+import { BUSY_MAC, OWNER, withLook, startBrowser } from "./standIn.js";
 
 const name = "Westfield appointment book";
 const old = { id: "c".repeat(32), title: name, program: "claude", turns: 1, at: 1 };
@@ -263,15 +264,25 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
   });
 
   for (const [section, pages] of sections()) test(`the other pages in ${section} open`, () =>
-    withLook(browser, async ({ page, console: base }) => {
+    openAll(pages.map(({ to }) => to).filter(to => !namedPages.has(to))));
+  test("every part of the settings opens, and the form of a plan", () =>
+    openAll([...Object.keys(SETTING_GROUPS).map(id => `./settings?${id}#${id}`), "./schedules?new=1"]));
+
+  /** Each page in the Pro view under the cover, with this name for the folder, a chat and a project. A page that lacks an answer or shows an error proves nothing about names, so it fails. */
+  function openAll(places: string[]): Promise<void> {
+    const { chats } = appointments();
+    chats.settings.values = { ...chats.settings.values, "look.depth": "pro" };
+    return withLook(browser, async ({ page, console: base, trouble }) => {
       await page.addInitScript(() => localStorage.setItem("amc-cover", String(Date.now() + 3_600_000)));
-      for (const { to } of pages) {
-        if (namedPages.has(to)) continue;
+      for (const to of places) {
         const response = await page.goto(new URL(to, base + "/").href);
         expect(response?.ok(), to).toBe(true);
-        await page.locator("main:not(:has(.boot-note, .wait-note, .w-start, #app[inert]))").filter({ hasText: /\S/ }).waitFor();
-        expect(await page.title(), to).not.toContain(name);
-        expect(await page.locator("body").innerText(), to).not.toContain(name);
+        await page.locator("main:not(:has(.boot-note, .wait-note, .w-start, #app[inert])) :is(h1, h2):visible").filter({ hasText: /\S/ }).first().waitFor();
+        await page.waitForLoadState("networkidle");
+        expect(trouble.filter(line => !line.includes("blocked by Playwright")), to).toEqual([]);
+        expect(await page.locator("main").innerText(), to).not.toMatch(/could not (?:be )?(?:open|read|check|confirm|load|verif)|cannot (?:open|read|check|tell if)/i);
+        expect(await page.title() + await page.locator("body").innerText(), to).not.toMatch(/Westfield.appointment.book/i);
       }
-    }, {}, { chat: appointments().chats, instead: readOld }));
+    }, {}, { chat: chats, me: { ...OWNER, folder: name }, instead: everyPage(name) });
+  }
 });
