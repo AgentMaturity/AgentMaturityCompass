@@ -192,3 +192,21 @@ describe("actual public evidence and passport rendering", () => {
     const actual = readFileSync(shared.file!); expect(actual.equals(expected)).toBe(true); byteStructure(actual);
   });
 });
+
+test("a passport without measured work leaves the level open in the signed file, badges and PDF", () => {
+  const ws = workspace();
+  passportInitCli(ws);
+  const { outFile } = passportCreateCli({ workspace: ws, scope: "agent", id: "default", outFile: join(ws, "first.amcpass") });
+  const file = { file: outFile };
+  expect(passportVerifyCli({ workspace: ws, ...file, trust: workspaceKeyTrust(ws) }).ok).toBe(true);
+  expect(passportShowCli({ ...file, format: "json" })).toMatchObject({ passport: { maturity: {
+    overall: null, byFiveLayers: { strategicOps: null, leadership: null, culture: null, resilience: null, skills: null }
+  } } });
+  expect(passportShowCli({ ...file, format: "badge" })).toContain("maturity=no level yet");
+  expect(passportBadgeCli({ workspace: ws, agentId: "default" }).badge).toContain("maturity=no level yet");
+  const pdf = passportShareCli({ workspace: ws, agentId: "default", format: "pdf", outFile: join(ws, "first.pdf") });
+  const content = readFileSync(pdf.file!, "utf8");
+  for (const field of ["Maturity Overall", "Strategic Ops", "Leadership", "Culture", "Resilience", "Skills"]) {
+    expect(content).toContain(`(${field}: No level yet) Tj`);
+  }
+});

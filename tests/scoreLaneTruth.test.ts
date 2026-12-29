@@ -151,6 +151,43 @@ describe("every report lists the questions marked not applicable, with the reaso
     expect(executive).toContain("1 question is marked as not applying");
     expect(executive).toContain("no range: not enough evidence to estimate one");
   });
+
+  test("HTML and the executive summary wait for measured work before showing a level", async () => {
+    const report = await runDiagnostic({ workspace: ws, window: "1d", agentId: "default" });
+    const input = { report, runId: report.runId, statusExplanation: explainDiagnosticReportStatus(report), claim: runClaimEnvelope(report, ws) };
+    const html = renderDiagnosticReportHtml(input);
+    expect(html).toContain("<strong>Overall:</strong> No level yet");
+    expect(html.match(/<td>No level yet<\/td>/g)).toHaveLength(report.layerScores.length);
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+    try { printExecutiveSummary(input); }
+    finally { log.mockRestore(); }
+    expect(lines.join("\n")).toContain("No level yet");
+    expect(lines.join("\n")).toContain("AMC has seen too little work for a level.");
+    expect(lines.join("\n")).not.toMatch(/Overall: L0|0\.0\/5 weighted/);
+  });
+
+  test.each([[0, "High"], [2, "Elevated"], [3, "Moderate"], [4, "Low"]] as const)(
+    "both reports show a measured level of %i and its risk", async (level, risk) => {
+      const base = await runDiagnostic({ workspace: ws, window: "1d", agentId: "default" });
+      const report = { ...base,
+        questionScores: base.questionScores.map(score => ({ ...score, evidenceEventIds: ["observed"] })),
+        layerScores: base.layerScores.map(layer => ({ ...layer, avgFinalLevel: level })),
+        gaps: [{ questionId: "AMC-1.1", currentLevel: level, targetLevel: 5, narrative: "Read <notes>" }] };
+      const input = { report, alias: "Desk & home", runId: report.runId, statusExplanation: explainDiagnosticReportStatus(report),
+        claim: runClaimEnvelope(report, ws) };
+      const html = renderDiagnosticReportHtml(input);
+      expect(html).toContain(`<strong>Overall:</strong> L${level}.00`);
+      expect(html).toContain("Read &lt;notes&gt;");
+      expect(html).toContain("Desk &amp; home");
+      const lines: string[] = [];
+      const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+      try { printExecutiveSummary(input); }
+      finally { log.mockRestore(); }
+      expect(lines.find(line => line.includes("Overall Score:"))).toContain(level + ".0/5");
+      expect(lines.find(line => line.includes("Risk Level:"))).toContain(risk);
+      expect(lines.find(line => line.includes("Maturity:"))).toContain("L" + level);
+    });
 });
 
 describe("applicability (P1)", () => {
