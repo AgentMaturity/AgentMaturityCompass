@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { STUB_PROVIDER_MODEL } from "../src/agent/stubProvider.js";
+import { ledgerDekPath } from "../src/ledger/encryption/dataKeys.js";
 import { legalHoldRegistryRoot } from "../src/residency/legalHoldRegistry.js";
 import { blobCurrentKeyPath } from "../src/storage/blobs/blobKeys.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -61,7 +62,7 @@ test("nobody is asked without a terminal or under an agent, and nothing is opene
 }, 120_000);
 
 test("a folder without words has nothing to open, so only the command that signs asks", async () => {
-  expect(existsSync(blobCurrentKeyPath(folder("own")))).toBe(false);
+  expect([blobCurrentKeyPath(folder("own")), ledgerDekPath(folder("own"))].filter(existsSync)).toEqual([]);
   for (const words of ["verify", "session verify", "told", "sessions list"]) expect((await typed("own", words, [])).output, words).not.toContain(WORDS_QUESTION);
   const { output } = await typed("own", `agent-loop run hello --provider stub --model ${STUB_PROVIDER_MODEL}`, [{ waitFor: WORDS_QUESTION, send: `${OWN}\r` }]);
   expect(output).toContain("agent-loop verify");

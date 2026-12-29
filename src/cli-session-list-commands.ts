@@ -10,6 +10,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { sayKeptToPlan } from "./cli-session-plan-command.js";
 import { resolveAgentId } from "./fleet/paths.js";
+import { ledgerDekPath } from "./ledger/encryption/dataKeys.js";
 import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, LOCKED, nameStays, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { faultWords } from "./session/recordFaults.js";
@@ -112,7 +113,7 @@ export const chatData = (list: ChatList, options: { readonly words?: string; rea
  *  Nothing is asked where the keys open no words: in a folder that keeps none yet, and in unsigned mode. A command that also `signs` asks there too. */
 export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true, signs = false): Promise<void> {
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
-  if (!signs && (process.env.AMC_NO_SIGN === "1" || !pathExists(blobCurrentKeyPath(workspace)))) return;
+  if (!signs && (process.env.AMC_NO_SIGN === "1" || ![blobCurrentKeyPath(workspace), ledgerDekPath(workspace)].some(pathExists))) return;
   const deps = defaultChatVaultDeps("it opens the words of your chats"), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }
