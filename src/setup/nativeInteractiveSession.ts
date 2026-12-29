@@ -252,7 +252,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (display.stream) running.on("message", onMcpReceipt);
     const approvals = interactiveApprovals ? createNativeInteractiveApprovals({
       child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, ready: box.paused, log: io.log, error: io.error,
-      unlockVault: openVault
+      unlockVault: openVault, leave: () => { terminal.close(); }
     }) : null;
     const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, ready: box.paused, log: io.log, error: io.error, unlockVault: openVault, opened: words => { returned = [...returned, words]; } }) : null;
     stopping = false;
