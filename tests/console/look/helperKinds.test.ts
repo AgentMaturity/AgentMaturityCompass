@@ -138,4 +138,26 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
       expect(await page.getByRole("button", { name: "New" }).count()).toBe(0);
     }, { roles: ["OPERATOR"] });
   });
+
+  test.each([false, true])("save all the helpers after reading them and name one that stops (name taken %s)", taken => open(async ({ page, folder }) => {
+    const source = join(folder, ".claude", "agents");
+    mkdirSync(source, { recursive: true });
+    for (const name of ["birds", "boats", "cars"]) {
+      writeFileSync(join(source, name + ".md"), "---\nname: " + name + "\ndescription: Read a letter.\ntools: Read\n---\nWrite about " + name + ".\n");
+    }
+    await press(page, "From Claude Code");
+    for (const name of ["birds", "boats", "cars"]) await box(page).getByText("Write about " + name + ".").waitFor();
+    expect(listHelperKinds(folder)).toEqual([]);
+    if (taken) {
+      const own = claudeHelpers(folder, { claude: join(folder, "nobody", ".claude") }).find(one => one.kind?.name === "boats")!.kind!;
+      planHelperKind(folder, { ...own, body: "Already here." }, null).run();
+    }
+    await box(page).getByRole("button", { name: "Save all 3" }).click();
+    if (taken) {
+      await box(page).getByText(/boats: There is a helper with this name already.*Added birds, cars/).waitFor();
+    } else await box(page).waitFor({ state: "hidden" });
+    expect(listHelperKinds(folder).map(({ name, body }) => [name, body]).sort()).toEqual([
+      ["birds", "Write about birds."], ["boats", taken ? "Already here." : "Write about boats."], ["cars", "Write about cars."]
+    ]);
+  }));
 });
