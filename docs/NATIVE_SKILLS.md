@@ -474,7 +474,7 @@ The form changes the description, the text and the blanks. Every other line at t
 
 You read the exact file, then type your password. Saving also accepts the new version. The version before goes to `<AMC home>/removed-skills`. To go back to it, take the new one out of use, then open the older one under **Stopped** and put it back. The signed row of evidence names both fingerprints and never holds the text.
 
-**Add a blank** puts a gap into the text that you fill when you use the skill:
+**Add a blank** puts a gap into the text that you fill when you use the skill. Mark some words first, and the blank takes their place. Without marked words it goes where you wrote last. Where AMC sees a name, a mail address or a long number, **Make it a blank** does the same with one press. There are two kinds:
 
 - A blank with a name, such as `$customer`. AMC writes the name into `arguments` and into `argument-hint`, so the page can say what belongs after the skill's name. `/offer "Rosa Lind"` puts `Rosa Lind` there. Several words for one blank go in quotes.
 - All words after the name: `$ARGUMENTS`.
@@ -489,7 +489,9 @@ With Pro, a table shows the lines at the top and what AMC does with each: it fol
 
 A signed-in owner can use the first question and the last finished answer from
 `GET /api/v1/native-tasks/{taskId}/draft?agentId=…` to prepare a skill. Opening the draft
-saves nothing. Read and edit the suggested steps. A future chat may send them to an AI.
+saves nothing. An answer that is a numbered list of steps gets a field for each step. Every other
+answer stays in one piece, as a text with blanks to fill in. The stars and number signs of Markdown
+do not come along. Read and edit the words. A future chat may send them to an AI.
 The editor can use `skillFromChat` and `keptSkillFile` in `console/assets/keptSkill.js`
 to show the exact file as plain text, including the backslash before amounts such as $5.
 Send the edited `name`, one-line `about`, `text` and owner `password` to `POST /api/v1/skills`

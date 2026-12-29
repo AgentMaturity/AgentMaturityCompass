@@ -8,6 +8,7 @@ import { fill, html } from "./look/html.js";
 import { ico } from "./look/icons.js";
 import { btn } from "./look/kit.js";
 import { back, facts, lede } from "./look/parts/facts.js";
+import { words } from "./look/words.js";
 import { change, get, loadMine, notice, problem, unavailable, writes } from "./mine/common.js";
 import { confirmSkill, takePassword } from "./skills/actions.js";
 import { blankName, bodyOf, draftFrom, draftOf, hasBlanks, issueWith, personal, slug } from "./skills/draft.js";
@@ -70,7 +71,7 @@ function stays({ edit }) {
 function source(s) {
   if (s.edit) return stays(s);
   if (s.source) return html`<div class="q-source"><div class="paper q-answer"><p class="q-by"><strong>${s.source.title}</strong>
-    <span>${s.source.madeUp ? "Made-up data. No AI ran." : s.source.model}</span></p><pre>${s.source.say}</pre></div>
+    <span>${s.source.madeUp ? "Made-up data. No AI ran." : s.source.model}</span></p><div class="words">${words(s.source.say)}</div></div>
     ${s.blank && btn("Return to my draft", { act: "q-blank" })}</div>`;
   return html`<div class="q-source q-pick"><h2>Or start from an answer</h2>${btn("Open a chat", { to: "./chat" })}
     ${s.missing && html`<p>AMC could not open that answer. Write the steps here.</p>`}
@@ -89,6 +90,7 @@ function warning(s, key) {
   const h = hit(s, key);
   return h ? html`${ico("alert", 18)}<strong>${h.reason} “${h.word}”</strong>
     <button type="button" data-act="q-cut" data-val="${key}">Take it out</button>
+    ${/^\d+$/.test(key) && html`<button type="button" data-act="q-swap" data-val="${key}">Make it a blank</button>`}
     <button type="button" data-act="q-leave" data-val="${key}">Leave it in</button>` : html``;
 }
 
@@ -104,7 +106,7 @@ const warn = (s, key) => html`<span class="q-spot" id="q-w-${key}" role="status"
 /** AMC makes the file of a skill that stands there, because only AMC knows its other lines. */
 const fileOf = s => s.edit ? s.checked?.file ?? "One moment." : keptSkillFile(wordsOf(s));
 const tryIt = s => html`<section class="q-try"><label for="q-typed"><strong>Try the blanks</strong> What you type after ${command(wordsOf(s).name) || "the name"}</label>
-  <input id="q-typed" name="typed" type="text" maxlength="4096" autocomplete="off" aria-describedby="q-typed-help" value="${s.typed ?? ""}">
+  <input id="q-typed" name="typed" type="text" maxlength="4096" autocomplete="off" aria-describedby="q-typed-help" placeholder="${wordsOf(s).blanks.map(blank => `[${blank}]`).join(" ")}" value="${s.typed ?? ""}">
   <p id="q-typed-help">Several words for one blank go in quotes. Without words, the text stays as it is written.</p>
   <h3>The AI then reads</h3><pre id="q-preview" role="status">${s.checked?.preview ?? s.draft.steps.join("\n")}</pre></section>`;
 
@@ -113,7 +115,8 @@ function card(s) {
     ${ownName(s) ? html`<strong>${ownName(s)}</strong>` : html`${field(s, "name", "Name", "For example: Weekly note")}${ico("edit", 18)}`}</div><div class="paper q-paper"><h2 class="sr">${s.edit ? "The words of the skill" : "The new card"}</h2>
     ${!ownName(s) && warn(s, "name")}<div class="q-field q-lead"><span class="q-label">Use this when</span>
       ${field(s, "about", "Use this when", "For example: I need my weekly note.")}${warn(s, "about")}</div>
-    <p class="q-label">${s.draft.whole ? "The whole text." : "What to do, step by step."}</p><ol class="q-lines">
+    <p class="q-label">${s.draft.whole ? "The whole text." : "What to do, step by step."}</p>
+    ${s.draft.whole && s.source && html`<p class="q-hint">Does something change each time, such as a name or a date? Mark it, then press “Add a blank”.</p>`}<ol class="q-lines${s.draft.whole && " q-whole"}">
     ${s.draft.steps.map((_, i) => html`<li class="q-field">${field(s, String(i), s.draft.whole ? "The whole text" : "Step " + (i + 1), i ? "Then…" : "For example: Read the notes I paste.")}
       ${s.draft.steps.length > 1 && html`<button type="button" class="icon-btn" data-act="q-less" data-val="${i}"
         aria-label="Take step ${i + 1} out">${ico("close", 18)}</button>`}${warn(s, String(i))}</li>`)}</ol>
@@ -148,10 +151,18 @@ export function newView(s) {
       ${btn(s.edit ? "Review and save" : "Review and keep", { act: "q-keep", go: true })}</section></div>`;
 }
 
-function update(api, patch, key) {
+function update(api, patch, key, place = Infinity) {
   if (api.state.busy) return;
-  api.draw({ allowed: {}, ...patch });
-  document.getElementById("q-" + key)?.focus();
+  api.draw({ allowed: {}, marked: null, ...patch });
+  const el = document.getElementById("q-" + key), at = Math.min(place, el?.value.length ?? 0);
+  el?.focus();
+  el?.setSelectionRange(at, at);
+}
+/** Where a blank goes: over the marked words, where the person wrote last, or at the end. */
+function placeOf({ draft, last = Infinity, marked }) {
+  const at = Math.min(last, draft.steps.length - 1), end = draft.steps[at].length;
+  const [from, to] = marked?.at === at && marked.to <= end ? [marked.from, marked.to] : [end, end];
+  return { at, from, to };
 }
 function steps(api, start, remove, extra = []) {
   const d = api.state.draft;
@@ -192,16 +203,25 @@ export const draftActs = {
     api.set({ reviewed: api.state.draft });
     confirmSkill(api, api.state.edit ? api.state.edit.own ? "changed" : "copied" : "keep", wordsOf(api.state).name);
   },
-  "q-hole": (_, b, api) => api.show(html`<h2 tabindex="-1">Add a blank</h2><p>It comes to the end of the step where you wrote last. You can move it.</p>
+  "q-swap": (v, b, api) => {
+    const h = hit(api.state, v);
+    api.set({ last: Number(v), marked: { at: Number(v), from: h.at, to: h.at + h.word.length } });
+    draftActs["q-hole"](v, b, api);
+  },
+  "q-hole": (_, b, api) => {
+    const { at, from, to } = placeOf(api.state), over = api.state.draft.steps[at].slice(from, to).replace(/\s+/g, " ").trim();
+    api.show(html`<h2 tabindex="-1">Add a blank</h2><p>${over ? `It takes the place of “${over.length > 60 ? over.slice(0, 60) + "…" : over}”.` : "It comes to the place where you wrote last."}</p>
     <form data-act="q-holed"><label class="field-in" for="q-hole-name">What goes in there</label><input id="q-hole-name" name="blank" type="text" maxlength="60" required autocomplete="off" placeholder="For example: customer">
-    <div class="actions"><button type="submit" class="btn go">Add this blank</button>${btn("All words after the name", { act: "q-holed" })}</div></form>`, { label: "Add a blank", look: "ask" }),
+    <div class="actions"><button type="submit" class="btn go">Add this blank</button>${btn("All words after the name", { act: "q-holed" })}</div></form>`, { label: "Add a blank", look: "ask" });
+  },
   "q-holed": (_, form, api) => {
     const typed = form.elements?.blank?.value, name = typed === undefined ? "ARGUMENTS" : blankName(typed), { draft } = api.state;
     if (!name) return api.toast("Write a word with letters from A to Z.");
-    const at = Math.min(api.state.last ?? draft.steps.length - 1, draft.steps.length - 1), step = draft.steps[at];
+    const { at, from, to } = placeOf(api.state), step = draft.steps[at], before = step.slice(0, from), behind = step.slice(to);
+    const until = `${before}${from === to && /\S$/.test(before) ? " " : ""}$${name}`;
     api.shut();
-    update(api, { allowed: api.state.allowed, draft: { ...draft, blanks: name === "ARGUMENTS" || draft.blanks?.includes(name) ? draft.blanks : [...draft.blanks ?? [], name],
-      steps: draft.steps.with(at, `${step}${step && !/\s$/.test(step) ? " " : ""}$${name}`) } }, at);
+    update(api, { allowed: { ...api.state.allowed, [at]: [] }, draft: { ...draft, blanks: name === "ARGUMENTS" || draft.blanks?.includes(name) ? draft.blanks : [...draft.blanks ?? [], name],
+      steps: draft.steps.with(at, `${until}${/^\w/.test(behind) ? " " : ""}${behind}`) } }, at, until.length);
   },
   ...writes({
     "q-confirm": async (_, form, api) => {
@@ -251,6 +271,7 @@ export function mountForm(main, api) {
   for (const el of main.querySelectorAll("[data-q]")) {
     const key = el.dataset.q;
     el.onfocus = () => { if (/^\d+$/.test(key)) api.set({ last: Number(key) }); };
+    el.onblur = () => { if (/^\d+$/.test(key)) api.set({ marked: { at: Number(key), from: el.selectionStart, to: el.selectionEnd } }); };
     el.oninput = () => {
       const { draft, allowed } = api.state;
       el.defaultValue = el.value;
