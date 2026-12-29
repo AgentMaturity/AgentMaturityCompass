@@ -62,3 +62,20 @@ test("the rehearsal CLI uses the mounted passphrase and revokes its operator eve
     expect(JSON.stringify(commands).includes(secret)).toBe(false);
   } finally { await f.close(); }
 }, 120000);
+
+test("the deployment rehearsal removes its operator when only the owner will stay", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { alone: true });
+  try {
+    const dir = join(f.root, "bin"), username = "amc-probe-" + randomBytes(12).toString("hex");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "amc"), `#!/bin/sh\nexec node "${resolve("dist/cli.js")}" "$@"\n`, { mode: 0o700 });
+    addUser({ workspace: f.workspace, username, password: randomBytes(24).toString("hex"), roles: ["OPERATOR"] });
+    const revoke = spawnSync(process.execPath, [resolve("scripts/deploy/probe-operator.mjs"), "revoke", username], {
+      cwd: f.workspace, env: { ...process.env, PATH: dir + ":" + process.env.PATH, AMC_WORKSPACE_DIR: f.workspace }
+    });
+    expect(revoke.status).toBe(0);
+    const users = listVerifiedUsers(f.workspace).users;
+    expect(users.find(user => user.username === username)?.status).toBe("REVOKED");
+    expect(users.filter(user => user.status === "ACTIVE").map(user => user.roles)).toEqual([["OWNER"]]);
+  } finally { await f.close(); }
+}, 90000);

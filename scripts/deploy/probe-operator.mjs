@@ -29,7 +29,7 @@ if (action === "create") {
   }
   process.stdout.write(username + "\n" + password + "\n");
 } else if (action === "revoke") {
-  run("revoke", user);
+  run("revoke", user, "--yes");
 } else {
   throw new Error("Choose create or revoke with a test operator name.");
 }
