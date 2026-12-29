@@ -119,17 +119,18 @@ function noCopy(workspace: string, list: ChatList, row: ChatRow): string | null 
 /** What `amc chat` needs to go on, or a reason in words. */
 function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args: readonly string[]; readonly note?: string; /** The person says yes to a copy first. */ readonly asks?: true } | string {
   const ai = row.ai === null || isPersonOnlyProvider(row.ai.provider as NativeTaskProvider) ? [] : ["--provider", row.ai.provider, ...(row.ai.model === null ? [] : ["--model", row.ai.model])];
+  const copy = ["--fork-from", row.sessionId!, ...(row.begun === "browser" ? [] : ["--as-begun"]), ...ai];
   if (row.sessionId !== null && isPrivateChat(workspace, row.sessionId)) return PRIVATE_COPY;
   if (row.begun === "browser" && row.state === "busy") return "An answer is being written in this chat. Wait for its end, then try again.";
   if (row.begun === "browser" || row.state === "closed") {
     const why = noCopy(workspace, list, row);
     if (why !== null) return row.begun === "browser" ? `${why} Go on with it in the browser.` : why;
-    return { args: ["--fork-from", row.sessionId!, ...ai], note: row.begun === "browser"
+    return { args: copy, note: row.begun === "browser"
       ? "This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is."
       : "This chat is finished. Going on makes a copy of it here. The old chat stays as it is." };
   }
   if (row.state === "busy" && !holdsAnswer(workspace, row.sessionId!)) return "This chat is open in another window, and its first answer is not finished. So there is nothing to copy yet.";
-  if (row.state === "busy") return { args: ["--fork-from", row.sessionId!, ...ai], note: "This chat is open in another window. Close it there, or go on in a copy of it here.", asks: true };
+  if (row.state === "busy") return { args: copy, note: "This chat is open in another window. Close it there, or go on in a copy of it here.", asks: true };
   return { args: ["--session", row.sessionId!, ...(loadChatSettings(workspace, row.sessionId!) === null ? ai : [])] };
 }
 
