@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,8 @@ import { keysetAnchoring } from "../src/keys/keyset.js";
 import { AGENT_ENV_MARKERS, askToUnlockForSigning, confirmRememberedUnlock, GOVERNANCE_SIGNING_PATHS, interactiveOperator, isGovernancePath } from "../src/vault/operatorContext.js";
 import { rememberedUnlockLocation, rememberVaultPassphrase, unlockWithRememberedPassphrase } from "../src/vault/passphraseStore.js";
 import { unlockVaultInteractive } from "../src/vault/vaultCli.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { putFiles, standInCodex } from "./helpers/otherPrograms.js";
 
 /**
  * LIVE-VAULT-01 (S3): the passphrase `amc up` remembered unlocks the vault only for an interactive operator (stdin a
@@ -506,17 +508,92 @@ it("keeps the folder passphrase separate from the key of its credential store", 
   expect(operator.getRememberedVaultPassphrase(workspace, env)?.passphrase).toBe(PASS);
 });
 
-it.each(["bring", "mcp bring", "mcp review", "rules bring", "rules update"])("%s asks only when it has something to sign and a no ends the command", async path => {
-  const { workspace, env } = rememberedWorkspace(), operator = await freshModules();
+function signedState(workspace: string) {
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const files = ["tools.yaml", "action-policy.yaml"].flatMap(name => [name, `${name}.sig`]);
+    return { records: ledger.getAllEvents().map(row => row.event_hash), files: files.map(name => readFileSync(join(workspace, ".amc", name))) };
+  } finally { ledger.close(); }
+}
+
+it.each([
+  ["bring", "skills", "skills review", "Nothing was copied.", "go"],
+  ["bring", "helpers", "There is no helper to bring.", "Nothing was saved.", "go"],
+  ["mcp bring", "--from claude-code --yes", "There are no tool programs to copy here.", "Nothing was copied.", null],
+  ["mcp bring", "--from codex --yes", "There are no tool programs to copy here.", "Nothing was copied.", "go"],
+  ["mcp review", "notes --yes", "add one with amc mcp add.", "Nothing was allowed.", null],
+  ["rules bring", "settings.json", "Nothing changed.", "Nothing changed.", "yes"],
+  ["rules update", "", "Nothing changed.", "Nothing changed.", "yes"]
+] as const)("%s %s asks for the keys only when it has something to sign and stops at a no", async (path, args, empty, refusal, choice) => {
+  const home = realpathSync(tempDir("amc-signing-home-")), amcHome = join(home, "amc");
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("AMC_HOME", amcHome);
+  vi.stubEnv("AMC_CLAUDE_HOME", join(home, ".claude"));
+  const { workspace, file } = rememberedWorkspace(), operator = await freshModules();
+  const program = await (await import("./helpers/cliProgram.js")).cliProgram();
+  const cwd = process.cwd(), previous = process.exitCode, argv = process.argv;
+  vi.stubEnv("AMC_VAULT_REMEMBER_FILE", file);
   setTTY(process.stdin, true);
+  const out = vi.spyOn(console, "log").mockImplementation(() => {});
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-  operator.unlockWithRememberedPassphrase(workspace, env);
-  await operator.confirmRememberedUnlock(workspace, path);
-  expect(prompt).not.toHaveBeenCalled();
-  prompt.mockResolvedValueOnce({ sign: false });
-  await expect(operator.askBeforeSigning(workspace, path, "Nothing was changed.")).rejects.toMatchObject({
-    message: `Nothing was changed. AMC signed nothing, because you answered no. To go on, type amc ${path} again and answer y.`
-  });
-  expect(prompt).toHaveBeenCalledTimes(1);
-  expect(operator.vaultStatus(workspace).unlocked).toBe(false);
-});
+  const run = async (): Promise<void> => {
+    process.exitCode = undefined;
+    await program.parseAsync(`${path} ${args}`.trim().split(" "), { from: "user" });
+  };
+  try {
+    process.chdir(workspace);
+    if (args === "skills") {
+      // Record the follow-up command without starting the test runner again.
+      putFiles(home, { "next.cjs": 'require("node:fs").appendFileSync("next", process.argv.slice(2).join(" ") + "\\n");' });
+      process.argv = [process.execPath, join(home, "next.cjs")];
+    }
+    const before = signedState(workspace);
+    if (path === "rules bring") putFiles(workspace, { "settings.json": "{}" });
+    if (path === "rules update") prompt.mockResolvedValueOnce({ yes: false });
+    await run();
+    if (args === "skills") expect(readFileSync(join(workspace, "next"), "utf8").trim()).toBe(empty);
+    else expect([...out.mock.calls, ...err.mock.calls].flat().join("\n")).toContain(empty);
+    expect(prompt).toHaveBeenCalledTimes(path === "rules update" ? 1 : 0);
+    if (path === "rules update") expect(prompt).toHaveBeenCalledWith([expect.objectContaining({ name: "yes" })]);
+    expect(signedState(workspace)).toEqual(before);
+    prompt.mockClear();
+    err.mockClear();
+
+    const server = { command: process.execPath, args: ["-e", "0"] };
+    const review = JSON.stringify({ schemaVersion: 1, server: { id: "notes", ...server } });
+    if (args === "helpers") putFiles(home, { ".claude/agents/notes.md": "---\nname: notes\ndescription: Review notes.\n---\nRead the notes.\n" });
+    if (args === "skills") putFiles(home, { ".codex/skills/notes/SKILL.md": "---\nname: notes\ndescription: Makes notes.\n---\nWrite a note.\n" });
+    if (args.includes("claude-code")) putFiles(home, { ".claude/CLAUDE.md": "", ".claude.json": JSON.stringify({ mcpServers: { notes: server } }) });
+    const codex = args.includes("codex") ? standInCodex(home, "[]") : null;
+    if (codex) {
+      vi.stubEnv("PATH", codex.bin);
+      putFiles(home, { ".codex/config.toml": "[mcp_servers.notes]\n" });
+    }
+    if (path === "mcp review") putFiles(amcHome, { "mcp/notes.json": review });
+    if (path === "rules bring") putFiles(workspace, { "settings.json": JSON.stringify({ permissions: { deny: ["Bash(npm publish:*)"] } }) });
+    if (choice) prompt.mockResolvedValueOnce({ [choice]: true });
+    prompt.mockResolvedValueOnce({ sign: false }).mockRejectedValue(new Error("Asked for another answer"));
+    await run();
+    expect(err).toHaveBeenCalledWith(`${refusal} AMC signed nothing, because you answered no. To go on, type amc ${path} again and answer y.`);
+    expect(process.exitCode).toBe(1);
+    expect(prompt).toHaveBeenCalledTimes(choice ? 2 : 1);
+    if (choice) expect(prompt).toHaveBeenNthCalledWith(1, [expect.objectContaining({ name: choice })]);
+    expect(prompt).toHaveBeenLastCalledWith([expect.objectContaining({
+      type: "confirm", name: "sign", default: false,
+      message: `amc ${path} signs with the keys of this folder. Open them with the passphrase saved in ${file}?`
+    })]);
+    expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+    expect(operator.rememberedUnlockLocation(workspace)).toBeNull();
+    expect(signedState(workspace)).toEqual(before);
+    expect(existsSync(join(workspace, ".amc/agents/notes.md"))).toBe(false);
+    expect(existsSync(join(amcHome, "skills/notes"))).toBe(false);
+    if (args === "skills") expect(readFileSync(join(workspace, "next"), "utf8").trim()).toBe(empty);
+    if (codex) expect(existsSync(codex.asked)).toBe(false);
+    const saved = join(amcHome, "mcp/notes.json");
+    if (path === "mcp review") {
+      expect(readFileSync(saved, "utf8")).toBe(review);
+      expect(readdirSync(join(amcHome, "mcp"))).toEqual(["notes.json"]);
+    } else expect(existsSync(saved)).toBe(false);
+  } finally { process.chdir(cwd); process.exitCode = previous; process.argv = argv; }
+}, 120_000);
