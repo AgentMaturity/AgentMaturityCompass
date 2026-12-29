@@ -78,17 +78,17 @@ const BROUGHT = { never: "Never runs", always: "Always asks", closed: "Closes" }
 /** The words go to stderr, so that --json stays alone on stdout. */
 const say = (text: string): void => { process.stderr.write(`${escapeTerminalControls(text)}\n`); };
 
-/** One change: what it does, then the questions, then the signature. Null: the person chose nothing. */
-export const signInTerminal = (options: Json, asked: (workspace: string, ask: AskPerson) => Promise<Parameters<typeof signChange>[1] | null>): Promise<void> => answer(options, async (workspace) => {
+/** One change: what it does, then the questions, then the signature. `path`: the command, which needs the keys only when there is something to sign. Null: the person chose nothing. */
+export const signInTerminal = (options: Json, path: string, asked: (workspace: string, ask: AskPerson) => Promise<Parameters<typeof signChange>[1] | null>): Promise<void> => answer(options, async (workspace) => {
   const refusal = personRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
   const prompt = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
   const ask: AskPerson = async (message) => (await prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", default: false, message: escapeTerminalControls(message) }])).yes === true;
-  const chosen = await asked(workspace, ask), signed = chosen === null ? null : await signChange(workspace, chosen, say, ask);
+  const chosen = await asked(workspace, ask), signed = chosen === null ? null : await signChange(workspace, chosen, say, ask, () => askBeforeSigning(workspace, path, NOT_SIGNED));
   if (signed === null) { process.exitCode = 1; return options.json ? json({ ok: false, code: "NOT_SIGNED", message: NOT_SIGNED }) : NOT_SIGNED; }
   return options.json ? json({ ok: true, ...signed }) : "AMC signed the change. See the rules: amc rules show";
 });
-const change = (options: Json, asked: () => RuleChange): Promise<void> => signInTerminal(options, async (workspace) => changeFor(workspace, asked()));
+const change = (options: Json, name: string, asked: () => RuleChange): Promise<void> => signInTerminal(options, `rules ${name}`, async (workspace) => changeFor(workspace, asked()));
 
 /** `amc rules show`, `try`, `never`, `only`, `ask`, `allow` and `remove`: the page What an AI may do, in a terminal. */
 function registerRuleChanges(rules: Command): void {
@@ -99,11 +99,11 @@ function registerRuleChanges(rules: Command): void {
     .action((text: string[], options: Json) => answer(options, (workspace) => options.json ? json(tryCall(workspace, { text: text.join(" "), agentId: process.env.AMC_AGENT_ID }))
       : tryLines(workspace, text.join(" "), process.env.AMC_AGENT_ID).join("\n")));
   const says = { never: "Never run a command that begins with these words", ask: "Always ask before a command that begins with these words", allow: "Run exactly this command without a question in a chat" } as const;
-  for (const name of ["never", "ask", "allow"] as const) words(name, says[name]).action((text: string[], options: Json) => change(options, () => ({ list: RULE_WORDS[name], text: text.join(" ") })));
+  for (const name of ["never", "ask", "allow"] as const) words(name, says[name]).action((text: string[], options: Json) => change(options, name, () => ({ list: RULE_WORDS[name], text: text.join(" ") })));
   words("only", "Run only commands that begin with these words, and no other").option("--exact", "only exactly this command")
-    .action((text: string[], options: Json & { exact?: boolean }) => change(options, () => ({ list: options.exact ? "exact" : RULE_WORDS.only, text: text.join(" ") })));
+    .action((text: string[], options: Json & { exact?: boolean }) => change(options, "only", () => ({ list: options.exact ? "exact" : RULE_WORDS.only, text: text.join(" ") })));
   rules.command("bring <path>").description("Bring stricter rules from Claude Code, Codex or another AMC folder").option("--json", "JSON output")
-    .action((path: string, options: Json) => signInTerminal(options, async (workspace, ask) => {
+    .action((path: string, options: Json) => signInTerminal(options, "rules bring", async (workspace, ask) => {
       const brought = rulesAt(workspace, resolve(path)), picked: string[] = [];
       for (const { file, rules: found, without, had, allowed } of brought) {
         say(`${file}: ${plural(found.length, "rule can come along.", "rules can come along.")}${had > 0 ? ` ${plural(had, "stands here already.", "stand here already.")}` : ""}`);
@@ -115,9 +115,7 @@ function registerRuleChanges(rules: Command): void {
           if (await ask(`${BROUGHT[list]}: ${text}. Bring it?`)) picked.push(id);
         }
       }
-      if (picked.length === 0) return null;
-      await askBeforeSigning(workspace, "rules bring", NOT_SIGNED);
-      return broughtChange(workspace, brought, picked);
+      return picked.length === 0 ? null : broughtChange(workspace, brought, picked);
     }));
   const folders = rules.command("folders").description("Show which folders outside this one an agent may read").option("--json", "JSON output")
     .action((options: Json) => answer(options, (workspace) => {
@@ -128,10 +126,10 @@ function registerRuleChanges(rules: Command): void {
         : open.map(({ path, agent, problem: closed }) => `${path}\n  For the agent ${agent}, only for reading.${closed === null ? "" : ` Closed now: ${closed}`}`).join("\n");
     }));
   const folder = (name: "add" | "remove", says: string): Command => folders.command(`${name} <folder>`).description(says).option("--agent <name>", "the agent that it counts for; without it the agent of this folder")
-    .action((path: string, options: { agent?: string }) => signInTerminal({}, async (workspace) => ({ edit: editFolders(workspace, { path: resolve(path), agent: resolveAgentId(workspace, options.agent), on: name === "add" }) })));
+    .action((path: string, options: { agent?: string }) => signInTerminal({}, `rules folders ${name}`, async (workspace) => ({ edit: editFolders(workspace, { path: resolve(path), agent: resolveAgentId(workspace, options.agent), on: name === "add" }) })));
   folder("add", "Let an agent read one more folder. It changes nothing there");
   folder("remove", "Close this folder for the agent again");
-  words("remove", "Take the rules for this command away, or the check that runs it").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
+  words("remove", "Take the rules for this command away, or the check that runs it").action((text: string[], options: Json) => change(options, "remove", () => ({ remove: text.join(" ") })));
 }
 
 /** HL-03: `amc rules propose [dir]`. Prints an entry to review and sign; never writes, signs or applies anything. */

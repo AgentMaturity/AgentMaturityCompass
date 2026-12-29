@@ -118,3 +118,14 @@ it("follows a file through the hooks of the call that wrote it, and through nobo
   expect(leftByHooks(rows, "c2", "a.txt", one!)).toBe(one);
   expect(leftByHooks(rows, "c1", "a.txt", null)).toBeNull();
 });
+
+it("gives a guard both names of each file in a search of a copy", () => {
+  const path = ".agents/copies/tea/docs";
+  mkdirSync(at(path), { recursive: true });
+  for (const name of ["a.txt", "a,b.txt", "{a,b}.txt"]) {
+    const file = path + "/" + name;
+    for (const search of [call("grep", { path, include: file, pattern: "x" }), call("glob", { path, pattern: file })]) {
+      expect(filesBefore(folder, search)).toEqual(expect.arrayContaining([at(file), at("docs/" + name)]));
+    }
+  }
+});

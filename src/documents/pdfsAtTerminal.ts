@@ -21,7 +21,9 @@ export interface FilesForAi {
 
 /** The text of a file behind a question, as every AI gets it. */
 export function attachedText(title: string, content: string): string {
-  const fence = "`".repeat(Math.max(3, ...[...content.matchAll(/`+/g)].map(run => run[0].length + 1)));
+  let width = 3;
+  for (const run of content.matchAll(/`+/g)) width = Math.max(width, run[0].length + 1);
+  const fence = "`".repeat(width);
   return `Attached file ${title}:\n${fence}\n${content}${content.endsWith("\n") ? "" : "\n"}${fence}`;
 }
 

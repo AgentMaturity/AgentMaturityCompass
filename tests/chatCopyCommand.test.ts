@@ -20,7 +20,7 @@ asTerminal();
 let root = "", bin = "", at = { project: "", home: "" };
 const clipboard = () => existsSync(join(root, "clipboard")) ? readFileSync(join(root, "clipboard"), "utf8") : null;
 /** Every name of a clipboard program is this small program, so the test holds on each system. */
-function standIns(lines = `const fs = require("node:fs"); fs.writeFileSync(process.env.CLIPBOARD_OF_TEST, fs.readFileSync(0)); fs.writeFileSync(process.env.CLIPBOARD_OF_TEST + ".env", JSON.stringify(Object.keys(process.env)));`): void {
+function standIns(lines = `import("node:fs").then(fs => { fs.writeFileSync(process.env.CLIPBOARD_OF_TEST, fs.readFileSync(0)); fs.writeFileSync(process.env.CLIPBOARD_OF_TEST + ".env", JSON.stringify(Object.keys(process.env))); });`): void {
   for (const name of ["pbcopy", "wl-copy", "xclip"]) { const file = join(bin, name); writeFileSync(file, `#!${process.execPath}\n${lines}\n`); chmodSync(file, 0o755); }
 }
 beforeEach(() => {

@@ -75,7 +75,7 @@ test("a file that is there, a sealed file, another ending and a missing folder a
   seed(); writeFileSync(file("report.html"), "mine");
   const { problems, said } = await chat("/export report.html", "/export chat.json", "/export chat.pdf", "/export no/such/a.html");
   expect(problems.filter(line => line !== "failed")).toEqual(["report.html exists. Choose another name.",
-    "A sealed file needs a chat that is closed for good. The page can be checked too: /export report.html",
+    "A sealed file needs a chat that is finished. The page can be checked too: /export report.html",
     "The page needs a name that ends in .html, as in /export report.html.", `There is no folder ${file("no/such")}. Nothing was written.`]);
   expect(said).not.toContain("The page will hold");
   expect(readFileSync(file("report.html"), "utf8")).toBe("mine");

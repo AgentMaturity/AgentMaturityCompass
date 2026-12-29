@@ -109,8 +109,9 @@ export function nameOf(workspace: string, sessionId: string): string {
   } catch { return `chat ${sessionId}`; }
 }
 
-/** What was chosen for the AI of one company says nothing about another's. What limits the chat stays. */
-const limitsOf = ({ tools, onlyTools, stop, helpers, servers }: ChatSettings): ChatSettings => ({ tools, onlyTools, stop, helpers, servers });
+/** What was chosen for the AI of one company says nothing about another's. What limits the chat stays. The length of an answer fits one model, so another model gets its usual one, as on the page Chat. */
+const limitsOf = ({ tools, onlyTools, stop, helpers, servers, maxSteps, commandMinutes, commandOutputKb }: ChatSettings): ChatSettings =>
+  ({ tools, onlyTools, stop, helpers, servers, maxSteps, commandMinutes, commandOutputKb });
 
 const inSentence = (provider: string, model: string | undefined): string => provider === "stub" ? "made-up answers" : model === undefined ? companyName(provider) : `${escapeTerminalControls(model)} (${companyName(provider)})`;
 
@@ -122,7 +123,7 @@ function withNamedAi(options: NativeChatOptions, begun: ChatSettings, own: strin
   if (same && (model === undefined || model === begun.model)) return { options: { ...options, provider }, saved: begun, copy: false, words: null };
   // Without a model, or with a company that AMC does not know, a list asks for the AI before this sentence. The line above names it then.
   const chosen = provider === "stub" || model !== undefined && companyNamed(provider) !== null ? `, with ${inSentence(provider, model)}` : "";
-  const { options: saved, notes } = same ? leaveUnfit(begun, provider, model!, { tools: begun.tools ?? "none", workspace, agentId: resolveAgentId(workspace) }) : { options: limitsOf(begun), notes: [] };
+  const { options: saved, notes } = same ? leaveUnfit({ ...begun, maxTokens: undefined }, provider, model!, { tools: begun.tools ?? "none", workspace, agentId: resolveAgentId(workspace) }) : { options: limitsOf(begun), notes: [] };
   return { options: { ...options, provider, session: undefined, forkFrom: sessionId, asBegun: true }, saved, copy: true, written: true,
     instead: `With its own AI it goes on as it is: amc chat --session ${sessionId}`,
     words: [`${nameOf(workspace, sessionId).replace(/^chat/, "Chat")} goes on here in a copy${chosen}. The chat until now stays as it is, with ${inSentence(own, begun.model)}.`, ...notes].join(" ") };
@@ -133,12 +134,16 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
   const id = typed.session ?? typed.forkFrom;
   if (id === undefined) return { options: typed, saved: null, copy: false, words: null };
   const { settings, browser, sessionId, asks } = chatBegun(workspace, id), options = typedAsking(typed) ? typed : { ...typed, ...asks };
+  // A chat without tools has nothing to choose from.
+  const kept = (saved: ChatSettings | null): ChatSettings | null => saved !== null && typed.tools === "none" ? { ...saved, onlyTools: undefined } : saved;
   if (browser) {
     const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings?.provider;
-    return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: settings === null || same ? settings : limitsOf(settings), copy: options.session !== undefined, ...(same ? {} : { written: true }), words: BROWSER_COPY };
+    const sameModel = same && (options.model === undefined || options.model === settings?.model);
+    const saved = settings === null || sameModel ? settings : same ? { ...settings, maxTokens: undefined } : limitsOf(settings);
+    return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: kept(saved), copy: options.session !== undefined, ...(same ? {} : { written: true }), words: BROWSER_COPY };
   }
   // `--fork-from` begins like a new chat with the words of the old one.
   if (options.session === undefined && options.asBegun !== true) return { options, saved: null, copy: false, words: null };
   const opening = settings?.provider === undefined ? { options, saved: settings, copy: false, words: null } : withNamedAi(options, settings, settings.provider, workspace, sessionId);
-  return opening.copy || options.session === undefined || settings === null ? opening : { ...opening, words: `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
+  return opening.copy || options.session === undefined || settings === null ? { ...opening, saved: kept(opening.saved) } : { ...opening, words: `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
 }

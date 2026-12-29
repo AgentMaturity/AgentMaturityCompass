@@ -44,7 +44,7 @@ describe("native chat read-only MCP receipt view", () => {
     Object.assign(mount.receipt.auth!, { refreshToken: "synthetic-secret" });
     const progress = vi.fn();
     reportNativeInteractiveMcpMount(mount, progress);
-    expect(progress).toHaveBeenCalledWith(`Mounted reviewed MCP tools for this run: ${mount.toolNames.join(", ")}. Signed allowlist, approval gate and budgets remain in force.`);
+    expect(progress).toHaveBeenCalledWith("This run has the tool program fixture with 1 tool. AMC asks before a call as your rules say.");
     expect(send).toHaveBeenCalledTimes(1);
     const sent = send.mock.calls[0]![0];
     expect(sent).toEqual(message()); expect(JSON.stringify(sent)).not.toContain("synthetic-secret");
@@ -61,7 +61,7 @@ describe("native chat read-only MCP receipt view", () => {
     const progress = vi.fn();
     reportNativeInteractiveMcpMount({ ...mounted(), untrustedFindings: [{ kind: "mcp-description", location: "mcp_fixture_1234567890abcdef",
       sha256: "b".repeat(64), findings: [{ category: "tool-steering", line: 2 }], withheld: false }] }, progress);
-    expect(progress.mock.calls.map(call => call[0])).toEqual([expect.stringContaining("Mounted reviewed MCP tools"),
+    expect(progress.mock.calls.map(call => call[0])).toEqual(["This run has the tool program fixture with 1 tool. AMC asks before a call as your rules say.",
       "AMC's scan flagged the description of mcp_fixture_1234567890abcdef: text that tells the model to call other tools or send data somewhere (line 2). "
       + "It was accepted when this catalog was reviewed with amc mcp add; its text reaches the model inside AMC's untrusted-data fence."]);
   });

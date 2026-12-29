@@ -136,7 +136,7 @@ describe("the specification as an outline", () => {
     expect(html).toContain("give advice without using workspace tools <small class=\"a4-code\">(advise)</small>");
     expect(html).toContain("</strong> stub budget</li>");
     const selected = renderOutline("assemble", { spec: { answers: [{ questionId: "autonomy", value: "act_with_approval" }] } });
-    expect(selected).toContain("use only the selected signed tools and get approval for every call");
+    expect(selected).toContain("use only the chosen tools, read without a question, and ask before a change");
   });
 
   test("a stage with no revision says so; the JSON stays under the record on the card", () => {

@@ -214,6 +214,8 @@ export interface SpawnSubagentInit {
   readonly request: SubagentRequest;
   readonly session: DelegationRecorder;
   readonly runner: SubagentRunner;
+  /** The call of the parent's AI that hands the task over, for the record of the start. */
+  readonly byCall?: string;
   /** Mints the child's session id. Injected so a test can pin it. */
   readonly mintSessionId: () => string;
   readonly maxDepth?: number;
@@ -428,7 +430,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
     const readsOnly = runner.hookControl !== undefined && (scopeClasses?.every(one => one === "READ_ONLY") === true
       || request.agentDefinition?.tools?.every(tool => READ_ONLY_TOOLS.has(tool)) === true);
     startedRef = session.recordLoopEvent({ kind: "delegation-started", childRunAs: identity.runAs, childSessionId,
-      governedAs: identity.governedAs, depth: identity.depth, packetId, ...(readsOnly ? { readsOnly } : {}) });
+      governedAs: identity.governedAs, depth: identity.depth, packetId, ...(readsOnly ? { readsOnly } : {}), ...(init.byCall === undefined ? {} : { byCall: init.byCall }) });
     if (runner.hookControl === undefined) {
       // The child's own session records the control it runs under only when the
       // runner is a driver runner (./subagentRunner.ts). A runner that declares

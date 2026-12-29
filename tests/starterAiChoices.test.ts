@@ -86,7 +86,7 @@ test("the first screen suggests a unique local model and never silently picks a 
 });
 
 test("model selection honors the last available AI and removes forbidden routes before offering choices", async () => {
-  io.last.mockReturnValue([{ ai: null }, { ai: local }]);
+  io.last.mockReturnValue([{ chat: { sessionId: "other" }, ai: null }, { chat: { sessionId: "recent" }, ai: local }]);
   expect(await chooseAi(chooser())).toEqual(local);
   io.refused.mockResolvedValue(new Set(["ollama", "cloud"]));
   const ask = chooser("99", "1");
@@ -183,12 +183,12 @@ test("a typed company address leaves model entry to the person", async () => {
 
 test("an AI at the previous local address comes first for the person to choose", async () => {
   const address = "http://127.0.0.1:51234";
-  io.last.mockReturnValue([{ ai: local, address }]);
+  io.last.mockReturnValue([{ chat: { sessionId: "recent" }, ai: local, address }]);
   expect(await chooseAi(chooser("1"))).toEqual({ ...local, baseUrl: address });
 });
 
 test("a silent previous address is named beside the available choices", async () => {
-  io.last.mockReturnValue([{ ai: local, address: "http://127.0.0.1:51234" }]);
+  io.last.mockReturnValue([{ chat: { sessionId: "recent" }, ai: local, address: "http://127.0.0.1:51234" }]);
   io.list.mockResolvedValueOnce([]);
   const ask = chooser("2");
   expect(await chooseAi(ask)).toEqual(local);

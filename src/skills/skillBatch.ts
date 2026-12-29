@@ -28,7 +28,8 @@ interface BatchAnswer { readonly accepted: readonly string[]; readonly left: rea
 /** One after the other, each checked again. One that changed meanwhile is left out, and the ones before it stay accepted. `accept` answers false when the person may go on no more. */
 export async function acceptBatch(workspace: string, wanted: readonly SkillVersion[], accept: (skill: string, step: SkillStep) => Promise<boolean>): Promise<BatchAnswer> {
   const accepted: string[] = [], left: { name: string; why: string }[] = [];
-  for (const { name, digest } of wanted) {
+  const versions = new Map(wanted.map(one => [JSON.stringify([one.name, one.digest]), one]));
+  for (const { name, digest } of versions.values()) {
     await setImmediate();
     try {
       if (!await accept(name, planSkillDecision(workspace, name, digest, "accept"))) break;

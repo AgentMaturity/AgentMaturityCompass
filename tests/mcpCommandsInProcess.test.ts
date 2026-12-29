@@ -249,8 +249,10 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     clearAgentMarkersForTest();
     const added = await amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, script, log);
     expect(added.code, added.err).toBe(0);
-    expect(added.out).toContain("the server's own words");
-    expect(added.out).toContain(`Allowed 1 tool. Saved ${join(dirs.project, "fixture.json")} and signed it; added to the signed tool policy.`);
+    const notice = "The names and descriptions below are the words of the program, not of AMC.";
+    const signed = `Allowed 1 tool. Saved ${join(dirs.project, "fixture.json")} and signed it.`;
+    expect(added.out).toContain(notice);
+    expect(added.out.indexOf(notice)).toBeLessThan(added.out.indexOf(signed));
     expect(added.out).toContain("fixture is on in this folder. Start a chat: amc chat");
     expect(existsSync(join(dirs.project, "fixture.json.sig"))).toBe(true);
     expect(loadToolsConfig(workspace).tools.allowedTools.map((t) => [t.name, t.actionClass]))
@@ -292,7 +294,7 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
   it("requires acknowledgement before starting a local stand-in for a package runner", async () => {
     const { workspace, dirs, log } = workspaceFixture(true);
     const runner = join(workspace, "npx");
-    writeFileSync(runner, `#!${process.execPath}\n${SERVER.replace("process.argv[1]", "process.argv[2]")}`, { mode: 0o700 });
+    writeFileSync(runner, `#!${process.execPath}\nimport("./server.cjs");\n`, { mode: 0o700 });
     const refused = await amc("add", "runner", "--scope", "project", "--yes", "--json", "--", runner, log);
     expect(JSON.parse(refused.out)).toMatchObject({ ok: false, code: "mcp-executable-unpinned" });
     expect(readFileSync(log, "utf8")).toBe("");
@@ -456,7 +458,7 @@ describe("amc mcp add in one short line", () => {
 
   it("asks before it uses a program that is fetched again at each start, and starts nothing on a no", async () => {
     const { workspace, dirs, log } = workspaceFixture(true), runner = join(workspace, "npx");
-    writeFileSync(runner, `#!${process.execPath}\n${SERVER.replace("process.argv[1]", "process.argv[2]")}`, { mode: 0o700 });
+    writeFileSync(runner, `#!${process.execPath}\nimport("./server.cjs");\n`, { mode: 0o700 });
     const no = answerAtTerminal(["no"]);
     expect((await amc("add", "runner", "--", runner, log)).code).toBe(1);
     expect(no.asked()).toBe(1);

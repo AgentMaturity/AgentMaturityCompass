@@ -112,3 +112,15 @@ test("retry prompts show only complete single-line steps", () => {
     expect(againMessage("fs.read", input)).toContain("the step that did not get a yes");
   }
 });
+
+test("the reader and a different account named You have separate counts", async () => {
+  const others = data.rows.filter(row => row.userId === "else");
+  try {
+    for (const row of others) row.username = "You";
+    const line = (await send("/earlier?approvalRequestId=new")).json?.data.line;
+    expect(line).toContain("You allowed this same command 5 times");
+    expect(line).toContain('The account "You" allowed it twice.');
+  } finally {
+    for (const row of others) row.username = "Sam";
+  }
+});

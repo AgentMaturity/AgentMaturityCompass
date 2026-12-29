@@ -18,7 +18,7 @@ const LOOKS = { strong: "bold", em: "slanted", s: "struck", code: "typed", sup: 
 /** In the order that Word asks for. */
 const IN_WORD = [["typed", '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>'], ["bold", "<w:b/>"], ["slanted", "<w:i/>"],
   ["struck", "<w:strike/>"], ["up", '<w:vertAlign w:val="superscript"/>'], ["down", '<w:vertAlign w:val="subscript"/>']];
-const SIGNS = { "\n": "<w:br/>", "\t": "<w:tab/>" };
+const SIGNS = { __proto__: null, "\n": "<w:br/>", "\t": "<w:tab/>" };
 function run(text, looks = []) {
   const how = IN_WORD.filter(([look]) => looks.includes(look)).map(([, is]) => is).join("");
   return `<w:r>${how && `<w:rPr>${how}</w:rPr>`}${text.split(/([\n\t])/).map((part) => SIGNS[part] ?? (part && `<w:t xml:space="preserve">${xml(part)}</w:t>`)).join("")}</w:r>`;

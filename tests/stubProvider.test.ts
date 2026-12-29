@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { industryStarters } from "../src/a4/industryStarters.js";
 import { matchReplyRules } from "../src/attest/replyTerms.js";
-import { stubProviderAdapter, stubProviderTransport } from "../src/agent/stubProvider.js";
+import { stubProviderAdapter, stubProviderRoute, stubProviderTransport, STUB_PROVIDER_MODEL } from "../src/agent/stubProvider.js";
 import { bodyFromChunks } from "../src/llm/adapter/transport.js";
 import type { StreamChunk } from "../src/llm/streamChunk.js";
 
@@ -98,4 +98,25 @@ it.each([null, true, "text", []].map(schema => ({ schema })))("a sentence passes
   expect(await reply("hello", [{ name: "other", input_schema: schema }, echo])).toMatchObject({
     kind: "tool_use", name: "echo", arguments: JSON.stringify({ text: "hello" })
   });
+});
+
+it.each(["terminal", "page"])("a scripted answer in a %s chat names the sample before its text", async reader => {
+  const text = JSON.stringify({ stubReply: "Prepared answer" });
+  for (const tools of [[], [fsRead]]) {
+    const block = await reply(text, tools, { "x-amc-reader": reader });
+    expect(block).toEqual({ kind: "text", text: "Sample only. No AI model ran.\n\nPrepared answer" });
+  }
+});
+
+it("the sample route hands a page reply to a reader without a credential", async () => {
+  const route = stubProviderRoute();
+  expect(route.credentialRef).toBeNull();
+  const body = Buffer.from(JSON.stringify({ messages: [{ role: "user", content: [{ type: "text", text: "A question" }] }], tools: [] }));
+  const request = route.adapter.envelope({ baseUrl: route.baseUrl, model: STUB_PROVIDER_MODEL, body, credential: null, extraHeaders: {} });
+  const response = await stubProviderTransport({ reader: "page" })(request);
+  expect(response.headers["x-amc-reader"]).toBe("page");
+  const answer: string[] = [];
+  for await (const chunk of route.adapter.decode(response)) if (chunk.type === "text-delta") answer.push(chunk.text);
+  expect(answer.join("")).toContain("No AI read yours.");
+  expect(answer.join("")).toContain("Connect an AI");
 });
