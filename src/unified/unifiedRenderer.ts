@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
 import { referenceCeilingLine } from "./gradeReach.js";
 import { GRADE_MINIMUM } from "./grades.js";
+import type { SurfaceCard } from "../surfaces/card.js";
 import type { UnifiedRunResult, LetterGrade, ModuleResult } from "./unifiedRun.js";
 
 /* ── Color helpers (ANSI): the colours of the person's own terminal, which also stand out on a light ground ── */
@@ -46,7 +47,8 @@ function gradeDetails(result: UnifiedRunResult) {
   return result.methodologyVersion ? ` · ${result.excludedCount ?? 0} excluded · ${result.methodologyVersion}` : "";
 }
 
-export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: boolean; firstRun?: boolean; claimLine?: string }): string {
+/** `cards`: what the panel beside a chat says about the same tools. The report then says it in the same words, and the JSON report keeps the rest. */
+export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: boolean; firstRun?: boolean; claimLine?: string; cards?: readonly SurfaceCard[] }): string {
   const lines: string[] = [];
   const ungraded = result.incomplete || result.nothingToAssess;
   const W = 56; // content width
@@ -73,14 +75,16 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
   // Module rows
   for (const mod of result.modules) {
     const nameLabel = `  ${mod.icon} ${BOLD}${WHITE}${mod.name}${RESET}`;
+    const card = opts?.cards?.find(({ surface }) => surface === mod.name.toLowerCase());
     const gradeLabel = mod.skipped
-      ? `${DIM}—   (${mod.skipReason})${RESET}`
+      ? `${DIM}—   (${card ? "not graded yet" : mod.skipReason})${RESET}`
       : ungraded
         ? `${DIM}—   (not graded yet)${RESET}`
         : `${gradeColor(mod.grade)}${BOLD}${mod.grade}${RESET}`;
 
     const dotsFill = dots(`  ${mod.icon} ${mod.name} `, 32);
     lines.push(`  ${mod.icon} ${WHITE}${mod.name}${RESET} ${dotsFill} ${gradeLabel}`);
+    if (card) { lines.push(`    ${card.says}`, ""); continue; }
     lines.push(`    ${DIM}${mod.summary}${RESET}`);
 
     // Show issues (max 2 per module)
@@ -107,17 +111,21 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
     const overallColor = gradeColor(result.overallGrade);
     lines.push(`  ${BOLD}${WHITE}Overall Grade:${RESET}  ${overallColor}${BOLD}${result.overallGrade}${RESET}  ${DIM}(${result.overallScore}/100)${gradeDetails(result)}${RESET}`);
   }
-  lines.push(`  ${BOLD}${WHITE}Surface coverage:${RESET} ${result.surfaceCoverage.evaluated}/${result.surfaceCoverage.total} evaluated${result.surfaceCoverage.pending.length > 0 ? `; ${result.surfaceCoverage.pending.length} pending` : ""}${result.surfaceCoverage.failed.length > 0 ? `; ${RED}${result.surfaceCoverage.failed.length} failed${RESET}` : ""}`);
+  if (!opts?.cards) lines.push(`  ${BOLD}${WHITE}Surface coverage:${RESET} ${result.surfaceCoverage.evaluated}/${result.surfaceCoverage.total} evaluated${result.surfaceCoverage.pending.length > 0 ? `; ${result.surfaceCoverage.pending.length} pending` : ""}${result.surfaceCoverage.failed.length > 0 ? `; ${RED}${result.surfaceCoverage.failed.length} failed${RESET}` : ""}`);
   lines.push(`  ${"─".repeat(W)}`);
   lines.push("");
 
-  // Top fixes
-  if (result.topFixes.length > 0) {
+  // Top fixes. Before the first grade the next steps are the ones of the panel, for each tool that waits for the person.
+  const fixes = !ungraded || !opts?.cards ? result.topFixes : opts.cards.flatMap(({ surface, state, steps }) => {
+    const mod = result.modules.find(({ name }) => name.toLowerCase() === surface), step = steps.find(({ command }) => command !== undefined);
+    return mod === undefined || state === "good" || step === undefined ? [] : [{ action: `${mod.name}: ${step.label}`, impact: "", command: `amc ${step.command}` }];
+  }).slice(0, 3);
+  if (fixes.length > 0) {
     lines.push(ungraded
       ? `  ${BOLD}${WHITE}Things to set up${RESET}${DIM}:${RESET}`
       : `  ${BOLD}${WHITE}Top fixes${RESET} ${DIM}(biggest grade impact):${RESET}`);
-    for (let i = 0; i < result.topFixes.length; i++) {
-      const fix = result.topFixes[i]!;
+    for (let i = 0; i < fixes.length; i++) {
+      const fix = fixes[i]!;
       lines.push(`  ${WHITE}${i + 1}.${RESET} ${fix.action}`);
       // The impact names a grade ("Score → F (+22.5 overall)"), which says nothing while there is nothing to grade.
       if (!ungraded) lines.push(`     ${DIM}${fix.impact}${RESET}`);

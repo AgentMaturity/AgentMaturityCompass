@@ -5557,7 +5557,7 @@ program
       }
 
       // Full unified run
-      const { unifiedRun, renderUnifiedResult, renderCIAnnotations, checkUnifiedGrade } = await import("./unified/index.js");
+      const { unifiedRun, renderUnifiedResult, renderCIAnnotations, checkUnifiedGrade, surfaceCards } = await import("./unified/index.js");
       const result = await unifiedRun({
         workspace,
         agentId,
@@ -5586,7 +5586,7 @@ program
         console.log(JSON.stringify(withClaimFields(gate ? { ...output, gate } : output, claim), null, 2));
       } else {
         if (opts.ci) console.log(renderCIAnnotations(result));
-        printLabelledReport(renderUnifiedResult(result, { ci: opts.ci, claimLine: formatClaimLabel(renderClaimLabel(claim), "cli") }));
+        printLabelledReport(renderUnifiedResult(result, { ci: opts.ci, claimLine: formatClaimLabel(renderClaimLabel(claim), "cli"), ...(opts.ci ? {} : { cards: await surfaceCards({ workspace, agentId, sees: "all" }) }) }));
       }
 
       // Save the next steps for every weak area

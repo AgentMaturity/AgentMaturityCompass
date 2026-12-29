@@ -278,7 +278,7 @@ export async function runFirstBaselineIfNeeded(params: {
   }
   console.log(chalk.bold("\nNo prior assessment found — running the first 8-surface baseline (amc run)..."));
   try {
-    const { unifiedRun, renderUnifiedResult } = await import("../unified/index.js");
+    const { unifiedRun, renderUnifiedResult, surfaceCards } = await import("../unified/index.js");
     const instant = params.ensureInstantWorkspace(params.workspace, params.agentId);
     const baseline = await unifiedRun({
       workspace: params.workspace,
@@ -290,7 +290,7 @@ export async function runFirstBaselineIfNeeded(params: {
       createdAgentContext: instant.createdAgentContext,
       vaultReason: instant.vault.reason
     });
-    console.log(renderUnifiedResult(baseline, { ci: false, firstRun: true }));
+    console.log(renderUnifiedResult(baseline, { ci: false, firstRun: true, cards: await surfaceCards({ workspace: params.workspace, agentId: params.agentId, sees: "all" }) }));
     if (baseline.diagnosticRunId) {
       // Studio built its dashboard before this first run existed; rebuild the directory it serves.
       try {
