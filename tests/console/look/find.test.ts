@@ -64,6 +64,21 @@ test.each(["search the web", "internet", "google", "web-search"])("Find and the 
 
 afterEach(() => vi.unstubAllGlobals());
 
+test("Find keeps a folder searchable beside the chat title for the same agent", async () => {
+  const { readMore } = await import("../../../src/console/assets/look/findMore.js");
+  const task = { taskId: "one", agentId: "default", title: "Holiday opening hours", updatedAt: 2, state: "idle", sessionId: "here" };
+  const tasks = [task, { ...task, taskId: "two", agentId: "desk", updatedAt: 1, settings: { "chat.private": true } }];
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("fetch", async () => Response.json({ ok: true, data: { tasks } }));
+  const add = vi.fn();
+  readMore({ thisComputer: true }, add, { agent: "default", readFolders: { one: "docs", two: "other" } });
+  await vi.waitFor(() => expect(add).toHaveBeenCalledWith("chats", expect.any(Array)));
+  const rows = add.mock.calls.find(([kind]) => kind === "chats")![1] as { name: string; text: string; readFolder: string }[];
+  expect(rows).toMatchObject([{ name: task.title, text: "Chat", readFolder: "docs" }, { name: task.title, text: "Private chat", readFolder: "" }]);
+  expect(search("docs", rows)).toEqual([rows[0]]);
+  expect(search("other", rows)).toEqual([]);
+});
+
 test("Find ignores little words around a subject", () => {
   expect(names("how do I find the budgets")).toEqual(names("find budgets"));
   expect(names("how do I check the approvals")).toEqual(names("check approvals"));
