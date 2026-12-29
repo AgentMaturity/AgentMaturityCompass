@@ -1,3 +1,4 @@
+import { busyGuidance, recordsBusy, RECORDS_BUSY } from "../ledger/recordsBusy.js";
 import { STORE_RECOVERY } from "../session/acceptHeadCommand.js";
 import { DataFlowRefused } from "../dataflow/purposePolicy.js";
 import { recordedAiFailure } from "../llm/aiFailures.js";
@@ -8,6 +9,7 @@ import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import type { EvidenceEvent } from "../types.js";
 
 const GUIDANCE = {
+  ...busyGuidance,
   AUTH: ["The provider refused authentication or access.", "Re-run amc agent-loop guide with the same provider, model, credential reference and credential paths. Check account/model access and the selected reference; never paste a key into --credential."],
   MISSING_CREDENTIAL: ["The selected credential reference could not be resolved.", "Use amc agent-loop guide with the original provider/model/reference and credential paths. Follow its local reference-setup action; local presence alone is not remote authentication proof."],
   INVALID_CREDENTIAL: ["The selected credential reference was unusable.", "Inspect the reference and private credential store through amc agent-loop guide with the original options. Do not put a credential value in CLI arguments or logs."],
@@ -119,6 +121,7 @@ export function nativeFailureGuidance(code: unknown, status?: unknown): NativeFa
 }
 
 export function liveNativeFailureGuidance(error: unknown): NativeFailureGuidance {
+  if (recordsBusy(error)) return nativeFailureGuidance(RECORDS_BUSY);
   if (error instanceof DataFlowRefused) return nativeFailureGuidance(error.code);
   const code = own(error, "code");
   if (code === "AMC_AGENT_RULES_REFUSED" || code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED" || code === "KILL_SWITCH_ACTIVE") return nativeFailureGuidance(code);

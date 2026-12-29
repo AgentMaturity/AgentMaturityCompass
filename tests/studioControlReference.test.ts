@@ -34,6 +34,10 @@ describe("unversioned Studio and host operations", () => {
     expect(route("/passport/export", "post").responses).toHaveProperty("202");
     expect(route("/passport/verify", "post").responses).toHaveProperty("422");
     expect(payload(route("/passport/verify", "post"))({ approvalRequestId: "approval" })).toBe(false);
+    const verify = payload(route("/passport/verify", "post"));
+    expect(verify({ data: "" })).toBe(false);
+    expect(verify({ file: "passport.amcpass" })).toBe(true);
+    expect(verify({ data: "AA==" })).toBe(true);
   });
 
   test("documents pinned benchmark registries, imports and both halves of publication", () => {

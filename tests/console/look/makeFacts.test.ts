@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { nextMove } from "../../../src/console/assets/a4Start.js";
+import { inviteForm } from "../../../src/console/assets/a4View.js";
 import { dress, readConfirmations, readTrials } from "../../../src/console/assets/make/plan.js";
 
 const rule = { stage: "aspire", gate: "direction", rolesAllowed: ["APPROVER", "OWNER"], required: 1, days: 4, roleVote: null, second: null };
@@ -9,6 +11,18 @@ const ctx = { stage: "aspire", project: { projectId: "p", stage: "aspire", name:
   stageRevision: { revisionNo: 5 }, revisions: [{ revisionNo: 5, stage: "aspire", planNo: 3, ts: 1 }], me: { username: "Jon" },
   readiness: { deciders: { gate: "direction", gateId: null, people: ["<b>", "Jon"], count: 2 } } };
 const draw = (patch: object = {}) => dress({ ...ctx, ...patch }, { move: { act: { press: "request-direction" } }, state: "todo", plain: "Read it", html: {} });
+test("the plan names everyone needed before it asks for approval", () => {
+  const show = (required: number) => draw({ readiness: {
+    nextGate: { gate: "direction", required }, deciders: { ...ctx.readiness.deciders, people: ["olga", "raj"] }
+  } });
+  expect(show(2)).toContain("2 different people must say yes. olga and raj can decide.");
+  expect(show(1)).toContain("One yes is enough. olga or raj can decide.");
+});
+test("the heading names the reader first when others can also decide", () => {
+  expect(draw()).toContain("You and &lt;b&gt; have not been asked yet.");
+  expect(draw({ readiness: { deciders: { ...ctx.readiness.deciders, people: ["you", "Jon"] } } }))
+    .toContain("You and you have not been asked yet.");
+});
 test("the request shows the current rule and opens the rest, including separate votes", () => {
   const page = draw();
   expect(page).toContain("&lt;b&gt; or you can decide.");
@@ -118,4 +132,21 @@ test("the end of Setup gives an owner both ways to chat and explains the two fur
   for (const words of ["Your agent is set up.", "Talk to it", "Start a chat with a folder", "Three other people have to say yes to both, and before that two to the sign-off of Setup",
     "you can no longer say yes to your own plans. This agent stays set up. A change of its plan then needs their yes.", "Change my answers"]) expect(page).toContain(words);
   expect(show(false)).not.toContain("Change my answers");
+});
+
+test("Setup keeps the invitation beside People until enough people can sign off", () => {
+  const show = (eligible: number, required: number, mayInvite = true) => {
+    const setup = { ...ctx, stage: "assemble",
+      project: { ...ctx.project, stage: "assemble", step: "built", agentId: "desk", worksHere: true, members: [] },
+      readiness: { selfApprovalAllowed: false, nextGate: { gate: "completion", required, eligible }, items: [], gates: {} },
+      me: { ...ctx.me, roles: ["OWNER"] }, gates: [], allowed: { review: { allowed: true }, addMember: { allowed: mayInvite } } };
+    return dress(setup, { move: nextMove(setup), state: "done", plain: "", html: { invite: inviteForm(setup, "people") } });
+  };
+  const page = show(1, 2);
+  for (const words of ["Open People", "Invite someone", 'name="inviteUsername"', "Ask for the sign-off"]) expect(page).toContain(words);
+  expect(page).not.toContain("you can no longer say yes to your own plans");
+  expect(show(2, 3)).toContain("Invite someone");
+  expect(show(2, 2)).toContain("Open People");
+  expect(show(2, 2)).not.toContain("Invite someone");
+  expect(show(1, 2, false)).not.toContain("Invite someone");
 });

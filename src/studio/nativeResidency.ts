@@ -1,4 +1,5 @@
 /** Admission refusals in a native task's words (split from nativeTaskService.ts for its line budget). */
+import { BUSY_AT_START, busyWords, RECORDS_BUSY, recordsBusy } from "../ledger/recordsBusy.js";
 import { aiCodes, aiWords } from "../llm/aiFailures.js";
 import { z } from "zod";
 import { ACP_ERROR } from "../acp/acpErrors.js";
@@ -23,6 +24,9 @@ export function assertNativeStorageAdmission(workspace: string): void {
 
 /** Preserve the runtime's coded update refusal without exposing other startup exceptions. */
 export function nativeUpdateStartupRefusal(error: unknown): unknown {
+  const code = error instanceof AMCNativeRefusedError ? (error.data as { code?: unknown } | null)?.code : undefined;
+  if (code === BUSY_AT_START || code === RECORDS_BUSY) return new NativeTaskServiceError(code, 409, busyWords(code));
+  if (recordsBusy(error)) return new NativeTaskServiceError(BUSY_AT_START, 409, busyWords(BUSY_AT_START));
   // A start refused because the history failed authentication: its code and the fixed next step (src/acp/acpConnection.ts).
   if (error instanceof AMCNativeRefusedError && (error.data as { code?: unknown } | null | undefined)?.code === "AMC_EVIDENCE_INTEGRITY") {
     if ((error.data as { reason?: unknown }).reason === "RECORD_NEVER_CLOSED") return new NativeTaskServiceError("RECORD_NEVER_CLOSED", 409, `${NEVER_CLOSED_FINDING} ${NEVER_CLOSED_NEXT_STEP}`);
@@ -86,8 +90,11 @@ export type TurnFailure = z.infer<typeof turnFailureSchema>;
 export function nativeTurnFailure(error: unknown, revision: number): TurnFailure | null {
   // The client stopped a runtime that stopped answering; its own fixed words (src/sdk/nativeAgentErrors.ts).
   if (error instanceof AMCNativeUnresponsiveError) return { kind: "unresponsive", revision, during: error.during, limitMs: error.limitMs };
+  if (recordsBusy(error)) return { kind: "ai", revision, code: RECORDS_BUSY };
   if (!(error instanceof AMCNativeRefusedError)) return null;
-  const data = error.data as { failureCodes?: unknown; residency?: { code?: unknown; reason?: unknown; detail?: unknown; channel?: unknown } } | undefined;
+  const data = error.data as { code?: unknown; failureCodes?: unknown; residency?: { code?: unknown; reason?: unknown; detail?: unknown; channel?: unknown } } | undefined;
+  const busy: unknown = Array.isArray(data?.failureCodes) ? data.failureCodes.at(-1) : data?.code;
+  if (busy === RECORDS_BUSY || busy === BUSY_AT_START) return { kind: "ai", revision, code: busy };
   if (Array.isArray(data?.failureCodes) && data.failureCodes.includes(BUDGET_GUIDANCE.code)) return { kind: "budget", revision };
   const hook = HOOK_CODES.find(code => Array.isArray(data?.failureCodes) && data.failureCodes.includes(code));
   if (hook !== undefined) return { kind: "hook", revision, code: hook };

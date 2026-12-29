@@ -12,7 +12,8 @@ import { sha256Hex } from "../../utils/hash.js";
 import { isVaultLockedError } from "../../vault/vaultLockedError.js";
 import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
 import { backupReplacementTrust, BackupPublicationIncompleteError, createBackupAsync, inspectBackup } from "./backupEngine.js";
-import { verifyControlCheckpoints } from "./verifyBackupPayload.js";
+import { BACKUP_BUSY, backupBusy, BackupReadError, BackupSizeError } from "./backupLimits.js";
+import { checkedCopy, type CheckedCopy } from "./verifyBackupPayload.js";
 
 export const COPY_PASSWORD_LENGTH = 10;
 const NOTHING = "AMC made no copy.";
@@ -45,7 +46,7 @@ export function listCopies(workspace: string): CopyCard[] {
   }).sort((a, b) => b.madeTs - a.madeTs);
 }
 
-type ReadBack = { whole: true; current: boolean; files: number; madeTs: number } | { whole: false; wrongPassword: boolean };
+type ReadBack = CheckedCopy | { whole: false; wrongPassword: boolean };
 /**
  * Opens a copy of this workspace and compares every file in it with its signed list. `current` is false for a whole copy that
  * is older than the rules and holds that count now: AMC gives such a copy back for reading only.
@@ -58,16 +59,19 @@ export function readBack(workspace: string, backupFile: string, passphrase?: str
   const { verification: { ok, errors, manifest }, files } = opened;
   if (!ok || !manifest || !files) return { whole: false, wrongPassword: errors.length === 1 && errors[0]!.startsWith("payload decrypt failed") };
   recordRecoverySample(workspace, "backup", true, manifest.createdTs);
-  return { whole: true, current: verifyControlCheckpoints(files, workspace).length === 0, files: manifest.files.length, madeTs: manifest.createdTs };
+  return checkedCopy(manifest, files, workspace);
 }
 
 function refusal(error: unknown): StepRefusal {
   if (error instanceof StepRefusal) return error;
+  if (error instanceof BackupSizeError) return new StepRefusal(409, "COPY_TOO_LARGE", error.message);
+  if (error instanceof BackupReadError) return new StepRefusal(409, "COPY_UNREADABLE", error.message);
+  if (backupBusy(error)) return new StepRefusal(409, "COPY_BUSY", error instanceof BackupPublicationIncompleteError
+    ? `The copy is there, but AMC could not record it. ${BACKUP_BUSY}` : BACKUP_BUSY);
   if (isVaultLockedError(error) || (error instanceof Error && /vault (?:is )?locked/i.test(error.message)))
     return new StepRefusal(409, "VAULT_LOCKED", `AMC is locked, so it cannot sign. An owner opens it with the passphrase. ${NOTHING}`);
   if (error instanceof DeletionDenied) return new StepRefusal(409, "COPY_HELD", `AMC cannot read the signed list of what must not be deleted. Look at "Do not delete" first. ${NOTHING}`);
   if (error instanceof BackupPublicationIncompleteError) return new StepRefusal(409, "COPY_NOT_NOTED", "The copy is there, but AMC could not write it into its records. Make another one.");
-  if (error instanceof Error && error.message.startsWith("backup inputs changed")) return new StepRefusal(409, "COPY_BUSY", `AMC was still writing records. Wait until the agents are quiet and try again. ${NOTHING}`);
   // The text of any other error can name folders, so it stays in the terminal.
   return new StepRefusal(409, "COPY_FAILED", `That did not work. Run amc backup create in a terminal to read why. ${NOTHING}`);
 }
@@ -97,20 +101,20 @@ export function assertCopyPassword(password: string, nothing: string): string {
 }
 
 /** Makes a locked copy with a new name and opens it again. The password goes into the lock of the file and nowhere else. */
-export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number; readonly beforeUpdate?: boolean }> {
+export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number; readonly summary: string; readonly beforeUpdate?: boolean }> {
   const passphrase = assertCopyPassword(password, NOTHING);
   return alone(async () => {
     let place: string, made: Awaited<ReturnType<typeof createBackupAsync>>;
     try {
       place = newPlace(workspace, planned);
-      made = await createBackupAsync({ workspace, outFile: place, passphrase }, { retryInputDrift: true });
+      made = await createBackupAsync({ workspace, outFile: place, passphrase }, { retryInputDrift: true, background: true });
     } catch (error) { throw refusal(error); }
-    const file = basename(place), back = readBack(workspace, place, passphrase);
-    if (!back.whole) {
+    const file = basename(place), back = made.readBack ?? readBack(workspace, place, passphrase);
+    if ("wrongPassword" in back) {
       renameSync(place, `${place}.broken`); // Off the list, so nobody and no plan counts on it.
-      throw new StepRefusal(409, "COPY_UNREADABLE", `AMC made a copy and could not read it back. It is called ${file}.broken now. Look at the disk and make another one.`);
+      throw new StepRefusal(409, "COPY_UNREADABLE", `AMC could not read the whole copy. It is called ${file}.broken now. Make another copy.`);
     }
-    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, planned, ...(made.beforeUpdate ? { beforeUpdate: true } : {}) };
+    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, summary: back.summary, planned, ...(made.beforeUpdate ? { beforeUpdate: true } : {}) };
   });
 }
 
@@ -118,12 +122,12 @@ export function makeCopy(workspace: string, password: string, planned = false): 
 const copyAt = (workspace: string, file: string): string | null => listCopies(workspace).some(copy => copy.file === file) ? join(copyFolder(), file) : null;
 
 /** Whether a copy opens with this password and is whole. It changes nothing and takes nothing out of the copy. */
-export function tryCopy(workspace: string, file: string, password: string): Promise<{ file: string; files: number; madeTs: number; current: boolean }> {
+export function tryCopy(workspace: string, file: string, password: string): Promise<{ file: string; files: number; madeTs: number; current: boolean; summary: string }> {
   const place = copyAt(workspace, file);
   if (place === null) throw new StepRefusal(404, "COPY_GONE", "This copy is not in the folder any more. Open the page again.");
   return alone(() => {
     const back = readBack(workspace, place, password.trim());
-    if (back.whole) return { file, files: back.files, madeTs: back.madeTs, current: back.current };
+    if (!("wrongPassword" in back)) return { file, files: back.files, madeTs: back.madeTs, current: back.current, summary: back.summary };
     if (back.wrongPassword) throw new StepRefusal(403, "COPY_PASSWORD_WRONG", "This is not the password of this copy.");
     throw new StepRefusal(409, "COPY_BROKEN", "This copy is damaged, or another workspace signed it. Do not count on it, and make a new one.");
   });

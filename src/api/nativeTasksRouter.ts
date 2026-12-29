@@ -3,6 +3,8 @@ import { endsOf, littleRoom } from "../llm/modelAbilities.js";
 import { listedCosts } from "../llm/modelFacts.js";
 import { pricedOlderWay } from "../budgets/answerRoom.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
+import { addressChanges } from "../residency/allowedAis.js";
+import { loadDestinationRegistrySnapshot } from "../residency/destinationRegistry.js";
 import { earlierRulesHere } from "../rules/workingNotice.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -124,10 +126,13 @@ export async function handleNativeTasksRoute(
       const configuration = await native.service.configuration(actorFor(context.workspace, native, params.get("agentId")));
       // Studio's only opt-in is the service's, from its operator environment at start; `shell.reason` is the banner text (P0-06).
       const refused = refusedChatRoutes(context.workspace, configuration.providers.map(row => row.id));
+      const snapshot = refused.size ? loadDestinationRegistrySnapshot(context.workspace) : null;
+      const moved = snapshot?.state === "verified" ? addressChanges(context.workspace, snapshot.registry) : null;
       const olderOnly = pricedOlderWay(context.workspace, configuration.agentId);
       const providers = configuration.providers.map(row => {
         const costs = row.address === undefined ? listedCosts(row.id) : {}, ends = endsOf(row.id); // another address has its own prices
-        return { ...row, ...(refused.has(row.id) && { refused: "rules" }), ...(Object.keys(costs).length > 0 && { costs }), ...(Object.keys(ends).length > 0 && { ends }), ...(row.id === "openai" && olderOnly.length > 0 && { olderOnly }) };
+        return { ...row, ...(refused.has(row.id) && { refused: "rules", addressChange: moved?.get(row.id) }),
+          ...(Object.keys(costs).length > 0 && { costs }), ...(Object.keys(ends).length > 0 && { ends }), ...(row.id === "openai" && olderOnly.length > 0 && { olderOnly }) };
       });
       apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
         ...(!configuration.demo && earlierRulesHere(context.workspace, configuration.agentId)),

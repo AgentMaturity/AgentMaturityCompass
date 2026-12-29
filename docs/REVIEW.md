@@ -16,6 +16,8 @@ AMC changes no file, and the AI gets no tools. It reads only the lines of the ch
 
 ## What it looks at
 
+Without a name, AMC reviews the folder where you typed the command, even when you choose a folder above.
+
 | Command | What the AI gets |
 |---|---|
 | `amc review` | Everything that changed since the last commit |

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { Command } from "commander";
+import inquirer from "inquirer";
 import Database from "better-sqlite3";
 import { afterEach, expect, test, vi } from "vitest";
 import { readsBackupSource, registerCopyCommands } from "../src/cli-copy-commands.js";
@@ -24,6 +25,8 @@ import { entryTreeRoot } from "../src/transparency/merkle.js";
 import { merkleCurrentRootPath, merkleCurrentRootSigPath } from "../src/transparency/merklePaths.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { rememberVaultPassphrase } from "../src/vault/passphraseStore.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { lockVault } from "../src/vault/vault.js";
 import { appendSession, checkpointWorkspace } from "./helpers/checkpointWorkspace.js";
 import { cliProgram } from "./helpers/cliProgram.js";
@@ -144,6 +147,7 @@ test.each([17, 9] as const)("the command in the notice keeps the version %i fold
   expect(tree(workspace)).toEqual(before);
   if (version === 9) {
     expect(existsSync(join(home, "local/state/keyset-recovery"))).toBe(false);
+    expect(created.stderr).not.toContain("This computer accepted the keys");
     expect(created.stderr).not.toContain("adopted unanchored");
   }
   const copy = inspectBackup({ backupFile: outFile, passphrase: password, trust: workspaceSelfTrust(workspace) });
@@ -350,3 +354,35 @@ test("the first chat question carries the update decision into the answering com
   expect(said).not.toContain(updateMessage);
   expect(contents(join(workspace, ledger)).version).toBe(21);
 }, 60_000);
+
+test.each(["file", "remembered", "decline", "agent"])("signing a tagged copy asks a person before using a saved passphrase (%s)", async choice => {
+  const { workspace, home, outFile } = example(9);
+  const phrase = process.env.AMC_VAULT_PASSPHRASE!;
+  clearAgentMarkersForTest();
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+  vi.stubEnv("AMC_VAULT_REMEMBER_FILE", join(home, "saved"));
+  if (choice === "remembered") {
+    vi.stubEnv("AMC_VAULT_REMEMBER", "1");
+    rememberVaultPassphrase(workspace, phrase);
+  } else writeFileSync(join(workspace, ".amc/local-vault-passphrase"), phrase, { mode: 0o600 });
+  if (choice === "agent") vi.stubEnv("AMC_STARTED_BY_AI", "1");
+  const original = tree(workspace), tty = process.stdin.isTTY, code = process.exitCode;
+  const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue({ useSaved: choice !== "decline" });
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    process.stdin.isTTY = true;
+    process.exitCode = 0;
+    const backup = new Command("backup");
+    registerCopyCommands(backup);
+    await backup.parseAsync(["create", "--workspace", workspace, "--out", outFile], { from: "user" });
+    const accepted = choice === "file" || choice === "remembered";
+    if (choice === "agent") expect(prompt).not.toHaveBeenCalled();
+    else expect(prompt).toHaveBeenCalledWith([expect.objectContaining({ type: "confirm", default: false, name: "useSaved" })]);
+    expect(process.exitCode).toBe(accepted ? 0 : 1);
+    expect(existsSync(outFile)).toBe(accepted);
+    expect(output.mock.calls.flat().join(" ").includes(phrase)).toBe(false);
+    expect(tree(workspace)).toEqual(original);
+  } finally { process.stdin.isTTY = tty; process.exitCode = code; }
+});

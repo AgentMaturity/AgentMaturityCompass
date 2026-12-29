@@ -734,6 +734,7 @@ export function renderNotification(notification: LoopNotification): string | nul
     case "turn-end":
       return chalk.bold(`turn ${notification.turn} ended: ${notification.ending.reason}`);
     case "compaction":
+      if (notification.message.startsWith("The AI no longer sees ")) return chalk.yellow(notification.message);
       return chalk.yellow(`  step ${notification.turn}.${notification.step} automatic compaction: ${notification.message}`);
     case "context":
       return chalk.dim(`  step ${notification.turn}.${notification.step} context: prompt ${notification.promptTokens ?? "unmeasured"} tokens`

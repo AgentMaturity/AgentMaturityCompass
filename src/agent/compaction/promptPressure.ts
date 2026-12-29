@@ -48,7 +48,7 @@ export function resolveCompactionConfig(input: Partial<CompactionConfig>): Compa
 }
 
 type Selection = { readonly providerId: string; readonly model: string };
-function selectedSettings(input: Partial<CompactionConfig>, route: Selection): Partial<CompactionConfig> {
+export function selectedSettings(input: Partial<CompactionConfig>, route: Selection): Partial<CompactionConfig> {
   const { modelOverrides, ...raw } = input;
   const present = (settings: Partial<CompactionConfig>): Partial<CompactionConfig> => Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
   const base = present(raw);

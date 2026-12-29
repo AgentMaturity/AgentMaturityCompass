@@ -6,10 +6,11 @@ export const changed = "It changed while you were reading. Open it again.";
 export function firstAnswers(setup) {
   const { editing, places, choices, stored } = setup;
   const rows = [...choices].sort((a, b) => Number(!!b.project) - Number(!!a.project)).map(choice => {
-    const previous = (setup.wanted ?? stored?.ais)?.find(ai => ai.provider === choice.provider);
+    const signed = (setup.wanted ?? stored?.ais)?.find(ai => ai.provider === choice.provider);
+    const previous = signed?.addressChange ? undefined : signed;
     const where = previous?.place ?? "";
     const another = where && ![...places, "US"].includes(where);
-    return { ...choice, chosen: editing ? !!previous : !!choice.project, where: another ? "another" : where,
+    return { ...choice, chosen: editing ? !!signed : !!choice.project, where: another ? "another" : where,
       code: another ? where : "", kind: previous?.basisKind ?? "", reference: previous?.reference ?? "", reviewedBy: previous?.reviewedBy ?? "",
       localBasis: where === stored?.place && previous?.basisKind ?
         { kind: previous.basisKind, reference: previous.reference, reviewedBy: previous.reviewedBy } : null };
@@ -78,7 +79,7 @@ export function markedPaper(stored, ais) {
   for (const ai of ais) {
     const prior = stored.ais.find(a => a.provider === ai.provider);
     if (!prior) added.push(ai.provider);
-    else if (["place", "basisKind", "reference", "reviewedBy"].some(k => (prior[k] ?? "") !== (ai[k] ?? "")))
+    else if (prior.addressChange || ["place", "basisKind", "reference", "reviewedBy"].some(k => (prior[k] ?? "") !== (ai[k] ?? "")))
       changed.push(ai.provider);
   }
   const removedNames = stored.ais.filter(a => !ais.some(ai => ai.provider === a.provider)).map(a => a.name);

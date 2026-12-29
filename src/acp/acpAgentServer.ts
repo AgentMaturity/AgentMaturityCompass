@@ -3,12 +3,14 @@ import { resolve } from "node:path";
 import { realpathSync } from "node:fs";
 import type { AgentPromptResult, AgentSession } from "../agent/agentSession.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
+import { beginSignatureChecks } from "../ledger/signaturesAhead.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
 import { assertSecondSessionWriter, SessionStoreSingleWriterError } from "../persistence/openSessionEventStore.js";
 import { amcVersion } from "../version.js";
 import { createAcpConnection, type AcpConnection, type AcpSink } from "./acpConnection.js";
 import { readAcpId, type AcpId } from "./acpEnvelope.js";
 import { clientServerNames, clientServersSentence } from "./acpClientServers.js";
+import { BUSY_AT_START, busyWords, RECORDS_BUSY } from "../ledger/recordsBusy.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { acpProtocolVersion, checkAcpShape, checkInitializedAcpShape } from "./acpSchema.js";
 import { ACP_STOP_REASONS, acpStopReasonFor, stopReasonIsLossy } from "./acpStopReason.js";
@@ -157,15 +159,13 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   const audioInput = acpSupportsAudioInput(init.promptRoute) && init.audioInput === true;
   const sessions = new Map<string, Registered>();
   const cleanupPending = new Set<AgentSession>();
-  let initialized = false;
-  let currentPlanUpdates = false;
+  let initialized = false, currentPlanUpdates = false;
   let steeringPromptIds = false, liveText = false;
   /** The client's person-wait heartbeat (amc-person-wait-v1), or null when it did not opt in: then no notice is sent. */
   let personWaitBeatMs: number | null = null;
   // Generic ACP clients get the standard set; a client that identifies itself as an AMC SDK/Studio gets each only when it opted in.
   let thoughtUpdates = false, availableCommands = false, permissionRequests = false;
-  let initializing = false;
-  let closing = false;
+  let initializing = false, closing = false;
   let closePromise: Promise<void> | undefined;
   const tasks = new Set<Promise<unknown>>();
   const shutdown = new AbortController();
@@ -188,6 +188,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     }
   });
 
+  const signatures = init.nativeExecution && beginSignatureChecks(init.workspace, true);
   return {
     connection,
     get liveText() { return liveText; },
@@ -224,9 +225,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
     if (closing) throw new AcpFailure(ACP_ERROR.internal, "the agent is shutting down");
     if (method === "initialize") return initialize(params);
 
-    // Every other method needs the handshake first. Reported as its own code,
-    // not as method-not-found: the method exists, and saying otherwise would
-    // send a client hunting a capability problem it does not have.
+    // Report the missing handshake separately from an unknown method.
     if (!initialized) {
       throw new AcpFailure(ACP_ERROR.notInitialized, `${method} was called before initialize`);
     }
@@ -632,7 +631,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // Already delivered updates remain distinct from the failed turn result.
       if (!outcome.ok) {
         flush(entry, request.sessionId, false);
-        throw new AcpFailure(ACP_ERROR.internal, "the turn did not complete", { reason: outcome.reason,
+        const code = outcome.failureCodes?.at(-1);
+        throw new AcpFailure(ACP_ERROR.internal, code === BUSY_AT_START || code === RECORDS_BUSY ? busyWords(code) : "the turn did not complete", { reason: outcome.reason,
           ...(outcome.failureCodes?.length ? { failureCodes: [...outcome.failureCodes] } : {}),
           ...(outcome.dataFlow ? { dataFlow: outcome.dataFlow } : {}),
           ...(outcome.residency ? { residency: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", ...outcome.residency } } : {}),
@@ -782,6 +782,8 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   async function require_(shape: Parameters<typeof checkAcpShape>[0], params: unknown): Promise<void> {
     const check = await checkAcpShape(shape, params);
     if (!check.ok) throw new AcpFailure(ACP_ERROR.invalidParams, check.reason);
+    // Reuse the existing wait after reserving a fork's parent, before synchronous history reads. Initialize stays immediate.
+    if (signatures && ["NewSessionRequest", "LoadSessionRequest", "ForkSessionRequest", "ListSessionsRequest"].includes(shape)) await signatures;
   }
 }
 

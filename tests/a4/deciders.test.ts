@@ -35,6 +35,21 @@ test("only the asker, eligible voters, auditors and owners see sign-in names", a
   expect(await read(asker)).toEqual({ ...before, gateId, count: null, people: null });
 }, 60_000);
 
+test("Setup counts the people who can sign off before the owner asks for review", async () => {
+  const j = await Journey.start();
+  const { alice, bob, workspace } = j.t;
+  await j.throughAspire();
+  await j.propose("assemble", ASSEMBLE_ANSWERS);
+  await j.complete("assemble", await j.approve("assemble", "direction"));
+  await j.p.ok(alice, "/stages/assemble/build");
+  const read = async () => (await j.p.get(alice, "/readiness")).body.data!;
+  expect(await read()).toMatchObject({ nextGate: { gate: "completion", required: 2, eligible: 2 },
+    deciders: null, allowed: { requestGate: { allowed: false } } });
+  setUserRoles({ workspace, username: "bob", roles: ["VIEWER"] });
+  expect((await read()).nextGate).toMatchObject({ required: 2, eligible: 1 });
+  expect((await j.p.get(bob, "/readiness")).body.data?.nextGate).toBeNull();
+}, 90_000);
+
 test("a builder and a previous voter cannot be the next yes", async () => {
   const j = await Journey.start();
   const { alice, bob, workspace } = j.t;

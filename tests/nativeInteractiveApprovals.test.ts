@@ -239,7 +239,7 @@ describe("native approvals retain authenticated authority and exact request bind
     const beth = addUser({ workspace, username: "beth", password: randomUUID(), roles: ["APPROVER"] });
     const tokenFile = join(workspace, "reviewer-session.txt"), child = childFixture();
     writeFileSync(tokenFile, createSession({ workspace, user: who === "alice" ? alice : beth }).token, { mode: 0o600 });
-    const logs: string[] = [], errors: string[] = [], answers = ["y", tokenFile, "reviewed"];
+    const logs: string[] = [], errors: string[] = [], answers = [who === "beth" ? "yes" : "y", tokenFile, "reviewed"];
     const pageYes = () => decideApprovalForIntent({ workspace, agentId: "default", approvalId: approvalRequestId,
       decision: "APPROVED", mode: "EXECUTE", reviewerAuthentication: "authenticated", reason: "reviewed",
       username: alice.username, userId: alice.userId, userRoles: alice.roles, expectedRequestDigestSha256: item.requestBindingDigestSha256 });
@@ -271,13 +271,13 @@ describe("native approvals retain authenticated authority and exact request bind
     } finally { await helper.close(); }
   });
 
-  it.each(["f", "n", "y"])("a shared question needs a signed answer with a reason after %s", async key => {
+  it.each(["n", "y", "no", "yes"])("a shared question needs a signed answer with a reason after %s", async key => {
     const { workspace, approvalId, approvalRequestId } = fixture("default", "os-account", false, true);
     const user = initUsersConfig({ workspace, username: "alice", password: randomUUID() }).owner;
     addUser({ workspace, username: "beth", password: randomUUID(), roles: ["APPROVER"] });
     const tokenFile = join(workspace, "reviewer-session.txt"), child = childFixture(), leave = vi.fn();
     writeFileSync(tokenFile, createSession({ workspace, user }).token, { mode: 0o600 });
-    const answers = [key, tokenFile, "/exit"], question = vi.fn(async (_prompt: string) => answers.shift() ?? null);
+    const answers = ["f", "maybe", key, "missing", tokenFile, "/exit"], question = vi.fn(async (_prompt: string) => answers.shift() ?? null);
     const logs: string[] = [], errors: string[] = [];
     const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused-cli.js", question, leave,
       log: line => logs.push(line), error: line => errors.push(line) });
@@ -286,13 +286,30 @@ describe("native approvals retain authenticated authority and exact request bind
     try {
       await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGINT"));
       expect(question.mock.calls[0]?.[0]).toContain("Type y to approve, n to deny, or cancel");
-      if (key === "f") {
-        expect(errors).toEqual(["This step needs more than one person each time. AMC stopped this turn without your answer."]);
-        expect(leave).not.toHaveBeenCalled();
-      } else {
-        expect(leave).toHaveBeenCalledOnce();
-        expect(logs).toContain("This answer needs a reason. AMC recorded no answer. Leaving the chat.");
-      }
+      const prompts = question.mock.calls.map(([prompt]) => prompt);
+      expect(prompts.slice(0, 3)).toEqual(Array(3).fill(prompts[0]));
+      expect(prompts[3]).toContain("Where is your private sign-in file?");
+      expect(prompts[4]).toBe(prompts[3]);
+      expect(prompts[5]).toContain(`Reason to ${key.startsWith("y") ? "approve" : "deny"} this exact request`);
+      expect(errors).toEqual(["This step needs more than one person each time. Type yes, no or cancel.",
+        "Type yes, no or cancel.", "AMC could not find that file. Check the path and try again."]);
+      expect(leave).toHaveBeenCalledOnce();
+      expect(logs).toContain("This answer needs a reason. AMC recorded no answer. Leaving the chat.");
+      expect(listApprovalDecisions({ workspace, agentId: "default", approvalRequestId })).toEqual([]);
+    } finally { await helper.close(); }
+  });
+
+  it.each(["/exit", ""])("the reviewer can leave or stop at the sign-in question (%s)", async last => {
+    const { workspace, approvalId, approvalRequestId } = fixture(), child = childFixture(), leave = vi.fn();
+    const answers = ["approve", last], errors: string[] = [];
+    const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused-cli.js", leave,
+      question: async () => answers.shift() ?? null, log: () => {}, error: line => errors.push(line) });
+    child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId, approvalRequestId });
+    try {
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGINT"));
+      expect(answers).toEqual([]);
+      expect(leave).toHaveBeenCalledTimes(last === "/exit" ? 1 : 0);
+      expect(errors).toEqual([]);
       expect(listApprovalDecisions({ workspace, agentId: "default", approvalRequestId })).toEqual([]);
     } finally { await helper.close(); }
   });

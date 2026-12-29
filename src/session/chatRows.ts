@@ -239,7 +239,8 @@ function chatsIn(workspace: string, agentId: string, history: Stored, options: C
     const own = rows.get(session.sessionId)!, header = own.filter(row => row.event_type === "request/header").at(-1);
     const round = goal.get(session.sessionId), asked = header && parseRequestHeaderMeta(header.meta_json);
     const earlier = round === undefined ? before(session.sessionId) : [], words = [...earlier].reverse().map(firstOf).find(({ eventId }) => eventId !== null) ?? firstOf(round ?? session.sessionId);
-    const named = round === undefined || words.eventId === null ? words.title : `Goal: ${words.title}`;
+    const noQuestion = round === undefined && session.state !== "active" && words.eventId === null && !own.some(row => row.event_type === "user/message");
+    const named = noQuestion ? "A question that did not start" : round === undefined || words.eventId === null ? words.title : `Goal: ${words.title}`;
     return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : [session.sessionId, ...earlier].map(given).find(name => name !== undefined) ?? named, begun: "terminal",
       ai: asked ? { provider: asked.providerId, model: asked.model } : null, at: session.updatedAt, messages: session.turns, state: stateOf(session),
       waits: session.state === "sealed" ? undefined : sessionWaits(workspace, own), away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;

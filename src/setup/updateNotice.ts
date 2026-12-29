@@ -1,13 +1,108 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import type Database from "better-sqlite3";
 import type { Command } from "commander";
 import { withWriterAdmission } from "../lifecycle/restoreLock.js";
-import { writeContained } from "../utils/containedFs.js";
-import { probeUpdate, updateMark, updateMessage, type UpdateProbe } from "./updateProbe.js";
+import { containedExists, statStamp, writeContained } from "../utils/containedFs.js";
+import { isWithin } from "../utils/pathSafety.js";
+import { duplicate, isKnownCurrentStore, probeUpdate, readUpdateStore, updateMark, updateMessage, type UpdateProbe } from "./updateProbe.js";
 
 const accepted = new Map<string,string>();
 const changed = "The records changed while you were reading. Run the command again.";
+
+interface CommandScope {
+  reading: boolean;
+  readonly copies: Map<string, string>;
+  refusal?: string;
+}
+const commands = new AsyncLocalStorage<CommandScope>();
+const earlierReaders = new WeakSet<Database.Database>();
+
+export function isEarlierReader(db: Database.Database): boolean {
+  return earlierReaders.has(db);
+}
+
+/** Local routes can catch a store error before it reaches the command's own error handler. */
+export function commandUpdateFailure(error: unknown, refusal = commands.getStore()?.refusal): string | undefined {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (typeof code !== "string") return undefined;
+  if (code.startsWith("SQLITE_READONLY")) return refusal;
+  if (code === "SQLITE_ERROR" && error instanceof Error && /no such (table|column)|has no column/.test(error.message)) return refusal;
+  return undefined;
+}
+
+/** Only the CLI enters this scope. Readers in a service or the SDK keep their own admission rules. */
+export async function withCommandUpdates<T>(operation: () => Promise<T>): Promise<T> {
+  const scope: CommandScope = { reading: false, copies: new Map() };
+  const close = () => {
+    for (const folder of scope.copies.values()) rmSync(folder, { recursive: true, force: true });
+    scope.copies.clear();
+  };
+  process.once("exit", close);
+  try { return await commands.run(scope, operation); }
+  catch (error) {
+    const refusal = commandUpdateFailure(error, scope.refusal);
+    if (refusal) throw new Error(refusal);
+    throw error;
+  } finally {
+    process.off("exit", close);
+    close();
+  }
+}
+
+/** Opening a live WAL read-only can write to shared memory. Keep those writes in a private folder. */
+function privateReader(scope: CommandScope, workspace: string): string {
+  const previous = scope.copies.get(workspace);
+  if (previous) return join(previous, "records");
+  const root = realpathSync(tmpdir());
+  if (isWithin(realpathSync(workspace), root)) throw new Error("Choose a temporary folder outside this workspace, then try again.");
+  const folder = mkdtempSync(join(root, "amc-reader-"));
+  scope.copies.set(workspace, folder);
+  const file = ".amc/evidence.sqlite", dest = join(folder, "records");
+  const paths = ["", "-wal", "-journal"].map(suffix => join(workspace, file + suffix));
+  const before = statStamp(paths);
+  duplicate(workspace, file, dest);
+  duplicate(workspace, file + "-wal", dest + "-wal");
+  if (statStamp(paths) !== before) throw new Error(changed);
+  return dest;
+}
+
+function commandProbe(scope: CommandScope, workspace: string, chats: boolean): UpdateProbe {
+  const privateStore = isKnownCurrentStore(workspace) ? undefined : () => privateReader(scope, workspace);
+  const state = probeUpdate(workspace, chats, undefined, privateStore);
+  if (state.store === "unknown") throw new Error("AMC could not check the records. Check the folder and try again.");
+  return state;
+}
+
+export function readsEarlierWorkspace(workspace: string): boolean {
+  const scope = commands.getStore();
+  if (!scope?.reading) return false;
+  const state = commandProbe(scope, workspace, false);
+  if (state.store !== "earlier" && !state.notice) return false;
+  const copy = state.notice?.command ?? "amc backup create --out ../before-update.amcbackup";
+  scope.refusal = "Nothing changed because this needs an update. Make a copy with `" + copy + "`, then `amc up` asks before updating.";
+  return true;
+}
+
+/** A reader must also decline writes that would happen before the first SQL statement. */
+export function commandUpdateRefusal(workspace: string): string | undefined {
+  return readsEarlierWorkspace(workspace) ? commands.getStore()?.refusal : undefined;
+}
+
+export function earlierCommandStore(workspace: string, writing: boolean): Database.Database {
+  const scope = commands.getStore()!;
+  if (writing || !containedExists(workspace, ".amc/evidence.sqlite")) throw new Error(scope.refusal);
+  const db = readUpdateStore(workspace, undefined, () => privateReader(scope, workspace));
+  try {
+    // Stop BEGIN IMMEDIATE before a writer prepares any files for its row.
+    db.pragma("query_only = ON");
+    earlierReaders.add(db);
+    return db;
+  } catch (error) { db.close(); throw error; }
+}
 
 function tell(command: string): void {
   process.stderr.write(updateMessage + "\n" + command + "\n");
@@ -34,26 +129,31 @@ function recheck(workspace: string, chats: boolean, digest: string): boolean {
 export async function beforeCommandUpdate(path: string, command: Command): Promise<void> {
   const opts = command.optsWithGlobals();
   // `--example` prints made-up values. It leaves the workspace alone, and even a reader touches the record's index file.
-  if (path === "backup create" || opts.demo || opts.readOnly || opts.example === true) return;
-  if ((!path && !opts.yes) || opts.dryRun || opts.status) return;
-  if (!opts.apply && !opts.signConfig && !opts.relabelLegacy && !opts.approve && !opts.liveProbes &&
+  if (path === "backup create") return;
+  if (opts.demo || opts.readOnly || opts.example === true || (!path && !opts.yes) || opts.dryRun || opts.status ||
+    (!opts.apply && !opts.signConfig && !opts.relabelLegacy && !opts.approve && !opts.liveProbes &&
     (/(^| )(status|show|list|verify|health|healthcheck|ping|doctor|inspect|describe|diff|print|help|search|history|view|read|explain|check|info|get|tail|logs|version|providers|models|compare|guide|preview|validate|verify-[a-z-]+)$/.test(path)
-      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|passport card|vault history review)$/.test(path))) return;
+      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|inventory scan|passport card|vault (history review|unlock))$/.test(path)))) {
+    const scope = commands.getStore();
+    if (scope) scope.reading = true;
+    return;
+  }
 
   const service = /^(studio start|bootstrap)$/.test(path);
   const explicit = service || /^(backup restore|_studio-daemon|connect hooks )/.test(path);
   const workspace = resolve(explicit && typeof opts.workspace === "string" ? opts.workspace :
     (service && process.env.AMC_WORKSPACE_DIR) || process.cwd());
   const chats = !path || /^(up|menu|studio start|_studio-daemon|chat|ask|review|agent-loop (run|chat)|account|console)$/.test(path);
-  const { notice } = probeUpdate(workspace, chats);
+  const container = process.env.AMC_CONTAINER || process.env.KUBERNETES_SERVICE_HOST || existsSync("/.dockerenv") || existsSync("/run/.containerenv");
+  const asks = process.stdin.isTTY && !opts.yes && !process.env.CI && !container && path !== "_studio-daemon";
+  const review = asks && commands.getStore();
+  const { notice } = review ? commandProbe(review, workspace, chats) : probeUpdate(workspace, chats);
   if (!notice) return;
   const previous = process.env.AMC_UPDATE_REVIEW;
   if (previous && previous !== notice.digest && path !== "_studio-daemon") throw new Error(changed);
   if (previous !== notice.digest) {
     tell(notice.command);
-    const container = process.env.AMC_CONTAINER || process.env.KUBERNETES_SERVICE_HOST || existsSync("/.dockerenv") || existsSync("/run/.containerenv");
-    if (process.stdin.isTTY && !opts.yes && !process.env.CI && !container &&
-        path !== "_studio-daemon" && !(await ask())) process.exit(0);
+    if (asks && !(await ask())) process.exit(0);
   }
   withWriterAdmission(workspace, () => recheck(workspace, chats, notice.digest));
 }
@@ -86,6 +186,8 @@ export function withHistoryUpdate<T>(workspace: string, operation: () => T): T {
 // The caller already holds the restore/open lock or the descriptor admission lock.
 // A failed migration or chat publication never earns a completion mark.
 export function withUpdateNotice<T>(workspace: string, chat: boolean, operation: () => T): T {
+  const refusal = commandUpdateRefusal(workspace);
+  if (refusal) throw new Error(refusal);
   const state: UpdateProbe = probeUpdate(workspace, chat);
   if (state.store === "unknown" || (state.marked && state.store === "current")) return operation();
   const key = resolve(workspace);

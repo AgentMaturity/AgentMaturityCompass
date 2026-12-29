@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { containedPath } from "../utils/pathSafety.js";
 import { verifySignedFileWithAuditor, signFileWithAuditor } from "../org/orgSigner.js";
+import { captureOrgFiles, publishOrgPairs } from "../org/preparedOrgPairs.js";
 import { PASSPORT_POLICY_CONFIGURED, witnessConfiguration } from "../transparency/configWitness.js";
 import { defaultPassportPolicy, passportPolicySchema, type PassportPolicy } from "./passportPolicySchema.js";
 import { passportJsonSchema, type PassportJson } from "./passportSchema.js";
@@ -150,15 +151,12 @@ export function savePassportPolicy(workspace: string, policy: PassportPolicy): {
   path: string;
   sigPath: string;
 } {
-  ensurePassportDirs(workspace);
   const path = passportPolicyPath(workspace), bytes = Buffer.from(YAML.stringify(passportPolicySchema.parse(policy)));
-  writeFileAtomic(path, bytes, 0o644);
-  const sigPath = signFileWithAuditor(workspace, path);
+  const before = captureOrgFiles([path, passportPolicySigPath(workspace)], workspace);
+  ensurePassportDirs(workspace);
+  const saved = publishOrgPairs(workspace, [{ path, bytes }], {}, before)[0]!;
   witnessConfiguration(workspace, PASSPORT_POLICY_CONFIGURED, path, bytes);
-  return {
-    path,
-    sigPath
-  };
+  return saved;
 }
 
 function initPassportPolicy(workspace: string): {

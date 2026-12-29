@@ -238,7 +238,7 @@ function turnOf(turn, index, now) {
   const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
   return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && rememberCard(now, turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${!by && now.task?.wentByItself?.includes(turn.n) && html`<p class="c-note">${ico("send", 18)}<span>This message went out by itself.</span></p>`}${ofSetup(turn.you, index) && html`<p class="c-note">${ico("agents", 18)}<span>AMC wrote this message from the plan, as the test in Setup.</span></p>`}${shortened(now.task, turn)}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
-      : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
+      : html`${!turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${now.task && longLine(now.task, turn)}`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${
     last && now.task?.helperId && now.task.state === "stopped" && html`<p class="c-cut">This chat stopped. ${
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${

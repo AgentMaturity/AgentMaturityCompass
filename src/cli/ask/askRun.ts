@@ -9,11 +9,15 @@ import inquirer from "inquirer";
 import { planTools } from "../../a4/planTools.js";
 import { keptAwayByHooks } from "../../extensions/keptAway.js";
 import { resolveAgentId } from "../../fleet/paths.js";
+import { busyWords, RECORDS_BUSY, recordsBusy } from "../../ledger/recordsBusy.js";
+import { beginSignatureChecks } from "../../ledger/signaturesAhead.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
 import { loadNativeImageFiles } from "../../attachments/nativeImageFiles.js";
+import { fileTypeForFilename, PDF_MEDIA_TYPE } from "../../attachments/nativeImageInput.js";
+import { oneLineText } from "../../utils/terminalEscape.js";
 import { filesForAi, type FilesForAi } from "../../documents/pdfsAtTerminal.js";
-import { attachAllowedFiles } from "../../setup/nativeChatInput.js";
+import { attachAsTyped } from "../automationFiles.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
 import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
@@ -67,6 +71,7 @@ export interface AskOptions {
 }
 
 export interface AskHost {
+  readonly typedIn?: string;
   readonly write: (text: string) => void;
   readonly error: (line: string) => void;
   readonly exit: (code: number) => void;
@@ -77,7 +82,7 @@ export interface AskHost {
   readonly chosen?: (ai: AskAi) => void;
 }
 
-export const askHost = (setUp: AskHost["setUp"]): AskHost => ({ setUp, readStdin: readProcessStdin,
+export const askHost = (setUp: AskHost["setUp"], typedIn = process.cwd()): AskHost => ({ setUp, typedIn, readStdin: readProcessStdin,
   write: text => { process.stdout.write(text); }, error: line => { console.error(line); }, exit: code => { process.exitCode = code; } });
 
 function conflict(opts: AskOptions): string | null {
@@ -102,9 +107,9 @@ export function goToFolder(person: () => boolean): void {
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
-async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[]; readonly notes: readonly string[] }> {
+async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, typedIn: string, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[]; readonly notes: readonly string[] }> {
   const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-", home = process.cwd(), agentId = resolveAgentId(home);
-  const attached = await attachAllowedFiles(home, home, fromPipe ? "" : typed, opts.file, undefined, agentId);
+  const attached = await attachAsTyped(typedIn, home, fromPipe ? "" : typed, opts.file, agentId);
   const away = [...await keptAwayByHooks(home, agentId, (opts.image ?? []).filter(file => existsSync(file)))].map(file => `Not attached: ${plainLine(relative(home, file))}. Your hook keeps this file away from the AI.`);
   const missing = moved && attached.notes.length + attached.pictures.length > 0 ? [MOVED(home)] : [], refused = [...attached.refused, ...away];
   if (refused.length > 0) throw new AskRefusal([...refused, ...missing].join("\n"));
@@ -119,7 +124,7 @@ async function questionOf(words: readonly string[], opts: AskOptions, host: AskH
 
 /** The pictures and PDFs as this AI gets them. A file that cannot go along is refused before AMC says that it is attached. */
 async function filesForAsk(paths: readonly string[], provider: string): Promise<FilesForAi> {
-  const sees = nativeAdapterFor(provider).capabilities?.features["image-input"] === "supported", along = await filesForAi(paths, provider, sees);
+  const sees = nativeAdapterFor(provider).capabilities?.features["image-input"] === "supported", along = await filesForAi(paths, provider, sees, process.cwd());
   if (along.refusal !== null || (along.files.length > 0 && !sees)) throw new AskRefusal(along.refusal ?? NO_PICTURES);
   try { loadNativeImageFiles(along.files, provider); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
   return along;
@@ -188,8 +193,8 @@ async function runQuestion(argv: readonly string[], question: string, opts: AskO
 }
 
 export async function runAsk(typed: readonly string[], given: AskOptions, host: AskHost): Promise<void> {
-  // A picture is named from the folder where the command is typed, also when AMC then works in another one.
-  const typedIn = process.cwd(), opts: AskOptions = given.image === undefined ? given : { ...given, image: given.image.map(file => resolve(typedIn, file)) };
+  const start = process.cwd(), typedIn = host.typedIn ?? start;
+  const opts: AskOptions = given.image === undefined ? given : { ...given, image: given.image.map(file => resolve(typedIn, file)) };
   const { words, tell } = tellOrQuestion(opts.tell, typed);
   let ai: AskAi | null = null, result: AskResult | null = null, copies = false, told: ReturnType<typeof tellReady> | null = null;
   const person = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
@@ -199,10 +204,10 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const wrong = conflict(opts);
     if (wrong !== null) throw new AskRefusal(wrong);
     const way = wayFor(opts); // A mistyped name is refused before a new folder is set up.
-    const shape = opts.shape === undefined ? null : readShape(opts.shape, process.cwd());
+    const shape = opts.shape === undefined ? null : readShape(opts.shape, typedIn);
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
-    const { question: asked, pictures, notes } = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd();
+    const { question: asked, pictures, notes } = await questionOf(words, opts, host, typedIn, process.cwd() !== start), folder = process.cwd();
     if (!existsSync(join(folder, ".amc"))) {
       if (!person() && opts.setUp !== true) throw new AskRefusal(NEW_FOLDER_ASK);
       // Another assistant could not open this folder afterwards, so it does not get it by setting it up.
@@ -210,10 +215,13 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       host.setUp(folder, "default");
       host.error(SET_UP);
     }
+    // Start while the person enters the passphrase. A continuation may read the whole history immediately after it.
+    const signatures = beginSignatureChecks(folder, true);
     await openKey(folder, person(), () => {
       const kept = openKeptFolder(folder, host.error);
       if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
     });
+    await signatures;
     if (person()) rememberOneQuestion(folder);
     else rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
     const agentId = resolveAgentId(folder);
@@ -229,8 +237,9 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     host.chosen?.(ai);
     const { files: images, ...along } = await filesForAsk([...(opts.image ?? []), ...pictures], ai.provider);
     const extra = opts.instructions?.trim() ?? "", question = [asked, ...along.texts].join("\n\n") + (extra === "" ? "" : WHOLE_CHAT + extra);
+    for (const file of opts.image ?? []) if (fileTypeForFilename(file) !== PDF_MEDIA_TYPE) host.error(`Attached the picture ${oneLineText(relative(folder, file))}.`);
     for (const note of [...notes, ...along.notes, ...agentRulesNote(folder, agentId)]) host.error(note);
-    await learnLocalModel(folder, ai.provider, ai.model);
+    await learnLocalModel(folder, ai.provider, ai.model, address.baseUrl);
     const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }), noHelpers: "amc ask works without helpers. The AI of amc chat can send them out." };
     assertForOneStart(opts.set, { thinking: false }, which);
     const chosen = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }), ...(opts.stop === undefined ? {} : { stop: opts.stop }) };
@@ -259,7 +268,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     await told?.(result, opts.quiet);
     host.exit(exitCode);
   } catch (error) {
-    const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message
+    const refusal = recordsBusy(error) ? busyWords(RECORDS_BUSY) : error instanceof AskRefusal || error instanceof SettingsError ? error.message
       : error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? RECORD_DOES_NOT_CHECK_OUT
       : copies && error instanceof SessionResumeRefused && error.code === "UNSUPPORTED_FORMAT" ? NO_COPY : FAULT;
     // The question may have gone out, so whoever went away meanwhile hears that it ended.

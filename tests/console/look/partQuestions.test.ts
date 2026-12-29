@@ -81,6 +81,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("short questions for e
     }) });
   }
 
+  test("Setup shows LM Studio at the owner's address as a choice", async () => {
+    const world = worlds.setup!;
+    const providers = [{ id: "lmstudio", local: true, address: "127.0.0.1:19992", credential: null }];
+    await withLook(browser, async ({ page, console: at }) => {
+      await page.goto(`${at}/a4?new=1&project=${world.id}&part=setup`);
+      await press(page, "faster replies");
+      await next(page);
+      await press(page, /^It only answers/);
+      await next(page);
+      await page.getByRole("button", { name: /^LM Studio/ }).waitFor();
+      expect(await page.locator(".m-part").innerText()).not.toMatch(/No AI is connected yet|Connect one/);
+    }, {}, { me: world.me, instead: inWorld(world, path => path === "/api/v1/native-tasks/options" && ok({ providers })) });
+  });
+
+  test("an owner can invite the second person on the finished Setup page", async () => {
+    const world = structuredClone(worlds.setup!), base = `/api/v1/a4/projects/${world.id}`;
+    const project = world.replies[base]!.body.data!, ready = world.replies[base + "/readiness"]!.body.data!;
+    Object.assign(project, { step: "built", worksHere: true });
+    ready.nextGate = { gate: "completion", required: 2, eligible: 1 };
+    ready.allowed = { ...ready.allowed as object, review: { allowed: true, reasonCodes: [] } };
+    await withLook(browser, async ({ page, console: at }) => {
+      await page.goto(`${at}/a4Project?project=${world.id}`);
+      const box = page.locator(".m-q");
+      await box.getByText("Invite someone", { exact: true }).click();
+      await box.getByLabel("Their user name").waitFor();
+      expect(await box.getByRole("link", { name: "Open People" }).getAttribute("href")).toBe("./users");
+    }, {}, { me: world.me, instead: inWorld(world) });
+  });
+
   for (const part of ["setup", "rules", "live"] as const) for (const theme of ["dark", "light"] as const) for (const width of [1440, 720]) {
     test(`${part} at ${width}, ${theme}, keyboard only`, () => open(part, async ({ page }) => {
       const world = worlds[part]!, base = "/api/v1/a4/projects/" + world.id;

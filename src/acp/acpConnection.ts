@@ -1,3 +1,4 @@
+import { BUSY_AT_START, busyWords, RECORDS_BUSY, recordsBusy } from "../ledger/recordsBusy.js";
 import { NdjsonFramer } from "../wire/ndjsonFraming.js";
 import { parseWireObject } from "../wire/wireJson.js";
 import {
@@ -292,7 +293,7 @@ export function createAcpConnection(init: AcpConnectionInit): AcpConnection {
           if (!(error instanceof AcpFailure)) {
             diagnostic(`${message.method} failed: ${messageOf(error)}`);
           }
-          settle(message.id, { error: toAcpError(error) });
+          settle(message.id, { error: toAcpError(error, message.method) });
         };
         // Invoke synchronously so the server can reserve a prompt before a cancel
         // in this same read. Catch synchronous throws as well as promise rejection.
@@ -331,7 +332,11 @@ function messageOf(error: unknown): string {
  * and is reported as one WITHOUT its message, which may name paths inside this
  * process. The detail goes to the log, not to the peer.
  */
-function toAcpError(error: unknown): AcpErrorObject {
+function toAcpError(error: unknown, method: string): AcpErrorObject {
+  if (recordsBusy(error)) {
+    const code = ["initialize", "session/new", "session/load", "session/fork", "_amc/session/fork"].includes(method) ? BUSY_AT_START : RECORDS_BUSY;
+    return { code: ACP_ERROR.internal, message: busyWords(code), data: { code } };
+  }
   if (error instanceof AcpFailure) {
     return error.acpData === undefined
       ? { code: error.acpCode, message: error.message }

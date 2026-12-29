@@ -5,6 +5,47 @@ import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook, withWindow } fr
 pageIsThere("house-rules", "houseRules");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+  test("a moved AI leads from the chat and its menu to a fresh review in House rules", async () => {
+    const browser = await startBrowser();
+    try {
+      await withLook(browser, async ({ page, answers, console: base }) => {
+        const addressChange = "LM Studio has a different address from the one on the list. An owner can renew the list.";
+        const ai = { provider: "lmstudio", name: "LM Studio", onThisComputer: true };
+        answers.chat.order = [{ provider: ai.provider, model: "firm" }];
+        await page.route("**/api/v1/native-tasks/options**", async route => {
+          const response = await route.fetch();
+          const json = await response.json() as { data: { providers: { id: string }[] } };
+          const providers = json.data.providers.map(row => row.id === ai.provider ? { ...row, refused: "rules", addressChange } : row);
+          await route.fulfill({ response, json: { ...json, data: { ...json.data, providers } } });
+        });
+        const data = (body: object) => ({ status: 200, body: { ok: true, data: body } });
+        answers.instead = path => {
+          if (path === "/api/v1/a4/options") return data({ workspace: { readOnly: false } });
+          if (path === "/budgets") return { status: 200, body: { agentId: "default", config: {}, digest: "a".repeat(64) } };
+          if (path === "/api/v1/console/house-rules") return data({ limits: { state: "missing" }, tools: { state: "missing" },
+            places: { state: "missing" }, filter: { state: "missing" }, approvals: { state: "missing" }, files: [], ruleSet: null });
+          if (path !== "/api/v1/policy/allowed-ais") return false;
+          return data({ state: "ready", place: "US", needsYes: true, registrySha256: "f".repeat(64), canChange: true,
+            practice: true, vocabulary: ["US"], choices: [{ ...ai, project: false, allowed: false }],
+            ais: [{ ...ai, addressChange, id: "a4-ai-lmstudio", place: "US", basisKind: null, onThisComputer: false }] });
+        };
+        await page.goto(base + "/chat?chat=new");
+        const notice = page.locator(".c-start [role=status]").filter({ hasText: addressChange });
+        expect(await notice.getByRole("link").getAttribute("href")).toBe("./house-rules#allowed-ais");
+        await page.getByRole("button", { name: /^Which AI answers/ }).click();
+        const menu = page.getByRole("dialog");
+        await menu.getByText(addressChange, { exact: false }).first().waitFor();
+        await menu.getByRole("link", { name: "Open House rules" }).click();
+        const list = page.locator("#allowed-ais");
+        await list.getByText(addressChange).waitFor();
+        await list.getByRole("button", { name: "Change" }).click();
+        expect(await page.locator("#sw-lmstudio").isChecked()).toBe(true);
+        await page.locator('[data-act="switch-next"]').click();
+        await page.getByRole("button", { name: "I checked this. Ask them" }).waitFor();
+      }, { viewport: { width: 1440, height: 900 } });
+    } finally { await browser.close(); }
+  }, BUSY_MAC);
+
   test("a rejected change opens with the proposed reason, and a removal needs no vote", async () => {
     const browser = await startBrowser();
     try {

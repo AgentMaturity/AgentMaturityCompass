@@ -9,6 +9,7 @@ vi.mock("node:readline", async original => (await import("./helpers/terminalChat
 vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
 
 import { handoffDraftPrompt } from "../src/session/handoffDraft.js";
+import { paramsFor } from "../src/cli-agent-options.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import * as chatBox from "../src/setup/nativeChatBox.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
@@ -28,7 +29,7 @@ beforeEach(() => {
   initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
   trustFolderForTest(at.project);
 });
-afterEach(() => { rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); });
+afterEach(() => { rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 const long = `Keep the numbers. ${"The invoice says 12. ".repeat(400)}`;
 const seed = (more: Parameters<typeof seedChat>[4] = {}, answer = long) => seedChat(at.project, "old", "The March invoice", answer, more);
@@ -49,6 +50,30 @@ function aiWrites(text: string): void {
     return JSON.stringify({ sessionId });
   });
 }
+
+test("the chat asks the chosen local Ollama how much it holds and uses that size for each question", async () => {
+  const baseUrl = "http://127.0.0.1:51247", model = "desk";
+  const asked = vi.fn(async () => Response.json({ model_info: { "general.architecture": "desk", "desk.context_length": 8192 } }));
+  vi.stubGlobal("fetch", asked);
+  const result = await talk(runNativeInteractiveSession, at, ["One", "Two"], { provider: "ollama", model, baseUrl });
+  expect(asked).toHaveBeenCalledWith(baseUrl + "/api/show", expect.objectContaining({ body: JSON.stringify({ model }), redirect: "error" }));
+  expect(flagIn(result, "--context-window")).toEqual(["8192", "8192"]);
+  expect(flagIn(result, "--base-url")).toEqual([baseUrl, baseUrl]);
+});
+
+test.each([false, true])("a short form uses the same amount of memory as the open chat (protected %s)", async protectedRecord => {
+  if (protectedRecord) await (await import("./helpers/recordedChat.js")).protectChatRecords(at.project);
+  const provider = "ollama", model = "desk";
+  vi.stubGlobal("fetch", async () => Response.json({}));
+  seed({ provider, model }); aiWrites("Pay 12.");
+  const result = await talk(runNativeInteractiveSession, at, ["/compact", "n", "Next"], {
+    provider, model, session: "old", contextWindow: "8192"
+  });
+  expect(result.runs[0]).toContain("--fork-from");
+  expect(result.said).toContain("Pay 12.");
+  const sizes = flagIn(result, "--context-window").map(contextWindow => paramsFor(provider, 128, { model, contextWindow }).options);
+  expect(sizes).toEqual(Array(2).fill({ num_ctx: 8192, num_predict: 128 }));
+});
 
 test("after a yes the next question begins a new chat with the short form, and the old one stays as it was", async () => {
   seed(); aiWrites("## Goal\nPay **12**.");

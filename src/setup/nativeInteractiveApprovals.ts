@@ -411,24 +411,34 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         : "Only a signed-in reviewer can allow a call this terminal cannot show in full: type approve (then give a sign-in file from `amc approvals login`), deny, or cancel.");
       /** No answer counts any more. When the time is over, the person hears it. */
       const over = (): boolean => { if (!closed && !cancelled && !channelLost && controller.signal.aborted) endWithout(request, controller.signal); return closed || cancelled || channelLost; };
-      const choice = (await ask(shared ? "Type y to approve, n to deny, or cancel to stop this turn: "
-        : "Approval: approve, deny, or cancel this turn (no default): ", controller.signal))?.trim().toLowerCase();
-      if (over()) return;
-      if (choice === undefined || choice === "cancel") { cancelTurn(); return; }
-      if (leaves(choice)) return leaveChat("Leaving the chat. AMC recorded no answer.");
-      const decision = shared && choice === "y" ? "approve" : shared && choice === "n" ? "deny" : choice;
-      if (decision !== "approve" && decision !== "deny") {
-        warn(shared && choice === "f" ? "This step needs more than one person each time. AMC stopped this turn without your answer."
-          : "AMC needs a yes or a no, so it stopped this turn.");
-        cancelTurn(); return;
-      }
-      if (tokenFile === null) {
-        const path = await ask("Where is your private sign-in file? Type its path, or press Enter to stop: ", controller.signal);
+      let decision: "approve" | "deny";
+      for (;;) {
+        const choice = (await ask(shared ? "Type y to approve, n to deny, or cancel to stop this turn: "
+          : "Approval: approve, deny, or cancel this turn (no default): ", controller.signal))?.trim().toLowerCase();
         if (over()) return;
-        if (!path?.trim()) { warn("An authenticated reviewer session is required. Configure workspace login before approving; no identity was invented."); cancelTurn(); return; }
-        tokenFile = resolve(workspace, path.trim());
+        if (choice === undefined || choice === "cancel") { cancelTurn(); return; }
+        if (leaves(choice)) return leaveChat("Leaving the chat. AMC recorded no answer.");
+        if (choice === "approve" || (shared && (choice === "y" || choice === "yes"))) { decision = "approve"; break; }
+        if (choice === "deny" || (shared && (choice === "n" || choice === "no"))) { decision = "deny"; break; }
+        if (!shared) { warn("AMC needs a yes or a no, so it stopped this turn."); cancelTurn(); return; }
+        warn(choice === "f" ? "This step needs more than one person each time. Type yes, no or cancel." : "Type yes, no or cancel.");
       }
-      const actor = readNativeApprovalActor(workspace, tokenFile);
+      let actor: ReturnType<typeof readNativeApprovalActor>;
+      for (;;) {
+        if (tokenFile === null) {
+          const path = (await ask("Where is your private sign-in file? Type its path, or press Enter to stop: ", controller.signal))?.trim();
+          if (over()) return;
+          if (!path) { cancelTurn(); return; }
+          if (leaves(path)) return leaveChat("Leaving the chat. AMC recorded no answer.");
+          tokenFile = resolve(workspace, path);
+        }
+        try { actor = readNativeApprovalActor(workspace, tokenFile); break; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          tokenFile = null;
+          warn("AMC could not find that file. Check the path and try again.");
+        }
+      }
       if (!actor.roles.some(role => request.rolesAllowed.includes(role))) throw new Error("Your authenticated roles are not allowed to decide this request");
       const answered = (current: ApprovalInboxItem): boolean => {
         if (decision !== "approve" || !request.requireDistinctUsers || !alreadyApproved(countedApprovalDecisions(current.decisions), actor)) return false;

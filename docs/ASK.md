@@ -14,6 +14,10 @@ and nothing more. `amc -p "…"` is the short form.
 **At a terminal.** Go to your folder and ask. AMC sets the folder up when it is new. In your home folder AMC makes a
 folder `AMC` for itself and works there.
 
+If a folder above has AMC, `amc ask`, `amc review` and `amc pass` ask whether to work there.
+In a script they stay here and write one line to the error output.
+File names still start in the folder where you typed them.
+
 **Through a pipe.** The text goes along with your question:
 
 ```

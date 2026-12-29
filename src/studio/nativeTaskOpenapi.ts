@@ -8,6 +8,7 @@ import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS,
 import { MAX_NATIVE_PDF_BYTES } from "../attachments/nativeImageInput.js";
 import { MAX_NATIVE_AUDIO_BYTES } from "../attachments/nativeAudioInput.js";
 import { MOST_EVENTS } from "./nativeTaskProjection.js";
+import { answersLeftOutSchema } from "./chatsOpenapi.js";
 import { CHAT_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
 import { WORK_KINDS } from "../you/aboutYouStore.js";
 import { WAITING_REASONS } from "./nativeTaskWaiting.js";
@@ -303,7 +304,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       memory: { ...object({ used: { type: ["integer", "null"] }, size: { type: ["integer", "null"] },
         shortened: { type: "array", maxItems: 200, items: object({ at: integer, summaryEventId: string, message: { type: ["integer", "null"] } }) },
         placed: { type: ["integer", "null"], description: "The message whose short form a person put in the place of the older part, the last one." },
-        long: { type: "array", maxItems: 200, items: object({ message: integer, steps: integer }), description: "The steps of the answers that took more than eight." } }),
+        answersLeftOut: answersLeftOutSchema,
+        long: { type: "array", maxItems: 200, items: object({ message: integer, steps: integer }), description: "The steps of the answers that took more than eight." } }, undefined, ["answersLeftOut"]),
         description: "Tokens of the last request as the company counted them, tokens that the AI can hold, and where a short form took the place of an older part. Null where nobody said a number." },
       stop: { ...object({ condition: { type: "string", enum: ["max-turns", "max-tokens", "deadline", "max-cost-usd", "repeated-call", "malformed-responses", "denials", "month"] }, at: { type: "number" }, holds: { type: "boolean" }, more: { type: "number" }, unmeasured: { type: "boolean", const: true }, about: { type: "boolean", const: true }, fixed: { type: "boolean", const: true } }, undefined, ["more", "unmeasured", "about", "fixed"]),
         description: "The limit that the last answer reached. While holds is true, the chat takes no message before go-past." },
@@ -415,7 +417,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       chatTools: { ...strings, description: "Every tool that a new chat of the console has with this folder. A chat with fewer tools names the ones that it keeps as toolNames." },
       planned: { ...object({ tools: strings, message: string }), description: "The tools that the finished Setup of this agent names. A chat with this agent gets no other tool." } }, undefined, ["ways", "questions", "chatTools", "smallChanges", "noSmallChanges", "planned"]),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
-      providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
+      providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" }, addressChange: string,
         olderOnly: { ...strings, description: "The models whose signed price names only the older of OpenAI's two ways. A new chat with one of them takes openai and not openai-responses." },
         web: object({ available: bool, message: string, cost: string, most: { ...integer, description: "The most searches for one answer that an owner allows here." }, closed: { ...integer, description: "How many sites an owner closed for every search." }, service: { ...bool, description: "The search service of the workspace finds the pages. Start such a chat with tools \"workspace\", the digest of the scope and toolNames [\"web_search\"]." } }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },

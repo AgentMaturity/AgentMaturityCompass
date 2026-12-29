@@ -1,6 +1,7 @@
 /** /status and the end of a terminal chat for a person who wants the short form. Pro and `/status all` have every line (nativeChatSummary.ts). */
 import type { ToolsetReadiness } from "../agent/agentToolset.js";
 import { resolveAgentId } from "../fleet/paths.js";
+import { field } from "../llm/programAway.js";
 import { listChats } from "../session/chatRows.js";
 import { resolveLatestSession } from "../session/latestSession.js";
 import { monthLine } from "../studio/personMonth.js";
@@ -8,12 +9,26 @@ import { chatRuleNotice } from "../rules/workingNotice.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
 import type { ChatSettings } from "./nativeChatInput.js";
+import { chatLimitLines } from "./nativeChatScope.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
+import { whyNoAnswer } from "./nativeChatFailure.js";
 import { usageInWords } from "./nativeChatSummary.js";
 import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
 import { aiInWords, costsNothing, inCopyWords, whoGetsWords, whoSaysYes, type ChatFacts } from "./starterWords.js";
 
 const inTry = <T>(work: () => T, otherwise: T): T => { try { return work(); } catch { return otherwise; } };
+
+/** Starting over cannot help when even the first request was too large. */
+export function stoppedAnswer(summary: NativeChatChildSummary, turn: number | undefined, ended: string | null): string | null {
+  if (turn === 1 && Array.isArray(summary.diagnostics)) {
+    const last = (summary.diagnostics as unknown[]).filter(row => field(row, "turn") === turn).at(-1);
+    const code = field(field(last, "guidance"), "code");
+    if (field(last, "step") === 1 && code === "CONTEXT_WINDOW_EXCEEDED" && (ended === null || ended === code)) {
+      return "This AI holds too little for AMC's own words and your first question together. Raise ai.memory-size or choose another AI with /model.";
+    }
+  }
+  return whyNoAnswer(summary, turn, ended);
+}
 
 /** The two commands to go on and to check, as short as they can be for this chat. `flags`: what the person typed and AMC does not keep. */
 export function shortCommands(workspace: string, agentId: string, sessionId: string, flags: readonly string[]): { readonly resume: string; readonly check: string } {
@@ -47,7 +62,7 @@ export function comesBackByItself(argv: readonly string[], typed: readonly strin
 
 function filled(reading: ChatContextReading | null): string {
   if (reading === null || reading.promptTokens === null) return "nothing is in it yet.";
-  if (reading.windowTokens === null || reading.windowTokens <= 0) return "AMC does not know how much this AI reads at once.";
+  if (reading.windowTokens === null || reading.windowTokens <= 0) return "AMC does not know how much this AI reads at once. Set the size with ai.memory-size.";
   const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
   return `about ${full}% of what this AI reads at once.${full >= 60 ? " /compact makes the chat shorter." : ""}`;
 }
@@ -81,6 +96,7 @@ export function shortStatus({ facts, toolset, summary, context, commands }: Shor
     ...(facts.folderCopy === undefined ? [] : [{ say: inCopyWords(workspace, facts.folderCopy) }]),
     { say: `Your yes: ${plan ?? earlier ?? whoSaysYes(route)}` },
     ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
+    ...chatLimitLines(route).map(say => ({ say })),
     { say: `How full: ${filled(context)}` },
     { say: `Used: ${summary === null ? "no answer yet" : usageInWords(summary.usage, costsNothing(workspace, route))}.${month === null ? "" : ` ${month}`}` },
     ...(commands === null ? [{ say: "Nothing is recorded yet. The record begins with your first question." }]

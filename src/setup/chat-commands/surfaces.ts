@@ -66,7 +66,7 @@ async function runStep({ amc, say }: ChatCommandView, command: string, quiet: bo
 
 /** These commands need a terminal of their own to ask questions. */
 const needsTerminal: readonly [string, string][] = [
-  ["trust pin-monitor", "Compare the key with your own copy before you confirm it. Then measure or test again."],
+  ["trust pin-monitor", "Compare the key number with the number saved outside this folder, or ask the owner for it. After your yes, AMC accepts only records signed with this key."],
   ["improve", "Answer a few questions about this agent to get ideas for improving it."],
   ["agent add", "AMC asks for the agent's name, its job and its AI."],
   ["vault unlock", "AMC checks the password of this folder. The key store closes again when the command ends."],

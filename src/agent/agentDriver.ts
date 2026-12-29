@@ -47,7 +47,7 @@ import { TurnChecks, type VerifyOnStopInit } from "./verifyOnStop.js";
 import { AutoCompactor } from "./compaction/autoCompact.js";
 import { SessionHookEvents } from "./commandHookEvents.js";
 import { RunLimitTracker, type LimitFamily, type RunLimitBreach, type RunLimits } from "./runLimits.js";
-import { resolveRouteCompaction, type CompactionRule } from "./compaction/promptPressure.js";
+import { resolveRouteCompaction, selectedSettings, type CompactionRule } from "./compaction/promptPressure.js";
 import { shutdownResult, shutdownTimeoutMs, type AgentShutdownResult } from "./agentShutdown.js";
 export type { AgentShutdownResult } from "./agentShutdown.js";
 
@@ -106,7 +106,7 @@ export class AgentDriver {
   private readonly validation: NativeValidationPlan | undefined;
   /** HP-04: the turn/start marker, the verify-on-stop hook and each turn's check-status row. */
   private readonly turnChecks: TurnChecks;
-  /** Null when neither reviewed route metadata nor explicit settings supply a window. */
+  /** Local overflow recovery can run without a measured window. An explicit opt-out still wins. */
   private compactor: AutoCompactor | null;
   /** Null when the run carries no limit. */
   private readonly limits: RunLimitTracker | null;
@@ -141,7 +141,7 @@ export class AgentDriver {
     // HP-09: compaction follows the route in use (a resumed session that moved starts on its fallback; a move re-reads it).
     const routeCompaction = (route: LoopRoute): CompactionConfig => resolveRouteCompaction(init.config?.compaction, route,
       (route === init.route ? selected : route.pinned ?? init.llm.pin?.(route))?.modelMetadata, init.compactionRule);
-    const compaction = routeCompaction(init.route.failover?.current(init.route) ?? init.route);
+    const active = init.route.failover?.current(init.route) ?? init.route, compaction = routeCompaction(active);
     this.config = { ...DEFAULT_AGENT_LOOP_CONFIG, ...init.config, compaction };
     this.turnChecks = new TurnChecks(init.session, init.validation !== undefined, init.verifyOnStop, this.config.toolAbandonGraceMs);
     this.inbox = new LoopInbox(init.session, (notification) => {
@@ -172,14 +172,14 @@ export class AgentDriver {
       beforeMove: () => { const breach = this.limits?.recordCost() ?? null; if (breach !== null) this.limitReached(breach); return breach === null; },
       beforeChanges: (turn, step, signal) => this.turnChecks.beforeChanges(turn, step, this.stepInit.tools, signal) // HL-08 baseline
     };
-    const window = compaction.contextWindowTokens;
+    const disabled = selectedSettings(init.config?.compaction ?? {}, active).contextWindowTokens === null;
     const onSummaryUsage = (usage: TokenUsage | null): void => {
       // A summary request's usage counts against the token limit; unknown usage stops the run before any further request.
       const breach = this.limits?.recordUsage(usage, "compaction-summary");
       if (breach) this.limitReached(breach);
     };
     this.pictures = new ToolPictures(init.session, this.inbox, this.stepInit.route);
-    this.compactor = window === null ? null : new AutoCompactor({ ...compaction, contextWindowTokens: window }, this.stepInit, onSummaryUsage);
+    this.compactor = compaction.contextWindowTokens === null && (disabled || active.providerId !== "ollama") ? null : new AutoCompactor(compaction, this.stepInit, onSummaryUsage);
     init.route.failover?.onMove(route => {
       const next = routeCompaction(route);
       if (next.contextWindowTokens === null) return; // a route with no known window keeps the window in use

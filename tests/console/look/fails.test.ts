@@ -16,6 +16,41 @@ const read = (fail: object) => String(failCard({ ai: CLAUDE, text: "My question"
 const presses = (fail: object) => [...String(failCard({ ai: CLAUDE, text: "My question", ...fail } as never)).matchAll(/class="btn[ "]/g)].length;
 
 describe("what a person reads when no answer came", () => {
+  test("the page names another writer and reserves the no-send message for a busy start", () => {
+    const start = turnFailureWords({ kind: "ai", revision: 1, code: "AMC_RECORDS_BUSY_BEFORE_SEND" });
+    const early = read({ kind: endedBadly(view({ error: start, turnEndReason: null, history: { status: "not-started" } })) });
+    expect(early).toContain("AMC sent nothing to an AI.");
+    expect(early).toContain("Try again");
+    const later = read({ kind: endedBadly(view({ error: start, failure: { code: "AMC_RECORDS_BUSY" } })) });
+    expect(later).toContain("Another program is writing");
+    expect(later).toContain("Try again");
+    expect(later).not.toContain("nothing");
+    expect(kindOf({ code: "NATIVE_AMC_RECORDS_BUSY_BEFORE_SEND" }, CLAUDE)).toBe("busyStart");
+  });
+
+  test.each([
+    ["NATIVE_CAPACITY", "Four chats are being answered"],
+    ["NATIVE_TASK_HISTORY_LIMIT", "no room for another chat"],
+    ["NATIVE_TURN_LIMIT", "This chat is full"],
+    ["NATIVE_CHAT_STOP_REACHED", "the limit that you chose"],
+    ["NATIVE_MONTH_USED_UP", "your limit for this month"],
+    ["NATIVE_TASK_CLOSED", "This chat cannot go on"],
+    ["NATIVE_SETUP_CHANGED", "This set-up does not fit"],
+    ["NATIVE_SCOPE_CHANGED", "rules for this folder changed"],
+    ["NATIVE_MCP_NOT_READY", "A tool program did not come along"],
+    ["NATIVE_MCP_CHANGED", "The tool programs of this chat changed"],
+    ["NATIVE_CREDENTIAL_MISSING", "No key from"],
+    ["NATIVE_PERSON_ONLY", "answers only you"],
+    ["NATIVE_INPUT_TOO_LARGE", "too much for one message"],
+    ["NATIVE_SHUTTING_DOWN", "AMC does not answer"],
+    ["NATIVE_FAST_UNAVAILABLE", "Ask at the usual speed"]
+  ])("the page keeps the reason for %s even when the message mentions a lock", (code, reason) => {
+    const kind = kindOf({ code, message: "database is locked" }, CLAUDE);
+    const card = read({ kind });
+    expect(card).toContain(reason);
+    expect(card).not.toContain("Another program is writing");
+  });
+
   test("a kept agent refusal in Chat gives the terminal command and who can use it", () => {
     const error = turnFailureWords({ kind: "hook", code: "AMC_AGENT_RULES_REFUSED", revision: 1 });
     const card = read({ kind: endedBadly(view({ error })) });

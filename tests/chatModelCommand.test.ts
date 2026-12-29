@@ -1,5 +1,6 @@
 /** `/model` in the terminal chat: another AI from a list or by its name, in a copy of the chat. Real records, no AI. */
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -9,6 +10,8 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 
 import { chatCopyFor, nothingWasSent } from "../src/setup/nativeChatCopies.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
+import { applyStarterProfile } from "../src/setup/starterProfiles.js";
+import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 import { initWorkspace } from "../src/workspace.js";
 import { withUnsupportedHistory } from "./helpers/refuseChatCopy.js";
 import { seedChat } from "./helpers/recordedChat.js";
@@ -102,6 +105,31 @@ test("a copy for another model and effort keeps tool steps with a long result", 
   expect(flagIn(talked, "--effort")).toEqual(["low"]);
   expect(flagIn(talked, "--fork-from")).toEqual(["long"]);
   expect(talked.runs[0]).not.toContain("--fork-words");
+}, 60_000);
+
+test("another model takes just the words of a page chat even when it can use the same tools", async () => {
+  applyStarterProfile(at.project, "coding", { username: "owner", password: randomUUID() });
+  const sessionId = randomUUID(), principalId = "session:LOCAL_USER:owner", clientRequestId = randomUUID();
+  const store = new NativeTaskDescriptors(at.project), taskId = nativeTaskId(principalId, clientRequestId), now = Date.now();
+  seed(sessionId, { result: "a result", thought: "a thought" });
+  store.lock(() => store.write({ kind: "amc/studio-native-task/v1", taskId, principalId, agentId: "default", demo: false,
+    sessionId, provider: "anthropic", model: "claude-opus-5", tools: "workspace", toolsDigest: "a".repeat(64), maxSteps: 4,
+    maxTokens: 256, createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false,
+    submissions: [{ clientRequestId, bodyHash: "b".repeat(64), revision: 1 }] }));
+  const start = { session: taskId, tools: "workspace" };
+  const same = await chat(["Continue"], start);
+  expect(flagIn(same, "--fork-from")).toEqual([sessionId]);
+  expect(same.runs[0]).not.toContain("--fork-words");
+  const other = await chat(["/effort low", "y", "Continue"], { ...start, model: "claude-sonnet-5" });
+  expect(flagIn(other, "--fork-from")).toEqual([sessionId]);
+  expect(flagIn(other, "--effort")).toEqual(["low"]);
+  expect(other.questions).toEqual(["Continue"]);
+  expect(other.runs[0]).toEqual(expect.arrayContaining(["--fork-words", "--leave-steps"]));
+  expect(other.said).toContain("The steps with tools stay in the chat until now");
+  const switched = await chat(["/model claude-sonnet-5", "y", "Continue"], start);
+  expect(flagIn(switched, "--model")).toEqual(["claude-sonnet-5"]);
+  expect(switched.questions).toEqual(["Continue"]);
+  expect(switched.runs[0]).toEqual(expect.arrayContaining(["--fork-words", "--leave-steps"]));
 }, 60_000);
 
 test("a first question that is refused leaves the old chat open with its AI", async () => {

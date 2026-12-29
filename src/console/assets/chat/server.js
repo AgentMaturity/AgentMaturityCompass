@@ -107,7 +107,8 @@ export async function terminalChats(current) {
   return { tasks, notes, readFolders };
 }
 async function readTerminal(id) {
-  const { chat, events, droppedEvents } = await apiNativeRequest(`${TERMINAL}/${id}?${AGENT}`), task = { ...terminalTask(chat), droppedEvents };
+  const { chat, events, droppedEvents, memory } = await apiNativeRequest(`${TERMINAL}/${id}?${AGENT}`);
+  const task = { ...terminalTask(chat), droppedEvents, ...(memory && { memory }) };
   ofTerminal = ofTerminal.map(one => one.taskId === id ? task : one);
   return { task, events };
 }

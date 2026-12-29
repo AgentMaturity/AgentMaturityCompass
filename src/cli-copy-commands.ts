@@ -1,18 +1,20 @@
 /** `amc backup list` and `amc backup open`: the copies that lie on this computer, and the files out of one (docs/BACKUPS.md). */
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import chalk from "chalk";
 import type { Command } from "commander";
 import inquirer from "inquirer";
 import { openKey } from "./cli/ask/askRun.js";
 import { AskRefusal } from "./cli/ask/askWords.js";
 import { copyPassword, inspectable, newCopyPassword, nobodyToAsk } from "./cli/copyPassword.js";
 import { copyFolder, listCopies, newPlace, readBack } from "./ops/backup/copyDesk.js";
+import { readContainedStream } from "./utils/containedFs.js";
+import { boundedRead } from "./utils/boundedRead.js";
+import { backupBusy, BackupReadError, BackupSizeError } from "./ops/backup/backupLimits.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
 import { keysetDeclared } from "./keys/keyset.js";
 import { previewBackup } from "./ops/backup/beforeUpdate.js";
-import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
+import { defaultChatVaultDeps } from "./setup/nativeChatVault.js";
 import { vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { vaultExists } from "./vault/vault.js";
 
@@ -74,9 +76,17 @@ async function open(file: string, opts: { to?: string; pubkey?: string }): Promi
   const toDir = resolve(opts.to ?? join(dirname(backupFile), `${basename(backupFile).replace(/\.amcbackup$/i, "")}-files`));
   if (existsSync(toDir)) return wrong(`${toDir} is there already. AMC writes over nothing. Name a new folder with --to <folder>.`);
   try {
-    const { restoredTo, ledger, report } = await restoreBackup({ workspace, backupFile, toDir, passphrase, trust, readingOnly: true });
+    const { restoredTo, ledger, report, warnings } = await restoreBackup({ workspace, backupFile, toDir, passphrase, trust, readingOnly: true });
     out(`The files of the copy are in ${restoredTo}. They are for reading: do not start AMC there.`);
     if (!report.trusted) out("AMC could not check whose key signed the copy.");
+    if (warnings?.some(line => /^(?:ops policy invalid|transparency:|merkle:)/.test(line))) {
+      return wrong("Some records in the copy do not fit together. What AMC found is in .amc/RESTORE_WARNING.txt in that folder.");
+    }
+    if (ledger.status === "monitor-key-not-pinned" && ledger.errors.every(line => line.startsWith("Not clean enough to rely on (monitor-key-not-pinned):"))) {
+      out("The records fit together. AMC checked them with the key inside the copy.");
+      out("To confirm that key, run amc trust pin-monitor in the original folder and compare with your saved fingerprint.");
+      return;
+    }
     const rest = ledger.errors.filter(line => !EXPECTED.test(line));
     if (!ledger.ok && rest.length < ledger.errors.length) out("The words of the chats in it stay locked. They open only with the passphrase of the workspace that was copied.");
     if (!ledger.ok && (rest.length > 0 || ledger.errors.length === 0)) wrong("Some records in the copy do not fit together. What AMC found is in .amc/RESTORE_WARNING.txt in that folder.");
@@ -89,7 +99,24 @@ export function readsBackupSource(path: string, workspace: string): boolean {
   return path === "backup preview" || path === "backup verify" || (path === "backup create" && !keysetDeclared(workspace));
 }
 
-/** Without --out the copy goes into the folder of the settings page, under a new name, and AMC reads it back. */
+/** Older vaults have no machine keyset. A saved phrase may sign only this private copy, after an explicit yes. */
+async function earlierPhrase(workspace: string): Promise<string | null> {
+  const deps = defaultChatVaultDeps("AMC signs this copy");
+  if (!deps.operator(workspace)) return null;
+  const opens = (phrase: string) => deps.opensWith(workspace, phrase);
+  const saved = deps.remembered(workspace);
+  const remembered = saved !== null && opens(saved);
+  const phrase = remembered ? saved : readContainedStream(workspace, ".amc/local-vault-passphrase", (fd, stat) => {
+    if (process.platform !== "win32" && ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())) return null;
+    return boundedRead(fd, 4096).toString("utf8").trim();
+  });
+  if (!phrase || (!remembered && !opens(phrase))) return deps.ask(workspace, opens);
+  const where = remembered ? "this computer" : ".amc/local-vault-passphrase";
+  const { useSaved } = await inquirer.prompt<{ useSaved: boolean }>([{ type: "confirm", name: "useSaved", default: false,
+    message: `Use the passphrase from ${where} to sign this copy?` }]);
+  return useSaved && deps.operator(workspace) ? phrase : null;
+}
+
 async function create(opts: { workspace?: string; out?: string }): Promise<void> {
   const workspace = resolve(opts.workspace ?? process.cwd());
   if (!vaultExists(workspace)) return wrong(`AMC is not set up in ${workspace}. Go to the folder of your workspace, or name it with --workspace <folder>.`);
@@ -97,24 +124,25 @@ async function create(opts: { workspace?: string; out?: string }): Promise<void>
   if (keysetDeclared(workspace)) {
     if (!await opensKey(workspace)) return;
   } else {
-    // A saved passphrase must not open a signing key without its owner's confirmation.
-    vaultPhrase = vaultPassphraseFromEnv() ?? await chatVaultPassphrase(workspace, {
-      ...defaultChatVaultDeps("AMC signs this copy"), remembered: () => null, local: () => null
-    }) ?? undefined;
-    if (!vaultPhrase) return wrong(LOCKED);
+    vaultPhrase = vaultPassphraseFromEnv() ?? await earlierPhrase(workspace) ?? undefined;
+    if (!vaultPhrase) return wrong(interactiveOperator({ workspace }).ok ? "AMC made no copy. The folder stayed locked." : LOCKED);
   }
   const passphrase = await newCopyPassword();
   const { createBackupAsync } = await import("./ops/backup/backupEngine.js");
   const made = await createBackupAsync({ workspace, outFile: opts.out ?? newPlace(workspace), passphrase }, { retryInputDrift: true, vaultPhrase });
+  const back = made.readBack ?? readBack(workspace, made.outFile, passphrase);
+  if ("wrongPassword" in back) throw new BackupReadError();
   if (made.beforeUpdate) out("AMC kept the folder unchanged. The signed copy itself is the record.");
-  console.log(chalk.green(`Backup created: ${made.outFile}`));
-  console.log(`backupId=${made.backupId}`);
-  if (opts.out === undefined) say(readBack(workspace, made.outFile, passphrase));
+  out(`Backup created: ${made.outFile}`);
+  out(`backupId=${made.backupId}`);
+  say(back);
 }
 
 function say(back: ReturnType<typeof readBack>): void {
-  if (!back.whole) return wrong(back.wrongPassword ? "This is not the password of this copy." : "AMC cannot read this copy back: it is damaged, or another workspace signed it. Do not count on it.");
-  out(`The copy of ${new Date(back.madeTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} is whole. AMC opened it and compared all ${back.files} files.`);
+  if ("wrongPassword" in back) return wrong(back.wrongPassword ? "This is not the password of this copy." : "AMC cannot read this copy back: it is damaged, or another workspace signed it. Do not count on it.");
+  const date = new Date(back.madeTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  out(back.whole ? `The copy of ${date} is whole.` : back.summary);
+  out(`AMC opened it and compared all ${back.files} files.`);
   if (!back.current) out("It is older than the rules or holds that count now, so AMC gives its files back for reading only: amc backup open <name>");
 }
 
@@ -138,7 +166,10 @@ export function registerCopyCommands(backup: Command): void {
     .option("--out <file>", "where the copy goes; without it, a new name in the folder AMC copies in your home folder")
     .action(async (opts: { workspace?: string; out?: string }) => {
       try { await create(opts); }
-      catch (error) { wrong(inspectable(error) + " Check the folder and passwords, then try again with a new file outside this folder."); }
+      catch (error) {
+        if (backupBusy(error) || error instanceof BackupSizeError || error instanceof BackupReadError) return wrong(inspectable(error));
+        wrong(inspectable(error) + " Check the folder and passwords, then try again with a new file outside this folder.");
+      }
     });
   backup.command("try").description("See whether a copy of this workspace opens and is whole").argument("<file>", "a name from amc backup list, or a path to a copy").action(tryOne);
   backup.command("list").description("List the copies of this workspace on this computer").option("--json", "print JSON", false).action(list);

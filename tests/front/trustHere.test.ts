@@ -1,0 +1,56 @@
+import { Command } from "commander";
+import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { registerAutomationCommands } from "../../src/cli-automation-commands.js";
+import { ensureSigningKeys } from "../../src/crypto/keys.js";
+import { workspaceTrustVerdict } from "../../src/security/workspaceTrust.js";
+import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
+
+const prompt = vi.hoisted(() => vi.fn());
+vi.mock("inquirer", async importOriginal => {
+  const original = await importOriginal<typeof import("inquirer")>();
+  return { ...original, default: { ...original.default, prompt } };
+});
+const original = process.argv;
+afterEach(() => { process.argv = original; vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+
+test.each(["yes", "no", "changed", "known"])("bare amc asks a person before using a copied folder (%s)", async answer => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-trust-here-")));
+  const local = join(root, "local"), folder = answer === "known" ? local : join(root, "copy");
+  try {
+    clearAgentMarkersForTest();
+    for (const variable of ["AMC_NO_MENU", "CI", "GITHUB_ACTIONS", "AMC_TRUST_WORKSPACE"]) vi.stubEnv(variable, "");
+    ensureSigningKeys(local);
+    writeFileSync(join(local, "AGENTS.md"), "Confirm before making a change.");
+    if (folder !== local) cpSync(local, folder, { recursive: true });
+    vi.spyOn(process, "cwd").mockReturnValue(folder);
+    prompt.mockReset().mockImplementation(async () => {
+      if (answer === "changed") writeFileSync(join(folder, "AGENTS.md"), "Different text.");
+      return { trust: answer !== "no" };
+    });
+    const said = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const program = new Command(), chat = vi.fn();
+    program.command("chat").action(chat);
+    process.argv = ["node", "amc"];
+    const input = process.stdin.isTTY, output = process.stdout.isTTY;
+    try {
+      process.stdin.isTTY = true;
+      process.stdout.isTTY = true;
+      registerAutomationCommands(program, vi.fn());
+      const opening = program.parseAsync(process.argv);
+      if (answer === "no") await expect(opening).rejects.toThrow("amc trust workspace");
+      else if (answer === "changed") await expect(opening).rejects.toThrow("changed");
+      else await opening;
+    } finally { process.stdin.isTTY = input; process.stdout.isTTY = output; }
+    const admitted = answer === "yes" || answer === "known";
+    expect(chat).toHaveBeenCalledTimes(Number(admitted));
+    expect(workspaceTrustVerdict(folder).state).toBe(admitted ? "trusted" : "first-use");
+    if (answer === "known") expect(prompt).not.toHaveBeenCalled();
+    else {
+      expect(prompt).toHaveBeenCalledWith([expect.objectContaining({ default: false, message: "Trust this folder on this computer?" })]);
+      expect(said.mock.calls.flat().join("")).toContain("AGENTS.md");
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

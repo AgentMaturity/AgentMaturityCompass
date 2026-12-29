@@ -6,7 +6,7 @@
  * got, in its high-water store (src/keys/highWater.ts, outside every workspace):
  *
  * - rows: the store's row count M and a digest of row M (id, previous hash, event hash, writer signature);
- * - sessions: the snapshot time T and a digest of every session record sealed before T.
+ * - sessions: a cutoff T before the snapshot and a digest of every session record sealed before T.
  *
  * - full: the time of the last full pass, which only a full pass records.
  *
@@ -38,6 +38,7 @@ import { boundProviderKey } from "../keys/keyset.js";
 import { receiptRowProblemsFrom } from "../keys/receiptSqlAuthority.js";
 import { operationalRowProblemsFrom } from "../keys/operationalLedgerWindow.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
+import { noteCheckedRows } from "../ledger/checkedRows.js";
 import { verifyEvents, verifySessions } from "../ledger/ledgerEventChecks.js";
 import { SESSION_STALE_AFTER_MS, verifyNativeSessionStart, verifyRuns, type VerifyResult } from "../ledger/ledgerVerification.js";
 import { hasOptionalLegacyTable } from "../ledger/legacyOptionalTables.js";
@@ -89,13 +90,17 @@ function startNewClockEpoch(workspace: string, aheadMs: number): void {
   } catch { /* the next start takes the full check again */ }
 }
 
-function readMarkState(ledger: Ledger, summary: StartSummary): MarkState | undefined {
-  const db = ledger.db, at = Date.now();
-  const genesis = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
+const firstHash = (ledger: Ledger) => ledger.db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
+
+// Allow the writer's 5 s busy_timeout plus 5 s for the short seal transaction. Later seals are judged again.
+const sealCutoff = (at: number) => at - 10_000;
+
+function readMarkState(ledger: Ledger, summary: StartSummary, at: number): MarkState | undefined {
+  const db = ledger.db, genesis = firstHash(ledger);
   const row = db.prepare("SELECT * FROM evidence_events ORDER BY rowid DESC LIMIT 1").get() as EvidenceEvent | undefined;
   const count = db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
   if (genesis === undefined || row === undefined) return undefined;
-  return { genesis, count, row, at, sealed: db.prepare(SEALED_AT).all(at) as SessionRecord[], summary };
+  return { genesis, count, row, at, sealed: db.prepare(SEALED_AT).all(sealCutoff(at)) as SessionRecord[], summary };
 }
 
 /**
@@ -107,12 +112,13 @@ function recordMark(workspace: string, trust: TrustContext, state: MarkState | u
   if (state === undefined) return undefined;
   try {
     const keys = markKeys(workspace, trust, state.genesis), digest = saveStartSummary(state.summary);
-    // The pointer first, then the summary: a rows entry is only usable beside a summary at the same row count.
-    recordPointer(workspace, state.genesis, digest, state.summary.headEpoch);
-    recordHighWater(keys.summary, state.count, digest);
+    // Publish the summary last. Until both summaries agree on the evidence head, readers take the full pass.
+    if (!recordPointer(workspace, state.genesis, digest, state.summary)) return undefined;
     recordHighWater(keys.rows, state.count, rowDigest(state.row));
-    recordHighWater(keys.sessions, state.at, sealedDigest(state.sealed));
+    recordHighWater(keys.sessions, sealCutoff(state.at), sealedDigest(state.sealed));
     if (full) recordHighWater(keys.full, state.at, rowDigest(state.row));
+    // At the same evidence head the pointer can also know newly recorded or sealed sessions.
+    if (readHighWater(keys.summary)?.sequence !== state.count) recordHighWater(keys.summary, state.count, digest);
   } catch (error) { if (error instanceof StartSummaryInvalid) return error.message; /* otherwise the next start takes the full check */ }
   return undefined;
 }
@@ -132,24 +138,55 @@ const pointerKey = (workspace: string, genesis: string) =>
 const EPOCH_SPAN = 2 ** 32;
 const pointerEpoch = (sequence: number) => Math.floor(sequence / EPOCH_SPAN);
 
-function recordPointer(workspace: string, genesis: string, digest: string, headEpoch: number): void {
+function recordPointer(workspace: string, genesis: string, digest: string, summary: StartSummary): boolean {
   const key = pointerKey(workspace, genesis), current = readHighWater(key);
-  if (current?.sha256 === digest) return;
-  recordHighWater(key, Math.max((current?.sequence ?? 0) + 1, headEpoch * EPOCH_SPAN), digest);
+  if (current?.sha256 === digest) return true;
+  const { headEpoch, streams } = summary;
+  if (current && pointerEpoch(current.sequence) >= headEpoch) {
+    const old = loadStartSummary(current.sha256);
+    if (!old || old.headEpoch !== headEpoch || old.streams.evidence.count > streams.evidence.count) return false;
+    // A session row may be inserted or sealed without appending another evidence row.
+    if (old.streams.evidence.count === streams.evidence.count && (old.streams.evidence.head !== streams.evidence.head ||
+      (old.sessions.recorded.length >= summary.sessions.recorded.length && old.sessions.sealed.length >= summary.sessions.sealed.length))) return false;
+    const recorded = new Set(summary.sessions.recorded), sealed = new Set(summary.sessions.sealed);
+    if (old.sessions.recorded.some(id => !recorded.has(id)) || old.sessions.sealed.some(id => !sealed.has(id))) return false;
+  }
+  // A concurrent update at this sequence is rejected under the high-water lock, including for legacy counters.
+  return recordHighWater(key, Math.max((current?.sequence ?? 0) + 1, headEpoch * EPOCH_SPAN), digest);
 }
 
 const headEpochOf = (workspace: string) => readHeadMark(workspace, "sqlite", workspaceIdentity(workspace)).epoch;
 
-type Previous = { readonly state: "none" } | { readonly state: "unreadable"; readonly headEpoch: number } | { readonly state: "ok"; readonly summary: StartSummary };
+type Previous = { readonly state: "none" } | { readonly state: "unreadable"; readonly headEpoch: number }
+  | { readonly state: "ok"; readonly summary: StartSummary; readonly digest: string };
 
-function previousSummary(workspace: string, ledger: Ledger): Previous {
-  const genesis = ledger.db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
+function previousSummary(workspace: string, genesis: string | undefined): Previous {
   if (genesis === undefined) return { state: "none" };
   const key = pointerKey(workspace, genesis), pointer = readHighWater(key);
   if (pointer === null) return { state: "none" };
   const summary = loadStartSummary(pointer.sha256);
-  return summary === null ? { state: "unreadable", headEpoch: pointerEpoch(pointer.sequence) } : { state: "ok", summary };
+  return summary === null ? { state: "unreadable", headEpoch: pointerEpoch(pointer.sequence) } : { state: "ok", summary, digest: pointer.sha256 };
 }
+
+/** The first statement supplies the key only. The snapshot must start after every external read. */
+function captureMarks(workspace: string, trust: TrustContext, ledger: Ledger) {
+  const genesis = firstHash(ledger), epoch = headEpochOf(workspace);
+  const keys = genesis === undefined ? undefined : markKeys(workspace, trust, genesis);
+  const rowsMark = keys ? readHighWater(keys.rows) : null, sessionsMark = keys ? readHighWater(keys.sessions) : null;
+  const fullMark = keys ? readHighWater(keys.full) : null, summaryMark = keys ? readHighWater(keys.summary) : null;
+  const previous = previousSummary(workspace, genesis);
+  const summary = !summaryMark ? null : previous.state === "ok" && previous.digest === summaryMark.sha256
+    ? previous.summary : loadStartSummary(summaryMark.sha256);
+  // Keep the trust-specific carry. Either summary can know sessions the other has not yet recorded.
+  const known = previous.state === "ok" ? previous.summary : null;
+  const sessions = summary && known && summary !== known && summary.headEpoch === epoch && known.headEpoch === epoch ? {
+    recorded: [...new Set([...summary.sessions.recorded, ...known.sessions.recorded])],
+    sealed: [...new Set([...summary.sessions.sealed, ...known.sessions.sealed])]
+  } : known?.sessions ?? summary?.sessions;
+  return { genesis, epoch, rowsMark, sessionsMark, fullMark, summaryMark, previous, summary, sessions, at: Date.now() };
+}
+
+type StartMarks = ReturnType<typeof captureMarks>;
 
 /**
  * Digests of the sessions this machine's newest start summary recorded that this store no longer holds. For
@@ -159,10 +196,13 @@ export function sessionsDroppedSinceLastStart(workspace: string): readonly strin
   try {
     const ledger = openLedger(workspace, { readonly: true });
     try {
-      const previous = previousSummary(workspace, ledger);
+      const genesis = firstHash(ledger), previous = previousSummary(workspace, genesis);
       if (previous.state !== "ok") return [];
-      const now = new Set(sessionsOf(ledger).recorded);
-      return previous.summary.sessions.recorded.filter(digest => !now.has(digest));
+      return ledger.db.transaction(() => {
+        if (firstHash(ledger) !== genesis) return [];
+        const now = new Set(sessionsOf(ledger).recorded);
+        return previous.summary.sessions.recorded.filter(digest => !now.has(digest));
+      })();
     } finally { ledger.close(); }
   } catch { return []; }
 }
@@ -172,18 +212,13 @@ export function sessionsDroppedSinceLastStart(workspace: string): readonly strin
  * (`amc session accept-head` raises the head epoch): then they are named once and the new summary is recorded. A
  * summary that cannot be read where one was recorded refuses too, with the same way out.
  */
-function lostSinceLastSummary(workspace: string, ledger: Ledger): string[] {
-  let previous: Previous;
-  try { previous = previousSummary(workspace, ledger); }
-  catch { return ["This machine's record of the store cannot be read, so sessions lost since cannot be checked."]; }
-  if (previous.state === "none") return [];
-  const epoch = headEpochOf(workspace);
+function lostSinceLastSummary(ledger: Ledger, { previous, epoch, sessions }: StartMarks): string[] {
   if (previous.state === "unreadable") {
     return epoch > previous.headEpoch ? [] : [`This machine's record of the store at its last verified start cannot be read, so sessions lost since `
       + `cannot be checked. Run amc verify; if you restored or replaced the evidence on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.`];
   }
-  const lost = lostSessionFindings(ledger, previous.summary.sessions);
-  if (lost.length === 0 || epoch <= previous.summary.headEpoch) return lost;
+  const lost = sessions ? lostSessionFindings(ledger, sessions) : [];
+  if (lost.length === 0 || previous.state === "none" || epoch <= previous.summary.headEpoch) return lost;
   process.stderr.write(`[amc] Accepted older head: ${lost.length} session(s) this machine had seen are no longer in the evidence. ${lost.slice(0, 5).join("; ")}\n`);
   return [];
 }
@@ -221,12 +256,25 @@ function sessionsToJudge(ledger: Ledger, suffix: readonly EvidenceEvent[], seale
   return { rows, records };
 }
 
-function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger): Attempt {
+function compareMarkedRow(ledger: Ledger, rowsMark: NonNullable<StartMarks["rowsMark"]>, count: number, dense: boolean) {
+  const marked = (dense ? ledger.db.prepare("SELECT * FROM evidence_events WHERE rowid = ?").get(rowsMark.sequence)
+    : ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid LIMIT 1 OFFSET ?").get(rowsMark.sequence - 1)) as EvidenceEvent | undefined;
+  if (marked === undefined) {
+    return { mismatch: `The evidence row this machine verified at position ${rowsMark.sequence} is gone: the ledger now holds ${count} rows. `
+      + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
+  }
+  if (rowDigest(marked) !== rowsMark.sha256) {
+    return { mismatch: `Event ${marked.id} differs from the row this machine verified at position ${rowsMark.sequence}. `
+      + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
+  }
+  return { marked };
+}
+
+function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger, marks: StartMarks): Attempt {
+  const { genesis, rowsMark, sessionsMark, fullMark, summaryMark, summary, at } = marks;
   const db = ledger.db;
-  const genesis = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
   if (genesis === undefined) return { reason: "empty-store" };
-  const keys = markKeys(workspace, trust, genesis), rowsMark = readHighWater(keys.rows), sessionsMark = readHighWater(keys.sessions);
-  const fullMark = readHighWater(keys.full), summaryMark = readHighWater(keys.summary);
+  if (firstHash(ledger) !== genesis) return { reason: "store-not-eligible" };
   if (rowsMark === null || sessionsMark === null || fullMark === null || summaryMark === null) return { reason: "no-mark" };
   // A full-pass time in the future (a clock set back) never ages, so it counts as stale.
   const age = Date.now() - fullMark.sequence;
@@ -236,19 +284,19 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   const last = db.prepare("SELECT max(rowid) FROM evidence_events").pluck().get() as number | null;
   // Positions are row ids only in an append-only store whose row ids run 1..count.
   if (last !== count) return {};
-  const marked = db.prepare("SELECT * FROM evidence_events WHERE rowid = ?").get(rowsMark.sequence) as EvidenceEvent | undefined;
-  if (marked === undefined) {
-    return { mismatch: `The evidence row this machine verified at position ${rowsMark.sequence} is gone: the ledger now holds ${count} rows. `
-      + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
-  }
-  if (rowDigest(marked) !== rowsMark.sha256) {
-    return { mismatch: `Event ${marked.id} differs from the row this machine verified at position ${rowsMark.sequence}. `
-      + `If you restored an older copy on purpose, run ${ACCEPT_HEAD_COMMAND} --reason "<why>" yourself in a terminal.` };
-  }
+  const { marked, mismatch } = compareMarkedRow(ledger, rowsMark, count, true);
+  if (!marked) return { mismatch };
   if (sealedDigest(db.prepare(SEALED_AT).all(sessionsMark.sequence) as SessionRecord[]) !== sessionsMark.sha256) return { reason: "sealed-records-changed" };
-  const summary = summaryMark.sequence === rowsMark.sequence ? loadStartSummary(summaryMark.sha256) : null;
-  if (summary === null || summary.streams.evidence.count !== rowsMark.sequence || summary.streams.evidence.head !== marked.event_hash) return { reason: "no-summary" };
-  const lost = lostSessionFindings(ledger, summary.sessions);
+  const latest = marks.previous.state === "ok" ? marks.previous.summary : null;
+  if (summaryMark.sequence !== rowsMark.sequence || !summary || !latest || !marks.sessions ||
+    summary.headEpoch !== marks.epoch || latest.headEpoch !== marks.epoch ||
+    summary.streams.evidence.count !== rowsMark.sequence || summary.streams.evidence.head !== marked.event_hash ||
+    latest.streams.evidence.count !== rowsMark.sequence || latest.streams.evidence.head !== marked.event_hash) return { reason: "no-summary" };
+  const lost = lostSessionFindings(ledger, marks.sessions);
+  if (lost.length) {
+    const sealed = new Set(sessionsOf(ledger).sealed);
+    if (marks.sessions.sealed.some(id => !sealed.has(id))) return { reason: "sealed-records-changed" };
+  }
 
   const suffix = db.prepare("SELECT * FROM evidence_events WHERE rowid > ? ORDER BY rowid").all(rowsMark.sequence) as EvidenceEvent[];
   // Operational (provider-delegated ledger-row) checks continue from the carried point, as a whole pass would.
@@ -293,7 +341,7 @@ function incrementalCheck(workspace: string, trust: TrustContext, ledger: Ledger
   const next: StartSummary = { v: 1, streams: { evidence: { count, head: suffix.at(-1)?.event_hash ?? marked.event_hash },
     outcome: { count: outcomeTotal, head: outcomes.at(-1)?.event_hash ?? summary.streams.outcome.head } }, sessions: sessionsOf(ledger), headEpoch: summary.headEpoch,
   operational: operational === null ? null : { carry: operational.carry, grants: operational.grants } };
-  return { verdict: { chain: { ok: errors.length === 0, errors }, sessions }, state: readMarkState(ledger, next) };
+  return { verdict: { chain: { ok: errors.length === 0, errors }, sessions }, state: readMarkState(ledger, next, at) };
 }
 
 function tryIncremental(workspace: string, trust: TrustContext): Attempt {
@@ -302,7 +350,10 @@ function tryIncremental(workspace: string, trust: TrustContext): Attempt {
   if (!incrementalEligible(workspace)) return { reason: "store-not-eligible" };
   try {
     const ledger = openLedger(workspace, { readonly: true });
-    try { return ledger.db.transaction(() => incrementalCheck(workspace, trust, ledger))(); }
+    try {
+      const marks = captureMarks(workspace, trust, ledger);
+      return ledger.db.transaction(() => incrementalCheck(workspace, trust, ledger, marks))();
+    }
     finally { ledger.close(); }
   } catch { return { reason: "fast-path-error" }; } // any error on the fast path takes the full check
 }
@@ -317,11 +368,30 @@ export function verifySessionStartHistory(workspace: string, trust: TrustContext
   }
   lastFullReason = attempt.mismatch === undefined ? attempt.reason ?? "no-mark" : "marked-row-changed";
   let state: MarkState | undefined, rowsAuthenticated = 0, lost: string[] = [];
-  const full = verifyNativeSessionStart(workspace, { trust, onVerifiedLedger: ledger => {
-    lost = lostSinceLastSummary(workspace, ledger);
-    try { state = readMarkState(ledger, startSummaryOf(workspace, ledger, headEpochOf(workspace))); } catch { state = undefined; } // no mark, never a failed start
+  let marks: StartMarks | undefined, changed = false;
+  const fullPass = () => verifyNativeSessionStart(workspace, { trust, beforeSnapshot: ledger => {
+    try { marks = captureMarks(workspace, trust, ledger); } catch { marks = undefined; }
+  }, onVerifiedLedger: ledger => {
+    if (!marks) {
+      lost = ["This machine's record of the store cannot be read, so sessions lost since cannot be checked."];
+      return;
+    }
+    changed = firstHash(ledger) !== marks.genesis;
+    if (changed) return;
+    lost = lostSinceLastSummary(ledger, marks);
+    if (marks.rowsMark && !attempt.mismatch) {
+      const count = ledger.db.prepare("SELECT count(*) FROM evidence_events").pluck().get() as number;
+      const { mismatch } = compareMarkedRow(ledger, marks.rowsMark, count, false);
+      if (mismatch) lost.unshift(mismatch);
+    }
+    try { state = readMarkState(ledger, startSummaryOf(workspace, ledger, marks.epoch), marks.at); } catch { state = undefined; }
     rowsAuthenticated = state?.count ?? 0;
+    noteCheckedRows(ledger, rowsAuthenticated);
   } });
+  let full = fullPass();
+  // An empty store may have gained its first row. Capture the marks for that row and check again.
+  if (changed) full = fullPass();
+  if (changed) lost.push("The records changed while AMC checked them. Try again.");
   lastRun = { mode: "full", rowsAuthenticated };
   const errors = [...attempt.mismatch === undefined ? [] : [attempt.mismatch], ...lost, ...full.chain.errors];
   if (errors.length === 0) {

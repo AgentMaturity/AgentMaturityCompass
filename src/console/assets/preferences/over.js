@@ -1,6 +1,7 @@
 // "Look over my set-up": what is missing, too open or not used, in at most five lines with one button each. It only reads
 // what the pages behind the buttons read too, and gives no grade. A read that fails says nothing.
 import { apiGet, apiNativeRequest } from "../api.js";
+import { madeUp, PLAN, PROGRAMS, SMALL, usable } from "../chat/ais.js";
 import { headWords } from "../folders/card.js";
 import { readApi } from "../hpKit.js";
 import { html } from "../look/html.js";
@@ -12,13 +13,31 @@ import { canMeasure } from "./facts.js";
 const MOST = 5, DAYS = 30;
 const quiet = (reading) => reading.catch(() => null);
 
+function connected(ais) {
+  return ais.start?.ais?.length || ais.providers?.some(({ id, credential, models, refused }) =>
+    credential?.configured || (!refused && (id === PLAN || (id === SMALL && models?.length))))
+    || (ais.providers && usable(ais).some(ai => !madeUp(ai)));
+}
+
+/** The Settings page is already open while this check asks the same programs as the chat's AI chooser. */
+async function chatOptions(me) {
+  const ais = await apiNativeRequest("/api/v1/native-tasks/options");
+  if (connected(ais)) return ais;
+  const offered = ais.providers?.filter(({ id, refused }) => !refused && Object.hasOwn(PROGRAMS, id));
+  if (!offered?.length) return ais;
+  const { programs } = await apiNativeRequest("/api/v1/a4/connections/keys", {
+    method: "POST", nativeCsrfToken: me.nativeCsrfToken, body: { action: "programs" }
+  });
+  return programs.some(({ provider, models }) => models?.length && offered.some(({ id }) => provider === id)) ? null : ais;
+}
+
 export const over = {
   id: "over",
   async load(me) {
     if (me.thisComputer) return null;
     const mine = (read) => owner(me) ? quiet(read()) : null;
     const [ais, copy, rules, house, folder, guard, people] = await Promise.all([
-      quiet(apiNativeRequest("/api/v1/native-tasks/options")), canMeasure(me) ? quiet(apiGet("/ops/backup/status")) : null,
+      quiet(chatOptions(me)), canMeasure(me) ? quiet(apiGet("/ops/backup/status")) : null,
       mine(() => readApi("/api/v1/policy/ai-rules")), mine(() => readApi("/api/v1/console/house-rules")), mine(() => apiNativeRequest("/api/v1/folders/here")),
       mine(() => readApi("/api/v1/guardrails/list")), mine(() => apiGet("/users"))
     ]);
@@ -34,7 +53,7 @@ function overLines({ ais, copy, rules, house, folder, guard, people }) {
   else if (rules?.earlier) found.push({ title: earlierFolder, text: rules.earlier, control: reviewWorking(true) });
   else if (rules?.closed?.open > 0) found.push(line("Some files that usually hold secrets are open", "Under Secret files, choose Close them.", "Look at the rules", "./ai-rules"));
   if (folder && !folder.words && (folder.items?.length > 0 || folder.blocks) && folder.state !== "trusted") found.push(line("This folder is not trusted", `${headWords(folder)} Nothing of it counts until you trust the folder.`, "Look at the folder", "./folders"));
-  if (ais && !ais.providers?.some(({ credential }) => credential?.configured) && !ais.start?.ais?.length) {
+  if (ais && !connected(ais)) {
     found.push(line("No AI is connected", "AMC holds no key for an AI. Connect one, or use an AI that runs on this computer.", "Connect an AI", "./integrations?view=ais"));
   }
   const two = Object.values(house?.approvals?.kinds ?? {}).filter((kind) => kind.twoPeople), able = people?.users?.filter(({ status, roles }) => status === "ACTIVE" && roles.some((role) => two.some((kind) => kind.roles.includes(role))));

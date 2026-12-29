@@ -9,7 +9,7 @@
  * docs/AGENT_EVOLUTION.md); `amc evolve propose` records them in the deployment workspace too (src/evolve/evolveTrust.ts).
  */
 import { randomUUID } from "node:crypto";
-import { budgetMeta, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
+import { budgetMeta, checkBudgetBeforeLock, readBudgetEvents } from "../budgets/nativeBudgetUsage.js";
 import { openLedger } from "../ledger/ledger.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -71,6 +71,7 @@ export const claimDigestOf = (claim: TestClaim): string => sha256Hex(canonicaliz
 export function claimTest(workspace: string, claim: TestClaim): { ok: true; claimDigest: string; sessionId: string } | { ok: false; spent: readonly string[] } {
   const ledger = openLedger(workspace);
   try {
+    checkBudgetBeforeLock(workspace, ledger);
     return ledger.db.transaction(() => {
       const spent = spentIn(readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) }));
       const reused = [...claim.testDigests, ...claim.testPromptDigests].filter((digest) => spent.has(digest));

@@ -21,6 +21,7 @@ import type { NativeToolCapability } from "./nativeToolCapabilities.js";
 import type { CommandLimits } from "./commandLimits.js";
 import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
+import { RECORDS_BUSY, recordsBusy } from "../ledger/recordsBusy.js";
 import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
 import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "./toolSeam.js";
 import type { AgentStatus, CompactionConfig, InboxReceipt, LoopHookControl } from "./loopTypes.js";
@@ -322,6 +323,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       harnessVersion: init.harnessVersion, compositionDigest: init.compositionDigest,
       policyDigest: init.policyDigest, claimant
     });
+    let busy = false;
     const raw = resumed?.service ?? createNativeSessionService(workspace, sessionId);
     if (stamp) raw.stampEveryRow(stamp);
     const session = redactingSessionFor(raw);
@@ -436,7 +438,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           compositionDigest: init.compositionDigest, policyDigest: init.policyDigest,
           ...nativeLeaseFields(workspace, init.agentId, lease.leaseToken),
           ...(init.acceptedWork === undefined ? {} : { acceptedWork: init.acceptedWork }) } } : {}),
-        prompt: { profile },
+        // A busy writer may be unable to record even the failure. Keep its live classification for this prompt.
+        prompt: { profile, notify: event => { if (event.kind === "error") busy = recordsBusy(event.error); } },
         approvalSettings: { ...(init.composedApproval ? { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } : {}), ...(init.planMode ? { planMode: { withheldTools: [] } } : {}) },
         aroundPreStep: (inner) => {
           const planned = init.planMode ? planModePreStep(session, { withheldTools: toolset?.planModeWithheld ?? [], ...(init.planMode === "read" ? { way: "read" as const } : {}) }, inner) : inner;
@@ -541,6 +544,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         // pass the check and then interleave on a serial driver.
         if (running) return { ok: false, reason: "a prompt is already running on this session" };
         running = true;
+        busy = false;
         try {
           if (resumed !== null) await reconcileOnResume();
           const limit = driver.runLimitEnding;
@@ -568,7 +572,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           // the log has an open turn nothing may build on. The text may look
           // complete; the run it came from is not.
           if (status === "failed") {
-            return { ok: false, reason: "driver failed; the session log has an open turn" };
+            return { ok: false, reason: "driver failed; the session log has an open turn", ...(busy ? { failureCodes: [RECORDS_BUSY] } : {}) };
           }
           // Output with no provenance is not output this surface will hand on:
           // quoting it to a client would launder it into whatever the client signs.
@@ -584,7 +588,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
             || !knownEndings.some(reason => reason === ending.reason));
           if (failed) {
             const diagnostics = (summary.diagnostics ?? []).filter(row => row.turn === failed.turn);
-            const failureCodes = diagnostics.map(row => row.guidance.code), dataFlow = diagnostics.filter(row => row.dataFlow).at(-1)?.dataFlow;
+            const failureCodes = [...diagnostics.map(row => row.guidance.code), ...(busy ? [RECORDS_BUSY] : [])], dataFlow = diagnostics.filter(row => row.dataFlow).at(-1)?.dataFlow;
             const residency = diagnostics.filter(row => row.residency).at(-1)?.residency;
             return { ok: false, reason: `signed turn ${failed.turn} ended ${failed.reason}; idle is not successful completion`,
               ...(failureCodes.length === 0 ? {} : { failureCodes }), ...(dataFlow === undefined ? {} : { dataFlow }), ...(residency === undefined ? {} : { residency }) };

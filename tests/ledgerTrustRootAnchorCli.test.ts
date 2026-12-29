@@ -93,8 +93,12 @@ describe("amc verify and the ledger trust root", () => {
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain("UNANCHORED");
     expect(result.output).not.toContain("Ledger verification PASSED");
-    // A machine that never committed the key set says it adopted it on trust (P1-08 review round 2).
-    expect(result.output).toContain("adopted unanchored (trust on first use)");
+    const warning = result.stderr.trimEnd().split("\n").at(-1);
+    expect(warning).toContain("This computer accepted the keys in");
+    expect(warning).toContain("for the first time. Someone who can edit this folder could have replaced them.");
+    expect(warning).toContain("Run `amc keys list` here and in a copy you trust. Check that the keys match.");
+    expect(result.stderr.match(/This computer accepted the keys/g)).toHaveLength(1);
+    expect(result.output).not.toContain("adopted unanchored");
   });
 
   it("names the substituted trust root when the pre-attack fingerprint is pinned with --expect-monitor", () => {

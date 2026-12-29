@@ -971,26 +971,6 @@
       "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission."
     },
     {
-      "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:6b55100d298f1973:1",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 445,
-      "call": "writeFileAtomic",
-      "source": "writeFileAtomic(join(bundleRoot, \"payload\", \"workspace.tar.gz.enc\"), encrypted.encrypted, 0o600);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission."
-    },
-    {
-      "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:53d79c3681863da2:2",
-      "path": "src/ops/backup/backupEngine.ts",
-      "line": 446,
-      "call": "writeFileAtomic",
-      "source": "writeFileAtomic(join(bundleRoot, \"payload.sha256\"), `${payloadSha}\\n`, 0o644);",
-      "status": "blocked-pending",
-      "targetPR": "R2b",
-      "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission."
-    },
-    {
       "siteId": "src/ops/backup/backupEngine.ts:writeFileAtomic:4a78eff785764991:1",
       "path": "src/ops/backup/backupEngine.ts",
       "line": 457,
@@ -1141,14 +1121,24 @@
       "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission."
     },
     {
-      "siteId": "src/ops/backup/beforeUpdate.ts:writeFileSync:f719538edf88a9cc:1",
-      "path": "src/ops/backup/beforeUpdate.ts",
-      "line": 73,
-      "call": "writeFileSync",
-      "source": "writeFileSync(target, buffer.subarray(0, count));",
+      "siteId": "src/ops/backup/copyWorker.ts:writeFileAtomic:17b3a0b1d5344fbe:1",
+      "path": "src/ops/backup/copyWorker.ts",
+      "line": 46,
+      "call": "writeFileAtomic",
+      "source": "writeFileAtomic(join(bundle, \"payload\", \"workspace.tar.gz.enc\"), encrypted, 0o600);",
       "status": "blocked-pending",
       "targetPR": "R2b",
-      "reason": "Before the first update, AMC copies the records of an older folder into a private folder of this computer, so that it can read them without changing the folder. The words do not change. Like the other steps that write a copy, it is not yet bound to signed storage admission."
+      "reason": "Backup creation packs the owner-selected workspace in a worker so that the console keeps answering. This step writes the locked payload and its digest to the private staging folder of the same backup. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission."
+    },
+    {
+      "siteId": "src/ops/backup/copyWorker.ts:writeFileAtomic:9e846cc122db1a0b:1",
+      "path": "src/ops/backup/copyWorker.ts",
+      "line": 47,
+      "call": "writeFileAtomic",
+      "source": "writeFileAtomic(join(bundle, \"payload.sha256\"), payloadSha + \"\\n\", 0o644);",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "Backup creation packs the owner-selected workspace in a worker so that the console keeps answering. This step writes the locked payload and its digest to the private staging folder of the same backup. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission."
     },
     {
       "siteId": "src/ops/otelExporter.ts:fetch:97311452f01c79be:1",

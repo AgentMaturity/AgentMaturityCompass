@@ -15,6 +15,7 @@ import { changeSettings } from "../../src/settings/settingsStore.js";
 import { chatCommandLimits, usualSteps, usualThinking } from "../../src/setup/nativeChatDefaults.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../../src/setup/nativeInteractiveSession.js";
+import { chatToContinue } from "../../src/setup/nativeChatContinue.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
@@ -178,6 +179,68 @@ describe("amc chat", () => {
     const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
     expect(flagIn(talked, "--max-steps")).toEqual(["128", "8", "128"]);
     expect(talked.said).toContain("Limits per question: 128 steps.");
+  }, 60_000);
+
+  test.each(["--session", "--continue", "--as-begun"])("%s keeps the chat limits for a copy until /new", async which => {
+    changeSettings(THIS_COMPUTER, { "chat.steps": 20, "chat.command-time": 5, "chat.command-output": "16", "chat.stop-tokens": 10000, "rules.refusals": 1 });
+    seedChat(at.project, "earlier", "Before?", "Yes.", { settings: { ...CLAUDE, maxSteps: "1", commandMinutes: "2", commandOutputKb: "32", stop: "max-tokens:3130 max-turns:9 denials:3" } });
+    const start = which === "--as-begun" ? { forkFrom: "earlier", asBegun: true as const }
+      : which === "--session" ? { session: "earlier" }
+      : await chatToContinue({ log: vi.fn(), error: vi.fn(), fail: vi.fn() }, {}, { workspace: at.project, agentId: "default" });
+    expect(start).not.toBeNull();
+    const model = which === "--as-begun" ? CLAUDE.model : "claude-sonnet-5";
+    const talked = await talk(runNativeInteractiveSession, at, ["/status", "/status all", "Go on", "/new", "New"], { ...CLAUDE, ...start, model });
+    expect(flagIn(talked, "--fork-from")).toEqual(["earlier", undefined]);
+    expect(flagIn(talked, "--max-steps")).toEqual(["1", "20"]);
+    expect(flagIn(talked, "--command-minutes")).toEqual(["2", "5"]);
+    expect(flagIn(talked, "--command-output-kb")).toEqual(["32", "16"]);
+    expect(talked.runs.map(run => run.flatMap((word, i) => word === "--stop" ? [run[i+1]] : []).sort())).toEqual([
+      ["denials:1", "max-tokens:3130", "max-turns:9", "uncounted:about"], ["denials:1", "max-tokens:10000", "uncounted:about"]
+    ]);
+    expect(talked.said.match(/Limits per question: 1 step\./g)).toHaveLength(2);
+    expect(talked.said.match(/max-tokens:3130/g)).toHaveLength(2);
+    expect(talked.said.match(/Limits per command: 2 minutes, 32 KB of output\./g)).toHaveLength(2);
+  }, 60_000);
+
+  test("a copy going from a local AI to a priced model takes the usual price and the smaller token stop", async () => {
+    changeSettings(THIS_COMPUTER, { "chat.stop-usd": 2, "chat.stop-tokens": 10000, "chat.steps": 20, "chat.command-time": 5 });
+    seedChat(at.project, "earlier", "Before?", "Yes.", { provider: "ollama", model: "local", settings: { ...OLLAMA, maxSteps: "3", commandMinutes: "2", stop: "max-tokens:13000 max-turns:4" } });
+    const copy = { provider: "anthropic", model: "claude-haiku-5-5", session: "earlier" };
+    const first = await talk(runNativeInteractiveSession, at, ["Read"], copy);
+    expect(flagIn(first, "--max-steps")).toEqual(["3"]);
+    expect(first.runs[0]).toEqual(expect.arrayContaining(["max-cost-usd:2", "max-tokens:10000", "max-turns:4"]));
+    expect(first.runs[0]).not.toContain("max-tokens:13000");
+    const named = await talk(runNativeInteractiveSession, at, ["Read"], { ...copy, maxSteps: "6", commandMinutes: "3", stop: ["max-tokens:16000"] });
+    expect(flagIn(named, "--max-steps")).toEqual(["6"]);
+    expect(flagIn(named, "--command-minutes")).toEqual(["3"]);
+    expect(named.runs[0]).toEqual(expect.arrayContaining(["max-cost-usd:2", "max-tokens:16000", "max-turns:4"]));
+    const once = await talk(runNativeInteractiveSession, at, ["Read"], { ...copy, set: ["chat.steps=5", "chat.command-time=1", "chat.stop-tokens=17000"] });
+    expect(flagIn(once, "--max-steps")).toEqual(["5"]);
+    expect(flagIn(once, "--command-minutes")).toEqual(["1"]);
+    expect(once.runs[0]).toEqual(expect.arrayContaining(["max-cost-usd:2", "max-tokens:17000", "max-turns:4"]));
+    const fresh = await talk(runNativeInteractiveSession, at, ["Read"], { ...copy, session: undefined, forkFrom: "earlier" });
+    expect(flagIn(fresh, "--max-steps")).toEqual(["20"]);
+    expect(flagIn(fresh, "--command-minutes")).toEqual(["5"]);
+    expect(fresh.runs[0]).toEqual(expect.arrayContaining(["max-cost-usd:2", "max-tokens:10000"]));
+    expect(fresh.runs[0]).not.toContain("max-turns:4");
+    const later = await talk(runNativeInteractiveSession, at, [], { ...copy, session: undefined, forkFrom: "earlier" });
+    const line = later.lines.find(one => one.includes("--fork-from earlier"));
+    expect(line).toContain("--max-steps 20");
+    expect(line).not.toContain("--as-begun");
+  }, 60_000);
+
+  test("a copy after /model keeps its own token stop and takes the price limit for a paid AI", async () => {
+    changeSettings(THIS_COMPUTER, { "chat.stop-usd": 2, "chat.stop-tokens": 10000 });
+    seedChat(at.project, "earlier", "Before?", "Yes.", { ...OLLAMA, settings: { ...OLLAMA, maxSteps: "3", stop: "max-tokens:3130" } });
+    vi.stubGlobal("fetch", async () => Response.json({ data: [], has_more: false }));
+    try {
+      const result = await talk(runNativeInteractiveSession, at, ["/model anthropic claude-haiku-5-5", "y", "Read"], { ...OLLAMA, session: "earlier" });
+      expect(flagIn(result, "--model")).toEqual(["claude-haiku-5-5"]);
+      expect(flagIn(result, "--fork-from")).toEqual(["earlier"]);
+      expect(flagIn(result, "--max-steps")).toEqual(["3"]);
+      expect(result.runs[0]).toEqual(expect.arrayContaining(["max-cost-usd:2", "max-tokens:3130"]));
+      expect(result.runs[0]).not.toContain("max-tokens:10000");
+    } finally { vi.unstubAllGlobals(); }
   }, 60_000);
 
   test("leaves the level up to DeepSeek unless the person chose one", async () => {

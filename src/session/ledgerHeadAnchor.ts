@@ -28,8 +28,9 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { basename, join } from "node:path";
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { highWaterIds, highWaterKey, highWaterPath, readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
+import { openEvidenceReader } from "../ledger/ledgerConnection.js";
 import { indexAnchoredPath, nativeWorkspacePath, otherAnchoredPaths, ownHeadScope, pathRecordKey, splitFrom } from "./ledgerHeadPaths.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
@@ -335,7 +336,7 @@ export function readStoreHead(workspace: string, backend: HeadAnchorBackend, mar
   }
   if (!containedExists(workspace, SQLITE_PATH)) return { count: 0, last: undefined, atMark: undefined };
   for (const suffix of ["-wal", "-shm", "-journal"]) containedExists(workspace, SQLITE_PATH + suffix);
-  const db = new Database(join(workspace, SQLITE_PATH), { readonly: true, fileMustExist: true, timeout: 100 });
+  const db = openEvidenceReader(workspace, 100);
   try {
     return db.transaction(() => {
       const history = sqliteStoreHistory(db);

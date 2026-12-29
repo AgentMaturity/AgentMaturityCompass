@@ -733,8 +733,8 @@ export function capturePassportInitialization(workspace: string, options: Passpo
   } });
 }
 /** The explicit init path (`amc passport init`): it witnesses the policy, unlike the lazy readers. */
-export async function passportPolicyForApiAsync(workspace: string, options: PassportPublicationOptions = {}) {
-  const loaded = await loadPassportPolicyAttemptAsync(workspace, { ...options });
+export async function passportPolicyForApiAsync(workspace: string, options: PassportPublicationOptions = {}): Promise<ReturnType<typeof passportPolicyForApi>> {
+  const loaded = await loadPassportPolicyAttemptAsync(workspace, options, "init");
   loaded.assertCurrent(); witnessConfiguration(workspace, PASSPORT_POLICY_CONFIGURED, passportPolicyPath(workspace));
   const signature = verifyPassportPolicySignature(workspace); loaded.assertCurrent();
   return { policy: loaded.policy, signature };

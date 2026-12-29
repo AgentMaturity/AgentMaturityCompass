@@ -9,6 +9,7 @@ import { stopWords, wayPast } from "./stopAt.js";
 import { takingOver } from "./takeOver.js";
 import { moment } from "./turns.js";
 
+const WRITING = "Another program is writing to this folder's records.";
 const KEPT = "Your words are kept.";
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }], ON = ["Go on in a new chat", { act: "go-on-new" }];
@@ -22,6 +23,8 @@ const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-
 /** kind: ({ ai, other, text, why, returnsAt, pictures, closed, longer }) => [what happened, what is true now and what to do, the one
  *  press that helps] */
 const FAILS = {
+  busyStart: () => [WRITING, `For this request, AMC sent nothing to an AI. ${KEPT}`, AGAIN],
+  busyRecords: () => [WRITING, "Check the chat record first. Try again when the other program finishes.", AGAIN],
   aiRules: ({ owner }) => [rulesNotice, KEPT, owner ? HOUSE : CHOOSE],
   amc: () => ["AMC does not answer.", `${KEPT} AMC may have stopped, or it is starting again.`, AGAIN],
   out: () => ["You are signed out.", `${KEPT} Sign in, and send them then.`,
@@ -148,6 +151,8 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
+  AMC_RECORDS_BUSY: "busyRecords", AMC_RECORDS_BUSY_BEFORE_SEND: "busyStart",
+  NATIVE_AMC_RECORDS_BUSY: "busyRecords", NATIVE_AMC_RECORDS_BUSY_BEFORE_SEND: "busyStart",
   NATIVE_INPUT_INVALID: "message", NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way", COPY_REFUSED: "copy", NATIVE_COPY_REFUSED: "copy",
   NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
   NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
@@ -242,6 +247,7 @@ export function endedBadly(task, turn) {
   if (end === "blocked") return task.handed && !task.handed.answered ? null : "rule"; // an answer that hands something over ends in the same way
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
   if (state === "failed" && history?.status === "not-started") {
+    if (error === `${WRITING} For this request, AMC sent nothing to an AI. Try again when the other program finishes.`) return "busyStart";
     return NEVER_BEGAN.find(([words]) => words.test(error))?.[1] ?? "unstarted";
   }
   if (state === "failed") return end ? "unknown" : "restarted";

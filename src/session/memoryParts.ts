@@ -9,7 +9,7 @@ import { readEventPayload } from "./eventPayload.js";
 import { parseRequestHeaderMeta } from "./requestHeaderMeta.js";
 import { sessionContextAccounting } from "./sessionContextAccounting.js";
 import { describeMeasuredLiveEntries } from "./surfaceCompaction.js";
-import { compactionReceipt, isFencedModelSummary } from "./surfaceCompactionValidation.js";
+import { compactionReceipt, isAnswerLeftOut, isFencedModelSummary, type SurfaceCompactionReceipt } from "./surfaceCompactionValidation.js";
 import type { TrustContext } from "../trust/trustContext.js";
 
 /** One short form that the AI wrote. `message`: the number of the person's message that it came after. */
@@ -22,6 +22,8 @@ export interface ChatMemory {
   readonly shortened: readonly ShortForm[];
   /** The message whose short form a person put in the place of the older part, the last one. */
   readonly placed: number | null;
+  /** One receipt per earlier answer, grouped by the message that needed room. A short form keeps this history. */
+  readonly answersLeftOut?: readonly { readonly message: number; readonly count: number }[];
   /** The steps of the answers that took more than {@link LONG_STEPS}, by the number of their message. */
   readonly long: readonly { readonly message: number; readonly steps: number }[];
 }
@@ -30,11 +32,14 @@ const LONG_STEPS = 8;
 /** The page shows the last ones. All of them stay in the record. */
 const MOST_SHORT_FORMS = 200;
 
-/** A receipt that holds a short form. The other receipts only took something out. */
-export function isShortForm(row: EvidenceEvent): boolean {
-  if (row.event_type !== "loop/compact") return false;
-  try { const receipt = compactionReceipt(row); return receipt.v === 2 && receipt.summarizer !== undefined; } catch { return false; }
+function receiptOf(row: EvidenceEvent): SurfaceCompactionReceipt | null {
+  if (row.event_type !== "loop/compact") return null;
+  try { return compactionReceipt(row); } catch { return null; }
 }
+
+/** A receipt that holds a short form. The other receipts only took something out. */
+const hasSummary = (mark: SurfaceCompactionReceipt | null): boolean => mark?.v === 2 && mark.summarizer !== undefined;
+export function isShortForm(row: EvidenceEvent): boolean { return hasSummary(receiptOf(row)); }
 
 const PLACED = /^A person put the short form of message (\d{1,7}) in its place, part (\d{1,7}) of (\d{1,7})$/;
 export const placedReason = (message: number, part: number, parts: number): string =>
@@ -45,25 +50,25 @@ function placedMessage(reason: string): number | null {
   return message !== undefined && part === parts ? Number(message) : null;
 }
 
-function placedBy(row: EvidenceEvent): number | null {
-  try { const { mode, reason } = compactionReceipt(row); return mode === "drop" ? placedMessage(reason) : null; } catch { return null; }
-}
-
 /** `messages`: the numbers of the person's messages by their rows. */
 export function memoryOf(rows: readonly EvidenceEvent[], messages: ReadonlyMap<string, number | null> = new Map()): ChatMemory {
   const { turns, contextWindowTokens } = sessionContextAccounting(rows);
   const header = rows.filter(row => row.event_type === "request/header").at(-1);
   const shortened: ShortForm[] = [];
-  const steps = new Map<number, number>();
+  const steps = new Map<number, number>(), leftOut = new Map<number, number>();
   let message: number | null = null, placed: number | null = null;
   for (const row of rows) {
     message = messages.get(row.id) ?? message;
     if (row.event_type === "step/start" && message !== null) steps.set(message, (steps.get(message) ?? 0) + 1);
-    if (row.event_type === "loop/compact") placed = placedBy(row) ?? placed;
-    if (isShortForm(row)) shortened.push({ at: row.ts, summaryEventId: row.id, message });
+    const mark = receiptOf(row);
+    if (!mark) continue;
+    if (mark.mode === "drop") placed = placedMessage(mark.reason) ?? placed;
+    if (message !== null && isAnswerLeftOut(mark)) leftOut.set(message, (leftOut.get(message) ?? 0) + 1);
+    if (hasSummary(mark)) shortened.push({ at: row.ts, summaryEventId: row.id, message });
   }
   return { used: turns.filter(turn => turn.lastPromptTokens !== null).at(-1)?.lastPromptTokens ?? null,
     size: contextWindowTokens ?? (header && parseRequestHeaderMeta(header.meta_json)?.modelMetadata?.contextWindowTokens) ?? null, shortened: shortened.slice(-MOST_SHORT_FORMS), placed,
+    ...(leftOut.size && { answersLeftOut: Array.from(leftOut, ([message, count]) => ({ message, count })) }),
     long: [...steps].flatMap(([one, count]) => count > LONG_STEPS ? [{ message: one, steps: count }] : []).slice(-MOST_SHORT_FORMS) };
 }
 

@@ -37,7 +37,7 @@ The Studio form uses `POST /api/v1/agents/proposals` with an owner session and b
 | `azure-openai` | Chat Completions on Azure's v1 surface, `azure-openai-chat@2` | none: `--base-url https://<resource>.openai.azure.com/openai` | none: `--credential` required (a default reference is admitted only against a provider's own documented origin, and Azure has none) | Authenticates with the `api-key` header, no bearer, no `api-version` query (the registry refuses a query string). |
 | `gemini`, `gemini-audio` | `generateContent` SSE, `gemini-generate-content@1`/`@2` | `https://generativelanguage.googleapis.com` | `GEMINI_API_KEY` | Implicit caching reported; explicit `cachedContent` refused. |
 | `deepseek` | native Chat wire, `deepseek-chat@3` | `https://api.deepseek.com` | `DEEPSEEK_API_KEY` | Thinking with full-text replay beside tools; cache hit/miss partition. |
-| `ollama` | `/api/chat` NDJSON, `ollama-chat@1` | `http://127.0.0.1:11434` | none | Credential optional; `think` supported. |
+| `ollama` | `/api/chat` NDJSON, `ollama-chat@2` | `http://127.0.0.1:11434` | none | Credential optional; `think` supported. |
 | `groq` | Chat Completions dialect, `openai-compatible-chat@2` | `https://api.groq.com/openai` | `GROQ_API_KEY` | |
 | `mistral` | same | `https://api.mistral.ai` | `MISTRAL_API_KEY` | |
 | `xai` | same | `https://api.grok.com` | `XAI_API_KEY` | xAI's documentation names this address since it moved from `https://api.x.ai`. To keep the old one, pass `--base-url https://api.x.ai --credential XAI_API_KEY`. |

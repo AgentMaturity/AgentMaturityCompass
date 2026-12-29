@@ -461,12 +461,19 @@ it.each([
   const inbox = vi.spyOn(approvals, "listApprovalInbox").mockReturnValue(Array.from({ length: count }, () => ({ status: "PENDING" } as import("../src/approvals/approvalInbox.js").ApprovalInboxItem)));
   const lines: string[] = [];
   vi.spyOn(process.stdout, "write").mockImplementation(text => { lines.push(String(text)); return true; });
-  await printUpSummary(workspace, { pid: process.pid, startedTs: Date.now(), host: "127.0.0.1", currentAgent: agentId,
-    apiPort: 51327, gatewayPort: 0, proxyPort: 0, dashboardPort: 0, logFile: "", vaultUnlocked: true, untrustedConfig: false }, true, false);
+  const state = { pid: process.pid, startedTs: Date.now(), host: "127.0.0.1", currentAgent: agentId,
+    apiPort: 51327, gatewayPort: 0, proxyPort: 0, dashboardPort: 0, logFile: "", vaultUnlocked: true, untrustedConfig: false };
+  await printUpSummary(workspace, state, true, false);
   expect(inbox).toHaveBeenCalledWith(expect.objectContaining({ workspace, agentId, status: "PENDING" }));
   expect(lines[0]).toBe(`${requests} for your yes.\n`);
   expect(lines[1]).toContain(sentence);
   expect(lines[1]?.startsWith("desk: ")).toBe(agentId === "desk");
   expect(lines[1]?.trim()).toMatch(new RegExp(command + "$"));
   expect(lines.join("")).not.toContain("--agent default");
+  if (kind === "first") {
+    lines.length = 0;
+    expect(await printUpSummary(workspace, state, false, false, true)).toBe(false);
+    expect(lines.join("")).not.toContain("Measure now");
+    expect(lines.join("")).toContain("Nothing waits for your yes.");
+  }
 });

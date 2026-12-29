@@ -12,12 +12,14 @@ import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, ren
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { SUMMARY_SECTIONS } from "../agent/compaction/summaryPrompt.js";
 import { redactCompactionReplacement } from "../dataflow/redactingSession.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { readEventPayload } from "./eventPayload.js";
 import { readNativeSessionEvents } from "./readNativeSessionEvents.js";
 import { extractEnvelope } from "./sessionTypes.js";
+import { compactionReceipt, isAnswerLeftOut } from "./surfaceCompactionValidation.js";
 
-export interface DraftRoute { readonly provider?: string; readonly model?: string; readonly baseUrl?: string; readonly credential?: string; readonly credentialsHome?: string; readonly credentialsFile?: string }
+export interface DraftRoute { readonly provider?: string; readonly model?: string; readonly baseUrl?: string; readonly credential?: string; readonly credentialsHome?: string; readonly credentialsFile?: string; readonly contextWindow?: string }
 /** `words`: the fork copies only the words of the parent (./forkWords.ts). */
 interface DraftWay { readonly keep?: string; readonly words?: boolean | "written" }
 type RunCommand = (args: readonly string[], input: string) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr">;
@@ -58,25 +60,30 @@ function checkOut(root: string, out: string | undefined, id: string, force: bool
 /** Every assistant text block of the fork's last turn (the draft turn), in order. */
 // ponytail: a step the loop asked again after a cut-off reply keeps both attempts' text; skipping failed requests as
 // runReport.ts does is the upgrade.
-function draftTurnText(workspace: string, forkSessionId: string): string {
-  const rows = readNativeSessionEvents(workspace, forkSessionId);
+function draftTurnText(workspace: string, forkSessionId: string): { reply: string; leftOut: number } {
+  const rows = readNativeSessionEvents(workspace, forkSessionId).map(row => evidenceWithOpenedMetadata(workspace, row));
   const turn = rows.filter(row => row.event_type === "turn/start").map(row => extractEnvelope(row.meta_json)?.turn).at(-1);
   const texts = rows.filter(row => row.event_type === "assistant/block" && extractEnvelope(row.meta_json)?.turn === turn
     && (JSON.parse(row.meta_json) as { blockKind?: unknown }).blockKind === "text").map(row => readEventPayload(workspace, row))
     .flatMap(read => read.status === "ok" ? [read.bytes.toString("utf8")] : []);
   if (turn === undefined || texts.length === 0) throw new Error("The draft turn returned no reply. Nothing was written.");
-  return texts.join("\n\n");
+  const leftOut = rows.filter(row => {
+    if (row.event_type !== "loop/compact" || extractEnvelope(row.meta_json)?.turn !== turn) return false;
+    return isAnswerLeftOut(compactionReceipt(row));
+  }).length;
+  return { reply: texts.join("\n\n"), leftOut };
 }
 
 /** The run that asks for the draft, and what it reads. A caller that can stop a program starts it itself (/compact in the chat). */
 export function handoffDraftRun(parentSessionId: string, route: DraftRoute, how: DraftWay = {}): { readonly args: readonly string[]; readonly input: string } {
   const flags = [["--provider", route.provider], ["--model", route.model], ["--base-url", route.baseUrl], ["--credential", route.credential],
-    ["--credentials-home", route.credentialsHome], ["--credentials-file", route.credentialsFile]].flatMap(([flag, value]) => value === undefined ? [] : [flag!, value]);
+    ["--credentials-home", route.credentialsHome], ["--credentials-file", route.credentialsFile], ["--context-window", route.contextWindow]]
+    .flatMap(([flag, value]) => value === undefined ? [] : [flag!, value]);
   return { input: handoffDraftPrompt(how.keep), args: ["agent-loop", "run", "--fork-from", parentSessionId, ...(how.words === undefined || how.words === false ? [] : how.words === "written" ? ["--fork-words", "--leave-steps"] : ["--fork-words"]), "--tools", "none", "--json", ...flags, "--", "-"] };
 }
 
 /** One ordinary turn in a new fork of the parent, through the run command; throws with the run's own refusal. */
-function forkTurn(workspace: string, parentSessionId: string, route: DraftRoute, run: RunCommand): { readonly forkSessionId: string; readonly reply: string } {
+function forkTurn(workspace: string, parentSessionId: string, route: DraftRoute, run: RunCommand): { readonly forkSessionId: string; readonly reply: string; readonly leftOut: number } {
   const { args, input } = handoffDraftRun(parentSessionId, route), child = run(args, input);
   if (child.status !== 0) {
     const said = (child.stderr ?? "").trim().split(/\r?\n/).filter(Boolean).slice(-3).join(" ");
@@ -86,13 +93,13 @@ function forkTurn(workspace: string, parentSessionId: string, route: DraftRoute,
   const stdout = (child.stdout ?? "").trim(), start = stdout.lastIndexOf("\n{"); // the run prints one JSON summary, indented
   const summary = JSON.parse(start < 0 ? stdout || "{}" : stdout.slice(start + 1)) as { sessionId?: unknown };
   if (typeof summary.sessionId !== "string") throw new Error("The draft turn returned no session. Nothing was written.");
-  return { forkSessionId: summary.sessionId, reply: draftTurnText(workspace, summary.sessionId) };
+  return { forkSessionId: summary.sessionId, ...draftTurnText(workspace, summary.sessionId) };
 }
 
 /** Writes the redacted draft 0600; with `force`, a new file renamed over the old one. Returns the path and the fork. */
 export function writeHandoffDraft(workspace: string, parentSessionId: string,
   options: { readonly out?: string; readonly force?: boolean; readonly route: DraftRoute; readonly log: (line: string) => void },
-  run?: RunCommand): { readonly path: string; readonly forkSessionId: string } {
+  run?: RunCommand): { readonly path: string; readonly forkSessionId: string; readonly leftOut?: number } {
   if (!SESSION_ID.test(parentSessionId)) refuse("That is not a session id.");
   if (options.route.provider === undefined) refuse("note-draft runs one model turn: name its route with --provider <id> and --model <model> (--provider stub for a synthetic run).");
   const root = realpathSync(workspace);
@@ -109,5 +116,5 @@ export function writeHandoffDraft(workspace: string, parentSessionId: string,
   catch (error) { closeSync(fd); rmSync(temp, { force: true }); throw error; }
   closeSync(fd);
   if (temp !== target.path) renameSync(temp, target.path); // --force: a new inode, never a write through the old one
-  return { path: target.path, forkSessionId: drafted.forkSessionId };
+  return { path: target.path, forkSessionId: drafted.forkSessionId, ...(drafted.leftOut > 0 ? { leftOut: drafted.leftOut } : {}) };
 }

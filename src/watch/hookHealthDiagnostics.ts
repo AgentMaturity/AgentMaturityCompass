@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { codingHookProviders } from "./codingHookProviders.js";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -9,6 +9,7 @@ import {
   type HookIntegrationProvider,
 } from "../adapters/hookIntegration.js";
 import { verifyEvidenceEventIntegrity, type EvidenceLedgerReader } from "../ledger/ledger.js";
+import { openEvidenceReader } from "../ledger/ledgerConnection.js";
 import type { EvidenceEvent } from "../types.js";
 import { vaultStatus } from "../vault/vault.js";
 import { hookActionEvidenceMetaSchema } from "./hookActionLifecycle.js";
@@ -230,7 +231,7 @@ export function inspectAllHookHealth(workspace: string): HookReport {
 function inspectMany(workspace: string, providers: HookIntegrationProvider[]): HookHealthDiagnostic[] {
   let db: Database.Database | undefined;
   function read() {
-    db = new Database(join(workspace, ".amc", "evidence.sqlite"), { readonly: true, fileMustExist: true });
+    db = openEvidenceReader(workspace);
     db.pragma("query_only = ON");
     db.exec("BEGIN");
     const reader: EvidenceLedgerReader = { workspace, db };

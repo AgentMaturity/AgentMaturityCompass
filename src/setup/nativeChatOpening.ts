@@ -93,6 +93,8 @@ export interface ChatOpening {
   readonly copy: boolean;
   /** The person named another AI, so the words may go along alone. */
   readonly written?: true;
+  /** In a chat from the page another AI gets the words alone even when the tools match. */
+  readonly browser?: true;
   /** What the person can do when there is no such copy. */
   readonly instead?: string;
   readonly words: string | null;
@@ -115,11 +117,13 @@ const limitsOf = ({ tools, onlyTools, stop, helpers, servers, maxSteps, commandM
 
 const inSentence = (provider: string, model: string | undefined): string => provider === "stub" ? "made-up answers" : model === undefined ? companyName(provider) : `${escapeTerminalControls(model)} (${companyName(provider)})`;
 
+/** "openai" names both ways to that company. The chat keeps the one it began with. */
+const sameCompany = (named: string, own: string): boolean => named === own || named === mainAi(own);
+
 /** A chat keeps the AI that it began with. When the person names another one, it goes on in a copy at once, as after /model. */
 function withNamedAi(options: NativeChatOptions, begun: ChatSettings, own: string, workspace: string, sessionId: string): ChatOpening {
   const named = options.provider === undefined ? own : companyNamed(options.provider) ?? options.provider, { model } = options;
-  // "openai" is the name of both ways to that company, and a chat goes on in its own.
-  const same = named === own || named === mainAi(own), provider = same ? own : named;
+  const same = sameCompany(named, own), provider = same ? own : named;
   if (same && (model === undefined || model === begun.model)) return { options: { ...options, provider }, saved: begun, copy: false, words: null };
   // Without a model, or with a company that AMC does not know, a list asks for the AI before this sentence. The line above names it then.
   const chosen = provider === "stub" || model !== undefined && companyNamed(provider) !== null ? `, with ${inSentence(provider, model)}` : "";
@@ -137,10 +141,14 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
   // A chat without tools has nothing to choose from.
   const kept = (saved: ChatSettings | null): ChatSettings | null => saved !== null && typed.tools === "none" ? { ...saved, onlyTools: undefined } : saved;
   if (browser) {
-    const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings?.provider;
+    const own = settings?.provider, named = options.provider === undefined ? own : companyNamed(options.provider) ?? options.provider;
+    const same = named === undefined || (own !== undefined && sameCompany(named, own));
     const sameModel = same && (options.model === undefined || options.model === settings?.model);
     const saved = settings === null || sameModel ? settings : same ? { ...settings, maxTokens: undefined } : limitsOf(settings);
-    return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: kept(saved), copy: options.session !== undefined, ...(same ? {} : { written: true }), words: BROWSER_COPY };
+    const asBegun = options.session !== undefined || options.asBegun === true;
+    const limits = asBegun ? {} : { stop: undefined, maxSteps: undefined, commandMinutes: undefined, commandOutputKb: undefined };
+    return { options: { ...options, ...(same && named !== own ? { provider: own } : {}), session: undefined, forkFrom: sessionId, ...(asBegun ? { asBegun: true } : {}) },
+      saved: kept(saved === null ? null : { ...saved, ...limits }), browser: true, copy: options.session !== undefined || !sameModel, ...(sameModel ? {} : { written: true }), words: BROWSER_COPY };
   }
   // `--fork-from` begins like a new chat with the words of the old one.
   if (options.session === undefined && options.asBegun !== true) return { options, saved: null, copy: false, words: null };

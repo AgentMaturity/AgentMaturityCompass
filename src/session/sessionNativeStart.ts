@@ -7,6 +7,9 @@ import { openSessionSealBoundary } from "./sessionSealBoundary.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { TrustListError } from "../trust/trustList.js";
 import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
+import { worthCheckingBeforeLock } from "../ledger/checkedRows.js";
+import { openLedger } from "../ledger/ledger.js";
+import { verifyNativeSessionStart } from "../ledger/ledgerVerification.js";
 import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError } from "../storage/blobs/blobKeys.js";
 import { historyAuthenticationRefusal, recordStartRefusal, TRUST_LIST_NEXT_STEP } from "./startRefusal.js";
 import { preLockAuthenticationHelps, verifySessionStartHistory } from "./sessionStartMark.js";
@@ -68,25 +71,30 @@ export function startSessionServiceStore(store: SessionEventStore, params: Sessi
   catch (error) { throw recordStartRefusal(store.workspace, params.sessionId, error); }
 }
 
-/**
- * Authenticates before the write lock, which also raises this machine's verified mark (sessionStartMark.ts); the
- * check repeated under the lock then reads only the rows written in between.
- */
-function authenticateBeforeLock(workspace: string): void {
+/** Incremental starts raise the mark before the lock. Full starts can warm the caches without publishing a mark. */
+function authenticateBeforeLock(workspace: string, incremental: boolean): void {
+  if (!incremental) {
+    try {
+      const ledger = openLedger(workspace, { readonly: true });
+      try {
+        if (worthCheckingBeforeLock(ledger)) verifyNativeSessionStart(workspace, { trust: startTrust(workspace) });
+      } finally { ledger.close(); }
+    } catch { /* The full check under the lock reports any failure. */ }
+    return;
+  }
   const { chain } = verifySessionStartHistory(workspace, startTrust(workspace));
   if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, startFindings(workspace, chain.errors));
 }
 
 function startThroughNativeCheck(store: SessionEventStore, params: SessionStoreStartParams): void {
   const sqlite = store instanceof SqliteSessionEventStore && !store.readOnly;
-  // Only when the check under the lock can then be incremental; a full check runs once, under the lock.
-  const early = sqlite && preLockAuthenticationHelps(store.workspace);
-  if (early && nativeStores.has(store)) authenticateBeforeLock(store.workspace);
+  const incremental = sqlite && preLockAuthenticationHelps(store.workspace);
+  if (sqlite && nativeStores.has(store)) authenticateBeforeLock(store.workspace, incremental);
   if (!sqlite || nativeStores.has(store) || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
     store.startSession(params);
     return;
   }
-  if (early) authenticateBeforeLock(store.workspace);
+  authenticateBeforeLock(store.workspace, incremental);
   // The native adapter takes an IMMEDIATE lock before authenticating its prefix and inserting this exact start.
   const { store: starter } = openNativeStartStore(store.workspace, "sqlite", params.sessionId);
   try { starter.startSession(params); }

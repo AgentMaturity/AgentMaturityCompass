@@ -502,3 +502,35 @@ test("a Git folder of its own stays in the copy while another file goes over", a
   expect((await onlyInCopy(place)).open).toEqual(["project"]);
   await expect(removeCopy(place, undefined, yes)).rejects.toThrow(/not take them over yet: project/);
 });
+
+test("an owner can leave a new Git folder and a linked Git folder in the copy", async () => {
+  const name = "projects", { ask, chat, password } = copyRequests(name);
+  expect((await ask("", { name })).status).toBe(201);
+  const top = copyTop(workspace, name), leave = ["empty", "linked"];
+  git("init", "-q", join(top, "empty"));
+  mkdirSync(join(top, "linked"));
+  writeFileSync(join(top, "linked", ".git"), `gitdir: ${join(workspace, ".git")}\n`);
+  writeFileSync(join(top, "invoice"), "ready");
+  const { body } = await ask("/work"), calls = vi.spyOn(backend, "run");
+  expect(await ask("/take-over", { chat, password, mark: body.data?.mark, leave })).toMatchObject({ status: 200, body: { data: { files: 1 } } });
+  const added = calls.mock.calls.map(([command]) => command).filter(command => command.includes("-A"));
+  expect(added.map(command => command.slice(command.lastIndexOf("--") + 1))).toEqual([["invoice"]]);
+  expect(readFileSync(join(workspace, "invoice"), "utf8")).toBe("ready");
+  for (const path of leave) {
+    expect(existsSync(join(workspace, path))).toBe(false);
+    expect(existsSync(join(top, path, ".git"))).toBe(true);
+  }
+  expect(await ask("/work")).toMatchObject({ body: { data: { open: leave } } });
+});
+
+test("a parent path cannot take over a file the owner left in the copy", async () => {
+  const { top, work, place } = await copy("leave-child");
+  rmSync(join(top, "menu"));
+  mkdirSync(join(top, "menu"));
+  writeFileSync(join(top, "menu", "later"), "stay");
+  writeFileSync(join(top, "today"), "ready");
+  const { mark } = await work();
+  await expect(takeOver(place, mark, undefined, yes, ["menu/later"])).rejects.toThrow(/changed while/);
+  expect(existsSync(join(workspace, "today"))).toBe(false);
+  expect(readFileSync(join(top, "menu", "later"), "utf8")).toBe("stay");
+});

@@ -10,7 +10,7 @@ import { talk } from "../../src/console/assets/chat/talk.js";
 import { turnsOf } from "../../src/console/assets/chat/turns.js";
 import { underField } from "../../src/console/assets/chat/ways.js";
 import { html } from "../../src/console/assets/look/html.js";
-import { overView } from "../../src/console/assets/preferences/over.js";
+import { over as setupCheck, overView } from "../../src/console/assets/preferences/over.js";
 
 const digest = "f".repeat(64), review = "Review working rules", old = "rules of an earlier AMC";
 const access = "The AI can read files only in ./workspace/. AMC only tries out file changes.";
@@ -88,6 +88,46 @@ test("a recorded refusal at a file outside the earlier list gives one way to rev
 
 const over = (rules: object, more = {}) => String(overView({ rules, ...more },
   (rows: { title: string; text: string; control: unknown }[]) => html`${rows.map(one => html`<li>${one.title} ${one.text} ${one.control}</li>`)}`));
+
+test.each(["remembered", "running", "empty", "unavailable"])("Settings checks the local AI offered in Chat (%s)", async state => {
+  const lm = { id: "lmstudio", local: true, address: "127.0.0.1:51471" };
+  const stored = state === "remembered" ? [{ provider: lm.id, model: "local" }] : [];
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === "amc-chat-ais" ? JSON.stringify(stored) : null });
+  vi.spyOn(api, "apiGet").mockResolvedValue({});
+  const read = vi.spyOn(api, "apiNativeRequest").mockImplementation(async path => {
+    if (path === "/api/v1/native-tasks/options") return { providers: [lm], start: { ais: [] } };
+    if (state === "unavailable") throw new Error("Cannot read programs");
+    return { programs: [{ provider: lm.id, models: state === "running" ? [{ id: "local" }] : [] }] };
+  });
+  const seen = await setupCheck.load(me(false));
+  expect(seen).not.toBeNull();
+  expect(over({}, seen!).includes("No AI is connected")).toBe(state === "empty");
+  if (state === "remembered") expect(read).toHaveBeenCalledTimes(1);
+  else expect(read).toHaveBeenCalledWith("/api/v1/a4/connections/keys", expect.objectContaining({
+    nativeCsrfToken: "visit", method: "POST", body: { action: "programs" }
+  }));
+});
+
+test("an owner with a local AI still sees earlier rules and the need for a second approver", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  vi.spyOn(api, "apiGet").mockImplementation(async path => {
+    if (path === "/api/v1/policy/ai-rules") return { data: { earlier: access } };
+    if (path === "/api/v1/console/house-rules") return { data: { approvals: {
+      kinds: { change: { twoPeople: true, roles: ["OWNER"] } }
+    } } };
+    if (path === "/users") return { users: [{ status: "ACTIVE", roles: ["OWNER"] }] };
+    return {};
+  });
+  vi.spyOn(api, "apiNativeRequest").mockImplementation(async path => {
+    if (path === "/api/v1/folders/here") return { state: "trusted" };
+    if (path === "/api/v1/native-tasks/options") return { providers: [{ id: "lmstudio", local: true }] };
+    return { programs: [{ provider: "lmstudio", models: [{ id: "local" }] }] };
+  });
+  const page = over({}, (await setupCheck.load(me(true)))!);
+  expect(page).toContain(review);
+  expect(page).toContain("Nobody else can say yes");
+  expect(page).not.toContain("No AI is connected");
+});
 
 test("Settings puts the earlier rules first and keeps five findings even when more need attention", () => {
   const page = over({ earlier: access, closed: { open: 12 } }, { ais: {}, copy: { lastBackupTs: null }, guard: { untrustedInputGuard: "off" },
