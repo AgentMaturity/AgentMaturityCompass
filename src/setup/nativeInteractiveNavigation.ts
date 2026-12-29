@@ -101,7 +101,7 @@ export function renderChatRow({ chat, name, ai }: NativeChatRow, now = Date.now(
   return escapeTerminalControls([name ?? "Chat without words to show", when(chat.updatedAt, now), `${chat.turns} answer${chat.turns === 1 ? "" : "s"}`,
     ...(ai === null ? [] : [ai.provider === "stub" ? "made-up answers" : oneLineText(ai.model, 60)]),
     ...(chat.waits === undefined ? [] : [WAITS[chat.waits]]),
-    ...(chat.state === "active" ? ["open in another window"] : chat.state === "sealed" ? ["closed"] : chat.state === "interrupted" ? ["broke off"] : [])].join(" · "));
+    ...(chat.state === "active" ? ["open in another window"] : chat.state === "sealed" ? ["finished"] : chat.state === "interrupted" ? ["broke off"] : [])].join(" · "));
 }
 
 const BROKE_OFF = "The last answer of this chat broke off. AMC puts its record in order with your next question.";
