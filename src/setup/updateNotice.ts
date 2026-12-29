@@ -195,8 +195,7 @@ export async function beforeCommandUpdate(path: string, command: Command): Promi
   if (opts.demo || opts.readOnly || opts.example === true || (!path && !opts.yes) || opts.dryRun || opts.status ||
     (!opts.apply && !opts.signConfig && !opts.relabelLegacy && !opts.approve && !opts.liveProbes &&
     (/(^| )(status|show|list|verify|health|healthcheck|ping|doctor|inspect|describe|diff|print|help|search|history|view|read|explain|check|info|get|tail|logs|version|providers|models|compare|guide|preview|validate|verify-[a-z-]+)$/.test(path)
-      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|inventory scan|passport card|rules (folders|propose|try)|vault (history review|unlock))$/.test(path)
-      || (path === "rules update" && opts.yes === undefined) // it shows the change first and signs later (updateBeforeSigning)
+      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|inventory scan|passport card|rules (folders|propose|try|update)|vault (history review|unlock))$/.test(path) // rules update looks first and signs later (updateBeforeSigning)
       || (path === "models address" && command.args.length < 2 && !opts.remove && !opts.reset && !opts.test)))) {
     const scope = commands.getStore();
     if (scope) scope.reading = true;
@@ -206,10 +205,10 @@ export async function beforeCommandUpdate(path: string, command: Command): Promi
 }
 
 /** A command that only looked until now is about to sign, so an earlier folder asks about its update here. True: that folder kept its keys closed at the start. */
-export async function updateBeforeSigning(workspace: string, path: string): Promise<boolean> {
+export async function updateBeforeSigning(workspace: string, path: string, opts: { readonly yes?: unknown }): Promise<boolean> {
   const earlier = readsEarlierWorkspace(workspace), scope = commands.getStore();
   if (scope) { scope.reading = false; dropCopies(scope); }
-  if (earlier && !await agreesToUpdate(path, {})) throw new Error("Nothing changed.");
+  if (earlier && !await agreesToUpdate(path, { yes: opts.yes })) throw new Error("Nothing changed.");
   return earlier;
 }
 

@@ -104,11 +104,11 @@ test("the terminal asks a question with no as its default in each direction", as
   terminal(true);
   vi.spyOn(process.stderr, "write").mockReturnValue(true);
   prompt.mockResolvedValueOnce({ yes: false }).mockResolvedValue({ yes: true });
-  expect(await cli("update")).toBe("Nothing changed.");
+  expect([await cli("update"), process.exitCode], "nobody signed").toEqual(["Nothing changed.", 1]);
   expect(prompt).toHaveBeenCalledWith([expect.objectContaining({ type: "confirm", default: false })]);
   expect(policy()).toBe(before);
   expect(await cli("update")).toContain("working rules");
-  expect(policy()).not.toBe(before);
+  expect([policy() === before, process.exitCode], "signed").toEqual([false, undefined]);
   expect(await cli("update", "--back")).toContain("earlier rules");
   expect(policy()).toBe(before);
   expect(prompt).toHaveBeenCalledTimes(3);
@@ -157,6 +157,24 @@ test("an earlier folder shows the review as it stands, and asks about its record
   expect(await typed("y\n")).toContain("AMC signed the working rules.");
   expect(version()).toBe(21);
   expect(policy()).not.toBe(before);
+});
+
+test("a script in an earlier folder updates the records only with the digest of this change", async () => {
+  enable();
+  const version = earlierRecords(), before = policy(), told: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((text) => { told.push(String(text)); return true; });
+  const script = (...args: string[]): Promise<string> => withCommandUpdates(async () => {
+    const command = new Command().option("--yes <digest>").exitOverride();
+    command.parse(args.filter((arg) => arg !== "--json"), { from: "user" });
+    await beforeCommandUpdate("rules update", command);
+    return await cli("update", ...args);
+  });
+  const { digest } = JSON.parse(await script("--json"));
+  expect(JSON.parse(await script("--yes", "a".repeat(64), "--json"))).toEqual({ ok: false, code: "RULES_CHANGED", message: "The rules changed while you read this. Look at the changes again." });
+  expect([version(), policy(), told.join(""), process.exitCode]).toEqual([20, before, "", 1]);
+  expect(JSON.parse(await script("--yes", digest, "--json"))).toMatchObject({ ok: true, signed: true, digest });
+  expect(version()).toBe(21);
+  expect(told.join("").split(updateMessage), "told once, without a question").toHaveLength(2);
 });
 
 test("an owner sees that a hand-written list stays, and reads again after a change", async () => {

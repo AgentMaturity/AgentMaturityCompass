@@ -342,7 +342,6 @@ export async function switchRules(input: { readonly workspace: string; readonly 
     const planned = reviewed(workspace, set);
     return { signed: false, set, digest: planned.digest, ...planned.seen, openRequestsThatEnd: planned.ends };
   }
-  if (process.env.AMC_NO_SIGN === "1") throw new RulesConflict("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   return withControlFileLockAsync({ root: join(workspace, ".amc"), name: "working-rules", operation: async () => {
     const planned = asSeen(workspace, set, approve);
     const eventId = await publish(workspace, ownerId, set, planned, allowed);
@@ -350,7 +349,9 @@ export async function switchRules(input: { readonly workspace: string; readonly 
   } });
 }
 
-function asSeen(workspace: string, set: RulesSet, approve: string): Switch {
+/** The change that the owner read. It throws when anything is different now, and where AMC signs nothing. */
+export function asSeen(workspace: string, set: RulesSet, approve: string): Switch {
+  if (process.env.AMC_NO_SIGN === "1") throw new RulesConflict("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   let planned: Switch;
   try { planned = reviewed(workspace, set); }
   catch (error) { throw error instanceof RulesConflict && error.code !== "RULES_NOT_TRUSTED" ? changed(error) : error; }

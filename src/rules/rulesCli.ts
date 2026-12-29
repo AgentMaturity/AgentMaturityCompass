@@ -1,5 +1,5 @@
 /** The rules in a terminal: the same view, the same question "Would this run?" and the same signed change as the page What an AI may do. */
-import { RulesConflict, switchRules, type RulesPreview, type RulesSigned } from "../governor/workingRules.js";
+import { asSeen, RulesConflict, switchRules, type RulesPreview, type RulesSigned } from "../governor/workingRules.js";
 import { namedOwnerRefusal } from "./ownYes.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -141,6 +141,7 @@ export async function updateRules(workspace: string, options: {
     approve = seen.digest;
   }
   checkOwner();
+  asSeen(workspace, input.set, approve); // opening can update the records of an earlier folder, so only for a digest that still fits
   await open();
   const change = await switchRules({ ...input, checkOwner, approve });
   const again = "If AMC asks you to trust the folder again, check amc trust workspace --status first. Review all changes before running amc trust workspace.";

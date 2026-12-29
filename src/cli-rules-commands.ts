@@ -106,7 +106,7 @@ function registerRuleChanges(rules: Command): void {
     .action((options: Json & { back?: boolean; yes?: string }) => answer(options, async workspace => {
       const { message, change, code } = await updateRules(workspace, { ...options, say, ...(process.stdin.isTTY && { ask }),
         open: async () => {
-          if (await updateBeforeSigning(workspace, "rules update")) { unlockWithPassphraseFile(workspace); unlockWithRememberedPassphrase(workspace); }
+          if (await updateBeforeSigning(workspace, "rules update", options)) { unlockWithPassphraseFile(workspace); unlockWithRememberedPassphrase(workspace); }
           await askBeforeSigning(workspace, "rules update", NOT_SIGNED);
         } });
       const ok = message !== NOT_SIGNED && code === undefined;
