@@ -71,7 +71,7 @@ export class EgressUnavailable extends Error {
 }
 
 /** What Node prints at each start because AMC sets NODE_USE_ENV_PROXY. It says nothing about the command. `node --test` repeats it behind "# " in its normal output. */
-const NODE_PROXY_NOTE = /^(?:# )?\(node:\d+\) \[UNDICI-EHPA\] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time\.\r?\n(?:(?:# )?\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n?)?/gmu;
+const NODE_PROXY_NOTE = /(?<![^\n])(# )?\(node:\d+\) \[UNDICI-EHPA\] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time\.\r?\n(?:\1\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)(?:\r?\n|$))?/gu;
 /** What a command printed, without that note. */
 export const withoutProxyNote = (output: string, proxy: ShellEgressProxy | null): string => proxy === null ? output : output.replace(NODE_PROXY_NOTE, "");
 

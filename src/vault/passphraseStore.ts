@@ -214,7 +214,7 @@ function sayWhyNotUsed(workspace: string, env: NodeJS.ProcessEnv): void {
   const gate = interactiveOperator({ workspace, env });
   if (gate.ok || (gate.reason !== "agent-marker" && gate.reason !== "agent-mode")) return;
   const entry = getRememberedVaultPassphrase(workspace, env);
-  if (entry !== null) process.stderr.write(`Vault passphrase remembered in ${rememberedLocation(entry.backend, env)} not used: ${operatorRefusalText(gate)}\n`);
+  if (entry !== null) process.stderr.write(`Remembered vault passphrase not used: ${operatorRefusalText(gate)}\n`);
 }
 
 /** Where the passphrase that unlocked `workspace` in this process was remembered, or null when it was not that one. */
