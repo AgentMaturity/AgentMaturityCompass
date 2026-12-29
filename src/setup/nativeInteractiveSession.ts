@@ -33,7 +33,7 @@ import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type N
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import type { ChatAiChange } from "./chat-commands/own.js";
 import { chatCopyFor, copyEnd, copyFlags, nothingWasSent, recordBroken, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
-import { BROWSER_COPY, chatBegun, openingOf, STEPS_STAY, type ChatOpening } from "./nativeChatOpening.js";
+import { addressBegun, BROWSER_COPY, chatBegun, openingOf, STEPS_STAY, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { inputSign, mode } from "./chat-commands/mode.js";
@@ -83,7 +83,7 @@ import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachAllowedFiles, attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { escapeExceptColour } from "../utils/terminalEscape.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
-import { isLoopbackHttp } from "../llm/loopbackHttp.js"; import { programHere } from "../llm/programAway.js";
+import { isLoopbackHttp } from "../llm/loopbackHttp.js"; import { programHere } from "../llm/programAway.js"; import { usualBase } from "../llm/workspaceAis.js";
 export type { NativeChatOptions };
 
 /** What a line of the person brings along beside its words. */
@@ -414,7 +414,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const placeOf = (provider: string | null | undefined) => provider === guide.provider ? { baseUrl: options.baseUrl, credential: options.credential } : { baseUrl: undefined, credential: undefined };
     /** The address and the key for these choices. Asks nothing. */
     const guideFor = async (choices: NativeChatOptions, baseUrl?: string): Promise<NativeFirstUseGuide> => {
-      const known = baseUrl === undefined ? [route.guide, guide].find(one => one.provider === choices.provider) : undefined;
+      const known = [route.guide, guide].find(one => one.provider === choices.provider && (baseUrl === undefined || baseUrl === (one.baseUrl ?? usualBase(choices.provider))));
       if (choices.provider && choices.model) await learnLocalModel(cwd, choices.provider, choices.model, baseUrl ?? known?.baseUrl ?? placeOf(choices.provider).baseUrl);
       if (known !== undefined) return { ...known, model: choices.model ?? known.model };
       const found = await inspectNativeFirstUse({ ...choices, workspace: cwd, agentId: guide.agentId, baseUrl, credential: undefined });
@@ -422,14 +422,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (found.status !== "ready") throw new Error(found.message);
       return found;
     };
-    const openChat = async ({ chat }: NativeChatRow, asked: boolean): Promise<void> => {
+    const openChat = async ({ chat, address }: NativeChatRow, asked: boolean): Promise<void> => {
       const itsCopy = copyToGoOnIn(cwd, chat.sessionId), { settings: kept, browser, asks } = chatBegun(cwd, chat.sessionId), copy = asked || browser, now = here(), was = forkFrom !== null && before !== null ? before : now;
       if (!copy) assertNativeInteractiveSelection(cwd, guide.agentId, chat);
       if (browser) say(BROWSER_COPY);
       const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), ...own }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId, asBegun: true as const } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }), ...(options.approvalMode === undefined && options.approveTools === undefined ? asks : {}) };
-      const found = await guideFor(choices);
+      const at = addressBegun(cwd, kept?.provider, address), found = await guideFor(choices, at);
       const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, model: found.model, tools }) : null;
-      choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null, itsCopy);
+      choose({ ...choices, ...(found.provider !== route.provider && placeOf(found.provider)), ...(at !== undefined && { baseUrl: found.baseUrl ?? undefined, credential: found.credential?.ref }) }, found, tools, kept?.servers ?? null, itsCopy);
       let its = how;
       if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, model: found.model, tools }); } catch (error) { ({ route, typed } = now); throw error; }
       smallAhead = null; if (chat.sessionId !== chatId()) repeats.otherChat(); // the same chat, or a copy of it, keeps its question

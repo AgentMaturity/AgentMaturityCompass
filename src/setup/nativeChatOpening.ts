@@ -2,6 +2,8 @@
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { askedBeforeAll } from "../harness/harnessRows.js";
+import { isLoopbackHttp } from "../llm/loopbackHttp.js";
+import { placeOf, usualBase } from "../llm/workspaceAis.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { ChangesRefused, chatHistory } from "../session/sessionRewindChanges.js";
 import { helperLimits } from "../settings/chat/helpers.js";
@@ -12,11 +14,13 @@ import { nativeTaskTools } from "../studio/nativeTaskTools.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { companyName, mainAi } from "../you/aboutYouCompanies.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 import { leaveUnfit } from "./nativeChatDefaults.js";
 import { loadChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
 import { companyNamed } from "./nativeFirstUseGuide.js";
 import { namedChats } from "./nativeInteractiveNavigation.js";
+import { addressesOf } from "./starterAddresses.js";
 
 export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
 /** What another AI does not get, when only the words of a chat go along. */
@@ -67,6 +71,23 @@ function choicesInRecord(workspace: string, sessionId: string): ChatSettings | n
     if (error instanceof ChangesRefused && error.code === "UNKNOWN") throw error;
     return null; // The chat's own start reads the same record and says what is wrong with it.
   }
+}
+
+/**
+ * The address on this computer where a chat asked its AI, when it may go on there by itself. As for a new chat, a record alone
+ * chooses none: it is the usual one, or one that this person used here (starterAddresses.ts). One that the folder names comes before both.
+ */
+export function addressBegun(workspace: string, provider: string | undefined, asked: string | undefined): string | undefined {
+  try {
+    if (provider === undefined || asked === undefined || !isLoopbackHttp(new URL(asked)) || placeOf(workspace, provider)?.own !== false) return undefined;
+    return asked === usualBase(provider) || addressesOf(terminalPerson(workspace)).some(used => used.provider === provider && used.baseUrl === asked) ? asked : undefined;
+  } catch { return undefined; } // The chat's own start reads the same files and says what is wrong with them.
+}
+
+/** Where this chat asked this AI, by its signed record. */
+function askedAt(workspace: string, sessionId: string, provider: string): string | undefined {
+  try { return chatHistory(workspace, sessionId).filter(row => row.event_type === "request/header").map(row => parseRequestHeaderMeta(row.meta_json)).find(one => one?.providerId === provider)?.physicalRoute?.baseUrl; }
+  catch { return undefined; } // As above.
 }
 
 /** Whether the person was asked before every step at the end of this chat. The signed row of its last answer says so, and for a chat of the browser its own record. */
@@ -154,5 +175,7 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
   if (options.session === undefined && options.asBegun !== true) return { options, saved: null, copy: false, words: null };
   const opening = settings?.provider === undefined ? { options, saved: settings, copy: false, words: null } : withNamedAi(options, settings, settings.provider, workspace, sessionId);
   const words = opening.copy || options.session === undefined || settings === null ? opening.words : `Continuing ${nameOf(workspace, sessionId)} with its original settings.`;
-  return { ...opening, saved: kept(opening.saved), words };
+  // Another AI of the same program answers at the same address. The usual one needs no word.
+  const own = settings?.provider, at = own === undefined || options.baseUrl !== undefined || opening.options.provider !== own ? undefined : addressBegun(workspace, own, askedAt(workspace, sessionId, own));
+  return { ...opening, ...(at !== undefined && at !== usualBase(own!) && { options: { ...opening.options, baseUrl: at } }), saved: kept(opening.saved), words };
 }
