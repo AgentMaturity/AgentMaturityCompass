@@ -1,5 +1,4 @@
 import * as setupPlans from "../src/a4/planTools.js";
-import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -102,7 +101,6 @@ const host = { write: vi.fn(), exit: vi.fn(), readStdin: vi.fn(), setUp: vi.fn()
 const code = process.exitCode;
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(process.env.AMC_HOME!, "ask-")));
-  writeFileSync(join(root, "diagram.png"), Buffer.from(IMAGE_PNG_BASE64, "base64"));
   mkdirSync(join(root, ".amc"));
   vi.resetAllMocks();
   vi.spyOn(process, "cwd").mockReturnValue(root);
@@ -158,8 +156,6 @@ test("a script cannot approve a tool or silently open an unanchored folder", asy
 });
 test("a slash in piped text stays data and a shape produces one JSON value", async () => {
   writeFileSync(join(root, "diagram.png"), imageInput().bytes);
-
-  writeFileSync(join(root, "diagram.png"), Buffer.from(IMAGE_PNG_BASE64, "base64"));
   io.input.mockResolvedValue("/example");
   io.shape.mockResolvedValue({ value: { ok: true }, problem: null, result: { exitCode: 0, record: null } });
   await runAsk(["-"], { tell: true, shape: "object", image: ["diagram.png"], instructions: "brief" }, host);

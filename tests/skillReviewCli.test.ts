@@ -12,7 +12,7 @@ import { registerNeutralImportCommands } from "../src/cli-import-commands.js";
 import { governedSkillCatalog } from "../src/skills/skillTiers.js";
 import { readClaudePluginManifest } from "../src/skills/claudePlugins.js";
 import { workspaceSkillRoots } from "../src/skills/skillTurn.js";
-import { readSkillTrust } from "../src/skills/skillTrustStore.js";
+import { readSkillTrust, reviewKey } from "../src/skills/skillTrustStore.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { skillToolState } from "../src/skills/skillToolGrant.js";
 import { unlockVault } from "../src/vault/vault.js";
@@ -523,7 +523,8 @@ describe("amc skills review without a name", () => {
     expect(err.join()).toContain("not this skill's current digest");
     expect(person.asked).toEqual([]);
     const current = held()[0]!.governance.treeSha256!;
-    expect(await amc("skills", "review", "birds", "--reject", current)).toContain("Recorded: rejected birds at digest " + current);
+    expect(await amc("skills", "review", "birds", "--reject", current)).toBe("Recorded: rejected birds. A change to any of its files needs a new review.");
+    expect(readSkillTrust()).toMatchObject({ reviews: { [reviewKey(file, current)]: { name: "birds", decision: "rejected", treeSha256: current } } });
     expect(person.asked).toEqual(["reject"]);
     expect(await amc("skills", "inbox")).toBe("No skill waits for you.");
     expect(await amc("skills", "list")).toContain("birds was stopped.");
