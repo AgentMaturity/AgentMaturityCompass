@@ -1,6 +1,6 @@
 // The message bar: the field, what goes along with the words, who answers, and one line that says where the words go.
 import { everyLine } from "./every.js";
-import { allow, refused } from "../look/parts/aiRules.js";
+import { wayOut, whyRefused } from "../look/parts/aiRules.js";
 import { getCurrentUser } from "../api.js";
 import { chosen } from "../choices.js";
 import { fileReview, RESTS, setupProblem } from "./setup.js";
@@ -8,7 +8,7 @@ import { agent, agentName } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { sendWords, sends } from "../look/keys.js";
-import { goesTo, madeUp, modelOf, nameOf, PDF, pickName, whyOlder } from "./ais.js";
+import { goesTo, madeUp, modelOf, nameOf, offerOf, PDF, pickName, whyOlder } from "./ais.js";
 import { payWords } from "./aiFacts.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
@@ -22,7 +22,7 @@ import { aboutScans } from "./officeFile.js";
 import { pageCard, pageWords } from "./pages.js";
 import { ownPicture } from "./pictures.js";
 import { surfacesPill } from "./surfaces/dock.js";
-import { busyButtons, busyLine, waitingList } from "./waiting.js";
+import { busyButtons, busyLine, moveList, waitingList } from "./waiting.js";
 import { changesLink } from "./workView.js";
 
 const TALLEST = 200; // pixels, as in chat.css
@@ -46,8 +46,10 @@ export function draft(open, page) {
     return ""; // no storage in this window
   }
 }
+const copies = new Map(); // the copy that takes the place of a chat, by the number of that chat, until the copy stands open here
 /** `page`: the address of the chat page, for another page that leaves words there. */
 export function keepDraft(open, text, page) {
+  if (copies.has(open)) keepDraft(copies.get(open), text, page);
   try {
     const id = key(open, page);
     if (!id) return;
@@ -55,6 +57,34 @@ export function keepDraft(open, text, page) {
   } catch {
     // The words still stand in the field.
   }
+}
+
+/* ---- words that go along: a chat that goes on in a copy, or that ended, has no place for them any more ---- */
+
+/** Two texts for one field: what stood there first, an empty line, and what comes now. The same words stand there once. */
+const both = (there, words) => (`\n\n${there}\n\n`.includes(`\n\n${words}\n\n`) ? there : [there, words].filter(Boolean).join("\n\n"));
+/** AMC made a copy of a chat. What stands in that chat, and what the person still types there, is the draft of the copy too: so the words are there however it opens. */
+export function goesOnIn(open, copy) {
+  copies.set(open, copy);
+  keepDraft(open, draft(open));
+}
+/** What stands in one chat, and the messages that wait there, go to another one. */
+export function moveWords(from, to) {
+  keepDraft(to, both(draft(to), draft(from)));
+  keepDraft(from, "");
+  moveList(from, to);
+}
+/** A chat opens. The words of the chat that goes on in it come along. `before`: the one that stood open. It says this itself after a reload, or when another window copied it. */
+export function wordsAlong(id, before) {
+  for (const [old, copy] of copies) if (copy === id) { copies.delete(old); moveWords(old, id); }
+  if (before?.continuedBy === id) moveWords(before.taskId, id);
+}
+/** Words come into the chat that stands open now. */
+export function bringWords(api, words) {
+  const typed = both(field()?.value ?? "", words);
+  write(typed);
+  keepDraft(api.state.open, typed);
+  api.set({ typed });
 }
 /** Puts words into the field. Its start value stays empty: so the frame takes them for typed words, and keeps them when it
  *  draws the page again. An empty field carries nothing on. */
@@ -135,7 +165,7 @@ const changing = ({ change, task, folder }) => change && html`<div class="c-wait
  */
 export const bar = (view, big) => {
   const { typed, ai, task, busy, stopping, folder, files, programs, submitting, settings } = view;
-  const problem = !ai?.helperId && setupProblem(view), ready = !problem || problem === RESTS;
+  const problem = !ai?.helperId && setupProblem(view), ready = !problem || problem === RESTS, offer = problem && offerOf(view.can, ai);
   const badFiles = files.some(file => file.type && !view.can?.providers?.find(p => p.id === ai?.provider)
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
   const queues = busy && !ai?.helperId && !view.readOnly, use = allowed(view), who = ai ? pickName(ai) : "Choose an AI";
@@ -158,7 +188,7 @@ export const bar = (view, big) => {
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", who, `Which AI answers: ${ai ? who : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, !ready || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && !ai?.helperId && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || ready && !busy && task?.pausedByPerson && html`<p class="c-goes">You paused this chat. It goes on when you send a message.</p>` || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && !ai?.helperId && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || ready && !busy && task?.pausedByPerson && html`<p class="c-goes">You paused this chat. It goes on when you send a message.</p>` || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === whyRefused(offer) && wayOut(offer, view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

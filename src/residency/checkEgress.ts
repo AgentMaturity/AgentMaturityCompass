@@ -12,13 +12,14 @@ import { sha256Hex } from "../utils/hash.js";
 import { loadDestinationRegistrySnapshot, loadPinnedResidencyProfile } from "./destinationRegistry.js";
 import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
-import { aiRoute, declaredAiMatches, ownerAi } from "./allowedAis.js";
+import { aiRoute, declaredAiMatches } from "./allowedAis.js";
+import { ownerAi, rowsFor } from "./destinationMatch.js";
 import { isDeviceDestination } from "./deviceDestination.js";
 import { addressRefusal, AIS_BROKEN, AIS_UNTRUSTED, OTHER_ADDRESS } from "../llm/workspaceAis.js";
 import { onlyAisRefusal } from "./onlyAis.js";
 import { stubProviderTransport, isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
-import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
+import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRegistryV1, type EgressChannel,
   type EgressDecision, type ResidencyControlResult, type ResidencyRuleV1 } from "./types.js";
 
 type Blocked = Extract<EgressDecision, { verdict: "blocked" }>;
@@ -127,13 +128,6 @@ function destinationUrl(input: CheckEgressInput): URL {
     return url;
   } catch { return block(input, "destination_unregistered", "invalid_destination_url"); }
 }
-const pathMatches = (path: string, prefix: string): boolean => prefix === "/" || path === prefix
-  || path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
-const hostMatches = (host: string, pattern: string): boolean => pattern.startsWith("*.")
-  ? host !== pattern.slice(2) && host.endsWith(`.${pattern.slice(2)}`) : host === pattern;
-const matches = (destination: DestinationRecordV1, channel: EgressChannel, url: URL): boolean => destination.channels.includes(channel)
-  && destination.match.hosts.some(pattern => hostMatches(url.hostname.toLowerCase(), pattern))
-  && (!destination.match.pathPrefixes || destination.match.pathPrefixes.some(prefix => pathMatches(url.pathname, prefix)));
 function known(values: readonly string[] | null | undefined): readonly string[] | null {
   return Array.isArray(values) && values.length > 0 && values.length <= 128
     && values.every(value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value)) ? values : null;
@@ -160,7 +154,7 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   const jurisdictions = known(state.facts?.jurisdictions);
   const applicable = state.registry.rules.filter(rule => (dataClasses === null || rule.appliesTo.dataClasses.some(value => dataClasses.includes(value)))
     && (jurisdictions === null || rule.appliesTo.jurisdictions.some(value => jurisdictions.includes(value))));
-  const destinations = state.registry.destinations.filter(destination => matches(destination, input.channel, url));
+  const destinations = rowsFor(state.registry.destinations, input.channel, url, input.providerId);
   if (destinations.length > 1) return block(input, "destination_unregistered", "destination_match_ambiguous", applicable);
   const destination = destinations[0];
   if (destination && ownerAi(destination) && !declaredAiMatches(input.workspace, destination, input.providerId, url))
@@ -296,8 +290,7 @@ function candidateStorage(workspace: string, profileSha256: string, held: boolea
 /** Read only the declared destination for review. A declaration does not prove runtime admission or location. */
 export function declaredStorageDestination(registry: DestinationRegistryV1) {
   if (!registry.profile) return null;
-  const url = new URL(registry.profile.storageUrl);
-  const found = registry.destinations.filter(row => matches(row, "storage", url));
+  const found = rowsFor(registry.destinations, "storage", new URL(registry.profile.storageUrl));
   return found.length === 1 ? found[0]! : null;
 }
 

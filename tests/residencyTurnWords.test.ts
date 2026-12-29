@@ -51,7 +51,7 @@ describe("a residency refusal of a model request, from the record to Studio's wo
     expect(words).toMatch(/^AMC's residency check refused a model provider request before it was sent: .+ amc residency init --file .+ No automatic retry was sent\.$/);
     expect(isResidencyTurnWords(words)).toBe(true);
     expect(isResidencyTurnWords("AMC could not finish this answer.")).toBe(false);
-    const unclean = "AMC could not finish this answer. Check the chat record before sending your message again.";
+    const unclean = "AMC could not finish this answer. Look on the page Evidence before you send your message again.";
     expect(nativeTurnFailureWords(refusal({ failureCodes: ["AMC_NATIVE_BUDGET_REFUSED"] }))).toBe(unclean);
     expect(nativeTurnFailureWords(refusal({ residency: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", reason: "a", detail: "b", channel: "elsewhere" } }))).toBe(unclean);
     expect(nativeTurnFailureWords(new Error("Residency egress blocked"))).toBe(unclean);

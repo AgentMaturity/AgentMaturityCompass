@@ -150,15 +150,18 @@ async function record({ workspace, signIn, io }: AnswerOptions, { request }: App
 export async function answerWaiting(options: AnswerOptions): Promise<void> {
   const { workspace, signIn, page, watch, io } = options;
   const seen = new Set<string>();
-  let answered = 0, toldOthers = -1, toldEmpty = false;
+  let answered = 0, toldOthers = "", toldEmpty = false;
   while (!io.stop.aborted) {
     const person = signIn?.actor().userId;
     // ponytail: --watch reads the whole list every two seconds; watch the folder of requests when that gets slow.
     const list = waitingList(workspace, person === undefined ? undefined : { workspace, principalId: `session:LOCAL_USER:${person}` }).items
       .filter(row => ["decide", "only_no", "unknown", "terminal"].includes(row.you));
-    const others = list.filter(forThePage).length, open = list.filter(row => !forThePage(row) && !seen.has(row.id));
-    if (others > 0 && others !== toldOthers) io.log(`${others === 1 ? "1 other thing waits" : `${others} other things wait`} on the page${page === null ? `. ${START}` : `: ${page}`}`);
-    toldOthers = others;
+    const others = list.filter(forThePage), open = list.filter(row => !forThePage(row) && !seen.has(row.id));
+    // A list of allowed AIs says here already which AIs and, where one is not the usual, which address.
+    const told = others.length === 0 ? "" : [`${others.length === 1 ? "1 other thing waits" : `${others.length} other things wait`} on the page${page === null ? `. ${START}` : `: ${page}`}`,
+      ...others.filter(row => row.toolName === AI_REVIEW_TOOL && row.summary).map(row => escapeTerminalControls(row.summary!))].join("\n");
+    if (told !== "" && told !== toldOthers) io.log(told);
+    toldOthers = told;
     for (const [index, row] of open.entries()) {
       if (io.stop.aborted) return;
       toldEmpty = false;

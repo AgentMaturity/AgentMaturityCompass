@@ -4,7 +4,7 @@ import { btn } from "../look/kit.js";
 import { trustFirst } from "../look/parts/facts.js";
 import { known } from "./ais.js";
 import { ask, newNumber } from "./ask.js";
-import { field, keepDraft, write } from "./bar.js";
+import { bringWords, draft, field, keepDraft, write } from "./bar.js";
 import { address, leave, look, now, openChat, put } from "./flow.js";
 import { checkWeb } from "./setup.js";
 import { firstWords } from "./list.js";
@@ -155,15 +155,15 @@ async function check(_, __, api) {
 }
 
 async function startNew(_, __, api) {
-  const typed = field().value;
+  const { open } = api.state, typed = field()?.value || draft(open); // a closed chat has no field
   api.shut();
   await openChat(api, "new");
   const programs = await discover(api.me);
   if (api.state.open !== "new") return;
-  api.draw({ programs, ai: helper, typed });
+  api.draw({ programs, ai: helper });
   history.replaceState(null, "", "?ai=codex");
-  write(typed);
-  keepDraft("new", typed);
+  keepDraft(open, "");
+  bringWords(api, typed);
   field().focus();
 }
 

@@ -19,6 +19,7 @@ const busy = (code = "SQLITE_BUSY") => Object.assign(new Error("database is lock
 const explanation = "Another program is writing to this folder's records.";
 const nothing = "AMC sent nothing to an AI.";
 const retry = "Try again";
+const perhaps = "Your question may already have gone to the AI. Look on the page Evidence first.";
 
 describe("questions while another writer holds the records", () => {
   const here = askFolder();
@@ -71,6 +72,7 @@ describe("questions while another writer holds the records", () => {
     expect(result.errors).toContain(explanation);
     expect(result.errors).toContain(retry);
     expect(result.errors).toContain(nothing);
+    expect(result.errors).not.toContain(perhaps);
     expect(result.errors).not.toContain("/private");
   }, 60_000);
 
@@ -83,6 +85,7 @@ describe("questions while another writer holds the records", () => {
     expect(here.ai.sent).toHaveLength(1);
     expect(result.code).toBe(1);
     expect(result.errors).toContain(explanation);
+    expect(result.errors).toContain(perhaps);
     expect(result.errors).not.toMatch(/nothing|no question|not sent|private/i);
   }, 60_000);
 
@@ -123,6 +126,7 @@ test("an exception message alone cannot select busy guidance", () => {
 test("the terminal chat and page can explain a busy turn even without a saved diagnostic", () => {
   const words = whyNoAnswer({ driverStatus: "idle", endings: [{ reason: "error", turn: 1 }], assistantText: [], sessionId: "chat" }, 1, "AMC_RECORDS_BUSY");
   expect(words).toContain(explanation);
+  expect(words).toContain(perhaps);
   expect(words).toContain(retry);
   expect(words).not.toContain(nothing);
   const error = new AMCNativeRefusedError(-32603, "the turn did not complete", { failureCodes: ["AUTH", "AMC_RECORDS_BUSY"] });
