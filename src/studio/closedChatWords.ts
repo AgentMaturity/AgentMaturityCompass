@@ -1,6 +1,7 @@
 /**
  * A person can let the words of their closed chats go by themselves (the setting list.words-go-after, docs/CHATS.md).
  * AMC then does what "Delete the words" does, with the same refusals, for chats that the person closed for good.
+ * A private chat needs no setting: only "End it" closes one, and its words go then (nativeTaskPrivate.ts).
  */
 import { realpathSync } from "node:fs";
 import { activeUserRecord, listVerifiedUsers } from "../auth/authApi.js";
@@ -8,8 +9,11 @@ import { settingsOf } from "../settings/settingsStore.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { cannotSign, deleteChatWords, earlierParts } from "./nativeTaskDelete.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { isPrivate } from "./nativeTaskPrivate.js";
 
-const DAY = 86_400_000, LOOK_EVERY = 30 * 60_000;
+const DAY = 86_400_000, LOOK_EVERY = 10 * 60_000;
+/** The page closes a private chat and then deletes its words. When nobody waited for the second part, AMC does it after this time. */
+const PAGE_IS_GONE = 5 * 60_000;
 const MOST_AT_ONCE = 10;
 
 /** The chats that this account began in the browser, here or through a host, and whose words are there. */
@@ -31,10 +35,9 @@ function due(workspace: string, userId: string, descriptors: NativeTaskDescripto
   if (activeUserRecord(workspace, userId) === null) return [];
   const { get, problem } = settingsOf(userId), after = Number(get("list.words-go-after"));
   // Without the person's own file nobody knows what they want kept.
-  if (problem !== null || !Number.isInteger(after) || after < 1) return [];
-  const before = Date.now() - after * DAY;
+  const before = problem !== null || !Number.isInteger(after) || after < 1 ? 0 : Date.now() - after * DAY;
   // The page offers no deletion for a trial either: it belongs to the check of an agent.
-  return chatsOfAccount(descriptors, userId).filter(chat => chat.archivedAt !== undefined && chat.archivedAt < before
+  return chatsOfAccount(descriptors, userId).filter(chat => chat.archivedAt !== undefined && chat.archivedAt < (isPrivate(chat) ? Date.now() - PAGE_IS_GONE : before)
     && !chat.trial && !chat.demo && chat.continuedBy === undefined && (later.get(chat.taskId) ?? 0) < Date.now());
 }
 
