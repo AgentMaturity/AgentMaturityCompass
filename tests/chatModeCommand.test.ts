@@ -139,3 +139,22 @@ test.each(["open", "locked", "agent", "regulated"])("/mode small with first appr
     expect([existsSync(path), existsSync(path + ".sig")]).toEqual([false, false]);
   }
 });
+
+test("returning from Ask before everything keeps small changes subject to a question", async () => {
+  const { standingYesNow } = await import("../src/approvals/standing/grant.js");
+  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
+  seedChat(at.project, "session-1", "One", "Done");
+  const result = await chat(["One", "/mode small", "/allowed", "/mode next", "/mode next", "/allowed", "Two"]);
+  expect(result.problems).toEqual([]);
+  expect(result.said).toContain("Small changes to files run without a question in this chat");
+  expect(result.said).toContain("Ask before everything, from your next question on.");
+  expect(result.said).toContain("Ask as usual, from your next question on.");
+  expect(result.said).toContain("You allowed nothing for this chat alone.");
+  expect(result.said.split("The rules of this folder let these run without a question: commands that only look.")).toHaveLength(3);
+  expect(standingYesNow(at.project, "session-1")).toEqual([]);
+  expect(flagIn(result, "--approval-mode")).toEqual(["default", "default"]);
+  for (const argv of result.runs) expect(argv).toContain("--interactive-approvals");
+  expect(flagIn(result, "--session")).toEqual([undefined, "session-1"]);
+  expect(flagIn(result, "--fork-from")).toEqual([undefined, undefined]);
+  expect(result.questions).toEqual(["One", "Two"]);
+});
