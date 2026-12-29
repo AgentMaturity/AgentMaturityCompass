@@ -525,6 +525,9 @@ A test often starts a server on this computer and asks it something. On a Mac an
 can allow that: **What an AI may do**, **Run commands**, **Test servers**, or in a terminal
 `amc sandbox servers on`. It is off at first, and `amc sandbox servers off` ends it.
 
+When a command of an AI could not start a server because of this, the chat leads there: on
+the page with a link to **Test servers**, in the terminal with this command.
+
 A command may then listen on this computer, reach its own servers, and reach the servers of
 other commands of the same chat that still run. Every port on which another program listens
 stays closed, and so do the ports of AMC. AMC reads the ports before each command, writes
