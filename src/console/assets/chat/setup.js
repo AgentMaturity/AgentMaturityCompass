@@ -51,7 +51,8 @@ export function webAccess(can, ai, { task, tune } = {}) {
   const limit = `Up to ${count} ${count === 1 ? "search" : "searches"} for each answer.${wanted > most ? " The workspace allows no more." : ""}`;
   if (available && web.service) return { available, service: true, text: message };
   const closed = web?.closed > 0 && `An owner closed ${web.closed} ${web.closed === 1 ? "site" : "sites"} for every search.`;
-  return { available, text: available ? [message, limit, closed, web.cost].filter(Boolean).join(" ") : message };
+  // The sentence of AMC ends with the place where an owner sets the search up (src/tools/webSearchService.ts).
+  return { available, text: available ? [message, limit, closed, web.cost].filter(Boolean).join(" ") : message, ...(!available && message.includes("under Web search") && { place: "./integrations?view=ais#web-search" }) };
 }
 
 /** The web in a chat with this AI. null: wanted, and this AI cannot search. The next AI may be able to. */
