@@ -67,12 +67,15 @@ export async function faint(page: Page): Promise<string[]> {
   return [...dim, ...lost.map((edge) => `edge of ${edge.what} ${edge.ratio}`)];
 }
 
-/** What a finger or an unsteady hand would miss: less than 44 pixels wide or high. */
-export const tooSmall = (page: Page): Promise<string[]> => page.locator("a[href]:not(.skip), button, input, textarea, select, [role=option]").evaluateAll((all) => all
-  .filter((element) => element.checkVisibility() && (!document.querySelector("dialog[open]") || element.closest("dialog")) && !element.closest(".words"))
-  .map((element) => ({ element, box: (element.closest("label") ?? element).getBoundingClientRect() }))
-  .filter(({ box }) => box.width < 44 || box.height < 44)
-  .map(({ element, box }) => `${element.textContent!.trim() || element.getAttribute("aria-label")} ${box.width} x ${box.height}`));
+/** A mouse can use shorter menu rows in a low window, as in boxes.css. */
+export const tooSmall = (page: Page): Promise<string[]> => page.locator("a[href]:not(.skip), button, input, textarea, select, [role=option]").evaluateAll((all) => {
+  const compact = matchMedia("(max-height: 940px) and (pointer: fine)").matches;
+  return all
+    .filter((element) => element.checkVisibility() && (!document.querySelector("dialog[open]") || element.closest("dialog")) && !element.closest(".words"))
+    .map((element) => ({ element, box: (element.closest("label") ?? element).getBoundingClientRect() }))
+    .filter(({ element, box }) => box.width < 44 || box.height < (compact && element.matches(".menu :is(.pop-in, .pop-lines) > :is(a, button)") ? 40 : 44))
+    .map(({ element, box }) => `${element.textContent!.trim() || element.getAttribute("aria-label")} ${box.width} x ${box.height}`);
+});
 
 /** What does not fit into its place, and "the page" when the whole page is too wide. */
 export const cutOff = (page: Page): Promise<string[]> => page.evaluate(() => {
