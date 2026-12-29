@@ -335,7 +335,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       const shown = what !== null && what.complete;
       const helper = goal && event.helper === "goal-round" ? undefined : event.helper; // no name that a person gave
       const stay = (request.files ?? []).map(({ path }) => path).filter(path => started.some((word, at) => word === path && started[at - 1] === "--goal-hands-off"));
-      const lines = describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), helper), here = terminalMayDecide(workspace, item, shown);
+      // The program that answers ends with its answer or its goal, and what runs in the background ends with it.
+      const lines = describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), helper).map(line => call?.backgroundMs !== undefined && line.startsWith("  Runs on in the background") ? `${line} It stops when ${goal ? "the goal" : "this answer"} ends.` : line), here = terminalMayDecide(workspace, item, shown);
       // Who may say yes, until when, and the number of the question: with `?`, when one yes at this terminal is all that it needs.
       const usual = here && approvalOutcome(workspace, item)?.sentence === USUAL;
       options.log((usual ? lines.slice(0, -1) : lines).join("\n"));

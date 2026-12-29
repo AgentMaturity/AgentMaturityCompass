@@ -121,6 +121,13 @@ function closedSites(workspace: string, sessionId: string, turn: readonly Eviden
     chalk.dim(`To let commands reach it, an owner types this in another terminal in this folder: amc sandbox sites add ${escapeTerminalControls([...new Set(names.map(siteOrGroup))].join(" "))}`)];
 }
 
+/** A command of this turn wanted to start a server, which is switched off here. A command could print these words itself, and they give no right. */
+function closedServers(workspace: string, turn: readonly EvidenceEvent[], toolOf: (id: string) => string | undefined): string[] {
+  const wanted = turn.some(row => row.event_type === "tool/result" && ["bash", "job_output"].includes(toolOf(String((JSON.parse(row.meta_json) as { toolCallId?: unknown }).toolCallId)) ?? "")
+    && /(?:^|\n|\\n)amc: commands start no servers here\./.test(payloadText(workspace, row) ?? ""));
+  return wanted ? ["A command wanted to start a server, and commands start no servers here.", chalk.dim("To let commands start servers, an owner types this in another terminal in this folder: amc sandbox servers on")] : [];
+}
+
 /**
  * One line per tool call of the session's latest turn: what was called, on what, and its recorded result or failure.
  * `shown` names the calls that the person saw already, while the AI worked. Read-only: the reader takes no writer. A tool outcome never establishes task completion.
@@ -168,7 +175,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
       return `  ${chalk.red("✗")} ${head} · ${word}: ${exit}${firstLine(text)}${spill}`;
     });
-    lines.push(...closedSites(workspace, sessionId, current), ...missedLines([...new Set(current.flatMap(missed))]));
+    lines.push(...closedSites(workspace, sessionId, current), ...closedServers(workspace, current, id => calls.get(id)?.name), ...missedLines([...new Set(current.flatMap(missed))]));
     if (results.length > MAX_RESULTS) lines.unshift(chalk.dim(`  (${results.length - MAX_RESULTS} earlier tool calls in this turn not shown; /inspect lists them)`));
     return lines;
   } catch (error) {
