@@ -11,7 +11,7 @@ import { aiName, costWords, dayWords, every, filesWords, HOURS, KINDS, WEEKDAYS,
 
 const STATES = { on: "On", paused: "Paused", asking: "Asking now", over: "Finished", failed: "Stopped", look: "Look at it" };
 /** Before the first plan of a folder: what is needed, in order. The question of the person waits on the same page. */
-const firstSteps = ({ form: { fields } }) => html`${lede("One step before the first plan.", "You take it once.", "Nobody is there when a plan asks. So AMC checks the record of each answer with a key that you confirmed.")}
+const firstSteps = ({ form: { fields } }) => html`${lede("Three steps to the first plan.", "Later plans need only the last.", "Nobody is there when a plan asks. So AMC checks the record of each answer with a key that you confirmed.")}
   <section class="pane p-off"><ol class="p-steps"><li><strong>Confirm the key of this folder.</strong> It takes your password.${keyOffer({ go: true })}</li>
     <li><strong>Copy one file to a safe place.</strong> AMC shows where it is. You need it again in a year.</li>
     <li><strong>Choose the times and sign.</strong> The form opens here by itself.</li></ol></section>
