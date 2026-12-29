@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { addUser } from "../../../src/auth/authApi.js";
+import { passportCreateForApiAsync, passportPolicyForApiAsync } from "../../../src/passport/passportApi.js";
+import { sha256Hex } from "../../../src/utils/hash.js";
+import { lockVault, unlockVault } from "../../../src/vault/vault.js";
 import { clearAgentMarkersForTest } from "../../helpers/agentMarkers.js";
 import { withStudio } from "../withStudio.js";
 import { BUSY_MAC, picture } from "./standIn.js";
@@ -112,5 +116,47 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     await page.goto(`${base}/console/chat`);
     await page.getByText("You are signed out.").waitFor();
     expect(await page.locator("#c-in").count()).toBe(0);
+  }));
+
+  test("sign-in explains how to open the keys and reaches Chat after AMC gets its passphrase", () => withStudio(async (page, base, workspace) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const password = crypto.randomUUID(), passphrase = process.env.AMC_VAULT_PASSPHRASE!;
+    addUser({ workspace, username: "alex", roles: ["OPERATOR"], password });
+    await page.context().clearCookies();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    lockVault(workspace);
+    await page.goto(`${base}/console/login?next=chat`);
+    await page.locator("#loginUser").fill("alex");
+    const field = page.locator("#loginPass");
+    await field.fill(password);
+    await page.locator("#loginBtn").click();
+    const problem = page.locator("#ownerError");
+    await problem.waitFor();
+    expect(await problem.innerText()).toBe("AMC holds no passphrase now, so nobody can sign in. Whoever started AMC stops it and starts it again with: amc up");
+    expect((await field.inputValue()).length).toBe(0);
+    expect((await page.request.get(base + "/auth/me")).status()).toBe(401);
+
+    unlockVault(workspace, passphrase);
+    await field.fill(password);
+    await page.locator("#loginBtn").click();
+    await page.waitForURL("**/console/chat");
+    await page.locator("#c-in").waitFor();
+    const person = await (await page.request.get(base + "/auth/me")).json() as { username: string; roles: string[] };
+    expect([person.username, person.roles]).toEqual(["alex", ["OPERATOR"]]);
+  }));
+
+  test("an owner saves one passport beside Chat and sees where to find the file", () => withStudio(async (page, base, workspace) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await passportPolicyForApiAsync(workspace);
+    const made = await passportCreateForApiAsync({ workspace, scopeType: "AGENT", scopeId: "default" });
+    await page.goto(`${base}/console/chat`);
+    await page.locator("#s-tile-passport").click();
+    const card = page.getByRole("region", { name: "Passport", exact: true });
+    const files: string[] = [];
+    page.on("download", file => files.push(file.suggestedFilename()));
+    const [file] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Save the file" }).click()]);
+    expect(sha256Hex(readFileSync(await file.path()))).toBe(made.sha256);
+    await card.getByText("Saved default.amcpass to your downloads. You can give it to somebody else.", { exact: true }).waitFor();
+    expect(files).toEqual(["default.amcpass"]);
   }));
 });

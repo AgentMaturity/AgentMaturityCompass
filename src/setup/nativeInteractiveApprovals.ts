@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import chalk from "chalk";
 import { resolve } from "node:path";
-import { approvalRequestBindingDigest, listApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { approvalRequestBindingDigest, countedApprovalDecisions, listApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { alreadyApproved } from "../approvals/approvalEligibility.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { approvalOutcome, approvalOutcomeFields } from "../approvals/approvalOutcome.js";
 import { plainWords } from "../approvals/plain/commandWords.js";
@@ -43,6 +44,8 @@ export interface NativeApprovalPromptOptions {
   readonly ready?: (signal: AbortSignal) => Promise<void>;
   /** Opens the vault in this process before a terminal decision is signed, when chat holds its passphrase. */
   readonly unlockVault?: () => void;
+  /** Leave the chat after recording a refusal. */
+  readonly leave?: () => void;
   readonly log: (line: string) => void; readonly error: (line: string) => void;
 }
 interface Raised {
@@ -152,6 +155,12 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     promptAbort?.abort();
     if (options.child.exitCode === null && options.child.signalCode === null) options.child.kill("SIGINT");
   };
+  const leaves = (words: string): boolean => /^\/?(?:exit|quit)$/i.test(words.trim());
+  const leaveChat = (message: string): void => {
+    say(message);
+    cancelTurn();
+    options.leave?.();
+  };
   const ask = (prompt: string, signal: AbortSignal): Promise<string | null> => {
     if (closed || cancelled || signal.aborted) return Promise.resolve(null);
     return new Promise(resolveAnswer => {
@@ -228,15 +237,34 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
   const readLetter = async (words: string, allowed: readonly string[], signal: AbortSignal): Promise<string> => (options.answer === undefined ? await ask(words, signal)
     : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
   const confirmBy = (signal: AbortSignal) => async (question: string, yes = "sign"): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (${yes}) or n (go back), then Enter: `, ["y", "n"], signal));
+  const signingRefused = (error: unknown): false => {
+    if (!(error instanceof ListRefusal)) throw error;
+    say(error.message);
+    return false;
+  };
+  const reviewed = (event: Raised, item: ApprovalInboxItem): ApprovalInboxItem => {
+    const current = loadPending(workspace, event);
+    if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("This question changed. AMC did not send your answer.");
+    return current;
+  };
   /** The answer of the person at this terminal, for exactly the question that they read. */
   const recordHere = (event: Raised, item: ApprovalInboxItem, decision: "APPROVED" | "DENIED", words: string, account: string): ReturnType<typeof decideApprovalForIntent>["approval"] => {
-    const current = loadPending(workspace, event);
-    if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
+    reviewed(event, item);
     options.unlockVault?.();
     return decideApprovalForIntent({ workspace, agentId: item.request.agentId, approvalId: item.request.approvalRequestId,
       decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
       expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
       reason: words || terminalReason(decision === "APPROVED", account) }).approval;
+  };
+  const refuse = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal, account: string): Promise<void> => {
+    const check = event.harnessCheck !== undefined;
+    const words = check ? "" : await askWords("Why not, or what instead? The agent reads it.", signal);
+    if (closed || cancelled || channelLost) return;
+    if (words === null || signal.aborted) { endWithout(item.request, signal); return; }
+    const leave = leaves(words);
+    recordHere(event, item, "DENIED", leave ? "" : words, account);
+    if (leave) return leaveChat("Refused. Recorded without a reason. Leaving the chat.");
+    say(check ? "Refused. Recorded. The check does not run." : `Refused. Recorded. The AI is told no${words ? " and reads your words" : ""}, and goes on.`);
   };
   /** This step asks several people, and one person works here alone, so nobody could say yes. They can always say no, and for a tool program they can sign that their own yes is enough. */
   const decideAlone = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal, more: string, shown: boolean): Promise<void> => {
@@ -257,23 +285,13 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         say(`Your answer is recorded for ${account}, the account of this computer that runs this terminal. Nobody signs in.`);
       } else if (word === "o" && program !== null) {
         options.unlockVault?.();
-        const signed = await signProgram(workspace, program.kind, say, confirmBy(signal)).catch((error: unknown) => {
-          if (!(error instanceof ListRefusal)) throw error;
-          say(error.message);
-          return false;
-        });
+        const signed = await signProgram(workspace, program.kind, say, confirmBy(signal)).catch(signingRefused);
         // The chat sees the signed rule, takes its question back and asks again. Nobody has to answer this one.
         if (signed) { queuedRequests.delete(event.approvalRequestId); say(`Signed for ${account}. AMC asks about the step again, and now your own yes is enough.`); return; }
         if (closed || cancelled || channelLost) return;
         if (!signal.aborted) say("Nothing changed.");
-      } else if (word === "n" || word === "no") {
-        const words = await askWords("Why not, or what instead? The agent reads it.", signal);
-        if (closed || cancelled || channelLost) return;
-        if (words === null || signal.aborted) { endWithout(item.request, signal); return; }
-        recordHere(event, item, "DENIED", words, account);
-        say(`Refused. Recorded; the AI is told no${words ? " and reads your words" : ""}, and goes on.`);
-        return;
-      } else { endWithout(item.request, signal); return; }
+      } else if (word === "n" || word === "no") return refuse(event, item, signal, account);
+      else { endWithout(item.request, signal); return; }
     }
   };
   /** y then Enter at this terminal allows this one call, a, s or r also later steps of this chat, n refuses it, ? says more. After any other word the question comes again; Esc and Ctrl+C stop the turn. Signed in this process. */
@@ -331,11 +349,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       if ((word === "f" && always !== null) || (word === "w" && shut !== null)) {
         options.unlockVault?.();
         // The chat sees the new list, takes its question back and looks at the step again. Nobody has to answer it.
-        const signed = await (word === "f" ? signAlways(workspace, always!, say, confirm) : signSites(workspace, shut!.id, say, confirm)).catch((error: unknown) => {
-          if (!(error instanceof ListRefusal)) throw error;
-          say(error.message);
-          return false;
-        });
+        const signed = await (word === "f" ? signAlways(workspace, always!, say, confirm) : signSites(workspace, shut!.id, say, confirm)).catch(signingRefused);
         if (signed) {
           queuedRequests.delete(event.approvalRequestId);
           say(word === "f" ? `Signed for ${account}. The agent goes on, and from now on this command runs here without a question.` : `Signed for ${account}. AMC asks about the step again, because it can reach more than before.`);
@@ -350,14 +364,15 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const [lasts, covers]: readonly [AskedStep | null, Covers] = word === "s" ? [small, "small-changes"] : word === "r" ? [commands, "commands"] : [word === "a" ? forChat : null, "step"];
     const decision = word === "y" || word === "yes" || (word === "t" && tells) || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
     if (decision === null || signal.aborted) { endWithout(item.request, signal); return; }
-    const words = decision === "DENIED" && !check ? await askWords("Why not, or what instead? The agent reads it.", signal) : word === "t" ? await askWords("What should the agent know? It reads it after the step.", signal) : "";
+    if (decision === "DENIED") return refuse(event, item, signal, account);
+    const words = word === "t" ? await askWords("What should the agent know? It reads it after the step.", signal) : "";
     if (closed || cancelled || channelLost) return;
     if (words === null || signal.aborted) { endWithout(item.request, signal); return; }
+    if (leaves(words)) return leaveChat("Leaving the chat. AMC recorded no answer.");
     const { lastDecisionId } = recordHere(event, item, decision, words, account);
     if (lasts !== null) { say(await keepForChat(item, lasts, covers, check, lastDecisionId, account)); return; }
     const after = approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? "";
-    say(decision === "APPROVED" ? `Allowed once, recorded for ${account}.${words ? " The agent reads your words after the step." : ""}${USUAL_AFTER.test(after) ? "" : ` ${after}`}`
-      : check ? "Refused. Recorded; the check does not run." : `Refused. Recorded; the AI is told no${words ? " and reads your words" : ""}, and goes on.`);
+    say(`Allowed once, recorded for ${account}.${words ? " The agent reads your words after the step." : ""}${USUAL_AFTER.test(after) ? "" : ` ${after}`}`);
   };
   const handle = async (event: Raised): Promise<void> => {
     if (closed || cancelled || channelLost) return;
@@ -389,31 +404,47 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       if (alone) { await decideAlone(event, item, controller.signal, lines.at(-1) ?? "", shown); return; }
       const way = shown ? ownYesWay(workspace, request.toolName) : null;
       if (way !== null) say(way);
-      say(shown
+      const shared = shown && request.requiredApprovals > 1;
+      say(shared ? "Each person answers for this step only. To sign in, use the file from `amc approvals login`."
+        : shown
         ? "This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`."
         : "Only a signed-in reviewer can allow a call this terminal cannot show in full: type approve (then give a sign-in file from `amc approvals login`), deny, or cancel.");
       /** No answer counts any more. When the time is over, the person hears it. */
       const over = (): boolean => { if (!closed && !cancelled && !channelLost && controller.signal.aborted) endWithout(request, controller.signal); return closed || cancelled || channelLost; };
-      const choice = await ask("Approval: approve, deny, or cancel this turn (no default): ", controller.signal);
+      const choice = (await ask(shared ? "Type y to approve, n to deny, or cancel to stop this turn: "
+        : "Approval: approve, deny, or cancel this turn (no default): ", controller.signal))?.trim().toLowerCase();
       if (over()) return;
-      if (choice === null || choice.trim().toLowerCase() === "cancel") { cancelTurn(); return; }
-      const decision = choice.trim().toLowerCase();
-      if (decision !== "approve" && decision !== "deny") { warn("No explicit approve/deny decision received; cancelling this turn."); cancelTurn(); return; }
+      if (choice === undefined || choice === "cancel") { cancelTurn(); return; }
+      if (leaves(choice)) return leaveChat("Leaving the chat. AMC recorded no answer.");
+      const decision = shared && choice === "y" ? "approve" : shared && choice === "n" ? "deny" : choice;
+      if (decision !== "approve" && decision !== "deny") {
+        warn(shared && choice === "f" ? "This step needs more than one person each time. AMC stopped this turn without your answer."
+          : "AMC needs a yes or a no, so it stopped this turn.");
+        cancelTurn(); return;
+      }
       if (tokenFile === null) {
-        const path = await ask("Path to an existing private tracked workspace session token file (not the token; blank cancels): ", controller.signal);
+        const path = await ask("Where is your private sign-in file? Type its path, or press Enter to stop: ", controller.signal);
         if (over()) return;
         if (!path?.trim()) { warn("An authenticated reviewer session is required. Configure workspace login before approving; no identity was invented."); cancelTurn(); return; }
         tokenFile = resolve(workspace, path.trim());
       }
       const actor = readNativeApprovalActor(workspace, tokenFile);
       if (!actor.roles.some(role => request.rolesAllowed.includes(role))) throw new Error("Your authenticated roles are not allowed to decide this request");
-      say(`Reviewer ${JSON.stringify(actor.username)}; authenticated roles ${actor.roles.join(", ")}. Required distinct-user quorum remains in force.`);
+      const answered = (current: ApprovalInboxItem): boolean => {
+        if (decision !== "approve" || !request.requireDistinctUsers || !alreadyApproved(countedApprovalDecisions(current.decisions), actor)) return false;
+        const after = approvalOutcome(workspace, current)?.sentence;
+        say(`You said yes to this already. ${after?.replace("It runs when the second person says yes.", "It runs when another person says yes too.") ?? "This question stays open."}`);
+        return true;
+      };
+      if (request.requireDistinctUsers && decision === "approve" && answered(reviewed(event, item))) return;
+      say(`Signed in as ${oneLineText(actor.username, 80)}.`);
       const reason = await ask(`Reason to ${decision} this exact request (required, up to 1000 characters): `, controller.signal);
       if (over()) return;
       if (reason === null || !reason.trim() || reason.trim().length > 1000) { warn("No valid decision reason received; cancelling this turn."); cancelTurn(); return; }
+      if (leaves(reason)) return leaveChat("This answer needs a reason. AMC recorded no answer. Leaving the chat.");
       if (closed || cancelled || controller.signal.aborted) { cancelTurn(); return; }
-      const current = loadPending(workspace, event);
-      if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision sent");
+      const current = reviewed(event, item);
+      if (answered(current)) return;
       const args = ["approvals", decision, "--agent", request.agentId,
         ...(decision === "approve" ? ["--mode", request.effectiveMode.toLowerCase()] : []),
         "--reason", reason.trim(), "--username", actor.username, "--roles", actor.roles.join(","), "--user-id", actor.userId,
@@ -421,14 +452,20 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       const completed = await decide(args, controller.signal);
       if (closed) return;
       const after = loadPending(workspace, event);
+      // The page can record this person's yes while the signed-in command is starting.
+      if (!completed && !cancelled && !controller.signal.aborted && after.status === "PENDING" && after.requestDigestSha256 === item.requestDigestSha256 && answered(after)) return;
       const kind = decision === "deny" ? "DENY" : request.effectiveMode === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE";
-      const signed = after.decisions.find(row => !item.decisions.some(old => old.approvalDecisionId === row.approvalDecisionId)
+      const signed = after.decisions.find(row => !current.decisions.some(old => old.approvalDecisionId === row.approvalDecisionId)
         && row.userId === actor.userId && row.username === actor.username && row.decision === kind
         // The CLI binds a decision to the engine's binding digest (initiator left out), so either digest names this request.
         && (row.requestDigestSha256 === item.requestDigestSha256 || row.requestDigestSha256 === approvalRequestBindingDigest(item.request)));
       if (!completed || !signed) {
         warn(signed ? "The decision is recorded, but its command did not complete cleanly. No retry was sent; inspect approval delivery." : "No matching signed decision was confirmed. No approval or successful execution is claimed.");
         cancelTurn(); return;
+      }
+      if (shared) {
+        say(`AMC recorded your ${decision === "approve" ? "yes" : "no"}. ${approvalOutcome(workspace, after)?.sentence ?? ""}`.trim());
+        return;
       }
       say(`Signed ${decision} decision ${signed.approvalDecisionId}; request status ${after.status}, quorum ${after.quorum.received}/${after.quorum.required}.`);
       if (after.status === "PENDING") say("More approval is required. Another eligible reviewer can use the existing approvals CLI; this terminal does not manufacture additional identities. Ctrl-C cancels the turn.");

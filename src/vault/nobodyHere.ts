@@ -12,12 +12,16 @@ interface Editor {
   /** Read anew at each question, so taking the permission back works at once. */
   readonly asks: () => boolean;
 }
-const folders = new Map<string, { readonly told?: Told; readonly hint?: string }>(), editors = new Map<string, Editor>();
+const folders = new Map<string, { readonly told?: Told; readonly hint?: string }>(), editors = new Map<string, Editor>(), single = new Set<string>();
 const real = (workspace: string): string => { try { return realpathSync(workspace); } catch { return workspace; } };
 
 /** `hint`: what a person can do so that such a step gets a question. */
 export function rememberNobodyHere(workspace: string, told?: Told, hint?: string): void { folders.set(real(workspace), { told, hint }); }
 export function nobodyIsHere(workspace: string): boolean { return folders.has(real(workspace)); }
+
+/** `amc ask` and `amc review` ask one question. It is no chat that somebody has open and could go on with. */
+export function rememberOneQuestion(workspace: string): void { single.add(real(workspace)); }
+export const asksOneQuestion = (workspace: string): boolean => single.has(real(workspace));
 
 export function rememberEditor(workspace: string, editor: Editor): void { editors.set(real(workspace), editor); }
 /** The editor that may show the questions of this run now, else null. */
@@ -26,8 +30,9 @@ export function editorAsks(workspace: string): string | null {
   return editor?.asks() === true ? editor.name : null;
 }
 
-/** The signed row of a run in such an editor, and the one of a run without anybody; their sentences stand in src/evidence/recordSentences.ts. */
+/** The signed row of a run in such an editor, the one of a run without anybody and the one of a single question; their sentences stand in src/evidence/recordSentences.ts. */
 export const EDITOR_SHOWS_QUESTIONS = "EDITOR_SHOWS_QUESTIONS";
+export const ONE_QUESTION = "ONE_QUESTION";
 export const NOBODY_AT_TERMINAL = "NOBODY_AT_TERMINAL";
 
 interface Step {

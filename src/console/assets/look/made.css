@@ -27,7 +27,8 @@ main:has(> .c-made) {
   grid-template-columns: minmax(0, 1fr) min(47%, 820px);
 }
 
-main:has(> .c-made) > * {
+/* Counts only in the grid above. With ":has() > *" the browser would look at every element of a long chat again for each new word. */
+main > :not(.page, .c-made) {
   grid-column: 1 / -1;
 }
 

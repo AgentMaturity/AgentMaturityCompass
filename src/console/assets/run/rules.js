@@ -2,6 +2,7 @@ import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { read } from "../home/read.js";
+import { noRules } from "../home/common.js";
 import { planUrl, stamp } from "../home/facts.js";
 import { stillHere } from "../self/reads.js";
 import { tab, update } from "./agent.js";
@@ -123,7 +124,7 @@ export function view(s) {
       (a.registered || a.project) && inShort(rows);
     return html`<div class="r-lead"><header class="lede"><h1>${short && s.may?.says || short || version(s,a.project)}</h1>
       ${short && a.project && html`<p>${version(s,a.project)}</p>`}
-      <p>What the agent may do here. Stops and limits can change the answer.</p></header>
+      ${s.rulesError === "PLAN_UNCHECKED" ? noRules(s) : html`<p>What the agent may do here. Stops and limits can change the answer.</p>`}</header>
       ${pending ? btn("Read the request and decide", { to: planUrl(a.project), go:true }) :
         offerSwitch ? btn("Review working rules",{act:"previewWorking",go:true}) :
         s.may ? btn("Change what it may do", { to:"./ai-rules", go:true }) : btn("House rules", { to:"./house-rules", go:true })}</div>

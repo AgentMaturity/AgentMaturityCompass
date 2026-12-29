@@ -299,3 +299,91 @@ test.each(["a ZIP", "a folder"])("sessions bring reads Claude chats from %s", as
   expect(out).toContain("1 chat came over");
   expect(io.bring).toHaveBeenCalledWith("pat", [expect.objectContaining({ source: "letter", turns: [{ who: "you", text: "Hello" }] })], { workspace });
 });
+
+async function chooseStep(surface: string, step: { command?: string; page?: string; run?: string }, facts: { label: string; value: string }[] = [], stdout = "Details") {
+  const lines: string[] = [], say = (line: string): void => { lines.push(line); };
+  const amc = vi.fn().mockResolvedValue({ code: 0, stdout, cancelRequested: false });
+  const rules = vi.fn(), pick = vi.fn().mockResolvedValueOnce(step).mockResolvedValue(null);
+  const chat = { workspace, agentId: "demo", provider: "stub", model: null, switches: () => [], say, log: say, pick, amc,
+    own: { commands: [{ name: "rules", run: rules }] } } as unknown as ChatCommandView;
+  io.card.mockResolvedValue({ ...card, surface, steps: [step], facts });
+  await surfaces.find(one => one.name === surface)!.run("", chat);
+  return { words: lines.join("\n"), amc, rules };
+}
+
+test("Vault lists what leaves the computer in this chat and keeps passphrase questions at the terminal", async () => {
+  const list = await chooseStep("vault", { command: "leaves" }, [], "Details\n".repeat(40) + "Other programs");
+  expect(list.amc).toHaveBeenCalledWith(["leaves"]);
+  expect(list.words).toMatch(/Details[\s\S]*Other programs/);
+  const open = await chooseStep("vault", { command: "vault unlock" });
+  expect(open.amc).not.toHaveBeenCalled();
+  expect(open.words).toContain("amc vault unlock");
+  expect((await chooseStep("fleet", { command: "approvals --watch" })).amc).not.toHaveBeenCalled();
+});
+
+test("Score gives the checked question with no record and leaves key confirmation to the person", async () => {
+  const assessment = await import("../src/studio/agentAssessment.js");
+  const read = vi.spyOn(assessment, "agentAssessmentStatus");
+  const step = { page: "./score?agent=demo" };
+  read.mockReturnValueOnce({ latest: { coverage: { matched: 1, total: 3, gap: { title: "Who approved it?" } } } } as ReturnType<typeof read>);
+  expect((await chooseStep("score", step)).words).toMatch(/1 of 3.*\n.*Who approved it\?/);
+  expect(read).toHaveBeenCalledWith(workspace, "demo");
+  read.mockReturnValueOnce({ state: "untrusted", agentId: "demo", comparison: null, latest: null });
+  expect((await chooseStep("score", step)).words).toContain("measure again");
+  const confirm = await chooseStep("score", { command: "trust pin-monitor" });
+  expect(confirm.amc).not.toHaveBeenCalled();
+  expect(confirm.words).toMatch(/compare[\s\S]*amc trust pin-monitor/i);
+});
+
+test("Enforce uses the rules of this chat and Shield points to its AI chooser", async () => {
+  const show = await chooseStep("enforce", { command: "rules show" });
+  expect(show.rules).toHaveBeenCalledWith("", expect.objectContaining({ agentId: "demo" }));
+  expect(show.amc).not.toHaveBeenCalled();
+  const choose = await chooseStep("shield", { command: "assurance run --agent demo --pack security-starter --ai <company/name>" });
+  expect(choose.words).toMatch(/\/model.*\/shield/);
+  expect(choose.amc).not.toHaveBeenCalled();
+});
+
+test("A4 explains how to start the plan and opens the new agent page", async () => {
+  const { words, amc } = await chooseStep("a4", { page: "./a4?new=1", command: "a4 guide" });
+  expect(words).toMatch(/job.*plan/);
+  expect(io.open).toHaveBeenCalledWith("http://localhost/console/a4?new=1");
+  expect(amc).not.toHaveBeenCalled();
+});
+
+test("a passport made in the folder points to the saved file without opening a page", async () => {
+  const step = { page: "./passport", run: "passport-file" };
+  const saved = await chooseStep("passport", step, [{ label: "The file in this folder", value: "demo.amcpass" }]);
+  expect(saved.words).toMatch(/already saved.*demo\.amcpass/);
+  expect(saved.words).toContain(".sigstore.json");
+  expect(io.open).not.toHaveBeenCalled();
+  await chooseStep("passport", step);
+  expect(io.open).toHaveBeenCalledWith("http://localhost/console/passport");
+});
+
+test("Fleet shows each agent's name and last activity and Watch offers the chat commands", async () => {
+  const inventory = await import("../src/fleet/inventory.js");
+  const read = vi.spyOn(inventory, "buildFleetInventory");
+  read.mockResolvedValueOnce({ lastSeenKnown: true, agents: [
+    { agentName: "Desk", agentId: "desk", lastSeenTs: 1 }, { agentName: null, agentId: "study", lastSeenTs: null }
+  ] } as unknown as Awaited<ReturnType<typeof read>>);
+  const fleet = await chooseStep("fleet", { command: "fleet status --inventory" });
+  expect(fleet.words).toMatch(/Desk.*today[\s\S]*study.*no work/i);
+  const history = await chooseStep("watch", { command: "sessions list --chats --agent demo" });
+  expect(history.amc).toHaveBeenCalledWith(["sessions", "list", "--chats", "--agent", "demo"]);
+  expect(history.words).toMatch(/Details[\s\S]*\/resume.*\/recap/);
+});
+
+test("Comply names failed and unanswered points separately without writing a report", async () => {
+  const engine = await import("../src/compliance/complianceEngine.js");
+  const read = vi.spyOn(engine, "generateComplianceReport");
+  const step = { command: "compliance report --agent demo --framework EU_AI_ACT" };
+  read.mockReturnValueOnce({ configTrusted: true, categories: [{ category: "Risk management", status: "MISSING" },
+    { category: "Human oversight", status: "NOT_EVALUATED" }] } as ReturnType<typeof read>);
+  const result = await chooseStep("comply", step);
+  expect(result.amc).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledWith({ workspace, agentId: "demo", window: "30d", framework: "EU_AI_ACT" });
+  expect(result.words).toMatch(/Failed.*Risk management[\s\S]*Not checked.*Human oversight/);
+  read.mockReturnValueOnce({ configTrusted: false } as ReturnType<typeof read>);
+  expect((await chooseStep("comply", step)).words).toContain("cannot check the list");
+});

@@ -217,6 +217,7 @@ export function delegateTool(capability: SubagentCapability, open?: OpenDelegate
         const outcome = await spawnSubagent({
           workspace: execution.workspace,
           parent: capability.identity,
+          byCall: execution.callId,
           request,
           ...(capability.definitions === undefined ? {} : { definitions: capability.definitions }),
           session: capability.session,

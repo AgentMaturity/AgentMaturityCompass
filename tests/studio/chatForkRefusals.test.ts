@@ -29,18 +29,18 @@ const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, stat
   startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords(), times: LONGEST_TIMES });
 
 /** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
-function copyService(from: Entry) {
-  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash", "folder_read"] }; }, hadAll: () => false, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
+function copyService(from: Entry, all = false) {
+  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash", "folder_read"] }; }, hadAll: () => all, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
     assertOffered: async () => ({ choices: [] }) as unknown as Awaited<ReturnType<ForkHooks["assertOffered"]>>, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
     remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
     stop: async entry => { stopped.push(entry); },
     view: ({ descriptor: { taskId, provider, model, maxTokens }, state, error }) => ({ taskId, provider, model, maxTokens, state, error }) as NativeTaskView };
   return nativeTaskFork(hooks);
 }
-function fork(input: Partial<ForkInput> = {}, from = old): Promise<NativeTaskView> {
+function fork(input: Partial<ForkInput> = {}, from = old, all = false): Promise<NativeTaskView> {
   // `words: undefined` asks for an exact copy, and the request then has no such field at all.
   const request = Object.fromEntries(Object.entries({ clientRequestId: randomUUID(), expectedRevision: 1, words: true, ...input }).filter(([, value]) => value !== undefined));
-  return copyService(from).fork(actor, from.descriptor.taskId, request as ForkInput);
+  return copyService(from, all).fork(actor, from.descriptor.taskId, request as ForkInput);
 }
 const chats = () => store.list(true).length;
 async function refused(input: Partial<ForkInput>, code: string, message: string | RegExp, from = old): Promise<void> {
@@ -325,3 +325,46 @@ test.each(["closed", "another agent"])("a copy waits for its own folder grant (%
     expect(start).not.toHaveBeenCalled();
   } finally { open.mockRestore(); }
 }, LOADED_MS);
+
+test.each([true, false])("a copy under today's rules carries the full tool choice when all were selected (%s)", async all => {
+  old.descriptor = { ...old.descriptor, tools: "workspace", toolsDigest: "c".repeat(64), toolNames: ["fs_read"] };
+  const copy = await fork({ words: undefined, whole: true, newTools: true }, old, all);
+  expect(store.read(copy.taskId)?.toolNames).toEqual(all ? ["bash", "folder_read", "fs_read"] : ["fs_read"]);
+}, LOADED_MS);
+
+test("a chat with none of its chosen tools left asks for a new chat", async () => {
+  old.descriptor = { ...old.descriptor, tools: "workspace", toolsDigest: "c".repeat(64), toolNames: ["web_search"] };
+  await refused({ words: undefined, whole: true, newTools: true }, "TOOLS_GONE", /none of the tools/);
+}, LOADED_MS);
+
+test.each([
+  { again: false, before: undefined, named: 1 },
+  { again: true, before: undefined, named: undefined },
+  { again: true, before: 1, named: 1 }
+])("the question naming a copy follows the edit or retry $again after $before", async ({ again, before, named }) => {
+  answer("Twice a week.");
+  if (before) old.descriptor = { ...old.descriptor, forkedFrom: { taskId: "a".repeat(64), sessionId: randomUUID(), named: before } };
+  const copy = await fork({ upTo: 1, ...(again && { again: true }) });
+  expect(store.read(copy.taskId)?.forkedFrom?.named).toBe(named);
+}, LOADED_MS);
+
+test.each([true, false])("a plan copy asks by action only in an ordinary workspace (%s)", async ordinary => {
+  const { mkdirSync } = await import("node:fs");
+  if (!ordinary) mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+  old.descriptor = { ...old.descriptor, tools: "workspace", toolsDigest: "d".repeat(64), toolNames: ["fs_read"], approvalMode: "refuse" };
+  const next = await fork({ words: undefined, whole: true });
+  expect(store.read(next.taskId)?.approvalMode).toBe(ordinary ? "default" : undefined);
+}, LOADED_MS);
+
+test("listing every agent keeps the person's chats and distinguishes a private chat that ended", async () => {
+  const { visible, notSeen } = await import("../../src/studio/nativeTaskDescriptors.js");
+  const mine = { ...actor, everyAgent: true as const }, other = { ...mine, principalId: "session:LOCAL_USER:other" };
+  const chat = { ...old.descriptor, agentId: "research" };
+  expect(visible(actor, chat)).toBe(false);
+  expect(visible(mine, chat)).toBe(true);
+  expect(visible(other, chat)).toBe(false);
+  const ended = { ...chat, wordsDeletedAt: Date.now(), settings: { "chat.private": true } };
+  expect(visible(mine, ended)).toBe(false);
+  expect(notSeen(mine, ended).message).toContain("private");
+  expect(notSeen(other, ended).message).toBe(notSeen(other, chat).message);
+});

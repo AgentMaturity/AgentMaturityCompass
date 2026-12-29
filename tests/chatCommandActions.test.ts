@@ -20,12 +20,13 @@ import { inspect, verify } from "../src/setup/chat-commands/inspect.js";
 import { queue } from "../src/setup/chat-commands/queue.js";
 import { hooks } from "../src/setup/chat-commands/hooks.js";
 import { asKnown, createVimKeys, readChatKeys } from "../src/setup/nativeChatKeys.js";
+import { chatOffers } from "../src/setup/nativeChatOffers.js";
 
 const io = vi.hoisted(() => ({
   history: vi.fn(),
   answers: vi.fn(),
   projection: vi.fn(),
-  users: vi.fn(),
+  users: vi.fn().mockReturnValue({ users: [{ username: "pat" }] }),
   origin: vi.fn(),
   open: vi.fn(),
   check: vi.fn(),
@@ -43,7 +44,10 @@ const io = vi.hoisted(() => ({
   steps: vi.fn()
 }));
 vi.mock("../src/approvals/again.js", () => ({ RULE_STOPPED: "Rule stops this" }));
-vi.mock("../src/studio/nativeTaskProjection.js", () => ({ authenticatedHistory: io.history, readNativeTaskProjection: io.projection }));
+vi.mock("../src/studio/nativeTaskProjection.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/studio/nativeTaskProjection.js")>(),
+  authenticatedHistory: io.history, readNativeTaskProjection: io.projection
+}));
 vi.mock("../src/studio/refusedSteps.js", () => ({ stepAnswers: io.answers }));
 vi.mock("../src/auth/authApi.js", () => ({ usersConfigPath: () => import.meta.filename, listVerifiedUsers: io.users }));
 vi.mock("../src/auth/firstPerson.js", () => ({ firstPerson: () => undefined }));
@@ -73,9 +77,6 @@ vi.mock("../src/rules/rulesCli.js", async original => ({
 vi.mock("../src/setup/nativeChatSteps.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/setup/nativeChatSteps.js")>(), openSteps: io.steps, lastThoughts: () => "a", thoughtLines: () => ["thought a"] }));
 vi.mock("../src/you/ownWay.js", () => ({ ownWay: io.way, OWN_WAY: "own", NO_OWN_WAY: "No custom style", ownWayStaysOut: () => null }));
-vi.mock("../src/settings/register.js", () => ({
-  settingAt: () => ({ control: { kind: "choice", values: { short: "Short", thorough: "Thorough", own: "Mine" } } })
-}));
 vi.mock("../src/setup/terminalChoices.js", () => ({ seesAll: () => false }));
 vi.mock("../src/extensions/hookDesk.js", () => ({ readHooks: io.hooks, readHooksHere: io.hooks }));
 vi.mock("../src/extensions/whenItCounts.js", () => ({ HOOKS_COUNT: "Trust first" }));
@@ -107,7 +108,8 @@ function chat(...answers: string[]) {
     error: log,
     pick: async () => null,
     question: async () => answers.shift() ?? null,
-    own: { write, free: () => true, record: () => "row", waiting: () => answers, openVault: () => {} }
+    own: { write, free: () => true, record: () => "row", waiting: () => answers, openVault: () => {},
+      wish: chatOffers({ folder: () => true, helpers: () => false, aboutMe: () => true }).wish }
   } as unknown as ChatCommandView;
   return { view, amc, lines, change, write, send };
 }
@@ -252,8 +254,11 @@ test.each([
 
 test("a pull request draft prints the destination or a repair without sending anything", async () => {
   const { view, lines, amc } = chat();
+  io.draft.mockResolvedValueOnce({ ...ready, send: delivery });
   await pr.run("", { ...view, sessionId: null });
-  expect(io.draft).not.toHaveBeenCalled();
+  expect(io.draft).toHaveBeenCalledExactlyOnceWith(view.workspace, null);
+  expect(lines).toContain("  " + ready.title);
+  expect(lines.at(-1)).toBe("  " + ready.url);
   io.draft
     .mockResolvedValueOnce({ title: "fix", text: "", place: null, problem: { words: "no branch", command: "git status" } })
     .mockResolvedValue({
@@ -266,10 +271,14 @@ test("a pull request draft prints the destination or a repair without sending an
       url: "page",
       problem: null
     });
+  await pr.run("", { ...view, sessionId: null });
+  expect(io.draft).toHaveBeenCalledWith(view.workspace, null);
+  expect(lines.join(" ")).toMatch(/no branch.*git status/);
   await pr.run("", view);
-  await pr.run("", view);
+  expect(io.draft).toHaveBeenCalledWith(view.workspace, view.sessionId);
   expect(lines.join(" ")).toMatch(/no branch.*git status.*first.*second.*git.local.*pat.*docs.*git push.*page/);
   expect(lines.join("")).not.toContain("\x1b");
+  expect(io.push).not.toHaveBeenCalled();
   expect(amc).not.toHaveBeenCalled();
 });
 
@@ -297,6 +306,7 @@ test("recap asks the AI only for more, receipt distinguishes no tools from usage
 test("remember requires consent for the selected scope and treats options as text", async () => {
   const { view, amc, lines } = chat("n", "f", " F ", "e");
   await remember.run("", view);
+  expect(lines.at(-1)).toContain("Say what to remember");
   await remember.run("no", view);
   await remember.run("no", { ...view, tools: "none" });
   expect(amc).not.toHaveBeenCalled();
@@ -506,4 +516,94 @@ test("only a person at the terminal can send a branch", async () => {
   expect(lines).toEqual(["Type /pr to prepare a pull request, or /pr send to send your branch."]);
   await expect(pr.run("send", view)).rejects.toThrow("Only a person at a terminal can send a branch, and no terminal. Nothing was sent.");
   expect(io.draft).not.toHaveBeenCalled();
+});
+
+test.each(["e", "f"])("/remember %s uses the latest wish in the chosen place", async place => {
+  const { view, amc } = chat();
+  await remember.run(place, { ...view, own: { ...view.own, wish: () => "Short replies." } });
+  expect(amc).toHaveBeenCalledExactlyOnceWith([...(place === "e" ? ["me", "add", "--from-chat"] : ["instructions", "add"]), "--", "Short replies."]);
+});
+
+test("a question clears the previous wish and no empty sentence is saved", async () => {
+  const { view, lines, amc } = chat(), offers = chatOffers({ folder: () => true, helpers: () => false, aboutMe: () => true });
+  expect(offers.under("Remember that I like tea")[0]).toContain("/remember f");
+  expect(offers.under("Remember this film?")).toEqual([]);
+  await remember.run("e", { ...view, own: { ...view.own, wish: offers.wish } });
+  expect(lines.at(-1)).toContain("Say what to remember");
+  expect(amc).not.toHaveBeenCalled();
+});
+
+test("the short offer keeps the whole sentence and explains helpers once", () => {
+  const offers = chatOffers({ folder: () => true, helpers: () => false, aboutMe: () => true });
+  const words = "I like " + "green ".repeat(20) + "tea";
+  expect(offers.under("Remember that " + words)).toEqual([expect.stringContaining("…")]);
+  expect(offers.wish()).toBe(words);
+  expect(offers.under("Use a helper function")).toEqual([]);
+  expect(offers.under("Use a helper")).toEqual([expect.stringContaining("amc chat --set chat.helpers=on")]);
+  expect(offers.under("Use another helper")).toEqual([]);
+});
+
+test.each(["", "send"])("/pr %s can use the folder before the first question", async action => {
+  const { view, lines } = chat("send");
+  io.operator.mockReturnValue({ ok: true });
+  io.draft.mockResolvedValueOnce({ ...ready, send: delivery });
+  io.push.mockReset().mockResolvedValue({ commit: delivery.commit, there: false, record: "one" });
+  await pr.run(action, { ...view, sessionId: null });
+  expect(io.draft).toHaveBeenCalledWith(view.workspace, null);
+  expect(lines.join(" ")).toContain(ready.branch);
+  expect(io.push).toHaveBeenCalledTimes(action ? 1 : 0);
+  if (action) expect(io.push.mock.calls[0]?.[0]).toMatchObject({ sessionId: null });
+});
+
+test.each(["EXIT", "Quit"])("%s leaves the chat and explains how to send the word", async word => {
+  const { exit } = await import("../src/setup/chat-commands/exit.js");
+  const { readLine } = await import("../src/setup/chat-commands/find.js");
+  const { view, lines } = chat(), leave = vi.fn();
+  Object.assign(view.own, { leave });
+  const typed = readLine(word, [exit]);
+  expect(typed).toMatchObject({ kind: "command", command: exit, words: word });
+  if (typed.kind === "command") await typed.command!.run(typed.words, view);
+  expect(leave).toHaveBeenCalledOnce();
+  expect(lines[0]).toContain("write it in a sentence");
+  expect(readLine(word + " here", [exit])).toEqual({ kind: "message" });
+});
+
+test.each([["plan", "you (plan)> "], ["small", "you (small changes run)> "], ["ask", "you> "]])("the prompt shows the %s setting", async (mode, sign) => {
+  const { inputSign } = await import("../src/setup/chat-commands/mode.js");
+  const { view } = chat();
+  Object.assign(view.own, { plan: { on: mode === "plan" }, small: { waits: mode === "small" }, asking: { mode: "default" } });
+  expect(inputSign({ ...view, sessionId: null })).toBe(sign);
+});
+
+test.each(["browser", "terminal"])("rename explains where the name of a %s chat appears with two accounts", async begun => {
+  const { view, lines } = chat();
+  io.list.mockReturnValue({ rows: [{ sessionId: view.sessionId, begun }] });
+  io.name.mockReturnValue("Garden");
+  await io.users.withImplementation(() => ({ users: [{ username: "pat" }, { username: "lee" }] }),
+    async () => { await rename.run("Garden", view); });
+  expect(lines[0]).toContain("Garden");
+  expect(lines.join(" ").includes("stand only in the terminal")).toBe(begun === "terminal");
+});
+
+test("an offer to remember a sentence can be declined at the question", async () => {
+  const { view, amc, lines } = chat("n");
+  const question = vi.fn(view.question);
+  await remember.run("", { ...view, question, own: { ...view.own, wish: () => "Call me Rosa." } });
+  expect(question).toHaveBeenCalledWith('"Call me Rosa." Keep it for every chat (e), only in this folder (f), or not (n)? ');
+  expect(amc).not.toHaveBeenCalled();
+  expect(lines).toEqual(["Nothing is kept."]);
+});
+
+test.each(["e", "f"])("/remember %s before the first question asks for words", async place => {
+  const { view, amc, lines } = chat();
+  const offers = chatOffers({ folder: () => true, helpers: () => false, aboutMe: () => true });
+  await remember.run(place, { ...view, own: { ...view.own, wish: offers.wish } });
+  expect(lines).toEqual(["Say what to remember, for example: /remember I work in Hamburg."]);
+  expect(amc).not.toHaveBeenCalled();
+});
+
+test("a chat without a folder offers only personal memory and no helpers", () => {
+  const offers = chatOffers({ folder: () => false, helpers: () => false, aboutMe: () => true });
+  expect(offers.under("Remember that I like tea")).toEqual(['Keep "I like tea" for every chat? /remember e']);
+  expect(offers.under("Use a helper")).toEqual([]);
 });

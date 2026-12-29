@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Browser } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { bookmark } from "../../../src/console/assets/look/boxes.js";
 import { BUSY_MAC, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
 
 /** The one entry for every page of the new look: start({ … }) in assets/look/frame.js. */
@@ -314,4 +315,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
       }, {}, { files: { ...files, "/console/assets/probe.js": { ...files["/console/assets/probe.js"],
         text: PROBE.replace('1600px"></div>', '1600px"></div>${state.count > 1 && html`<p id="later">Ready</p>`}') } },
         instead: path => path === "/console/probe-data" && { status: 200, body: {} } }));
+});
+
+test("to return focus in a long chat AMC measures only controls with the same name", () => {
+  const button = (act: string, visible = true) => ({
+    tagName: "BUTTON", id: "", dataset: { act }, getAttribute: () => null, matches: () => true,
+    isConnected: false, getClientRects: vi.fn(() => visible ? [{}] : [])
+  });
+  const other = button("copy"), first = button("more"), opener = button("more");
+  const hidden = button("more", false), replacement = button("more");
+  let buttons = [other, first, opener];
+  vi.stubGlobal("document", { querySelectorAll: () => buttons });
+  try {
+    const again = bookmark(opener);
+    buttons = [other, hidden, first, replacement];
+    expect(again()).toBe(replacement);
+    expect(other.getClientRects).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
 });

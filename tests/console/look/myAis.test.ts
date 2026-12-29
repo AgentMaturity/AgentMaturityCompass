@@ -28,7 +28,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("my own AIs", { timeou
       expect(await kinds.getByRole("button").allInnerTexts()).toEqual(["Text", "Code", "Plan"]);
       await who.click();
       const rows = page.getByRole("dialog").locator('[data-act="take"]');
-      await expect.poll(() => rows.count()).toBe(2); // GPT and Qwen are known here, and not in the person's menu
+      await expect.poll(() => rows.count()).toBe(4);
+      expect(await rows.nth(2).innerText()).toContain("GPT");
+      expect(await rows.nth(3).innerText()).toContain(qwen.model);
       expect(await rows.nth(1).innerText()).toMatch(/^Quick one\s+claude-small · Your words go to Anthropic/);
       await rows.nth(1).click();
       expect(await who.getAttribute("aria-label")).toBe("Which AI answers: Quick one");
@@ -60,9 +62,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("my own AIs", { timeou
         }
         await route.fulfill({ json: { ok: true, data: about() } });
       });
-      await page.addInitScript((ai) => { localStorage.setItem("amc-chat-ais", JSON.stringify([ai])); }, { ...claude, name: "", leaves: null, pictures: null });
       await page.goto(base + "/integrations?open=key%3Aanthropic");
       const inMenu = page.getByRole("switch", { name: `Show ${claude.model} in my chat menu` });
+      expect(await inMenu.getAttribute("aria-checked")).toBe("false");
       await inMenu.click();
       await page.locator("#main").getByText("Claude is in your chat menu, in place 1.").waitFor();
       expect(order).toEqual([claude]);
@@ -76,6 +78,29 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("my own AIs", { timeou
       }
       await inMenu.click();
       await page.locator("#main").getByText("For letters is out of your chat menu.").waitFor();
+      expect(order).toEqual([]);
+    }, {}, { instead: answer, chat: clinic({ providerModels: { anthropic: [{ id: claude.model }] } }) });
+  });
+
+  test.each([true, false])("taking a remembered AI out of the chat menu updates its order only if listed (%s)", async listed => {
+    await withLook(browser, async ({ page, console: base }) => {
+      let order = listed ? [claude] : [], writes = 0;
+      await page.route("**/api/v1/about-you", async route => {
+        if (route.request().method() === "PATCH") {
+          writes++;
+          order = route.request().postDataJSON().order.is;
+        }
+        await route.fulfill({ json: { ok: true, data: { order, work: {}, companies: [], hiddenFrom: [], on: true, allowed: true } } });
+      });
+      await page.addInitScript(ai => localStorage.setItem("amc-chat-ais", JSON.stringify([ai])), { ...claude, name: "", leaves: null, pictures: null });
+      await page.goto(base + "/integrations?open=key%3Aanthropic");
+      const toggle = page.getByRole("switch", { name: `Show ${claude.model} in my chat menu` });
+      await toggle.waitFor();
+      expect(await toggle.getAttribute("aria-checked")).toBe("true");
+      await toggle.click();
+      await page.getByText("Claude is out of your chat menu.").first().waitFor();
+      expect(await page.evaluate(() => localStorage.getItem("amc-chat-ais"))).toBe("[]");
+      expect(writes).toBe(Number(listed));
       expect(order).toEqual([]);
     }, {}, { instead: answer, chat: clinic() });
   });

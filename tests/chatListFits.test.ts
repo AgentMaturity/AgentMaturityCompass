@@ -103,3 +103,30 @@ test("a pending change cannot write a file closed while the person was reading",
   expect(result.outcome).not.toBe("OK");
   expect(existsSync(join(workspace, name))).toBe(false);
 });
+
+test.each(["all", "selected", "setup", "regulated", "web_search", "tool_search"])("a copy checks the tools of the original chat (%s)", async kind => {
+  const workspace = folder(), tools = nativeTaskTools({ workspace, amcHome: undefined, unconfinedShell: false, validationConfig: undefined });
+  const actor = { principalId: "session:LOCAL_USER:reader", agentId: "default", demo: false };
+  const original = tools.toolsNow(actor), names = original.toolNames!;
+  await sign(workspace, { closed: { name: "customers.csv", on: true } });
+  expect(names.length).toBeGreaterThan(1);
+  const had = kind.endsWith("_search") ? [kind] : kind === "selected" ? names.slice(0, 1) : names;
+  if (kind === "regulated") mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+  const task = { ...original, ...(kind === "setup" && { setup: { name: "desk", fingerprint: "a".repeat(64) } }) } as NativeTaskDescriptor;
+  expect(tools.hadAll(actor, task, had)).toBe(kind === "all");
+});
+
+test("a copy can take today's tools only with the whole earlier list for this person", async () => {
+  const workspace = folder(), actor = { principalId: "session:LOCAL_USER:owner", agentId: "default", demo: false };
+  const page = nativeTaskTools({ workspace, amcHome: undefined, unconfinedShell: false, validationConfig: undefined });
+  const original = page.toolsNow(actor), had = original.toolNames!;
+  expect(had).toContain("fs.read");
+  const task = { ...actor, ...original, tools: "workspace" } as NativeTaskDescriptor;
+  await sign(workspace, { names: ["delegate"], on: false });
+  expect(page.hadAll(actor, task, had)).toBe(true);
+  expect(page.hadAll(actor, task, had.filter(name => name !== "fs.read"))).toBe(false);
+  expect(page.hadAll(actor, task, [])).toBe(false);
+  expect(page.hadAll(actor, task, ["web_search"])).toBe(false);
+  expect(page.hadAll(actor, { ...task, toolsDigest: "a".repeat(64) }, had)).toBe(false);
+  expect(page.hadAll(actor, { ...task, detached: true }, had)).toBe(false);
+});

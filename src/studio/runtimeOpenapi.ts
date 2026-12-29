@@ -111,7 +111,8 @@ export function runtimeOperations(): Paths {
         body: object({ ...agent, incidentId: id, reason }, ["agentId", "incidentId", "reason"]),
         data: object({ lifted: flag, liftedIds: stringList }),
         responses: { ...notFound, "409": { description: "FREEZE_NOT_ACTIVE" }, "503": { description: "FREEZE_LIFT_INCOMPLETE. Some stops ended. Read the status again." } } })),
-      { method: "GET", path: "/governor/outcomes", summary: "Inspect action policy outcomes for an agent", query: agent }
+      { method: "GET", path: "/governor/outcomes", summary: "Inspect action policy outcomes for an agent", query: agent,
+        responses: { "409": { description: "PLAN_UNCHECKED. The plan of this agent does not check out, so it gets no tools." } } }
     ]),
     ...protectedEndpoints("Run history", [
       { method: "GET", path: "/imports/{importId}", summary: "Inspect an imported evidence manifest", responses: notFound },

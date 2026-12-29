@@ -300,6 +300,9 @@ export function registerSessionCommands(program: Command): void {
           console.log(updateDecisions.length || spine.some(row => row.steering || row.steeringRefusal) ? escapeTerminalControls(json) : json);
           return;
         }
+        const { openVaultForChats } = await import("./cli-session-list-commands.js"), { LOCKED_CHAT } = await import("./session/chatRows.js"), { vaultExists, vaultStatus } = await import("./vault/vault.js");
+        await openVaultForChats(process.cwd()); // Only a person at a terminal is asked, or has a passphrase that this computer remembers.
+        const locked = vaultExists(process.cwd()) && !vaultStatus(process.cwd()).unlocked;
         console.log(chalk.bold(`Session ${id}`) + chalk.gray(` · ${events.length} events`));
         const routes = runFacts.models.map(m => `${m.providerId}/${m.model}`).join(", ");
         const who = runFacts.trigger;
@@ -311,10 +314,10 @@ export function registerSessionCommands(program: Command): void {
         const { renderSessionTranscript } = await import("./session/sessionTranscript.js");
         const transcript = renderSessionTranscript(process.cwd(), events, process.stdout.columns ?? null);
         console.log(chalk.bold("Transcript (what the model saw)"));
-        for (const line of transcript.lines) console.log(line);
-        if (transcript.unreadable > 0) {
-          const { vaultStatus } = await import("./vault/vault.js");
-          console.log(chalk.yellow(`\n${transcript.unreadable} part(s) could not be shown.${vaultStatus(process.cwd()).unlocked ? "" : " The vault is locked, and message text is stored encrypted: unlock it (amc vault unlock) and run this again."}`));
+        if (locked && transcript.unreadable > 0) console.log(chalk.yellow(LOCKED_CHAT));
+        else {
+          for (const line of transcript.lines) console.log(line);
+          if (transcript.unreadable > 0) console.log(chalk.yellow(`\n${transcript.unreadable} part(s) could not be shown.`));
         }
         console.log("");
         console.log(renderNativeRunUsage(usage));

@@ -34,6 +34,16 @@ export function payWords(ai, can) {
   return cost ? `A long answer costs ${cents(cost.longAnswer)}.` : `You pay ${companyOf(ai)} for each answer.`;
 }
 
+// The picker gets reads from the model list. The memory box gets the same advice from littleRoom in modelAbilities.ts.
+const MORE_ROOM = {
+  ollama: "Choose a model that can hold more.",
+  lmstudio: "In LM Studio, load the model again with a context length of 16384 or more.",
+  vllm: "Start vLLM again with --max-model-len 16384 or more.",
+  llamacpp: "Start llama-server again with --ctx-size 16384 or more."
+};
+export const roomAdvice = ({ provider, reads }) => Object.hasOwn(MORE_ROOM, provider) && Number.isInteger(reads) && reads > 0 && reads < 8192
+  ? `This AI holds only ${reads.toLocaleString("en-US")} tokens at once now, and AMC's own words and tools take about 3,000 of them. ${MORE_ROOM[provider]}` : "";
+
 /** Only for the AIs of a list: there the server said something about each one, and be it that it knows no price. */
 export function factsLine(ai) {
   if (ai.cost === undefined) return "";
@@ -41,8 +51,8 @@ export function factsLine(ai) {
   const simple = [known ? `${cents(cost.longAnswer)} for a long answer` : !onThisComputer(ai) && ai.provider !== PLAN && "you pay for each answer", pictures && "reads pictures", end(ends)].filter(Boolean).join(", ");
   const price = known ? `${dollars(cost.reads)} in, ${dollars(cost.writes)} out for a million tokens${MORE[cost.more] ?? ""}.`
     : cost === "old" ? "AMC checked this price more than 90 days ago, so it shows none." : onThisComputer(ai) ? "" : "AMC does not know the price.";
-  const more = [reads && `Reads ${reads.toLocaleString("en-US")} tokens at once.`, price].filter(Boolean).join(" ");
-  return html`${simple && html`<br>${simple[0].toUpperCase() + simple.slice(1)}`}${more && html`<span class="pro"><br>${more}</span>`}`;
+  const advice = roomAdvice(ai), more = [!advice && reads && `Reads ${reads.toLocaleString("en-US")} tokens at once.`, price].filter(Boolean).join(" ");
+  return html`${simple && html`<br>${simple[0].toUpperCase() + simple.slice(1)}`}${advice && html`<br>${advice}`}${more && html`<span class="pro"><br>${more}</span>`}`;
 }
 
 /** Which model was asked and which one its company says it was. AMC cannot check that name, and says whose word it is. */

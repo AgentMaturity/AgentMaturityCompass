@@ -16,7 +16,8 @@ test("Setup shows job sentences, signed tools in reading order and saves only th
   const questions = partQuestions(setup);
   expect(questions.map(q => q.id)).toEqual(setup.seen);
   expect(questions[0]?.choices.map(c => c.value)).toEqual(["Read.", "Reply."]);
-  expect(questions[2]?.choices[0]).toMatchObject({ value: "fs.read", detail: expect.stringContaining("reports") });
+  expect(questions[2]?.choices[0]?.value).toBe("fs.read");
+  expect(String(questions[2]?.choices[0]?.detail)).toContain("It only reads, in reports.");
   expect(questions[3]?.choices.map(c => c.value)).toEqual(["openai:sample", "stub"]);
   const sent = partAnswers(setup);
   expect(Object.fromEntries(sent.map(a => [a.questionId, a.value]))).toEqual({
@@ -65,7 +66,7 @@ test("Go live shows both routes and both limits and sends all eight server answe
 
 test("tool limits and dependencies are in words and restricted to the signed list", () => {
   const state = { ...setup, scope: { ready: true, tools: [{ name: "job_start" }, { name: "bash" }] } };
-  expect(partQuestions(setup)[2]?.choices[0]?.detail).toContain("Read only");
+  expect(String(partQuestions(setup)[2]?.choices[0]?.detail)).toContain('<span class="pro"> Read only · Paths reports</span>');
   expect(problem(state, "tools", { tools: ["job_start"] })).toContain("Run a command");
   expect(problem(state, "tools", { tools: ["job_start", "bash"] })).toBe("");
   expect(problem(state, "tools", { tools: ["missing"] })).toContain("current list");

@@ -24,8 +24,15 @@ const which = asked.pick({ agentId: true });
 const made = z.strictObject({ agentId: asked.shape.agentId, name: z.string().min(1).max(40).optional() });
 const remove = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, password: z.string().min(1).max(1_024) });
 const removal = remove.extend({ removeMark: z.string().regex(/^[a-f0-9]{64}$/).optional() });
-/** `leave`: files of the list that stay in the copy. */
-const take = remove.extend({ mark: z.string().regex(/^[a-f0-9]{64}$/), leave: z.array(z.string().min(1).max(4_096)).max(300).optional() });
+// openGitChanges lists tracked and new files separately. Each list fits in 64,000 bytes, at least two per name and separator.
+const MOST_LEFT = 64_000;
+const leave = z.preprocess(paths => {
+  if (Array.isArray(paths) && paths.length > MOST_LEFT) {
+    throw new StepRefusal(400, "COPY_TOO_MANY", `Leave at most ${MOST_LEFT.toLocaleString("en-US")} files in the copy at a time.`);
+  }
+  return paths;
+}, z.array(z.string().min(1).max(4_096)));
+const take = remove.extend({ mark: z.string().regex(/^[a-f0-9]{64}$/), leave: leave.optional() });
 
 /** The copy that this chat works in, while its AI does not work. */
 function placeOf(workspace: string, chat: NativeTaskDescriptor, nothing: string): CopyPlace {

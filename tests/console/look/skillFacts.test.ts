@@ -25,7 +25,7 @@ import { keptSkillFile } from "../../../src/console/assets/keptSkill.js";
 import { bodyOf, draftFrom, draftOf, issueWith, personal, slug } from "../../../src/console/assets/skills/draft.js";
 
 test("make the draft only from the selected answer and catch private details across all fields", () => {
-  const draft = draftOf({ title: "Weekly Review", you: "Summarise these.", say: "Read.\nWrite." });
+  const draft = draftOf({ title: "Weekly Review", you: "Summarise these.", say: "1. Read.\n2. Write." });
   expect(draft).toEqual({ name: "Weekly Review", about: "Summarise these.", steps: ["Read.", "Write."] });
   expect(slug(" Héllo <b>!")).toBe("hello-b");
   expect(slug("🌱")).toBe("");
@@ -52,8 +52,10 @@ import { password } from "../../../src/console/assets/skills/view.js";
 test("a verified chat suggests an editable skill and previews the actual file", () => {
   const source = { firstQuestion: "Weekly Notes\nPrivate context", lastAnswer: "Read <img>.\nPay $5." };
   const draft = draftOf(source);
-  expect(draft).toEqual({ name: "weekly-notes", about: "Weekly Notes", steps: ["Read <img>.", "Pay $5."] });
+  expect(draft).toEqual({ name: "weekly-notes", about: "Weekly Notes", whole: true, steps: ["Read <img>.\nPay $5."] });
   const view = String(newView({ draft, people: [], skills: [], source: { say: source.lastAnswer } }));
+  expect(view).toContain("The whole text.");
+  expect(view).toContain("Add a blank");
   expect(view).toContain("Use this when");
   expect(view).toContain("For example: I need my weekly note.");
   expect(view).toContain("A future chat may send them to an AI.");

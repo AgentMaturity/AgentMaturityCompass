@@ -9,14 +9,12 @@ import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { hasNeverClosedPart } from "../ledger/neverClosedPart.js";
 import { NEVER_CLOSED_FINDING, NEVER_CLOSED_NEXT_STEP } from "../session/startRefusal.js";
-import { endYesesOfChat } from "../approvals/standing/grant.js";
-import { activeUserRecord } from "../auth/authApi.js";
 import { DEFAULT_STALE_AFTER_MS, recoverSession } from "../session/sessionRecovery.js";
 import { authenticateJsonlContinuation, JsonlContinuationRefused } from "../session/jsonlContinuation.js";
 import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import type { NativeTaskDescriptor, NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
-import { browserPerson } from "../you/aboutYouPerson.js";
+import { endYesesHere } from "./chatSmallChanges.js";
 import type { ChatWay } from "./chatWay.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { commandsOf, keepCommands } from "./nativeTaskRest.js";
@@ -238,8 +236,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
   async function wake(actor: NativeTaskActor, entry: Entry, way?: ChatWay, byItself?: true): Promise<AbortSignal> {
     if (entry.preparation || entry.finishing) throw new NativeTaskServiceError("TURN_BUSY", 409, BUSY.starting!);
     entry.wayWanted = way ?? "usual";
-    const { sessionId } = entry.descriptor;
-    if (way === "ask-all" && sessionId) await endYesesOfChat(hooks.workspace, sessionId, activeUserRecord(hooks.workspace, browserPerson(actor.principalId) ?? "")?.username ?? actor.principalId);
+    if (way === "ask-all") await endYesesHere(hooks.workspace, { ...entry.descriptor, principalId: actor.principalId });
     if (entry.client && entry.state === "idle" && entry.wayRunning === entry.wayWanted && lasts(entry) && entry.place === placeStamp(hooks.workspace, entry.descriptor)) return entry.startupAbort.signal;
     if (entry.client) await hooks.stop(entry);
     if (byItself) assertNotPaused(hooks.control(actor, entry.descriptor.taskId, entry.descriptor.revision).descriptor, true);

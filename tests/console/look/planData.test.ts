@@ -63,7 +63,7 @@ describe("the press and what it does", () => {
     expect(pressOf(setup, press("complete"))).toEqual({ label: "Go on to the build", chain: ["complete"] });
     expect(pressOf(setup, press("build"))!.label).toBe("Start the AI run");
     expect(boxText(setup, press("build"))).toContain("can charge for it");
-    expect(boxText(setup, press("build"))).toContain("asks before it uses a tool");
+    expect(boxText(setup, press("build"))).toContain("It reads without a question, and asks before it changes something.");
     expect(boxText({ ...setup, stageRevision: { spec: { session: { tools: "none" } } } }, press("build"))).toContain("uses no tool");
     expect(pressOf(base({ step: "proposed" }), press("complete"))!.chain).toEqual(["complete", "build"]);
   });
@@ -101,7 +101,7 @@ test("a plan that waits for a fact does not call itself ready", () => {
   const ctx = base({ stage: "adapt", step: "proposed" });
   expect(headline(ctx, { open: 1 })).toEqual(["The plan is nearly ready.", "AMC asks one more thing."]);
   expect(headline(ctx, { open: 3 })[1]).toBe("AMC asks 3 more things.");
-  expect(headline(ctx, {})).toEqual(["The plan is ready.", "Now somebody else reads it."]);
+  expect(headline(ctx, {})).toEqual(["The plan is ready.", "Nobody has been asked yet."]);
 });
 test("questions of a later part are counted in the words of this page", () => {
   const ctx = base({ stage: "activate" }, { readiness: { items: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target", "ANSWER_MISSING:onCall"] }] } });
@@ -182,7 +182,7 @@ test("a person alone can reread and approve a low-risk job", () => {
 
 test.each([1, 2])("a solo reviewer needs the stated number of approvals for sign-off (%s)", required => {
   const ctx = base({ step: "reviewed", members: people.slice(0, 1) }, { readiness: { items: [], gates: {}, selfApprovalAllowed: true, nextGate: { required } } });
-  expect(headline(ctx, {})[1]).toBe(required === 1 ? "You may sign it off yourself." : "Now other people sign it off.");
+  expect(headline(ctx, {})[1]).toBe(required === 1 ? "You may sign it off yourself." : "Nobody has been asked yet.");
 });
 
 test.each(["ollama", "stub"])("the build with %s has no company charge", provider => {
@@ -214,7 +214,7 @@ test("raising risk before writing the plan takes account of whether this is prac
 });
 
 test("two people in the project need a second reader", () => {
-  expect(headline(alone("low", {}, { members: people.slice(0, 2) }), {})[1]).toBe("Now somebody else reads it.");
+  expect(headline(alone("low", {}, { members: people.slice(0, 2) }), {})[1]).toBe("Somebody else has to say yes.");
 });
 
 test.each([null, { agentConfigSha256: "saved", contextGraphSha256: null }, { agentConfigSha256: null, contextGraphSha256: "saved" }])(
@@ -305,4 +305,19 @@ test("the plan joins the people and actions of a job without repeating stops", a
   const page = String(dress({ ...ctx, answers }, { move: press("confirm"), state: "todo", html: {} })).replace(/<[^>]+>/g, "");
   expect(page).toContain("Its answers go to my team and Jo.");
   expect(page).toContain("It must never write or delete files, or send mail.");
+});
+
+test("the plan says You only to people who approved the current request", () => {
+  const yes = (username: string) => ({ username, decision: "APPROVE_EXECUTE" });
+  const members = people.map(person => person.username === "ben" ? { ...person, projectRoles: ["approver"] } : person);
+  const ctx = base({ step: "proposed", members }, {
+    gates: [
+      gate("STALE", { gateId: "earlier", requestedByKey: LENA, excludedKeys: [LENA], decisions: [yes("nina")] }),
+      gate("QUORUM_MET", { approvals: 2, decisions: [yes("ben"), yes("lena")] })
+    ],
+    readiness: { items: [], gates: { direction: { gateId: "g", status: "QUORUM_MET", required: 2, approvals: 2 } } }
+  });
+  expect(headline({ ...ctx, me: { userId: "u-lena", username: "lena" } }, { waits: true }))
+    .toEqual(["You said yes to the plan.", "Its maker goes on."]);
+  expect(headline(ctx, {})).toEqual(["They said yes to the plan.", "Now carry it out."]);
 });

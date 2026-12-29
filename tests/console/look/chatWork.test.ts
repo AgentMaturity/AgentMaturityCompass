@@ -649,3 +649,25 @@ describe("the evidence in a chat record", () => {
     expect(show(notice)).toContain(state.pinOnlyMessage);
   });
 });
+
+test("the step, chat list and matching search result name the folder the agent read", async () => {
+  const { turnsOf } = await import("../../../src/console/assets/chat/turns.js");
+  const task = { taskId: "one", agentId: "default", provider: "stub", revision: 1, tools: "workspace", history,
+    updatedAt: Date.now(), state: "idle", title: "First", turnEndReason: "complete" };
+  const events = [{ kind: "user", text: "Look" }, { kind: "tool", toolCallId: "look", text: "folder_read" },
+    { kind: "tool-update", toolCallId: "look", text: "another folder", status: "completed", readFolder: "<Prices>" }];
+  const line = turnsOf(events, task)[0].steps[0];
+  expect(stepLine(line)).toBe("Read in <Prices>");
+  expect(String(steps([line], true))).toContain("<bdi data-named>Read in &lt;Prices&gt;</bdi>");
+  expect(stepLine({ ...line, readFolder: undefined })).toBe("Read in another folder");
+  const hit = { number: "one", name: "First", at: task.updatedAt, line: "Look" };
+  const state = { agent: "default", open: "one", chat: { task, events }, names: {}, chats: [task], decisions: {}, work: true, archived: false,
+    said: { words: "Look", hits: [{ ...hit, readFolder: "<Prices>" }, { ...hit, number: "two" }, { ...hit, agentId: "another" }] } };
+  const page = String(list(state));
+  expect(page.match(/<small>Read in <bdi data-named>&lt;Prices&gt;<\/bdi><\/small>/g)).toHaveLength(2);
+  expect(page).not.toContain("<Prices>");
+  expect(String(list({ ...state, chat: null, said: { hits: [hit] } }))).not.toContain("Prices");
+  const other = { ...state, open: "new", chat: null, readFolders: { one: "Garden" },
+    said: { words: "Look", hits: [{ ...hit, readFolder: "Garden" }, { ...hit, number: "two" }] } };
+  expect(String(list(other)).match(/<bdi data-named>Garden<\/bdi>/g)).toHaveLength(2);
+});

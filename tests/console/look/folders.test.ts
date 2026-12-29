@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser } from "@playwright/test";
 import { broughtWords, cardView, headWords, trustView } from "../../../src/console/assets/folders/card.js";
-import { endView, foldersView } from "../../../src/console/assets/folders/view.js";
+import { endView, foldersView, startView } from "../../../src/console/assets/folders/view.js";
 import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
 
 /** Faults of scripts. The stand-in has no answer for much of Home, and a page says so in the console. */
@@ -97,4 +97,17 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
       expect(faults(trouble)).toEqual([]);
     });
   });
+});
+
+test("screen sharing covers folder names, paths and the start command", () => {
+  const stopped = { ...mine, state: "stopped", command: "amc up /garden" };
+  const page = String(foldersView({ owner: true, key: null, list: { here: { ...card, path: "/garden/current" }, folders: [stopped] } }));
+  expect(page).toContain("<bdi data-named>current</bdi>");
+  expect(page).toContain("<bdi data-named>Garden shop</bdi>");
+  expect(page).toContain(`<bdi data-named>${mine.path}</bdi>`);
+  expect(page).toContain('<div data-named><div class="cmd"><code>amc up /garden</code>');
+  expect(page).toContain('data-act="amc-copy" data-val="amc up /garden"');
+  expect(page).toContain('<span class="fo-tag">This folder</span>');
+  expect(String(endView(gone))).toContain("<bdi data-named>old</bdi>");
+  expect(String(startView(stopped))).toContain("<bdi data-named>Garden shop</bdi>");
 });

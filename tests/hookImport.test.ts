@@ -176,3 +176,14 @@ describe("the line of a hook", () => {
     for (const line of ["echo `npx x`", "sh <<X\nX", "cat <(npx x)", "echo \"open", "case x in x) npx;; esac", "$'npx' x", "a)"]) expect([line, programs(line)]).toEqual([line, null]);
   });
 });
+
+it("offers a home hook for all folders only when its arguments need no project file", () => {
+  put(join(folder, "settings.txt"), "one");
+  put(join(base, "check.sh"), "exit 0\n");
+  theirs({ PreToolUse: [{ matcher: "Read", hooks: [
+    command("sh ~/check.sh"), command('sh ~/check.sh "$CLAUDE_PROJECT_DIR/settings.txt"'),
+    command("sh ~/check.sh ./settings.txt"), command("jq -r '.tool_input.command' >> ~/log.txt"),
+    command("jq -r '.tool_input.command' settings.txt"), command("jq -f filter.jq")
+  ] }] }, join(base, ".claude", "settings.json"));
+  expect(found().map(hook => hook.everywhere)).toEqual([true, false, false, true, false, false]);
+});

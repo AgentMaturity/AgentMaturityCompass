@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { addLines } from "../../src/you/aboutYouLines.js";
 import { changeAboutYou, NOTHING_KEPT } from "../../src/you/aboutYouStore.js";
 import { changeAlways, keptAlways, wordsForAi } from "../../src/you/alwaysText.js";
 import { changeWay, ownWay, ownWayStaysOut, wayForAi } from "../../src/you/ownWay.js";
@@ -50,4 +51,15 @@ test("renaming a style preserves its identity and sharing obeys the person's cho
   expect(ownWayStaysOut(PERSON, {})).toContain("paused");
   expect(changeWay(first, { ...style, text: "" })).toEqual(NOTHING_KEPT);
   for (const name of [" ", "x".repeat(41), "me@example.org"]) expect(() => changeWay(first, { ...style, name })).toThrow();
+});
+
+test("a second reminder leaves both a line and a long sentence unchanged", () => {
+  const line = { kind: "language", text: "Answer in Hindi" } as const;
+  const first = addLines(NOTHING_KEPT, [line], "you");
+  expect(addLines(first, [line], "you")).toBe(first);
+  expect(rememberWords(first, line.text)).toBe(first);
+  const long = "Explain each step. ".repeat(12).trim();
+  const both = rememberWords(first, long);
+  expect(rememberWords(both, long)).toBe(both);
+  expect(rememberWords(both, long + " Give an example.")).not.toBe(both);
 });

@@ -178,3 +178,56 @@ describe("the list of chats", () => {
     } finally { server.closeAllConnections(); server.close(); }
   }, 300_000);
 });
+
+test.each(["edit", "another AI", "retry", "removed"])("the list and open copy use the same automatic name after %s", reason => {
+  workspace("sqlite", Date.now() - 60 * DAY);
+  const parent = kept(chat(["Grow tomatoes", "Grow beans"], { at: Date.now() - 41 * DAY, closed: true }));
+  const edited = reason === "edit" || reason === "removed";
+  const id = chat(["Grow tomatoes", edited ? "Grow peas" : "Grow beans"], { at: Date.now() - 40 * DAY, closed: true });
+  const descriptors = new NativeTaskDescriptors(root), original = kept(id);
+  descriptors.lock(() => {
+    if (reason === "another AI") descriptors.write({ ...parent, continuedBy: id });
+    descriptors.write({ ...original, ...(reason === "another AI" && { provider: "lmstudio" as const, model: "local" }),
+      forkedFrom: { taskId: parent.taskId, sessionId: parent.sessionId!, ...(edited && { named: 1 }) } });
+  });
+  if (reason === "removed") runRetention({ workspace: root, dryRun: false });
+  const service = studio();
+  expect(titleOf(service, id)).toBe(reason === "removed" ? "The words of this chat were removed" : reason === "edit" ? "Grow peas" : "Grow tomatoes");
+  expect(service.list(actor).some(task => task.taskId === parent.taskId)).toBe(reason !== "another AI");
+});
+
+test("everyAgent lists only this person's chats and identifies a trial", () => {
+  workspace();
+  const local = chat(["Local"]), away = chat(["Other agent"]), trial = chat(["A test"]);
+  chat(["Someone else"], { principalId: "studio-test:other" });
+  const store = new NativeTaskDescriptors(root), digest = "a".repeat(64);
+  store.lock(() => {
+    store.write({ ...kept(away), agentId: "desk" });
+    store.write({ ...kept(trial), agentId: "desk", maxSteps: 1, maxTokens: 1024, trial: {
+      projectId: "a4p_" + "a".repeat(32), headSeq: 1, headDigest: digest, answersDigest: digest,
+      packDigest: null, connection: "configured", contextDigest: digest, reviewDigest: digest
+    } });
+  });
+  const service = studio();
+  expect(service.list(actor).map(task => task.taskId)).toEqual([local]);
+  const all = service.list({ ...actor, everyAgent: true });
+  expect(all.map(task => task.taskId).sort()).toEqual([local, away, trial].sort());
+  expect(all.find(task => task.taskId === trial)?.trial).toBeTruthy();
+});
+
+test.each(["deleted", "private", "other agent", "other person"])("opening an unavailable chat gives the right explanation (%s)", reason => {
+  workspace();
+  const id = chat(["Garden"], { closed: true }), saved = kept(id), store = new NativeTaskDescriptors(root);
+  if (reason !== "other agent") store.lock(() => store.write({ ...saved, wordsDeletedAt: Date.now(),
+    ...(reason === "private" ? { settings: { "chat.private": true } } : {}) }));
+  const service = studio();
+  const viewer = reason === "other person" ? { ...actor, principalId: "studio-test:other" }
+    : reason === "other agent" ? { ...actor, agentId: "desk" } : actor;
+  const sentences = {
+    deleted: "You deleted the words of this chat. You can begin a new one here.",
+    private: "This chat was private and has ended. Its words are gone. You can begin a new one here.",
+    "other agent": "This chat is yours, with another of your agents.",
+    "other person": "Nothing here for your account. Chats belong to the person who began them, and deleted ones are gone."
+  };
+  expect(() => service.poll(viewer, id)).toThrow(sentences[reason as keyof typeof sentences]);
+});

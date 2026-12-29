@@ -222,3 +222,11 @@ describe("shell completion scripts", () => {
     expect(suggestCommandPaths("ru", ["", "run", "rub", "ra"]).slice(0, 3)).toEqual(["rub", "run", "ra"]);
   });
 });
+
+import { meantCommands } from "../src/cliUx.js";
+
+it("wrong names offer the everyday command before specialist matches", () => {
+  expect(meantCommands("cht", ["chat", "chtx", "chatty"])).toEqual(["chat"]);
+  expect(meantCommands("adaptes", ["adapters", "adapted", "adapts"])).toEqual(suggestCommandPaths("adaptes", ["adapters", "adapted", "adapts"]).slice(0, 2));
+  expect(meantCommands("", ["chat"])).toEqual([]);
+});

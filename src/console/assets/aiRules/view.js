@@ -140,7 +140,7 @@ function tryIt(s) {
 
 /** A chat sent the person here, for example to choose a check for a goal. */
 function toChat() {
-  const from = new URLSearchParams(location.search), chat = from.get("chat"), agent = from.get("agent");
+  const from = new URLSearchParams(globalThis.location?.search), chat = from.get("chat"), agent = from.get("agent");
   return chat && wayBack(`./chat?${new URLSearchParams({ ...(agent && { agent }), chat })}`, "Back to the chat");
 }
 

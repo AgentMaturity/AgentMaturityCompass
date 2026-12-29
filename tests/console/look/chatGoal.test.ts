@@ -142,3 +142,12 @@ test("a repeating question must end before a goal starts", async () => {
   await goal(api, "/goal build");
   expect(refuse).toHaveBeenCalledWith(api, expect.stringContaining("Stop asking"));
 });
+
+test("the goal action selects the example after the command", () => {
+  const api = page(), select = vi.fn();
+  Object.assign(box, { focus: vi.fn(), setSelectionRange: select });
+  goOnActs.goal("", {}, api);
+  expect(box.value).toBe("/goal the checks pass");
+  expect(select).toHaveBeenCalledWith(6, box.value.length);
+  expect(draft).toHaveBeenCalledWith("one", box.value);
+});

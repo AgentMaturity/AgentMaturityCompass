@@ -177,3 +177,86 @@ test("Draw it identifies a long diagram by its first eighty characters", async (
   await acts["draw-it"]("", button, api);
   expect(vi.mocked(ask).mock.calls[0]?.[1]).toBe("Draw this diagram as one complete SVG in an svg block. Its text begins with “graph A B C " + "x".repeat(68) + "”.");
 });
+
+import { rulesAgain } from "../../../src/console/assets/chat/record.js";
+import { newRules, wholeActs } from "../../../src/console/assets/chat/whole.js";
+
+test.each([true, false])("a new chat reads its set-up again when the tools still fit (%s)", async fits => {
+  const api = page(), setup = { name: "Desk", tools: "workspace", provider: "stub", toolNames: ["fs.read"], toolsDigest: fits ? "new" : "old" };
+  const can = { providers: [{ id: "stub" }], scope: { ready: true, digest: "new" } };
+  api.set({ open: "new", chat: null, setup, tune: { "chat.helpers": false }, can: { scope: { digest: "old" } } });
+  vi.spyOn(server, "setups").mockResolvedValue([setup]);
+  vi.mocked(options).mockResolvedValue(can);
+  await rulesAgain(api);
+  const start = vi.mocked(openChat).mock.calls[0]?.[3];
+  expect(start).toMatchObject({ can, start: fits ? { setup, folder: "new" } : { notice: expect.stringContaining("starts without") } });
+  expect(start).not.toHaveProperty("start.tune");
+});
+
+test("new rules wait for the answer to finish", async () => {
+  vi.useFakeTimers();
+  try {
+    const api = page();
+    api.set({ can: { scope: { digest: "old" } } });
+    vi.mocked(now).mockReturnValue({ busy: true } as never);
+    vi.mocked(options).mockResolvedValue({ scope: { digest: "new" } });
+    await rulesAgain(api);
+    expect(options).not.toHaveBeenCalled();
+    vi.mocked(now).mockReturnValue({ busy: false } as never);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(openChat).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+test("the copy sends the refused question with its files and choices", async () => {
+  const api = page(), task = { ...api.state.chat.task, title: "Work", sessionId: "one", tools: "workspace", toolsDigest: "old" };
+  const can = { scope: { ready: true, digest: "new" } }, files = [{ name: "notes.txt", text: "Hello" }];
+  const choices = { way: "plan", beforePlan: "ask-all", web: true, tune: { "chat.effort": "low" } };
+  api.set({ can, chat: { task }, ...choices, fail: { kind: "newRules" }, sent: { text: "Read this", files } });
+  vi.mocked(now).mockReturnValue({ task, can, turns: [{ steps: [], pictures: [] }] } as never);
+  vi.mocked(act).mockResolvedValue({ taskId: "next" });
+  vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "next", chat: { task: { taskId: "next" } }, way: null, web: false, tune: {} }); });
+  vi.spyOn(bar, "write").mockImplementation(() => {});
+  await wholeActs["new-rules"]("", {}, api);
+  expect(act).toHaveBeenCalledWith(task, "fork", { clientRequestId: requestId, whole: true, newTools: true, replaces: true });
+  // The last value keeps what the person typed since then in the field.
+  expect(ask).toHaveBeenCalledExactlyOnceWith(api, "Read this", files, undefined, false, false, false, true);
+  expect(api.state).toMatchObject(choices);
+});
+
+test("a chat with a matching list needs no copy", () => {
+  const task = { title: "Desk", tools: "workspace", sessionId: "one", toolsDigest: "now" };
+  expect(newRules({ task, can: { scope: { ready: true, digest: "now" } }, turns: [{}] })).toBeFalsy();
+});
+
+test("a refused copy of a plan keeps the person's question", async () => {
+  const api = { ...page(), ask: vi.fn() };
+  vi.mocked(act).mockRejectedValue({ code: "NATIVE_COPY_REFUSED", message: "Try again" });
+  await wholeActs["after-plan"]("", { elements: { words: { value: "Which file?" } } }, api);
+  expect(api.state).toMatchObject({ afterPlan: "Which file?" });
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test.each(["reach", "pages", "ownYes"])("the signature stands even when the question has ended (%s)", async kind => {
+  vi.stubGlobal("FormData", class { getAll() { return []; } });
+  const api = page();
+  vi.mocked(apiNativeRequest).mockResolvedValue({ words: [], weaker: [], also: [] });
+  api.set({ decisions: { step: { screen: { alone: { program: "notes" } } } } });
+  if (kind === "pages") await look({ pages: true }, "", api);
+  else {
+    await everyChatActs[kind === "reach" ? "rule-sites" : "own-yes"]("step", {}, api);
+    expect(String(api.show.mock.calls[0])).toContain("may ask");
+  }
+  api.set({ decisions: {} });
+  await everyChatActs.sign("", {}, api);
+  expect(api.toast).toHaveBeenCalledWith("AMC signed the change. It may ask you about this step again.");
+});
+
+test("a change of rules clears the folder names from the list and previous search", async () => {
+  const { rulesAgain } = await import("../../../src/console/assets/chat/record.js");
+  const api = page(), can = { scope: { digest: "next", ready: true } };
+  api.set({ can: { scope: { digest: "first", ready: true } }, readFolders: { first: "Garden" }, said: { hits: [{ readFolder: "Garden" }] } });
+  vi.mocked(options).mockResolvedValue(can);
+  await rulesAgain(api);
+  expect(openChat).toHaveBeenCalledWith(api, "first", "replaceState", { can, start: { readFolders: null, said: null } });
+});

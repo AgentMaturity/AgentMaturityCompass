@@ -83,6 +83,8 @@ test("a helper mention in delegation mode leaves a file of the same name to the 
 });
 
 test("the mode shortcut takes effect before sending and toggling thoughts keeps the question intact", async () => {
+  vi.stubEnv("TERM", "xterm-256color");
+  vi.stubEnv("SCREEN_READER", undefined);
   const create = chatBox.createChatBox;
   const keyboard = vi.spyOn(chatBox, "createChatBox").mockImplementationOnce(options => {
     const box = create(options);
@@ -91,6 +93,11 @@ test("the mode shortcut takes effect before sending and toggling thoughts keeps 
       const opened = box.open(words);
       if (first) {
         first = false;
+        expect(options.writing()).toBe("message");
+        expect(options.offers().map(row => row.name)).toEqual(expect.arrayContaining(["/mode", "/fleet", "/vault"]));
+        expect(options.earlier()).toEqual([]);
+        expect(options.takeBack()).toBeUndefined();
+        options.steps();
         options.thoughts();
         options.thoughts();
         options.nextWay();
@@ -103,6 +110,7 @@ test("the mode shortcut takes effect before sending and toggling thoughts keeps 
     expect(result.problems).toEqual([]);
     expect(result.questions).toEqual(["Review only"]);
     expect(planned(result)).toEqual([true]);
+    expect(result.said).toContain("There is no answer yet. Ask something first.");
     expect(result.said).toContain("Plan first, change nothing, from your next question on");
     expect(result.said).toContain("What the AI thinks shows from now on");
     expect(result.said).toContain("What the AI thinks is hidden");

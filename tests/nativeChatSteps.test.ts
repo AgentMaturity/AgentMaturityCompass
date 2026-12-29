@@ -1,12 +1,15 @@
 /** How the terminal chat draws the steps of the AI while it works. */
 import chalk from "chalk";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
 import { KEYS_CLOSED_FINDING } from "../src/ledger/sessionVerification.js";
 import { NEVER_CLOSED_FINDING, startRefusalNextAction } from "../src/session/startRefusal.js";
-import { refusedInWords } from "../src/setup/nativeChatCopies.js";
+import { checkEnd } from "../src/setup/nativeChatCheckEnd.js";
+import { nothingWasSent, refusedInWords } from "../src/setup/nativeChatCopies.js";
 import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { colourChange, LIVE_STEP, stepLines, type EndedStep, type StepFrame } from "../src/setup/nativeChatSteps.js";
+import { at, ownFolder } from "./helpers/keptChats.js";
+import { seedChat } from "./helpers/recordedChat.js";
 
 let level: typeof chalk.level;
 beforeEach(() => { level = chalk.level; chalk.level = 0; });
@@ -123,4 +126,78 @@ test("a chat that just broke off waits one minute before another try", () => {
   const shown = refusalLines(["UNRECOVERED: session s: session is not stale yet"]);
   expect(shown.said).toBe("");
   expect(refusedInWords(".", null, shown.failure, false)).toBe("This chat broke off a moment ago, and its program may still be at work. AMC waits one minute. Nothing was sent to an AI. Ask again then.");
+});
+
+test("the result comes before the signed rule that allowed the command", () => {
+  expect(show({ rule: "Local checks" })).toEqual(["  ✓ Ran npm test · 12 passed · by the rule: Local checks"]);
+  expect(show({ ending: "refused", said: "No" }).join(" ")).not.toContain("by the rule");
+});
+
+describe("when a chat cannot go on", () => {
+  ownFolder();
+
+  test.each([
+    ["LIVE_WRITER", "This chat is still open somewhere else"],
+    ["SEALED", "This chat is finished."],
+    ["CONFIGURATION_MISMATCH", "This chat was begun with other settings"]
+  ])("the terminal offers a copy once for %s", (code, why) => {
+    const chat = seedChat(at.folder, "first", "Price?", "Four.", { end: code === "LIVE_WRITER" ? "active" : code === "SEALED" ? "sealed" : "released" });
+    try {
+      const shown = refusalLines([`${code}: details of the program`]);
+      expect(shown).toEqual({ said: "", failure: code });
+      expect(nothingWasSent(at.folder, 0, "first", shown.failure)).toBe(true);
+      const words = refusedInWords(at.folder, "first", shown.failure, false);
+      expect(words).toContain(why);
+      expect(words).toContain("Nothing was sent to an AI.");
+      const inCopy = refusedInWords(at.folder, "first", shown.failure, true);
+      expect(inCopy).not.toContain("/fork");
+      expect(words).toBe(`${inCopy} /fork goes on in a copy of it.`);
+    } finally { if (code === "LIVE_WRITER") chat.disposeWithoutClosing(); }
+  });
+
+  test("a missing record leaves delivery open and offers a new chat", () => {
+    const shown = refusalLines(["MISSING: chat not found"]);
+    expect(shown).toEqual({ said: "", failure: "MISSING" });
+    const words = refusedInWords(at.folder, "gone", shown.failure, false);
+    expect(words).toContain("nobody can tell whether the AI got this question");
+    expect(words).toContain("/new starts a new chat.");
+    expect(words).not.toContain("/fork");
+  });
+
+  test("a new request in a continued chat counts for that chat alone", () => {
+    const first = seedChat(at.folder, "first", "Price?", "Four.", { end: "active" });
+    try {
+      const since = Date.now() + 1000;
+      vi.spyOn(Date, "now").mockReturnValue(since);
+      first.startTurn({ trigger: "user" });
+      first.startStep();
+      first.recordUserMessage("And for two?");
+      expect(nothingWasSent(at.folder, since, "first")).toBe(true);
+      first.recordRequestHeader({ providerId: "anthropic", model: "claude-opus-5", params: {}, encoderId: "anthropic-messages", encoderVersion: 1,
+        systemPromptEventId: "prompt", toolSchema: null, projectionCutoffEventId: "cutoff", projectionDigest: "projection", sourceEventIds: [], requestBytes: "bytes" });
+      expect(nothingWasSent(at.folder, since, "first")).toBe(false);
+      expect(nothingWasSent(at.folder, since, "another")).toBe(true);
+    } finally { first.disposeWithoutClosing(); }
+  });
+});
+
+test.each([1, 6])("the last line says when background work stopped after the answer (exit %i)", code => {
+  const ending = { turn: 2, reason: "complete" } as const;
+  const row = { turn: 2, status: "changed-unchecked", verifyOnStop: "on", reason: "background-work-running", eventId: "check",
+    changes: 1, lastChangeEventId: "edit", checkEventId: null } as const;
+  const { lines } = checkEnd({ sessionId: "working", driverStatus: "idle", assistantText: ["Done."], endings: [ending],
+    turnChecks: [{ ...row, turn: 1, status: "changed-and-checked-fail" }, row] }, ending, { code, truncated: false, cancelRequested: false });
+  expect(lines[0]).toContain("background work (a job, a terminal or a child agent) was still running");
+  expect(lines.slice(1)).toEqual(code === 6 ? [] : ["What still ran in the background was stopped when this answer was done."]);
+});
+
+test("a check that could not finish names only the unfinished check under the answer", () => {
+  const ending = { turn: 1, reason: "complete" } as const;
+  const check = { id: "test", title: "Project tests", callId: null, exitCode: null, timedOut: false, reason: null, outputEventId: null };
+  const { lines } = checkEnd({ sessionId: "working", driverStatus: "idle", assistantText: ["Done."], endings: [ending],
+    validation: { turn: 1, status: "unavailable", checks: [
+      { ...check, id: "style", title: "Style", status: "passed", exitCode: 0 },
+      { ...check, status: "unavailable" }
+    ] } }, ending, { code: 1, truncated: false, cancelRequested: false });
+  expect(lines).toEqual(["This check did not come to its end: Project tests. Nothing in this record shows that the answer is right."]);
 });

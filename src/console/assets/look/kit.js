@@ -18,14 +18,14 @@ const does = (act, val) => html`${act && html` data-act="${act}"`}${val !== unde
 /**
  * A button. `to` opens a page, `act` runs an act of the page. `go` is the one green button of a page: the next step.
  * @param {string} label
- * @param {{ to?: string, act?: string, val?: string | number, go?: boolean, quiet?: boolean, icon?: string, cls?: string, off?: boolean }} options
+ * @param {{ to?: string, act?: string, val?: string | number, go?: boolean, quiet?: boolean, icon?: string, cls?: string, off?: boolean, busy?: boolean }} options
  *   off: it stands there and cannot be pressed yet
  */
-export function btn(label, { to, act, val, go, quiet, icon, cls, off } = {}) {
+export function btn(label, { to, act, val, go, quiet, icon, cls, off, busy } = {}) {
   const look = ["btn", go && "go", quiet && "quiet", cls].filter(Boolean).join(" ");
   const inside = html`${icon && ico(icon, 20)}<span>${label}</span>`;
   return to ? html`<a class="${look}" href="${address(to)}">${inside}</a>`
-    : html`<button type="button" class="${look}"${does(act, val)}${off && html` disabled`}>${inside}</button>`;
+    : html`<button type="button" class="${look}"${does(act, val)}${busy && html` aria-busy="true"`}${(busy || off) && html` disabled`}>${inside}</button>`;
 }
 
 /** One choice out of a few: `options` is [[value, words]]. A press runs `act` with the value. */

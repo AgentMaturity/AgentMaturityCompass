@@ -114,7 +114,7 @@ export function aiDetails(s, c) {
     ${can && !c.blocked && !plan && c.canList !== false && c.provider !== SMALL && btn("Look for its models", { act: "models", val: c.id })}
     ${(local ? editable(s) && c.rank > 0 : can && !env && !c.host) && btn(plan ? "Sign out of ChatGPT" : local ? "Take out of my order" : "Take out " + c.name,
       { act: "remove", val: c.id, quiet: true })}`;
-  return { text, title: plan ? "Your ChatGPT plan." : local ? (c.rank ? c.ai : c.name) + "." : c.host ? c.name + ", at another address." : c.name + ", your key.",
+  return { text, title: plan ? "Your ChatGPT plan." : local ? c.ai + "." : c.host ? c.name + ", at another address." : c.name + ", your key.",
     primary: c.blocked ? allow(s.me?.roles?.includes("OWNER")) : can && c.kind === "key" && c.saved === true ? btn(c.host ? "Test the address" : "Test the key", { act: "testKey", val: c.id, go: true }) : chat(),
     lines: html`${plug({ name: "Your own chats", icon: "chat", text: c.model || "Choose an AI in Chat", to: "./chat?chat=new" })}
       ${pairs.map(row => plug({ name: s.names?.[row.agentId]?.agentName || row.agentId, icon: "agents", text: "Used it this month",

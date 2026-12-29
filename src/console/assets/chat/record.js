@@ -252,7 +252,7 @@ export async function rulesAgain(api) {
   const { chat, setup, can: { scope: was } } = api.state, can = await options();
   if (!free() || api.state.chat !== chat || can.scope?.digest === was?.digest && can.scope?.ready === was?.ready) return;
   const start = !chat && setup ? await sameSetup(api, can, setup) : {};
-  if (free() && api.state.chat === chat && api.state.setup === setup) await openChat(api, api.state.open, "replaceState", { can, start });
+  if (free() && api.state.chat === chat && api.state.setup === setup) await openChat(api, api.state.open, "replaceState", { can, start: { ...start, readFolders: null, said: null } });
 }
 /** A new chat keeps its set-up under the new rules, or AMC says why it cannot. What the person chose on top of it stays too. */
 async function sameSetup(api, can, { name }) {

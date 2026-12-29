@@ -146,6 +146,7 @@ export function stepLine(step, task) {
   const [verb, done, fallback] = words ?? ["use", "Used", text || "a tool"];
   const object = fallback ? " " + (words && target || fallback) : "";
   if (simulated(step)) return "Preview only · " + text;
+  if (status === "completed" && !program && name === "folder_read" && step.readFolder) return `Read in ${step.readFolder}`;
   const meant = step.ended ? `. ${step.ended.words[0].toUpperCase()}${step.ended.words.slice(1)}.` : "";
   if (status === "completed") return done + object + (meant || (words && name === "bash" ? ". It ended without an error." : ""));
   if (["pending", "in_progress"].includes(status) && !program && Object.hasOwn(HELPS, name) && !task?.approvals?.length) return HELPS[name];

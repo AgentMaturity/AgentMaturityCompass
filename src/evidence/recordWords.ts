@@ -1,3 +1,4 @@
+import { choiceLabel } from "../console/assets/a4Choices.js";
 import { runSentences } from "./recordSentences.js";
 import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { decisionTypes, personAnswered, type RecordStrength } from "./recordStrength.js";
@@ -9,6 +10,12 @@ export type RecordKind = "chat" | "action" | "decision" | "change" | "other";
 
 export function name(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= 256 ? value : null;
+}
+
+/** A tool in a sentence: the words that every page has for a tool of AMC, and the name of any other one as it is. */
+function toolIn(tool: string): string {
+  const words = choiceLabel("tools", tool, true);
+  return words === tool ? tool : `“${words}”`;
 }
 
 export function object(value: unknown): Fields {
@@ -25,9 +32,10 @@ const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_S
   "ADDON_FETCH", "ADDON_DECIDED", "ADDON_DECISION_FAILED", "SKILL_ADDED", "SKILL_GIVEN", "KEY_PROGRAM_CHOSEN", "KEY_PROGRAM_FAILED",
   "PICTURE_INTENDED", "PICTURE_MADE", "PICTURE_NOT_MADE", "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "BRANCH_SEND_INTENDED", "BRANCH_SENT_BY_PERSON", "BRANCH_SEND_UNKNOWN", "BRANCH_NOT_SENT", "FOLDER_COPY_MADE", "FOLDER_COPY_NOT_REMOVED", "FOLDER_COPY_NOT_TAKEN_OVER", "FOLDER_COPY_REMOVED", "FOLDER_COPY_REMOVE_INTENDED", "FOLDER_COPY_TAKEN_OVER", "FOLDER_COPY_TAKE_OVER_INTENDED", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "FOLDER_AMC_STARTED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED",
   "INSTRUCTION_FILE_CHANGED", "INSTRUCTION_FILE_NOT_CHANGED", "INSTRUCTION_FILE_SWITCHED", "INSTRUCTION_FILE_NOT_SWITCHED"]);
-const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
+const changes = new Set([...namedChanges, "HELPER_KIND_SAVED", "HELPER_KIND_ON", "HELPER_KIND_OFF", "HELPER_KIND_FAILED",
+  "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
-  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "OWN_YES_FOR_TOOL_PROGRAMS_STARTED", "OWN_YES_FOR_TOOL_PROGRAMS_CHANGED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
+  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "OWN_YES_FOR_TOOL_PROGRAMS_STARTED", "OWN_YES_FOR_TOOL_PROGRAMS_CHANGED", "OWN_YES_FOR_TOOL_PROGRAMS_KEPT", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
   "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED", "EDITOR_QUESTIONS_ALLOWED", "EDITOR_QUESTIONS_ENDED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
@@ -197,6 +205,7 @@ export const sentences: Readonly<Record<string, string>> = {
   OWN_YES_FOR_WEB_PAGES_CHANGED: "An owner changed how many people have to say yes to a web page or a search.",
   OWN_YES_FOR_WEB_PAGES_KEPT: "An owner kept the rule that one yes is enough to open a web page.",
   OWN_YES_FOR_TOOL_PROGRAMS_STARTED: "An owner began to change how many people have to say yes to a tool of a tool program.",
+  OWN_YES_FOR_TOOL_PROGRAMS_KEPT: "An owner kept the rule that one yes is enough to use a tool of a tool program.",
   OWN_YES_FOR_TOOL_PROGRAMS_CHANGED: "An owner changed how many people have to say yes to a tool of a tool program.",
   AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
   SETTINGS_CHANGED: "An owner changed the settings of the workspace.",
@@ -539,8 +548,8 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   if (type === "KILL_SWITCH_ACTIVATED" && meta.mode === "stop_all" && object(meta.scope).kind === "workspace") {
     sentence = "A stop took effect for the whole workspace.";
   }
-  if (type === "tool/call" && name(meta.toolName)) sentence = "An agent asked to use " + name(meta.toolName) + ".";
-  if (type === "TOOL_CALL_DENIED" && name(meta.toolName)) sentence = "AMC refused a request to use " + name(meta.toolName) + ".";
+  if (type === "tool/call" && name(meta.toolName)) sentence = "An agent asked to use " + toolIn(meta.toolName as string) + ".";
+  if (type === "TOOL_CALL_DENIED" && name(meta.toolName)) sentence = "AMC refused a request to use " + toolIn(meta.toolName as string) + ".";
   if (type.startsWith("agent_delegation_")) sentence = helperTask(type, meta);
   if (type === "assistant/block" && meta.blockKind === "text") sentence = "AMC recorded what the AI answered.";
   if (type === "assistant/block" && meta.blockKind === "thinking") sentence = "AMC recorded what the AI thought.";

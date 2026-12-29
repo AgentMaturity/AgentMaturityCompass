@@ -3,7 +3,7 @@ import { html } from "../look/html.js";
 import { keyOffer } from "../folders/key.js";
 import { btn } from "../look/kit.js";
 import { owner } from "../self/facts.js";
-import { clock, demo, workspaceStop } from "./facts.js";
+import { clock, demo, planUrl, workspaceStop } from "./facts.js";
 import { reportedLevel } from "../firstScore.js";
 
 export function blocked(s, title) {
@@ -59,6 +59,12 @@ export function summary(s, digits = 1) {
     <div id="claimStrip">${claim && html`<span class="claim-badge" data-claim-kind="${claim}">${row.claimLabel}</span>`}</div>
     <p id="ucBanner" class="pro tiny">Code: ${level !== null ? "ELIGIBLE" : row && row.evidenceStatus !== "READY" ? row.evidenceStatus : "NOT_CONFIRMED"}</p>
   </div>`;
+}
+
+/** Why the page has no rules to show. A plan that does not check out closes every tool of its agent. The sentence of AMC names the plan. */
+export function noRules(s, otherwise) {
+  const plan = s.rulesError === "PLAN_UNCHECKED" && s.planWords;
+  return html`<p>${plan || otherwise}</p>${plan && btn("Open the plan", { to: planUrl({ projectId: /a4p_[0-9a-f]{32}/.exec(plan)?.[0] ?? "" }) })}`;
 }
 
 export function stopWords(s) {

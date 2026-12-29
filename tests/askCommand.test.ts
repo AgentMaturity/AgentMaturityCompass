@@ -150,9 +150,10 @@ describe("amc ask", () => {
     const answer = JSON.parse(good.out) as Record<string, unknown>;
     expect(Object.keys(answer)).toEqual(["answer", "ended", "exitCode", "record", "check", "ai", "usage", "note"]);
     expect(answer).toMatchObject({ answer: "The total is 12.", ended: "complete", exitCode: 0, ai: "ollama/small", note: null });
-    expect(answer.check).toContain(`amc agent-loop verify ${String(answer.record)}`);
+    expect(records(here.folder)).toEqual([answer.record]);
+    expect(answer.check).toBe(`amc session check ${String(answer.record)}`);
     const refused = await here.ask("", { json: true });
-    expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, refusal: "Type a question after amc ask, or send one through a pipe." });
+    expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, check: null, refusal: "Type a question after amc ask, or send one through a pipe." });
     expect(refused.code).toBe(1);
   }, 60_000);
 
@@ -336,4 +337,24 @@ describe("amc ask with a PDF", () => {
     expect(accepted.errors).toContain("Attached report.pdf. Only its words go along (1 page).");
     expect(here.ai.sent[0]?.messages.filter(message => message.role === "user" && message.content.includes("Grüße"))).toHaveLength(1);
   });
+});
+
+it.each([true, false])("ask reports a loading program and a retry only when someone reads along (%s)", async live => {
+  const { AskAnswer } = await import("../src/cli/ask/askAnswer.js");
+  const { LOADS_AFTER_MS } = await import("../src/llm/programAway.js");
+  const write = vi.fn(), error = vi.fn(), answer = new AskAnswer({ live, write, error });
+  vi.useFakeTimers();
+  try {
+    answer.waitsFor("ollama");
+    vi.advanceTimersByTime(LOADS_AFTER_MS - 1);
+    expect(error).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    answer.line(JSON.stringify({ type: "retry", decision: "retry", attempt: 1 }));
+    expect(error.mock.calls.flat()).toEqual(live ? ["Waiting for the AI. Ollama may still be loading it.", "The AI gave no answer. AMC asks again, try 2."] : []);
+    expect(write).not.toHaveBeenCalled();
+    answer.waitsFor("ollama");
+    answer.line(JSON.stringify({ type: "text_delta", text: "Here." }));
+    vi.advanceTimersByTime(LOADS_AFTER_MS);
+    expect(error).toHaveBeenCalledTimes(live ? 2 : 0);
+  } finally { vi.useRealTimers(); }
 });

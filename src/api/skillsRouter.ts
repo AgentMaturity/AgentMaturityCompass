@@ -65,6 +65,10 @@ async function carryOut(context: OwnerRouteContext, owner: LocalOwner, { step, s
   const record = (auditType: string, more: Record<string, unknown> = {}): Promise<unknown> => writeStudioAuditEventAsync({ workspace: context.workspace, auditType, severity: "MEDIUM",
     payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...(step.before && { before: step.before }), ...(step.copyOf && { copyOf: step.copyOf }), ...(fromList && { textOpened: shown }), ...more } });
   await record("SKILL_DECIDED");
+  if (context.revalidateAuthority?.() === false) {
+    await record("SKILL_DECISION_FAILED", { reason: "SIGN_IN_ENDED" });
+    return null;
+  }
   try { return step.run(owner, fromList && { fromList }); } catch (error) {
     const refused = error instanceof StepRefusal;
     await record("SKILL_DECISION_FAILED", { reason: refused ? error.code : (error as NodeJS.ErrnoException).code ?? "UNKNOWN" });
@@ -79,6 +83,11 @@ async function switchByItself(context: OwnerRouteContext, owner: LocalOwner, ste
     if (context.revalidateAuthority?.() === false) return false;
     const who = { by: "page", user: owner.userId, username: owner.username };
     await writeStudioAuditEventAsync({ workspace: context.workspace, auditType: row.auditType, severity: "MEDIUM", payload: { ...who, ...row.payload } });
+    if (context.revalidateAuthority?.() === false) {
+      await writeStudioAuditEventAsync({ workspace: context.workspace, auditType: "SKILL_DECISION_FAILED", severity: "MEDIUM",
+        payload: { ...who, ...row.payload, decision: row.auditType, reason: "SIGN_IN_ENDED" } });
+      return false;
+    }
     try { await run(); } catch (error) {
       const refused = error instanceof StepRefusal;
       await writeStudioAuditEventAsync({ workspace: context.workspace, auditType: "SKILL_DECISION_FAILED", severity: "MEDIUM", payload: { ...who, ...row.payload, decision: row.auditType, reason: refused ? error.code : "UNKNOWN" } });

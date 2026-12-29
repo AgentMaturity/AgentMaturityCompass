@@ -151,3 +151,14 @@ test("a request for permissions points to amc rules", async () => {
   expect(calledByOthers(" Permissions ")).toEqual(["rules"]);
   expect(calledByOthers("unknown")).toBeUndefined();
 });
+
+test("ask help explains piping in a question and reading the answer and exit code", async () => {
+  let help = "";
+  const program = new Command().exitOverride().configureOutput({ writeOut: text => { help += text; } });
+  registerAutomationCommands(program, host.setUp);
+  await expect(program.parseAsync(["ask", "--help"], { from: "user" })).rejects.toMatchObject({ code: "commander.helpDisplayed" });
+  expect(help).toContain('cat error.log | amc ask "Why did this fail?"');
+  expect(help).toContain("The answer goes to the output, everything else to the error output.");
+  expect(help).toContain("End codes: 0 the answer is complete, 1 there is no whole answer, 3 it was stopped, 4 it reached a limit, 5 a rule stopped it, 6 a step was refused.");
+  expect(io.ask).not.toHaveBeenCalled();
+});

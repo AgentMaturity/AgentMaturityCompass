@@ -51,9 +51,9 @@ const unfenced = (text: string): string => /^\s*```(?:json)?[ \t]*\n([\s\S]*?)\n
  * The one function. It does nothing but look at the object: it opens no file and reaches no address. `spoken`: an AI that
  * did not call it can write the object as its whole answer.
  */
-function outputOnly(shape: Shape): { readonly seam: AgentToolSeam; readonly state: { requests: number; value: Readonly<Record<string, unknown>> | null }; readonly spoken: (answer: AgentPromptResult) => void } {
+function outputOnly(shape: Shape, priorText: () => readonly string[]): { readonly seam: AgentToolSeam; readonly state: { requests: number; value: Readonly<Record<string, unknown>> | null }; readonly spoken: (answer: AgentPromptResult) => void } {
   const state: { requests: number; value: Readonly<Record<string, unknown>> | null } = { requests: 0, value: null };
-  let calls = 0;
+  let calls = 0, prefix = "";
   const read = (raw: string): Readonly<Record<string, unknown>> | null => {
     try {
       assertNoDuplicateJsonKeys(raw);
@@ -61,10 +61,24 @@ function outputOnly(shape: Shape): { readonly seam: AgentToolSeam; readonly stat
       return typeof value === "object" && value !== null && !Array.isArray(value) && shape.fits(value) ? value as Record<string, unknown> : null;
     } catch { return null; }
   };
-  const spoken = (answer: AgentPromptResult): void => { if (answer.ok && answer.turnEndReason === "complete" && calls === 0) state.value ??= read(unfenced(answer.text)); };
+  const spoken = (answer: AgentPromptResult): void => {
+    if (answer.ok && answer.turnEndReason === "complete" && calls === 0 && answer.text.startsWith(prefix))
+      state.value ??= read(unfenced(answer.text.slice(prefix.length)));
+  };
   return { state, spoken, seam: {
     schemas: () => [{ name: OUTPUT, description: "Submit the final answer once as an object matching this schema.", parameters: shape.schema }],
-    prepareStep: async () => { state.requests += 1; calls = 0; state.value = null; return () => undefined; },
+    prepareStep: async () => {
+      // A retry after a tool call shares the turn. prompt() joins its text blocks with newlines.
+      // Only the words of the new step can supply the object.
+      if (calls > 0) {
+        const before = priorText();
+        if (before.length) prefix = before.join("\n") + "\n";
+      }
+      state.requests += 1;
+      calls = 0;
+      state.value = null;
+      return () => undefined;
+    },
     executionMode: () => "exclusive",
     execute: async (request): Promise<ToolCallOutcome> => {
       calls += 1;
@@ -102,7 +116,8 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   try { images = loadNativeImageFiles(input.images, route.providerId); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
 
   const credentials = new LocalCredentialsService({ projectDir: folder, watch: false, projectEnvAdmitted, needs: [route.credentialRef] });
-  const { seam, state, spoken } = outputOnly(shape), record = randomUUID();
+  const record = randomUUID();
+  const { seam, state, spoken } = outputOnly(shape, () => readAgentRunSummary(folder, record, "idle").assistantText);
   let writer: SessionService | undefined, session: OrderedAgentSession | undefined;
   const note = (auditType: string, meta: Record<string, unknown>): void => { writer!.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType, ...meta } }); };
   const stop = (signal: NodeJS.Signals): void => { session?.cancel({ kind: "user" }, `signal:${signal}`); };

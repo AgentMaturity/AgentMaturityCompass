@@ -13,8 +13,8 @@ const LEAST = 2;
 const enough = (typed) => (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= LEAST;
 const when = (time) => (dayOf(time) === "Today" ? clock(time) : day(time, { year: false }));
 
-const hit = (state) => ({ number, name, at, line, agentId = state.agent }) => {
-  const other = agentId !== state.agent, lines = html`<strong data-named>${name}</strong><small>${other && `${itsAgent(agentId, state)} · `}${when(at)}</small><span class="c-quote">${line}</span>`;
+const hit = (state) => ({ number, name, at, line, readFolder: folder, agentId = state.agent }) => {
+  const other = agentId !== state.agent, lines = html`<strong data-named>${name}</strong>${folder && html`<small>Read in <bdi data-named>${folder}</bdi></small>`}<small>${other && `${itsAgent(agentId, state)} · `}${when(at)}</small><span class="c-quote">${line}</span>`;
   return html`<li class="c-hit">${other ? html`<a class="c-open" href="${itsPage(agentId, number)}">${lines}</a>` : html`<button type="button" class="c-open" data-act="open" data-val="${number}">
   ${lines}</button>`}</li>`;
 };

@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { acts } from "../../../src/console/assets/aiRules/acts.js";
 import { ownYesQuestion } from "../../../src/console/assets/aiRules/ownYes.js";
 import { commandsForm, review, view } from "../../../src/console/assets/aiRules/view.js";
@@ -7,6 +7,9 @@ import { view as home } from "../../../src/console/assets/home/view.js";
 import { view as houseView } from "../../../src/console/assets/houseRules/view.js";
 import { rules as part } from "../../../src/console/assets/preferences/parts/rules.js";
 import { data, screen } from "./selfBrowser.js";
+
+beforeEach(() => { vi.stubGlobal("location", new URL("http://localhost/console/ai-rules")); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
 const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], oneYes: false, lookFirst: false, ownYes: { on: false, refusal: null as string | null, ask: false } };
@@ -17,6 +20,16 @@ const rules = { problem: null, digest, privateChats: true, commands: off, closed
     { name: "notes_<b>find</b>", label: "notes_<b>find</b>", kind: "Reading", on: true, now: "Only tried out in this folder, also after a yes.", action: { page: "integrations", label: "Change this in Connections" }, why: null, details: ["Why: <script>x</script>"] }] };
 const me = (role: string) => ({ userId: "u1", username: "mia", roles: [role], nativeCsrfToken: "t" });
 const draw = (state: object) => String(view({ me: me("OWNER"), rules, message: "", ...state }));
+
+test("the rules link back to the chat and its agent only when a chat sent the person here", () => {
+  expect(draw({})).not.toContain("Back to the chat");
+  vi.stubGlobal("location", { search: "?agent=writer&chat=notes%26more&other=one" });
+  try {
+    const page = draw({});
+    expect(page).toContain('href="./chat?agent=writer&amp;chat=notes%26more"');
+    expect(page).toContain("Back to the chat");
+  } finally { vi.unstubAllGlobals(); }
+});
 
 test("six rows stand in the simple view, and the table of all tools under Pro", () => {
   const page = draw({}), [simple, pro] = [page.slice(0, page.indexOf('<div class="pro">')), page.slice(page.indexOf('<div class="pro">'))];
@@ -237,4 +250,39 @@ test("the search paper asks for permission to search the web", () => {
   const page = String(review({ words: ["Allow api.openai.com"], weaker: [], also: [] }, { pages: "api.openai.com", search: true, ownYesWeb: false }));
   expect(page).toContain("Let agents search the web?");
   expect(page).not.toContain("Open web pages here?");
+});
+
+test.each([true, false])("the checks page links back only with a chat address (%s)", linked => {
+  const chat = "d".repeat(64);
+  vi.stubGlobal("location", { search: linked ? "?chat=" + chat + "&agent=desk" : "?agent=desk", hash: "#checks" });
+  try {
+    const page = draw({});
+    expect(page.includes("Back to the chat")).toBe(linked);
+    if (linked) expect(page).toContain("./chat?agent=desk&amp;chat=" + chat);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("More folders says when a chat can read there and what commands can reach", () => {
+  const rows = [{ ...rules.rows[0], id: "read" }], folders = { open: [{ agent: "default", path: "/notes" }] };
+  const words = "New chats and “Go on under the new rules” let agents read here without giving commands access.";
+  const page = draw({ rules: { ...rules, rows, folders: { open: [] } } });
+  expect(page).toContain(words);
+  const viewer = draw({ me: me("VIEWER"), rules: { ...rules, rows, folders } });
+  expect(viewer).toContain(words);
+  expect(viewer).not.toContain('data-act="addFolder"');
+  expect(draw({ rules: { ...rules, rows } })).not.toContain(words);
+});
+
+test("a link from chat opens Values for commands in Simple", () => {
+  const rows = [{ ...rules.rows[2], id: "commands", on: true }];
+  const page = () => draw({ rules: { ...rules, rows, commands: { ...off, state: "on" }, limits: { names: [] } } });
+  try {
+    vi.stubGlobal("location", { hash: "#names", search: "?chat=first" });
+    expect(page()).toContain('<details class="i-which" id="which-names" open><summary>Values for commands</summary>');
+    expect(page()).toContain("Back to the chat");
+    for (const location of [{ hash: "#other" }, undefined]) {
+      vi.stubGlobal("location", location);
+      expect(page()).toContain('<details class="i-which pro" id="which-names">');
+    }
+  } finally { vi.unstubAllGlobals(); }
 });

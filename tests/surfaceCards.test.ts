@@ -80,3 +80,11 @@ test("the score card links to the requested agent and refuses a similar name", a
   expect((await score("desk")).json?.data.card).toMatchObject({ agentId: "desk", page: "./agent?agent=desk" });
   expect((await score("desk2")).status).toBe(404);
 });
+
+test("Fleet lists the individual agents and Watch lists only chats of the chosen agent", async () => {
+  const cards = await surfaceCards({ workspace, agentId: "desk", sees: "all" });
+  expect(cards.find(card => card.surface === "fleet")!.steps[0]?.command).toBe("fleet status --inventory");
+  const { readWatch } = await import("../src/surfaces/read/watch.js");
+  const look = lookAt({ workspace, agentId: "desk", sees: "all" });
+  expect(readWatch({ ...look, week: () => new Map() }).steps[1]?.command).toBe("sessions list --chats --agent desk");
+});

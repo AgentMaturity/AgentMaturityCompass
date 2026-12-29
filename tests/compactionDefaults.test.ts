@@ -174,3 +174,12 @@ it("explicit compaction choices count before the answer allowance", () => {
   expect(resolveRouteCompaction({ contextWindowTokens: 24000, threshold: 0.7 }, chosen, null)).toMatchObject({ threshold: 0.7, reserveTokens: null });
   expect(resolveRouteCompaction({ contextWindowTokens: 24000, reserveTokens: 5000 }, chosen, null).reserveTokens).toBe(5000);
 });
+
+it("only Ollama takes a memory size alongside --no-auto-compact", () => {
+  const flags = { autoCompact: false, contextWindow: "32000" };
+  expect(compactionFromFlags({ ...flags, provider: "ollama" })).toEqual({ contextWindowTokens: null });
+  expect(compactionFromFlags(flags, undefined, { providerId: "ollama", model: "local" })).toEqual({ contextWindowTokens: null });
+  expect(() => compactionFromFlags({ ...flags, provider: "lmstudio" })).toThrow("--no-auto-compact");
+  expect(() => compactionFromFlags({ ...flags, provider: "ollama" }, undefined, route)).toThrow("--no-auto-compact");
+  expect(() => compactionFromFlags({ ...flags, provider: "ollama", compactThreshold: "0.7" })).toThrow("--no-auto-compact");
+});

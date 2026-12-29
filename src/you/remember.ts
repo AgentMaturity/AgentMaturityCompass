@@ -8,6 +8,9 @@ import { addLines } from "./aboutYouLines.js";
 import { ABOUT_YOU_LIMITS, AboutYouError, type AboutYou } from "./aboutYouStore.js";
 import { plainLine } from "./aboutYouText.js";
 
+/** The answer to words that stand there already. Nothing is written then. */
+export const KNOWN_ALREADY = "AMC knows this already.";
+
 const refused = (message: string): AboutYouError => new AboutYouError("NOT_ALLOWED", 409, message);
 
 export function rememberWords(value: AboutYou, typed: string): AboutYou {
@@ -16,6 +19,7 @@ export function rememberWords(value: AboutYou, typed: string): AboutYou {
   if (text.length <= ABOUT_YOU_LIMITS.lineCharacters) return addLines(value, [{ kind: kindOfWords(text), text }], "you");
   // New words switch the text on. The person switched the old ones off, so they do not come back with these.
   if (always?.on === false) throw refused(`This has more than ${ABOUT_YOU_LIMITS.lineCharacters} characters, so it belongs into your text for every AI, and that text is off. Make this shorter, or switch the text on first.`);
+  if (always?.text.split("\n").some(line => plainLine(line) === text)) return value;
   return changeAlways(value, { text: [always?.text, text].filter(Boolean).join("\n") });
 }
 

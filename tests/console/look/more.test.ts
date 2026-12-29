@@ -1,5 +1,6 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { USUAL_STEPS } from "../../../src/agent/answerSteps.js";
 import { canChange } from "../../../src/console/assets/chat/turns.js";
 import { CLAUDE, GPT, HOURS, MEDICINE, QWEN, SHORT, clinic, withChat } from "./clinic.js";
 import { SettingsStandIn } from "./settingsStandIn.js";
@@ -84,7 +85,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     await page.evaluate(() => { document.querySelector(".c-scroll")!.scrollTop = 0; });
     await page.getByRole("button", { name: "More for answer 1" }).click();
     expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual([
-      "Let an agent do this", "Read it aloud", "Open as a page", "What was this AI told?", "Start a new chat from here"
+      "Let an agent do this", "Read it aloud", "Open as a page", "Save as a Word file", "What was this AI told?", "Start a new chat from here"
     ]);
     await box(page).getByRole("button", { name: /^Open as a page/ }).click();
     expect(await box(page).getByRole("article").innerText()).toContain("Our holiday opening hours");
@@ -145,7 +146,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     }, { chats, at: `?chat=${old.view.taskId}` });
   });
 
-  test("a reload of a new chat keeps the AI, the folder and the steps, another AI keeps the steps, and the first question ends it", () => {
+  test("switching AI and reloading keep the steps. A new chat keeps the folder and resets the steps", () => {
     const settings = new SettingsStandIn({ values: { "look.depth": "pro" } });
     const chats = clinic({ folder: true, settings, say: () => ({ text: SHORT }) });
     return withChat(browser, async ({ page }) => {
@@ -168,7 +169,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await expect.poll(() => chats.sent.find(({ path }) => path.endsWith("/native-tasks"))?.body).toMatchObject({ provider: "openai-responses", tools: "workspace", settings: { "chat.steps": 5 }, prompt: "Read the notes" });
       await complete(page);
       await press(page, "New chat");
-      await page.getByRole("button", { name: "What it may use: only this chat" }).waitFor();
+      await page.waitForURL(url => url.searchParams.get("chat") === "new");
+      await page.getByRole("button", { name: "What it may use: a folder", exact: true }).waitFor();
+      await press(page, /^How the AI works in this chat/);
+      expect(await steps.inputValue()).toBe(String(USUAL_STEPS));
     }, { chats, at: "?chat=new" });
   });
 
@@ -397,7 +401,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await page.getByRole("heading", { level: 1, name: /^Write a short text for our patients/ }).waitFor(); // the first words name the chat
       await last(page).getByRole("button", { name: /^More for answer/ }).click();
       expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual([
-        "In another language", "Try again", "Let an agent do this", "Read it aloud", "Open as a page", "What was this AI told?"
+        "In another language", "Try again", "Let an agent do this", "Read it aloud", "Open as a page", "Save as a Word file", "What was this AI told?"
       ]);
       await page.keyboard.press("Escape");
       await press(page, "Name, save or remove this chat");

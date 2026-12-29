@@ -46,7 +46,7 @@ const full = (workspace: string, places: readonly string[]): readonly string[] =
 /** The files that a search is limited to, as its call names them. Of `{a,b}` each part counts. */
 function limitedTo({ name, arguments: args }: Call): readonly string[] {
   const names = name === "grep" ? args.include : name === "glob" ? args.pattern : undefined;
-  return typeof names === "string" ? names.split(/[{},]/).filter(Boolean) : [];
+  return typeof names === "string" ? [...new Set([names, ...names.split(/[{},]/)].filter(Boolean))] : [];
 }
 /** What `folder_read` opens. With several open folders and none named the tool itself asks for one. */
 function besideThisFolder(workspace: string, { arguments: { folder, file }, agentId }: Call): readonly string[] | undefined {
@@ -57,7 +57,9 @@ function besideThisFolder(workspace: string, { arguments: { folder, file }, agen
 }
 
 export function filesBefore(workspace: string, call: Call): readonly string[] | undefined | { readonly refused: string } {
-  const places = placesOf(workspace, call), named = places?.flatMap(place => [place, ...limitedTo(call).map(name => posix.join(place, name))]);
+  // The search worker matches workspace-relative paths, even when the walk starts in a subfolder.
+  const places = placesOf(workspace, call), limits = limitedTo(call);
+  const named = places?.flatMap(place => [place, ...limits.map(name => posix.join(place, name)), ...limits.map(name => posix.normalize(name))]);
   const files = call.name === FOLDER_TOOL ? besideThisFolder(workspace, call)
     : named === undefined ? undefined : full(workspace, [...new Set(named.flatMap(place => [place, nameInFolder(place) ?? place]))]);
   if (files === undefined) return undefined;

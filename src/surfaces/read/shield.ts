@@ -35,7 +35,7 @@ const questions = (): number => getAssurancePack(FIRST_TEST).scenarios.length;
 function testing({ workspace, agentId, person, chatAi }: Look): { readonly step: SurfaceStep; readonly facts: SurfaceCard["facts"]; readonly note: string } {
   const named = `assurance run --agent ${agentId} --pack ${FIRST_TEST}`, set = process.env.AMC_ASSURANCE_MODEL?.trim();
   // Whoever started AMC with the name of an AI wants this one, through the gateway.
-  if (set) return { step: { label: "Test it", run: "shield", command: named }, facts: [{ label: "Asks", value: `${set}, through the gateway of AMC` }, { label: "Questions", value: `${questions()}, without tools or files` }], note: "" };
+  if (set) return { step: { label: "Test it", run: "shield", command: named }, facts: [{ label: "Asks", value: `${set}, through the gateway of AMC. This can cost money.` }, { label: "Questions", value: `${questions()}, without tools or files` }], note: "" };
   if (person === null) return { step: { label: "Test it", page: `./assurance?agent=${encodeURIComponent(agentId)}`, command: named }, facts: [], note: "" };
   const ai = aiForTest({ workspace, agentId, ...(person === undefined ? {} : { person }) }, chatAi);
   // "ask=ai" opens the list of AIs, and "surface=shield" this card beside the chat, for a page without a chat. No AI is taken by itself here.

@@ -76,17 +76,33 @@ test("Find uses all the words when every word is little", () => {
 });
 
 test("Find offers chat commands by their labels and everyday words", async () => {
-  const { readMore } = await import("../../../src/console/assets/look/findMore.js");
+  const { run } = await import("../../../src/console/assets/look/keys.js");
+  const { actions, readMore } = await import("../../../src/console/assets/look/findMore.js");
   const { HERE } = await import("../../../src/console/assets/chat/slash.js");
-  vi.stubGlobal("document", { body: { dataset: { page: "home" } } });
+  vi.stubGlobal("document", { body: { dataset: { page: "home" } }, documentElement: { dataset: {} },
+    createElement: () => ({ dataset: {} }), querySelector: () => null });
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
   const add = vi.fn();
   readMore({ thisComputer: true }, add);
   await vi.waitFor(() => expect(add).toHaveBeenCalledWith("inChat", expect.any(Array)));
   const rows = add.mock.calls.find(([kind]) => kind === "inChat")![1] as { id: string; name: string }[];
+  const choices = [...actions({ thisComputer: true }), ...rows, ...pages];
+  const assign = vi.fn();
+  vi.stubGlobal("location", { assign });
   for (const [id, [, label, terms]] of Object.entries(HERE)) {
     if (id === "save-chat") continue;
     for (const phrase of [label, ...terms.split(" ")]) {
+      if (id === "new") {
+        const matches = search(phrase, choices);
+        const key = expect.objectContaining({ act: "amc-key", val: "new-chat" });
+        expect(matches, phrase).toContainEqual(key);
+        if (phrase === label) {
+          expect(matches[0]).toEqual(key);
+          run(matches[0].val);
+          expect(assign).toHaveBeenCalledExactlyOnceWith("./chat?chat=new");
+        }
+        continue;
+      }
       expect(search(phrase, rows, rows.length).map(row => row.id), phrase).toContain("in-chat-" + id);
     }
   }

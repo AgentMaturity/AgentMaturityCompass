@@ -21,8 +21,8 @@ export async function chatToContinue<T extends Partial<NativeChatOptions>>(io: A
   // The names are locked with the keys of the folder. The chat itself asks for the passphrase, so nobody types it twice.
   const passphrase = await chatVaultPassphrase(workspace, { ...defaultChatVaultDeps(), ask: async () => null });
   if (passphrase !== null) unlockVault(workspace, passphrase);
-  const copies = holdsAnswer(workspace, newerOpen);
-  io.log(`Your newest chat ${nameOf(workspace, newerOpen)} is open in another window.${copies ? "" : " Its first answer is not finished, so there is nothing to copy yet."}`);
+  const copies = holdsAnswer(workspace, newerOpen), name = nameOf(workspace, newerOpen);
+  io.log(`Your newest chat ${name.startsWith("“") ? `${name} ` : ""}is open in another window.${copies ? "" : " Its first answer is not finished, so there is nothing to copy yet."}`);
   const rows = [...(copies ? [{ name: "Go on in a copy of it here", value: "copy" }] : []),
     ...(latest.ok ? [{ name: `Go on with the chat before it: ${nameOf(workspace, latest.session.sessionId)}`, value: latest.session.sessionId }] : [])];
   if (rows.length === 0) return null;

@@ -36,8 +36,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     for (const colorScheme of ["dark", "light"] as const) await open(async (look) => {
       await press(look, "You and your settings");
       const menu = look.page.getByRole("dialog", { name: "You" });
-      expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner, Local workspace", "Look", "Light", "Dark", "Auto",
-        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Help", "I am showing my screen", "Covers your names for an hour", "Stop every agent", "Lock AMC", "Sign out"]);
+      expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner", "Look", "Light", "Dark", "Auto",
+        "Detail", "Simple", "Pro", "Your profile", "About you", "What leaves this computer", "Skills", "Bring your things", "People and roles", "House rules", "Folders", "Settings", "All tools", "Help", "I am showing my screen", "Covers your names for an hour", "Stop every agent", "Lock AMC", "Sign out"]);
       await still(look);
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];
@@ -101,7 +101,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     });
     await open(async (look) => {
       await press(look, "You and your settings");
-      expect(await look.page.getByRole("dialog").innerText()).toContain("Auditor, Viewer, Local workspace");
+      expect(await look.page.getByRole("dialog").locator(".menu-who small").innerText()).toBe("Auditor, Viewer");
       expect(await look.page.getByRole("link", { name: /Stop every agent/ }).count()).toBe(0);
     }, { me: { userId: "u2", username: "mina", roles: ["AUDITOR", "VIEWER"] } });
   });
@@ -131,9 +131,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     await expect.poll(() => look.page.evaluate(() => document.activeElement?.className)).toBe("find");
     await look.page.keyboard.press("Control+k");
     await look.page.keyboard.type("who can sign");
-    expect(await box.getByRole("option").first().innerText()).toBe("Users\nWho can sign in, and their roles.");
+    expect(await box.getByRole("option").first().innerText()).toBe("People and roles\nWho can sign in, and their roles.");
     await field.fill("cost");
-    expect(await box.getByRole("option").filter({ hasText: "What your chats cost this month" }).getAttribute("href")).toBe("./settings#ai");
+    expect(await box.getByRole("option").filter({ hasText: "What your chats cost this month" }).getAttribute("href")).toBe("./home#cost");
     await field.fill("nomatchword");
     const options = box.getByRole("option");
     expect(await options.count()).toBe(1);

@@ -242,3 +242,16 @@ test.each(["new", "keys", "account"])("declining startup leaves the folder and a
   expect(io.first).not.toHaveBeenCalled();
   expect(io.code).not.toHaveBeenCalled();
 });
+
+test.each(["yes", "Enter", "no terminal", "AMC_NO_SIGN"])("browser offers a first account only at a signing terminal (%s)", async how => {
+  const { browser } = await import("../src/setup/chat-commands/browser.js");
+  io.users.mockReturnValue([]);
+  if (how === "no terminal") Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: false });
+  if (how === "AMC_NO_SIGN") vi.stubEnv("AMC_NO_SIGN", "1");
+  const makeAccount = vi.fn(async () => {}), question = vi.fn(async () => how === "Enter" ? "" : "y");
+  const said: string[] = [], say = (text: string) => { said.push(text); };
+  await browser.run("", { workspace: root, sessionId: "one", say, log: say, question, own: { makeAccount } } as unknown as import("../src/setup/chat-commands/command.js").ChatCommandView);
+  expect(question).toHaveBeenCalledTimes(how === "yes" || how === "Enter" ? 1 : 0);
+  expect(makeAccount).toHaveBeenCalledTimes(how === "yes" ? 1 : 0);
+  expect(said.join(" ")).toContain(how === "yes" ? "type /browser again" : "amc account");
+});
