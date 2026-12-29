@@ -1,5 +1,6 @@
 /** The rules in a terminal: the same view, the same question "Would this run?" and the same signed change as the page What an AI may do. */
 import { asSeen, RulesConflict, switchRules, type RulesPreview, type RulesSigned } from "../governor/workingRules.js";
+import { rulesInForce } from "../governor/yesOutcomes.js";
 import { namedOwnerRefusal } from "./ownYes.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -12,7 +13,7 @@ import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { rulesView } from "./listView.js";
 import { editMyChecks } from "./myChecks.js";
 import { changeTried, tryCall } from "./tryCall.js";
-import { EARLIER_FOLDER, REVIEW_IN_CHAT } from "./workingNotice.js";
+import { EARLIER_FOLDER, REVIEW_IN_CHAT, toolsOff } from "./workingNotice.js";
 
 const ANSWERS = { yes: "Yes.", asks: "It asks first.", never: "Never." } as const;
 const line = (title: string, entries: readonly string[]): string[] => entries.length === 0 ? [] : [`${title}: ${entries.join(", ")}`];
@@ -20,7 +21,8 @@ const line = (title: string, entries: readonly string[]): string[] => entries.le
 /** The six rows of the page and the words of the rules under them. */
 export function showLines(workspace: string, chatView?: ReturnType<typeof rulesView>): string[] {
   const { earlier, rows, problem, commands, closed, folders, sites, reach, checks } = chatView ?? rulesView(workspace), rules = commands?.rules, wide = Math.max(0, ...rows.map(({ title }) => title.length)) + 2;
-  const review = earlier ? [`${EARLIER_FOLDER} ${chatView ? REVIEW_IN_CHAT : "amc rules update shows what would change."}`, earlier, ""] : [];
+  const off = earlier ? null : toolsOff(rulesInForce(workspace), chatView ? "/rules update" : "amc rules update");
+  const review = earlier ? [`${EARLIER_FOLDER} ${chatView ? REVIEW_IN_CHAT : "amc rules update shows what would change."}`, earlier, ""] : off === null ? [] : [off, ""];
   return [...review, "What an AI may do in this folder", "", ...rows.map(({ title, sentence }) => `${title.padEnd(wide)}${sentence}`), ...(rows.length > 0 ? [""] : []),
     ...(rules ? [...line("Never", rules.never.map(({ words }) => words)), ...line("Written by hand, never", rules.byHand), ...line("Always asks", rules.always),
       ...line(rules.asks === null ? "Runs without a question" : "Would run without a question, and asks for now", rules.skip), ...(rules.asks === null ? [] : [rules.asks]),

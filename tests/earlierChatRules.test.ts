@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import * as history from "../src/auth/humanLog.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { showLines } from "../src/rules/rulesCli.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { trustWorkspace, workspaceTrustVerdict } from "../src/security/workspaceTrust.js";
 import { changeSettings } from "../src/settings/settingsStore.js";
@@ -60,8 +61,9 @@ test.each([false, true])("the opening, rules and Enforce agree with the earlier 
 });
 
 test("a folder for regulated work says what counts there, and nothing sends its owner to looser rules", async () => {
-  enable();
   mkdirSync(join(at.project, "amc-control-plans", "regulated-starter"), { recursive: true });
+  expect((await chat("/rules")).said, "while no tool works").not.toMatch(/earlier AMC|rules update/);
+  enable();
   const now = "The signed list limits what the AI can read. AMC only tries out file changes.";
   for (const list of [toolsConfigSchema.parse(YAML.parse(starterToolsText({}))), defaultToolsConfig()]) {
     initToolsConfig(at.project, list);
@@ -76,6 +78,21 @@ test("a folder for regulated work says what counts there, and nothing sends its 
   }
   const alone = await talk(runNativeInteractiveSession, at, [], { provider: "anthropic", model: "claude-opus-5" });
   expect(alone.said, "a chat without the folder").not.toMatch(/signed list|file changes|hold secrets/);
+});
+
+test("where no tool works, the way to the working rules stands beside a list that an owner changed", async () => {
+  const { tools } = defaultToolsConfig();
+  initToolsConfig(at.project, { tools: { ...tools, allowedTools: tools.allowedTools.filter(tool => tool.name !== "git.push") } });
+  trustWorkspace(at.project, "command");
+  const seen = await chat("/rules", "/status");
+  expect(seen.problems).toEqual([]);
+  expect(seen.said).not.toContain("earlier AMC");
+  expect(seen.said.match(/The AI cannot use tools here\. \/rules update shows what would change\./g), "at the start, in /rules and in /status").toHaveLength(3);
+  expect(showLines(at.project)[0]).toBe("The AI cannot use tools here. amc rules update shows what would change.");
+  expect((await chat("/rules update", "y")).said).toContain("AMC signed the working rules.");
+  trustWorkspace(at.project, "command");
+  expect((await chat("/rules")).said).not.toMatch(/cannot use tools|rules update/);
+  expect(showLines(at.project)[0]).toBe("What an AI may do in this folder");
 });
 
 test("Enforce records the review as a rules command before asking the owner", async () => {
