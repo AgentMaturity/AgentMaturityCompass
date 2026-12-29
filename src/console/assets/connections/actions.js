@@ -1,5 +1,5 @@
 import { apiGet, apiNativeRequest } from "../api.js";
-import { forgetAi, forgetProgram, keepNext, known, modelOf, recall, remember, same, useNames } from "../chat/ais.js";
+import { forgetAi, keepNext, known, modelOf, recall, remember, same, useNames } from "../chat/ais.js";
 import { keys, modelsOf, plan } from "../chat/server.js";
 import { openWays, wayActs } from "../look/parts/ways.js";
 import { html } from "../look/html.js";
@@ -33,7 +33,8 @@ async function move(value,_,api) {
   const indices = [one,two].map(c => is.findIndex(a => same(a,c)));
   const [a,b] = indices;
   [is[a],is[b]] = [is[b],is[a]];
-  const about = await choices(api,{ order:{ was,is } },`${one.ai} is in place ${i+step+1}.`);
+  const place = ais({ ...api.state, about:{ ...api.state.about, order:is } }).findIndex(c => same(c,one)) + 1; // the ones without a place stand last
+  const about = await choices(api,{ order:{ was,is } },`${one.ai} is in place ${place}.`);
   if (api.me && about.order[0]) remember(known(about.order[0]));
 }
 
@@ -74,9 +75,9 @@ async function model(id,_,api) {
 function remove(id,_,api) {
   const c = current(api);
   const text = c.kind === "chatgpt" ? "This ends your plan chats here. You can sign in again." :
-    c.kind === "local" ? "This removes the program from your order. The program stays on this computer." :
+    c.kind === "local" ? "It leaves your order and your chat menu. The program stays on this computer." :
     "Chats and agents using this key may stop at their next question. AMC keeps the old records.";
-  api.ask(`Take out ${c.name}?`, text, html`${btn("Cancel", { act:"amc-shut" })}${btn("Take it out", { act:"confirmed",val:id })}`);
+  api.ask(`Take out ${c.kind === "local" ? c.ai : c.name}?`, text, html`${btn("Cancel", { act:"amc-shut" })}${btn("Take it out", { act:"confirmed",val:id })}`);
 }
 
 async function confirmed(id,_,api) {
@@ -87,8 +88,9 @@ async function confirmed(id,_,api) {
   if (c.kind === "local") {
     const was = api.state.about.order;
     await patch(api,{ order:{ was,is:was.filter(a => !same(a,c)) } });
-    if (!was.some(a => a.provider === c.provider && !same(a,c))) forgetProgram(c.provider);
-    removed = `${c.name} is out of your order.`;
+    forgetAi(c);
+    api.set({ remembered:recall() });
+    removed = `${c.ai} is out of your order.`;
   } else if (c.kind === "chatgpt") {
     const result = await plan("disconnect");
     removed = result.notice || (result.revoked === false ? "You signed out here. OpenAI did not confirm it. Remove AMC in ChatGPT settings too." : "You signed out of ChatGPT.");

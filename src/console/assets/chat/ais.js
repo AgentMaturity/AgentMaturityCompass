@@ -108,10 +108,6 @@ export function recall() {
   }
 }
 
-/** A program taken out of the personal order must also leave this browser’s recent choices. */
-export function forgetProgram(provider) {
-  if (Object.hasOwn(PROGRAMS, provider)) store(KEPT, JSON.stringify(recall().filter(ai => ai.provider !== provider)));
-}
 /** An AI that the person took out of the menu. It comes back when they choose it again. */
 export const forgetAi = (ai) => store(KEPT, JSON.stringify(recall().filter((one) => !alike(one, ai))));
 
@@ -160,3 +156,27 @@ export function takeNext() {
 export const known = ({ provider, model = null, helperId }) => helperId ? { helperId, name: helperId === "codex" ? "Codex" : helperId }
   : recall().find((ai) => same(ai, { provider, model }))
   ?? { ...recall().find((ai) => model && ai.model === model && family(ai.provider) === family(provider)) ?? { model, name: "", leaves: null, pictures: null }, provider };
+
+/* ---- the menu of a chat ---- */
+
+/** Whether this AI can answer now, as far as this page knows. */
+export function available(can, ai) {
+  const offer = offerOf(can, ai);
+  return offer && !offer.refused && (offer.local || offer.credential?.configured !== false)
+    && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
+}
+
+/** These AIs as a new chat takes them, each one once, without the ones that cannot answer now. `now`: the AI of the open chat, which keeps
+ *  its way to OpenAI. */
+const fitting = (can, ais, now) => ais.map(ai => forNew(can, ai, now)).filter((ai, index, all) =>
+  available(can, ai) && all.findIndex(one => same(one, ai)) === index);
+/** The AIs of the order that can answer now. */
+export const mine = (can, now) => fitting(can, ordered(can), now);
+/** The menu: the AIs that the person chose for it, in their order, then the ones that answered in this browser before. Six, or all the own ones.
+ *  Connections gives a line to each of them, so it hands in the order and the memory of the browser as they stand there. */
+export const inMenu = (can, without, now = without, order = ordered(can), recalled = recall()) => {
+  const own = fitting(can, order, now), before = fitting(can, [...recalled, ...order], now).filter(ai => !own.some(one => alike(one, ai)) && !(own.length > 0 && madeUp(ai)));
+  return [...own, ...before].filter(ai => !without || !same(ai, without)).slice(0, Math.max(own.length, 6));
+};
+/** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
+export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);

@@ -5,7 +5,7 @@ import { givenName, note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
-import { alike, COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, recall, same, stays, takeNext } from "./ais.js";
+import { available, COMPANIES, inMenu, mine, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, same, stays, takeNext, usable } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
@@ -23,6 +23,8 @@ import { along } from "./reading.js";
 import { unreadBack } from "./steer.js";
 import { alive, endsAt, joined, over, turnsOf } from "./turns.js";
 import { tellFull } from "./whole.js";
+
+export { available, inMenu, usable }; // where the pages of a chat look for them
 
 /* ---- the state, and what is drawn of it ---- */
 
@@ -60,26 +62,6 @@ export function now(state) {
     mcp: programsOf(state, task)
   };
 }
-
-/** Whether this AI can answer now, as far as this page knows. */
-export function available(can, ai) {
-  const offer = offerOf(can, ai);
-  return offer && !offer.refused && (offer.local || offer.credential?.configured !== false)
-    && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
-}
-
-/** These AIs as a new chat takes them, each one once, without the ones that cannot answer now. `now`: the AI of the open chat, which keeps
- *  its way to OpenAI. */
-const fitting = (can, ais, now) => ais.map(ai => forNew(can, ai, now)).filter((ai, index, all) =>
-  available(can, ai) && all.findIndex(one => same(one, ai)) === index);
-const mine = (can, now) => fitting(can, ordered(can), now);
-/** The menu: the AIs that the person chose for it, in their order, then the ones that answered in this browser before. Six, or all the own ones. */
-export const inMenu = (can, without, now = without) => {
-  const own = mine(can, now), before = usable(can, now).filter(ai => !own.some(one => alike(one, ai)) && !(own.length > 0 && madeUp(ai)));
-  return [...own, ...before].filter(ai => !without || !same(ai, without)).slice(0, Math.max(own.length, 6));
-};
-/** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
-export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);
 
 /** The AI that the finished Setup of this agent names. A person without an account gets no list of agents, so for them there is none. */
 export const setupAi = ({ can, agent, agents }) => {
