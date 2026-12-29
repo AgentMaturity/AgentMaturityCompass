@@ -8,7 +8,7 @@ import { z } from "zod";
 import { lastChainCheck, lastCheckWasWhole, recordCount, rememberCheck, storeAnswer } from "../evidence/chainCheck.js";
 import { bridgedCliChildEnv } from "../utils/providerKeys.js";
 
-const running = new Set<string>();
+const running = new Map<string, Promise<void>>();
 const cli = fileURLToPath(new URL("../../dist/amc.js", import.meta.url));
 const result = z.object({
   errors: z.array(z.string()), status: z.string().optional(), onlyMoved: z.boolean().optional(),
@@ -24,35 +24,32 @@ export function readAnswer(stdout: string): ReturnType<typeof storeAnswer> {
   return storeAnswer({ ...checked, failed: checked.errors.length > 0 || !checked.chain.ok, firstError: checked.chain.errors[0] ?? checked.errors[0] });
 }
 
-/** A single low-priority child checks the signed store. Its exit code alone cannot distinguish an unpinned key. */
-export function scheduleRecordCheck(folder: string): () => void {
-  const workspace = realpathSync(folder);
-  let child: ChildProcess | undefined;
-  let stopped = false;
-  const timer = setTimeout(() => {
-    const previous = lastChainCheck(workspace);
-    if (running.has(workspace) || (previous && lastCheckWasWhole(workspace) && Date.now() - previous.checkedAt < 86_400_000)) return;
-    let words: string | undefined;
-    let records = 0;
-    const incomplete = () => rememberCheck(workspace, { whole: false, records, ok: null, texts: "not-read", words });
+/** A single low-priority child checks the signed store. Its exit code alone cannot distinguish an unpinned key. Who asks while it runs waits for the same answer. */
+function check(workspace: string, stopped: () => boolean, begun: (child: ChildProcess) => void): Promise<void> {
+  const now = running.get(workspace);
+  if (now !== undefined) return now;
+  const previous = lastChainCheck(workspace);
+  let words: string | undefined;
+  let records = 0;
+  const incomplete = () => rememberCheck(workspace, { whole: false, records, ok: null, texts: "not-read", words });
+  const work = new Promise<void>((done) => {
     try {
       records = recordCount(workspace);
-      running.add(workspace);
-      child = execFile(process.execPath, [cli, "verify", "--json"], {
+      const child = execFile(process.execPath, [cli, "verify", "--json"], {
         cwd: workspace, timeout: 300_000, killSignal: "SIGKILL", encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024, // The answer has a line for each locked text.
         env: { ...bridgedCliChildEnv(process.env), AMC_NON_INTERACTIVE: "1", NO_COLOR: "1", FORCE_COLOR: "0" }
       }, (error, stdout) => {
-        running.delete(workspace);
-        child = undefined;
+        done();
         // A newer whole check, or a failure found meanwhile, stays.
         const latest = lastChainCheck(workspace);
-        if (stopped || (latest !== previous && (lastCheckWasWhole(workspace) || latest?.ok === false))) return;
+        if (stopped() || (latest !== previous && (lastCheckWasWhole(workspace) || latest?.ok === false))) return;
         try {
           if (error && (error.killed || ![1, 2, 3].includes(Number(error.code)))) return incomplete();
           rememberCheck(workspace, { records, ...readAnswer(stdout) });
         } catch { incomplete(); }
       });
+      begun(child);
       if (child.pid) {
         try { setPriority(child.pid, constants.priority.PRIORITY_LOW); }
         catch {
@@ -61,9 +58,25 @@ export function scheduleRecordCheck(folder: string): () => void {
         }
       }
     } catch {
-      running.delete(workspace);
       incomplete();
+      done();
     }
+  }).finally(() => running.delete(workspace));
+  running.set(workspace, work);
+  return work;
+}
+
+/** A person asks for a whole check now. It only reads. */
+export const checkRecordsNow = (folder: string): Promise<void> => check(realpathSync(folder), () => false, () => {});
+
+export function scheduleRecordCheck(folder: string): () => void {
+  const workspace = realpathSync(folder);
+  let child: ChildProcess | undefined;
+  let stopped = false;
+  const timer = setTimeout(() => {
+    const previous = lastChainCheck(workspace);
+    if (previous && lastCheckWasWhole(workspace) && Date.now() - previous.checkedAt < 86_400_000) return;
+    void check(workspace, () => stopped, (begun) => { child = begun; });
   }, 60_000);
   timer.unref();
   return () => { stopped = true; clearTimeout(timer); child?.kill("SIGKILL"); };

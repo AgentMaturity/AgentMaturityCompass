@@ -17,7 +17,7 @@ const nullableText = { type: ["string", "null"] };
 const marks = { enum: ["made", "said", "seen", "told", "checked"] };
 const kinds = { enum: ["chat", "decision", "action", "change", "other"] };
 const chain = { anyOf: [{ type: "null" }, object({ checkedAt: integer, ok: { type: ["boolean", "null"] }, records: integer,
-  texts: { enum: ["verified", "not-read"] }, end: { enum: ["fits", "newer", "not-checked"] }, newer: { type: ["integer", "null"] }, keyPinned: flag,
+  texts: { enum: ["verified", "not-read"] }, end: { enum: ["fits", "newer", "not-checked"] }, why: { enum: ["quick", "no-note", "unread-note", "other-store", "fewer", null], description: "Why the end was not checked." }, newer: { type: ["integer", "null"] }, keyPinned: flag,
   problem: { anyOf: [{ type: "null" }, object({ recordId: nullableText, words: text })] } })] };
 const record = object({ id: text, at: integer, type: text, kind: kinds, sentence: text, who: nullableText, agentId: nullableText,
   agentName: nullableText, strength: marks, fingerprint: text, signed: flag, also: { type: "array", items: text }, front: flag, activity: flag,
@@ -46,6 +46,9 @@ export function evidenceOperations(): Paths {
       data: object({ checkedAt: integer, ok: flag, keyPinned: flag, seal: { enum: ["fits", "broken", "none"] },
         text: { enum: ["fits", "changed", "not-read"] }, before: { enum: ["fits", "broken", "first"] },
         after: { enum: ["fits", "broken", "last"] } }), responses: recordErrors },
+    { method: "POST", path: "/evidence/check", summary: "Check the whole chain of records now",
+      description: "It only reads. One check of a folder runs at a time, and who asks meanwhile gets the same answer. A large folder can take minutes.",
+      data: object({ chain, total: integer }) },
     { method: "GET", path: "/evidence/sessions/{sessionId}/actions", summary: "Read all actions of one chat in order",
       query: { agentId }, data: object({ actions: { type: "array", items: object({ index: integer, tool: text,
         actionClass: nullableText, outcome: text, simulated: flag, askedAt: integer, answeredAt: integer, approvedBy: nullableText, at: integer }) } }),

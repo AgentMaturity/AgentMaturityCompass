@@ -30,6 +30,14 @@ export async function handleEvidenceRoute(
     return handleRecordRead(pathname, req, res, workspace, roles);
   }
 
+  // POST /api/v1/evidence/check — the whole check of the records, now. It reads only, and one runs at a time.
+  if (pathname === '/api/v1/evidence/check' && method === 'POST') {
+    const [{ checkRecordsNow }, { lastChainCheck, recordCount }] = await Promise.all([import('../studio/recordChecks.js'), import('../evidence/chainCheck.js')]);
+    await checkRecordsNow(workspace);
+    apiSuccess(res, { chain: lastChainCheck(workspace), total: recordCount(workspace) });
+    return true;
+  }
+
   // GET /api/v1/evidence/status
   if (pathname === '/api/v1/evidence/status' && method === 'GET') {
     apiSuccess(res, { status: 'operational', module: 'evidence' });
