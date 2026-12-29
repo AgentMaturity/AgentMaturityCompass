@@ -17,7 +17,7 @@ const agent = "?agentId=default", path = "/api/v1/native-tasks/" + id;
 test("a terminal chat keeps its count in the list until a copy opens", async () => {
   const chat = { number: terminal, messages: 3, name: "Ledger", state: "closed", ai: { provider: "ollama", model: "desk" } };
   request.mockResolvedValueOnce({ chats: [chat], notes: [], readFolders: {} }).mockResolvedValueOnce({ chat, memory, events: [], droppedEvents: 0 });
-  expect((await page.terminalChats()).tasks[0]).not.toHaveProperty("memory");
+  expect((await page.terminalChats(() => true)).tasks[0]).not.toHaveProperty("memory");
   const opened = await page.read(terminal);
   expect(opened.task).toMatchObject({ taskId: terminal, terminal: "closed", memory });
   expect(page.canMove(opened.task)).toBe(false);
@@ -28,6 +28,9 @@ test("a terminal chat keeps its count in the list until a copy opens", async () 
   };
   request.mockResolvedValueOnce({ state: "failed" });
   await page.goOnHere(terminal, "first");
+  // An older list can arrive after the person opened this chat.
+  request.mockResolvedValueOnce({ chats: [], notes: [], readFolders: {} });
+  await page.terminalChats(() => false);
   expect(await list()).toEqual([native, { taskId: "program:" + id }, opened.task]);
   expect(page.chatsWithAgents()).toEqual([other]);
   request.mockResolvedValueOnce({ ...native, state: "idle" });

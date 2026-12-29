@@ -8,6 +8,7 @@ import type { Command } from "commander";
 import { withWriterAdmission } from "../lifecycle/restoreLock.js";
 import { containedExists, statStamp, writeContained } from "../utils/containedFs.js";
 import { isWithin } from "../utils/pathSafety.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { duplicate, isKnownCurrentStore, probeUpdate, readUpdateStore, updateMark, updateMessage, type UpdateProbe } from "./updateProbe.js";
 
 const accepted = new Map<string,string>();
@@ -128,6 +129,18 @@ function recheck(workspace: string, chats: boolean, digest: string): boolean {
 
 export async function beforeCommandUpdate(path: string, command: Command): Promise<void> {
   const opts = command.optsWithGlobals();
+  // Reading a copy needs an operator folder that can record the result without an update.
+  if (path === "backup open" || path === "backup try") {
+    const here = process.cwd(), scope = commands.getStore();
+    if (!containedExists(here, ".amc/vault.amcvault")) {
+      throw new Error(`AMC is not set up in ${oneLineText(here, here.length)}. Type amc init in an empty folder first, then this command there.`);
+    }
+    const state = scope ? commandProbe(scope, here, true) : probeUpdate(here, true);
+    if (state.store === "earlier" || state.notice || !(await import("../keys/keyset.js")).keysetDeclared(here)) {
+      throw new Error("This folder is from an earlier AMC. To read a copy, type this command in a folder that this AMC has set up.");
+    }
+    return;
+  }
   // `--example` prints made-up values. It leaves the workspace alone, and even a reader touches the record's index file.
   if (path === "backup create") return;
   if (opts.demo || opts.readOnly || opts.example === true || (!path && !opts.yes) || opts.dryRun || opts.status ||

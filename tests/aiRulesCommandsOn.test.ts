@@ -341,7 +341,9 @@ async function inChat(workspace: string, command: typeof chatRules, switches: st
   const lines: string[] = [], say = (line: string): void => { lines.push(line); };
   const route = { provider: "stub", model: "fixture", tools: "workspace", approvalMode: "default", guide: { agentId: "default" }, options: { workspace }, maxSteps: "2", maxTokens: "256" } as ChatRoute;
   const status = () => shortStatus({ facts: { workspace, route, typedTools: "workspace", preset: null, delegate: false, unconfined: false,
-    extensions: [], checks: [], plan: null, sessionId: null, forkFrom: null, folderCopy: undefined }, toolset: checkToolsetReadiness(workspace), summary: null, context: { promptTokens: 125, windowTokens: null }, commands: null });
+    extensions: [], checks: [], plan: null, sessionId: "chat", forkFrom: null, folderCopy: undefined }, toolset: checkToolsetReadiness(workspace),
+    summary: { sessionId: "chat", driverStatus: "idle", assistantText: ["Done"], endings: [{ reason: "complete" }] },
+    context: { promptTokens: 125, windowTokens: null }, commands: { resume: "amc chat --continue", check: "amc session check" } });
   await command.run("", { workspace, switches: () => switches, log: say, say, own: { status } } as unknown as ChatCommandView);
   return lines.join("\n");
 }

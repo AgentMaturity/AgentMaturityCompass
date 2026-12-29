@@ -115,7 +115,7 @@ export function view(s) {
       <p>${aiStatus(s.allowedAis)}</p>
       ${editList && btn("Change", { act: "change-ais" })}
       ${aiReview(s.allowedAis, editList)}</section>
-    <p>${lastSet(s.house?.ruleSet)} ${pill(s,"sets","See rule sets")}</p>
+    <p>${lastSet(s.house?.ruleSet, s.house?.noRuleSet)} ${pill(s,"sets","See rule sets")}</p>
     ${s.open === "sets" && drawer(s)}</div>
     <div class="actions">${btn("See who decides what", { to: "./users", go: !(editList && s.allowedAis.waiting?.status === "QUORUM_MET") })}${btn("See all agents", { to: "./fleet" })}
     ${btn("Policy packs", { to: "./policypacks" })}</div>

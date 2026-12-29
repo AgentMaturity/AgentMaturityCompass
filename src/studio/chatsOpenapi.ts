@@ -10,7 +10,8 @@ const kept = { "404": { description: "The person has no such chat." }, "409": { 
 const number = { ...text, description: "The number of the chat, as the list of chats gives it." };
 const session = { ...text, description: "The number of the chat, as the list of the terminal gives it." };
 const positive = { ...integer, minimum: 1 };
-export const answersLeftOutSchema = { type: "array", items: only({ message: positive, count: positive }),
+export const answersLeftOutSchema = { type: "array", items: { oneOf: [only({ message: positive, count: positive }),
+  only({ message: positive, count: { ...integer, minimum: 0 }, shortForm: { const: true } })] },
   description: "How many earlier answers the AI left out to make room for each message. The record keeps them all." };
 const row = full({ number: session, name: text, ai: { anyOf: [full({ provider: text, model: { type: ["string", "null"] } }), { type: "null" }] }, at: integer, messages: integer,
   state: { ...text, enum: ["open", "busy", "stopped", "closed"], description: "busy: it is open in a terminal. stopped: its last answer was cut off. closed: it takes no more messages." } });

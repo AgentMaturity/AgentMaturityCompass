@@ -9,6 +9,7 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import type { SessionService } from "../src/session/sessionService.js";
+import * as display from "../src/setup/nativeChatDisplay.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { lastChatName, listChats, renderChatRow } from "../src/setup/nativeInteractiveNavigation.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -35,6 +36,28 @@ function seed(sessionId: string, question: string, answer: string, more: Recorde
   if (more.end === "active") open.push(session);
 }
 const chat = (...lines: string[]) => talk(runNativeInteractiveSession, at, lines, { provider: "anthropic", model: "claude-opus-5" });
+
+test("/status counts the open chat before and after the first answer in a copy and after /new", async () => {
+  seed("invoice", "The invoice", "Paid");
+  const make = display.createChatDisplay;
+  const start = vi.spyOn(display, "createChatDisplay").mockImplementationOnce(options => {
+    const view = make(options);
+    amcPrints(argv => {
+      if (argv.includes("run")) view.child("step 1.1 context: prompt 410 tokens of 1000\n");
+      return undefined;
+    });
+    return view;
+  });
+  try {
+    const talked = await chat("/resume invoice", "/fork", "/status", "More", "/status", "/new", "/status");
+    expect(flagIn(talked, "--fork-from")).toEqual(["invoice"]);
+    expect(talked.lines.filter(line => line.startsWith("How full:"))).toEqual([
+      "How full: AMC knows after the next answer how full it is.",
+      "How full: about 41% of what this AI reads at once.",
+      "How full: nothing is in it yet."
+    ]);
+  } finally { start.mockRestore(); }
+}, 60_000);
 
 test("a chat is found by a word of its name, shows its last words, and goes on", async () => {
   seed("letters", "Write a letter to the bank", "Dear bank,"); seed("invoice", "The March invoice\u001b[2J is wrong", "It says **12**.");

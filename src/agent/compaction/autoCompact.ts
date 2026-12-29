@@ -41,7 +41,7 @@ import { stepUsage, type StepRunnerInit } from "../stepRunner.js";
 import { dropRestoredContext, recordOverflowDecision, restoreFilesAfterCompaction } from "./compactionFollowUp.js";
 import { boundThoughts, oldestFinishedSteps, RUNNING_STEPS_KEPT, STEPS_BETWEEN_SUMMARIES, supersededContext, type Position } from "./runningAnswer.js";
 import { DEFAULT_COMPACTION, measurePromptPressure } from "./promptPressure.js";
-import { isShortForm } from "../../session/memoryParts.js";
+import { answerHistory, isShortForm } from "../../session/memoryParts.js";
 import { COMPACTION_SUMMARY_STEP, SUMMARY_PROMPT_VERSION, summaryPrompt } from "./summaryPrompt.js";
 
 type Trigger = AutomaticCompaction["trigger"];
@@ -85,12 +85,16 @@ function oldestCompletedTurns<T extends LiveSurfaceEntry>(live: readonly T[], at
  * split runs and are never summarized: the user's own instructions stay
  * verbatim and keep their authority; only the agent's work is paraphrased.
  */
-function summarizableRuns<T extends LiveSurfaceEntry>(range: readonly T[], answersOnly = false): readonly (readonly T[])[] {
+function summarizableRuns<T extends LiveSurfaceEntry>(range: readonly T[], forms?: ReadonlySet<string>): readonly (readonly T[])[] {
   const runs: T[][] = [];
   let current: T[] = [];
   for (const entry of range) {
-    const include = answersOnly ? entry.role === "assistant" && (entry.kind === "text" || entry.kind === "thinking")
+    const include = forms ? entry.role === "assistant" && (entry.kind === "text" || entry.kind === "thinking")
       : entry.role === "assistant" || entry.role === "tool";
+    if (include && forms && current.length && forms.has(entry.sourceEventId) !== forms.has(current[0]!.sourceEventId)) {
+      runs.push(current);
+      current = [];
+    }
     if (include) { current.push(entry); continue; }
     if (current.length > 0) runs.push(current);
     current = [];
@@ -194,13 +198,14 @@ export class AutoCompactor {
     const pruned = this.prune(trigger, 0), dropped = dropRestoredContext(session, trigger);
     const tryAnswers = pruned.length + dropped.length === 0 && this.localChat();
     const limited = tryAnswers && !admit();
-    const answers = tryAnswers && !limited ? this.leaveAnswers(turn, trigger, at) : [];
+    const left = tryAnswers && !limited ? this.leaveAnswers(turn, trigger, at) : null;
+    const answers = left?.ids ?? [];
     const edited = [...pruned, ...dropped, ...answers], eventIds = edited.length === 0 ? [] : [...edited, ...this.dropThoughts(turn, trigger)];
     await compactionHook(this.init.tools.extensionHooks, "PostCompact", "overflow", { turn, step, removed: eventIds.length }, signal);
     const limit = "a run limit or the step limit leaves no room to ask again, so the turn ends";
     if (eventIds.length === 0) end(limited ? limit : "compaction found nothing it could remove, so the turn ends");
     this.count += 1;
-    if (answers.length > 0) notify(`The AI no longer sees ${answers.length} earlier answer${answers.length === 1 ? "" : "s"}. The record and the chat on screen keep every answer.`, eventIds);
+    if (left) notify(left.notice, eventIds);
     if (!admit()) end(limit, eventIds);
     const restored = await restoreFilesAfterCompaction(this.init, turn, step, pruned, signal);
     recordOverflowDecision(session, { turn, step, failureEventId: failure!.id, decision: "retry", compactionEventIds: eventIds,
@@ -212,20 +217,31 @@ export class AutoCompactor {
 
   /** Aim for three quarters of the window (about four text bytes per token), or of the refused text if smaller.
    * A draft fork's copied answers have no turn. Keep the current turn, all user words and tool pairs intact. */
-  private leaveAnswers(turn: number, trigger: Trigger, at: ReadonlyMap<string, Position>): readonly string[] {
+  private leaveAnswers(turn: number, trigger: Trigger, at: ReadonlyMap<string, Position>): { ids: string[]; notice: string } | null {
     const { session } = this.init;
     const live = describeMeasuredLiveEntries(session.workspace, session.readStoredEvents(), { trust: workspaceSelfTrust(session.workspace) });
+    const { forms, omitted } = answerHistory(session.readEvents());
+    const earlier = [...omitted.values()];
+    let count = earlier.filter(kind => kind === "answer").length, lostForm = false;
     let bytes = live.reduce((sum, entry) => sum + (entry.kind === "image" ? 4 * PICTURE_TOKENS : entry.bytes ?? 0), 0);
     const target = Math.min(bytes * 0.75, trigger.contextWindowTokens === null ? Infinity : trigger.contextWindowTokens * 3);
     const ids: string[] = [];
-    for (const run of summarizableRuns(live, true)) {
+    const isForm = (run: readonly LiveSurfaceEntry[]) => forms.has(run[0]!.sourceEventId);
+    const runs = summarizableRuns(live, forms);
+    for (const run of [...runs.filter(one => !isForm(one)), ...runs.filter(isForm)]) {
       if (bytes <= target) break;
       if (run.length > 256 || !run.some(entry => entry.kind === "text") ||
         run.some(entry => entry.bytes === null || at.get(entry.originEventId)?.turn === turn)) continue;
       ids.push(session.dropSurfaceRange({ originEventIds: run.map(entry => entry.originEventId), automatic: { trigger }, reason: ANSWER_LEFT_OUT }).eventId);
+      if (isForm(run)) lostForm = true;
+      else count++;
       bytes -= run.reduce((sum, entry) => sum + entry.bytes!, 0);
     }
-    return ids;
+    if (!ids.length) return null;
+    const answers = `${count} earlier answer${count === 1 ? "" : "s"}`;
+    const short = lostForm || earlier.includes("shortForm");
+    const what = short ? `${lostForm ? "the" : "an earlier"} short form of this chat` + (count ? ` and ${answers}` : "") : answers;
+    return { ids, notice: `The AI no longer sees ${what}. The record and the chat on screen keep ${short ? "everything" : "every answer"}.` };
   }
 
   /**
@@ -280,13 +296,14 @@ export class AutoCompactor {
     if (summarized.steps > 0) this.summaryStep = step + summarized.steps;
     const eventIds = [...pruned, ...thoughts, ...summarized.eventIds];
     await compactionHook(this.init.tools.extensionHooks, "PostCompact", "automatic", { turn, step, removed: eventIds.length }, signal);
+    const local = !pruned.length && !summarized.freed.length && this.localChat() ? " (local chat)" : "";
     if (eventIds.length === 0) {
-      notify(`${measured}; nothing was eligible for automatic compaction`);
+      notify(`${measured}; nothing was eligible for automatic compaction${local}`);
       return summarized.steps;
     }
     this.count += 1;
     this.pending = { eventIds, promptTokens: pressure.promptTokens };
-    notify(`${measured}; ${pruned.length} tool output(s) pruned, ${summarized.freed.length > 0 ? 1 : 0} summary written`, eventIds);
+    notify(`${measured}; ${pruned.length} tool output(s) pruned, ${summarized.freed.length > 0 ? 1 : 0} summary written${local}`, eventIds);
     if (continues) {
       dropRestoredContext(session, trigger);
       await restoreFilesAfterCompaction(this.init, turn, step, [...pruned, ...summarized.freed], signal);

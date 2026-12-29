@@ -60,7 +60,8 @@ export function validDiff(diff) {
     (diff.targetDiff === undefined || (Array.isArray(diff.targetDiff) && diff.targetDiff.every(row => Number.isFinite(row?.delta))));
 }
 
-export function lastSet(set) {
+export function lastSet(set, noRuleSet = false) {
+  if (set === null && noRuleSet === true) return "No rule set was used in this folder yet.";
   if (!set) return "AMC cannot identify a previous rule set.";
   const changes = set.changedSince.map(path => path.split(/[\\/]/).pop());
   return `Last rule set for ${set.agentId} — ${set.name} on ${time(set.at)}. ${changes.length ? `Different now — ${changes.join(", ")}.` : "The files checked match this set."}`;

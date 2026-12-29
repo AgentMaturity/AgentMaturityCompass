@@ -5,6 +5,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { aiAsTyped, aiInWords, assertWayOut, findAi, type AskAi } from "../cli/ask/askAi.js";
 import { splitAi } from "../llm/aiCompanies.js";
+import { ownPlace } from "../llm/workspaceAis.js";
 import { goToFolder, openKey } from "../cli/ask/askRun.js";
 import { setupDeps } from "../cli/ask/askSetup.js";
 import { AskRefusal, FAULT, NEW_FOLDER, SET_UP } from "../cli/ask/askWords.js";
@@ -120,14 +121,17 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     // The lead's yes for a folder that opens by itself names `amc ask` and `amc acp`, not this command.
     await openKey(folder, person(), () => { throw new words.ReviewRefusal(pipe ? words.LOCKED_PIPE : words.LOCKED_ALONE); });
     rememberOneQuestion(folder);
-    const route = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
-    ai = await findAi({ workspace: folder, agentId: resolveAgentId(folder), ...(opts.ai === undefined ? {} : splitAi(opts.ai)), ...route }, setupDeps(host.error, person()), one => `amc review --ai ${one}`);
+    const typed = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
+    ai = await findAi({ workspace: folder, agentId: resolveAgentId(folder), ...(opts.ai === undefined ? {} : splitAi(opts.ai)), ...typed }, setupDeps(host.error, person()), one => `amc review --ai ${one}`);
     assertWayOut(folder, ai);
     if (ai.provider === STUB_PROVIDER_ID) throw new words.ReviewRefusal(words.NO_STAND_IN);
+    const own = ownPlace(folder, ai.provider);
+    const baseUrl = typed.baseUrl ?? ai.baseUrl ?? own?.baseUrl, credential = typed.credential ?? own?.keyName;
+    const route = { ...(baseUrl === undefined ? {} : { baseUrl }), ...(credential == null ? {} : { credential }) };
     beside.forEach(say);
     say(words.BEGINS(aiInWords(ai), files.length, parts.length));
     const chosen = ai;
-    const review = await stoppable(host.error, stopped => reviewChange({ folder, ai: chosen, route: { ...route, ...(chosen.baseUrl === undefined ? {} : { baseUrl: chosen.baseUrl }) }, parts, nobody: !person(), stopped,
+    const review = await stoppable(host.error, stopped => reviewChange({ folder, ai: chosen, route, parts, nobody: !person(), stopped,
       before: at => { if (parts.length > 1) say(words.QUESTION_OF(at, parts.length, parts[at - 1]!.files)); } }));
     const of = (verdict: string): string[] => [...new Set(review.parts.filter(part => part.verdict === verdict).flatMap(part => part.files))];
     const unreadable = of("no-verdict"), unsure = of("unsure"), notReviewed = [...new Set([...change.tooLarge, ...unreadable, ...review.notReached])];
