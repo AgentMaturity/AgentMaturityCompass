@@ -11,12 +11,13 @@ import { excludeFromLiveTraffic } from "../../budgets/measuredUsage.js";
 import { eventMeta } from "../../claims/evidenceProvenance.js";
 import { activeFreezeStatus } from "../../drift/freezeEngine.js";
 import { columns, opened, typeOf, type Summary } from "../../evidence/recordList.js";
+import { refusedStep } from "../../evidence/recordWords.js";
 import { listAgents, loadAgentConfig } from "../../fleet/registry.js";
 import { openLedger, type Ledger } from "../../ledger/ledger.js";
 import { killSwitchStatus } from "../../runtime/killSwitch.js";
 import { getApprovalInboxItem } from "../../approvals/approvalInbox.js";
 import { listApprovalRequests } from "../../approvals/approvalChainStore.js";
-import type { SurfaceCard } from "../card.js";
+import type { SurfaceCard, SurfaceStep } from "../card.js";
 import type { SurfaceQuestion } from "../surfaceCards.js";
 
 /** What a reader answers. The rest of a card is the same for all of them. */
@@ -45,9 +46,10 @@ export interface Look extends SurfaceQuestion {
 const DAY = 86_400_000;
 const WEEK = 7 * DAY, STILL_HERE = 90_000, NOBODY: AgentWeek = { chats: 0, steps: 0, changes: 0, commands: 0, pages: 0, refused: 0, last: null, working: false };
 export const quietWeek = (): AgentWeek => ({ ...NOBODY });
+/** The records behind the number of refusals, one by one. */
+export const seeRefused = ({ agentId, now }: Look): SurfaceStep => ({ label: "See what was refused", page: `./evidence?agent=${encodeURIComponent(agentId)}&kind=refused&since=${now - WEEK}` });
 
 const CHANGES = new Set(["fs.write", "fs.edit", "apply_patch"]), COMMANDS = new Set(["bash", "job_start"]), PAGES = new Set(["web_fetch", "web_search"]);
-const refusal = (type: string): boolean => type.endsWith("_DENIED") || type.endsWith("_REFUSED") || type.endsWith("_BLOCKED");
 const word = (value: unknown): string => typeof value === "string" ? value : "";
 
 function once<T>(read: () => T): () => T {
@@ -65,27 +67,32 @@ function reading<T>(workspace: string, read: (ledger: Ledger) => T): T | null {
 function readWeek(workspace: string, now: number): Map<string, AgentWeek> | null {
   return reading(workspace, ({ db }) => {
     const since = now - WEEK, agents = new Map<string, AgentWeek>(), chats = new Map<string, { agent: string; helper: boolean; open: boolean }>();
-    const calls = new Map<string, string>();
+    const calls = new Map<string, string>(), tests = new Set<string>();
     const of = (agent: string): AgentWeek => { const had = agents.get(agent) ?? quietWeek(); agents.set(agent, had); return had; };
     const started = db.prepare(`SELECT ${columns} FROM evidence_events WHERE event_type='session/open' AND session_id IN (SELECT DISTINCT session_id FROM evidence_events WHERE ts>=?)`);
     for (const item of started.iterate(since)) {
       const row = opened(workspace, item as Summary), meta = eventMeta(row), agent = word(meta.agentId);
-      if (agent !== "" && !excludeFromLiveTraffic(row, meta)) chats.set(row.session_id, { agent, helper: false, open: false });
+      if (excludeFromLiveTraffic(row, meta)) tests.add(row.session_id);
+      else if (agent !== "") chats.set(row.session_id, { agent, helper: false, open: false });
     }
     // Rows whose details are closed with a key say their kind only after they were opened, so all of those are read.
     const rows = db.prepare(`SELECT ${columns} FROM evidence_events WHERE ts>=? AND (event_type IN ('tool/call','tool/result','turn/start','turn/seal','session/release','session/open','agent_delegation_started')
-      OR (event_type='audit' AND (meta_json LIKE '%_DENIED"%' OR meta_json LIKE '%_REFUSED"%' OR meta_json LIKE '%_BLOCKED"%' OR meta_json LIKE '%__amcProtectedMetaV1%'))) ORDER BY rowid`);
+      OR (event_type='audit' AND (meta_json LIKE '%_DENIED"%' OR meta_json LIKE '%_REFUSED"%' OR meta_json LIKE '%_BLOCKED"%' OR meta_json LIKE '%"deny"%' OR meta_json LIKE '%__amcProtectedMetaV1%'))) ORDER BY rowid`);
     for (const item of rows.iterate(since)) {
       const row = opened(workspace, item as Summary), type = typeOf(row), meta = eventMeta(row), chat = chats.get(row.session_id);
       if (type === "agent_delegation_started") { const helper = chats.get(word(meta.childSessionId)); if (helper !== undefined) helper.helper = true; continue; }
-      if (chat === undefined) { if (refusal(type) && word(meta.agentId) !== "") of(word(meta.agentId)).refused++; continue; }
+      if (chat === undefined) {
+        const agent = word(meta.agentId);
+        if (agent !== "" && !tests.has(row.session_id) && refusedStep(type, meta, false) && !excludeFromLiveTraffic(row, meta)) of(agent).refused++;
+        continue;
+      }
       const counts = of(chat.agent);
       if (type === "turn/start") chat.open = true;
       else if (type === "turn/seal" || type === "session/release") chat.open = false;
       else if (type === "tool/call") { counts.steps++; counts.last = { at: row.ts, tool: word(meta.toolName) }; calls.set(word(meta.toolCallId), word(meta.toolName)); }
       else if (type === "tool/result") {
         const tool = calls.get(word(meta.toolCallId)) ?? "";
-        if (meta.denied === true) counts.refused++;
+        if (refusedStep(type, meta, true)) counts.refused++;
         else if (CHANGES.has(tool)) { if (meta.outcome === "OK") counts.changes++; }
         else if (COMMANDS.has(tool)) counts.commands++;
         else if (PAGES.has(tool) && meta.outcome === "OK") counts.pages++;

@@ -117,9 +117,9 @@ export const render = (state) => html`${top(state)}<div id="e-files">${drawer(st
 const taken = (asked, answer) => ({ next: nextStep(asked, answer), lookedTo: answer.searchedTo, total: answer.total, chain: answer.chain,
   firstAt: answer.firstAgentRecordAt, elsewhere: answer.elsewhere, at: Date.now(), stale: null });
 
-/** since: what agents did from this time on, also before midnight. Home leads here with it. */
-export const load = (agent, since) => async ({ me }) => {
-  const kind = since > 0 ? "action" : "", longer = kind !== "" && since < midnight(Date.now());
+/** since: what agents did from this time on, also before midnight. Home leads here with it, and a card beside a chat with `which`, the kind of records. */
+export const load = (agent, since, which) => async ({ me }) => {
+  const kind = KINDS.some(([one]) => one && one === which) ? which : since > 0 ? "action" : "", longer = kind !== "" && since < midnight(Date.now());
   const asked = { ...today({ agent, kind }), ...(longer && { since }) };
   const answer = await askRecords(asked);
   const roles = me.roles ?? [];

@@ -43,6 +43,18 @@ export function agentActivity(event: string, meta: Fields): RecordKind | null {
   return kind === "action" || kind === "chat" || requests.has(type) ? kind : null;
 }
 
+const knocks = /^(?:TOOL_CALL|TOOLHUB_GOVERNED_CALL|KILL_SWITCH|AGENT_RULES|REQUEST_FIELD|GATEWAY|NETWORK|BRIDGE|LEASE|ACP_DELEGATE|PROGRAM_PERMISSION|RESIDENCY_ROUTE|DATA_FLOW|PROTECTED_DATA_EGRESS)_(?:\w+_)?(?:DENIED|REFUSED|BLOCKED)$/;
+/**
+ * A step of an agent that did not run, or a request of its program that AMC did not let through: the rules or a person said no. Every
+ * number of refusals counts these. It leaves out the other rows of a refused step in a chat, a notice of AMC that could not go out, and
+ * an answer that the AI itself refused.
+ */
+export function refusedStep(type: string, meta: Fields, inChat: boolean): boolean {
+  if (type === "tool/result") return meta.denied === true || meta.outcome === "DENIED";
+  if (inChat) return false;
+  return meta.controlSchemaVersion !== undefined || meta.approvalControlSchemaVersion !== undefined ? meta.decision === "deny" : knocks.test(type);
+}
+
 export function kindOf(type: string, meta: Fields): RecordKind {
   if (decisionTypes.has(type) || requests.has(type) || type === "approval/answer" || type === "REASONING_MEMORY_REVIEW"
     || (type === "A4_STATE" && ["GATE_REQUESTED", "GATE_DECIDED", "CHANGES_REQUESTED"].includes(String(meta.a4Kind)))) return "decision";

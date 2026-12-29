@@ -24,7 +24,7 @@ export const bare = (sentence) => String(sentence).replace(/\.$/, "");
 /** What a screen reader hears after a search. The page knows only the part that it has. */
 export const found = (number, more) => (more ? `The newest ${count(number, "record")}. There are more.` : count(number, "record"));
 
-export const KINDS = [["", "All"], ["chat", "Chats"], ["action", "Agents"], ["decision", "Decisions"], ["change", "Changes"]];
+export const KINDS = [["", "All"], ["chat", "Chats"], ["action", "Agents"], ["decision", "Decisions"], ["change", "Changes"], ["refused", "Refused"]];
 
 /** Some records of a day matter more than others: decisions, stops, refusals, changes. The server marks them. */
 export const important = (records) => records.filter((record) => record.front);
