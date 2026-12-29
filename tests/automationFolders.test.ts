@@ -1,13 +1,15 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Command } from "commander";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { registerAutomationCommands } from "../src/cli-automation-commands.js";
 import * as proxy from "../src/cli/throughProxy.js";
 import * as change from "../src/review/changeText.js";
 import { workFolder } from "../src/setup/homeFolder.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { askFolder } from "./helpers/askFolder.js";
+import { openFence } from "./helpers/openFence.js";
 
 const confirm = vi.hoisted(() => vi.fn());
 vi.mock("inquirer", async original => {
@@ -150,4 +152,64 @@ test.each([undefined, "main"])("review without names asks Git about the starting
   expect(git).toHaveBeenCalledExactlyOnceWith(here.folder, expect.objectContaining({ paths: ["part two"], against }));
   expect(answer.code, answer.errors).toBe(0);
   expect(here.ai.sent).toEqual([]);
+});
+
+describe("a project with its own Git below the chosen workspace", () => {
+  const real = change.changeFromGit;
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, encoding: "utf8" });
+  /** One commit with this file, and then a change in it. */
+  const project = (folder: string, name: string) => {
+    git(folder, "init", "-q", "-b", "main", ".");
+    writeFileSync(join(folder, name), "before\n");
+    git(folder, "add", name);
+    git(folder, "commit", "-qm", "first");
+    writeFileSync(join(folder, name), `after in ${name}\n`);
+  };
+  /** Real Git, without the fence, because not every computer has one. */
+  const review = async (...words: string[]) => {
+    vi.spyOn(change, "changeFromGit").mockImplementation((folder, wanted) => real(folder, { ...wanted, backend: openFence() }));
+    here.ai.replies = [sent => `VERDICT ${/VERDICT ([0-9a-f]{32}) CLEAN/.exec(sent.messages[0]!.content)![1]} CLEAN`];
+    const answer = await run("review", ...words);
+    return { ...answer, got: here.ai.sent.map(one => one.messages.at(-1)!.content).join("\n") };
+  };
+
+  test.each([["has no Git", () => undefined], ["does not know it", () => { project(here.folder, "outer.txt"); }],
+    ["ignores it", () => { project(here.folder, "outer.txt"); writeFileSync(join(here.folder, ".gitignore"), "part two/\n.amc/\n"); }]])("review reads its change when the folder above %s", async (_, above) => {
+    project(process.cwd(), "code.js");
+    above();
+    for (const words of [[], ["--", "code.js"], ["--against", "main"]]) {
+      process.chdir(join(here.folder, "part two"));
+      here.ai.sent.splice(0);
+      const answer = await review(...words);
+      expect(answer.out, answer.errors).toBe("The AI found nothing to repair in 1 file. This is advice; it approves nothing.\n");
+      expect(answer.got).toContain("+after in code.js");
+      expect(answer.got).not.toContain("outer.txt");
+      expect(process.cwd()).toBe(here.folder);
+    }
+  });
+
+  test("review takes a name that leads out of the project from the folder above", async () => {
+    project(process.cwd(), "code.js");
+    project(here.folder, "outer.txt");
+    const answer = await review("--", "../outer.txt");
+    expect(answer.got, answer.errors).toContain("+after in outer.txt");
+    expect(answer.got).not.toContain("code.js");
+  });
+
+  test("review keeps files at home whose folder is closed in the chosen workspace", async () => {
+    mkdirSync("secrets");
+    process.chdir("secrets");
+    project(process.cwd(), "code.js");
+    const answer = await review();
+    expect(answer.errors).toContain("AMC sent nothing of 1 file");
+    expect(here.ai.sent).toEqual([]);
+  });
+
+  test("review says how a file with a change is named from where the person is", async () => {
+    project(process.cwd(), "code.js");
+    writeFileSync("draft.diff", "diff --git a/a.ts b/a.ts\n");
+    git(process.cwd(), "add", "draft.diff");
+    git(process.cwd(), "commit", "-qm", "second");
+    expect((await review("--", "draft.diff")).errors).toContain("amc review --diff draft.diff");
+  });
 });

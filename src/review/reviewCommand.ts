@@ -1,11 +1,12 @@
 /** `amc review`: what an AI finds in the changes of this folder, each remark with its file, its line and a quote. */
 import { existsSync, realpathSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { resolveAgentId } from "../fleet/paths.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { aiAsTyped, aiInWords, assertWayOut, findAi, type AskAi } from "../cli/ask/askAi.js";
 import { splitAi } from "../llm/aiCompanies.js";
 import { ownPlace } from "../llm/workspaceAis.js";
+import { fileAsTyped } from "../cli/automationFiles.js";
 import { goToFolder, openKey } from "../cli/ask/askRun.js";
 import { setupDeps } from "../cli/ask/askSetup.js";
 import { AskRefusal, FAULT, NEW_FOLDER, SET_UP } from "../cli/ask/askWords.js";
@@ -27,6 +28,8 @@ export interface ReviewOptions {
 }
 
 export interface ReviewHost {
+  /** The folder where the person typed. The review is about it, also when the AMC of a folder above does the work. */
+  readonly typedIn?: string;
   readonly write: (text: string) => void;
   readonly error: (line: string) => void;
   readonly exit: (code: number) => void;
@@ -51,11 +54,21 @@ export const reviewHost = (setUp: ReviewHost["setUp"]): ReviewHost => ({ setUp, 
   write: text => { process.stdout.write(text); }, error: line => { console.error(line); }, exit: code => { process.exitCode = code; } });
 
 /** Judged by the name alone, because a removed file and a file of a foreign change are not on the disk. */
-const staysHere = (name: string): boolean => isClosedPath(name) || refusedPathDetail(name.split("/")) !== null;
+const closedName = (name: string): boolean => isClosedPath(name) || refusedPathDetail(name.split("/")) !== null;
+
+/** Git answers in the folder where the person typed, or in the nearest above it that has a Git and holds every name. AMC's own folder is the last one. */
+function gitFolder(typedIn: string, workspace: string, names: readonly string[]): string {
+  for (let at = typedIn; at !== workspace && dirname(at) !== at; at = dirname(at)) {
+    if (existsSync(join(at, ".git")) && names.every(name => !fileAsTyped(typedIn, at, name).startsWith("../"))) return at;
+  }
+  return workspace;
+}
 
 interface Readable { readonly files: readonly ChangedFile[]; readonly leftOut: readonly string[]; readonly noLines: readonly string[]; readonly unknown: readonly string[]; readonly change: ChangeText }
 
-function readable(change: ChangeText, fromGit: boolean): Readable {
+/** `below`: the folder where Git answered, as seen from the one where AMC works. What is closed there stays closed here. */
+function readable(change: ChangeText, fromGit: boolean, below: string): Readable {
+  const staysHere = (name: string): boolean => closedName(name) || (below !== "." && closedName(`${below}/${name}`));
   const all = readChange(change.text).filter(file => !fromGit || !ofAmc(file.path));
   const closed = new Set(all.filter(file => staysHere(file.path) || (file.was !== null && staysHere(file.was))));
   const open = all.filter(file => !closed.has(file));
@@ -89,8 +102,10 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     if (opts.ai !== undefined && splitAi(opts.ai).provider === STUB_PROVIDER_ID) throw new words.ReviewRefusal(words.NO_STAND_IN);
     const enough = words.MAX_PARTS * MAX_JUDGED_CHARS, fromGit = !pipe && opts.diff === undefined;
     const person = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
+    const workspace = process.cwd(), typedIn = host.typedIn ?? workspace, place = gitFolder(typedIn, workspace, paths);
+    const names = typedIn === workspace ? paths : (paths.length > 0 ? paths : ["."]).map(name => fileAsTyped(typedIn, place, name));
     const { files, leftOut, noLines, unknown, change } = readable(pipe ? changeFromPipe(await host.readPipe()) : opts.diff !== undefined ? changeFromFile(resolve(opts.diff))
-      : await changeFromGit(realpathSync(process.cwd()), { against: opts.against, paths, enough, ...(host.fence === undefined ? {} : { backend: host.fence }) }), fromGit);
+      : await changeFromGit(realpathSync(place), { against: opts.against, paths: names, enough, ...(host.fence === undefined ? {} : { backend: host.fence }) }), fromGit, fromGit ? fileAsTyped(place, workspace, ".") : ".");
     const beside = [...(unknown.length > 0 ? [words.NOT_KNOWN(unknown)] : []), ...(leftOut.length > 0 ? [words.LEFT_OUT(leftOut)] : []),
       ...(noLines.length > 0 ? [words.NO_LINES(noLines)] : []), ...(change.tooLarge.length > 0 ? [words.TOO_LARGE_ALONE(change.tooLarge, opts.against)] : [])];
     const about = { notReviewed: change.tooLarge, leftOut, noLines, unknownToGit: unknown };
@@ -98,7 +113,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     if (change.more || parts.length > words.MAX_PARTS) throw new words.ReviewRefusal(words.TOO_LONG(change.more ? null : parts.length, fromGit));
     // Git says nothing about a name that it does not know, and a script would take that for a clean review.
     const seen = [...files.flatMap(file => [file.path, file.was ?? file.path]), ...leftOut, ...noLines, ...unknown, ...change.tooLarge];
-    const missing = !fromGit ? [] : paths.filter(name => { const plain = posix.normalize(name).replace(/\/$/, ""); return !existsSync(name) && !seen.some(one => one === plain || one.startsWith(`${plain}/`)); });
+    const missing = !fromGit ? [] : paths.filter((name, at) => { const plain = posix.normalize(names[at]!).replace(/\/$/, ""); return !existsSync(resolve(typedIn, name)) && !seen.some(one => one === plain || one.startsWith(`${plain}/`)); });
     if (missing.length > 0) throw new words.ReviewRefusal(words.NOT_THERE(missing));
     if (parts.length === 0) {
       const exitCode = change.tooLarge.length > 0 ? 1 : 0;

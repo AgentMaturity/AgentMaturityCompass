@@ -96,11 +96,7 @@ function registerReview(program: Command, setUp: AskHost["setUp"], typedIn: stri
     .action(async (names: string[], opts: ReviewOptions) => {
       if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { reviewHost, runReview } = await import("./review/reviewCommand.js");
-      const folder = process.cwd();
-      if (folder === typedIn || (names.length === 1 && names[0] === "-")) return runReview(names, opts, reviewHost(setUp));
-      const { fileAsTyped } = await import("./cli/automationFiles.js");
-      const paths = names.length === 0 && opts.diff === undefined ? ["."] : names;
-      await runReview(paths.map(name => fileAsTyped(typedIn, folder, name)), opts, reviewHost(setUp));
+      await runReview(names, opts, { ...reviewHost(setUp), typedIn });
     });
 }
 
