@@ -1,7 +1,7 @@
 // Everything that the chat page asks AMC for. What AMC answers comes back as data, a refusal is thrown with its `code`.
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { readApi } from "../hpKit.js";
-import { owner } from "../self/facts.js";
+import { account, owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
 import { PLAN, updateReads, useAddresses, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
@@ -299,7 +299,7 @@ export const signal = (name, id) => maybe("about", async () => (await change(`${
 /** The AIs of the person, first one first. `was`: the order that this page has read. */
 export const saveOrder = (was, is) => change(ABOUT, { order: { was, is } }, "PATCH");
 /** Which of two answers the person took, for "Which AI works best for me?" on Connections. */
-export const tookAnswer = (took, left) => change(`${ABOUT}/ais`, { took, left });
+export const tookAnswer = async (took, left) => account(getCurrentUser()) ? change(`${ABOUT}/ais`, { took, left }) : null;
 export const myAis = () => apiNativeRequest(`${ABOUT}/ais`);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
