@@ -33,6 +33,15 @@ test("the number of audit names without words can only fall", () => {
   expect(missing.size, [...missing].sort().join(", ")).toBeLessThanOrEqual(0);
 });
 
+test("a record of a helper names it and how its task ended, and a record of an answer says so", () => {
+  const helper = { childRunAs: "look around", settledAs: "reported" };
+  expect(sentenceFor("agent_delegation_started", helper, null, "seen")).toBe("The AI gave a task to the helper “look around”.");
+  expect(sentenceFor("agent_delegation_completed", helper, null, "seen")).toBe("The task for the helper “look around” ended and the chat got its answer.");
+  expect(sentenceFor("agent_delegation_completed", { childRunAs: "a\u001b[2Jb", settledAs: "failed" }, null, "seen")).toBe("The task for a helper ended without an answer.");
+  expect(sentenceFor("assistant/block", { blockKind: "text" }, null, "seen")).toBe("AMC recorded what the AI answered.");
+  expect(sentenceFor("assistant/block", {}, null, "seen")).toBe("AMC recorded part of an answer.");
+});
+
 test("every kind of row has a sentence, and an audit without a name says no more than that", () => {
   expect(EVIDENCE_EVENT_TYPES.filter(type => !Object.hasOwn(sentences, type))).toEqual(["audit"]);
   expect(sentenceFor("audit", {}, null, "seen")).toBe("AMC recorded an event.");

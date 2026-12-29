@@ -54,7 +54,7 @@ const signsIn = (root: string, password: string): boolean => authenticateUser({ 
 test("a person says yes to the saved passphrase, types a code and a new password, and signs in with it", async () => {
   const { root, codes } = workspace();
   const { code, output } = await terminal(root, ["ada", "--spare-code"], codes, [
-    { waitFor: "Open them with the passphrase saved in", send: "y\r" },
+    { waitFor: "signs with the keys of this folder", send: "y\r" },
     { waitFor: "Spare code for ada", send: `${codes[0]!.toLowerCase().replaceAll("-", " ")}\r` },
     { waitFor: "Password for ada", send: `${NEW}\r` }, { waitFor: "Repeat the password for ada", send: `${NEW}\r` },
     { waitFor: "New password saved for ada" }]);
@@ -67,7 +67,7 @@ test("a person says yes to the saved passphrase, types a code and a new password
 test("the command without --spare-code tells somebody who types a wrong current password how to get back in", async () => {
   const { root, codes } = workspace(), before = readFileSync(usersConfigPath(root), "utf8");
   const { code, output } = await terminal(root, ["ada"], codes, [
-    { waitFor: "Open them with the passphrase saved in", send: "y\r" },
+    { waitFor: "signs with the keys of this folder", send: "y\r" },
     { waitFor: "Password for ada", send: `${NEW}\r` }, { waitFor: "Repeat the password for ada", send: `${NEW}\r` },
     { waitFor: "Current password for ada", send: "not-the-old-pass-1\r" }, { waitFor: "New password beside ada" }]);
   expect(code).toBe(1);
@@ -78,7 +78,7 @@ test("the command without --spare-code tells somebody who types a wrong current 
 test("no to the saved passphrase leaves everything as it was, and the words say that a code does not replace it", async () => {
   const { root, codes, account } = workspace(), before = [usersConfigPath(root), ownerFactorPath(account)].map(path => readFileSync(path, "utf8"));
   const { code, output } = await terminal(root, ["ada", "--spare-code"], codes, [
-    { waitFor: "Open them with the passphrase saved in", send: "n\r" }, { waitFor: "Vault left locked" }]);
+    { waitFor: "signs with the keys of this folder", send: "n\r" }, { waitFor: "Vault left locked" }]);
   expect(code).toBe(1);
   expect(output).toContain(words.vault);
   expect(output).not.toContain("Spare code for ada");

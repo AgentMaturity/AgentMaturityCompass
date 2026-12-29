@@ -207,7 +207,7 @@ export function bwrapBackend(): SandboxBackend {
       let temporary: string | undefined;
       let proxy: ShellEgressProxy | null = null;
       let certificates: Record<string, string> = {};
-      let refusals = (stderr: string, _proxy: ShellEgressProxy | null): string => stderr;
+      let filter: Pick<typeof import("./egress/sessionEgress.js"), "withoutProxyNote" | "withRefusals"> | null = null;
       let launched = false;
       let leftoverCleanup: SandboxOutcome["leftoverCleanup"];
       const descriptors: number[] = [];
@@ -238,7 +238,7 @@ export function bwrapBackend(): SandboxBackend {
           const egress = await import("./egress/sessionEgress.js");
           try { proxy = await egress.startPolicyEgress(policy, join(egressDirectory, "proxy.sock")); }
           catch (error) { return declined(error instanceof egress.EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
-          refusals = egress.withRefusals;
+          filter = egress;
           prepareRelayDirectory(egressDirectory);
           certificates = commandCertificates(egressDirectory, EGRESS_MOUNT);
         }
@@ -310,7 +310,7 @@ export function bwrapBackend(): SandboxBackend {
           failure: !applied ? { kind: "runner-failure", reason: "Bubblewrap did not provide a complete command-exit receipt; execution and confinement are unconfirmed." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? status : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, refusals(outcome.stderr.text, proxy)), after), writableRoots: applied ? writableRoots : [],
+          stdout: filter?.withoutProxyNote(outcome.stdout.text, proxy) ?? outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, filter?.withRefusals(outcome.stderr.text, proxy) ?? outcome.stderr.text), after), writableRoots: applied ? writableRoots : [],
           treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "linux-bwrap" as const, hostWrites: "declared-roots-only" as const, reads: "workspace-ro-and-runtime" as const,

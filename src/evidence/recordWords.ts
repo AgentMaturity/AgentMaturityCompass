@@ -488,6 +488,14 @@ function accountTimes(meta: Fields, who: string): string | null {
   return meta.action === "lent-end" ? `${who} ended the lent rights of ${account}.` : null;
 }
 
+/** A helper by the name of its record, with how its task ended. The name can come from an AI, so only a plain one stands here. */
+function helperTask(type: string, { childRunAs, settledAs }: Fields): string {
+  const helper = typeof childRunAs === "string" && /^[\w .@:/-]{1,64}$/u.test(childRunAs) ? `the helper “${childRunAs}”` : "a helper";
+  if (type === "agent_delegation_started") return `The AI gave a task to ${helper}.`;
+  const how = settledAs === "reported" ? "and the chat got its answer" : settledAs === "cancelled" ? "because it was stopped" : settledAs === "refused" ? "before it began" : "without an answer";
+  return `The task for ${helper} ended ${how}.`;
+}
+
 export function sentenceFor(type: string, meta: Fields, who: string | null, strength: RecordStrength): string {
   let sentence = Object.hasOwn(sentences, type) ? sentences[type]! : "AMC recorded an event.";
   if (meta.source === "unreadable") return "AMC cannot open the details of this record.";
@@ -521,6 +529,9 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   }
   if (type === "tool/call" && name(meta.toolName)) sentence = "An agent asked to use " + name(meta.toolName) + ".";
   if (type === "TOOL_CALL_DENIED" && name(meta.toolName)) sentence = "AMC refused a request to use " + name(meta.toolName) + ".";
+  if (type.startsWith("agent_delegation_")) sentence = helperTask(type, meta);
+  if (type === "assistant/block" && meta.blockKind === "text") sentence = "AMC recorded what the AI answered.";
+  if (type === "assistant/block" && meta.blockKind === "thinking") sentence = "AMC recorded what the AI thought.";
   if (type === "ACTION_STATE" && meta.resolution === "operator") sentence = "A person stated how an action ended.";
   if (strength === "told") sentence += " Another program reported this. AMC did not see it itself.";
   if (meta.reviewedExample === true || meta.caseExecution) sentence += " This was a test.";

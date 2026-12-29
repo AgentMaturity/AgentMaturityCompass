@@ -10,7 +10,7 @@ import { commitNames, commitWithoutName } from "../../src/sandbox/commitName.js"
 import { helperLimits } from "../../src/settings/chat/helpers.js";
 import { chatChoices, programOptions, recordedChoices, type Choices } from "../../src/settings/chatSettings.js";
 import { changeSettings, settingsFrom } from "../../src/settings/settingsStore.js";
-import { chatRoom, usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { chatRoom, usualLimits, usualThinking } from "../../src/setup/nativeChatDefaults.js";
 import { asKnown, readChatKeys } from "../../src/setup/nativeChatKeys.js";
 import { withoutOwnWords } from "../../src/shield/redaction/ownWords.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
@@ -121,4 +121,9 @@ test("a catalog window comes first, then a typed size, then the size the company
   expect(choose("gemini", newModel, "32000")).toBe(32000);
   expect(choose("gemini", newModel)).toBe(24000);
   expect(choose("gemini", "gemini-unlisted")).toBeUndefined();
+  rememberOne("lmstudio", "loaded-small", { ...listed, reads: 4096 });
+  expect(choose("lmstudio", "loaded-small")).toBeUndefined();
+  // A chat that began before AMC knew the size goes on without it. A new chat and a copy take it.
+  const gemini = { ...ai, provider: "gemini", model: newModel }, size = (typed: Parameters<typeof usualLimits>[1]) => usualLimits(at.project, typed, gemini).contextWindow;
+  expect([size({}), size({ forkFrom: "an-older-chat" }), size({ session: "an-older-chat" }), size({ session: "an-older-chat", contextWindow: "9000" })]).toEqual(["24000", "24000", undefined, "9000"]);
 });

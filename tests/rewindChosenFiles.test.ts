@@ -113,7 +113,7 @@ test("/rewind accepts a unique short name and asks for the path when two files s
     ["fs.write", { path: inOut("other/keep.txt"), content: "other" }]
   ]);
   await expect(typed("chat keep.txt", "rewind", rewind, id)).rejects.toThrow("More than one file has this name");
-  expect(await typed("2 chosen.txt", "rewind", rewind, id)).toContain("Put back: " + inOut("chosen.txt"));
+  expect(await typed("2 chosen.txt", "rewind", rewind, id)).toContain("Taken away, because the AI had made it: " + inOut("chosen.txt"));
   expect(existsSync(folder.out("chosen.txt"))).toBe(false);
   expect([text("keep.txt"), text("other/keep.txt")]).toEqual(["keep", "other"]);
 }, 60_000);
