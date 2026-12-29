@@ -1,7 +1,4 @@
-/**
- * The "How AMC works" guide and Home's plain-language help. A first-time user met jargon chips, a dense
- * command-center hero and no word on what AMC does; the guide explains it in three short steps, opened from the top bar.
- */
+/** The three panels in the "How AMC works" guide and Home's plain-language help. */
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
@@ -17,7 +14,7 @@ const allCopy = () => [
 
 describe("welcome guide steps", () => {
   test("three steps in the agreed order", () => {
-    expect(GUIDE_STEPS.map((step) => step.title)).toEqual(["What AMC is", "How it works, in three moves", "Words you will see"]);
+    expect(GUIDE_STEPS.map((step) => step.title)).toEqual(["What AMC does", "The tools of AMC", "Words you will see"]);
   });
 
   test("each step shows its place, Back is disabled on the first, the last says Finish", () => {
@@ -33,15 +30,17 @@ describe("welcome guide steps", () => {
     expect(guideStepHtml(-3)).toBe(first);
   });
 
-  test("the guide no longer carries start buttons: Home's hero card is the one place to start", () => {
+  test("the guide explains the tools and leaves start buttons to Home", () => {
     const copy = GUIDE_STEPS.map((_, index) => guideStepHtml(index)).join("\n");
     expect(copy).not.toContain("data-guide-start");
-    expect(guideStepHtml(1)).toContain('"Try a demo task"');
+    expect(guideStepHtml(1)).toContain("<strong>Shield.</strong> Does it hold when somebody tries to trick it?");
   });
 
-  test("How AMC works explains the A4 loop and when to withhold a claim", () => {
+  test("How AMC works explains the four steps, approval and what a signature establishes", () => {
     const text = GUIDE_STEPS.map(step => step.body).join(" ");
-    for (const term of ["A4", "Try the example", "Test", "Score", "Tune", "Deploy", "approval", "withhold", "fictional"]) {
+    expect(guideStepHtml(0)).toMatch(/Ask an AI that you choose.*See where your words go.*Get a signed record.*Make an agent/s);
+    for (const term of ["A4 asks you about a job", "You test it, and it works only after your yes.", "Score", "Enforce",
+      "example, self-reported, observed or reviewed", "A trusted key lets you check who signed a record and whether it changed. You still need to check the facts."]) {
       expect.soft(text).toContain(term);
     }
     expect(text).not.toContain("Every action goes into");

@@ -4,6 +4,8 @@
  * and `amc verify` still accepts the record. Legal holds, keeping times of the law or the organisation, and the rule that
  * AMC deletes nothing where it cannot sign count as they always do. docs/CHATS.md says what stays.
  */
+import { endYesesOfChat } from "../approvals/standing/grant.js";
+import { activeUserRecord, assertNoUsers, usersConfigPath } from "../auth/authApi.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import { getMode } from "../mode/mode.js";
@@ -17,6 +19,7 @@ import { reasoningItem } from "../session/openaiItemMeta.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import { SPILL_COMMITMENT_EVENT_TYPE, SPILL_INBOX_SUBJECT } from "../session/spill/spillInput.js";
 import type { EvidenceEvent } from "../types.js";
+import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { vaultExists, vaultStatus } from "../vault/vault.js";
 import { withName, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
@@ -165,8 +168,12 @@ export async function deleteChatWords(workspace: string, chat: ChatToDelete, opt
   assertDeletable(workspace, chat);
   const own = recordOf(workspace, chat.sessionId), messages = own.filter(row => row.event_type === "turn/start").length;
   if (own.at(-1)!.event_type !== "session/close") refuse("DELETE_NOT_CLOSED", "This chat is still open. Close it for good first. AMC deleted nothing.");
+  let endedBy = options.account;
+  if (pathExists(usersConfigPath(workspace))) endedBy = activeUserRecord(workspace, options.account)?.username ?? options.account;
+  else assertNoUsers(workspace);
   try { await runRetentionForStudioAsync({ workspace, dryRun: false, sessionIds: sessionsOf(chat) }, options.still ?? (() => undefined)); }
   catch (error) { throw failure(error); }
+  for (const sessionId of sessionsOf(chat)) await endYesesOfChat(workspace, sessionId, endedBy);
   appendOpsAuditEvent({ workspace, auditType: WORDS_DELETED, agentId: chat.agentId, subjectId: chat.number,
     payload: { chat: chat.number, messages, account: options.account } });
   const { descriptors } = options, deleted = [chat.number, ...chat.earlier.map(part => part.taskId)];

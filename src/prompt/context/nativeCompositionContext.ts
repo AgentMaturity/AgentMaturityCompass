@@ -4,7 +4,7 @@ import { harnessRowsOf } from "../../harness/harnessRows.js";
 import type { RunSettingInputs } from "../../harness/harnessSettings.js";
 import { managedFloorEvidence } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
-import { EDITOR_SHOWS_QUESTIONS, editorAsks, NOBODY_AT_TERMINAL, nobodyIsHere } from "../../vault/nobodyHere.js";
+import { asksOneQuestion, EDITOR_SHOWS_QUESTIONS, editorAsks, NOBODY_AT_TERMINAL, nobodyIsHere, ONE_QUESTION } from "../../vault/nobodyHere.js";
 import type { AgentToolSeam } from "../../agent/toolSeam.js";
 import type { LoopRoute } from "../../agent/stepRunner.js";
 import { readEventPayload } from "../../session/eventPayload.js";
@@ -83,6 +83,7 @@ export function recordNativeComposition(session: NativeContextSession, assembly:
   const floor = managedFloorEvidence(loadManagedState());
   if (floor !== null) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "MANAGED_FLOOR", ...floor } });
   if (nobodyIsHere(session.workspace)) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: NOBODY_AT_TERMINAL } });
+  if (asksOneQuestion(session.workspace)) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: ONE_QUESTION } });
   const editor = editorAsks(session.workspace);
   if (editor !== null) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: EDITOR_SHOWS_QUESTIONS, editor } });
 }

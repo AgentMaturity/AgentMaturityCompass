@@ -6,6 +6,7 @@ export function openFolders(s, one, may) {
   const open = s.rules.folders?.open ?? [], agents = s.agents?.length > 0 ? s.agents : [{ id: "default" }];
   if (one.id !== "read" || !s.rules.folders || (!may && open.length === 0)) return "";
   return html`<details class="i-which" id="which-folders"${s.which === "folders" && html` open`}><summary>More folders</summary>
+    <p>New chats and “Go on under the new rules” let agents read here without giving commands access.</p>
     ${open.length === 0 ? html`<p>Agents read only this folder.</p>` : html`<ul class="i-list">${open.map(({ path, agent, problem }) => html`<li><span><code dir="auto">${path}</code><small>${(agents.length > 1 || agent !== agents[0].id) && `For the agent ${agent}. `}${problem ? `Closed now: ${problem}` : "Only for reading."}</small></span>${
       may && html`<button type="button" class="btn quiet" data-act="switch" data-val="${JSON.stringify({ folder: { path, agent, on: false } })}" aria-label="Close: ${path}, for the agent ${agent}">Close</button>`}</li>`)}</ul>`}
     ${may && html`<form data-act="addFolder" class="i-add"><label class="i-wide" for="folder-path">Folder<input id="folder-path" name="path" required maxlength="1024" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="~/projects/api" aria-describedby="folder-hint"></label>

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
-import { COMPANIES, PROGRAMS, useAddresses, houseName, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
+import { COMPANIES, PROGRAMS, useAddresses, houseName, companyOf, forNew, goesTo, noPdf, pdfAsWords, readsPdf, sees, whyOlder, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
 import { aiFor, inMenu, stateFor, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
 import { answeredBy, endWarning, factsLine, pricesNote } from "../../../src/console/assets/chat/aiFacts.js";
 import { MODEL_SERVERS } from "./keyStandIn.js";
@@ -45,7 +45,7 @@ describe("the menu and the own names", () => {
   const can = (...ais: object[]) => ({ providers, start: { ais } });
   const models = (list: { model: string }[]) => list.map(({ model }) => model);
 
-  test("the menu starts with the person's own AIs in order and fills six places with recent choices", () => {
+  test("the menu puts the chosen AIs in order and fills the remaining places with recent ones", () => {
     for (let n = 1; n <= 8; n += 1) remember(ai("ollama", { model: `m-${n}` }));
     expect(models(inMenu(can()))).toEqual(["m-8", "m-7", "m-6", "m-5", "m-4", "m-3"]);
     const own = can(ai("anthropic", { model: "large" }), ai("openai"), ai("anthropic", { model: "small" }));
@@ -267,4 +267,143 @@ test("Ask another AI offers the models of a local program even with one model", 
   const menu = String(choices({ ai: current, can }, options));
   expect(menu).toContain("All AIs of LM Studio");
   expect(menu).not.toContain('data-act="take"');
+});
+
+test.each(["localhost.office.example", "127.office.example", "localhost", "127.0.0.2", "[::1]"])("the page distinguishes the computer running AMC at %s", async hostname => {
+  vi.resetModules();
+  vi.stubGlobal("location", { hostname });
+  try {
+    const page = await import("../../../src/console/assets/chat/ais.js");
+    const where = hostname.endsWith(".example") ? "the computer that runs AMC" : "this computer";
+    expect(page.goesTo(ai("stub"))).toBe("No AI reads your words. They stay on " + where + ".");
+    expect(page.goesTo(ai("anthropic"))).toContain("The record stays on " + where + ".");
+  } finally { vi.unstubAllGlobals(); vi.resetModules(); }
+});
+
+test("the chosen AI determines whether a PDF goes out as a file or as words", () => {
+  const input = { imageMimeTypes: ["application/pdf", "image/png"] };
+  const can = { pdfWords: true, providers: [
+    { id: "openai-responses", input, credential: { configured: true } },
+    { id: "anthropic", input, credential: { configured: true }, refused: "closed" },
+    { id: "ollama", input: { imageMimeTypes: [] } }
+  ] };
+  const cloud = ai("openai-responses"), local = ai("ollama");
+  expect(sees(can, cloud)).toEqual(["image/png"]);
+  expect(readsPdf(can, cloud)).toBe(true);
+  expect(pdfAsWords(can, cloud)).toBe(false);
+  expect(pdfAsWords(can, local)).toBe(true);
+  expect(pdfAsWords(can, { ...local, helperId: "one" })).toBe(false);
+  expect(noPdf(can, local)).toContain("These of yours do: OpenAI Responses.");
+});
+
+test("a new chat respects the spending route and a continuing chat keeps its provider", () => {
+  const choice = ai("openai", { model: "gpt-5.4" });
+  const can = { providers: [{ id: "openai-responses" }, { id: "openai" }] };
+  expect(forNew(can, choice, null).provider).toBe("openai-responses");
+  expect(forNew(can, choice, choice)).toBe(choice);
+  const limited = { providers: [{ id: "openai", olderOnly: ["gpt-5.4"] }, { id: "openai-responses" }] };
+  expect(whyOlder(limited, choice)).toContain("spending limit");
+  expect(forNew(limited, choice, null)).toBe(choice);
+});
+
+test("the local AI picker gives the terminal's advice once for each model that holds too little", async () => {
+  const { mkdtempSync, realpathSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path"), { tmpdir } = await import("node:os");
+  const { littleRoom, rememberOne, ROOM_FOR_A_CHAT } = await import("../../../src/llm/modelAbilities.js");
+  const { draw } = await import("../../../src/console/assets/look/parts/waysView.js");
+  const { choices } = await import("../../../src/console/assets/chat/menus.js");
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-room-")));
+  vi.stubEnv("AMC_HOME", home);
+  try {
+    for (const [provider, name] of Object.entries(PROGRAMS)) {
+      const model = { id: "local", name: "Local", reads: 4096, cost: null };
+      rememberOne(provider, model.id, { levels: null, usual: null, longest: null, stops: null, reads: model.reads });
+      const expected = littleRoom(provider, model.id)!;
+      expect(expected).toContain("4,096 tokens");
+      const program = { id: provider, name, models: [model] }, can = { providers: [{ id: provider, local: true }] };
+      const sheet = { can, mine: true, step: "", found: [program], title: "Which AI should answer?" };
+      const selected = remember({ provider, model: model.id, reads: model.reads });
+      for (const line of [draw(sheet), draw({ ...sheet, step: "local", programs: [program], pick: provider, model: model.id }),
+        factsLine({ ...model, provider }), choices({ can, ai: selected })]) {
+        expect(String(line).replaceAll("&#39;", "'").split(expected)).toHaveLength(2);
+        expect(String(line)).not.toContain("Reads 4,096");
+      }
+      for (const reads of [null, ROOM_FOR_A_CHAT, ROOM_FOR_A_CHAT + 1]) {
+        expect(String(factsLine({ ...model, provider, reads }))).not.toContain("holds only");
+      }
+    }
+    expect(String(factsLine({ provider: "openai", reads: 4096, cost: null }))).not.toContain("holds only");
+  } finally { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("a fresh list from a local program updates the quick picker's warning without changing the order", async () => {
+  const { modelsOf, keys } = await import("../../../src/console/assets/chat/server.js");
+  const { choices } = await import("../../../src/console/assets/chat/menus.js");
+  const provider = "lmstudio", model = "oak";
+  const local = { provider, model, name: "Oak", leaves: false, pictures: true };
+  const selected = remember({ ...local, reads: 4096 });
+  const otherProgram = remember({ provider: "ollama", model, reads: 16384 });
+  const otherModel = remember({ provider, model: "pine", reads: 32768 });
+  const can = { providers: [{ id: provider, local: true }, { id: "ollama", local: true }] };
+  const picker = () => String(choices({ can, ai: selected }));
+  const request = vi.spyOn(await import("../../../src/console/assets/api.js"), "apiNativeRequest");
+  const write = vi.spyOn(localStorage, "setItem");
+  try {
+    expect(picker()).toContain("holds only 4,096");
+    request.mockResolvedValue({ models: [{ id: model, reads: 16384 }] });
+    await modelsOf(provider);
+    expect(picker()).not.toContain("holds only");
+    expect(recall()).toEqual([otherModel, otherProgram, { ...local, reads: 16384 }]);
+    await modelsOf(provider);
+    expect(write).toHaveBeenCalledTimes(1);
+
+    request.mockResolvedValueOnce({ programs: [{ provider, models: [{ id: model, reads: 2048 }] }, { provider: "ollama", models: null }] });
+    await keys("programs");
+    expect(picker()).toContain("holds only 2,048");
+    request.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(modelsOf(provider)).rejects.toThrow("unavailable");
+    expect(picker()).toContain("holds only 2,048");
+    expect(write).toHaveBeenCalledTimes(2);
+
+    request.mockResolvedValueOnce({ models: [{ id: model, reads: null }] });
+    await modelsOf(provider);
+    expect(picker()).not.toContain("holds only");
+    expect(recall()).toEqual([otherModel, otherProgram, local]);
+  } finally { request.mockRestore(); write.mockRestore(); }
+});
+
+test("sending a first question keeps the latest local limit even when the choice stayed the same", async () => {
+  const { ask } = await import("../../../src/console/assets/chat/ask.js");
+  const { modelsOf } = await import("../../../src/console/assets/chat/server.js");
+  const request = vi.spyOn(await import("../../../src/console/assets/api.js"), "apiNativeRequest");
+  vi.stubGlobal("document", { getElementById: () => null });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  try {
+    const provider = "lmstudio", model = "oak";
+    const selected = remember({ provider, model, reads: 4096, name: "Oak", pictures: true, leaves: false });
+    const can = { providers: [{ id: provider, local: true }], limits: { maxPromptBytes: 16384 } };
+    for (const reads of [16384, 2048, null]) {
+      request.mockResolvedValueOnce({ models: [{ id: model, reads }] });
+      await modelsOf(provider);
+      const fresh = recall();
+      const state = { can, ai: selected, open: "new", files: [], servers: [] };
+      const set = (patch: object) => Object.assign(state, patch);
+      request.mockResolvedValueOnce(null);
+      await ask({ state, set, draw: set, say: vi.fn(), toast: vi.fn() }, "First");
+      expect(request).toHaveBeenLastCalledWith("/api/v1/native-tasks", expect.objectContaining({ body: expect.objectContaining({ provider, model }) }));
+      expect(recall()).toEqual(fresh);
+    }
+  } finally { request.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+test("the local program's suggested model keeps its limit when the person chose no model", async () => {
+  const { withModel } = await import("../../../src/console/assets/chat/ask.js");
+  const request = vi.spyOn(await import("../../../src/console/assets/api.js"), "apiNativeRequest");
+  try {
+    const provider = "lmstudio", model = "oak";
+    request.mockResolvedValueOnce({ models: [{ id: "pine", reads: 16384 }, { id: model, reads: 2048 }], suggested: model });
+    const chosen = await withModel({ provider, model: null }, { providers: [{ id: provider, local: true }] });
+    expect(chosen).toMatchObject({ provider, model, reads: 2048 });
+    expect(recall()).toEqual([chosen]);
+  } finally { request.mockRestore(); }
 });

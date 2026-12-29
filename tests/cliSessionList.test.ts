@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js";
-import { registerSessionListCommands } from "../src/cli-session-list-commands.js";
+import { withContinuityChatOptions } from "../src/cli/agentLoopContinuityOptions.js";
+import { recordNamed, registerSessionListCommands } from "../src/cli-session-list-commands.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -34,6 +35,9 @@ async function amc(...args: string[]): Promise<{ readonly out: string; readonly 
 
 it("lists chats by name, finds them by words, and gives a program the same", async () => {
   const me = account(COMPUTER_ACCOUNT), invoice = terminalChat(["Write the March invoice"]), { taskId, sessionId } = browserChat(me, ["How do I water tomatoes?", "And in winter?"]);
+  expect(recordNamed(at.folder, invoice)).toBe(invoice);
+  expect(recordNamed(at.folder, "tomatoes")).toBe(sessionId);
+  expect(recordNamed(at.folder, "missing chat")).toBe("missing chat");
   const { out } = await amc("sessions", "list");
   expect(out).toMatch(new RegExp(`${taskId.slice(0, 4)}  How do I water tomatoes\\? · \\d+ \\w+,? \\d\\d:\\d\\d · 2 messages · anthropic claude-opus-5-6 · begun in the browser\\n +${invoice.slice(0, 4)}  Write the March invoice · .* · 1 message\\n`));
   expect(out).toContain("Activity from other programs:");
@@ -49,6 +53,8 @@ it("lists chats by name, finds them by words, and gives a program the same", asy
 
 it("puts a chat away, shows it on request, and brings it back", async () => {
   const id = terminalChat(["Write the March invoice"]); terminalChat(["Something else"]);
+  expect((await amc("session", "project", id, "Finance")).out).toContain("belongs to “Finance”");
+  expect((await amc("session", "project", id, "")).out).toContain("This chat has no project now");
   expect(await amc("session", "away", "invoice")).toMatchObject({ failed: false, out: `Put away: “Write the March invoice”. Its next message brings it back, or type: amc session back ${id.slice(0, 4)}` });
   const { out } = await amc("sessions", "list");
   expect(out).not.toContain("invoice");
@@ -86,7 +92,7 @@ it("goes on with a chat of the terminal, and with a copy of one from the browser
   const copied = await amc("session", "open", web.sessionId);
   expect(copied.out).toContain("This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is.");
   expect(copied.starts).toEqual([["chat", "--agent", "default", "--fork-from", web.sessionId, "--provider", "anthropic", "--model", "claude-opus-5-6"]]);
-  expect(await amc("session", "open", "old work")).toMatchObject({ starts: [["chat", "--agent", "default", "--fork-from", closed]], out: expect.stringContaining("This chat is finished. Going on makes a copy of it here. The old chat stays as it is.") });
+  expect(await amc("session", "open", "old work")).toMatchObject({ starts: [["chat", "--agent", "default", "--fork-from", closed, "--as-begun"]], out: expect.stringContaining("This chat is finished. Going on makes a copy of it here. The old chat stays as it is.") });
 });
 
 it("says why it cannot go on with a chat, and starts nothing", async () => {
@@ -100,9 +106,23 @@ it("says why it cannot go on with a chat, and starts nothing", async () => {
   browserChat(me, ["Another"], { more: { sessionId: session.sessionId! } });
   const refused = await amc("session", "open", "long file");
   expect(refused).toMatchObject({ failed: true, starts: [], out: expect.stringMatching(/an answer of an AI whose chats AMC cannot copy.* Go on with it in the browser\.$/) });
-  const live = new SessionService(at.folder, openSessionEventStore(at.folder)); live.open(identity); live.startTurn({ trigger: "user" }); live.recordUserMessage("Being written"); live.endTurn({ reason: "complete" }); live.sealTurn();
-  try { expect(await amc("session", "open", "being written")).toMatchObject({ failed: false, starts: [], out: "Being written\nThis chat is open in another window. Close it there, or go on in a copy of it here.\nNo chat was opened." }); }
-  finally { live.releaseWithoutClosing(); }
+  const live = new SessionService(at.folder, openSessionEventStore(at.folder)); live.open(identity); live.startTurn({ trigger: "user" }); live.recordUserMessage("Being written");
+  live.startStep();
+  live.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "Finished.", stopReason: "end_turn" });
+  live.endStep({ stopReason: "end_turn", usage: null });
+  live.endTurn({ reason: "complete" }); live.sealTurn();
+  try {
+    answer = "";
+    expect(await amc("session", "open", "being written")).toMatchObject({ failed: false, starts: [],
+      out: "Being written\nThis chat is open in another window. Close it there, or go on in a copy of it here.\nNo chat was opened." });
+    answer = "y";
+    const copied = await amc("session", "open", "being written");
+    expect(copied.starts).toEqual([["chat", "--agent", "default", "--fork-from", live.sessionId, "--as-begun"]]);
+    const command = withContinuityChatOptions(new Command().exitOverride().option("--agent <id>").option("--fork-from <id>"));
+    await command.parseAsync(copied.starts[0]!.slice(1), { from: "user" });
+    expect(command.opts()).toMatchObject({ asBegun: true, forkFrom: live.sessionId });
+  }
+  finally { answer = ""; live.releaseWithoutClosing(); }
   expect(await amc("session", "open", "zzzz")).toMatchObject({ failed: true, out: "No chat begins with these letters or has this name. To see your chats, type: amc sessions list" });
 });
 

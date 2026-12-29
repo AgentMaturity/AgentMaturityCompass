@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ChatStandIn } from "./chatStandIn.js";
 import { CLAUDE, GPT, clinic, withChat, type Chatting } from "./clinic.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook } from "./standIn.js";
+import { SettingsStandIn } from "./settingsStandIn.js";
 
 /** Pictures in a message: dropped, made small enough, and seen again in the question. */
 pageIsThere("chat");
@@ -231,4 +232,42 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("pictures in a message
     });
     expect(left).toBe(false); // the browser does not open it
   }, {}, { chat: clinic({ role: "VIEWER" }), me: { userId: "viewer", username: "viewer", roles: ["VIEWER"] } }));
+
+  test("changing the AI in Task settings turns a waiting PDF into words", () => {
+    const chats = clinic({ folder: true, pdfWords: true, settings: new SettingsStandIn({ values: { "look.depth": "pro" } }) });
+    chats.instead = name => name === "native-tasks/pdf-words"
+      ? { status: 200, body: { ok: true, data: { pages: 1, read: 1, text: "Open at nine." } } } : undefined;
+    return chat(async ({ page }) => {
+      const reads = () => chats.sent.filter(one => one.path.endsWith("/pdf-words"));
+      await field(page).fill("Read this");
+      await drop(page, [{ name: "hours.pdf", type: "application/pdf", words: "%PDF-1.7", width: 0, height: 0 }]);
+      await page.getByText(/The AI reads each page as words and as a picture/).waitFor();
+      expect(reads()).toHaveLength(0);
+      await page.locator("#nativeTaskSettingsMore summary").click();
+      await page.locator("#nativeTaskProvider").selectOption("ollama");
+      await chips(page).getByText("1 page. Only its words go along").waitFor();
+      expect(await page.getByText(/The AI reads each page as words and as a picture/).count()).toBe(0);
+      await page.getByText("Read what the AI gets from hours.pdf").click();
+      await page.locator(".c-bar").getByText("Open at nine.", { exact: true }).waitFor();
+      expect(await field(page).inputValue()).toBe("Read this");
+      expect(reads()).toMatchObject([{ body: { data: btoa("%PDF-1.7") } }]);
+    }, { at: "?chat=new&folder=1", chats, knows: [CLAUDE], options: { viewport: { width: 1440, height: 900 } } });
+  });
+
+  test("sending a scan sends both pictures and clears the note beside them", () =>
+    chat(async ({ page, chats }) => {
+      const jpeg = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]!);
+      chats.instead = name => name === "native-tasks/pdf-words"
+        ? { status: 200, body: { ok: true, data: { pages: 2, read: 2, pictures: [jpeg, jpeg] } } } : undefined;
+      await drop(page, [{ name: "scan.pdf", type: "application/pdf", words: "%PDF-1.7", width: 0, height: 0 }]);
+      const note = page.locator(".c-bar").getByText("“scan.pdf” holds no words, so its pages go along as pictures.");
+      await note.waitFor();
+      expect(await chips(page).count()).toBe(2);
+      await field(page).fill("Read these pages");
+      await field(page).press("Enter");
+      await page.locator(".c-text").getByText("This is a made-up answer.").first().waitFor();
+      expect(sentPictures(chats)).toEqual([0, 1].map(() => ({ type: "image", mimeType: "image/jpeg", data: jpeg })));
+      expect(await note.count()).toBe(0);
+      expect(await chips(page).count()).toBe(0);
+    }, { chats: clinic({ pdfWords: true }), knows: [{ ...GPT, model: "gpt-4.1", name: "GPT-4.1" }], options: { viewport: { width: 1440, height: 900 } } }));
 });

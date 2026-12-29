@@ -157,9 +157,9 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
   const seen = new Set<string>();
   // AMC read each of these commands whole, and each program in them is one for looking (onlyLooks.ts). The signed row of the call, which stands before its result, names the rule.
   const looked = new Set<unknown>();
-  // The row of a helper's start says when AMC gave it only tools that read. One helper that got more makes every hand-over of this answer a change.
-  const helpers = rows.filter(row => row.event_type === "agent_delegation_started").map(row => metaOf(row).readsOnly === true), helpersOnlyRead = helpers.length > 0 && helpers.every(Boolean);
-  const onlyReads = (name: string): boolean => READ_ONLY_TOOLS.has(name) || (name === "delegate" && helpersOnlyRead);
+  // The row of a helper's start names the call that handed the task over, and says when AMC gave the helper only tools that read. A hand-over without such a row counts as a change.
+  const readers = new Set<unknown>(rows.filter(row => row.event_type === "agent_delegation_started").map(metaOf).filter(meta => meta.readsOnly === true && typeof meta.byCall === "string").map(meta => meta.byCall));
+  const onlyReads = (name: string, callId: unknown): boolean => READ_ONLY_TOOLS.has(name) || (name === "delegate" && readers.has(callId));
   const approvalByCall = new Map<string, string>(), answerByApproval = new Map<string, unknown>();
   const runs: CheckRun[] = [];
   let changes = 0, erroredWrites = 0, lastChangeAt = -1, lastChangeEventId: string | null = null, runStart: number | null = null;
@@ -178,7 +178,7 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
       const call = typeof meta.toolCallId === "string" ? open.get(meta.toolCallId) : undefined;
       if (call === undefined) { unclear(); return; }
       open.delete(meta.toolCallId as string);
-      if (onlyReads(call.name) || looked.has(meta.toolCallId) || meta.denied === true || meta.outcome === "DENIED") return;
+      if (onlyReads(call.name, meta.toolCallId) || (call.name === "bash" && looked.has(meta.toolCallId)) || meta.denied === true || meta.outcome === "DENIED") return;
       changes++; lastChangeAt = Math.max(lastChangeAt, at); lastChangeEventId = row.id;
       if (WRITE_TOOLS.has(call.name) && meta.outcome === "ERROR") erroredWrites++;
     } else if (row.event_type === "approval/request" && typeof meta.toolCallId === "string") approvalByCall.set(meta.toolCallId, String(meta.approvalId));
@@ -195,7 +195,7 @@ function decide(rows: readonly EvidenceEvent[], turn: number, context: TurnCheck
     }
   });
   // A change with no recorded result may still be running or may have landed: nothing checked it afterwards.
-  for (const call of open.values()) if (!onlyReads(call.name)) { changes++; lastChangeAt = Infinity; lastChangeEventId = call.eventId; }
+  for (const [callId, call] of open) if (!onlyReads(call.name, callId)) { changes++; lastChangeAt = Infinity; lastChangeEventId = call.eventId; }
   const unchecked = (reason: string, checkEventId: string | null = null): TurnVerification =>
     ({ status: "changed-unchecked", changes, lastChangeEventId, checkEventId, reason });
   const status = (): TurnVerification => {

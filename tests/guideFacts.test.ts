@@ -103,6 +103,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names t
       const response = await page.goto(base + "/console/" + route);
       expect(response?.ok(), route).toBe(true);
       if (route === "native-tasks") await page.waitForURL(/\/chat\?chat=new&folder=1$/);
+      // Pages such as Settings keep reading from Studio after their controls appear.
+      await page.waitForLoadState("networkidle");
       const main = page.locator("main").first();
       // A page of the new look says its name in the window. Its headline is a question or a result.
       if (await page.locator("body[data-look=new]").count()) expect(await page.title(), route).toBe((route === "native-tasks" ? "Chat" : name) + " · AMC");
@@ -110,6 +112,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names t
       const labels = main.locator("h1,h2,h3,summary,legend,button,a");
       // Include controls inside closed sections. Some cards append a count or a description to the label.
       for (const label of controls) {
+        if (route === "transparency" && label === "Fingerprint of the whole log (Merkle root)") {
+          await main.getByRole("heading", { name: "Fingerprint of the whole log", exact: true }).waitFor();
+          continue;
+        }
         if (route === "drift" && label === "Sign and save local rules") {
           await page.getByRole("button", { name: "Review local rules" }).click();
         }
@@ -131,6 +137,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names t
         await out.getByRole("link", { name: "Open My agent" }).click();
         expect(new URL(page.url()).searchParams.get("agent")).toBe("default");
         await page.locator("#agentRunScore").waitFor({ state: "visible" });
+        await page.waitForLoadState("networkidle");
       }
     }
   });

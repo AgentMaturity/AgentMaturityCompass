@@ -21,6 +21,7 @@ import { compactionHook } from "../commandHookEvents.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import type { SettledStream } from "../../llm/adapter/streamRecorder.js";
 import { isLlmError, LLM_FAILURE_CODE } from "../../llm/llmFailure.js";
+import { CUT_THE_ANSWER } from "../../llm/modelAbilities.js";
 import { RequestEncodingError } from "../../llm/request/requestSpec.js";
 import { COMPACTION_PLAN_AUDIT } from "../../session/compactionRecovery.js";
 import { extractEnvelope, type TokenUsage } from "../../session/sessionTypes.js";
@@ -36,7 +37,7 @@ import { dispatchStepRequest } from "../requestRetry.js";
 import { stepUsage, type StepRunnerInit } from "../stepRunner.js";
 import { dropRestoredContext, recordOverflowDecision, restoreFilesAfterCompaction } from "./compactionFollowUp.js";
 import { boundThoughts, oldestFinishedSteps, RUNNING_STEPS_KEPT, STEPS_BETWEEN_SUMMARIES, supersededContext, type Position } from "./runningAnswer.js";
-import { measurePromptPressure } from "./promptPressure.js";
+import { DEFAULT_COMPACTION, measurePromptPressure } from "./promptPressure.js";
 import { isShortForm } from "../../session/memoryParts.js";
 import { COMPACTION_SUMMARY_STEP, SUMMARY_PROMPT_VERSION, summaryPrompt } from "./summaryPrompt.js";
 
@@ -229,8 +230,14 @@ export class AutoCompactor {
     const thoughts = pruned.length === 0 ? [] : this.dropThoughts(turn, trigger);
     const due = this.summaryStep === null || step - this.summaryStep >= STEPS_BETWEEN_SUMMARIES;
     const spent = this.earlierSpent;
-    let summarized = this.config.summarize && due && (pruned.length === 0 || this.count > 0) ? await this.summarize(turn, trigger, signal, notify) : NOTHING;
-    if (!spent && this.earlierSpent) {
+    // Some local servers accept an overfull request and leave out its beginning. Before the next question,
+    // let one summary reach the previous answer too. The current answer and every user message stay whole.
+    const route = this.init.route.failover?.current(this.init.route) ?? this.init.route;
+    const over = !continues && pressure.promptTokens > window && pruned.length === 0 && CUT_THE_ANSWER.includes(route.providerId);
+    const dueNow = over ? this.summaryStep === null : due && (pruned.length === 0 || this.count > 0);
+    const includePrevious = over && keep === DEFAULT_COMPACTION.keepRecentSteps;
+    let summarized = this.config.summarize && dueNow ? await this.summarize(turn, trigger, signal, notify, includePrevious) : NOTHING;
+    if (!over && !spent && this.earlierSpent) {
       const running = await this.summarize(turn, trigger, signal, notify);
       summarized = { eventIds: [...summarized.eventIds, ...running.eventIds], freed: running.freed, steps: summarized.steps + running.steps };
     }
@@ -280,10 +287,10 @@ export class AutoCompactor {
         reason: "automatic compaction: a thought of this answer is bound to the content before it, which AMC shortened; the signed row remains" }).eventId);
   }
 
-  private async summarize(turn: number, trigger: Trigger, signal: AbortSignal, notify: Notify): Promise<Outcome> {
+  private async summarize(turn: number, trigger: Trigger, signal: AbortSignal, notify: Notify, includePrevious = false): Promise<Outcome> {
     const { session } = this.init, events = session.readEvents();
     const live = describeMeasuredLiveEntries(session.workspace, session.readStoredEvents(), { trust: workspaceSelfTrust(session.workspace) }), at = positions(events);
-    const cutoff = Math.min(turn, ...recentSteps(events, this.config.keepRecentSteps).map(kept => kept.turn ?? turn));
+    const cutoff = includePrevious ? turn : Math.min(turn, ...recentSteps(events, this.config.keepRecentSteps).map(kept => kept.turn ?? turn));
     // An earlier answer that is a summary already has nothing left to shorten; then it is the running answer's turn.
     const compacted = new Set(events.filter(row => row.event_type === "loop/compact").map(row => row.id));
     const earlierTurns = oldestCompletedTurns(live, at, cutoff);
@@ -309,7 +316,7 @@ export class AutoCompactor {
       ...supersededContext(range, live, events).map(id => session.dropSurfaceRange({ originEventIds: [id], automatic: { trigger },
         reason: "automatic compaction: a newer runtime-context snapshot supersedes this one; it was AMC's text, not the user's words; the row remains" }).eventId)];
     if (cleared.length > 0) {
-      const rest = await this.summarize(turn, trigger, signal, notify);
+      const rest = await this.summarize(turn, trigger, signal, notify, includePrevious);
       return { ...rest, eventIds: [...cleared, ...rest.eventIds] };
     }
     const turns = new Set(range.map(entry => at.get(entry.originEventId)?.turn)).size;

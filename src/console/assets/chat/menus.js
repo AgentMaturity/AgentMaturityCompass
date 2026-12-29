@@ -19,7 +19,7 @@ import { programsLine } from "./servers.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
-import { OFFICE, isOffice, readOfficeFile, readPdfs } from "./officeFile.js";
+import { aboutScans, OFFICE, isOffice, readOfficeFile, readPdfs } from "./officeFile.js";
 import { helperGroup, scope } from "./programView.js";
 import { fillYours, yourAgents } from "./a4/yours.js";
 import { everything } from "./slash.js";
@@ -210,7 +210,6 @@ async function goOnWith(api, ai, next) {
   if (api.state.fail) return againWith(api, ai);
   api.draw({ ai, next, fresh: false, setup: null });
   field()?.focus();
-  pdfsFor(api);
   return fitTo(api, ai);
 }
 
@@ -221,7 +220,6 @@ function againWith(api, ai) {
   api.draw({ ai, sent: null, fail: null, files });
   write(text);
   keepDraft(api.state.open, text);
-  pdfsFor(api);
   return api.toast(`${nameOf(ai)} gets only the words of a PDF. Look at them, then send your question again.`, { stay: true });
 }
 
@@ -244,7 +242,6 @@ async function takeNew(index, _, api) {
   const first = startWith(api.state, ai);
   if (!await plainChat(api, { ai, files, ...first, web: !first.folder && (webFor(api.state.can, ai, Boolean(web)) || usualWeb(api.state.can, ai)) }, text)) return;
   field()?.focus();
-  pdfsFor(api);
 }
 
 /* ---- what the AI may use ---- */
@@ -432,6 +429,7 @@ async function readFiles(api, files, here) {
   const { can, ai } = api.state, input = pictures(api.state).length > 0 || readsPdf(can, ai) || audio(api.state) ? offerOf(can, ai).input : null;
   const pdfs = !pdfAsWords(can, ai) ? new Map() : await readPdfs(files.filter(isPdf), { most: can.limits.maxPromptBytes, largest: offerOf(can, ai).input.maxImagesBytes, sees: pictures(api.state).length > 0 });
   if (api.state.signedOut) return "";
+  const scans = new Map([...pdfs.values()].flatMap(({ pictures: pages = [], said }) => pages.map((page) => [page, said])));
   files = files.flatMap((file) => pdfs.get(file)?.pictures ?? file); // the pages of a scan stand in its place
   const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
   const one = (file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name) || isPdf(file)
@@ -440,11 +438,10 @@ async function readFiles(api, files, here) {
   if (api.state.signedOut) return "";
   if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
   if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
-  const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
+  const good = read.flatMap(({ value }, index) => value ? { ...value, ...(scans.has(files[index]) && { said: scans.get(files[index]) }) } : []), bad = files.filter((__, index) => read[index].status === "rejected");
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
   field()?.focus();
-  const scans = [...pdfs.values()].flatMap(({ said }) => said ?? []);
-  if (scans.length > 0 && good.length > 0) api.toast(scans.join(" "), { stay: true });
+  if (good.some(({ said }) => said)) api.say(aboutScans(good).join(" "));
   if (bad.length > 0) {
     const [{ name, type, size }] = bad, picture = type.startsWith("image/"), pdf = isPdf(bad[0]), { plain } = read[files.indexOf(bad[0])].reason;
     const missing = pdf ? !readsPdf(can, ai) && !pdfAsWords(can, ai) : picture && pictures(api.state).length === 0;
@@ -457,8 +454,9 @@ async function readFiles(api, files, here) {
   return "";
 }
 
-/** Another AI answers now, and it takes no PDF: AMC takes the words out of the ones that wait, so the person sees before sending what goes along. */
-function pdfsFor(api) {
+/** Another AI answers now, wherever somebody chose it, and it takes no PDF: AMC takes the words out of the ones that wait, so the person sees
+ *  before sending what goes along. Runs after every drawing of the chat. */
+export function pdfsFor(api) {
   const { can, ai, files } = api.state, wait = files.filter(({ mimeType }) => mimeType === PDF);
   if (wait.length === 0 || !pdfAsWords(can, ai)) return;
   api.draw({ files: files.filter((one) => !wait.includes(one)) });

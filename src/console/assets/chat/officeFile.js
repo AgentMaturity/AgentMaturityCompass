@@ -58,3 +58,6 @@ export async function readPdfs(files, fits) {
   }
   return got;
 }
+
+/** What stands beside the pages of a scan as long as one of them waits, each sentence once. */
+export const aboutScans = (files) => [...new Set(files.flatMap(({ said }) => said ?? []))];

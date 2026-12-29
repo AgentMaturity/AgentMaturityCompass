@@ -13,7 +13,10 @@ vi.mock("../../../src/console/assets/chat/workView.js", () => ({}));
 vi.mock("../../../src/console/assets/chat/marks.js", () => ({ marksAgain: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/list.js", () => ({}));
 vi.mock("../../../src/console/assets/chat/requests.js", () => ({ waitingLine: () => "" }));
-vi.mock("../../../src/console/assets/chat/server.js", () => ({ chats: vi.fn(), checkVisit: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/server.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../src/console/assets/chat/server.js")>(),
+  chats: vi.fn(), checkVisit: vi.fn()
+}));
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("document", { hidden: false, title: "" }); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
 

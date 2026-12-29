@@ -4,7 +4,7 @@ import { ico } from "../look/icons.js";
 import { agentHead } from "../look/parts/agentHead.js";
 import { dial, QUARTERS } from "../look/parts/dial.js";
 import { clock, owner, planUrl } from "../home/facts.js";
-import { blocked, notices, summary, update } from "../home/common.js";
+import { blocked, noRules, notices, summary, update } from "../home/common.js";
 import { workLink } from "../home/routes.js";
 import { lanes } from "../home/view.js";
 import { answeredBy, endWarning } from "../chat/aiFacts.js";
@@ -69,7 +69,7 @@ function rules(a, s) {
   const ofSetup = own && html`<p>${own.length ? `Its Setup gives it these tools and no other: ${toolsInWords(own)}. ${ASKS}` : "Its Setup gives it no tools. It gives advice only."}</p>`;
   return html`<div class="a-may"><h2>What it may do</h2>
     ${hidden ? html`<p>Check the stops before reading the rules.</p>` :
-      !s.rules ? html`<p>${s.rules === null ? "AMC could not read the rules." : "Reading the rules…"}</p>` :
+      !s.rules ? noRules(s, s.rules === null ? "AMC could not read the rules." : "Reading the rules…") :
       s.rules.policy === "untrusted" ? html`<p>AMC cannot check the signed rules.</p>` :
       s.rules.policy === "not configured" ? html`<p>No signed action rules. Tool limits and approvals still apply.</p>` :
       html`${ofSetup}<dl>${Object.entries(labels).map(([key, label]) => {

@@ -109,7 +109,7 @@ describe("an approval the project's people cannot reach is said before anyone as
     const m = move(ctx({ allowed: { addMember: { allowed: true } }, stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }) },
       { selfApprovalAllowed: true, nextGate: { gate: "completion", required: 2, rolesAllowed: ["APPROVER", "OWNER"], roleVote: null, eligible: 1 } }));
     expect(m.now).toContain("Add 2 people below");
-    expect(m.why).toContain("ends self-approval");
+    expect(m.why).toContain("With another person here, others approve this plan. That stays so for the agents you have now, also when they leave.");
   });
 
   test("an open request the people cannot reach says the same, and that adding a person cancels it", () => {

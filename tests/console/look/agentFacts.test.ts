@@ -70,8 +70,8 @@ test("layer details cannot supply a level for a different report, agent or avera
 
 test.each([
   ["asked", "The questions are answered."], ["understood", "AMC understood you."], ["explained", "AMC understood you."],
-  ["proposed", "The plan is ready. Somebody else reads it."], ["direction_approved", "The plan is agreed."],
-  ["built", "Read what the AI wrote, then close the run."], ["reviewed", "The work is checked. Other people sign it off."],
+  ["proposed", "The plan is ready. Nobody has been asked yet."], ["direction_approved", "The plan is agreed."],
+  ["built", "Read what the AI wrote, then close the run."], ["reviewed", "The work is checked. Nobody has been asked to sign it off yet."],
   ["completion_approved", "The live key is made."]
 ])("the agent page explains the next step after %s", (step, words) => {
   const agent = { agentId: project.agentId, project: { ...project, step }, inbox: { step, gates: {} }, next: "Continue" };

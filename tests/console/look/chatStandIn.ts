@@ -139,6 +139,8 @@ export class ChatStandIn {
   moreFiles = false;
   /** What an AI that sees pictures may get. Left out: the numbers of a small message. */
   input?: Json;
+  /** This computer can take words out of a PDF for an AI that cannot take the file. */
+  pdfWords = false;
   web: Record<string, { available: boolean; message: string; cost?: string }> = {};
   providerModels: Record<string, { id: string }[]> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
@@ -420,13 +422,16 @@ export class ChatStandIn {
   #options(): Json {
     const input = this.input ?? { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
       maxTextBytes: 262_144, maxFileBytes: 655_360, maxSerializedPartsBytes: 10_485_248, maxPromptFrameBytes: 12_582_912, modelSupport: "not-probed" };
+    const inputFor = (name: string) => this.pdfWords && ["anthropic", "gemini", "openai-responses"].includes(name)
+      ? { ...input, imageMimeTypes: ["image/png", "image/jpeg", "application/pdf"] } : input;
     const provider = (name: string) => ({
-      id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
+      id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input: inputFor(name) }),
       ...(this.providerModels[name] && { models: this.providerModels[name] }),
       credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(keyCompany(name)), source: null }
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
     return {
+      ...(this.pdfWords && { pdfWords: true }),
       schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in", ...(this.order && { start: { ais: this.order, ...(this.work && { work: this.work }) } }),
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: 16_384, turnTimeoutMs: 3_600_000, idleTimeoutMs: 900_000, lifetimeMs: 10_800_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 262_144 },

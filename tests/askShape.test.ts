@@ -67,6 +67,14 @@ describe("amc ask --shape", () => {
     expect((await verifyLedgerIntegrity(here.folder)).errors).toEqual([]);
   });
 
+  it("marks a single question from a terminal in its own record", async () => {
+    here.person(true);
+    const { code, errors, record } = await ask([filled(RIGHT)]);
+    expect(code, errors).toBe(0);
+    expect(rows().filter(row => row.session === record && row.meta.auditType === "ONE_QUESTION")).toHaveLength(1);
+    expect(noted("NOBODY_AT_TERMINAL")).toEqual([]);
+  });
+
   it("asks once more after a wrong shape, and after words instead of an object", async () => {
     for (const first of [filled({ number: 17 }), "The number is A-17."] satisfies Reply[]) {
       here.ai.sent.length = 0;

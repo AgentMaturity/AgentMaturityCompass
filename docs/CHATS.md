@@ -143,7 +143,7 @@ To delete the words of one chat, AMC moves the records up to its last one into t
 
 ## Have a private chat
 
-Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
+Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. When you leave the page while it does so, AMC finishes it by itself some minutes later. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
 
 Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. When you open the address of a private chat that has ended, AMC says that its words are gone. Only you read that. Everybody else reads that the chat was not found. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
@@ -208,9 +208,13 @@ While the record of a folder does not check out, AMC starts no chat there. The c
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 
-A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
+The words of your chats are locked with the passphrase of the folder. When this computer does not remember it, the list, the search, `amc session show` and `amc session check` ask for it once. A script names a private file with it in `AMC_VAULT_PASSPHRASE_FILE`.
 
-`amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it.
+A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. When you chose only some tools for it, the copy has only these too. When this folder offers none of them any more, AMC says so and starts nothing. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
+
+`amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it. A question of `amc ask` or `amc review` that still runs is no chat, so AMC passes over it.
+
+With the name of another AI, for example `amc chat --continue --ai ollama/llama3.2` or `--model <name>`, the chat goes on in a copy at once, as after `/model`. One line names the chat and both AIs. The copy keeps the tools and the limits of its chat, and the chat until now stays as it is. `amc chat --session <id>` does the same.
 
 AMC shows you the browser chats of the account that has the same name as your account on this computer. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
 

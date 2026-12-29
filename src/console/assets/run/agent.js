@@ -33,6 +33,7 @@ export function agentPage(page, screen) {
     if (s.starting) {
       api.set({ starting: false });
       void screen.more(api, selected(s));
+      if (s.projects) void read("inbox", s).then(patch => update(api, { inbox: null, ...patch })); // the next step at the top
     }
     const cleanup = screen.mount?.(root, api);
     const tick = async () => {

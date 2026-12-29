@@ -26,13 +26,22 @@ test("a chat stops at the chosen price, token count, repeated call or refusal", 
   expect(programOptions(ai.provider, {}).stop).toBeUndefined();
 });
 
-test("the AI gets the chosen context size unless shortening is off", () => {
+test("only Ollama still gets the chosen size when shortening is off", () => {
   const sizes = { "ai.memory-size": { local: "32000", other: "16000" } };
   const local = (when: string) => programOptions("ollama", recordedChoices(chatChoices({ ...ai, provider: "ollama", model: "local" },
     settingsFrom({ ...sizes, "chat.shorten": when }, {}))));
   expect(local("late")).toMatchObject({ contextWindow: 32000, compactThreshold: 0.92, keepRecentSteps: 6 });
   expect(local("never").autoCompact).toBe(false);
-  expect(local("never").contextWindow).toBeUndefined();
+  expect(local("never").contextWindow).toBe(32000);
+  const chat = { ...ai, provider: "ollama", model: "local" };
+  changeSettings(THIS_COMPUTER, sizes);
+  expect(usualLimits(at.project, { autoCompact: false }, chat)).toMatchObject({ autoCompact: false, contextWindow: "32000" });
+  for (const provider of ["lmstudio", "llamacpp"]) {
+    const other = { ...chat, provider };
+    const kept = recordedChoices(chatChoices(other, settingsFrom({ ...sizes, "chat.shorten": "never" }, {})));
+    expect(programOptions(provider, kept).contextWindow).toBeUndefined();
+    expect(usualLimits(at.project, { autoCompact: false }, other).contextWindow).toBeUndefined();
+  }
 });
 
 test("a model has its own effort and each answer has a length and a waiting time", () => {

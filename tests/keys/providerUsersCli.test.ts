@@ -93,7 +93,7 @@ export async function resolve(specifier, context, nextResolve) {
   await run("user", "role", "set", "added", "--roles", "VIEWER"); assertPair(); expect(calls().length).toBe(before + 1);
   expect(listUsers(workspace).find(row => row.username === "added")?.roles).toEqual(["VIEWER"]);
   before = calls().length;
-  await run("user", "revoke", "added"); assertPair(); expect(calls().length).toBe(before + 1);
+  await run("user", "revoke", "added", "--yes"); assertPair(); expect(calls().length).toBe(before + 1);
   expect(authenticateUser({ workspace, username: "added", password: PASSWORD }).ok).toBe(false);
   expect((await run("user", "verify")).stdout).toContain("Users signature valid:");
   expect(calls().slice(-4).every(row => row.keyId === id && row.size === 32)).toBe(true);

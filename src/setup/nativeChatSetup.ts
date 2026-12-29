@@ -87,18 +87,24 @@ export interface ChatSetup {
   readonly baseUrl?: string;
 }
 
+const unknownCompany = (typed: string): string => `AMC does not know the company "${oneLineText(typed, 60)}".`;
+
 /** Provider, model and credential for chat, or null when the operator cancelled a question. A flag wins over the usual AI. */
 export async function resolveChatSetup(typed: NativeFirstUseOptions & { readonly session?: string; readonly forkFrom?: string }, deps: ChatSetupDeps): Promise<ChatSetup | null> {
   // "claude" and "LM Studio" are names too, not only the short ones that AMC writes down.
-  const options = typed.provider === undefined ? typed : { ...typed, provider: companyNamed(typed.provider) ?? typed.provider };
+  const written = typed.provider, known = written === undefined ? undefined : written === "stub" ? written : companyNamed(written) ?? undefined, unknown = written !== undefined && known === undefined;
+  // Without somebody who could choose, the guide says that this company is unknown.
+  if (unknown && deps.choose === undefined) return { provider: written, model: typed.model, guide: await deps.inspect(typed) };
+  if (unknown) deps.log(`${unknownCompany(written)} Choose another one.`);
+  const options = written === undefined ? typed : { ...typed, provider: known, ...(unknown && { model: undefined }) };
   // An old chat goes on with an AI that somebody names, never with another one by itself.
-  if ([options.provider, options.model, options.baseUrl, options.credential, options.session, options.forkFrom].every(flag => flag === undefined)) {
+  if (!unknown && [options.provider, options.model, options.baseUrl, options.credential, options.session, options.forkFrom].every(flag => flag === undefined)) {
     const usual = await usualSetup(options, deps);
     if (usual !== null) return usual;
   }
   let provider = options.provider, model = options.model, place: Pick<ChatSetup, "baseUrl"> = {};
   if (deps.choose !== undefined && provider !== "stub" && !model?.trim()) {
-    const chosen = await deps.choose(options);
+    const chosen = await deps.choose(options, unknown);
     if (chosen === null) return null;
     if (chosen !== "type") {
       ({ provider, model } = { model, ...chosen });
@@ -114,7 +120,7 @@ export async function resolveChatSetup(typed: NativeFirstUseOptions & { readonly
       const typed = answer === null ? undefined : answer.trim() || keyed?.provider;
       if (typed === undefined) return null;
       provider = typed === "stub" ? typed : companyNamed(typed) ?? undefined;
-      if (provider === undefined) deps.log(`AMC does not know the company "${oneLineText(typed, 60)}". Type one of the names above.`);
+      if (provider === undefined) deps.log(`${unknownCompany(typed)} Type one of the names above.`);
     }
   }
   if (provider !== "stub" && !model?.trim()) {

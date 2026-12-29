@@ -34,7 +34,7 @@ describe("chat setup's terminal side", () => {
     const company = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [] })); // no request leaves this test
     seam.secret.mockResolvedValueOnce("sk-fixture-not-printed");
     await expect(deps.askSecret("ANTHROPIC_API_KEY")).resolves.toBe("sk-fixture-not-printed");
-    expect(seam.secret).toHaveBeenCalledWith("ANTHROPIC_API_KEY", "Your key:");
+    expect(seam.secret).toHaveBeenCalledExactlyOnceWith("ANTHROPIC_API_KEY", "Your key:");
     const file = join(root, "credentials.yaml");
     const stored = await deps.storeCredential({ ref: "ANTHROPIC_API_KEY", value: "sk-fixture-not-printed", options: { workspace: root, credentialsFile: file } });
     expect(stored).toBe(file);

@@ -1,5 +1,7 @@
 import chalk from "chalk";
 import type { EvidenceEvent } from "../types.js";
+import { KeyProviderError } from "../keys/provider.js";
+import { evidenceWithOpenedMetadata, hasSealedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { readEventPayload } from "./eventPayload.js";
 import { readPersonWords } from "./spill/spillInput.js";
 import { SPILL_META_KEY } from "./spill/spillTypes.js";
@@ -18,7 +20,14 @@ const MAX_TOOL_LINES = 12;
  * result. Each part is read from the payload of the row that put it there and shown only when its bytes match that
  * row's signed digest. Text kept closed by a locked vault (or pruned) is named, never guessed.
  */
-export function renderSessionTranscript(workspace: string, events: readonly EvidenceEvent[], width: number | null): { lines: string[]; unreadable: number } {
+export function renderSessionTranscript(workspace: string, rows: readonly EvidenceEvent[], width: number | null): { lines: string[]; unreadable: number } {
+  // The transcript needs the surface operations inside the protected rows, even when the rows were read before sign-in.
+  let events: readonly EvidenceEvent[];
+  try { events = rows.map(row => evidenceWithOpenedMetadata(workspace, row)); }
+  catch (error) {
+    if (!(error instanceof KeyProviderError) || error.code !== "KEY_PROVIDER_UNAVAILABLE") throw error;
+    return { lines: [], unreadable: rows.filter(row => hasSealedMetadata(row.meta_json)).length };
+  }
   const byId = new Map(events.map(event => [event.id, event]));
   const lines: string[] = [];
   let unreadable = 0;

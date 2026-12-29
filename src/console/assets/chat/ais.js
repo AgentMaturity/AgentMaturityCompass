@@ -1,5 +1,5 @@
 // The AIs that can answer, as a person sees them: a name, where the words go, and the choice that this browser remembers.
-// An AI is { provider, model, name, leaves, pictures }. `provider` is AMC's id for a company or a program. `leaves` is
+// An AI is { provider, model, name, leaves, pictures, reads? }. `provider` is AMC's id for a company or a program. `leaves` is
 // true when a program on this computer sends the words on into its cloud, false when it does not, null when nobody knows.
 import { store } from "../shell.js";
 
@@ -21,7 +21,7 @@ const KEPT = "amc-chat-ais", MOST = 24;
 const family = (id) => String(id).replace(/-(?:responses|audio)$/, "");
 const company = ({ provider }) => COMPANIES[family(provider)] ?? OTHERS[provider];
 /** AMC can also run on another computer than the one a person sits at. */
-const HERE = /^(?:localhost|127\.|\[::1\])/.test(globalThis.location?.hostname ?? "localhost") ? "this computer"
+const HERE = /^(?:localhost\.?|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(globalThis.location?.hostname ?? "localhost") ? "this computer"
   : "the computer that runs AMC";
 
 export const madeUp = ({ provider }) => provider === "stub";
@@ -108,10 +108,6 @@ export function recall() {
   }
 }
 
-/** A program taken out of the personal order must also leave this browser’s recent choices. */
-export function forgetProgram(provider) {
-  if (Object.hasOwn(PROGRAMS, provider)) store(KEPT, JSON.stringify(recall().filter(ai => ai.provider !== provider)));
-}
 /** An AI that the person took out of the menu. It comes back when they choose it again. */
 export const forgetAi = (ai) => store(KEPT, JSON.stringify(recall().filter((one) => !alike(one, ai))));
 
@@ -122,14 +118,32 @@ export const alike = (one, two) => same(one, two) || Boolean(one.model) && one.m
 /**
  * Puts an AI in front of the others: a new chat begins with it. One that was chosen for a chat that is open already, or for a plan,
  * counts there alone (`forNext` false). This browser knows it from then on, behind the first one.
- * @param {{ helperId?: string, provider?: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null }} chosen
+ * @param {{ helperId?: string, provider?: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null, reads?: number | null }} chosen
  */
 export function remember(chosen, forNext = true) {
   if (isHelper(chosen)) return chosen;
-  const { provider, model = null, name = "", leaves = null, pictures = null } = chosen;
-  const ai = { provider, model, name, leaves, pictures }, [first] = recall(), others = recall().filter((one) => !same(one, ai));
+  const { provider, model = null, name = "", leaves = null, pictures = null, reads } = chosen;
+  const ai = { provider, model, name, leaves, pictures, ...(Number.isInteger(reads) && Object.hasOwn(PROGRAMS, provider) && { reads }) };
+  const [first] = recall(), others = recall().filter((one) => !same(one, ai));
   store(KEPT, JSON.stringify((forNext || !first || same(first, ai) ? [ai, ...others] : [first, ai, ...others.slice(1)]).slice(0, MOST)));
   return ai;
+}
+
+/** A program can change how much an AI holds. Refresh only the AIs it listed, without changing the person's order.
+ * @param {{ provider: string, models: { id: string, reads?: number | null }[] | null }[]} programs
+ * @returns {void}
+ */
+export function updateReads(programs) {
+  const kept = recall();
+  const next = kept.map(ai => {
+    if (!Object.hasOwn(PROGRAMS, ai.provider)) return ai;
+    const program = programs.find(({ provider }) => provider === ai.provider);
+    const model = program?.models?.find(({ id }) => id === ai.model);
+    if (!model) return ai;
+    const reads = Number.isInteger(model.reads) && model.reads > 0 ? model.reads : undefined;
+    return reads === ai.reads ? ai : { ...ai, reads };
+  });
+  if (next.some((ai, i) => ai !== kept[i])) store(KEPT, JSON.stringify(next));
 }
 
 /** The AIs that a person put in order on Connections, first one first. */
@@ -160,3 +174,27 @@ export function takeNext() {
 export const known = ({ provider, model = null, helperId }) => helperId ? { helperId, name: helperId === "codex" ? "Codex" : helperId }
   : recall().find((ai) => same(ai, { provider, model }))
   ?? { ...recall().find((ai) => model && ai.model === model && family(ai.provider) === family(provider)) ?? { model, name: "", leaves: null, pictures: null }, provider };
+
+/* ---- the menu of a chat ---- */
+
+/** Whether this AI can answer now, as far as this page knows. */
+export function available(can, ai) {
+  const offer = offerOf(can, ai);
+  return offer && !offer.refused && (offer.local || offer.credential?.configured !== false)
+    && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
+}
+
+/** These AIs as a new chat takes them, each one once, without the ones that cannot answer now. `now`: the AI of the open chat, which keeps
+ *  its way to OpenAI. */
+const fitting = (can, ais, now) => ais.map(ai => forNew(can, ai, now)).filter((ai, index, all) =>
+  available(can, ai) && all.findIndex(one => same(one, ai)) === index);
+/** The AIs of the order that can answer now. */
+export const mine = (can, now) => fitting(can, ordered(can), now);
+/** The menu: the AIs that the person chose for it, in their order, then the ones that answered in this browser before. Six, or all the own ones.
+ *  Connections gives a line to each of them, so it hands in the order and the memory of the browser as they stand there. */
+export const inMenu = (can, without, now = without, order = ordered(can), recalled = recall()) => {
+  const own = fitting(can, order, now), before = fitting(can, [...recalled, ...order], now).filter(ai => !own.some(one => alike(one, ai)) && !(own.length > 0 && madeUp(ai)));
+  return [...own, ...before].filter(ai => !without || !same(ai, without)).slice(0, Math.max(own.length, 6));
+};
+/** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
+export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);

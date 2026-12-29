@@ -19,6 +19,7 @@ import { takeOut } from "../you/takeOut.js";
 import { listChats, NoChatList, terminalName, type ChatList, type ChatRow } from "../session/chatRows.js";
 import { assertNativeExecutionIdentity } from "../studio/nativeAdmission.js";
 import { readNativeTaskProjection } from "../studio/nativeTaskProjection.js";
+import { lastFolderReads } from "../studio/refusedSteps.js";
 import { bringOldChats, deleteOldChats, MOST_OLD_CHATS, oldChat, oldChatId, oldChats, oldChatShape, searchOldChats } from "../studio/oldChats.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import { bodyJsonSchema, sendFailure, type NativeTaskApiContext } from "./nativeTasksRouter.js";
@@ -60,11 +61,11 @@ export async function handleChatsRoute(
     return { principalId: native.principalId, thisComputer: native.admissionActor?.thisComputer, demo: false, agentId: resolveAgentId(workspace, agentId) };
   };
   /** The chats of the terminal. One can have worked with a folder, so the session of this computer gets none (`visible`). */
-  const ofTerminal = (me: NativeTaskActor): Pick<ChatList, "rows" | "notes"> => {
+  const ofTerminal = (me: NativeTaskActor): Pick<ChatList, "rows" | "notes"> & { history?: ChatList["history"]; listed?: readonly ChatRow[] } => {
     if (me.thisComputer) return { rows: [], notes: [] };
     try {
-      const { rows, notes } = listChats(workspace, me.agentId, { signedIn: person });
-      return { rows: rows.filter(row => row.begun === "terminal"), notes };
+      const { rows, notes, history } = listChats(workspace, me.agentId, { signedIn: person });
+      return { rows: rows.filter(row => row.begun === "terminal"), notes, history, listed: rows };
     } catch (error) {
       if (error instanceof NoChatList) throw new NativeTaskServiceError("TAMPERED", 409,
         "AMC cannot read the chats of the terminal, because the record of this folder does not check out. In a terminal, amc session check shows what is wrong and what you can do.");
@@ -93,13 +94,28 @@ export async function handleChatsRoute(
       const descriptors = new NativeTaskDescriptors(workspace), names = nativeTaskNames(workspace, descriptors);
       const browser = descriptors.list(true).filter(chat => chat.continuedBy === undefined && visible(me, chat) && (!chat.trial || chat.agentId === me.agentId))
         .map(descriptor => ({ number: descriptor.taskId, sessionId: descriptor.sessionId, at: descriptor.updatedAt, chat: { descriptor } }));
-      const mine = new Map([...browser, ...ofTerminal(me).rows].sort((a, b) => b.at - a.at).map(chat => [chat.number, chat]));
+      const { rows, history } = ofTerminal(me), mine = new Map([...browser, ...rows].sort((a, b) => b.at - a.at).map(chat => [chat.number, chat]));
       const found = await searchChats(workspace, [...mine.values()], words, { after }), chats = found.hits.map(({ number }) => mine.get(number)!);
+      if (context.revalidateAuthority?.() === false) return true;
       names.look(chats.flatMap(one => "chat" in one ? [one.chat] : []));
-      apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => { const one = chats[index]!; return { ...hit, name: "chat" in one ? names.title(one.chat) : one.name, at: one.at, agentId: "chat" in one ? one.chat.descriptor.agentId : me.agentId }; }) });
+      const folders = lastFolderReads(workspace, history?.events, chats.map(one => ({ ...one, agentId: "chat" in one ? one.chat.descriptor.agentId : me.agentId })));
+      apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => {
+        const one = chats[index]!, readFolder = folders.get(hit.number);
+        return { ...hit, name: "chat" in one ? names.title(one.chat) : one.name, at: one.at, agentId: "chat" in one ? one.chat.descriptor.agentId : me.agentId, ...(readFolder && { readFolder }) };
+      }) });
     } else if (pathname === `${PREFIX}/terminal` && method === "GET") {
-      const { rows, notes } = ofTerminal(actor());
-      apiSuccess(res, { chats: rows.map(forPage), notes });
+      const me = actor(), { rows, notes, history, listed = [] } = ofTerminal(me);
+      const folders = lastFolderReads(workspace, history?.events, listed.map(row => ({ ...row, agentId: me.agentId })));
+      const descriptors = new NativeTaskDescriptors(workspace);
+      const named = listed.filter(row => {
+        if (!folders.has(row.number)) return false;
+        if (row.begun === "terminal") return true;
+        try {
+          const chat = descriptors.read(row.number);
+          return chat && chat.sessionId === row.sessionId && visible(me, chat);
+        } catch { return false; }
+      });
+      apiSuccess(res, { chats: rows.map(forPage), notes, ...(named.length && { readFolders: Object.fromEntries(named.map(row => [row.number, folders.get(row.number)])) }) });
     } else if (TERMINAL.test(pathname) && method === "GET") {
       const me = actor(), session = TERMINAL.exec(pathname)![1]!;
       const row = oneOfTerminal(me, session), { events, droppedEvents } = readNativeTaskProjection(workspace, session, me.agentId);

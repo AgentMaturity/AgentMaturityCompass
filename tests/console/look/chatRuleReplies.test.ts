@@ -219,7 +219,8 @@ test("the copy sends the refused question with its files and choices", async () 
   vi.spyOn(bar, "write").mockImplementation(() => {});
   await wholeActs["new-rules"]("", {}, api);
   expect(act).toHaveBeenCalledWith(task, "fork", { clientRequestId: requestId, whole: true, newTools: true, replaces: true });
-  expect(ask).toHaveBeenCalledExactlyOnceWith(api, "Read this", files);
+  // The last value keeps what the person typed since then in the field.
+  expect(ask).toHaveBeenCalledExactlyOnceWith(api, "Read this", files, undefined, false, false, false, true);
   expect(api.state).toMatchObject(choices);
 });
 
@@ -234,4 +235,28 @@ test("a refused copy of a plan keeps the person's question", async () => {
   await wholeActs["after-plan"]("", { elements: { words: { value: "Which file?" } } }, api);
   expect(api.state).toMatchObject({ afterPlan: "Which file?" });
   expect(ask).not.toHaveBeenCalled();
+});
+
+test.each(["reach", "pages", "ownYes"])("the signature stands even when the question has ended (%s)", async kind => {
+  vi.stubGlobal("FormData", class { getAll() { return []; } });
+  const api = page();
+  vi.mocked(apiNativeRequest).mockResolvedValue({ words: [], weaker: [], also: [] });
+  api.set({ decisions: { step: { screen: { alone: { program: "notes" } } } } });
+  if (kind === "pages") await look({ pages: true }, "", api);
+  else {
+    await everyChatActs[kind === "reach" ? "rule-sites" : "own-yes"]("step", {}, api);
+    expect(String(api.show.mock.calls[0])).toContain("may ask");
+  }
+  api.set({ decisions: {} });
+  await everyChatActs.sign("", {}, api);
+  expect(api.toast).toHaveBeenCalledWith("AMC signed the change. It may ask you about this step again.");
+});
+
+test("a change of rules clears the folder names from the list and previous search", async () => {
+  const { rulesAgain } = await import("../../../src/console/assets/chat/record.js");
+  const api = page(), can = { scope: { digest: "next", ready: true } };
+  api.set({ can: { scope: { digest: "first", ready: true } }, readFolders: { first: "Garden" }, said: { hits: [{ readFolder: "Garden" }] } });
+  vi.mocked(options).mockResolvedValue(can);
+  await rulesAgain(api);
+  expect(openChat).toHaveBeenCalledWith(api, "first", "replaceState", { can, start: { readFolders: null, said: null } });
 });

@@ -18,7 +18,7 @@ export function myChecks(s, one, may) {
   const mine = s.rules.checks;
   if (one.id !== "change" || !mine) return "";
   const { checks, before, watch, compared, refusal } = mine, some = checks.length > 0;
-  return html`<details class="i-which" id="which-checks"${(s.which === "checks" || location.hash === "#checks") && html` open`}><summary>Checks after a change</summary>
+  return html`<details class="i-which" id="which-checks"${(s.which === "checks" || globalThis.location?.hash === "#checks") && html` open`}><summary>Checks after a change</summary>
     <p>${some ? "AMC runs these after each answer that changed files. When one fails, the AI gets one more try." : "A check is a command, for example npm test. AMC runs it after each answer that changed files, and when it fails, the AI gets one more try. No check is on the list yet. A command that tidies your files fits here too, for example npm run format."}</p>
     ${refusal && html`<p>${refusal}</p>`}
     ${some && html`<ul class="i-list">${checks.map(check => row(check, may))}</ul>`}

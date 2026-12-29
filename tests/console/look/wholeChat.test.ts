@@ -34,7 +34,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
     const { chats, id } = withFolder(BEFORE, { marks: {} });
     chats.marks = { [id]: { pinned: true } };
     return withChat(browser, async ({ page }) => {
-      await page.locator("#roleGateNote").filter({ hasText: "It can go on in a copy with all that was said. The copy takes its place in the list." }).waitFor();
+      await page.getByText("The rules for this folder changed since this chat began. It can go on in a copy with all that was said. The copy takes its place in the list.", { exact: true }).waitFor();
       expect(await button(page, "Send").isDisabled()).toBe(true);
       await page.locator("#c-in").fill("And masks?");
       await picture(page, "new-rules-1440-dark");
@@ -251,5 +251,79 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("one press continues a lon
       ]);
       expect((await names(page)).filter(name => name === "The price list")).toHaveLength(1);
     }, { chats });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+test("both prompts to take the new rules show progress only while AMC copies this chat", async () => {
+  const { newRules } = await import("../../../src/console/assets/chat/whole.js");
+  const { failCard } = await import("../../../src/console/assets/chat/fails.js");
+  const task = { title: "Notes", taskId: "one", sessionId: "session", state: "idle", tools: "workspace", toolsDigest: BEFORE };
+  for (const copyingRules of [undefined, "one", "two"]) {
+    const view = { task, turns: [{ steps: [], pictures: [] }], can: { scope: { ready: true, digest: NOW } }, copyingRules };
+    const fail = { ai: {}, kind: "newRules", begun: true, copy: task.taskId, copyingRules };
+    for (const button of [newRules(view), failCard(fail)]) {
+      const tag = String(button).match(/<button [^>]*data-act="new-rules"[^>]*>/)?.[0];
+      expect(tag).toBeDefined();
+      expect(tag?.includes('aria-busy="true"')).toBe(copyingRules === "one");
+      expect(tag?.includes("disabled")).toBe(copyingRules === "one");
+    }
+  }
+  const unnamed = newRules({ task: { ...task, taskId: undefined }, turns: [{ steps: [], pictures: [] }], can: { scope: { ready: true, digest: NOW } } });
+  expect(String(unnamed)).toContain('data-act="new-rules"');
+  expect(String(unnamed)).not.toContain('aria-busy="true"');
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new rules keep the words typed while the copy opens", async () => {
+  const browser = await startBrowser(), { chats, id } = withFolder(BEFORE);
+  try {
+    await withChat(browser, async ({ page }) => {
+      await typeDuringReplacement(page, id, async () => {
+        const press = button(page, "Go on under the new rules");
+        await press.click();
+        await page.locator('[data-act="new-rules"][aria-busy="true"]:disabled').waitFor();
+        expect(await page.locator("#c-in").isEditable()).toBe(true);
+      });
+      await page.getByText("From here the new rules count.", { exact: true }).first().waitFor();
+      expect(chats.sent.filter(row => row.path.endsWith("/fork"))).toHaveLength(1);
+      expect(await page.locator('[data-act="new-rules"]').count()).toBe(0);
+    }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["changed", "cleared", "same"])("the copy sends the refused question and keeps the next draft (%s)", async edit => {
+  const browser = await startBrowser(), { chats, id } = withFolder(NOW);
+  const question = "What sizes of gloves are there?";
+  const draft = edit === "changed" ? "And the price of masks?" : edit === "same" ? question : "";
+  chats.instead = (action, _, chat) => {
+    if (action !== "turn" || chat?.view.taskId !== id) return;
+    chat.view = { ...chat.view, toolsDigest: BEFORE };
+    return { status: 409, body: { ok: false, code: "NATIVE_SCOPE_CHANGED", error: "The rules have changed." } };
+  };
+  try {
+    await withChat(browser, async ({ page }) => {
+      const box = page.locator("#c-in"), press = button(page, "Go on under the new rules");
+      await box.fill(question);
+      await box.press("Enter");
+      await press.waitFor();
+      await box.fill("Let me check.");
+      let copy = "";
+      await page.route("**/native-tasks/*?*", async route => {
+        const url = new URL(route.request().url()), number = url.pathname.split("/").at(-1)!;
+        if (!copy && number !== id && route.request().method() === "GET" && url.searchParams.get("cursor") === "0") {
+          copy = number;
+          await page.locator('[data-act="new-rules"][aria-busy="true"]:disabled').waitFor();
+          await box.fill(draft);
+        }
+        await route.fallback();
+      });
+      await press.click();
+      await page.locator(".c-text").getByText("This is a made-up answer.").first().waitFor();
+      expect(new URL(page.url()).searchParams.get("chat")).toBe(copy);
+      expect(chats.sent.filter(row => row.path.endsWith("/turn")).map(row => [row.path, row.body.prompt])).toEqual([
+        [`/api/v1/native-tasks/${id}/turn`, question], [`/api/v1/native-tasks/${copy}/turn`, question]
+      ]);
+      expect(await box.inputValue()).toBe(draft);
+      expect(await page.evaluate(`import("./assets/chat/bar.js").then(({ draft }) => [draft("${id}"), draft("${copy}")])`)).toEqual(["", draft]);
+    }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
   } finally { await browser.close(); }
 }, BUSY_MAC);

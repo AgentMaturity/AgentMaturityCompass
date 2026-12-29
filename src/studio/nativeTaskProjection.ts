@@ -306,7 +306,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     handed = handedOver(workspace, rows, endings), kept = interrupted ? undefined : keptView(workspace, rows, said);
   const waiting = interrupted ? waitingOf(rows) : undefined;
   return { writer: readSessionWriter(newest), ...(interrupted ? { interruptedAt: newest.ts } : {}),
-    ...(requests.size || open.helpers.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
+    ...(requests.size || open.helpers.size || validationOutputs.length || events.some(event => event.readFolder) ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, ...(history.long ? { long: true as const } : {}), message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,

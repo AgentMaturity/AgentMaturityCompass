@@ -1,5 +1,5 @@
 import { assertNativeTaskData, messageNumber, NATIVE_MESSAGE_BYTES, NATIVE_REQUEST_BYTES, wordsRefusal, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
-import { endsOf } from "../llm/modelAbilities.js";
+import { endsOf, littleRoom } from "../llm/modelAbilities.js";
 import { listedCosts } from "../llm/modelFacts.js";
 import { pricedOlderWay } from "../budgets/answerRoom.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
@@ -11,6 +11,7 @@ import { assertNativeExecutionIdentity, NativeAdmissionError, type NativeAdmissi
 import type { LocalOwner } from "../studio/localOwner.js";
 import { apiError, apiInternalError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
+import { endYesesHere } from "../studio/chatSmallChanges.js";
 import { openPage, openPageSchema, pageAccess } from "../studio/openPage.js";
 import { pdfForPage, pdfWordsSchema } from "../documents/pdfForPage.js";
 import { readsPdfHere } from "../documents/pdfWords.js";
@@ -271,7 +272,9 @@ export async function handleNativeTasksRoute(
       if (task.sessionId === null) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "This chat has no record yet.");
       const { readChatMemory } = await import("../studio/nativeTaskMemory.js");
       if (context.revalidateAuthority?.() === false) return true;
-      apiSuccess(res, readChatMemory(context.workspace, task.sessionId, actor.agentId, short));
+      const memory = readChatMemory(context.workspace, task.sessionId, actor.agentId, short);
+      const advice = short === null && task.model && littleRoom(task.provider, task.model);
+      apiSuccess(res, advice ? { ...memory, littleRoom: advice } : memory);
       return true;
     }
     if (action === "output") {
@@ -393,6 +396,8 @@ export async function handleNativeTasksRoute(
       : action === "resume" ? await native.service.resume(actor, taskId, expectedRevision)
       : action === "archive" ? await native.service.archive(actor, taskId, expectedRevision)
       : await native.service.verify(actor, taskId, expectedRevision);
+    // The chat can have been closed somewhere else, for example by the repair of a broken record. It is put away by now, whatever comes of this.
+    if (action === "archive") await endYesesHere(context.workspace, { sessionId: result.sessionId, principalId: actor.principalId }).catch(() => undefined);
     apiSuccess(res, result, action === "cancel" ? 202 : 200);
     return true;
   } catch (error) { sendFailure(res, error); return true; }

@@ -3,7 +3,7 @@ import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { readApi } from "../hpKit.js";
 import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
-import { PLAN, useAddresses, useNames } from "./ais.js";
+import { PLAN, updateReads, useAddresses, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
@@ -101,9 +101,9 @@ let ofTerminal = []; // as the page saw them last: AMC reads the whole record fo
 const terminalTask = ({ number, name, ai, at, messages, state }) => ({ taskId: number, terminal: state, title: name, provider: ai?.provider ?? "",
   model: ai?.model ?? null, state: "terminal", revision: messages, updatedAt: at, tools: "none", history: { status: "authenticated" }, agentId: agent() });
 export async function terminalChats() {
-  const { chats: rows, notes } = await apiNativeRequest(`${TERMINAL}?${AGENT}`);
+  const { chats: rows, notes, readFolders } = await apiNativeRequest(`${TERMINAL}?${AGENT}`);
   ofTerminal = rows.map(terminalTask);
-  return { tasks: ofTerminal, notes };
+  return { tasks: ofTerminal, notes, readFolders };
 }
 async function readTerminal(id) {
   const { chat, events, droppedEvents } = await apiNativeRequest(`${TERMINAL}/${id}?${AGENT}`), task = { ...terminalTask(chat), droppedEvents };
@@ -239,7 +239,12 @@ export async function signedRecord(session) {
 
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 
-export const keys = (action, more) => change("/api/v1/a4/connections/keys", { action, ...more });
+export async function keys(action, more) {
+  const result = await change("/api/v1/a4/connections/keys", { action, ...more });
+  if (action === "programs" && result.programs) updateReads(result.programs);
+  if (action === "models") updateReads([{ provider: more.provider, models: result.models }]);
+  return result;
+}
 /** One picture from OpenAI: { data, sha256, width, height, usd, record }. */
 export const makePicture = (wish) => change("/api/v1/a4/connections/picture", { ...wish, agentId: agent() });
 export const plan = (action, more) => change("/api/v1/a4/connections/chatgpt", { action, ...more });

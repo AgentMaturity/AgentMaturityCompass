@@ -93,6 +93,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/skills/skillByItself.ts", why: "An owner chose whether an AI may start skills by itself. The choice does not measure the agent." },
   { module: "src/api/computerRouter.ts", why: "An owner let AMC repair files of its own on this computer. That does not measure the agent." },
   { module: "src/api/bringRouter.ts", why: "An owner copied or took back files. No agent performance is measured." },
+  { module: "src/cli-bring-command.ts", why: "A person kept a helper that came from another program. That does not measure the agent." },
+  { module: "src/api/passportRouter.ts", why: "An owner saved the file of a passport. That does not measure the agent." },
   { module: "src/studio/folderKey.ts", why: "An owner confirmed the key that signs the records of a folder, or AMC could not. The record does not measure the agent." },
   { module: "src/studio/folderTrust.ts", why: "An owner trusted a folder or ended it. The record does not measure the agent." },
   { module: "src/studio/folderStart.ts", why: "An owner started AMC in another folder. The record does not measure the agent." },

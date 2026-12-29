@@ -8,7 +8,7 @@ Five programs let an AI chat with you and work in your files. This page puts 38 
 - Every cell about another program links to an official page or file of its maker. All of them were read on **24 December 2026**. Cells that were read on another day say so.
 - **Not said** means that the linked pages do not mention it. The program may still have it.
 - Nobody started the other four programs for this page. The cells repeat what their makers write.
-- The cells about AMC were checked in its code on 25 December 2026. They link to the guide that shows how.
+- The cells about AMC were checked in its code on 29 December 2026. They link to the guide that shows how.
 - These programs change every week. If a cell is wrong, [tell the project](https://github.com/AgentMaturity/AgentMaturityCompass/issues), please with the page that says so.
 
 ## Start
@@ -82,7 +82,7 @@ Five programs let an AI chat with you and work in your files. This page puts 38 
 | Is there a signed record that somebody else can check? | Yes. It holds each step and who said yes. `amc session verify-export` checks a saved chat without a connection. [How](CHATS.md#save-a-chat) | Not said. Events can go to a log server. [Watching][c-monitoring] | Not said. Events can go to a log server. [Settings file][x-advanced] | Not said. It can print events as JSON. [JSON][p-json] | Not said. It keeps a log of approvals. [Approvals][d-approval] |
 | Can I see what leaves my computer? | Yes, on one page and with `amc leaves`: each way out, and what went out in the last 30 days. AMC sends nothing to its maker. [How](WHAT_LEAVES.md) | A guide lists it. With a Claude account, numbers about use go to Anthropic until you switch them off. [Data][c-data], read 25 December | The settings file has a switch for numbers about use. [Settings file][x-reference], read 25 December | Numbers about use are shared only when you switch that on. [Settings][p-settings], read 25 December | The settings name numbers about use. A chat goes along only with feedback that you send. [All settings][d-catalog], read 25 December |
 | Can I stop every agent at once? | Yes, with a reason. Only an owner opens the work again. A program that AMC only watches goes on. [How](CONSOLE.md) | It has a command for work in the background. [Agents][c-agentview] | It has a command for work in the background. [Commands][x-commands] | Not said. [Use][p-usage] | Not said. [All settings][d-catalog] |
-| Can I share a chat with a link? | No, AMC has no server for it. You save a file, and the file shows if somebody changed it. [How](CHATS.md#save-a-chat) | Yes. [Sharing][c-share] | Not said for Codex. [Commands][x-commands] | Yes, `/share`. [Commands][p-slash] | An experiment. [Sharing][d-share], read 25 December |
+| Can I share a chat with a link? | No, AMC has no server for it. You save a file, and the file shows if somebody changed it. An answer or a whole chat can also be a Word file. [How](CHATS.md#save-a-chat) | Yes. [Sharing][c-share] | Not said for Codex. [Commands][x-commands] | Yes, `/share`. [Commands][p-slash] | An experiment. [Sharing][d-share], read 25 December |
 
 ## What AMC is made for
 

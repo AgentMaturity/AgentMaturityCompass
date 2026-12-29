@@ -115,3 +115,18 @@ test.each(["all", "selected", "setup", "regulated", "web_search", "tool_search"]
   const task = { ...original, ...(kind === "setup" && { setup: { name: "desk", fingerprint: "a".repeat(64) } }) } as NativeTaskDescriptor;
   expect(tools.hadAll(actor, task, had)).toBe(kind === "all");
 });
+
+test("a copy can take today's tools only with the whole earlier list for this person", async () => {
+  const workspace = folder(), actor = { principalId: "session:LOCAL_USER:owner", agentId: "default", demo: false };
+  const page = nativeTaskTools({ workspace, amcHome: undefined, unconfinedShell: false, validationConfig: undefined });
+  const original = page.toolsNow(actor), had = original.toolNames!;
+  expect(had).toContain("fs.read");
+  const task = { ...actor, ...original, tools: "workspace" } as NativeTaskDescriptor;
+  await sign(workspace, { names: ["delegate"], on: false });
+  expect(page.hadAll(actor, task, had)).toBe(true);
+  expect(page.hadAll(actor, task, had.filter(name => name !== "fs.read"))).toBe(false);
+  expect(page.hadAll(actor, task, [])).toBe(false);
+  expect(page.hadAll(actor, task, ["web_search"])).toBe(false);
+  expect(page.hadAll(actor, { ...task, toolsDigest: "a".repeat(64) }, had)).toBe(false);
+  expect(page.hadAll(actor, { ...task, detached: true }, had)).toBe(false);
+});

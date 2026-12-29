@@ -85,6 +85,7 @@ const NO_ACCOUNTS = "AMC cannot check the accounts of this folder, so it does no
 const NO_BROWSER = "AMC cannot check the records of the chats from the browser, so it does not show whose they are.";
 
 export const LOCKED = "The words of these chats are locked. Type the command in a terminal, where AMC asks for the passphrase, or set AMC_VAULT_PASSPHRASE_FILE.";
+export const LOCKED_CHAT = LOCKED.replace("these chats", "this chat");
 
 /** Names and words of chats are for a person, not for an AI that runs commands here. */
 export function assertChatPerson(workspace: string, why = "Only a person can open this list."): void {

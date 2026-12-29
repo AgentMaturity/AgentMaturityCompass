@@ -1,3 +1,7 @@
+import inquirer from "inquirer";
+import { LOCKED_CHAT } from "../src/session/chatRows.js";
+import { protectChatRecords, seedChat } from "./helpers/recordedChat.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -301,4 +305,63 @@ it("a person can check a finished chat separately and continue the earlier open 
   const checked = await sessionCommand("verify-proof", file, "--expect-auditor-key", fingerprint, "--json");
   expect(JSON.parse(checked.join(""))).toMatchObject({ ok: true, sessionId: id });
   expect(resolveLatestSession({ workspace, agentId: "default" })).toMatchObject({ ok: true, session: { sessionId: "earlier" } });
+});
+
+it.each(["ask", "goal"])("--continue recognises whether the running %s has a window of its own", command => {
+  session("previous").releaseWithoutClosing();
+  const running = session("active", { turns: 0 });
+  try {
+    if (command === "ask") {
+      running.startTurn({ trigger: "user" });
+      running.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "ONE_QUESTION" } });
+    } else {
+      running.recordLoopEvent({ kind: "delegation-started", childSessionId: "round", childRunAs: "goal-round",
+        packetId: "packet", governedAs: "default", depth: 1 });
+    }
+    expect(summarizeNativeSessions(workspace, "default")[0]).toMatchObject({ sessionId: "active", state: "active" });
+    const latest = resolveLatestSession({ workspace, agentId: "default", brokenOff: true });
+    expect(latest).toMatchObject({ ok: true, session: { sessionId: "previous" } });
+    expect(latest.newerOpen).toBe(command === "goal" ? "active" : undefined);
+  } finally { running.disposeWithoutClosing(); }
+});
+
+it.each([true, false])("session show opens protected chat words only after the person answers (terminal %s)", async terminal => {
+  clearAgentMarkersForTest();
+  await protectChatRecords(workspace);
+  const id = randomUUID();
+  seedChat(workspace, id, "What time is it?", "It is noon.");
+  lockVault(workspace);
+  const passphrase = process.env.AMC_VAULT_PASSPHRASE!;
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+  vi.stubEnv("AMC_VAULT_REMEMBER", "0");
+  const streams = [process.stdin, process.stdout].map(stream => [stream, Object.getOwnPropertyDescriptor(stream, "isTTY")] as const);
+  const exitCode = process.exitCode;
+  try {
+    for (const [stream] of streams) Object.defineProperty(stream, "isTTY", { configurable: true, value: terminal });
+    vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    const ask = vi.spyOn(inquirer, "prompt").mockResolvedValue({ passphrase });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const program = new Command().exitOverride();
+    registerSessionCommands(program);
+    await program.parseAsync(["session", "show", id], { from: "user" });
+    const words = log.mock.calls.flat().join("\n");
+    expect(ask).toHaveBeenCalledTimes(terminal ? 1 : 0);
+    expect(words).not.toContain("[text: not readable here]");
+    if (terminal) {
+      expect(words).toContain("What time is it?");
+      expect(words).toContain("It is noon.");
+      expect(words).not.toContain(LOCKED_CHAT);
+    } else {
+      expect(words).toContain(LOCKED_CHAT);
+      expect(words).not.toContain("It is noon.");
+    }
+  } finally {
+    vi.restoreAllMocks();
+    process.exitCode = exitCode;
+    for (const [stream, old] of streams) {
+      if (old) Object.defineProperty(stream, "isTTY", old);
+      else Reflect.deleteProperty(stream, "isTTY");
+    }
+  }
 });

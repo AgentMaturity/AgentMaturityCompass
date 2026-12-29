@@ -6,6 +6,7 @@ import { copyActs } from "../../../src/console/assets/chat/copyFolder.js";
 import { use } from "../../../src/console/assets/chat/menus.js";
 import { startOptions } from "../../../src/console/assets/chat/send.js";
 import { allowed } from "../../../src/console/assets/chat/bar.js";
+import { offersSmall, stillAsks, underField, wayMenuActs, wayWords } from "../../../src/console/assets/chat/ways.js";
 
 beforeEach(() => { vi.stubGlobal("location", new URL("http://localhost/console/chat")); });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -367,4 +368,51 @@ test.each([
 ])("a scheduled chat explains the result for %s and %s", (state, teardown, text) => {
   const task = { provider: "stub", history: { status: "authenticated" }, state: state === "RUNNING" ? "running" : "closed", queue: { plan: true, state, teardown } };
   expect(String(record({ task, turns: [{}], work: true }))).toContain(text);
+});
+
+const reading = ["fs.read", "ask_user", "plan_exit"];
+const scopeForChat = {
+  ...can.scope, digest: "today", ways: ["plan", "read", "ask-all"], smallChanges: true,
+  tools: [{ name: "fs.read", actionClass: "READ_ONLY" }, { name: "fs.write", actionClass: "WRITE_LOW" }],
+  chatTools: [...reading, "fs.write"]
+};
+const folderChat = (more: object) => ({ task: { ...view.ai, tools: "workspace", toolsDigest: "today", sessionId: "one", state: "idle", ...more }, events: [] });
+
+test.each([
+  ["the person's selection", { settings: { toolNames: ["fs.read"] } }, true],
+  ["a copy", { chat: folderChat({ toolNames: reading, forkedFrom: "earlier" }) }, true],
+  ["a set-up", { setup: { name: "Reports", toolNames: ["fs.read"] } }, true],
+  ["a folder with reading tools", { can: { ...can, scope: { ...scopeForChat, chatTools: reading, tools: scopeForChat.tools.slice(0, 1) } } }, true],
+  ["an agent with a plan", { can: { ...can, scope: { ...scopeForChat, chatTools: reading, ways: ["ask-all"] } } }, true],
+  ["a tool program", { chat: folderChat({ toolNames: reading, mcp: [{ id: "project:notes" }] }) }, false],
+  ["an older list", { can: { ...can, scope: { ...scopeForChat, chatTools: reading } }, chat: folderChat({ toolsDigest: "earlier" }) }, false],
+  ["a chat that can write", { chat: folderChat({ toolNames: ["fs.read", "fs.write"] }) }, false]
+] as const)("the message, button and menu follow what the tools allow for %s", (_, change, reads) => {
+  const state = { ...view, open: "one", times: [], can: { ...can, scope: scopeForChat }, ...change };
+  const current = now(state), show = vi.fn();
+  vi.stubGlobal("document", { documentElement: { dataset: { depth: "pro" } }, querySelectorAll: () => [] });
+  try {
+    expect(underField(current, "Reports")).toBe(reads ? "It only reads in Reports and changes nothing." : "It may use Reports, and asks before it changes something.");
+    expect(wayWords(current)).toBe(reads ? "Only read" : "Ask as usual");
+    expect(stillAsks(current)).toBe(reads ? "This chat can only read, so it cannot change files." : "It still asks you before each change.");
+    if (current.task) expect(offersSmall(current)).toBe(!reads);
+    wayMenuActs.way(null, null, { state, show });
+    const menu = String(show.mock.calls[0]![0]);
+    expect(menu).toContain("Only read");
+    expect(menu.includes("Ask as usual")).toBe(!reads);
+    expect(menu.includes("Small changes without a question")).toBe(!reads);
+    expect(menu).toContain("Ask before everything");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("Shift+Tab goes through the ways that a reading chat can use", async () => {
+  vi.stubGlobal("document", { documentElement: { dataset: { depth: "pro" } }, getElementById: () => null });
+  const state = { ...view, open: "one", times: [], can: { ...can, scope: scopeForChat }, chat: folderChat({ toolNames: reading }) };
+  const api = { state, draw: (change: object) => Object.assign(state, change), shut: vi.fn(), say: vi.fn() };
+  try {
+    for (const name of ["Plan first", "Ask always", "Only read", "Plan first"]) {
+      await wayMenuActs["next-way"](null, null, api);
+      expect(wayWords(now(state))).toBe(name);
+    }
+  } finally { vi.unstubAllGlobals(); }
 });

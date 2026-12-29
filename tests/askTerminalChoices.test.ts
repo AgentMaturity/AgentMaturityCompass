@@ -4,8 +4,8 @@ import type { Command } from "commander";
 import { afterEach, beforeEach, test, expect, vi } from "vitest";
 import { askHost, openKey, runAsk } from "../src/cli/ask/askRun.js";
 import { inspectNativeFirstUse, missingCredentialGuidance } from "../src/setup/nativeFirstUseGuide.js";
-import type { AgentLoopCliIo } from "../src/cli-agent-options.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
+import type { AgentLoopCliIo } from "../src/cli-agent-options.js";
 const io = vi.hoisted(() => ({
   vault: vi.fn(),
   unlock: vi.fn(),
@@ -185,7 +185,7 @@ test.each([
   [{ shape: "object", events: true }, "--events"],
   [{ shape: "object", stop: ["done"] }, "--stop"],
   [{ continue: true, from: "old" }, "--from"],
-  [{ ai: "local/model", model: "other" }, "--ai"]
+  [{ ai: "ollama/model", model: "other" }, "--ai"]
 ] as const)("conflicting options %o are explained before the question is read", async (options, flag) => {
   await runAsk(["why"], options, host);
   expect(host.error).toHaveBeenCalledWith(expect.stringContaining(flag));

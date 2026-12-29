@@ -75,7 +75,7 @@ export function anotherAddress(s, c) {
       c.host && btn(`Ask ${c.name} itself again`, { act: "addressBack", val: id, quiet: true })}`)}</section>`;
 }
 /** Under the list: a firm with a server of its own has no key from the company, so its AI stands nowhere yet. */
-export const firmServer = (s) => mayName(s) && html`<section class="${location.hash !== "#firm-server" && "pro"} block" id="firm-server"><h2>A server of your firm</h2>
+export const firmServer = (s) => mayName(s) && html`<section class="${globalThis.location?.hash !== "#firm-server" && "pro"} block" id="firm-server"><h2>A server of your firm</h2>
   <p>Some firms run a server of their own for Claude, GPT or another AI. AMC asks it in the way of the company that you pick here. Your words then leave this computer.</p>
   ${form(null, html`<label for="ai-company">Which way of asking does it speak?</label><select class="l-input" id="ai-company" name="company">${
     s.keys.companies.filter(({ host }) => !host).map(({ id, name }) => html`<option value="${id}"${id === "openai" && html` selected`}>${name}</option>`)}</select>`,
