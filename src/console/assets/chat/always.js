@@ -5,6 +5,7 @@ import { ask, why } from "../aiRules/ownYes.js";
 import { review } from "../aiRules/view.js";
 import { html } from "../look/html.js";
 import { owner } from "../self/facts.js";
+import { takeRules } from "./flow.js";
 import { over } from "./turns.js";
 import { options } from "./server.js";
 
@@ -100,7 +101,8 @@ export const everyChatActs = {
   ...signing(async (api, current) => {
     const can = await options();
     if (!current()) return;
-    api.draw({ can });
+    takeRules(api, can);
+    api.draw({});
     if (api.state.ruled.then) return api.state.ruled.then(api);
     api.toast(["reach", "pages", "ownYes"].some(kind => api.state.ruled.change[kind]) ? "AMC signed the change. It may ask you about this step again." : "AMC signed the rule. The AI goes on.");
   })

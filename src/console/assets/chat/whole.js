@@ -4,7 +4,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ask, newNumber } from "./ask.js";
 import { draft, field, keepDraft, write } from "./bar.js";
-import { now, openChat, put } from "./flow.js";
+import { now, openChat, put, sameScope } from "./flow.js";
 import { pinAlong } from "./marks.js";
 import { act, canForget, canMove, chats, goOnHere, terminalChats } from "./server.js";
 import { agent } from "./taskAddress.js";
@@ -120,12 +120,15 @@ export async function tellFull(api, id) {
 /** The chats of the terminal come after the others. Only an account on this computer gets them. */
 export async function addTerminal(api) {
   if (api.state.readOnly || !canForget(api.state.sorted)) return;
-  const digest = api.state.can?.scope?.digest;
-  const { tasks, notes, problem, readFolders } = await terminalChats().catch((error) => error.code === "NATIVE_TAMPERED" ? { tasks: [], notes: [], problem: error.message }
+  const scope = api.state.can?.scope, before = api.state.readFolders;
+  const current = () => !api.state.signedOut && sameScope(scope, api.state.can?.scope);
+  const { tasks, notes, problem, readFolders } = await terminalChats(current).catch((error) => error.code === "NATIVE_TAMPERED" ? { tasks: [], notes: [], problem: error.message }
     : { tasks: [], notes: ["AMC could not read the chats of the terminal. Load the page again."] });
-  if (api.state.signedOut || (tasks.length + notes.length === 0 && !problem && !readFolders && !api.state.readFolders)) return;
+  if (!current()) return;
+  if (tasks.length + notes.length === 0 && !problem && !readFolders && !before) return;
+  // A chat left while the list was on its way can have a newer read.
   api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes, terminalProblem: problem,
-    readFolders: digest === api.state.can?.scope?.digest ? readFolders : null });
+    readFolders: before === api.state.readFolders ? readFolders : { ...readFolders, ...api.state.readFolders } });
 }
 
 /** Stands in place of the message bar below a chat of the terminal. */
@@ -167,12 +170,17 @@ export const wholeActs = {
     // What a set-up, or the person, left out for this chat alone stays out (hadAll in src/studio/nativeTaskTools.ts).
     const { can, chat } = api.state, fewer = line && can.scope.chatTools?.some((name) => !chat.task.toolNames?.includes(name));
     if (fewer) api.draw({ next: html`${line} This chat keeps fewer tools than a new one has.` });
-    if (!line || !held) return;
-    const copy = api.state.open, rest = field()?.value ?? api.state.typed ?? "", type = (words) => { write(words); keepDraft(copy, words); api.set({ typed: words }); };
-    type(rest);
-    api.set({ way, beforePlan, tune, web });
+    // Reopening the copy already put the whole draft in the field. Only an uninterrupted opening sends it.
+    if (!line || !held || api.state.heldQuestion !== held.text) return;
+    const copy = api.state.open, rest = field()?.value ?? api.state.typed ?? "";
+    api.set({ way, beforePlan, tune, web, heldQuestion: null });
     const went = await ask(api, held.text, held.files, undefined, false, false, false, true);
-    if (went === false && api.state.open === copy) type([held.text, rest].filter(Boolean).join("\n\n"));
+    if (went === false && api.state.open === copy) {
+      const typed = [held.text, rest].filter(Boolean).join("\n\n");
+      write(typed);
+      keepDraft(copy, typed);
+      api.draw({ typed });
+    }
   },
   "copy-long": (_, __, api) => copyWhole(api, (clientRequestId) =>
     act(api.state.chat.task, "fork", { clientRequestId, whole: true, replaces: true }), { replaces: true, next: "From here the chat goes on in this copy." }),

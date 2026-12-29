@@ -21,8 +21,8 @@ import { chatLocation } from "./taskAddress.js";
 import { isPrivate } from "./private.js";
 import { along } from "./reading.js";
 import { unreadBack } from "./steer.js";
-import { alive, endsAt, joined, over, turnsOf } from "./turns.js";
-import { tellFull } from "./whole.js";
+import { alive, endsAt, joined, lastReadFolder, over, turnsOf } from "./turns.js";
+import { addTerminal, tellFull } from "./whole.js";
 
 export { available, inMenu, usable }; // where the pages of a chat look for them
 
@@ -161,7 +161,7 @@ export function stateFor(state, chat, setup = null) {
   return {
     open, chat, ai, offered: null, wishId: null, steering: false, steered: [], changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, tune: {}, servers: null, work: withWork(chat?.task), decisions: {}, notice: "",
-    submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
+    submitting: false, review: null, stopping: false, typed: draft(open), heldQuestion: null, sent: null, unread: null,
     fail: failFor(state, chat),
     times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", change: null, finding: false, web: onWeb(chat?.task), folder: null, setup: null, way: chat?.task.way, beforePlan: chat?.task.wayBefore,
     without: false, declined: null, picks: null, goOn: null, goOnEnd: null, two: null, halted: null, shortLeft: null, near: null, ...start
@@ -222,7 +222,21 @@ export async function learnMore(api) {
 /** What the person has in hand for the next message of the open chat, as far as it is not what every chat begins with. */
 function inHand(state) {
   const first = stateFor(state, state.chat, state.setup), { files, change, tune, ai, way, beforePlan, web, declined } = state;
-  return { typed: field()?.value ?? first.typed, files, change, tune, declined, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
+  return { typed: field()?.value ?? first.typed, heldQuestion: state.heldQuestion, files, change, tune, declined, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
+}
+
+export const sameScope = (one, two) => one?.digest === two?.digest && one?.ready === two?.ready;
+
+/** A list or a search can name folders that the next rules leave out. */
+export function takeRules(api, can) {
+  if (sameScope(api.state.can?.scope, can.scope)) return api.set({ can });
+  // Signing a rule here can leave the current chat open with steps from the previous rules.
+  const { chat } = api.state;
+  const clear = chat?.events?.some(event => event.readFolder);
+  api.set({ can, readFolders: null, said: null, ...(clear && {
+    chat: { ...chat, events: chat.events.map(({ readFolder, ...event }) => event) }
+  }) });
+  void addTerminal(api);
 }
 
 /** @param {string} id of the chat, or "new"
@@ -236,19 +250,25 @@ export async function openChat(api, id, how = "pushState", again = false, instea
     return api.toast("One moment. AMC still takes your last step.");
   const request = ++opening, original = api.state.sent;
   let chat = null;
-  try { if (id !== "new") chat = await read(id, 0, api.state.chat); }
+  try { if (id !== "new") chat = await read(id, 0, again.can ? null : api.state.chat); }
   catch (error) { if (error?.code !== TOO_LONG) throw error; return tellFull(api, id); }
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const { open, copyingRules } = api.state;
   // A draft for a reload includes the refused question. Under new rules it goes out separately, even when the field was cleared.
   const typed = instead && open !== id && (copyingRules === open ? field()?.value ?? api.state.typed ?? "" : draft(open) || field()?.value || false);
-  if (typed !== false) { keepDraft(id, typed); keepDraft(open, ""); }
+  const heldQuestion = copyingRules === open && !original?.there && original?.text;
+  if (typed !== false) {
+    keepDraft(id, [heldQuestion, typed].filter(Boolean).join("\n\n"));
+    keepDraft(open, "");
+  }
   const hand = again && inHand(api.state);
-  if (again.can) api.set({ can: again.can });
+  const folder = open !== id && !again.can && lastReadFolder(api.state, open);
+  if (folder && folder !== api.state.readFolders?.[open]) api.set({ readFolders: { ...api.state.readFolders, [open]: folder } });
+  if (again.can) takeRules(api, again.can);
   const start = again.start, first = stateFor(api.state, chat, start && (start.setup ?? api.state.setup));
   // The set-up supplies the AI again. The rules decide which of the person's tools and checks can stay.
-  const next = { ...first, ...(typed !== false && { typed }), ...hand, ...start, ...(start?.setup && {
+  const next = { ...first, ...(typed !== false && { typed, heldQuestion }), ...hand, ...start, ...(start?.setup && {
     settings: staying(first.settings, start.folder), ...(start.folder && !first.folder && { setup: null, folder: null, work: false })
   }) };
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
