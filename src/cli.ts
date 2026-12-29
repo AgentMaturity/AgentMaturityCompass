@@ -2185,8 +2185,10 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
   if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand);
-  if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
+  if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot)) {
+    console.error("AMC makes this folder ready. This takes a few seconds.");
     ensureInstantWorkspace(commandRoot, "default");
+  }
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
   if (path === "residency-policy" && (actionCommand.opts<{ list: boolean }>().list || !actionCommand.opts<{ region?: string }>().region)) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)

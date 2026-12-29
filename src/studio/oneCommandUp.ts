@@ -15,6 +15,7 @@ import { trustForUpstreams, waitingUpstreams } from "../gateway/folderUpstreams.
 import { loadGatewayConfig } from "../gateway/config.js";
 import { usersConfigPath } from "../auth/authApi.js";
 import { buildDashboard } from "../dashboard/build.js";
+import { agentsSetUp } from "../fleet/chosenAgent.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
 import { getRememberedVaultPassphrase, rememberEnabled, rememberedLocation, rememberedStores, rememberVaultPassphrase } from "../vault/passphraseStore.js";
@@ -194,7 +195,8 @@ function nonInteractivePassphraseError(lead?: string): Error {
 /** Keep the displayed score on the same evidence rules as Studio. Never fall back to an older level. */
 export async function printUpSummary(workspace: string, state: import("./studioState.js").StudioState,
   linked: boolean, alreadyRunning: boolean): Promise<boolean> {
-  const { currentAgent: agentId } = state;
+  // `own`: the folder has its own agent alone, and nobody gave that one a name.
+  const { currentAgent: agentId } = state, own = agentId === "default" && agentsSetUp(workspace).length < 2;
   if (!linked) {
     const host = state.host === "::1" ? "[::1]" : state.host;
     const message = alreadyRunning ? "AMC is already running in this folder." : "AMC is running.";
@@ -216,7 +218,8 @@ export async function printUpSummary(workspace: string, state: import("./studioS
         // After a change of the rules, AMC cannot check a finished question any more. It waits for nobody.
         onInvalidContext: ({ status, expiresTs }) => { incomplete ||= (status === "PENDING" || status === "QUORUM_MET") && expiresTs > Date.now(); } });
       if (incomplete) throw new Error();
-      process.stdout.write(`${agentId} has ${rows.length || "no"} ${rows.length === 1 ? "request" : "requests"} waiting for approval.\n`);
+      process.stdout.write(own ? `${rows.length === 0 ? "Nothing waits" : rows.length === 1 ? "1 question waits" : `${rows.length} questions wait`} for your yes.\n`
+        : `${agentId} has ${rows.length || "no"} ${rows.length === 1 ? "request" : "requests"} waiting for approval.\n`);
     } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }
     let score = "not checked yet.";
     let step = latest ? "" : " To score this folder: amc run";
@@ -232,7 +235,7 @@ export async function printUpSummary(workspace: string, state: import("./studioS
         score = "unavailable. Check the records with amc verify";
       } else step = " To score this folder: amc run";
     }
-    process.stdout.write(`Latest score for ${agentId}: ${score}${step}\n`);
+    process.stdout.write(`Latest score${own ? "" : ` for ${agentId}`}: ${score}${step}\n`);
   }
   if (!linked) process.stdout.write("To stop AMC, type amc down. More addresses: amc status.\n");
   return !!latest;
