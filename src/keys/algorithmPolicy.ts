@@ -115,8 +115,7 @@ const memoKeyOf = (algorithm: SigningAlgorithm, message: Uint8Array, publicKeyPe
   ? createHash("sha256").update(`${algorithm}\0${publicKeyPem.length}\0${publicKeyPem}\0${message.byteLength}\0`).update(message).update(signature).digest("hex") : null;
 
 function remember(memoKey: string | null, result: boolean): void {
-  if (memoKey === null) return;
-  if (verified.size >= MAX_MEMO_ENTRIES) verified.clear();
+  if (memoKey === null || verified.size >= MAX_MEMO_ENTRIES) return;
   verified.set(memoKey, result);
 }
 
@@ -126,6 +125,7 @@ function remember(memoKey: string | null, result: boolean): void {
  * Null when there is nothing to start; otherwise the promise ends with the check and never fails.
  */
 export function verifyAhead(message: Uint8Array, publicKeyPem: string, signature: Uint8Array): Promise<void> | null {
+  if (verified.size >= MAX_MEMO_ENTRIES) return null;
   const parsed = parsedKey(publicKeyPem);
   if (parsed?.algorithm !== "ed25519" || !canonicalEncoding("ed25519", signature)) return null;
   const memoKey = memoKeyOf("ed25519", message, publicKeyPem, signature);
@@ -134,9 +134,9 @@ export function verifyAhead(message: Uint8Array, publicKeyPem: string, signature
 }
 
 const MAX_MEMO_MESSAGE = 4096;
-const MAX_MEMO_ENTRIES = 100_000;
+// Room for 300,000 rows plus receipts and seals. About 97 MiB at capacity on Node 22, retained across scans.
+const MAX_MEMO_ENTRIES = 900_000;
 const verified = new Map<string, boolean>();
-// ponytail: unbounded churn is cut by clearing at MAX entries; an LRU if a workload ever cycles past it.
 const parsedKeys = new Map<string, { algorithm: SigningAlgorithm; key: KeyObject } | null>();
 /** The key object for a PEM text, parsed once: identity and DER are pure functions of the text. */
 function parsedKey(publicKeyPem: string): { algorithm: SigningAlgorithm; key: KeyObject } | null {

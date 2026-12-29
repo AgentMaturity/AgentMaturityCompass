@@ -8,7 +8,8 @@ import type { EvidenceEvent } from "../../types.js";
  * in any column gives another mark, so the hash is calculated again. The caller still checks the chain and the signature.
  */
 const right = new Map<string, boolean>();
-const MAX_ROWS = 200_000;
+// Keep a full pass over 300,000 rows plus some new arrivals. About 34 MiB at capacity on Node 22.
+const MAX_ROWS = 320_000;
 
 const parsedRows = new WeakMap<object, { readonly json: string; readonly value: unknown }>();
 
@@ -39,8 +40,6 @@ export function rowMark(row: EvidenceEvent): string | null {
 export const knownRight = (mark: string | null): boolean | undefined => mark === null ? undefined : right.get(mark);
 
 export function rememberRight(mark: string | null, clearMetadata: boolean): void {
-  if (mark === null) return;
-  // ponytail: emptied when full, like the memory for signatures (keys/algorithmPolicy.ts); oldest-first if one program ever cycles past it.
-  if (right.size >= MAX_ROWS) right.clear();
+  if (mark === null || right.size >= MAX_ROWS) return;
   right.set(mark, clearMetadata);
 }
