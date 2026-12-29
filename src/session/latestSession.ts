@@ -26,7 +26,7 @@ import { assertSessionOwnerAvailable, readSessionWriter } from "./sessionOwnersh
 import { assertSessionContinuationControls, SessionContinuationControlRefused } from "./sessionContinuationControls.js";
 import { extractEnvelope } from "./sessionTypes.js";
 import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
-import { NOBODY_AT_TERMINAL } from "../vault/nobodyHere.js";
+import { NOBODY_AT_TERMINAL, ONE_QUESTION } from "../vault/nobodyHere.js";
 import type { EvidenceEvent } from "../types.js";
 
 type NativeSessionState = "released" | "active" | "sealed" | "interrupted" | "unknown";
@@ -96,9 +96,10 @@ export type LatestSessionResult =
       readonly skipped: readonly { readonly sessionId: string; readonly reason: string }[];
     };
 
-/** A helper of another chat, or what a script asks. No person has it open in a window. */
+const NO_WINDOW: ReadonlySet<unknown> = new Set([NOBODY_AT_TERMINAL, ONE_QUESTION]);
+/** A helper of another chat, what a script asks, or one question of `amc ask`. No person has it open in a window. */
 function inNoWindow(history: SessionEventHistory, id: string): boolean {
-  if (history.events.some(row => row.session_id === id && row.event_type === "audit" && (JSON.parse(row.meta_json) as { auditType?: unknown }).auditType === NOBODY_AT_TERMINAL)) return true;
+  if (history.events.some(row => row.session_id === id && row.event_type === "audit" && NO_WINDOW.has((JSON.parse(row.meta_json) as { auditType?: unknown }).auditType))) return true;
   try { assertSessionContinuationControls(history, id); return false; }
   catch (error) { return error instanceof SessionContinuationControlRefused && error.code === "DELEGATED_SESSION"; }
 }

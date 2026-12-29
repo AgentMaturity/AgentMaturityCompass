@@ -203,6 +203,17 @@ describe("amc chat --set", () => {
     expect(problems).toEqual([sentence, "failed"]);
   });
 
+  test("opening a chat again keeps the answer length, step limit and choice to never shorten", async () => {
+    seedChat(at.project, "session-1", "Hello", "OK");
+    const start = await chat(["Hello"], { set: ["chat.max-tokens=short", "chat.steps=7", "chat.shorten=never"] });
+    const again = await chat(["Again"], { session: "session-1" });
+    for (const turn of [start, again]) {
+      expect(flagIn(turn, "--max-tokens")).toEqual(["2048"]);
+      expect(flagIn(turn, "--max-steps")).toEqual(["7"]);
+      expect(turn.runs[0]).toContain("--no-auto-compact");
+    }
+  });
+
   test("says before the first question what it cannot do", async () => {
     const { runs, problems } = await chat(["Hello"], { set: ["chat.efort=high"] });
     expect([runs, problems]).toEqual([[], ["AMC has no setting with the name chat.efort. Did you mean chat.effort?", "failed"]]);

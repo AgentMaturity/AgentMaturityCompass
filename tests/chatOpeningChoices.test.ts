@@ -1,5 +1,10 @@
-import { existsSync, statSync, writeFileSync } from "node:fs";
-import { expect, test, vi } from "vitest";
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startingToolsConfig } from "../src/setup/startingRules.js";
+import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
+import { initWorkspace } from "../src/workspace.js";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { createChatClipboard } from "../src/setup/nativeChatClipboard.js";
 import { sessionDetailLines, whyNoAnswer } from "../src/setup/nativeChatFailure.js";
 import { chatBegun, isPrivateChat, openingOf } from "../src/setup/nativeChatOpening.js";
@@ -372,15 +377,34 @@ test("a browser chat goes on at the terminal with the same limits and read-only 
     "--max-delegation-depth=1", "--max-active-children=2", "--delegate-scope=READ_ONLY", "--delegate-stop=timeout-ms:240000"]);
 });
 
+function pageWithTools() {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-page-tools-")));
+  onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated", startingRules: true });
+  const { digestSha256: toolsDigest, config } = loadVerifiedToolsConfigSnapshot(workspace);
+  const page = { taskId: "page", sessionId: "talk", principalId: "studio-test:owner", agentId: "default",
+    provider: "ollama", model: "local", tools: "workspace", toolsDigest, maxSteps: 5, maxTokens: 100, way: "ask-all",
+    settings: { commandMinutes: 3, commandOutputKb: 64, temperature: 0, stop: ["end"], autoCompact: false },
+    mcp: [{ id: "project:docs", sha256: "a".repeat(64) }] };
+  const choose = (toolNames: string[]) => io.tasks.mockReturnValue([{ ...page, toolNames }]);
+  choose(["fs.read", "ls"]);
+  return { workspace, choose, all: config!.tools.allowedTools.map(tool => tool.name) };
+}
+
 test.each(["ollama", "anthropic"])("a page chat with selected file tools keeps them in a terminal copy with %s", provider => {
-  io.tasks.mockReturnValue([{ taskId: "page", sessionId: "talk", provider: "ollama", model: "local", tools: "workspace",
-    toolNames: ["fs.read", "ls"], maxSteps: 5, maxTokens: 100, way: "ask-all" }]);
-  const copy = openingOf({ workspace: root, session: "page", provider }, root);
-  expect(copy.options.approvalMode).toBe("untrusted");
-  expect(copy.saved).toMatchObject({ tools: "workspace", onlyTools: "fs.read,ls", maxSteps: "5" });
-  // The length of an answer fits one model.
-  expect(copy.saved!.maxTokens).toBe(provider === "ollama" ? "100" : undefined);
-  expect(openingOf({ workspace: root, session: "page", provider: "ollama", model: "other" }, root).saved!.maxTokens).toBeUndefined();
+  const { workspace } = pageWithTools();
+  const typed = { workspace, session: "page", provider };
+  const copy = openingOf(typed, workspace);
+  expect(copy).toMatchObject({ copy: true, options: { approvalMode: "untrusted", forkFrom: "talk", provider } });
+  const limits = { tools: "workspace", onlyTools: "fs.read,ls", maxSteps: "5", commandMinutes: "3", commandOutputKb: "64",
+    stop: "end", servers: [{ name: "project:docs", sha256: "a".repeat(64) }] };
+  const kept = { ...limits, provider: "ollama", model: "local", temperature: "0", autoCompact: false };
+  expect(copy.saved).toEqual(provider === "ollama" ? { ...kept, maxTokens: "100" } : limits);
+  expect(copy.written).toBe(provider === "ollama" ? undefined : true);
+  expect(openingOf({ ...typed, model: "other" }, workspace).saved).toEqual(provider === "ollama" ? kept : limits);
+  const withoutTools = openingOf({ ...typed, tools: "none" }, workspace);
+  expect(withoutTools.options.tools).toBe("none");
+  expect(withoutTools.saved?.onlyTools).toBeUndefined();
 });
 
 test("a copy takes finished answers and restores plan mode from the latest turn", () => {
@@ -398,4 +422,22 @@ test("a copy takes finished answers and restores plan mode from the latest turn"
   expect(copyFlags("whole")).toEqual(["--fork-finished"]);
   expect(copyFlags("words")).toEqual(["--fork-finished", "--fork-words"]);
   expect(copyFlags("written")).toEqual(["--fork-finished", "--fork-words", "--leave-steps"]);
+});
+
+test("a page chat keeps only selected tools still on the signed list", () => {
+  const { workspace, choose, all } = pageWithTools();
+  const saved = () => chatBegun(workspace, "page").settings;
+  expect(saved()?.onlyTools).toBe("fs.read,ls");
+  choose(all);
+  expect(saved()?.onlyTools).toBeUndefined();
+  const { tools } = startingToolsConfig();
+  const { sigPath } = initToolsConfig(workspace, { tools: { ...tools, allowedTools: tools.allowedTools.filter(tool => tool.name !== "ls") } });
+  choose(["fs.read", "ls"]);
+  expect(saved()?.onlyTools).toBe("fs.read");
+  choose(["ls"]);
+  expect(saved).toThrow("None of the tools");
+  choose(["fs.read"]);
+  writeFileSync(sigPath, "invalid");
+  expect(loadVerifiedToolsConfigSnapshot(workspace).signatureValid).toBe(false);
+  expect(saved()?.onlyTools).toBeUndefined();
 });

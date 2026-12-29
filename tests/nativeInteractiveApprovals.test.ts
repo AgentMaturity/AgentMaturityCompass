@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EventEmitter } from "node:events";
@@ -6,7 +6,9 @@ import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { withWorkingYes } from "../src/setup/startingRules.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { getAgentPaths } from "../src/fleet/paths.js";
 import { writeAnchoredRun } from "./helpers/sealedRun.js";
 import { writeProvenancedAssuranceReport } from "./helpers/provenancedAssurance.js";
@@ -16,7 +18,7 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { approvalStatusPayload, createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
 import { getApprovalInboxItem } from "../src/approvals/approvalInbox.js";
 import { approvalConsumptionPaths, inspectApprovalChainIntegrity, listApprovalDecisions } from "../src/approvals/approvalChainStore.js";
-import { initUsersConfig, createSession, revokeSessionByToken } from "../src/auth/authApi.js";
+import { addUser, initUsersConfig, createSession, revokeSessionByToken } from "../src/auth/authApi.js";
 import { readNativeApprovalActor } from "../src/setup/nativeApprovalIdentity.js";
 import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractiveApprovals.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
@@ -31,10 +33,11 @@ afterEach(() => {
   if (oldPassphrase === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = oldPassphrase;
   vi.restoreAllMocks();
 });
-function fixture(agentId = "default", initiator?: string, withAssurance = false) {
-  const workspace = mkdtempSync(join(tmpdir(), "amc-native-approval-")); roots.push(workspace);
+function fixture(agentId = "default", initiator?: string, withAssurance = false, twoPeople = false) {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-native-approval-"))); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId, trustBoundaryMode: "isolated" });
-  initActionPolicy(workspace); initToolsConfig(workspace); initBudgets(workspace, agentId);
+  if (twoPeople) writeRuntimeFirewallPolicy({ workspace, mode: "warn" });
+  initActionPolicy(workspace, twoPeople ? withWorkingYes(defaultActionPolicy()) : undefined); initToolsConfig(workspace); initBudgets(workspace, agentId);
   if (withAssurance) {
     const policy = defaultApprovalPolicy();
     policy.approvalPolicy.actionClasses.WRITE_LOW!.requireAssurancePacks = { unsafe_tooling: { minScore: 90, maxSucceeded: 0 } };
@@ -43,6 +46,7 @@ function fixture(agentId = "default", initiator?: string, withAssurance = false)
   const approvalId = `apr_${randomUUID()}`;
   const created = createApprovalForIntent({ workspace, agentId, intentId: approvalId,
     toolName: "fs.write", actionClass: "WRITE_LOW", requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium",
+    ...(twoPeople && { quorumFloor: { requiredApprovals: 2, requireDistinctUsers: true } }),
     intentPayload: { toolName: "fs.write", rawArguments: '{"path":"notes.txt"}' }, ...(initiator === undefined ? {} : { initiator }) });
   const approvalRequestId = created.request.approvalRequestId;
   const item = getApprovalInboxItem({ workspace, agentId, approvalRequestId });
@@ -226,5 +230,70 @@ describe("native approvals retain authenticated authority and exact request bind
     await started; await helper.close(); late("approve");
     expect(signal?.aborted).toBe(true);
     expect(listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId })).toEqual([]);
+  });
+
+  it.each([["alice", "before"], ["beth", "before"], ["alice", "during"]] as const)(
+    "counts a yes from %s once when alice answers on the page %s the terminal decision", async (who, when) => {
+    const { workspace, approvalId, approvalRequestId, item } = fixture("default", "os-account", false, true);
+    const alice = initUsersConfig({ workspace, username: "alice", password: randomUUID() }).owner;
+    const beth = addUser({ workspace, username: "beth", password: randomUUID(), roles: ["APPROVER"] });
+    const tokenFile = join(workspace, "reviewer-session.txt"), child = childFixture();
+    writeFileSync(tokenFile, createSession({ workspace, user: who === "alice" ? alice : beth }).token, { mode: 0o600 });
+    const logs: string[] = [], errors: string[] = [], answers = ["y", tokenFile, "reviewed"];
+    const pageYes = () => decideApprovalForIntent({ workspace, agentId: "default", approvalId: approvalRequestId,
+      decision: "APPROVED", mode: "EXECUTE", reviewerAuthentication: "authenticated", reason: "reviewed",
+      username: alice.username, userId: alice.userId, userRoles: alice.roles, expectedRequestDigestSha256: item.requestBindingDigestSha256 });
+    const helper = createNativeInteractiveApprovals({ child, workspace, entry: resolve("dist/cli.js"),
+      question: async () => {
+        if (when === "before" && answers.length === 3) pageYes();
+        // After the last prompt the terminal starts the reviewer command before yielding to the next event.
+        if (when === "during" && answers.length === 1) setImmediate(pageYes);
+        return answers.shift() ?? null;
+      },
+      log: line => logs.push(line), error: line => errors.push(line) });
+    child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId, approvalRequestId,
+      call: { toolName: "fs.write", rawArguments: '{"path":"notes.txt"}' } });
+    try {
+      await vi.waitFor(() => expect(errors.length > 0 || logs.some(line => /You said yes|AMC recorded your yes/.test(line))).toBe(true), { timeout: 20_000 });
+      expect(errors).toEqual([]);
+      expect(child.kill).not.toHaveBeenCalled();
+      const after = getApprovalInboxItem({ workspace, agentId: "default", approvalRequestId });
+      if (who === "alice") {
+        expect(logs).toContain("You said yes to this already. It runs when another person says yes too.");
+        expect(answers).toEqual(when === "before" ? ["reviewed"] : []);
+        expect(after.status).toBe("PENDING");
+        expect(after.decisions.map(row => row.userId)).toEqual([alice.userId]);
+      } else {
+        expect(logs).toContainEqual(expect.stringContaining("AMC recorded your yes."));
+        expect(after.status).toBe("QUORUM_MET");
+        expect(after.decisions.map(row => row.userId)).toEqual([alice.userId, beth.userId]);
+      }
+    } finally { await helper.close(); }
+  });
+
+  it.each(["f", "n", "y"])("a shared question needs a signed answer with a reason after %s", async key => {
+    const { workspace, approvalId, approvalRequestId } = fixture("default", "os-account", false, true);
+    const user = initUsersConfig({ workspace, username: "alice", password: randomUUID() }).owner;
+    addUser({ workspace, username: "beth", password: randomUUID(), roles: ["APPROVER"] });
+    const tokenFile = join(workspace, "reviewer-session.txt"), child = childFixture(), leave = vi.fn();
+    writeFileSync(tokenFile, createSession({ workspace, user }).token, { mode: 0o600 });
+    const answers = [key, tokenFile, "/exit"], question = vi.fn(async (_prompt: string) => answers.shift() ?? null);
+    const logs: string[] = [], errors: string[] = [];
+    const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused-cli.js", question, leave,
+      log: line => logs.push(line), error: line => errors.push(line) });
+    child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId, approvalRequestId,
+      call: { toolName: "fs.write", rawArguments: '{"path":"notes.txt"}' } });
+    try {
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledWith("SIGINT"));
+      expect(question.mock.calls[0]?.[0]).toContain("Type y to approve, n to deny, or cancel");
+      if (key === "f") {
+        expect(errors).toEqual(["This step needs more than one person each time. AMC stopped this turn without your answer."]);
+        expect(leave).not.toHaveBeenCalled();
+      } else {
+        expect(leave).toHaveBeenCalledOnce();
+        expect(logs).toContain("This answer needs a reason. AMC recorded no answer. Leaving the chat.");
+      }
+      expect(listApprovalDecisions({ workspace, agentId: "default", approvalRequestId })).toEqual([]);
+    } finally { await helper.close(); }
   });
 });

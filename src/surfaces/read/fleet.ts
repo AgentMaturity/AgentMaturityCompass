@@ -2,7 +2,7 @@
 import { nameOf, quietWeek, many, type Answer, type Look } from "./look.js";
 
 export function readFleet(look: Look): Answer {
-  const agents = look.agents(), week = look.week(), open = { label: "Open all agents", page: "./fleet", command: "fleet status" }, add = { label: "Connect an agent", page: "./connect?what=agent", command: "agent add" };
+  const agents = look.agents(), week = look.week(), open = { label: "Open all agents", page: "./fleet", command: "fleet status --inventory" }, add = { label: "Connect an agent", page: "./connect?what=agent", command: "agent add" };
   const rows = agents.map((id) => ({ id, ...(week?.get(id) ?? quietWeek()), waiting: look.waiting(id), stopped: look.stopped(id) }));
   const working = rows.filter((row) => row.working && !row.stopped), waiting = rows.filter((row) => row.waiting > 0), stopped = rows.filter((row) => row.stopped);
   const names = (some: typeof rows): string => look.sees === "counts" ? String(some.length) : some.length === 0 ? "Nobody"

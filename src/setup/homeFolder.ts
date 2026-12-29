@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync } from "nod
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkpointRootInWorkspace } from "../catalog/compiler/activate.js";
-import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 
 /** Resolve before the CLI looks for a vault or an agent in the home directory. */
@@ -37,8 +37,9 @@ export function homeFolder(command: string, cwd = process.cwd()): string | null 
 
 /** The nearest folder above that this person set up for AMC. The home folder and what is above it do not count. */
 function folderAbove(cwd: string): string | null {
-  const home = realpathSync(homedir());
-  for (let at = dirname(realpathSync(cwd)); at !== home && at !== dirname(at); at = dirname(at)) {
+  const home = realpathSync(homedir()), here = realpathSync(cwd);
+  if (here === home) return null;
+  for (let at = dirname(here); at !== home && at !== dirname(at); at = dirname(at)) {
     try {
       const amc = lstatSync(join(at, ".amc"));
       if (amc.isDirectory() && (!process.getuid || amc.uid === process.getuid()) && lstatSync(join(at, ".amc/amc.config.yaml")).isFile()) return at;
@@ -52,16 +53,27 @@ const NAMES_A_FILE = /^--(?:validation-config|extension|credentials-home|credent
 
 /** Where the command works, or null for the folder it was typed in. A person at a terminal hears it from home, and is asked before a second AMC begins below a first one. */
 export async function workFolder(command: string, cwd = process.cwd()): Promise<string | null> {
-  const own = homeFolder(command, cwd), person = ["chat","menu","up"].includes(command) && process.stdout.isTTY === true && interactiveOperator({ workspace: cwd }).ok;
+  const own = homeFolder(command, cwd), asksAi = command === "ask" || command === "review";
+  const automation = asksAi || ["pass make", "pass list", "pass end"].includes(command);
+  const person = (automation || (["chat","menu","up"].includes(command) && process.stdout.isTTY === true)) && interactiveOperator({ workspace: cwd }).ok;
   if (own !== null) {
     if (person && command !== "up") console.log(`You are in your home folder, so AMC works in ~/${basename(own)}. For a project, type amc in its folder.`); // amc up names its folder itself
     return own;
   }
-  const above = person && !existsSync(join(cwd, ".amc")) && !process.argv.some(word => NAMES_A_FILE.test(word)) ? folderAbove(cwd) : null;
+  const above = (automation || (person && !process.argv.some(word => NAMES_A_FILE.test(word)))) && !existsSync(join(cwd, ".amc")) ? folderAbove(cwd) : null;
   if (above === null) return null;
+  // With a proxy, the process that asks the AI also asks about the folder, once.
+  if (asksAi && (await import("../cli/throughProxy.js")).proxyEnvironment(cwd) !== process.env) return null;
+  const note = `${dirname(realpathSync(cwd)) === above ? "The" : "A"} folder above, ${oneLineText(basename(above))}, has AMC already.`;
+  if (!person) {
+    process.stderr.write(`${note} AMC stays in this folder.\n`);
+    return null;
+  }
   try {
-    const { there } = await (await import("inquirer")).default.prompt<{ there: boolean }>([{ type: "confirm", name: "there", default: true,
-      message: `${dirname(realpathSync(cwd)) === above ? "The" : "A"} folder above, ${escapeTerminalControls(basename(above))}, has AMC already. Work there?` }]);
+    const { default: inquirer } = await import("inquirer");
+    const ask = automation ? inquirer.createPromptModule({ input: process.stdin, output: process.stderr }) : inquirer.prompt;
+    const files = asksAi ? " AMC would look for files there." : "";
+    const { there } = await ask<{ there: boolean }>([{ type: "confirm", name: "there", default: true, message: `${note}${files} Work there?` }]);
     return there ? above : null;
-  } catch { console.log("Nothing was started."); return process.exit(0); } // Ctrl+C
+  } catch { (automation ? process.stderr : process.stdout).write("Nothing was started.\n"); return process.exit(0); } // Ctrl+C
 }

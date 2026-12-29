@@ -1,9 +1,10 @@
+import { findAi } from "../src/cli/ask/askAi.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { providerWithKeyInEnv, resolveChatSetup, workspaceModelFamilies, type ChatSetupDeps } from "../src/setup/nativeChatSetup.js";
-import { choiceLabel } from "../src/setup/nativeFirstUseGuide.js";
+import { choiceLabel, companyNamed, inspectNativeFirstUse } from "../src/setup/nativeFirstUseGuide.js";
 import type { NativeFirstUseGuide } from "../src/setup/nativeFirstUseGuide.js";
 
 const guide = (status: NativeFirstUseGuide["status"], ref: string | null = null) => ({ status, credential: ref === null ? null : { ref } } as unknown as NativeFirstUseGuide);
@@ -104,4 +105,27 @@ describe("chat setup never dead-ends on provider, model or key", () => {
     expect(choiceLabel("llamacpp")).not.toMatch(/server server/);
     expect(choiceLabel("llamacpp")).toContain("llama.cpp server");
   });
+});
+
+it.each([["LM-Studio", "lmstudio"], ["lm_studio", "lmstudio"], ["llama cpp", "llamacpp"], ["gtp", null]])("recognises the company name %s", (typed, expected) => {
+  expect(companyNamed(typed!)).toBe(expected);
+});
+
+it("an unknown company asks for a choice even when the usual AI can answer", async () => {
+  const usual = vi.fn(async () => [{ provider: "ollama", model: "local", name: "Local" }]);
+  const choose = vi.fn(async () => ({ provider: "ollama", model: "chosen" }));
+  const t = deps({ usual, choose });
+  const result = await resolveChatSetup({ workspace: "/ws", provider: "gtp", model: "old" }, t.deps);
+  expect(t.lines[0]).toContain('AMC does not know the company "gtp"');
+  expect(choose).toHaveBeenCalledExactlyOnceWith({ workspace: "/ws", provider: undefined, model: undefined }, true);
+  expect(usual).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ provider: "ollama", model: "chosen" });
+});
+
+it("without a chooser the guide and amc ask name the unknown company", async () => {
+  const t = deps({ inspect: inspectNativeFirstUse });
+  const given = { workspace: process.cwd(), agentId: "default", provider: "gtp" };
+  await expect(resolveChatSetup(given, t.deps)).resolves.toMatchObject({ provider: "gtp", guide: { code: "PROVIDER_UNSUPPORTED" } });
+  await expect(findAi(given, t.deps)).rejects.toThrow('AMC does not know the AI company "gtp"');
+  expect(t.asked).toEqual([]);
 });

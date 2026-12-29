@@ -159,7 +159,7 @@ export function registerAcpCommands(program: Command): void {
           ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
           ...(leaseToken ? { leaseToken } : {}),
           ...(initiator ? { initiator } : {}),
-          ...(compaction === undefined ? {} : { compaction }),
+          ...(compaction === undefined ? {} : { compaction }), ...(opts.autoCompact !== false || opts.contextWindow === undefined ? {} : { contextWindow: opts.contextWindow }),
           workspace: process.cwd(),
           agentId: opts.agentId,
           providerId: opts.provider,

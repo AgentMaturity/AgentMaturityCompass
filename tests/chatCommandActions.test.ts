@@ -271,8 +271,11 @@ test("a pull request draft prints the destination or a repair without sending an
       url: "page",
       problem: null
     });
+  await pr.run("", { ...view, sessionId: null });
+  expect(io.draft).toHaveBeenCalledWith(view.workspace, null);
+  expect(lines.join(" ")).toMatch(/no branch.*git status/);
   await pr.run("", view);
-  await pr.run("", view);
+  expect(io.draft).toHaveBeenCalledWith(view.workspace, view.sessionId);
   expect(lines.join(" ")).toMatch(/no branch.*git status.*first.*second.*git.local.*pat.*docs.*git push.*page/);
   expect(lines.join("")).not.toContain("\x1b");
   expect(io.push).not.toHaveBeenCalled();

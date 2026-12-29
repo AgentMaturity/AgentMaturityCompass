@@ -138,10 +138,10 @@ async function review(name: string, opts: { accept?: string; reject?: string; js
   if (opts.accept !== undefined && opts.reject !== undefined) throw new Error("Give --accept or --reject, not both.");
   if (tree === null) throw new Error("This skill has no tree digest (too large or unreadable), so it cannot be reviewed.");
   if ((opts.accept ?? opts.reject) !== tree) throw new Error(`The digest you gave is not this skill's current digest (${tree}). Run amc skills review ${name} again and read it as it is now.`);
-  const refused = await person(process.cwd(), decision === "accepted" ? "accept" : "reject", `${decision === "accepted" ? "accept" : "reject"} skill ${clean(name)} at this digest`);
+  const refused = await person(process.cwd(), decision === "accepted" ? "accept" : "reject", `${decision === "accepted" ? "accept" : "reject"} skill ${clean(name)} as it is now`, "amc skills review");
   if (refused !== null) throw new Error(refused);
   const record = recordSkillReview({ name, sourcePath: skill.directory ?? skill.sourcePath, treeSha256: tree, decision }, process.cwd());
-  console.log(opts.json ? JSON.stringify({ ok: true, review: record }, null, 2) : `Recorded: ${decision} ${clean(name)} at digest ${tree}. A change to any of its files needs a new review.`);
+  console.log(opts.json ? JSON.stringify({ ok: true, review: record }, null, 2) : `Recorded: ${decision} ${clean(name)}. A change to any of its files needs a new review.`);
 }
 
 /** Shows a skill, and names the files of it that AMC did not print. */

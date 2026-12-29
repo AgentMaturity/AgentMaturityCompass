@@ -8,7 +8,7 @@ import { runningStudioBridgeBase } from "../../studio/studioBridge.js";
 import { SURFACE_WORDS, SURFACES, surfaceText, type Surface, type SurfaceCard, type SurfaceStep } from "../../surfaces/card.js";
 import { surfaceCard, surfaceCards } from "../../surfaces/surfaceCards.js";
 import { openExternalUrl } from "../../utils/openExternalUrl.js";
-import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { escapeTerminalControls, oneLineText } from "../../utils/terminalEscape.js";
 import { passportPolicyPath } from "../../passport/passportStore.js";
 import { pathExists } from "../../utils/fs.js";
 import { when } from "../nativeInteractiveNavigation.js";
@@ -32,7 +32,13 @@ async function forTheAi({ workspace }: ChatCommandView, { surface, agentId }: Su
 /** The page asks who is there. A link that signs in comes only from `amc up` in a terminal, for somebody alone in this folder. */
 async function openPage({ workspace, say, log, question, amc }: ChatCommandView, page: string): Promise<void> {
   const users = pathExists(usersConfigPath(workspace)) ? listVerifiedUsers(workspace).users : [];
-  if (users.length === 0 || firstPerson(users) !== undefined) { say("The page has to know you first. Type this in another terminal window. It opens AMC there and gives you a link that signs you in:"); log("  amc up"); return; }
+  if (users.length === 0 || firstPerson(users) !== undefined) {
+    say("To sign in, type this in another terminal window and follow the link.");
+    log("  amc up");
+    if (page === "./a4?new=1") say("On the page, choose Agents, then New agent.");
+    if (page.startsWith("./agent-rules?")) say("Open this agent on the page to give it rules of its own.");
+    return;
+  }
   if (runningStudioBridgeBase(workspace) === null) {
     if ((await question("The page needs AMC to run on this computer. Start it now? Type y (Enter leaves): "))?.trim().toLowerCase() !== "y") { say("Nothing was started."); return; }
     await amc(["up", "--no-baseline"]);
@@ -49,15 +55,64 @@ async function runStep({ amc, say }: ChatCommandView, command: string, quiet: bo
   const { code, stdout, cancelRequested } = await amc(asAmcCalls(command.trim().split(/\s+/))), lines = escapeTerminalControls(stripVTControlCharacters(stdout)).trim().split("\n");
   if (cancelRequested) { say("Stopped."); return false; }
   if (!quiet || code !== 0) {
-    lines.slice(0, 40).forEach(line => { say(line); });
-    if (lines.length > 40) say(`${lines.length - 40} more lines. All of it: amc ${escapeTerminalControls(command)}`);
+    // The last lines of `leaves` say what actually went out, and what AMC cannot see.
+    const shown = command === "leaves" ? lines : lines.slice(0, 40), left = lines.length - shown.length;
+    shown.forEach(line => { say(line); });
+    if (left > 0) say(`${left} more ${left === 1 ? "line" : "lines"}. All of it: amc ${escapeTerminalControls(command)}`);
   }
   if (code !== 0) say(`AMC could not do this here. The same in another window: amc ${escapeTerminalControls(command)}`);
   return code === 0;
 }
 
-/** A step with a word such as <name> in it needs something that only the person knows. These commands ask the person themselves, which only their own window can do. */
-const runsHere = (command: string): boolean => !/[<>"'[\]]|^(?:vault unlock|agent add|approvals|leaves|init|passport verify)\b/.test(command);
+/** These commands need a terminal of their own to ask questions. */
+const needsTerminal: readonly [string, string][] = [
+  ["trust pin-monitor", "Compare the key with your own copy before you confirm it. Then measure or test again."],
+  ["improve", "Answer a few questions about this agent to get ideas for improving it."],
+  ["agent add", "AMC asks for the agent's name, its job and its AI."],
+  ["vault unlock", "AMC checks the password of this folder. The key store closes again when the command ends."],
+  ["approvals", "Read each step and choose whether the agent may take it."],
+  ["init", "Set up this folder first so AMC can sign what it records."],
+  ["passport verify", "Replace <file> with the name of the passport you received."]
+];
+
+/** The names and last activity from `amc fleet status --inventory`, one agent per line. */
+async function allAgents({ workspace, say }: ChatCommandView): Promise<void> {
+  const { buildFleetInventory } = await import("../../fleet/inventory.js");
+  const { agents, lastSeenKnown } = await buildFleetInventory(workspace, { light: true });
+  if (!agents.length) say("No agent is listed yet. Choose Connect an agent in /fleet.");
+  for (const { agentName, agentId, lastSeenTs } of agents) {
+    const last = !lastSeenKnown ? "last activity unknown" : lastSeenTs === null ? "no work recorded" : `last seen ${when(lastSeenTs, Date.now())}`;
+    say(`${oneLineText(agentName ?? agentId)} · ${last}`);
+  }
+}
+
+function savedPassport({ say, agentId }: ChatCommandView): void {
+  say(`AMC already saved ${oneLineText(agentId)}.amcpass in this folder.`);
+  say("When sharing it, include the files with .sha256 and .sigstore.json after this name if they are there.");
+}
+
+/** The question with no record, from the same checked measurement as the Score page. */
+async function missingRecord({ workspace, agentId, say }: ChatCommandView): Promise<void> {
+  const { agentAssessmentStatus } = await import("../../studio/agentAssessment.js");
+  const coverage = agentAssessmentStatus(workspace, agentId).latest?.coverage;
+  if (!coverage) { say("AMC cannot check the questions of this measurement. Type /score and measure again."); return; }
+  say(`AMC has a record for ${coverage.matched} of ${coverage.total} questions.`);
+  if (typeof coverage.gap?.title === "string") say(`This question needs a record. ${oneLineText(coverage.gap.title)}`);
+  say("Answers alone do not count. Ask the agent to do real work with tools, then measure again with /score.");
+}
+
+/** Read the same report as the command without saving a file in the folder. */
+async function missingRules({ workspace, agentId, say }: ChatCommandView): Promise<void> {
+  const { generateComplianceReport } = await import("../../compliance/complianceEngine.js");
+  const report = generateComplianceReport({ workspace, agentId, framework: "EU_AI_ACT", window: "30d" });
+  if (!report.configTrusted) { say("AMC cannot check the list of rules. Ask an owner to look at it."); return; }
+  say("EU AI Act, last 30 days. AMC cannot tell which rules apply to you. This is no legal advice.");
+  for (const point of report.categories) {
+    if (point.status === "SATISFIED") continue;
+    say(`${point.status === "MISSING" ? "Failed" : "Not checked"}: ${oneLineText(point.category)}`);
+  }
+  say("A point needs records of work that show whether the agent followed that rule.");
+}
 
 async function show(chat: ChatCommandView, surface: Surface): Promise<string | void> {
   const { workspace, agentId, say, log, pick, provider, model } = chat;
@@ -73,18 +128,31 @@ async function show(chat: ChatCommandView, surface: Surface): Promise<string | v
       const asked = await chat.question(`Your question (Enter asks: ${FIRST_QUESTION}): `);
       return asked === null ? undefined : forTheAi(chat, card, asked.trim() || FIRST_QUESTION);
     }
-    // An agent is made on the page, so A4 goes there. Everything else that has a command runs here.
+    // An agent is made on the page. A few other steps already have a command in this chat.
     const command = surface === "a4" && taken.page !== undefined ? undefined : taken.command;
     if (command === "chat") { say("You are in a chat already. Type what the AI should do."); return; }
-    if (command !== undefined && runsHere(command)) {
+    if (command === "rules show") return chat.own.commands.find(one => one.name === "rules")!.run("", chat);
+    if (surface === "shield" && command?.endsWith("--ai <company/name>")) { say("Type /model to choose an AI for this chat, then /shield to see which tests it can take."); return; }
+    if (surface === "score" && taken.page?.startsWith("./score?")) return missingRecord(chat);
+    if (command === "fleet status --inventory") return allAgents(chat);
+    if (command === `compliance report --agent ${agentId} --framework EU_AI_ACT`) return missingRules(chat);
+    if (taken.page === "./a4?new=1") say("Describe the job on the page. AMC writes a plan with you. Nothing runs before you agree.");
+    if (taken.run === "passport-file" && card.facts.some(fact => fact.value === `${agentId}.amcpass`)) return savedPassport(chat);
+    if (command !== undefined) {
+      const help = needsTerminal.find(([name]) => command === name || command.startsWith(name + " "))?.[1];
+      if (help !== undefined || /[<>"'[\]]/.test(command)) {
+        say(help ?? "Replace the words in brackets with your choice.");
+        say("Type this in another terminal window:"); log(`  amc ${escapeTerminalControls(command)}`); return;
+      }
       // A folder where the page never ran has no rules for passports yet. The page writes the usual ones too.
       if (taken.run === "passport" && !pathExists(passportPolicyPath(workspace)) && !await runStep(chat, "passport init", true)) return;
       if (taken.run === "shield") say("AMC tries its tricks on this agent now. It can take some minutes. Esc stops it.");
-      if (!await runStep(chat, command, taken.run !== undefined) || taken.run === undefined) return;
-      if (taken.run === "passport") say("The passport is a file in this folder. Its name ends in .amcpass. Give it on together with the two files beside it that begin with the same name.");
+      if (!await runStep(chat, command, taken.run !== undefined)) return;
+      if (command.startsWith("sessions list ")) say("Type /resume to choose an earlier chat. Then /recap shows where the work stands.");
+      if (taken.run === undefined) return;
+      if (taken.run === "passport") savedPassport(chat);
       continue; // the same card with its new facts
     }
-    if (command !== undefined) { say("Type this in another terminal window:"); log(`  amc ${escapeTerminalControls(command)}`); return; }
     if (taken.page !== undefined) await openPage(chat, taken.page);
     return;
   }
