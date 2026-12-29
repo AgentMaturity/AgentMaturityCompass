@@ -71,6 +71,45 @@ it.each(["order", "newest", "refused", "not listed", "script"])("the model flag 
   expect(models).toHaveBeenCalledTimes(how === "script" || how === "refused" ? 0 : 1);
 });
 
+it.each([["lmstudio", "LM Studio", "1234"], ["ollama", "Ollama", "11434"]] as const)(
+  "chat names a silent %s and its address before asking for a model", async (provider, name, port) => {
+    const { resolveChatSetup } = await import("../src/setup/nativeChatSetup.js");
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-chat-local-")));
+    roots.push(workspace);
+    const list = vi.spyOn(await import("../src/llm/myAis.js"), "myAis").mockResolvedValue([
+      { provider, name, local: true, models: [], complete: true, silent: true, problem: "No answer.", address: null }
+    ]);
+    const lines: string[] = [], deps = chatSetupDeps({ log: line => lines.push(line) });
+    const answer = await resolveChatSetup({ workspace, provider }, {
+      ...deps, ask: async message => { lines.push(message); return "local-small"; },
+      inspect: async () => ({ status: "ready" } as Awaited<ReturnType<typeof deps.inspect>>)
+    });
+    expect(list).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ only: provider }));
+    const words = lines.join(" ");
+    expect(words).toContain(`${name} does not answer at http://127.0.0.1:${port}.`);
+    expect(words).toContain(`Start it, or use amc models address ${provider} <address>`);
+    expect(lines.at(-1)).toMatch(/^Model name/);
+    expect(answer).toMatchObject({ provider, model: "local-small" });
+  }
+);
+
+it("chat distinguishes a program at this folder's address from one without a model", async () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-chat-local-")));
+  roots.push(workspace);
+  const baseUrl = "http://127.0.0.1:51234";
+  vi.spyOn(await import("../src/llm/workspaceAis.js"), "placeOf").mockReturnValue({ own: true, baseUrl, keyName: null });
+  const problem = "LM Studio lists no model that can chat.";
+  vi.spyOn(await import("../src/llm/myAis.js"), "myAis").mockResolvedValueOnce([]).mockResolvedValueOnce([
+    { provider: "lmstudio", name: "LM Studio", local: true, models: [], complete: true, silent: false, problem, address: "127.0.0.1:51234" }
+  ]);
+  const lines: string[] = [], deps = chatSetupDeps({ log: line => lines.push(line) });
+  expect(await deps.choose!({ workspace, provider: "lmstudio" })).toBe("type");
+  expect(lines.join(" ")).toContain(`LM Studio does not answer at ${baseUrl}.`);
+  lines.length = 0;
+  expect(await deps.choose!({ workspace, provider: "lmstudio" })).toBe("type");
+  expect(lines).toEqual([problem]);
+});
+
 it("the everyday name Claude asks for its missing key before listing models", async () => {
   const { resolveChatSetup } = await import("../src/setup/nativeChatSetup.js");
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-model-key-")));

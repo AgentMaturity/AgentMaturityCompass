@@ -193,8 +193,15 @@ export async function chooseAi(ask: StarterAsk, company?: string, address?: stri
   const hasKey = (id: AiCompanyId): boolean => placedKey(ask.workspace, id, name => { const ref = credentialRef(name), here = ask.credentials.describe?.(ref); return here === undefined ? ask.credentials.resolve(ref) : here.configured ? "saved" : null; }) !== null;
   if (company !== undefined && address === undefined) {
     if (known !== undefined) { if (hasKey(known)) return ofCompany(known, ask); sayClosed(); return TYPE_IT; }
-    const [found] = program === undefined ? [] : await aisHere(ask.workspace, [program]);
-    return found === undefined ? TYPE_IT : ask.pick(`Which AI of ${found.name}?`, modelRows(found));
+    if (program === undefined) return TYPE_IT;
+    const [found] = await askedHere(ask.workspace, [program]);
+    if (found?.models.length) return ask.pick(`Which AI of ${found.name}?`, modelRows(found));
+    if (found?.problem && !found.silent) ask.log(found.problem);
+    else {
+      const place = placeOf(ask.workspace, program);
+      ask.log(`${aiName(program)} does not answer${place === null ? "" : ` at ${place.baseUrl}`}. Start it, or use amc models address ${program} <address>.`);
+    }
+    return TYPE_IT;
   }
   const refused = await ask.refused([...STUDIO_LOCAL_PROVIDERS, ...AI_COMPANIES.map(({ id }) => id)]);
   const local = STUDIO_LOCAL_PROVIDERS.filter(id => !refused.has(id) && (company === undefined || id === program));
