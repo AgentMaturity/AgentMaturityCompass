@@ -1610,7 +1610,7 @@ async function renderInstantFullScore(
   console.log(chalk.gray(`  Generated in ${(elapsedMs / 1000).toFixed(1)}s | Questions: ${fullQuestionCount}`));
   console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}\n  ${publicAnchorLine(publicAnchorStatus(opts.workspace ?? process.cwd()))}`));
   console.log("");
-  console.log(chalk.bold(context.incompleteReason ?? `  Overall: L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel} · ${context.excludedCount} excluded · ${context.methodologyVersion}`));
+  console.log(chalk.bold(context.incompleteReason ?? `  Overall: ${summary.nothing ? "No level yet" : `L${avgLevel.toFixed(2)} (${score100}/100) ${report.trustLabel}`} · ${context.excludedCount} excluded · ${context.methodologyVersion}`));
   if (!context.incomplete) console.log(chalk.gray(`  ${summary.range.charAt(0).toUpperCase()}${summary.range.slice(1)}`));
   const recorded = report.recordedActivity?.events ?? 0;
   if (report.evidenceCoverage === 0 && recorded > 0) {
@@ -1623,7 +1623,7 @@ async function renderInstantFullScore(
     console.log(chalk.yellow(`  Next evidence step: ${statusExplanation.nextStep}`));
   }
   console.log("");
-  for (const layer of report.layerScores) {
+  for (const layer of summary.nothing ? [] : report.layerScores) {
     process.stdout.write(`  ${layer.layerName.padEnd(28)} L${layer.avgFinalLevel.toFixed(2)}\n`);
   }
   await printTopGaps(report.questionScores, report.questionApplicability);
@@ -5539,6 +5539,8 @@ program
           }, claim), null, 2));
           return;
         }
+        // First the sentence of the card Score. What follows is for scripts and for whoever looks into it.
+        console.log(`${(await (await import("./surfaces/surfaceCards.js")).surfaceCard("score", { workspace, agentId, sees: "all" })).says}\n`);
         if (context.incomplete) console.log(chalk.yellow(context.incompleteReason));
         console.log(success(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
         if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
