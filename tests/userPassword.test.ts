@@ -147,3 +147,18 @@ test("a wrong current password that a person typed names the way back; a file, a
   revokeUser({ workspace, username: "member" });
   await expect(change("member", { username: "member", currentPassword: "member-pass-123", typed: true })).rejects.toThrow("Prove a current session");
 });
+
+test("choosing an own password ends both first sign-ins and keeps the viewer role", async () => {
+  const workspace = workspaceWithOwner(), username = "member", owner = user(workspace, "owner");
+  const member = await addUserAsync({ workspace, username, roles: ["VIEWER"], password: OLD },
+    { actor: { kind: "session", userId: owner.userId, username: owner.username } });
+  const first = createSession({ workspace, user: member }), second = createSession({ workspace, user: member });
+  const check = ({ token }: { token: string }) => verifyTrackedSessionToken({ workspace, token });
+  for (const session of [first, second]) expect(check(session)).toMatchObject({ ok: false, error: "own password needed" });
+  await expect(userPasswordCliAsync({ workspace, username, password: OLD }, first)).rejects.toThrow("Choose another one");
+  await userPasswordCliAsync({ workspace, username, password: NEW }, second);
+  for (const session of [first, second]) expect(check(session).ok).toBe(false);
+  const current = user(workspace, username);
+  expect(current.passwordFrom).toBeUndefined();
+  expect(check(createSession({ workspace, user: current }))).toMatchObject({ ok: true, payload: { roles: ["VIEWER"] } });
+});

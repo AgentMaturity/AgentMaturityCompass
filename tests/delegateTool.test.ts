@@ -144,6 +144,7 @@ describe("an agent can delegate from inside its own toolset", () => {
     expect(content).not.toContain("child reported");
     expect(session.rows.map((r) => r.kind))
       .toEqual(["delegation-started", "delegation-completed"]);
+    expect(session.rows[0], "the start names the call that handed the task over").toMatchObject({ byCall: "c1" });
     toolset.close();
   });
 

@@ -120,6 +120,18 @@ function swapFor(command: LineCommand, workspace: string): Swap | null {
   return { start: first.start, end: first.end, by: `${interpreterOf(text, workspace)} `, name: basename(place), text, here: inside(workspace, place) };
 }
 
+/** A copied script travels with the hook. A project file passed to it does not. */
+function projectArgument(workspace: string, line: string, { value, start, end }: LineWord): boolean {
+  if (value === null) return !line.slice(start, end).startsWith('"$AMC_HOOKS/');
+  const path = value.replace(/^--?[\w-]+=/, "");
+  if (isAbsolute(path)) return inside(workspace, path);
+  return path.includes("/") || path === "." || path === ".." || /\.[a-z0-9]+$/i.test(path);
+}
+
+/** The first plain word behind jq is what it looks for, such as .tool_input.command, and no file. With -f that word stands in a file. */
+const filterOfJq = ([first, ...args]: LineCommand): LineWord | undefined => first!.value === null || basename(first!.value) !== "jq"
+  || args.some(({ value }) => value === null || /^(?:-[A-Za-z]*f|--from-file)/.test(value)) ? undefined : args.find(({ value }) => !value!.startsWith("-"));
+
 /** Can a hook for all folders start this first word of a command? A word that no program has belongs to the shell itself. */
 function startsAnywhere(workspace: string, word: string | null): boolean {
   if (word === null || (word.includes("/") && !isAbsolute(word))) return false;
@@ -190,7 +202,10 @@ function translated(workspace: string, home: string, codex: boolean, name: strin
   const wished = typeof hook.timeout === "number" ? hook.timeout : 60, most = NATIVE_COMMAND_HOOK_LIMITS.maxTimeoutMs / 1000;
   if (wished > most) notes.push(`It gets ${most} seconds. There it had ${Math.round(wished)}.`);
   const copied = (names: readonly string[]): string => swaps.reduceRight((now, one, at) => `${now.slice(0, one.start)}${one.by}"$AMC_HOOKS/${names[at]!}"${now.slice(one.end)}`, line);
-  const everywhere = !swaps.some(one => one.here) && commandsIn(copied(swaps.map(one => one.name)), folders)?.every(([first]) => startsAnywhere(workspace, first!.value)) === true;
+  const portable = copied(swaps.map(one => one.name));
+  const everywhere = !swaps.some(one => one.here) && !all.includes("CLAUDE_PROJECT_DIR")
+    && commandsIn(portable, folders)?.every(command => startsAnywhere(workspace, command[0]!.value)
+      && command.slice(1).every(word => word === filterOfJq(command) || !projectArgument(workspace, portable, word))) === true;
   return { event, matcher: ours, seconds: Math.min(most, Math.max(1, Math.round(wished))), notes, everywhere, copies: swaps.map(({ name: file, text }) => ({ name: file, text })), line: copied };
 }
 

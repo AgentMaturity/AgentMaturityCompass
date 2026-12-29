@@ -21,10 +21,12 @@ import { programsToBring, recordBrought } from "./mcp/mcpBringCli.js";
 import { mcpWaiting } from "./mcp/mcpForChat.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "./mcp/mcpScopes.js";
 import { quietly } from "./net/companyNetwork.js";
+import { FOLDER_FILE_NAMES } from "./prompt/context/instructionPrecedence.js";
+import { readContainedOrNull } from "./utils/containedFs.js";
 import { loadInstructionFiles } from "./prompt/context/instructionFiles.js";
 import { rulesView } from "./rules/listView.js";
 import { rulesAt } from "./rules/ruleImport.js";
-import { countsWithTrust, folderGatedContent, noRecordsHere, trustPaper } from "./security/folderTrustPrompt.js";
+import { countsWithTrust, noRecordsHere, trustPaper } from "./security/folderTrustPrompt.js";
 import { folderContentVerdict, workspaceTrustVerdict } from "./security/workspaceTrust.js";
 import { PROGRAM_FILES } from "./settings/otherPrograms.js";
 import { toErrorMessage } from "./utils/errors.js";
@@ -88,8 +90,8 @@ function hooks(workspace: string): Kind {
     more: [...(waiting ? ["To read and trust them: amc native-extension hooks inspect"] : []), ...(fit > 0 ? ['Type amc up, open the page Hooks and press "Take over hooks".'] : [])] };
 }
 
-function rules(workspace: string): Kind {
-  const places = [home(".claude"), home(".codex"), join(workspace, ".claude"), join(workspace, ".codex")].map(path => ({ path, found: look(() => rulesAt(workspace, path), []) }));
+function rules(workspace: string, trusted: boolean): Kind {
+  const places = [home(".claude"), home(".codex"), ...(trusted ? [join(workspace, ".claude"), join(workspace, ".codex")] : [])].map(path => ({ path, found: look(() => rulesAt(workspace, path), []) }));
   const count = (path: typeof places[number]): number => path.found.reduce((sum, one) => sum + one.rules.length, 0), had = places.reduce((sum, { found }) => sum + found.reduce((all, one) => all + one.had, 0), 0);
   return { name: "Rules that forbid", state: some([can(places.reduce((sum, one) => sum + count(one), 0)), had > 0 && `${had} stand here already`]),
     steps: places.filter(one => count(one) > 0).map(({ path }) => ["rules", "bring", path.startsWith(workspace) ? path.slice(workspace.length + 1) : path]) };
@@ -111,21 +113,39 @@ function settings(): Kind {
   return { name: "Settings", state: found.length === 0 ? null : `${found.map(id => names[id]).join(" and ")} ${found.length === 1 ? "has" : "have"} some. AMC shows each change first.`, steps: found.map(id => ["settings", "import", "--from", id]) };
 }
 
+type Settings = { readonly env?: Record<string, unknown>; readonly hooks?: unknown };
+/** The home folder is the person's own, so a file there may be a link. */
+const atHome = (path: string): Settings => JSON.parse(readFileSync(path, "utf8")) as Settings;
+/** An AI can write in this folder, so AMC follows no link here. */
+const inFolder = (workspace: string, file: string): Settings => JSON.parse(readContainedOrNull(workspace, file, 1_048_576)?.toString("utf8") ?? "{}") as Settings;
+
 /** What stands under `env` in the settings of Claude Code: the names, and never a value. */
-function values(workspace: string): Kind {
-  const names = new Set([home(".claude", "settings.json"), join(workspace, ".claude", "settings.json"), join(workspace, ".claude", "settings.local.json")].flatMap(path =>
-    look(() => Object.keys((JSON.parse(readFileSync(path, "utf8")) as { env?: Record<string, unknown> }).env ?? {}).filter(name => /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)), [])));
-  const open = new Set(look(() => rulesView(workspace).limits?.names?.map(one => one.name) ?? [], [])), missing = [...names].filter(name => !open.has(name));
+function values(workspace: string, trusted: boolean): Kind {
+  const files = [() => atHome(home(".claude", "settings.json")), ...(trusted ? [".claude/settings.json", ".claude/settings.local.json"].map(file => () => inFolder(workspace, file)) : [])];
+  const names = new Set(files.flatMap(read => look(() => Object.keys(read().env ?? {}).filter(name => /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)), [])));
+  const open = new Set(trusted ? look(() => rulesView(workspace).limits?.names?.map(one => one.name) ?? [], []) : []), missing = [...names].filter(name => !open.has(name));
   return { name: "Values for commands", state: missing.length === 0 ? null : `${missing.join(", ")} ${missing.length === 1 ? "does" : "do"} not come along from Claude Code. AMC copies no value.`,
     more: missing.length === 0 ? [] : [`Set ${missing.length === 1 ? "it" : "them"} in your shell. Then type in a chat: /rules value ${missing[0]!}`] };
 }
 
-const BRINGS = [".mcp.json", ".claude", ".codex", ".pi", ".agents"];
+/** Before trust, look at home sources without asking the project readers to plan an import. */
+function homePrograms(): Kind[] {
+  const places = bringPlaces(), tools = ["claude-code", "codex"] as const;
+  const count = tools.flatMap(id => lookInto(id, places)?.things ?? []).filter(one => one.item.kind === "tool").length;
+  return [
+    { name: "Tool programs", state: some([count > 0 && `${count} listed at home`, existsSync(join(places.codex, "config.toml")) && "Codex has a list of its own"]), steps: [["mcp", "bring"]] },
+    { name: "Helpers (your own agents)", state: existsSync(join(places.claude, "agents")) ? "Claude Code has a folder of helpers at home." : null, more: ["See them in Helpers and schedules."] },
+    { name: "Hooks", state: [join(places.claude, "settings.json"), join(places.codex, "hooks.json")].some(path => look(() => Boolean(atHome(path).hooks), false)) ? "See the hooks of your home folder on the page Hooks." : null }
+  ];
+}
+
+const BRINGS = [".mcp.json", ".claude", ".codex", ".pi", ".agents", ".env", ".amc/skills", ".amc/commands", ".amc/hooks.json", ".amc/agents", ".amc/mcp", ...FOLDER_FILE_NAMES];
 /** A folder that nobody trusts keeps its own files closed, so only the home folder counts. */
 async function kindsHere(workspace: string): Promise<readonly Kind[]> {
-  const trusted = folderContentVerdict(workspace).loaded, closed = !trusted && (BRINGS.some(name => existsSync(join(workspace, name))) || folderGatedContent(workspace).items.length > 0), all = [
+  const trusted = folderContentVerdict(workspace).loaded, closed = !trusted && BRINGS.some(name => existsSync(join(workspace, name))), all = [
     { name: "This folder", state: closed ? "You do not trust it yet, so AMC leaves its own skills, helpers and programs closed." : null, steps: [["trust", "workspace"]] },
-    await skills(workspace), await programs(workspace), helpers(workspace), hooks(workspace), rules(workspace), ...(trusted ? [instructions(workspace)] : []), chats(), settings(), values(workspace)];
+    await skills(workspace), ...(trusted ? [await programs(workspace), helpers(workspace), hooks(workspace)] : homePrograms()),
+    rules(workspace, trusted), ...(trusted ? [instructions(workspace)] : []), chats(), settings(), values(workspace, trusted)];
   return all.filter(one => one.state !== null);
 }
 

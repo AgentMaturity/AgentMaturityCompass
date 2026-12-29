@@ -111,11 +111,11 @@ test.each(["aspire", "adapt", "activate"])("the built %s paper describes the wri
 });
 
 test("the end of Setup gives an owner both ways to chat and explains the two further approvals", () => {
-  const setup = { ...ctx, stage: "assemble", project: { ...ctx.project, agentId: "desk", stage: "assemble", step: "built" } };
+  const setup = { ...ctx, readiness: { selfApprovalAllowed: true }, stage: "assemble", project: { ...ctx.project, agentId: "desk", stage: "assemble", step: "built" } };
   const show = (allowed: boolean) => dress({ ...setup, allowed: { ask: { allowed } } },
     { move: { end: true, people: true }, state: "done", plain: "", html: {} });
   const page = show(true);
   for (const words of ["Your agent is set up.", "Talk to it", "Start a chat with a folder", "Three other people have to say yes to both, and before that two to the sign-off of Setup",
-    "you can no longer say yes to your own plans", "Change my answers"]) expect(page).toContain(words);
+    "you can no longer say yes to your own plans. This agent stays set up. A change of its plan then needs their yes.", "Change my answers"]) expect(page).toContain(words);
   expect(show(false)).not.toContain("Change my answers");
 });

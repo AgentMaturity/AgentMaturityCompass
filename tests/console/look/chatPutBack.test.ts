@@ -61,7 +61,7 @@ test("Put it back links to the other chat still writing here", async () => {
   vi.mocked(chats).mockResolvedValue([{ ...task, state: "running" }, { taskId: "second", title: "Notes", state: "running" }]);
   vi.mocked(apiNativeRequest).mockRejectedValueOnce({ code: "CHANGES_LIVE_WRITER" });
   await actions["h-back"]("", undefined, api);
-  expect(api.toast.mock.calls[0]![0]).toContain("“Notes” still works");
+  expect(String(api.toast.mock.calls[0]![0])).toContain('“<span data-named>Notes</span>” still works in this folder');
   const link = String(api.toast.mock.calls[0]![1].button);
   expect(link).toContain("Open that chat");
   expect(link).toContain("./chat?chat=second");

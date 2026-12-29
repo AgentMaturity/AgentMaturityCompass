@@ -21,7 +21,7 @@ const KEPT = "amc-chat-ais", MOST = 24;
 const family = (id) => String(id).replace(/-(?:responses|audio)$/, "");
 const company = ({ provider }) => COMPANIES[family(provider)] ?? OTHERS[provider];
 /** AMC can also run on another computer than the one a person sits at. */
-const HERE = /^(?:localhost|127\.|\[::1\])/.test(globalThis.location?.hostname ?? "localhost") ? "this computer"
+const HERE = /^(?:localhost\.?|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(globalThis.location?.hostname ?? "localhost") ? "this computer"
   : "the computer that runs AMC";
 
 export const madeUp = ({ provider }) => provider === "stub";

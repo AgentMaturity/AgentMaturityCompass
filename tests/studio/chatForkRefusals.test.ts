@@ -325,3 +325,16 @@ test.each(["closed", "another agent"])("a copy waits for its own folder grant (%
     expect(start).not.toHaveBeenCalled();
   } finally { open.mockRestore(); }
 }, LOADED_MS);
+
+test("listing every agent keeps the person's chats and distinguishes a private chat that ended", async () => {
+  const { visible, notSeen } = await import("../../src/studio/nativeTaskDescriptors.js");
+  const mine = { ...actor, everyAgent: true as const }, other = { ...mine, principalId: "session:LOCAL_USER:other" };
+  const chat = { ...old.descriptor, agentId: "research" };
+  expect(visible(actor, chat)).toBe(false);
+  expect(visible(mine, chat)).toBe(true);
+  expect(visible(other, chat)).toBe(false);
+  const ended = { ...chat, wordsDeletedAt: Date.now(), settings: { "chat.private": true } };
+  expect(visible(mine, ended)).toBe(false);
+  expect(notSeen(mine, ended).message).toContain("private");
+  expect(notSeen(other, ended).message).toBe(notSeen(other, chat).message);
+});

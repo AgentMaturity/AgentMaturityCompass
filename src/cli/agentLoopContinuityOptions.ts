@@ -62,6 +62,7 @@ export function withContinuityRunOptions(command: Command): Command {
 
 export function withContinuityChatOptions(command: Command): Command {
   return command.option("--continue", "go on with your newest chat in this folder").option("--stop <condition>", STOP_HELP, collect).option("--only-tools <names>", ONLY_TOOLS_HELP)
+    .addOption(new Option("--as-begun", "use the original settings for a copy opened by amc session open").hideHelp())
     .addOption(new Option("--ai <company/model>", "the AI to chat with, for example ollama/llama3.2").conflicts(["provider", "model"]))
     .hook("preAction", async chat => { // one word for --provider and --model
       const { ai } = chat.opts<{ ai?: string }>();
