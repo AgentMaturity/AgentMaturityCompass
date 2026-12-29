@@ -315,3 +315,26 @@ test.each(["ordinary", "draft", "Shorten now", "Use it", "size unknown", "small 
       }
     } finally { h.finish(); rmSync(h.dir, { recursive: true, force: true }); }
   });
+
+test("what the AI has said in the running answer never leaves, also when nothing else is left", async () => {
+  const tools = new StubToolSeam({ read: async () => ok("A small result") }), sent: Buffer[] = [];
+  const h = loopHarness({ scripts: [], tools }), registry = new AdapterRegistry();
+  registry.register(createOllamaRoute({ model }));
+  const llm = new LlmRuntime({ session: h.session, registry, credentials: new FixedCredentials(), transport: async request => {
+    sent.push(Buffer.from(request.body));
+    if (sent.length > 1) return { status: 400, headers: { "content-type": "application/json" }, body: bodyFromChunks([JSON.stringify({ error })]) };
+    const frame = { model, created_at: "2026-12-24T09:00:00Z", message: { role: "assistant", content: large, tool_calls: [{ function: { name: "read", arguments: {} } }] },
+      done: true, done_reason: "stop", prompt_eval_count: 120, eval_count: 3 };
+    return { status: 200, headers: { "content-type": "application/x-ndjson" }, body: bodyFromChunks([JSON.stringify(frame) + "\n"]) };
+  } });
+  const driver = new AgentDriver({ session: h.session, llm, tools, systemPromptEventId: h.systemPromptEventId, hooks: NO_HOOKS,
+    route: { providerId: provider, model, params: paramsFor(provider, 64, { model, contextWindow: String(window) }) }, config: { compaction: { contextWindowTokens: window } } });
+  try {
+    driver.followup("Read the notes.");
+    await driver.whenIdle();
+    h.finish();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.toString()).toContain(large);
+    expect(h.events().filter(row => row.event_type === "loop/compact")).toEqual([]);
+  } finally { h.finish(); rmSync(h.dir, { recursive: true, force: true }); }
+});

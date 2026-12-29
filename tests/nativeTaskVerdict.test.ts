@@ -4,6 +4,7 @@ import { nativeEvidenceVerdict, verificationNotice, verifyNativeTaskEvidence } f
 import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
 import { renderTaskVerification } from "../src/console/assets/nativeTasksView.js";
 import { monitorPinStep } from "../src/ledger/ledgerIssuanceVerdict.js";
+import { DIFFERENT_RECORD, nativeFailureGuidance } from "../src/agent/nativeFailureGuidance.js";
 
 // Studio's native-task verify (P0-14): the only caller that enables the live scope, and fail-closed on every branch.
 const base: AgentRunVerification = {
@@ -126,4 +127,14 @@ it("withdraws the pin instruction on cleanup failure even at the exact authentic
     expect(notice.error).toMatch(/verify/i);
     for (const message of [extra.error, extra.projectionError]) if (message) expect(notice.error).toContain(message);
   }
+});
+
+it("names an older copy of the record only while the page shows exactly that record", () => {
+  const { summary, nextAction } = nativeFailureGuidance("AMC_AGENT_RULES_REFUSED"), error = `${summary} ${nextAction} More.`;
+  const state = { verification: "not-verified" as const, error, projection: { differentRecord: true, storeHeadEventHash: "head" } as never };
+  expect(verificationNotice(state, "head")).toEqual({ error: `${DIFFERENT_RECORD} More.` });
+  expect(verificationNotice(state, "newer head")).toEqual({ error });
+  expect(verificationNotice({ ...state, changedSince: 0 }, "head")).toEqual({ error });
+  expect(verificationNotice({ ...state, projection: { storeHeadEventHash: "head" } as never }, "head")).toEqual({ error });
+  expect(verificationNotice({ ...state, projectionError: "History is unavailable." }, "head")).toEqual({ error: "History is unavailable." });
 });
