@@ -85,7 +85,7 @@ AMC reserves the maximum searches before dispatch. Each reported search counts a
 | `deepseek` | `thinking: {type}` | `reasoning_effort` low, high, max | refused |
 | `anthropic` | enabled: `thinking: {type: "adaptive"}` (Claude 4.6 and later), or manual `{type: "enabled", budget_tokens}` when a budget is given (Claude 4.5/4.6); disabled: `{type: "disabled"}` | `output_config.effort` low, medium, high, xhigh, max (only on models Anthropic documents effort for; see below) | manual `budget_tokens`: at least 1024 and below `--max-tokens` |
 | `gemini`, `gemini-audio` | `thinkingConfig.includeThoughts` (disabled also sets `thinkingBudget: 0`) | `thinkingConfig.thinkingLevel` MINIMAL, LOW, MEDIUM, HIGH, XHIGH | `thinkingConfig.thinkingBudget` (not with a level) |
-| `ollama` | `think: true|false` | `think` low, medium, high, max (not with `--thinking`) | refused |
+| `ollama` | `think: true` or `think: false` | `think` low, medium, high, max (not with `--thinking`) | refused |
 | `openai` | disabled: `reasoning_effort: "none"`; enabled is refused | `reasoning_effort` none, minimal, low, medium, high, xhigh | refused |
 | `openai-responses` | disabled: `reasoning: {effort: "none"}`; enabled is refused | `reasoning.effort` none, minimal, low, medium, high, xhigh, max | refused |
 | `groq`, `mistral`, `xai`, `together`, `fireworks`, `vllm`, `llamacpp` | disabled: `reasoning_effort: "none"`; enabled is refused | `reasoning_effort` none, minimal, low, medium, high, xhigh, max (only what the model takes; see below) | refused |

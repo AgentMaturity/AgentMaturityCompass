@@ -484,7 +484,7 @@ amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 | Inspect decision observability | `amc evidence observability list` / `amc evidence observability inspect <run>` |
 | Write governed reasoning memory | `amc memory writeback <episode>` / `amc memory show <id> --accept <digest>` / `amc memory retrieve --consumer studio` |
 | Name a diagnostic run | `amc run-alias set q1-assessment latest` |
-| Review uncertainty gates | `amc report <run|alias|latest>` / Studio low-confidence filters |
+| Review uncertainty gates | `amc report <run>`, also with an alias or `latest` / Studio low-confidence filters |
 | Mine recurring trace failures | `amc trace index` / `amc trace failures` |
 | Generate governed fix RCA | `amc mechanic rca run <run>` / `amc mechanic rca list` |
 | Compare governed fix candidates | `amc experiment optimize --rca latest` / `amc experiment optimizer-list` |

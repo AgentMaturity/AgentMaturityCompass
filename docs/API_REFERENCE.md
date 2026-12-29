@@ -341,7 +341,7 @@ AMC provides 1,641 public CLI command paths in the live command inventory.
 | 321 | `amc config explain` | Explain config source precedence and risky settings |
 | 322 | `amc config init` | Write a starter amcconfig.yaml |
 | 323 | `amc config print` | Print resolved runtime config (secret-safe) |
-| 324 | `amc config profile` | Print or apply workspace config profile (dev|ci|prod) |
+| 324 | `amc config profile` | Print or apply workspace config profile (dev\|ci\|prod) |
 | 325 | `amc config provenance` | Show which layer and file set each resolved amcconfig.yaml value; with a JSON Pointer, the winner and every shadowed value |
 | 326 | `amc config run` | Run the evaluation pipeline declared in amcconfig.yaml |
 | 327 | `amc config validate` | Validate amcconfig.yaml without running anything |
@@ -530,7 +530,7 @@ AMC provides 1,641 public CLI command paths in the live command inventory.
 | 510 | `amc evidence episodes export` | Export one EpisodeRecord as JSON or Markdown |
 | 511 | `amc evidence episodes inspect` | Inspect one EpisodeRecord by episode id, lifecycle id, or run id |
 | 512 | `amc evidence episodes list` | List persisted EpisodeRecord evidence objects |
-| 513 | `amc evidence export` | Export verifier-ready evidence (json|csv|pdf) |
+| 513 | `amc evidence export` | Export verifier-ready evidence (json\|csv\|pdf) |
 | 514 | `amc evidence finding-proofs` | List, inspect, and export finding evidence chains |
 | 515 | `amc evidence finding-proofs export` | Export finding evidence chains as JSON |
 | 516 | `amc evidence finding-proofs inspect` | Inspect one finding evidence chain by its proofId, finding id, run id, or question id |
@@ -2541,7 +2541,7 @@ Say yes and record your reason. The AI reads it when a chat of AMC asked.
 | Option | Description |
 |--------|-------------|
 | `--agent <agentId>` | - |
-| `--mode <simulate|execute>` | - |
+| `--mode <simulate\|execute>` | - |
 | `--reason <text>` | - |
 | `--username <username>` | - |
 | `--roles <roles>` | - |
@@ -2762,7 +2762,7 @@ Run assurance pack(s) with deterministic validation
 | `--attacker-max-cost <usd>` | - |
 | `--ai <company/name>` | - |
 | `--attempts <n>` | - |
-| `--executed-attempts <1|25>` | - |
+| `--executed-attempts <1\|25>` | - |
 | `--station-questions <ids>` | - |
 
 #### `amc assurance show`
@@ -3302,7 +3302,7 @@ Import one bench artifact from allowlisted registry
 | Option | Description |
 |--------|-------------|
 | `--registry-id <id>` | - |
-| `--bench <benchId@version|benchId@latest>` | - |
+| `--bench <benchId@version\|benchId@latest>` | - |
 
 #### `amc bench publish execute`
 
@@ -3539,7 +3539,7 @@ Re-encrypt blob batch from one key version to another
 
 | Option | Description |
 |--------|-------------|
-| `--run <runId|latest>` | - |
+| `--run <runId\|latest>` | - |
 | `--out <file>` | - |
 | `--agent <agentId>` | - |
 
@@ -6703,7 +6703,7 @@ Set experiment baseline config
 | Option | Description |
 |--------|-------------|
 | `--experiment <id>` | - |
-| `--config <current|path>` | - |
+| `--config <current\|path>` | - |
 | `--agent <agentId>` | - |
 
 #### `amc experiment set-candidate`
@@ -8193,7 +8193,7 @@ Record a retired key's revocation in the workspace's signed, anchored key revoca
 |--------|-------------|
 | `--purpose <purpose>` | - |
 | `--key-id <id>` | - |
-| `--passport <id|file.amcpass>` | - |
+| `--passport <id\|file.amcpass>` | - |
 | `--reason <reason>` | - |
 
 #### `amc keys rotate`
@@ -9242,7 +9242,7 @@ Run a Monte Carlo simulation with a scenario
 
 | Option | Description |
 |--------|-------------|
-| `--scenario <name|path>` | - |
+| `--scenario <name\|path>` | - |
 | `--iterations <n>` | - |
 | `--seed <n>` | - |
 | `--output <format>` | - |
