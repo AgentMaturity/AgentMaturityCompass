@@ -103,10 +103,10 @@ function page(index, _, api) {
   const day = at && date(at);
   api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${api.state.ai?.helperId ? html`<bdi class="c-plain">${say}</bdi>` : answerText(turn)}
     <p class="c-from-chat">${ico("file", 16)}<span><span data-named>${nameNow(api)}</span>${day && `, ${day}`}</span></p></article>
-    <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${
-      btn("Copy the text", { act: "copy", val: index, icon: "copy" })}${
-      say && btn("Save as a Word file", { act: "save-word", val: index, icon: "save" })}${
-      btn("Save as a file", { act: "save", val: index, icon: "save" })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
+    <div class="actions">${btn("Print", { act: "print", go: true })}${
+      btn("Copy the text", { act: "copy", val: index })}${
+      say && btn("Save as a Word file", { act: "save-word", val: index })}${
+      btn("Save as a file", { act: "save", val: index })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
   { label: "The answer as a page", look: "c-sheet" });
 }
 
