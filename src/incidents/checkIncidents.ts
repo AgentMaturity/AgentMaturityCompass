@@ -18,6 +18,7 @@ import { openLedger, type VerifyResult } from "../ledger/ledger.js";
 import { hasTable } from "../ledger/ledgerSchema.js";
 import { LEDGER_UNANCHORED_MESSAGE } from "../ledger/ledgerVerification.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { commandUpdateRefusal } from "../setup/updateNotice.js";
 import { isKeyRefused } from "../trust/signatureCheck.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { vaultStatus } from "../vault/vault.js";
@@ -113,6 +114,8 @@ export function noteChecks(workspace: string, rows: readonly CheckResult[], abou
   try {
     const { failed, over } = changes(rows, active(workspace, about));
     if (failed.length + over.length === 0) return { opened: [], closed: [], notWritten: null };
+    const refusal = commandUpdateRefusal(workspace);
+    if (refusal) return { opened: [], closed: [], notWritten: refusal };
     if (!existsSync(storePath(workspace))) return refused("the store of the records is missing");
     if (process.env.AMC_NO_SIGN === "1") return refused("AMC runs without signing here");
     const key = getSigningKey(workspace, "ledger-row");

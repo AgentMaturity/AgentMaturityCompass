@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, opendirSync, readSync, realpathSync } from "node:fs";
+import { closeSync, lstatSync, openSync, opendirSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,6 +16,22 @@ export interface UpdateProbe {
   marked: boolean;
   reviewed: boolean;
   notice: { command: string; digest: string } | null;
+}
+
+/** Stream from a checked descriptor. Do not open the source by name again. */
+export function duplicate(workspace: string, name: string, destination: string): void {
+  readContainedStream(workspace, name, (fd, file) => {
+    const buffer = Buffer.allocUnsafe(256 * 1024);
+    const target = openSync(destination, "wx", 0o600);
+    try {
+      for (let left = file.size; left > 0;) {
+        const count = readSync(fd, buffer, 0, Math.min(left, buffer.length), null);
+        if (!count) throw new Error("AMC is updating or using this folder. Wait for setup and other work to finish, then try again.");
+        writeFileSync(target, buffer.subarray(0, count));
+        left -= count;
+      }
+    } finally { closeSync(target); }
+  });
 }
 
 function head(workspace: string, file: string): Buffer | null {
@@ -72,10 +88,14 @@ function reader(file: string, live: boolean, runtime?: string, privateStore?: ()
   return new Driver(privateStore?.() ?? file, options);
 }
 
-function inspectStore(workspace: string, runtime?: string, privateStore?: () => string): number {
+export function readUpdateStore(workspace: string, runtime?: string, privateStore?: () => string): Database.Database {
   const live = Boolean(head(workspace, store + "-wal")?.length);
   if (live) containedExists(workspace, store + "-shm");
-  const db = reader(join(workspace, store), live, runtime, privateStore);
+  return reader(join(workspace, store), live, runtime, privateStore);
+}
+
+function inspectStore(workspace: string, runtime?: string, privateStore?: () => string): number {
+  const db = readUpdateStore(workspace, runtime, privateStore);
   try {
     if (schemaIsCurrent(db)) return -1;
     if (!hasTable(db, "schema_migrations")) return 0;
@@ -102,6 +122,20 @@ function freeName(workspace: string): string | null {
 const completed = new Map<string, { dev: number; ino: number }>();
 const current: UpdateProbe = Object.freeze({ store: "current", marked: true, reviewed: false, notice: null });
 const unknown: UpdateProbe = Object.freeze({ store: "unknown", marked: false, reviewed: false, notice: null });
+
+/** Only a hint for choosing whether to inspect a live WAL. The live store still decides the update. */
+export function isKnownCurrentStore(workspace: string): boolean {
+  try {
+    const file = resolve(workspace, store), prior = completed.get(file);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (prior && prior.dev === stat.dev && prior.ino === stat.ino) return true;
+    if (readContainedOrNull(workspace, updateMark, 32)?.toString() !== "done\n" || !containedExists(workspace, store)) return false;
+    const db = reader(file, false, undefined, () => { throw new Error("No immutable reader"); });
+    try { return schemaIsCurrent(db); }
+    finally { db.close(); }
+  } catch { return false; }
+}
 
 export function probeUpdate(workspace: string, includeChats: boolean, runtime?: string, privateStore?: () => string): UpdateProbe {
   try {

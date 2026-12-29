@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
+import { hasTable } from "../ledger/ledgerSchema.js";
+import { isEarlierReader } from "../setup/updateNotice.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { signHexDigest, verifyHexDigestAny, getPublicKeyHistory } from "../crypto/keys.js";
@@ -39,6 +41,7 @@ type ClockEventRow = {
 };
 
 function initIncidentTables(db: Database.Database): void {
+  if (isEarlierReader(db)) return;
   db.exec(`
     CREATE TABLE IF NOT EXISTS incidents (
       incident_id TEXT PRIMARY KEY,
@@ -316,6 +319,7 @@ function getIncidentClockEvents(db: Database.Database, incidentId: string): Inci
 }
 
 function getIncident(db: Database.Database, incidentId: string): Incident | null {
+  if (isEarlierReader(db) && !hasTable(db, "incidents")) return null;
   const row = db
     .prepare("SELECT * FROM incidents WHERE incident_id = ?")
     .get(incidentId) as IncidentRow | undefined;
@@ -354,6 +358,7 @@ export const openIncidentCondition: string = `${currentIncidentState} IN ('OPEN'
 
 function getIncidentsByAgent(db: Database.Database, agentId: string, state?: IncidentState, limit?: number,
   createdBetween?: readonly [number, number]): Incident[] {
+  if (isEarlierReader(db) && !hasTable(db, "incidents")) return [];
   let query = agentId === "*" ? "SELECT * FROM incidents WHERE 1" : "SELECT * FROM incidents WHERE agent_id = ?";
   const params: (string | number)[] = agentId === "*" ? [] : [agentId];
   if (createdBetween) { query += " AND created_ts BETWEEN ? AND ?"; params.push(...createdBetween); }

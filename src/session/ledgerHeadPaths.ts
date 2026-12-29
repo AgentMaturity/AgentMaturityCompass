@@ -13,10 +13,10 @@
  */
 import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import Database from "better-sqlite3";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { readHighWater, workspaceScope } from "../keys/highWater.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { openEvidenceReader } from "../ledger/ledgerConnection.js";
 import { containedExists, ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -41,7 +41,7 @@ const ownScope = (workspace: string) => workspaceScope(nativeWorkspacePath(works
 /** The store's identity: the hash of its first evidence-ledger row, or null for an empty or missing ledger. */
 function storeKey(workspace: string): string | null {
   if (!containedExists(workspace, SQLITE_PATH)) return null;
-  const db = new Database(join(workspace, SQLITE_PATH), { readonly: true, fileMustExist: true, timeout: 100 });
+  const db = openEvidenceReader(workspace, 100);
   try {
     const first = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
     return first === undefined ? null : sha256Hex(`amc.ledger-head-store/v1\0${first}`);

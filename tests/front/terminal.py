@@ -95,6 +95,8 @@ try:
         issued = int(time.time() * 1000) - 7_200_000
         meta.write_text(json.dumps({**json.loads(original_pass_dates), "issuedTs": issued, "expiresTs": issued + 3_600_000}))
     repeated = run("up")
+    assert b"AMC starts on this computer." not in repeated
+    assert repeated.count(b"AMC is already running in this folder.") == 1
     assert b"Measure now: amc run --score-only" in repeated
     assert b"AMC Full Assessment" not in repeated
     assert b"AMC has not measured this agent yet." in repeated and b"Nothing waits for your yes." in repeated

@@ -201,7 +201,7 @@ function withoutDefault(workspace: string, command: string): string {
 
 /** Keep the displayed score on the same evidence rules as Studio. Never fall back to an older level. */
 export async function printUpSummary(workspace: string, state: import("./studioState.js").StudioState,
-  linked: boolean, alreadyRunning: boolean): Promise<boolean> {
+  linked: boolean, alreadyRunning: boolean, baseline = false): Promise<boolean> {
   const { currentAgent: agentId } = state;
   if (!linked) {
     const host = state.host === "::1" ? "[::1]" : state.host;
@@ -228,9 +228,11 @@ export async function printUpSummary(workspace: string, state: import("./studioS
       if (incomplete) throw new Error();
       process.stdout.write(`${rows.length === 0 ? `Nothing${from} waits` : rows.length === 1 ? `1 request${from} waits` : `${rows.length} requests${from} wait`} for your yes.\n`);
     } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }
-    // The same sentence and the same next step as on the card Score beside a chat.
-    const { surfaceCard } = await import("../surfaces/surfaceCards.js"), { says, steps: [step] } = await surfaceCard("score", { workspace, agentId, sees: "all" });
-    process.stdout.write(`${named ? `${agentId}: ` : ""}${says}${step?.command === undefined ? "" : ` ${step.label}: amc ${withoutDefault(workspace, step.command)}`}\n`);
+    // A first measurement that starts now prints its own next step.
+    if (latest || !baseline) {
+      const { surfaceCard } = await import("../surfaces/surfaceCards.js"), { says, steps: [step] } = await surfaceCard("score", { workspace, agentId, sees: "all" });
+      process.stdout.write(`${named ? `${agentId}: ` : ""}${says}${step?.command === undefined ? "" : ` ${step.label}: amc ${withoutDefault(workspace, step.command)}`}\n`);
+    }
   }
   if (!linked) process.stdout.write("To stop AMC, type amc down. More addresses: amc status.\n");
   return !!latest;

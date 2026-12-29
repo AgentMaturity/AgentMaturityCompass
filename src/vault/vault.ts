@@ -22,6 +22,7 @@ import {
 } from "./vaultPayload.js";
 import { noteCheckPassWrite } from "../utils/checkPass.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { commandUpdateRefusal } from "../setup/updateNotice.js";
 import { purposeKeyPaths, vaultPaths } from "./vaultPaths.js";
 import { VAULT_LOCKED_MESSAGE, VAULT_LOCKED_NO_SIGN_MESSAGE } from "./vaultLockedError.js";
 
@@ -429,13 +430,12 @@ function openVaultSession(workspace: string, phrase: string): void {
   let openedDigest: string | null = envelopeDigest;
   let migrated: ReturnType<typeof persistVault> = [];
   if (decoded.sourceVersion === 1 || !payload.keys.lease || !payload.keys.session) {
-    // P1-08 migration: v1 roles become v2 purposes with the same key bytes, written atomically with the purpose files;
-    // the v1 envelope is kept as previous-vault.amcvault. A vault without lease or session keys gains them here, and
-    // keeps every key it already has (its .pub matched above).
+    const refusal = commandUpdateRefusal(workspace);
+    if (refusal) throw new Error(refusal);
+    // P1-08 keeps verified role keys, adds missing lease and session keys and saves the v1 envelope in AMC home.
     const created = Date.now();
     const fresh = () => purposeKey(generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }).toString(), created);
     payload = { ...payload, keys: { ...payload.keys, lease: payload.keys.lease ?? fresh(), session: payload.keys.session ?? fresh() } };
-    // The v1 envelope is key material: it is kept in AMC home with the other recovery copies, never in the workspace.
     if (decoded.sourceVersion === 1) keepPreviousVault(workspace, envelopeRaw);
     migrated = persistVault(workspace, payload, phrase);
     payload = decodePayload(readEnvelopeRaw(workspace), phrase).payload;

@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { openEvidenceReader } from "../ledger/ledgerConnection.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -184,7 +185,7 @@ function sqliteLimits(workspace: string): void {
   const before = ["", "-wal", "-journal"].map(ext => fileStamp(path + ext, MAX_SQLITE_BYTES));
   fileStamp(path + "-shm", MAX_SQLITE_BYTES);
   if (before[0] === null) return;
-  const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 100 });
+  const db = openEvidenceReader(workspace, 100);
   try {
     const exceeds = (table: string, limit: number) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1 OFFSET ?`).get(limit) !== undefined;
     if (exceeds("sessions", MAX_SESSIONS) || exceeds("evidence_events", MAX_EVENTS)) throw new SubjectHistoryRefused("history-limit");
