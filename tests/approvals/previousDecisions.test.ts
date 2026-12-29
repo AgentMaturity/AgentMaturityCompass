@@ -17,41 +17,62 @@ const data = vi.hoisted(() => {
   const step = (request: typeof rows[number]) => ({ call: { toolName: "bash", rawArguments: JSON.stringify({ command: request.approvalRequestId === "7" ? "ls" : "pwd" }) }, endedTs: request.createdTs, outcome: "OK" });
   return { now, until, record, rows, step, revoke: vi.fn(), end: vi.fn(), permission: { permissionId: "small", givenBy: record.givenBy } };
 });
-vi.mock("../../src/approvals/approvalChainStore.js", () => ({
+vi.mock("../../src/approvals/approvalChainStore.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/approvalChainStore.js")>(),
   loadApprovalRequestRecord: () => ({ approvalRequestId: "new", rolesAllowed: ["OWNER"] }),
   countedApprovalDecisions: (rows: unknown) => rows,
-  inspectApprovalActivityInventory: ({ onVerified }: { onVerified: (rows: unknown) => void }) => { onVerified(data.rows); return { valid: true, requests: data.rows }; }
+  inspectApprovalActivityInventory: ({ onVerified }: { onVerified: (rows: unknown) => void }) => {
+    onVerified(data.rows);
+    return { valid: true, requests: [...new Map(data.rows.map(row => [row.approvalRequestId, row])).values()] };
+  }
 }));
 vi.mock("../../src/evidence/sessionAudit.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/evidence/sessionAudit.js")>(), askedCalls: () => data.step, earlierNo: () => null, askedStep: () => data.step(data.rows[0]!) }));
-vi.mock("../../src/approvals/approvalStudioService.js", () => ({ askedBy: () => false }));
+vi.mock("../../src/approvals/approvalStudioService.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/approvalStudioService.js")>(), askedBy: () => false }));
 vi.mock("../../src/approvals/standing/grant.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/approvals/standing/grant.js")>(),
   standingYesNow: () => [{ record: data.record, request: data.rows[0] }], endYesForChat: data.end,
   shellStep: ({ rawArguments }: { rawArguments: string }) => ({ ...JSON.parse(rawArguments), workdir: "." })
 }));
-vi.mock("../../src/approvals/standing/smallChanges.js", () => ({ smallChangesPermission: () => data.permission, allowSmallChanges: () => data.permission, endSmallChanges: () => true }));
-vi.mock("../../src/studio/chatSmallChanges.js", () => ({ letSmallChangesRunIn: () => data.record }));
-vi.mock("../../src/setup/nativeApprovalPreview.js", () => ({ callMatchesRequest: () => true }));
-vi.mock("../../src/fleet/registry.js", () => ({ listAgents: () => [], loadAgentConfig: () => ({ agentName: "Desk" }) }));
+vi.mock("../../src/approvals/standing/smallChanges.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/approvals/standing/smallChanges.js")>(), smallChangesPermission: () => data.permission, allowSmallChanges: () => data.permission, endSmallChanges: () => true }));
+vi.mock("../../src/studio/chatSmallChanges.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/studio/chatSmallChanges.js")>(), letSmallChangesRunIn: () => data.record }));
+vi.mock("../../src/setup/nativeApprovalPreview.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/setup/nativeApprovalPreview.js")>(), callMatchesRequest: () => true }));
+vi.mock("../../src/fleet/registry.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/fleet/registry.js")>(), listAgents: () => [], loadAgentConfig: () => ({ agentName: "Desk" }) }));
 vi.mock("../../src/rules/commandQuestions.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/rules/commandQuestions.js")>(), deletesOrSends: () => false, keepsQuestion: () => null, signedRuleFor: () => null }));
-vi.mock("../../src/audit/insiderRisk.js", () => ({ getInsiderRiskConfig: () => ({ rubberStampThresholdMs: 1000, rubberStampApprovalRateThreshold: 0.9, rubberStampMinDecisions: 4 }) }));
-vi.mock("../../src/auth/authApi.js", () => ({ activeUserRecord: () => ({ username: "Ana" }) }));
-vi.mock("../../src/governor/boundRecords.js", () => ({ BoundRecordError: class extends Error {} }));
-vi.mock("../../src/governor/scopedExceptions.js", () => ({ revokeScopedException: data.revoke, scopedExceptionStatus: () => ({ honoured: [
+vi.mock("../../src/audit/insiderRisk.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/audit/insiderRisk.js")>(), getInsiderRiskConfig: () => ({ rubberStampThresholdMs: 1000, rubberStampApprovalRateThreshold: 0.9, rubberStampMinDecisions: 4 }) }));
+vi.mock("../../src/auth/authApi.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/auth/authApi.js")>(), activeUserRecord: () => ({ username: "Ana" }) }));
+vi.mock("../../src/governor/boundRecords.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/governor/boundRecords.js")>(), BoundRecordError: class extends Error {} }));
+vi.mock("../../src/governor/scopedExceptions.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/governor/scopedExceptions.js")>(), revokeScopedException: data.revoke, scopedExceptionStatus: () => ({ honoured: [
   { exceptionId: "special", control: { controlId: "check" }, scope: { agentIds: ["a"], toolNames: ["pwd"], resourceIds: null }, window: { notAfter: data.until }, reason: "audit" }
 ] }) }));
-vi.mock("../../src/governor/workingRules.js", () => ({ WHAT: { READ_ONLY: "Reading" } }));
-vi.mock("../../src/keys/operationalLedgerReader.js", () => ({ legacyLedgerRowKeys: vi.fn(), operationalEvidenceProblems: () => [] }));
-vi.mock("../../src/ledger/encryption/ledgerCipher.js", () => ({ evidenceWithOpenedMetadata: (_w: string, r: unknown) => r, PROTECTED_META_FIELD: "private" }));
-vi.mock("../../src/ledger/ledger.js", () => ({ openLedger: () => ({ close: vi.fn(), db: { prepare: () => ({ all: () => [{ session_id: "s" }] }) } }) }));
-vi.mock("../../src/persistence/sessionStoreVerification.js", () => ({ verifyRowIntegrity: vi.fn() }));
-vi.mock("../../src/session/approvalEventMeta.js", () => ({ readApprovalAnswerMeta: () => ({ answeredBy: "answerer:adr5-exception:job (approved by Dee, expires " + data.until + ", classes READ_ONLY)" }) }));
+vi.mock("../../src/governor/workingRules.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/governor/workingRules.js")>(), WHAT: { READ_ONLY: "Reading" } }));
+vi.mock("../../src/keys/operationalLedgerReader.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/keys/operationalLedgerReader.js")>(), legacyLedgerRowKeys: vi.fn(), operationalEvidenceProblems: () => [] }));
+vi.mock("../../src/ledger/encryption/ledgerCipher.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/ledger/encryption/ledgerCipher.js")>(), evidenceWithOpenedMetadata: (_w: string, r: unknown) => r, PROTECTED_META_FIELD: "private" }));
+vi.mock("../../src/ledger/ledger.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/ledger/ledger.js")>(), openLedger: () => ({ close: vi.fn(), db: { prepare: () => ({ all: () => [{ session_id: "s" }] }) } }) }));
+vi.mock("../../src/persistence/sessionStoreVerification.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/persistence/sessionStoreVerification.js")>(), verifyRowIntegrity: vi.fn() }));
+vi.mock("../../src/session/approvalEventMeta.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/session/approvalEventMeta.js")>(), readApprovalAnswerMeta: () => ({ answeredBy: "answerer:adr5-exception:job (approved by Dee, expires " + data.until + ", classes READ_ONLY)" }) }));
 vi.mock("../../src/rules/commandRules.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../src/rules/commandRules.js")>(), commandRulesView: () => ({ skip: ["pwd"], asks: null }) }));
-vi.mock("../../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: () => ({ config: {}, signatureValid: true }) }));
-vi.mock("../../src/trust/trustContext.js", () => ({ workspaceSelfTrust: vi.fn() }));
+vi.mock("../../src/toolhub/toolhubValidators.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: () => ({ config: {}, signatureValid: true }) }));
+vi.mock("../../src/trust/trustContext.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../src/trust/trustContext.js")>(), workspaceSelfTrust: vi.fn() }));
 
 const send = (path: string, owner = true, body?: object) => callRoute((p, m, req, res, workspace) => handleStandingRoute(p, m, req, res, {
   workspace, roles: new Set(owner ? ["OWNER"] : []), nativeTasks: { admissionActor: { userId: "me", isAdmin: false }, demo: false } as unknown as NativeTaskApiContext
@@ -111,4 +132,20 @@ test("retry prompts show only complete single-line steps", () => {
   for (const input of [null, "{", "[]", "null", "{}", '{"url":"a\u0060b"}', JSON.stringify({ path: "x".repeat(301) })]) {
     expect(againMessage("fs.read", input)).toContain("the step that did not get a yes");
   }
+});
+
+test("earlier approvals count each person once per question and name the terminal", async () => {
+  const first = data.rows[0]!;
+  const terminal = { ...first, username: "Alex", userId: "machine", authentication: "terminal" };
+  const extra = ["Jo", "Pat", "Tim"].map(username => ({ ...first, username, userId: username }));
+  const answers = [first, first, terminal, terminal, ...extra, ...data.rows.slice(5, 7)];
+  const saved = data.rows.slice();
+  try {
+    data.rows.splice(0, saved.length, ...answers);
+    const line = (await send("/earlier?approvalRequestId=new")).json?.data.line;
+    expect(line).toMatch(/^You allowed this same command once .*Sam allowed it twice\. Alex, at the terminal of this computer, allowed it once\./);
+    expect(line).toContain("Others allowed it too.");
+    expect(line).not.toContain("Tim");
+    expect((await send("/earlier")).json?.data.answers).toContainEqual(expect.objectContaining({ who: "Alex, at the terminal of this computer" }));
+  } finally { data.rows.splice(0, data.rows.length, ...saved); }
 });

@@ -184,3 +184,101 @@ describe("an owner sets a new password for somebody else", () => {
     expect(usersFiles()).toEqual(before);
   });
 });
+
+const given = { username: "ivy", password: "first-route-pass-123" };
+async function firstSignIn(role = "VIEWER") {
+  const here = await studio();
+  const { post, ownerCookie, url, workspace } = here;
+  expect((await post("/users/add", { ...given, roles: [role] }, { cookie: ownerCookie })).status).toBe(200);
+  const user = listUsers(workspace).find(one => one.username === given.username)!;
+  expect(user.passwordFrom).toBe("owner");
+  expect(listUsers(workspace).filter(one => one.username !== given.username).every(one => !one.passwordFrom)).toBe(true);
+  const login = async () => {
+    const result = await post("/auth/login", given, {});
+    expect(result.status).toBe(200);
+    return result.cookie!.split(";", 1)[0]!;
+  };
+  const cookie = await login(), headers = { cookie, origin: new URL(url).origin };
+  return { ...here, login, headers, choose: (newPassword: string, password = given.password) =>
+    post("/auth/own-password", { password, newPassword }, headers) };
+}
+
+test("a first sign-in needs an own password before reads, decisions, gates and tool programs", async () => {
+  const { url, post, headers, me } = await firstSignIn("APPROVER");
+  const refusal = { status: 401, body: { code: "OWN_PASSWORD_FIRST", madeBy: "owner" } };
+  expect(await me(headers.cookie)).toMatchObject(refusal);
+  for (const path of ["/status", "/api/v1/mcp/servers"]) {
+    const reply = await fetch(url + path, { headers });
+    expect({ status: reply.status, body: await reply.json() }, path).toMatchObject(refusal);
+  }
+  for (const path of ["/approvals/question/approve", "/api/v1/a4/projects/plan/gates/one/approve", "/api/v1/mcp/servers/plan"])
+    expect(await post(path, {}, headers), path).toMatchObject(refusal);
+  expect((await post("/auth/unlock", { password: given.password }, headers)).status).toBe(401);
+  expect(await me(headers.cookie)).toMatchObject(refusal);
+  expect((await post("/auth/logout", {}, headers)).status).toBe(200);
+  expect((await me(headers.cookie)).body.code).not.toBe("OWN_PASSWORD_FIRST");
+});
+
+test("choosing a password requires this page and a first sign-in", async () => {
+  const { post, headers, ownerCookie, url } = await firstSignIn();
+  const body = { password: given.password, newPassword: "my-very-own-pass-456" };
+  expect((await fetch(url + "/auth/own-password", { method: "POST", body: JSON.stringify(body), headers: { ...headers, origin: "https://elsewhere.invalid" } })).status).toBe(403);
+  expect(await post("/auth/own-password", body, { ...headers, cookie: ownerCookie })).toMatchObject({ status: 409, body: { code: "NOTHING_TO_CHOOSE" } });
+});
+
+test("choosing an own password rotates the cookie and ends earlier sign-ins", async () => {
+  const { login, choose, me, workspace, url, headers } = await firstSignIn();
+  const another = await login();
+  expect(await choose(given.password)).toMatchObject({ status: 400, body: { code: "PASSWORD_SAME" } });
+  expect(await choose("short")).toMatchObject({ status: 400, body: { code: "PASSWORD_WEAK" } });
+  const next = await ownPasswordChosen(url, headers.cookie, given.password, "my-very-own-pass-456");
+  expect(next).not.toBe(headers.cookie);
+  for (const old of [headers.cookie, another]) expect((await me(old)).status).toBe(401);
+  expect((await me(next)).status).toBe(200);
+  expect(listUsers(workspace).find(one => one.username === given.username)?.passwordFrom).toBeUndefined();
+});
+
+test("five wrong first passwords make the next attempt wait", async () => {
+  const { choose } = await firstSignIn();
+  for (let i = 0; i < 5; i++) expect(await choose("my-very-own-pass-456", "unknown")).toMatchObject({ status: 403, body: { code: "PASSWORD_WRONG" } });
+  expect(await choose("my-very-own-pass-456")).toMatchObject({ status: 429, body: { code: "TOO_MANY_TRIES" } });
+});
+
+test("only an owner may download the signed passport file", async () => {
+  const { url, post, ownerCookie } = await studio();
+  const viewer = await post("/auth/login", { username: "member", password: "member-route-pass-123" }, {});
+  const file = (cookie: string) => fetch(url + "/api/v1/passports/file", { headers: { cookie } });
+  expect((await file(viewer.cookie!.split(";", 1)[0]!)).status).toBe(403);
+  expect((await file(ownerCookie)).status).toBe(404);
+});
+
+test("a new owner passes the second step before choosing a password", async () => {
+  const { post, ownerCookie, workspace, me } = await studio();
+  expect((await post("/users/add", { ...given, roles: ["OWNER"] }, { cookie: ownerCookie })).status).toBe(200);
+  const user = listUsers(workspace).find(one => one.username === given.username)!;
+  const oneTimeCode = nextFixtureCode({ kind: "workspace", root: workspace, username: user.username, userId: user.userId });
+  expect((await post("/auth/login", given, {})).status).toBe(202);
+  const login = await post("/auth/login", { ...given, oneTimeCode }, {});
+  expect(login.status).toBe(200);
+  expect(await me(login.cookie!.split(";", 1)[0]!)).toMatchObject({ status: 401, body: { code: "OWN_PASSWORD_FIRST" } });
+});
+
+test("a passport check tells a file signed here from another folder's file and a picture", async () => {
+  const { passportCreateCli, passportInitCli } = await import("../src/passport/passportCli.js");
+  const { workspace, post, ownerCookie } = await studio();
+  const other = (await studio()).workspace;
+  const check = (data: string, cookie = ownerCookie) => post("/passport/verify", { data }, { cookie });
+  const make = (ws: string) => {
+    passportInitCli(ws);
+    const created = passportCreateCli({ workspace: ws, scope: "agent", id: "default", outFile: join(ws, "first.amcpass") });
+    return readFileSync(created.outFile, "base64");
+  };
+  const here = make(workspace), away = make(other);
+  expect((await check(here)).body).toMatchObject({ signedHere: true, errors: [] });
+  expect((await check(away)).body).toMatchObject({ signedHere: false });
+  const picture = await check("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==");
+  expect(picture).toMatchObject({ status: 422, body: { ok: false, signedHere: false } });
+  expect(picture.body.errors).not.toEqual([]);
+  const login = await post("/auth/login", { username: "member", password: "member-route-pass-123" }, {});
+  expect((await check(here, login.cookie!.split(";", 1)[0]!)).status).toBe(403);
+});
