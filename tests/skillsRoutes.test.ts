@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
 import { setApiLogSink } from "../src/api/requestContext.js";
 import { handleSkillsRoute } from "../src/api/skillsRouter.js";
+import * as audit from "../src/studio/studioAudit.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { StepRefusal, type LocalOwner } from "../src/studio/localOwner.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -52,6 +53,14 @@ async function send(method: string, path = "", body?: unknown, who: LocalOwner |
   return { handled, status, headers, text, data: json?.data, code: (json as { code?: string } | undefined)?.code, error: json?.error };
 }
 const cardOf = async (name: string) => (await send("GET")).data.skills.find((one: { name: string }) => one.name === name);
+function endSessionDuringRecord() {
+  const write = audit.writeStudioAuditEventAsync;
+  return vi.spyOn(audit, "writeStudioAuditEventAsync").mockImplementationOnce(async input => {
+    const saved = await write(input);
+    signedIn = false;
+    return saved;
+  });
+}
 /** The decisions in the workspace's record, without their time and numbers. */
 function rows(): Record<string, unknown>[] {
   const ledger = openLedger(workspace, { readonly: true });
@@ -187,6 +196,40 @@ describe("a decision", () => {
 describe("several from the list", () => {
   const many = async (names: string[], password = RIGHT) => send("POST", "/decisions", { password, skills: await Promise.all(names.map(async name => ({ name, digest: (await cardOf(name)).digest }))) });
 
+  it("records one decision per version even when the list repeats it", async () => {
+    skill("letters");
+    const result = await many(["letters", "letters"]);
+    expect(result.data.accepted).toEqual(["letters"]);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("stops the list when the sign-in ends during the first record", async () => {
+    skill("letters");
+    skill("minutes");
+    const recording = endSessionDuringRecord();
+    try {
+      expect((await many(["letters", "minutes"])).status).toBe(0);
+      signedIn = true;
+      expect((await cardOf("letters")).state).toBe("waiting");
+      expect((await cardOf("minutes")).state).toBe("waiting");
+      expect(rows()).toMatchObject([{ auditType: "SKILL_DECIDED" }, { auditType: "SKILL_DECISION_FAILED", reason: "SIGN_IN_ENDED" }]);
+    } finally { recording.mockRestore(); }
+  });
+
+  it("names a changed companion file's skill and records only the version still shown", async () => {
+    const folder = skill("letters");
+    writeFileSync(join(folder, "example.txt"), "one");
+    skill("minutes");
+    const skills = await Promise.all(["letters", "minutes"].map(async name => ({ name, digest: (await cardOf(name)).digest })));
+    const result = await send("POST", "/decisions", { skills, shown: true, password: RIGHT }, { ...owner, async confirm(...args) {
+      await owner.confirm(...args);
+      writeFileSync(join(folder, "example.txt"), "two");
+    } });
+    expect(result.data).toMatchObject({ accepted: ["minutes"], left: [{ name: "letters", why: expect.stringContaining("changed") }] });
+    expect(rows()).toMatchObject([{ skill: "minutes", treeSha256: skills[1]!.digest, textOpened: true }]);
+    expect((await cardOf("letters")).state).toBe("waiting");
+  });
+
   it("takes one password for all of them, and leaves a row for each that says its text was not opened", async () => {
     for (const name of ["letters", "minutes"]) skill(name);
     expect([(await many(["letters", "minutes"], WRONG)).code, rows()]).toEqual(["PASSWORD_WRONG", []]);
@@ -210,6 +253,16 @@ describe("several from the list", () => {
 describe("only when I ask", () => {
   const all = (body: unknown, who?: LocalOwner | null) => send("POST", "/by-itself", body, who);
   const one = async (name: string, byItself: boolean, password?: string) => send("POST", `/${name}/by-itself`, { byItself, digest: (await cardOf(name)).digest, ...(password && { password }) });
+
+  it("keeps the tool list unchanged when the sign-in ends while recording the switch", async () => {
+    const recording = endSessionDuringRecord();
+    try {
+      expect((await all({ byItself: true, password: RIGHT })).status).toBe(0);
+      signedIn = true;
+      expect((await send("GET")).data.byItself.tool).toBe("missing");
+      expect(rows()).toMatchObject([{ auditType: "SKILL_TOOL_ADDED" }, { auditType: "SKILL_DECISION_FAILED", reason: "SIGN_IN_ENDED" }]);
+    } finally { recording.mockRestore(); }
+  });
 
   it("lets the AI pick after the password, adds the tool once, and closes again without one", async () => {
     expect((await all({ byItself: true })).code).toBe("INPUT_INVALID");
