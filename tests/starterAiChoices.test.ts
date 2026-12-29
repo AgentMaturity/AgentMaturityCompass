@@ -19,17 +19,19 @@ const io = vi.hoisted(() => ({
 vi.mock("inquirer", () => ({ default: { prompt: io.prompt } }));
 vi.mock("../src/cli-credentials-commands.js", () => ({ openStore: io.open, readSecretFromStdinOrPrompt: io.secret }));
 vi.mock("../src/credentials/credentialRef.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/credentials/credentialRef.js")>(), credentialRef: (s: string) => s }));
-vi.mock("../src/llm/companyKeys.js", () => ({ keepNamedKey: io.keep }));
+vi.mock("../src/llm/companyKeys.js", async original => ({ ...await original<object>(), keepNamedKey: io.keep }));
 vi.mock("../src/llm/companyRequest.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/companyRequest.js")>(), placedKey: io.key }));
-vi.mock("../src/llm/aiCompanies.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiCompanies.js")>(), AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "key page" }] }));
-vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(), placeOf: () => ({ keyName: "CLOUD_KEY", baseUrl: "http://127.0.0.1:11434" }) }));
+vi.mock("../src/llm/aiCompanies.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiCompanies.js")>(), AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "https://cloud.example/keys" }] }));
+vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(), placeOf: () => ({ own: false, keyName: "CLOUD_KEY", baseUrl: "http://127.0.0.1:11434" }) }));
 vi.mock("../src/llm/myAis.js", () => ({ myAis: io.list }));
 vi.mock("../src/llm/studioProviders.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/studioProviders.js")>(), STUDIO_LOCAL_PROVIDERS: ["ollama"], STUDIO_TRIAL_PROVIDERS: ["ollama", "cloud"] }));
 vi.mock("../src/llm/nativeRouteDefaults.js", () => ({ nativeRouteDefaults: () => undefined }));
 vi.mock("../src/setup/nativeFirstUseGuide.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/setup/nativeFirstUseGuide.js")>(), inspectNativeFirstUse: vi.fn() }));
 vi.mock("../src/setup/nativeChatSetup.js", () => ({ workspaceModelFamilies: vi.fn() }));
 vi.mock("../src/setup/terminalChoices.js", () => ({ plainLines: () => true }));
-vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ listChats: io.last }));
+vi.mock("../src/setup/nativeInteractiveNavigation.js", async original => ({ ...await original<object>(),
+  listChats: () => (io.last() as object[]).map((row, i) => ({ chat: { sessionId: "chat-" + i }, ...row }))
+}));
 vi.mock("../src/studio/chatStart.js", () => ({ chatStartOf: io.usual }));
 vi.mock("../src/studio/chatNext.js", () => ({
   forNewChat: () => (ai: unknown) => ai,
@@ -193,4 +195,124 @@ test("a silent previous address is named beside the available choices", async ()
   const ask = chooser("2");
   expect(await chooseAi(ask)).toEqual(local);
   expect(ask.log).toHaveBeenCalledWith(expect.stringContaining("Start ollama at 127.0.0.1:51234"));
+});
+
+import { mkdirSync, mkdtempSync, realpathSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach } from "vitest";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+import { addressesOf, noteAddress } from "../src/setup/starterAddresses.js";
+import * as places from "../src/llm/workspaceAis.js";
+import { CompanyKeyRefused } from "../src/llm/companyKeys.js";
+
+const person = "5945aa93-234a-4e18-bbf0-233718721f81";
+const used = { ...local, baseUrl: "http://127.0.0.1:51234" };
+function addressBook() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "starter-")));
+  vi.stubEnv("AMC_HOME", root);
+  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, undefined);
+  return join(root, "state", "ai-addresses");
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+test.each(["ollama", "stub"])("a new chat follows its %s root even after a copy changes AI", async provider => {
+  io.last.mockReturnValue([{ chat: { sessionId: "copy" }, ai: { ...local, model: "paid" }, begun: { at: 2, ai: { ...local, provider } } },
+    { chat: { sessionId: "old" }, begun: { at: 1, ai: { ...local, model: "paid" } } }]);
+  expect(await chooseAi(chooser())).toEqual(provider === "stub" ? null : local);
+});
+
+test("a local address in a record needs a choice until this person has used it", async () => {
+  addressBook();
+  io.last.mockReturnValue([{ chat: { sessionId: "one" }, ai: local, address: used.baseUrl }]);
+  expect(await chooseAi(chooser())).toBeNull();
+  expect(noteAddress(workspace, person, used)).toBe(true);
+  expect(await chooseAi(chooser())).toEqual(used);
+});
+
+test("a new folder offers the last address first and waits for a choice", async () => {
+  addressBook();
+  expect(noteAddress("clinic", person, used)).toBe(true);
+  const ask = chooser();
+  expect(await chooseAi(ask)).toBeNull();
+  expect(ask.log).toHaveBeenCalledWith(expect.stringContaining("as in the folder clinic"));
+  expect(await chooseAi(chooser("1"))).toEqual(used);
+});
+
+test("a signed address in this folder takes priority over another folder", async () => {
+  addressBook();
+  expect(noteAddress("clinic", person, used)).toBe(true);
+  vi.spyOn(places, "placeOf").mockReturnValue({ own: true, baseUrl: "http://127.0.0.1:52525", keyName: null });
+  expect(await chooseAi(chooser("1"))).toEqual({ ...local, model: "paid" });
+  expect(io.list).not.toHaveBeenCalledWith(expect.objectContaining({ at: used.baseUrl }));
+});
+
+test("only addresses on this computer can come from a personal file", () => {
+  const dir = addressBook();
+  expect(noteAddress("clinic", person, used)).toBe(true);
+  writeFileSync(join(dir, readdirSync(dir).find(name => name.endsWith(".json"))!), JSON.stringify({
+    type: "amc.ai-addresses", version: 1, addresses: [{ ...used, folder: "clinic", baseUrl: "http://example.org" }]
+  }));
+  expect(addressesOf(person)).toEqual([]);
+});
+
+test.each([true, false])("the terminal explains whether it kept the address when writable is %s", async writable => {
+  const dir = addressBook();
+  if (!writable) { mkdirSync(join(dir, ".."), { recursive: true }); writeFileSync(dir, "busy"); }
+  const log = vi.fn(), deps = chatSetupDeps({ log });
+  io.prompt.mockResolvedValue({ answer: "1" });
+  for (let i = 0; i < 2; i++) expect(await deps.choose!({ workspace, baseUrl: used.baseUrl })).toMatchObject({ baseUrl: used.baseUrl });
+  const lines = log.mock.calls.map(([line]) => line).join(" ");
+  expect(lines.match(/type once:/g)).toHaveLength(writable ? 1 : 2);
+  expect(lines).toContain(writable ? "AMC offers this address again in a terminal" : "AMC did not keep this address");
+});
+
+test("a refused key explains its form and returns to the list", async () => {
+  const log = vi.fn();
+  io.list.mockResolvedValue([]);
+  io.prompt.mockResolvedValueOnce({ answer: "1" }).mockResolvedValueOnce({ answer: "1" }).mockResolvedValueOnce({ answer: "" });
+  io.secret.mockResolvedValue("short");
+  io.keep.mockRejectedValueOnce(new CompanyKeyRefused(400, "A4_KEY_FORM", "This is not a whole key."));
+  expect(await chatSetupDeps({ log }).choose!({ workspace })).toBeNull();
+  expect(log.mock.calls.flat().join(" ")).toMatch(/not a whole key.*Paste the key/);
+  expect(io.keep).toHaveBeenCalledTimes(1);
+});
+
+import * as accounts from "../src/auth/authApi.js";
+import { NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
+
+test("a new terminal chat leaves out a browser chat begun by another person", async () => {
+  const { usersConfigPath } = accounts;
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "two-people-")));
+  mkdirSync(join(folder, ".amc"), { recursive: true });
+  writeFileSync(usersConfigPath(folder), "");
+  const other = "5945aa93-234a-4e18-bbf0-233718721f82";
+  vi.spyOn(accounts, "listVerifiedUsers").mockReturnValue({ users: [{ userId: person }, { userId: other }] } as ReturnType<typeof accounts.listVerifiedUsers>);
+  const scan = vi.spyOn(NativeTaskDescriptors.prototype, "scan").mockImplementation(function* () {
+    yield { sessionId: "page", principalId: "session:LOCAL_USER:" + other } as import("../src/studio/nativeTaskDescriptors.js").NativeTaskDescriptor;
+  });
+  io.last.mockReturnValue([{ chat: { sessionId: "page" }, begun: { at: 2, ai: { ...local, model: "paid" } } },
+    { chat: { sessionId: "mine" }, begun: { at: 1, ai: local } }]);
+  expect(await chooseAi({ ...chooser(), workspace: folder })).toEqual(local);
+  expect(scan).toHaveBeenCalledOnce();
+});
+
+test.each([true, false])("a model name can use a previous chat when its name is visible: %s", async visible => {
+  io.last.mockReturnValue([{ name: null, ai: { provider: "cloud", model: "local" } },
+    ...(visible ? [{ name: "Letters", ai: local }] : [])]);
+  const deps = chatSetupDeps({ log: vi.fn() });
+  expect(await deps.whose!({ workspace }, "local")).toBe(visible ? "ollama" : null);
+  if (visible) expect(io.list).toHaveBeenCalledWith(expect.objectContaining({ only: "ollama" }));
+  else expect(io.list).not.toHaveBeenCalled();
+  expect(io.close).toHaveBeenCalledOnce();
+});
+
+test("a named model uses the usual AI only while the rules allow it", async () => {
+  io.usual.mockReturnValue({ ais: [local] });
+  const deps = chatSetupDeps({ log: vi.fn() });
+  expect(await deps.whose!({ workspace }, "local")).toBe("ollama");
+  io.refused.mockResolvedValue(new Set(["ollama"]));
+  expect(await deps.whose!({ workspace }, "local")).toBeNull();
+  expect(io.list).toHaveBeenCalledTimes(1);
+  expect(io.last).not.toHaveBeenCalled();
 });

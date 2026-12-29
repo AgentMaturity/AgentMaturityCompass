@@ -16,7 +16,7 @@ def run(*args, answer=b"y", code=0):
     fd, tty = pty.openpty()
     fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 60 if os.environ.get("FIRST_UP") else 80, 0, 0))
     accepted = declined = skipped = False
-    child = subprocess.Popen(sys.argv[1:] + list(args), stdin=tty, stdout=tty, stderr=tty, cwd=os.environ.get("CHECK_ENDED_IN", os.environ["HOME"]))
+    child = subprocess.Popen(sys.argv[1:] + list(args), stdin=tty, stdout=tty, stderr=tty, cwd=os.environ.get("CHECK_FIRST_CHAT", os.environ.get("CHECK_ENDED_IN", os.environ["HOME"])))
     os.close(tty)
     data, deadline = b"", time.monotonic() + 100
     try:
@@ -53,6 +53,13 @@ def run(*args, answer=b"y", code=0):
         if child.poll() is None:
             child.terminate()
         os.close(fd)
+
+if "CHECK_FIRST_CHAT" in os.environ:
+    for expected in (1, 0):
+        output = run("chat", "--provider", "stub", "--tools", "none")
+        assert b"you> " in output
+        assert output.count(b"AMC makes this folder ready.") == expected
+    sys.exit(0)
 
 if "CHECK_ENDED_IN" in os.environ:
     workspace = Path(os.environ["CHECK_ENDED_IN"])

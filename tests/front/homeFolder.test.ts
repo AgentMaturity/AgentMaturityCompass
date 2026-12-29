@@ -61,3 +61,62 @@ test("the folder of the example is known again, and a real workspace comes first
   writeFileSync(join(other, ".amc/amc.config.yaml"), "");
   expect(homeFolder("up", root)).toBe(other);
 });
+
+import { realpathSync } from "node:fs";
+import { workFolder } from "../../src/setup/homeFolder.js";
+import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
+import inquirer from "inquirer";
+
+async function terminalFolder(command: string, folder: string, yes = false, args: string[] = []) {
+  const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue({ there: yes });
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const streams = [process.stdin, process.stdout].map(stream => ({ stream, tty: Object.getOwnPropertyDescriptor(stream, "isTTY") }));
+  const argv = process.argv;
+  try {
+    process.argv = ["node", "amc", command, ...args];
+    for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, undefined);
+    for (const { stream } of streams) Object.defineProperty(stream, "isTTY", { configurable: true, value: true });
+    const where = await workFolder(command, folder);
+    return { where, asked: prompt.mock.calls.length, lines: log.mock.calls.flat() };
+  } finally {
+    process.argv = argv;
+    for (const { stream, tty } of streams) {
+      if (tty) Object.defineProperty(stream, "isTTY", tty);
+      else Reflect.deleteProperty(stream, "isTTY");
+    }
+    prompt.mockRestore();
+    log.mockRestore();
+  }
+}
+
+test("workFolder follows the home choice for a pipe", async () => {
+  const root = home();
+  const tty = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  try {
+    Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: false });
+    expect(await workFolder("chat", root)).toBe(homeFolder("chat", root));
+  } finally {
+    if (tty) Object.defineProperty(process.stdout, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdout, "isTTY");
+  }
+});
+
+test.each(["chat", "up"])("workFolder lets %s name its folder once", async command => {
+  const root = home();
+  expect(await terminalFolder(command, root)).toEqual({ where: join(root, "AMC"), asked: 0,
+    lines: command === "up" ? [] : [expect.stringContaining("AMC works in ~/AMC")] });
+});
+
+test.each(["yes", "no", "foreign", "link", "empty", "mcp-config"])("workFolder checks the parent before chat for %s", async kind => {
+  const root = join(home(), "project"), child = join(root, "part"), path = join(root, ".amc");
+  mkdirSync(child, { recursive: true });
+  if (kind === "link") symlinkSync(child, path, "dir");
+  else mkdirSync(path);
+  if (kind !== "empty") writeFileSync(join(path, "amc.config.yaml"), "");
+  const uid = kind === "foreign" && process.getuid ? vi.spyOn(process, "getuid").mockReturnValue(process.getuid() + 1) : null;
+  try {
+    const result = await terminalFolder("chat", child, kind !== "no", kind === "mcp-config" ? ["--mcp-config", "x"] : []);
+    expect(result.asked).toBe(["yes", "no"].includes(kind) ? 1 : 0);
+    expect(result.where).toBe(kind === "yes" ? realpathSync(root) : null);
+  } finally { uid?.mockRestore(); }
+});

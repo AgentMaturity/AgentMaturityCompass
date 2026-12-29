@@ -98,3 +98,12 @@ test("loading, account, role, offline and signed-out views do not draw sensitive
     }
   }
 });
+
+test.each(["waiting", "trusted", "empty"])("Bring explains the open folder when %s", kind => {
+  const here = kind === "empty" ? {} : { trusted: kind === "trusted", helpers: 1, skills: 2, commands: 1,
+    settings: kind === "waiting", hooks: kind === "trusted" ? 1 : 0, rules: kind === "trusted" ? 2 : 0 };
+  const page = String(bringView({ here, groups: [], found: [], picked: {}, receipts: [] }));
+  expect(page.includes("Nothing is here.")).toBe(kind === "empty");
+  expect(page.includes("AMC opens them after you trust the folder.")).toBe(kind === "waiting");
+  expect(page.match(/in this folder\.<\/strong>/g) ?? []).toHaveLength(kind === "trusted" ? 4 : 0);
+});
