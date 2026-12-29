@@ -6,6 +6,8 @@ import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
 import { useChoices } from "../../../src/console/assets/choices.js";
 import { askAtOpen } from "../../../src/console/assets/connections/aiMore.js";
 import { acts } from "../../../src/console/assets/connections/actions.js";
+import { inMenu, recall, remember } from "../../../src/console/assets/chat/ais.js";
+import { ais } from "../../../src/console/assets/connections/facts.js";
 
 const first = { remembered: [], me: { roles: ["OWNER"] }, can: { providers: [] }, keys: { store: "open", companies: [] },
   plan: { state: "disconnected" }, about: { order: [], work: {}, companies: [] }, stop: { kills: [] },
@@ -386,4 +388,89 @@ test("Web search on Connections links to the search settings in AIs", () => {
   const html = String(view({ ...first, connect: true }));
   expect(html).toMatch(/href="\.\/integrations\?view=ais#web-search"[^>]*>[\s\S]*?Web search/);
   expect(String(view({ ...first, connect: true, view: "ais", keys: { ...first.keys, search: { address: "", company: null, problem: null, words: "" } } }))).toContain('id="web-search"');
+});
+
+function rememberModels(): void {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) });
+}
+
+test.each(["lmstudio", "anthropic"])("each AI of %s has its own line and menu switch", async provider => {
+  const network = await import("../../../src/console/assets/api.js");
+  const local = provider === "lmstudio", base = local ? "local:lmstudio" : "key:anthropic";
+  const chosen = { provider, model: "first" }, recent = { provider, model: "second" };
+  const providers = [{ id: provider, local, credential: { configured: true } }];
+  const can = { providers, start: { ais: [chosen] } };
+  rememberModels();
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  const patch = vi.spyOn(network, "apiNativeRequest");
+  try {
+    for (const [gone, left, id] of [[chosen, recent, base], [recent, chosen, base + ":second"]] as const) {
+      remember(chosen);
+      remember(recent);
+      const state = { ...(local ? first : one), view: "one", open: id, can, about: { ...first.about, order: [chosen] }, remembered: recall() };
+      const set = (change: object) => Object.assign(state, change);
+      const page = { state, me: state.me, set, draw: set };
+      expect(ais(state)).toMatchObject([{ id: base, rank: 1, ...chosen }, { id: base + ":second", rank: 0, ...recent }]);
+      expect(inMenu(can)).toMatchObject([chosen, recent]);
+      expect(verify(state)).toContain(`aria-label="Show ${gone.model} in my chat menu" aria-checked="true"`);
+      patch.mockClear().mockResolvedValue({ ...first.about, order: [] });
+      await acts.inMenu(id, null, page);
+      if (gone === chosen) expect(patch).toHaveBeenCalledExactlyOnceWith("/api/v1/about-you",
+        expect.objectContaining({ method: "PATCH", body: { order: { was: [chosen], is: [] } } }));
+      else expect(patch).not.toHaveBeenCalled();
+      expect(inMenu({ providers, start: { ais: state.about.order } })).toMatchObject([left]);
+      expect(ais(state)).toMatchObject([left]);
+    }
+  } finally { patch.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+test("moving a recent AI gives it a place and taking one out leaves its neighbour", async () => {
+  const network = await import("../../../src/console/assets/api.js");
+  const chosen = { provider: "lmstudio", model: "oak" }, recent = { provider: "lmstudio", model: "pine" };
+  rememberModels();
+  const patch = vi.spyOn(network, "apiNativeRequest");
+  try {
+    remember(chosen);
+    remember(recent);
+    const state = { ...first, open: "local:lmstudio", can: { providers: [{ id: "lmstudio", local: true }] },
+      about: { ...first.about, order: [chosen] }, remembered: recall() };
+    const set = (change: object) => Object.assign(state, change);
+    const page = { state, me: state.me, set, draw: set, ask: vi.fn(), shut: vi.fn() };
+    expect(verify({ ...state, view: "ais" })).toContain('aria-label="Earlier pine"');
+    patch.mockResolvedValueOnce({ ...state.about, order: [recent, chosen] });
+    await acts.move("1 -1", null, page);
+    expect(patch).toHaveBeenCalledWith("/api/v1/about-you", expect.objectContaining({ body: { order: { was: [chosen], is: [recent, chosen] } } }));
+    expect(state).toMatchObject({ result: "pine is in place 1." });
+    expect(ais(state)).toMatchObject([{ ...recent, rank: 1 }, { ...chosen, rank: 2 }]);
+    acts.remove(state.open, null, page);
+    expect(page.ask.mock.calls[0]![0]).toBe("Take out pine?");
+    patch.mockResolvedValueOnce({ ...state.about, order: [chosen] });
+    await acts.confirmed(state.open, null, page);
+    expect(patch).toHaveBeenLastCalledWith("/api/v1/about-you", expect.objectContaining({ body: { order: { was: [recent, chosen], is: [chosen] } } }));
+    expect(recall()).toMatchObject([chosen]);
+    expect(state).toMatchObject({ remembered: [chosen], removed: "pine is out of your order." });
+  } finally { patch.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+test("Connections adds recent AIs only when they fit in the chat menu and can answer", () => {
+  const chosen = { provider: "openai", model: "first" };
+  const providers = [{ id: "openai", credential: { configured: true } },
+    { id: "openai-responses", credential: { configured: true }, refused: "rules" },
+    { id: "anthropic", credential: { configured: false } }];
+  const remembered = [{ provider: "openai-responses", model: "refused" }, { provider: "anthropic", model: "no-key" },
+    chosen, ...Array.from({ length: 6 }, (_, index) => ({ provider: "openai", model: "recent-" + index }))];
+  const state = { ...first, about: { ...first.about, order: [chosen] }, can: { providers }, remembered,
+    keys: { ...first.keys, companies: [{ id: "openai", name: "OpenAI", saved: true }] } };
+  expect(ais(state).map(({ model }: { model: string }) => model)).toEqual(["first", "recent-0", "recent-1", "recent-2", "recent-3", "recent-4"]);
+  expect(verify({ ...state, view: "ais" })).not.toMatch(/refused|no-key|recent-5/);
+});
+
+test("Connections puts the local size warning beside the model that needs it", () => {
+  const chosen = { provider: "lmstudio", model: "oak" };
+  const can = { providers: [{ id: chosen.provider, local: true }], start: { ais: [chosen] } };
+  const models = [{ id: "oak", name: "Oak", reads: 4096 }, { id: "pine", name: "Pine", reads: 16384 }];
+  const page = verify({ ...first, can, models: { models }, view: "one", open: "local:lmstudio", remembered: [chosen] });
+  expect(page).toMatch(/Oak<\/span><\/button><p>This AI holds only 4,096 tokens[^]*In LM Studio, load the model again[^]*Pine<\/span><\/button>/);
+  expect(page.match(/holds only/g)).toHaveLength(1);
 });
