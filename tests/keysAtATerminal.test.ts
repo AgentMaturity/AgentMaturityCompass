@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { STUB_PROVIDER_MODEL } from "../src/agent/stubProvider.js";
 import { legalHoldRegistryRoot } from "../src/residency/legalHoldRegistry.js";
+import { blobCurrentKeyPath } from "../src/storage/blobs/blobKeys.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
 import { setUpFolder } from "./helpers/askFolder.js";
@@ -58,6 +59,14 @@ test("nobody is asked without a terminal or under an agent, and nothing is opene
     expect(output).not.toContain(QUESTION.bare);
   }
 }, 120_000);
+
+test("a folder without words has nothing to open, so only the command that signs asks", async () => {
+  expect(existsSync(blobCurrentKeyPath(folder("own")))).toBe(false);
+  for (const words of ["verify", "session verify", "told", "sessions list"]) expect((await typed("own", words, [])).output, words).not.toContain(WORDS_QUESTION);
+  const { output } = await typed("own", `agent-loop run hello --provider stub --model ${STUB_PROVIDER_MODEL}`, [{ waitFor: WORDS_QUESTION, send: `${OWN}\r` }]);
+  expect(output).toContain("agent-loop verify");
+  expect((await typed("own", "verify", [], { AMC_NO_SIGN: "1" })).output, "unsigned mode opens no words").not.toContain(WORDS_QUESTION);
+}, 180_000);
 
 test("a no signs nothing and ends the command", async () => {
   const register = legalHoldRegistryRoot(folder("bare")), files = (): unknown => existsSync(register) && readdirSync(register, { recursive: true }), before = files();

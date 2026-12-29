@@ -21,6 +21,7 @@ import { isPrivateChat, PRIVATE_COPY } from "./setup/nativeChatOpening.js";
 import { WAITS } from "./setup/nativeInteractiveNavigation.js";
 import { plainLines } from "./setup/terminalChoices.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
+import { blobCurrentKeyPath } from "./storage/blobs/blobKeys.js";
 import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
 import { UNREADABLE } from "./studio/nativeTaskNames.js";
@@ -28,6 +29,7 @@ import { noCopyWords } from "./studio/nativeTaskFork.js";
 import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { chatMarks, markChats } from "./studio/nativeTaskLocalData.js";
 import { isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
+import { pathExists } from "./utils/fs.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
 
@@ -106,9 +108,11 @@ export function chatsOrWhy(workspace: string, agentId: string, json = false): Ch
 export const chatData = (list: ChatList, options: { readonly words?: string; readonly away?: boolean; readonly limit?: number }): readonly ChatRow[] =>
   (options.words ? chatsNamed(list.rows, options.words) : options.away ? list.rows.filter(row => row.away) : list.rows).slice(0, options.limit ?? 20);
 
-/** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question. */
-export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true): Promise<void> {
+/** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question.
+ *  Nothing is asked where the keys open no words: in a folder that keeps none yet, and in unsigned mode. A command that also `signs` asks there too. */
+export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true, signs = false): Promise<void> {
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
+  if (!signs && (process.env.AMC_NO_SIGN === "1" || !pathExists(blobCurrentKeyPath(workspace)))) return;
   const deps = defaultChatVaultDeps("it opens the words of your chats"), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }
