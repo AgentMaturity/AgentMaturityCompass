@@ -110,7 +110,9 @@ Every new chat begins with the first AI of your order that can answer now: in ev
 amc models first anthropic claude-opus-5-6
 ```
 
-The order is also the menu "Which AI should answer?" in Chat, and it can hold several AIs of one company. Open an AI on Connections to put it there, to take it out, or to give it your own name, such as "Quick one". Its real name always stands below. Only you see your names: no AI gets them, and the record of a chat keeps the real name. Without an order the menu shows the last six AIs that this browser knows.
+The order is also the beginning of the menu "Which AI should answer?" in Chat, and it can hold several AIs of one company. Open an AI on Connections to put it there, to take it out, or to give it your own name, such as "Quick one". Its real name always stands below. Only you see your names: no AI gets them, and the record of a chat keeps the real name. Behind the AIs of your order the menu shows the ones that answered in this browser before, up to six in all.
+
+Another AI that you choose in an open chat, or whose answer you take there, counts for that chat. A new chat begins with your usual AI. Without one it begins with the AI that you chose last for a new chat.
 
 On Connections, "Who does what" keeps an AI for texts, research, code, data or plans. Each one gets a button above the first question of a new chat, and a press on it takes that AI. AMC never guesses the kind of work from your words.
 

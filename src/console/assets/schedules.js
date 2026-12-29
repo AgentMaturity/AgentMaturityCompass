@@ -106,7 +106,7 @@ const acts = writes({
 acts["p-other"] = async (_, button, api) => openWays(api, { can: await options(), title: "Which AI should answer the plan?", done: async chosen => {
   const { ais } = await get("schedules"), form = api.state.form;
   if (!ais.some(({ id }) => id === chosen.provider)) return fill(document.getElementById("p-problem"), html`This AI answers only while you are here. Choose an AI with a key, or one on this computer.`);
-  const ai = remember(chosen), first = form.ais.length === 0;
+  const ai = remember(chosen, false), first = form.ais.length === 0;
   api.set({ form: { ...form, ais: [ai, ...form.ais.filter(one => !same(one, ai))] } });
   if (first) return api.draw();
   const field = document.getElementById("p-ai");

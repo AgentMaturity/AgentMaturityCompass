@@ -20,7 +20,7 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { TOO_LONG, address, aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { TOO_LONG, address, aiFor, followOpen, learnMore, leave, look, lastBegun, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
@@ -181,13 +181,13 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
 const firstNote = view => {
-  const setup = setupAi(view), name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, view.chats[0]);
+  const setup = setupAi(view), name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, lastBegun(view));
   return text && html`<p class="small" role="status">${text}${!setup && view.can.start?.damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 };
 
 /** `amc chat` begins with the usual AI of this person, so another one is named. */
-const sameInTerminal = ({ agent, ai, can, chats }) => {
-  const usual = aiFor(can, chats[0]), name = ai?.model && !madeUp(ai) && !(usual && same(ai, usual)) && `${ai.provider}/${ai.model}`;
+const sameInTerminal = (view) => {
+  const { agent, ai, can } = view, usual = aiFor(can, lastBegun(view)), name = ai?.model && !madeUp(ai) && !(usual && same(ai, usual)) && `${ai.provider}/${ai.model}`;
   return cmd(["amc chat", agent !== "default" && `--agent ${agent}`, name && `--ai ${/^[\w./:@+-]+$/.test(name) ? name : `'${name.replaceAll("'", "'\\''")}'`}`].filter(Boolean).join(" "), "The same in the terminal");
 };
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
@@ -288,7 +288,7 @@ function mount(main, api) {
   followDock();
   readWaits();
   twoAgain(state);
-  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0], setupAi(state)));
+  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, lastBegun(state), setupAi(state)));
   if (state.fresh) showQuestion();
   queueMicrotask(() => { nameAgents(api); });
   if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); });

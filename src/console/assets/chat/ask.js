@@ -6,7 +6,7 @@ import { inKB, RESTS, roomFor, searchRules, setupProblem, withWork } from "./set
 import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
-import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
+import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor, setupAi } from "./flow.js";
 import { notPrivate } from "./private.js";
 import { wholeSent, withWhole } from "./forThisChat.js";
 import { firstWords } from "./list.js";
@@ -146,6 +146,7 @@ async function go(api, sent) {
       return;
     }
     const before = api.state.chat?.task;
+    if (!before && !setupAi(api.state)) remember(ai, false); // the menu shows the AIs that answered in this browser
     if (!before && !sent.mcp) sent = { ...sent, mcp: await takeAlong(api, { ...sent, ai }) };
     if (!stillHere(api, sent)) return;
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || sent.upTo === undefined && same(ai, before) && !webMoves(sent.web, before) && !tuned(sent.tune));

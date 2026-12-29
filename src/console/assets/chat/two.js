@@ -69,7 +69,7 @@ function askHarder(api) {
 }
 
 function chosen(api, ai) {
-  [wanted, level] = [remember(ai), null];
+  [wanted, level] = [remember(ai, false), null];
   const view = now(api.state), so = leavesNow(view, ai), company = companyOf(ai);
   if (!so) return askBoth(api);
   const [title, text] = view.turns.length === 1
