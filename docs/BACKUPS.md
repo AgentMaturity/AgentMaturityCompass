@@ -49,7 +49,7 @@ The copy goes into the folder `AMC copies` in your home folder, always under a n
 
 An operator sees when AMC last made a copy, and that it is older than the days in **When a copy is too old**. AMC makes no copy while it is locked, while it only reads, or while an AI agent runs the command. `GET` and `POST /api/v1/keeping/copies` answer the page.
 
-If the records name a missing file, AMC copies what remains. It counts missing files separately from files the signed copy rules leave out. Run `amc verify` in the original folder to see which records name missing files. Checking the signed copy confirms the files it contains. Restoring it cannot bring back an absent file. Rename an older planned copy that still holds the file so the plan keeps it.
+If the records name a missing file, AMC copies what remains. It counts missing files separately from files the signed copy rules leave out. Run `amc verify` in the original folder to see which records name missing files. Checking the signed copy confirms the files it contains. Restoring it cannot bring back an absent file.
 
 The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It changes nothing and says so when the password is wrong or the copy is damaged. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
 
@@ -63,7 +63,9 @@ A copy keeps the words that were there when it was made. When you delete the wor
 
 Press **Set it up** beside **Copies by themselves**. Choose every day or every week, how many of these copies to keep, and a password. AMC keeps the plan and its password in the key store of this workspace, and the page never shows the password again. Keep it yourself as well: when the computer is gone, only you have it.
 
-AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. Only then it deletes the oldest copies of the plan above the number that you chose. It deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that AMC cannot read back stays off the list.
+AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. It then keeps the number of recent planned copies you chose. If files go missing, AMC also keeps the newest copy with the fewest missing files for recovery. Once a new copy has no missing files, the usual limit applies again.
+
+AMC deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that AMC cannot read back stays off the list.
 
 ## How long records stay
 
@@ -103,7 +105,9 @@ Signed control journals require the matching external checkpoints. Verification 
 
 After recovery, use the monitor fingerprint you saved separately to run `amc verify --expect-monitor <fingerprint> --require-head-anchor --json` in the recovered folder. A trusted restore on a fresh machine records the signed SQLite restore event at its final path. That record can detect later loss on this machine. It cannot tell you whether the original machine saw additional work after the backup. Compare a separately retained signed checkpoint or receipt before resuming operations.
 
-AMC reads that position back. If the machine cannot retain it, the command reports that the files were extracted and exits 1 by default. Keep the folder offline. Save the report even if AMC could not write the warning file. If an archive step takes longer than 60 seconds, AMC stops that step and reports a timeout. Check the archive tool and disk before trying again. The time limit applies separately to each call to the archive tool.
+AMC reads that position back. If the machine cannot retain it, the command reports that the files were extracted and exits 1 by default. Keep the folder offline. Save the report even if AMC could not write the warning file.
+
+AMC allows 60 seconds for each archive step, with more time for larger copies and longer file lists. If a step times out, AMC tells you how many seconds it allowed. Try again when the computer is less busy.
 
 If this machine still has a verified original elsewhere, the command labels the result **Verified offline copy** and exits 2. The copy gets no local position of its own. Keep it offline. An inspection also exits 2. Keep the source, both copies and the verification report. Have the owner investigate before accepting any change of history.
 

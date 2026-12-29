@@ -52,10 +52,11 @@ async function make(_, field, api) {
 }
 
 const EVERY = { day: "Every day", week: "Every week" };
+const RECOVERY = "If files go missing, AMC also keeps the newest copy with the fewest missing files for recovery.";
 function planned({ plan }) {
   if (plan === "locked") return "AMC is locked, so it makes no copy by itself.";
   if (!plan) return "Off. While AMC runs, it can make a copy every day or every week and read it back.";
-  const kept = `${EVERY[plan.every]} while AMC runs. It keeps the newest ${plan.keep} of these copies.`;
+  const kept = `${EVERY[plan.every]} while AMC runs. It keeps the newest ${plan.keep} of these copies. ${RECOVERY}`;
   const last = plan.last ? `AMC made the last copy on ${time(plan.last.ts)}. ${plan.last.summary} ` : "";
   if (plan.failed) return `${last || `The last try on ${time(plan.failed.ts)} did not work. `}${plan.failed.why}`;
   return `${last}${kept} The next one is due ${plan.nextTs <= Date.now() + 600_000 ? "within ten minutes" : `on ${time(plan.nextTs)}`}.`;
@@ -121,7 +122,7 @@ export const copies = {
   acts: {
     "copies-ask": (_, __, api) => api.ask("Make a copy", "The copy holds what AMC keeps in this folder: records, chats, rules and the locked keys. Your own files are not in it, and neither is what you saved for all your folders, such as keys of AI companies, skills and tool programs. To read the chats in it on another computer, you also need the passphrase of this workspace. The copy goes into the folder “AMC copies” in your home folder. You can keep working while AMC makes the copy.", form),
     "copies-make": make,
-    "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", "While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way. You can keep working while AMC makes a copy.", planForm(api.state.data.copies.plan)),
+    "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", `While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way. ${RECOVERY} You can keep working while AMC makes a copy.`, planForm(api.state.data.copies.plan)),
     "copies-plan": plan,
     "copies-plan-end": (_, __, api) => setPlan(api, "/end", {}, "AMC makes no more copies by itself. The ones that are there stay."),
     "copies-trying": (file, _, api) => api.ask("Try this copy", `AMC opens ${file} and compares every file in it. It changes nothing.`, passwordOf(file)),

@@ -10,6 +10,7 @@ import { copyFolder, listCopies, newPlace, readBack } from "./ops/backup/copyDes
 import { readContainedStream } from "./utils/containedFs.js";
 import { boundedRead } from "./utils/boundedRead.js";
 import { backupBusy, BackupReadError, BackupSizeError } from "./ops/backup/backupLimits.js";
+import { ArchiveTimeout } from "./security/safeTarArchive.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
 import { keysetDeclared } from "./keys/keyset.js";
@@ -61,7 +62,7 @@ async function open(file: string, opts: { to?: string; pubkey?: string }): Promi
   try {
     const manifest = printBackup(backupFile);
     signedHere = manifest.workspace.pathHint === realpathSync(workspace); key = manifest.signing.auditorFingerprint;
-  } catch { return wrong("This file is not a copy that AMC made, or it is damaged."); }
+  } catch (error) { return wrong(error instanceof ArchiveTimeout ? error.advice : "This file is not a copy that AMC made, or it is damaged."); }
   let trust = signedHere ? backupReplacementTrust(workspace)
     : loadTrustContext(opts.pubkey ? { pubkey: { path: resolve(opts.pubkey), purposes: ["artifact-seal"] } } : {});
   if (!signedHere && !opts.pubkey) {
@@ -167,7 +168,7 @@ export function registerCopyCommands(backup: Command): void {
     .action(async (opts: { workspace?: string; out?: string }) => {
       try { await create(opts); }
       catch (error) {
-        if (backupBusy(error) || error instanceof BackupSizeError || error instanceof BackupReadError) return wrong(inspectable(error));
+        if (backupBusy(error) || error instanceof BackupSizeError || error instanceof BackupReadError || error instanceof ArchiveTimeout) return wrong(inspectable(error));
         wrong(inspectable(error) + " Check the folder and passwords, then try again with a new file outside this folder.");
       }
     });
