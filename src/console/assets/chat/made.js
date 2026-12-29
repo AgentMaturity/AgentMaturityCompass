@@ -109,6 +109,7 @@ export function frameOf(version, name) {
 /* ---- the panel ---- */
 
 let shown = null; // { chat, key, at, text, back }: what stands beside the chat, and the button that opened it
+let awaited = null; // { chat, from }: the person asked for a drawing, and the answer to it comes as the turn `from`
 const panel = () => document.querySelector(".c-made");
 const thingsNow = (api) => madeOf(now(api.state).turns);
 
@@ -188,8 +189,22 @@ function drawPanel(api, thing) {
   if (held && !held.isConnected) (again() ?? document.getElementById("c-made-name")).focus({ preventScroll: true });
 }
 
+/** The drawing of the next answer opens by itself, because the person asked to see it. */
+export function awaitDrawing(api) { awaited = { chat: api.state.open, from: now(api.state).turns.length }; }
+function openAwaited(api) {
+  const { turns, busy } = now(api.state), { chat, from } = awaited;
+  if (api.state.open === chat && (busy || turns.length <= from)) return;
+  awaited = null;
+  const thing = api.state.open === chat && thingsNow(api).find(({ versions }) => versions.at(-1).kind === "drawing" && versions.at(-1).index === from);
+  if (!thing) return;
+  shutMade();
+  shown = { chat, key: thing.key, at: thing.versions.length - 1, last: thing.versions.length, text: null };
+  api.say(`${thing.name} stands beside the chat.`);
+}
+
 /** After every drawing of the page: a new version comes in, and another chat closes the panel. */
 export function followMade(api) {
+  if (awaited) openAwaited(api);
   if (!shown) return;
   if (shown.own) {
     if (shown.chat === "new") shown = { ...shown, chat: api.state.open }; // a new chat gets its number with the first question

@@ -13,6 +13,7 @@ import { ask, filesOf, newNumber } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
+import { awaitDrawing } from "./made.js";
 import { isAway, isPinned, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
 import { canUnread } from "./news.js";
@@ -55,6 +56,7 @@ function drawIt(_, button, api) {
   if (readOnly || over(task)) return api.toast("You can only read this chat, so the AI draws nothing in it.");
   if (busy) return api.toast("The AI is still writing. Press “Draw it” again after the answer.");
   const begins = button.closest(".w-code").querySelector('[data-act="amc-copy"]').dataset.val.replace(/["“”`\s]+/g, " ").trim().slice(0, 80);
+  awaitDrawing(api);
   return wish(api, `Draw this diagram as one complete SVG in an svg block. Its text begins with “${begins}”.`);
 }
 
