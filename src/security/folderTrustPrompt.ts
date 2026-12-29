@@ -86,8 +86,10 @@ export const noRecordsHere = (workspace: string): string | null => checkpointRoo
   ? "AMC keeps no records in a folder that holds AMC's own files, such as your home folder. Go to a folder that you work in, and type the same there." : null;
 /** Nothing in this folder was ever signed, by nobody, so AMC may make keys here for the first yes. A copy of somebody else's folder is never set up this way. */
 export function nothingSignedYet(workspace: string): boolean {
+  if (noRecordsHere(workspace) !== null) return false;
+  if (!existsSync(join(workspace, ".amc"))) return true;
   const verdict = workspaceTrustVerdict(workspace);
-  return verdict.state === "trusted" && verdict.reason === "no-signer" && noRecordsHere(workspace) === null;
+  return verdict.state === "trusted" && verdict.reason === "no-signer";
 }
 
 export interface FolderTrustQuestion {
