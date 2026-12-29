@@ -188,9 +188,10 @@ export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerp
   return { rows, verification: root.anchored ? "signed-rows (anchored)" : "signed-rows (unanchored)" };
 }
 
-const many = (count: number, word: string): string => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
+const long = (count: number): string => count.toLocaleString("en-US");
+const many = (count: number, word: string): string => `${long(count)} ${word}${count === 1 ? "" : "s"}`;
 const usd = (value: number | null): string => value === null ? "nothing" : `$${value.toFixed(6)}`;
-const tok = (metric: NativeUsageMetric): string => metric.observedTokens === null ? "not reported" : `${metric.observedTokens.toLocaleString("en-US")} (${many(metric.reportedRequests, "request")})`;
+const tok = (metric: NativeUsageMetric): string => metric.observedTokens === null ? "not reported" : `${long(metric.observedTokens)} (${many(metric.reportedRequests, "request")})`;
 const seconds = (ms: number): string => many(Number((ms / 1000).toFixed(3)), "second");
 
 /** Two answers side by side say something about a model only after some of them. The page Connections keeps the same limit. */
@@ -205,7 +206,7 @@ export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<strin
   ];
   const render = ({ key, tokens, cost, latency: { p50Ms, p95Ms, measuredRequests }, ...counts }: UsageBucket): void => {
     lines.push(`  ${key === "(invalid header)" ? "(damaged record)" : key}`);
-    lines.push(`    Requests: ${counts.requests}. The AI reported its tokens for ${counts.reportedRequests} and not for ${counts.unreportedRequests}. To the practice AI of AMC: ${counts.syntheticRequests}. Failed: ${counts.failedRequests}. Without an answer on record: ${counts.pendingRequests}.`);
+    lines.push(`    Requests: ${long(counts.requests)}. The AI reported its tokens for ${long(counts.reportedRequests)} and not for ${long(counts.unreportedRequests)}. To the practice AI of AMC: ${long(counts.syntheticRequests)}. Failed: ${long(counts.failedRequests)}. Without an answer on record: ${long(counts.pendingRequests)}.`);
     if (counts.invalidRequests > 0) lines.push(`    Tokens and cost: not shown, because the record of ${many(counts.invalidRequests, "request")} is damaged.`);
     else {
       lines.push(`    Tokens in: ${tok(tokens.inputTokens)}; out: ${tok(tokens.outputTokens)}; read from the cache: ${tok(tokens.cacheReadTokens)}; written to the cache: ${tok(tokens.cacheWriteTokens)}`);
