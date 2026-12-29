@@ -595,7 +595,7 @@ This image installs the published release 1.1.1 after a SHA-256 check, not this 
 | `amc guide --go --apply AGENTS.md` | The same, and create that file when there is none |
 | `amc guide --status` | One-line health check |
 | `amc guide --interactive` | Cherry-pick gaps to fix |
-| `amc run --score-only --ci --fail-below regression` | CI gate: ends with 1 when a question falls below an earlier level. [Prepare the folder first](GITHUB_ACTION.md) |
+| `amc run --score-only --ci --fail-below regression` | CI gate: ends with 1 when a question falls below an earlier level. [Prepare the folder first](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GITHUB_ACTION.md) |
 | `amc guide --watch --apply` | Continuous monitoring |
 | `amc guide --diff` | Compare with previous run |
 | `amc guide --compliance EU_AI_ACT` | EU AI Act compliance guardrails |

@@ -488,7 +488,7 @@ amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 | Mine recurring trace failures | `amc trace index` / `amc trace failures` |
 | Generate governed fix RCA | `amc mechanic rca run <run>` / `amc mechanic rca list` |
 | Compare governed fix candidates | `amc experiment optimize --rca latest` / `amc experiment optimizer-list` |
-| CI/CD release gate | `amc run --score-only --ci --fail-below regression`. [Prepare the folder first](GITHUB_ACTION.md) |
+| CI/CD release gate | `amc run --score-only --ci --fail-below regression`. [Prepare the folder first](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GITHUB_ACTION.md) |
 | Auto-fix gaps | `amc fix` |
 | HTML report for stakeholders | `amc report q1-assessment --html report.html` |
 | Shareable report URL | `amc report q1-assessment --share --public-base-url https://reports.example.com/amc` |

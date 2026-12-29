@@ -77,7 +77,7 @@ amc run --score-only --ci --fail-below regression
 # Ends with 1 when a question falls below an earlier level
 ```
 
-This check compares signed records. [Prepare the folder first](GITHUB_ACTION.md).
+This check compares signed records. [Prepare the folder first](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GITHUB_ACTION.md).
 
 ### Continuous Watch (`--watch`)
 
