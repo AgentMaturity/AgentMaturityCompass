@@ -44,8 +44,14 @@ export interface ShapeQuestion {
 }
 export interface ShapeAnswer { readonly result: AskResult; readonly value: Readonly<Record<string, unknown>> | null; readonly problem: string | null }
 
-/** The one function. It does nothing but look at the object: it opens no file and reaches no address. */
-function outputOnly(shape: Shape): { readonly seam: AgentToolSeam; readonly state: { requests: number; value: Readonly<Record<string, unknown>> | null } } {
+/** The whole answer, without the one code fence that many AIs put around an object. */
+const unfenced = (text: string): string => /^\s*```(?:json)?[ \t]*\n([\s\S]*?)\n[ \t]*```\s*$/i.exec(text)?.[1] ?? text;
+
+/**
+ * The one function. It does nothing but look at the object: it opens no file and reaches no address. `spoken`: an AI that
+ * did not call it can write the object as its whole answer.
+ */
+function outputOnly(shape: Shape): { readonly seam: AgentToolSeam; readonly state: { requests: number; value: Readonly<Record<string, unknown>> | null }; readonly spoken: (answer: AgentPromptResult) => void } {
   const state: { requests: number; value: Readonly<Record<string, unknown>> | null } = { requests: 0, value: null };
   let calls = 0;
   const read = (raw: string): Readonly<Record<string, unknown>> | null => {
@@ -55,7 +61,8 @@ function outputOnly(shape: Shape): { readonly seam: AgentToolSeam; readonly stat
       return typeof value === "object" && value !== null && !Array.isArray(value) && shape.fits(value) ? value as Record<string, unknown> : null;
     } catch { return null; }
   };
-  return { state, seam: {
+  const spoken = (answer: AgentPromptResult): void => { if (answer.ok && answer.turnEndReason === "complete" && calls === 0) state.value ??= read(unfenced(answer.text)); };
+  return { state, spoken, seam: {
     schemas: () => [{ name: OUTPUT, description: "Submit the final answer once as an object matching this schema.", parameters: shape.schema }],
     prepareStep: async () => { state.requests += 1; calls = 0; state.value = null; return () => undefined; },
     executionMode: () => "exclusive",
@@ -95,7 +102,7 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   try { images = loadNativeImageFiles(input.images, route.providerId); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
 
   const credentials = new LocalCredentialsService({ projectDir: folder, watch: false, projectEnvAdmitted, needs: [route.credentialRef] });
-  const { seam, state } = outputOnly(shape), record = randomUUID();
+  const { seam, state, spoken } = outputOnly(shape), record = randomUUID();
   let writer: SessionService | undefined, session: OrderedAgentSession | undefined;
   const note = (auditType: string, meta: Record<string, unknown>): void => { writer!.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType, ...meta } }); };
   const stop = (signal: NodeJS.Signals): void => { session?.cancel({ kind: "user" }, `signal:${signal}`); };
@@ -111,9 +118,11 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
     process.on("SIGINT", stop); process.on("SIGTERM", stop);
     note(ANSWER_SHAPE, shapeNote(shape, folder));
     let answer = await session.prompt(input.question, images);
+    spoken(answer);
     if (answer.ok && answer.turnEndReason === "complete" && state.value === null && state.requests < TRIES) {
       note("automatic-schema-retry", {}); // The next words come from AMC, not from the person.
       answer = await session.prompt(`[AMC automatic schema retry] Use ${OUTPUT} once to return a matching object.`);
+      spoken(answer);
     }
     const value = answer.ok && answer.turnEndReason === "complete" ? state.value : null;
     note(ANSWER_SHAPE_RESULT, { fits: value !== null, requests: state.requests, ...(value === null ? {} : { answerSha256: sha256Hex(JSON.stringify(value)) }) });

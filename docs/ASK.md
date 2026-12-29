@@ -161,7 +161,8 @@ amc ask "Take out the number and the total" --shape invoice.json < invoice.txt
 {"number":"A-17","total":12.5}
 ```
 
-AMC checks the object on this computer. When it does not fit, AMC asks once more. After two wrong answers it prints
+AMC checks the object on this computer. An AI that writes the object as its whole answer, alone or in one code block,
+gave the right shape too. When it does not fit, AMC asks once more. After two wrong answers it prints
 nothing and ends with 1. The check is about the shape: whether the values are right is for you to look at.
 
 - The question uses no tools and starts a record of its own, so `--tools`, `--continue`, `--from`, `--stop` and `--events` do not go along.
@@ -180,7 +181,7 @@ nothing and ends with 1. The check is about the shape: whether the values are ri
 | `ended` | How the turn ended, for example `complete` |
 | `exitCode` | The end code |
 | `record` | The record, or `null` |
-| `check` | The command that checks the record |
+| `check` | The command that checks the record: `amc session check` and its number |
 | `ai` | The AI, as `--ai` takes it |
 | `usage` | What the AI company reported, with an estimate of the cost where AMC knows the price |
 | `note` | What a person has to know: why the answer stops early, or that nothing was changed. Otherwise `null` |

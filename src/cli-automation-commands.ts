@@ -39,7 +39,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .addOption(more("--tell [channel]", "send a message when the question has ended, to one channel or to those that are switched on for it"))
     .addOption(more("--events", "print every event as one line of JSON"))
     .addOption(more("--quiet", "leave out the line with the record"))
-    .addHelpText("after", "\nExamples:\n  amc ask --ai ollama/llama3.2 \"What is in this folder?\"\n  cat error.log | amc ask \"Why did this fail?\"\n  amc ask --continue \"And how do I repair it?\"\n\nThe answer goes to the output, everything else to the error output. amc -p is short for amc ask.\nGuide: docs/ASK.md")
+    .addHelpText("after", "\nExamples:\n  amc ask --ai ollama/llama3.2 \"What is in this folder?\"\n  cat error.log | amc ask \"Why did this fail?\"\n  amc ask --continue \"And how do I repair it?\"\n\nThe answer goes to the output, everything else to the error output. amc -p is short for amc ask.\nEnd codes: 0 the answer is complete, 1 there is no whole answer, 3 it was stopped, 4 it reached a limit, 5 a rule stopped it, 6 a step was refused.\nGuide: docs/ASK.md")
     .action(async (words: string[], opts: AskOptions & { readonly also?: string }) => {
       if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { askHost, runAsk } = await import("./cli/ask/askRun.js");
