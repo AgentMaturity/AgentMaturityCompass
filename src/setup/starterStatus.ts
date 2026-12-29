@@ -17,8 +17,8 @@ const inTry = <T>(work: () => T, otherwise: T): T => { try { return work(); } ca
 /** The two commands to go on and to check, as short as they can be for this chat. `flags`: what the person typed and AMC does not keep. */
 export function shortCommands(workspace: string, agentId: string, sessionId: string, flags: readonly string[]): { readonly resume: string; readonly check: string } {
   const agent = agentId === inTry(() => resolveAgentId(workspace), null) ? [] : ["--agent", agentId];
-  const latest = inTry(() => resolveLatestSession({ workspace, agentId }), null);
-  const goesOn = latest?.ok === true && latest.session.sessionId === sessionId && latest.newerInBrowser === undefined;
+  const latest = inTry(() => resolveLatestSession({ workspace, agentId, brokenOff: true }), null);
+  const goesOn = latest?.ok === true && latest.session.sessionId === sessionId && latest.newerInBrowser === undefined && latest.newerOpen === undefined;
   const newest = inTry(() => listChats(workspace, agentId).rows.find(row => row.sessionId !== null)?.sessionId, null) === sessionId;
   const line = (...argv: readonly string[]): string => renderNativeGuideCommand({ cwd: workspace, argv: ["amc", ...argv] });
   return { resume: line("chat", ...agent, ...flags, ...(goesOn ? ["--continue"] : ["--session", sessionId])), check: line("session", "check", ...(newest ? [] : [sessionId]), ...agent) };
