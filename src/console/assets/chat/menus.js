@@ -6,9 +6,7 @@ import { html } from "../look/html.js";
 import { needle } from "../look/icons.js";
 import { btn, line } from "../look/kit.js";
 import { owner } from "../self/facts.js";
-import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
-} from "./ais.js";
+import { COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays, staysHere } from "./ais.js";
 import { allowed, field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { canAside } from "./aside.js";
@@ -90,7 +88,7 @@ export function choices({ can, ai: now }, { without, pick = take } = {}) {
   const ais = [...known, ...own].filter((ai) => !without || !same(ai, without));
   const more = can.providers.filter(p => !p.refused).filter(({ id, credential }, _, open) => id === PLAN || (Object.hasOwn(COMPANIES, id) && credential?.configured)
     || (id === "openai-responses" && credential?.configured && !open.some((one) => one.id === "openai" && one.credential?.configured)) // the list of OpenAI holds the same AIs
-    || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
+    || (Object.hasOwn(PROGRAMS, id) && [...ais, ...(without ? [without] : [])].some(({ provider }) => provider === id)));
   return html`${unavailable(can)}${ais.map((ai) => offer({ ...ai, cost: ai.cost ?? costOf(can, ai) }, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
     line("list", id === "openai-responses" ? "OpenAI Responses" : `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
 }
@@ -149,7 +147,7 @@ const stayedHere = ({ turns }) => turns.every(({ provider }) => !provider || onT
 
 /** One honest sentence when a chat that no company got until now would go to one. Else nothing. */
 export function leavesNow({ turns }, ai) {
-  if (!stayedHere({ turns }) || stays(ai)) return "";
+  if (!stayedHere({ turns }) || staysHere(ai)) return "";
   if (turns.every(turn => turn.provider === ai.provider &&
     (turn.leaves === undefined ? known(turn).leaves : turn.leaves) === (ai.leaves ?? null))) return "";
   return turns.every((turn) => !turn.provider || stays(known(turn))) ? "So far this chat never left this computer."

@@ -45,6 +45,9 @@ export const nameOf = (ai) => calledOf(ai) || (company(ai)?.[1] ?? modelOf(ai));
 export const pickName = (ai) => calledOf(ai) || modelOf(ai);
 /** True only when it is known that no word leaves the computer. */
 export const stays = (ai) => madeUp(ai) || ai.provider === SMALL || (onThisComputer(ai) && ai.leaves === false);
+/** AMC hands the words to a program on this computer, and nobody knows of a cloud behind it. "What leaves this computer" says the
+ *  same (src/leaves/leaves.ts). Ollama has a cloud, so an AI of it about which Ollama says nothing does not count. */
+export const staysHere = (ai) => stays(ai) || (onThisComputer(ai) && ai.leaves !== true && ai.provider !== "ollama");
 
 /** What the server says about an AI: does it take pictures, a folder, a key? */
 export const offerOf = (can, ai) => can.providers.find(({ id }) => id === ai?.provider);

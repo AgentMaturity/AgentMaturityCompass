@@ -67,7 +67,7 @@ function ais({ ais: connected, workspace, env }: Asked): Answer {
   let own: ReadonlyMap<string, string>;
   try { own = new Map(ownAddresses(workspace).map(({ provider, address }) => [provider, hostOf(address)])); } catch (error) { return noAis(error); }
   if (connected === null) return { state: "unknown", text: "AMC cannot read now which AIs have a key." };
-  if (connected.length === 0) return closed("No AI of a company is connected. An AI on this computer gets your words here.");
+  if (connected.length === 0) return closed("No AI of a company is connected. An AI on this computer gets your words here. Chat tells you when a program there runs an AI in its own cloud.");
   const far = connected.filter(ai => !isHere(own.get(ai) ?? ""));
   if (far.length === 0) return closed("An owner gave your AIs an address on this computer. AMC does not see what the program there sends on.");
   const { problem, through } = proxyHere(workspace, env);
