@@ -1,6 +1,20 @@
-import { expect, test } from "vitest";
+import { appendFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { handleAllowedAisRoute } from "../../src/api/allowedAisRouter.js";
+import { decideApprovalForIntent } from "../../src/approvals/approvalEngine.js";
+import { getApprovalInboxItem } from "../../src/approvals/approvalInbox.js";
+import { activeUserRecord } from "../../src/auth/authApi.js";
+import { getAgentPaths } from "../../src/fleet/paths.js";
+import { AIS_FILE } from "../../src/llm/workspaceAis.js";
 import type { DestinationRecordV1 } from "../../src/residency/types.js";
 import { aiChanges, aisSchema, pageList } from "../../src/residency/allowedAis.js";
+import { changeKept, keptView } from "../../src/settings/keptSettings.js";
+import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
+import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
+import { trustFolderForTest } from "../helpers/trustFolder.js";
+import { a4, requestId } from "./a4Harness.js";
+import { aiReviewWorkspace } from "./aiReviewFixture.js";
 
 test("a wider list includes a different place or any different part of the reason, even with removals", () => {
   const basis = { kind: "contract", reference: "Schedule B", reviewedBy: "Lee" };
@@ -43,4 +57,33 @@ test("the page recognises one exact host per group and leaves operator settings 
     { ...row, destinationId: "a4-ai-openai-responses", match: { hosts: ["different.example.org"] } })).toBe(false);
   expect(check(row, { ...row, destinationId: "a4-ai-anthropic" })).toBe(false);
   expect(check({ ...row, region: { ...row.region, jurisdiction: "DE" } })).toBe(false);
+});
+
+describe("an open question about the list", () => {
+  afterEach(cleanupGovernanceFixtures);
+
+  test.each([["nothing", 202, "CANCELLED"], ["the proposal", 409, "PENDING"], ["a vote", 409, "PENDING"]])("after its AI moved, with damage to %s: %i, %s", async (damaged, status, left) => {
+    const { workspace, alice, bob } = aiReviewWorkspace();
+    const list = (body?: object) => a4(workspace, alice, body ? "POST" : "GET", "/api/v1/policy/allowed-ais", body, { local: true,
+      router: (path, method, req, res, ctx) => handleAllowedAisRoute(path, method, req, res, { ...ctx, principalId: ctx.nativeTasks?.principalId, browserOwnerId: alice.userId, roles: new Set(["OWNER"]) }) });
+    const expectedRegistrySha256 = (await list()).body.data!.registrySha256;
+    const ask = (ai: object) => list({ clientRequestId: requestId(), expectedRegistrySha256, ais: [ai] });
+    const asked = await ask({ provider: "openai", jurisdiction: "DE", basis: { kind: "contract", reference: "Terms", reviewedBy: "Lee" } });
+    const { approvalRequestId } = asked.body.data!.waiting as { approvalRequestId: string };
+    const question = () => getApprovalInboxItem({ workspace, agentId: "default", approvalRequestId });
+    if (damaged === "the proposal") appendFileSync(join(workspace, ".amc/residency", question().request.intentId + ".json"), "\n");
+    if (damaged === "a vote") {
+      decideApprovalForIntent({ workspace, approvalId: approvalRequestId, agentId: "default", reviewerAuthentication: "authenticated", decision: "APPROVED",
+        mode: "EXECUTE", reason: "Checked", userId: bob.userId, userRoles: ["OWNER"], username: activeUserRecord(workspace, bob.userId)!.username });
+      const votes = join(getAgentPaths(workspace, "default").rootDir, "approvals/decisions");
+      appendFileSync(join(votes, readdirSync(votes).find(name => name.endsWith(".json"))!), "\n");
+    }
+    clearAgentMarkersForTest();
+    trustFolderForTest(workspace);
+    await changeKept({ workspace, ownerId: "owner", checkOwner: () => undefined, confirmed: true, seen: keptView(workspace).files.find(({ file }) => file === AIS_FILE)!.seen,
+      values: { "ai.addresses": { openai: "http://127.0.0.1:45678 FIRM_AI_API_KEY" } } });
+    const next = await ask({ provider: "ollama", jurisdiction: "US" });
+    expect([next.status, next.body.code]).toEqual([status, status === 409 ? "AI_REVIEW_OPEN" : undefined]);
+    expect(question().status).toBe(left);
+  }, 60_000);
 });
