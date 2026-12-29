@@ -41,7 +41,7 @@ import { CHAT_COMMANDS } from "../src/setup/chat-commands/index.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { seedChat } from "./helpers/recordedChat.js";
 import { initWorkspace } from "../src/workspace.js";
-import { amcPrints, asTerminal, earlyPrograms, flagIn, talk } from "./helpers/terminalChat.js";
+import { amcPrints, asTerminal, duringAnswer, earlyPrograms, flagIn, talk } from "./helpers/terminalChat.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -75,7 +75,7 @@ test("a command that fails says why, and the chat goes on", async () => {
 test("/help shows a short list in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "lock-for-test", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind", "worktree", "add-dir",
+  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "trust", "diff", "rewind", "worktree", "add-dir",
     "help", "status", "copy", "browser", "export", "recap", "verify",
     "amc", "score", "shield", "enforce", "vault", "watch", "comply", "fleet", "passport", "a4", "mcp", "skills", "rules"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
@@ -230,7 +230,7 @@ test("Enter at the OpenAI key prompt leaves the command to save it and starts no
   const prompt = vi.spyOn(credentials, "readSecretFromStdinOrPrompt").mockResolvedValue("");
   try {
     const result = await talk(runNativeInteractiveSession, at, [], { provider: "openai", model: "gpt-5", env: {} });
-    expect(prompt).toHaveBeenCalledExactlyOnceWith("OPENAI_API_KEY");
+    expect(prompt).toHaveBeenCalledExactlyOnceWith("OPENAI_API_KEY", "Your key:");
     expect(result.runs).toEqual([]);
     expect(result.problems).toEqual(["failed"]);
     expect(result.said.match(/amc credentials set OPENAI_API_KEY/g)).toHaveLength(1);
@@ -378,4 +378,105 @@ test("the first question of /every counts as a message sent by the person", asyn
     const rows = ledger.getAllEvents().map(row => JSON.parse(row.meta_json) as { auditType?: string });
     expect(rows.map(row => row.auditType)).not.toContain("CHAT_MESSAGE_WENT_BY_ITSELF");
   } finally { ledger.close(); }
+});
+
+test.each(["EXIT", "QUIT"])("a capitalized %s ends the session without sending another question", async word => {
+  const { questions, said } = await chat("One", word, "Two");
+  expect(questions).toEqual(["One"]);
+  expect(said).toContain("To send this word to the AI, write it in a sentence.");
+});
+
+test("the last lines show how to continue a chat begun with helpers on", async () => {
+  clearAgentMarkersForTest();
+  const { startingToolsConfig, switchToolsOn } = await import("../src/setup/startingRules.js");
+  const { initToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+  initToolsConfig(at.project, startingToolsConfig());
+  switchToolsOn(at.project);
+  seedChat(at.project, "session-1", "One", "OK");
+  const { said, problems, questions } = await talk(runNativeInteractiveSession, at, ["One"], {
+    provider: "anthropic", model: "claude-opus-5", tools: "workspace", set: ["chat.helpers=on"],
+    credentialsHome: undefined, credentialsFile: undefined
+  });
+  expect(problems, said).toEqual([]);
+  expect(questions).toEqual(["One"]);
+  expect(said).toContain("Go on in this folder: amc chat --continue");
+  expect(said).not.toContain("--set chat.helpers=on");
+});
+
+test.each(["EXIT", "QUIT"])("%s waits for the answer when the AI is working", async word => {
+  duringAnswer(word);
+  const { questions, said, problems } = await chat("One", "Two");
+  expect(problems).toEqual([]);
+  expect(questions).toEqual(["One"]);
+  expect(said).toContain("/exit cannot run while the AI works.");
+  expect(said).toContain("“" + word + "” alone leaves the chat.");
+});
+
+async function keyboardChat(type: (terminal: import("node:readline").Interface, press: (keys: string) => void, turn: number) => void) {
+  vi.stubEnv("TERM", "xterm-256color");
+  vi.stubEnv("SCREEN_READER", undefined);
+  const { PassThrough } = await import("node:stream");
+  const input = new PassThrough(), output = new PassThrough();
+  const real = await vi.importActual<typeof import("node:readline")>("node:readline");
+  const terminal = real.createInterface({ input, output, terminal: true });
+  const line = vi.spyOn(await import("node:readline"), "createInterface").mockReturnValueOnce(terminal);
+  const boxes = await import("../src/setup/nativeChatBox.js"), createBox = boxes.createChatBox;
+  let turn = 0;
+  const keyboard = vi.spyOn(boxes, "createChatBox").mockImplementationOnce(options => {
+    const box = createBox(options);
+    return { ...box, open(words) {
+      const opened = box.open(words);
+      queueMicrotask(() => type(terminal, keys => { input.write(keys); }, turn++));
+      return opened;
+    } };
+  });
+  try {
+    return await chat();
+  } finally {
+    keyboard.mockRestore();
+    line.mockRestore();
+    terminal.close();
+    input.destroy();
+    output.destroy();
+  }
+}
+
+test("the steps key and a completed command leave only the pasted question to send", async () => {
+  const drafts: string[] = [];
+  const result = await keyboardChat((terminal, press, turn) => {
+    if (turn) { press("/exit\r"); return; }
+    press("\x0f\x14/hel\t");
+    drafts.push(terminal.line.trimEnd());
+    press("\x15\x1b[200~Hi\x07\x1b[201~\r");
+  });
+  expect(result.problems).toEqual([]);
+  expect(result.said).toContain("There is no answer yet. Ask something first.");
+  expect(result.said).toContain("What the AI thinks shows from now on");
+  expect(drafts).toEqual(["/help"]);
+  expect(result.said).toContain("1 control sign was left out of the pasted text.");
+  expect(result.questions).toEqual(["Hi"]);
+});
+
+test("Ctrl+C returns a waiting question to the box and leaves a waiting command unsent", async () => {
+  const drafts: string[] = [];
+  const result = await keyboardChat((terminal, press, turn) => {
+    if (turn) {
+      drafts.push(terminal.line);
+      press("\x15/exit\r");
+      return;
+    }
+    amcPrints(args => {
+      if (!args.includes("run") || drafts.length) return undefined;
+      press("Later\t\x1b[A");
+      drafts.push(terminal.line);
+      press("\t/twice next\r\x03");
+      return undefined;
+    });
+    press("First\r");
+  });
+  expect(result.questions).toEqual(["First"]);
+  expect(drafts).toEqual(["Later", "Later"]);
+  expect(result.problems).toEqual(["Stopping. A decision that is already recorded stays as it is."]);
+  expect(result.said).toContain("1 message was not sent:   /twice next");
+  expect(switches).toEqual([]);
 });

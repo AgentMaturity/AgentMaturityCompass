@@ -58,7 +58,6 @@ vi.mock("../src/setup/nativeChatHistory.js", async original => ({ ...await origi
 }));
 vi.mock("../src/setup/nativeInteractiveNavigation.js", async original => ({ ...await original<object>(), when: () => "today" }));
 vi.mock("../src/agent/nativeFailureGuidance.js", async original => ({ ...await original<object>(),
-  nativeFailureGuidance: (code: string) => ({ code, summary: "Failure", nextAction: "Retry" }),
   renderNativeRunDiagnostics: () => "diagnostic"
 }));
 vi.mock("../src/agent/nativeRunUsage.js", async original => ({ ...await original<object>(), renderNativeRunUsage: () => "usage" }));
@@ -163,16 +162,19 @@ test("failure guidance follows the ending code and never repeats service respons
     diagnostics: [
       null,
       ...["QUOTA", "EMPTY_RESPONSE", "MODEL_UNAVAILABLE", "UNKNOWN"].map((code) => ({ turn: 1, ...(code === "MODEL_UNAVAILABLE" ? { asked: { provider: "ollama", model: "small" } } : {}), guidance: { code, summary: "private" } })),
-      { turn: 2, origin: "https://pat:password@local.example/path", guidance: { code: "FAILED" } }
+      { turn: 2, origin: "https://pat:password@local.example/path", guidance: { code: "TRANSPORT" } },
+      { turn: 3, origin: "https://local.example/path", guidance: { code: "FAILED" } }
     ]
   } as unknown as Parameters<typeof whyNoAnswer>[0];
   expect(whyNoAnswer(summary, 1, "QUOTA")).toContain("/model");
+  expect(whyNoAnswer(summary, 1, "QUOTA")).not.toContain("private");
   expect(whyNoAnswer(summary, 1, "EMPTY_RESPONSE")).toContain("no answer");
   expect(whyNoAnswer(summary, 1, "MODEL_UNAVAILABLE")).toContain("does not know");
   expect(whyNoAnswer(summary, 1, null)).toBeNull();
   expect(whyNoAnswer(summary, 2, null)).toContain("https://local.example.");
   expect(whyNoAnswer(summary, 2, null)).not.toContain("password");
   expect(whyNoAnswer(summary, 3, null)).toBeNull();
+  expect(whyNoAnswer(summary, 4, null)).toBeNull();
   expect(sessionDetailLines(summary).at(-1)).toContain("unavailable");
 });
 
@@ -368,4 +370,33 @@ test("a browser chat goes on at the terminal with the same limits and read-only 
   expect(next).toMatchObject({ copy: true, options: { forkFrom: "talk" }, saved: { helpers: "2 4" } });
   expect(withHelpers(["--no-delegate"], next.saved!.helpers)).toEqual(["--delegate", "--delegate-provider=in-process",
     "--max-delegation-depth=1", "--max-active-children=2", "--delegate-scope=READ_ONLY", "--delegate-stop=timeout-ms:240000"]);
+});
+
+test.each(["claude", "none", "only"])("a browser copy keeps the selected provider and tool limits (%s)", choice => {
+  io.tasks.mockReturnValue([{ taskId: "page", sessionId: "s", provider: "anthropic", model: "claude-local",
+    tools: "workspace", maxSteps: 4, maxTokens: 128, settings: { temperature: 0, stop: ["end"] } }]);
+  const flags = choice === "claude" ? { provider: "claude" } : choice === "none" ? { provider: "ollama", tools: "none" as const }
+    : { provider: "ollama", onlyTools: "fs_read" };
+  const next = openingOf({ workspace: root, session: "page", ...flags }, root);
+  expect(next.options).toMatchObject({ ...flags, forkFrom: "s" });
+  expect(next.saved?.stop).toBe("end");
+  if (choice === "claude") expect(next.saved).toMatchObject({ model: "claude-local", temperature: "0" });
+  else {
+    expect(next.saved).not.toHaveProperty("model");
+    expect(next.saved).not.toHaveProperty("temperature");
+  }
+});
+
+test("a failure without an AI name gives general advice even after a named request", () => {
+  const code = "MODEL_UNAVAILABLE";
+  const line = whyNoAnswer({
+    sessionId: "talk", driverStatus: "failed", assistantText: [], endings: [{ turn: 2, reason: "error" }],
+    diagnostics: [
+      { turn: 1, asked: { provider: "ollama", model: "small" }, guidance: { code } },
+      { turn: 2, guidance: { code } }
+    ]
+  }, 2, code);
+  expect(line).toContain("The provider said the requested model does not exist or is not available to this account.");
+  expect(line).toContain("Check the model name");
+  expect(line).not.toContain("does not know");
 });
