@@ -13,7 +13,7 @@ import { getMode } from "../mode/mode.js";
 import { sessionWaits } from "../studio/handedOver.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, markChats, type ChatMark } from "../studio/nativeTaskLocalData.js";
-import { firstWordsIn, nameOf, nativeTaskNames, noWordsLeft, REMOVED, UNREADABLE, WORDS_DELETED, WORDS_REMOVED } from "../studio/nativeTaskNames.js";
+import { firstWordsIn, type FirstWords, nameOf, nativeTaskNames, noWordsLeft, REMOVED, UNREADABLE, WORDS_DELETED, WORDS_REMOVED } from "../studio/nativeTaskNames.js";
 import { isPrivate } from "../studio/nativeTaskPrivate.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import type { EvidenceEvent } from "../types.js";
@@ -23,6 +23,7 @@ import { agentMarker } from "../vault/operatorContext.js";
 import { vaultExists, vaultStatus } from "../vault/vault.js";
 import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
+import { attachesNote } from "./handoffNote.js";
 import { summarizeNativeSessions, type NativeSessionSummary } from "./latestSession.js";
 import { parseRequestHeaderMeta } from "./requestHeaderMeta.js";
 import { loadListableSessionHistory, type SessionEventHistory } from "./sessionEventHistory.js";
@@ -213,12 +214,19 @@ function chatsIn(workspace: string, agentId: string, history: Stored, options: C
   if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(options.signedIn === undefined ? OWNER_ONLY : SEVERAL);
   const goal = goals(history), rows = new Map<string, EvidenceEvent[]>([...shown.map(session => session.sessionId), ...goal.values()].map(id => [id, []]));
   for (const row of history.events) rows.get(row.session_id)?.push(row);
+  const from = new Map(shown.map(session => [session.sessionId, session.parentSessionId]));
+  /** The chats whose short forms this one goes on from, the last one first. It keeps their name. */
+  const before = (id: string, seen: readonly string[] = [id]): readonly string[] => {
+    const parent = rows.get(id)!.some(attachesNote) ? from.get(id) ?? null : null;
+    return parent === null || !from.has(parent) || seen.includes(parent) ? [] : [parent, ...before(parent, [...seen, parent])];
+  };
+  const firstOf = (id: string): FirstWords => firstWordsIn(workspace, rows.get(id)!.filter(row => row.event_type === "user/message"));
   const all: ChatRow[] = [...browser, ...shown.map(session => {
     const own = rows.get(session.sessionId)!, header = own.filter(row => row.event_type === "request/header").at(-1);
     const round = goal.get(session.sessionId), asked = header && parseRequestHeaderMeta(header.meta_json);
-    const words = firstWordsIn(workspace, (round === undefined ? own : rows.get(round)!).filter(row => row.event_type === "user/message"));
+    const earlier = round === undefined ? before(session.sessionId) : [], words = [...earlier].reverse().map(firstOf).find(({ eventId }) => eventId !== null) ?? firstOf(round ?? session.sessionId);
     const named = round === undefined || words.eventId === null ? words.title : `Goal: ${words.title}`;
-    return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : marks[session.sessionId]?.name ?? named, begun: "terminal",
+    return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : [session.sessionId, ...earlier].map(id => marks[id]?.name).find(name => name !== undefined) ?? named, begun: "terminal",
       ai: asked ? { provider: asked.providerId, model: asked.model } : null, at: session.updatedAt, messages: session.turns, state: stateOf(session),
       waits: session.state === "sealed" ? undefined : sessionWaits(workspace, own), away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;
   })].sort((a, b) => b.at - a.at || a.number.localeCompare(b.number));

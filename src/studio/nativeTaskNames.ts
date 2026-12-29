@@ -11,6 +11,7 @@ import { openLedger } from "../ledger/ledger.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
+import { isHandoffNote } from "../session/handoffNote.js";
 import { readPersonWords } from "../session/spill/spillInput.js";
 import { decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "../storage/blobs/blobEncryptor.js";
 import { ensureBlobKey, readBlobKeyMaterial } from "../storage/blobs/blobKeys.js";
@@ -96,7 +97,7 @@ export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent
     const read = readPersonWords(workspace, row);
     if (read.status === "pruned") { removed = true; continue; }
     if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
+    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) || isHandoffNote(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
     if (title) return { eventId: row.id, title };
   }
   return { eventId: null, title: removed ? REMOVED : NEW };
