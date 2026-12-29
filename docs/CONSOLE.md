@@ -348,9 +348,11 @@ Choose one enabled channel to test from Studio. The test requires the local owne
 
 ### One agent at work
 
-When the rules of an agent are signed off and AMC does not run on a server, **My agents** says **Works here, in Chat**. Choose **Open a chat with it**. The chat begins with its name and its job. AMC sends the signed notes of the approved plan along with every question.
+**Agents** shows the part and the step of each agent on its way, such as **Setup, step 2 of 8**, and one next step. Home and the page of the agent name the same step. **Nobody can decide it yet** means that a plan waits for a yes and nobody on it may give one. Open the plan and add a person.
 
-In **My agent**, open **Rules** to see what AMC currently allows. A block can be temporary. A yes alone does not tell you that an action ran. Open **What it did** for your runs and recorded steps. It begins with **Now**, the work of all agents at this moment, with **Stop** beside your own. [Helpers and schedules](HELPERS.md#see-what-works-now) explains it. **Tests** shows checks on made-up examples separately from the score. When you try a job, read the exact questions and instructions before sending them to an AI.
+As soon as its Setup is carried out, an agent says **Works here, in Chat**. When other people approve one with a high or critical risk, its sign-offs come first ([A4_FORGE.md](A4_FORGE.md)). Choose **Open a chat with it**. The chat begins with its name and its job. AMC sends the signed notes of the approved plan along with every question.
+
+On the page of an agent, **What it may do** names the tools that its Setup gives it. An agent that gives advice only uses no tools. Open **Rules** to see what AMC currently allows. A block can be temporary. A yes alone does not tell you that an action ran. Open **What it did** for your runs and recorded steps. It begins with **Now**, the work of all agents at this moment, with **Stop** beside your own. [Helpers and schedules](HELPERS.md#see-what-works-now) explains it. **Tests** shows checks on made-up examples separately from the score. When you try a job, read the exact questions and instructions before sending them to an AI.
 
 An owner can choose **Stop every agent**. This stops new work through AMC, including questions from chats. A running action may finish. Close programs AMC only watches where they run. Tell the people who need to know. Check the stop status before you try again. Opening work again leaves separate stops and project holds in place.
 
