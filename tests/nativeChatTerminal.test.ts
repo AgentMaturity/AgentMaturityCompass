@@ -202,6 +202,10 @@ describe("chat display of a turn child's stderr", () => {
     expect(out().match(/no longer sees its beginning/g)).toHaveLength(1);
     expect(out()).toContain("/compact makes a short form");
     view.beginTurn();
+    const summary = notice("prompt measured 9001 of 9000 declared tokens; 0 tool output(s) pruned, 1 summary written");
+    view.child(summary + summary);
+    expect(out().match(/The chat was too long. AMC shortened earlier answers and kept your words for the next question\./g)).toHaveLength(1);
+    view.beginTurn();
     view.child(notice("prompt measured 7830 of 9000 declared tokens; nothing was eligible for automatic compaction"));
     expect(out()).toContain("This chat fills 87% of what this AI can hold at once.");
     expect(out()).not.toContain("made the older part");

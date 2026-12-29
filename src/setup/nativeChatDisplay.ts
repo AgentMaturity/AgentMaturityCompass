@@ -72,6 +72,8 @@ export const isSetupLine = (line: string): boolean => { const text = stripVTCont
  * a step whose size nobody measured, or a short form that was not needed.
  */
 function shorterWords(notice: string): string | null {
+  const shortened = /^prompt measured (\d+) of (\d+) declared tokens; 0 tool output\(s\) pruned, 1 summary written$/.exec(notice);
+  if (shortened && Number(shortened[1]) > Number(shortened[2])) return "The chat was too long. AMC shortened earlier answers and kept your words for the next question.";
   if (/^prompt measured .*; (?:[1-9]\d* tool output\(s\) pruned|\d+ tool output\(s\) pruned, 1 summary)/.test(notice)) return "AMC made the older part of this chat shorter, so that the AI can go on. Your own messages stay word for word.";
   if (notice.endsWith("; asking once more")) return "This chat was too long for this AI. AMC made the older part shorter and asks again.";
   if (/^\d+ older picture\(s\) left /.test(notice)) return "Older pictures left the memory of the AI, so that the new ones fit.";
