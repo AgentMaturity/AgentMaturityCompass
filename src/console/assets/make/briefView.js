@@ -151,3 +151,7 @@ const notAllowed = ({ workspace }) => html`${backTo("./fleet", "Your agents")}<s
 export const allIdeas = (ideas) => html`<h2>Ideas for an agent</h2><p>Each one brings a first sentence, its field and its risk. You can change the words.</p>
   <div class="m-all">${FIELDS.map(([field]) => [field, ideas.filter((idea) => idea.stationId === field)]).filter(([, found]) => found.length > 0).map(([field, found]) => html`<section><h3>${
     pic(field, 20)}${fieldName(field)}</h3>${found.map((idea) => html`<button type="button" data-act="idea" data-val="${idea.id}"><strong>${idea.name}</strong><small>${idea.description}</small></button>`)}</section>`)}</div>`;
+/** Before an idea takes the place of the own words. */
+export const ideaOrOwn = ({ id, name, task }, own) => html`<h2>Take the idea ${name}?</h2><p>Its sentence takes the place of yours. <strong>Leave the idea</strong> brings yours back.</p>
+  <dl class="m-rows"><dt>You wrote</dt><dd dir="auto">${own}</dd><dt>The idea says</dt><dd>${task}</dd></dl>
+  <div class="actions">${btn("Take the idea", { act: "idea-sure", val: id, go: true })}${btn("Keep my words", { act: "amc-shut", quiet: true })}</div>`;
