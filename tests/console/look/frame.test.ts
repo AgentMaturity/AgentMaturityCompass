@@ -40,6 +40,7 @@ start({
       \${state.alert && html\`<p data-result role="alert">\${state.alert}</p>\`}
       \${state.picks && html\`<select id="pick"><option>A</option><option\${state.picks === "other" && html\` selected\`}>B</option>
         \${state.picks !== "fewer" && html\`<option>C</option>\`}</select>
+        <select id="place">\${(state.places ?? []).map((name, at) => html\`<option value="\${at}">\${name}</option>\`)}</select>
         <select id="saved" data-setting="saved"><option>A</option><option>B</option></select>\`}
       <input id="name"><textarea id="long" rows="4"></textarea><details id="part"><summary>A part</summary>Its words</details>
       \${btn("One more", { act: "more", val: "a" })}\${btn("One more", { act: "more", val: "b" })}
@@ -144,9 +145,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
 
   test("a choice stays until the page selects another option or removes it, and settings show the saved value", () => probe(async ({ page: at }) => {
     await at.locator("#count").waitFor();
-    const draw = (picks: string) => at.evaluate(value => {
-      (window as unknown as { api: { draw: (state: object) => void } }).api.draw({ picks: value });
-    }, picks);
+    const draw = (picks: string, places: string[] = []) => at.evaluate(change => {
+      (window as unknown as { api: { draw: (state: object) => void } }).api.draw(change);
+    }, { picks, places });
     const choice = at.locator("#pick"), saved = at.locator("#saved");
     await draw("all");
     await choice.selectOption("C");
@@ -160,6 +161,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     await choice.selectOption("C");
     await draw("other");
     expect(await choice.inputValue()).toBe("B");
+    // Where the values are places in a list, a place can name something else after a change.
+    const named = () => at.locator("#place").evaluate((field: HTMLSelectElement) => field.selectedOptions[0]!.label);
+    await draw("all", ["One", "Two", "Three"]);
+    await at.locator("#place").selectOption("2");
+    await draw("all", ["One", "Two", "Three"]);
+    expect(await named()).toBe("Three");
+    await draw("all", ["One", "Two", "Four"]);
+    expect(await named()).toBe("One");
   }));
 
   test("one part can change alone: the field in which a person writes stays the same field", () => probe(async (look) => {
