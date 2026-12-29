@@ -110,10 +110,12 @@ export const chatData = (list: ChatList, options: { readonly words?: string; rea
   (options.words ? chatsNamed(list.rows, options.words) : options.away ? list.rows.filter(row => row.away) : list.rows).slice(0, options.limit ?? 20);
 
 /** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question.
- *  Nothing is asked where the keys open no words: in a folder that keeps none yet, and in unsigned mode. A command that also `signs` asks there too. */
+ *  Nothing is asked where the keys open no words, as in a folder that keeps none yet. In unsigned mode they open those inside the record, but no file.
+ *  A command that also `signs` asks in any case. */
 export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true, signs = false): Promise<void> {
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
-  if (!signs && (process.env.AMC_NO_SIGN === "1" || ![blobCurrentKeyPath(workspace), ledgerDekPath(workspace)].some(pathExists))) return;
+  const locks = [ledgerDekPath(workspace), ...(process.env.AMC_NO_SIGN === "1" ? [] : [blobCurrentKeyPath(workspace)])];
+  if (!signs && !locks.some(pathExists)) return;
   const deps = defaultChatVaultDeps("it opens the words of your chats"), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }

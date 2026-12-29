@@ -69,6 +69,15 @@ test("a folder without words has nothing to open, so only the command that signs
   expect((await typed("own", "verify", [], { AMC_NO_SIGN: "1" })).output, "unsigned mode opens no words").not.toContain(WORDS_QUESTION);
 }, 180_000);
 
+test("a command that only looks asks nothing and does its work", async () => {
+  for (const [words, done] of [["trust freshness", "Trust Summary"], ["gateway verify-config", "Gateway config signature valid"]] as const) {
+    const { code, output } = await typed("bare", words, []);
+    expect(output, words).not.toContain(QUESTION.bare);
+    expect(output, words).toContain(done);
+    expect(code, words).toBe(0);
+  }
+}, 60_000);
+
 test("a no signs nothing and ends the command", async () => {
   const register = legalHoldRegistryRoot(folder("bare")), files = (): unknown => existsSync(register) && readdirSync(register, { recursive: true }), before = files();
   const { code, output } = await typed("bare", "legal-hold --init", [{ waitFor: QUESTION.bare, send: "n\r" }]);

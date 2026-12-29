@@ -220,13 +220,16 @@ const LOCKS: Record<"file" | "line" | "nothing", (root: string) => unknown> = {
   nothing: () => undefined
 };
 
-test.each([["person", "file", 1], ["agent", "file", 0], ["script", "file", 0], ["person", "line", 1], ["person", "nothing", 0]] as const)(
-  "a repair plan asks only a person, and only when words are locked (%s, %s)", async (who, locked, times) => {
+test.each([
+  ["person", "file", "signed", 1], ["agent", "file", "signed", 0], ["script", "file", "signed", 0], ["person", "line", "signed", 1], ["person", "nothing", "signed", 0],
+  ["person", "file", "unsigned", 0], ["person", "line", "unsigned", 1] // without signing, the keys open no file
+] as const)("a repair plan asks only a person, and only for words that the keys open (%s, %s, %s)", async (who, locked, mode, times) => {
   const root = await checkpointedWorkspace(roots);
   await LOCKS[locked](root);
   lockVault(root);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
   vi.stubEnv("AMC_VAULT_REMEMBER_FILE", join(root, "empty-store"));
+  vi.stubEnv("AMC_NO_SIGN", mode === "unsigned" ? "1" : "0");
   for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, undefined);
   if (who === "agent") vi.stubEnv(AGENT_ENV_MARKERS[0]!, "yes");
   const streams = [process.stdin, process.stdout] as const;
@@ -236,7 +239,8 @@ test.each([["person", "file", 1], ["agent", "file", 0], ["script", "file", 0], [
     for (const stream of streams) Object.defineProperty(stream, "isTTY", { value: who !== "script", configurable: true });
     const { lines } = await repairPlanText(root);
     expect(prompt).toHaveBeenCalledTimes(times);
-    if (who === "person") {
+    if (mode === "unsigned") return; // here only the question counts
+    if (times === 1 || locked === "nothing") {
       expect(lines.join(" ")).toContain("Integrity check passed; nothing to repair.");
       expect(lines.join(" ")).not.toContain("Not evaluated:");
     } else expect(lines.join(" ")).toContain("Not evaluated:");
