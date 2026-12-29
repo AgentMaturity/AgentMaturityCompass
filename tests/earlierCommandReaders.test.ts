@@ -216,6 +216,7 @@ await withCommandUpdates(async () => {
 });`;
 test.each([
   ["SIGINT", "at the question", "chat", "Go on [y]", 0], ["SIGHUP", "at the question", "chat", "Go on [y]", 0],
+  ["SIGINT", "inside a new folder", "chat", "It goes on.", 0], ["SIGHUP", "inside a new folder", "chat", "It goes on.", 0],
   ["SIGINT", "while it reads", "history", "It reads now.", 1], ["SIGTERM", "while it reads", "history", "It reads now.", 1], ["SIGHUP", "while it reads", "history", "It reads now.", 1],
   ["SIGTERM", "after another listener", "history", "It reads now.", 1], ["SIGTERM", "copying", "history", null, 0], ["SIGTERM", "copying", "chat", null, 0]
 ] as const)("%s %s of amc %s leaves no copy of the records", async (signal, moment, path, words, copies) => {
@@ -223,6 +224,11 @@ test.each([
   mkdirSync(tmp);
   try {
     writer.exec("CREATE TABLE still_in_the_log(n INTEGER)");
+    if (moment === "inside a new folder") {
+      writer.pragma("wal_autocheckpoint = 0");
+      runMigrations(writer);
+      writeFileSync(join(cwd, updateMark), "done\n");
+    }
     const before = files();
     const child = spawn(process.execPath, ["--input-type=module", "-e", COMMAND, resolve("dist/setup/updateNotice.js"), path, moment, signal],
       { cwd, env: { ...process.env, CI: "", TMPDIR: tmp }, stdio: ["pipe", "ignore", "pipe"], timeout: 20_000, killSignal: "SIGKILL" });
