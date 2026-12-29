@@ -92,6 +92,7 @@ export const newHookActs = {
       const typed = { ...api.state.typed, ...Object.fromEntries(new FormData(control)), ids: new FormData(control).getAll("ids") }, form = formOf(kind, typed), empty = missing(form);
       const place = document.getElementById("n-where");
       if (place) typed.everywhere = place.value === "1";
+      else if (kind === "import") typed.everywhere = control.dataset.where === "all";
       if (empty) { api.toast(empty, { stay: true }); return; }
       const shown = await change(api, "hooks/form", { form, ...everywhere(typed) });
       api.draw({ typed, form, shown });

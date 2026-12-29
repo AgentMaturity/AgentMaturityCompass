@@ -8,8 +8,9 @@ import { readHooksHere } from "./hookDesk.js";
 import { hookFormBody, planNewHook } from "./hookForm.js";
 import { lookForHooks } from "./hookImport.js";
 import { NOTHING, planHookSwitching, planHookTrust, planHookTry, planHookUntrust, planMyHooksHere, refuseHookDecisions, type HookStep } from "./hookSteps.js";
+import { hooksLeftThere } from "./hooksLeftThere.js";
 import { lastImport, newHookRefusal, planImportUndo } from "./hookWrite.js";
-import { personHooksRoot } from "./personHooks.js";
+import { personHooksLeftOut, personHooksOffHere, personHooksRoot } from "./personHooks.js";
 import { formattersHere } from "./readyHooks.js";
 
 /**
@@ -24,7 +25,7 @@ const everywhere = z.boolean().default(false);
 const decisionBody = z.union([z.strictObject({ decision: z.literal("trust"), mark, password, everywhere }), z.strictObject({ decision: z.literal("untrust"), password, everywhere })]);
 const hook = z.string().regex(/^[A-Za-z]{1,32}:\d{1,2}$/), tryBody = z.strictObject({ hook, mark, everywhere });
 const lookBody = z.strictObject({ form: hookFormBody, everywhere }), addBody = z.strictObject({ form: hookFormBody, mark, password, everywhere });
-const undoBody = z.strictObject({ password });
+const undoBody = z.strictObject({ password, everywhere });
 const switchBody = z.strictObject({ hook: hook.optional(), off: z.boolean(), mark, password, everywhere }), hereBody = z.strictObject({ on: z.boolean(), password });
 
 const everywhereRow = <T>(everywhere: boolean, step: HookStep<T>): HookStep<T> => everywhere ? { ...step, row: { ...step.row, payload: { ...step.row.payload, everywhere } } } : step;
@@ -61,8 +62,11 @@ export async function handleHooksRoute(pathname: string, method: string, req: In
     }
     if (pathname === "/api/v1/hooks/form" && method === "GET") { apiSuccess(res, { not: newHookRefusal(workspace), notEverywhere: newHookRefusal(personHooksRoot()), formatters: formattersHere(workspace) }); return true; }
     if (pathname === "/api/v1/hooks/import" && method === "GET") {
-      const last = lastImport(workspace), { finds } = lookForHooks(workspace);
-      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { ...finds, not: newHookRefusal(workspace), last: last === null ? null : { hooks: last.hooks, at: last.at } });
+      const { hooks, closed } = lookForHooks(workspace).finds, left = new Set(hooksLeftThere(workspace).left.map(one => one.id)), mine = personHooksRoot();
+      const lastOf = (root: string): { hooks: number; at: number } | null => { const last = lastImport(root); return last === null ? null : { hooks: last.hooks, at: last.at }; };
+      // Where the hooks of the person do not run, a copy for all folders would do nothing. So it can count in this folder only.
+      const notEverywhere = personHooksLeftOut(workspace) ?? (personHooksOffHere(workspace) ? "Your hooks for all folders are switched off here." : newHookRefusal(mine));
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { notEverywhere, hooks: hooks.map(one => ({ ...one, taken: !left.has(one.id) })), closed, not: newHookRefusal(workspace), last: lastOf(workspace), lastEverywhere: lastOf(mine) });
       return true;
     }
     if (pathname === "/api/v1/hooks/form" && method === "POST") {
@@ -72,7 +76,7 @@ export async function handleHooksRoute(pathname: string, method: string, req: In
     }
     if ((pathname === "/api/v1/hooks/add" || pathname === "/api/v1/hooks/import/undo") && method === "POST") {
       const add = pathname.endsWith("/undo") ? null : await ownerInput(req, context, addBody, NOTHING), input = add ?? await ownerInput(req, context, undoBody, NOTHING);
-      return await decide(input, () => add === null ? planImportUndo(workspace) : everywhereRow(add.everywhere, planNewHook(workspace, add.form, add.everywhere).step(add.mark)));
+      return await decide(input, () => everywhereRow(input.everywhere, add === null ? planImportUndo(workspace, input.everywhere ? personHooksRoot() : undefined) : planNewHook(workspace, add.form, add.everywhere).step(add.mark)));
     }
     if ((pathname === "/api/v1/hooks/decision" || pathname === "/api/v1/hooks/switch") && method === "POST") {
       const input = pathname.endsWith("/switch") ? await ownerInput(req, context, switchBody, NOTHING) : await ownerInput(req, context, decisionBody, NOTHING);

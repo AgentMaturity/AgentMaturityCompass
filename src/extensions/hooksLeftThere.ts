@@ -1,15 +1,20 @@
+import { sha256Hex } from "../utils/hash.js";
 import { readHooksHere } from "./hookDesk.js";
-import { lookForHooks, type FoundHook } from "./hookImport.js";
+import { isCopyOf, lookForHooks, type FoundHook } from "./hookImport.js";
 
 /**
  * The hooks that a person has in Claude Code or Codex for this folder, and that nobody took over. They do nothing in AMC,
- * and a person may count on one that refuses something. A copy names its place and its moment in its first line (`lineScript`).
+ * and a person may count on one that refuses something.
  */
 export function hooksLeftThere(workspace: string): { readonly left: readonly FoundHook[]; readonly taken: number } {
-  const { hooks } = lookForHooks(workspace).finds;
+  const { finds: { hooks }, takes } = lookForHooks(workspace);
   if (hooks.length === 0) return { left: [], taken: 0 };
-  const { files, mine } = readHooksHere(workspace), copies = [...files, ...mine.files].map(({ text }) => text ?? "");
-  const left = hooks.filter(({ program, place, event, line }) => line === null || !copies.some(text => text.startsWith(`# From ${program}, ${place}, ${event}.`)));
+  const { files, mine } = readHooksHere(workspace), copies = [...files, ...mine.files];
+  const taken = (id: string): boolean => {
+    const hook = takes.get(id);
+    return hook !== undefined && copies.some(({ text }) => isCopyOf(hook, text ?? "")) && hook.copies.every(({ text }) => copies.some(({ sha256 }) => sha256 === sha256Hex(text)));
+  };
+  const left = hooks.filter(({ id }) => !taken(id));
   return { left, taken: hooks.length - left.length };
 }
 
