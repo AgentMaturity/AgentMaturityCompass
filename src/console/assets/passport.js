@@ -87,7 +87,7 @@ function takeFiles(apiPost) {
 export async function renderPassportPage(params) {
   const agent = params.currentAgent();
   takeFiles(params.apiPost);
-  await firstScreen(document.getElementById("first"), "passport", agent, { to: { "Check one that I got": `./passport${window.location.search}#check` }, after: () => renderPassportPage(params) });
+  await firstScreen(document.getElementById("first"), "passport", agent, { to: { "Check one that I got": `./passport${globalThis.location?.search ?? ""}#check` }, after: () => renderPassportPage(params) });
   params.root.innerHTML = params.card("Passport", "<p aria-busy=\"true\">Reading the passports…</p>");
   const { status, cache: passport, badges, exports: made } = await loadPassportData(params);
   const reasons = (passport?.status?.reasons ?? []).map(codeWords).join(", "), risks = Object.values(passport?.strategyFailureRisks ?? {}).filter((row) => typeof row === "number");

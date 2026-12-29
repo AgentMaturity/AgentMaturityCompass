@@ -93,7 +93,7 @@ function position(rule) {
 function edit(s) {
   const own = s.own;
   if (!own || own.agentId !== s.id || !own.kinds?.length) return "";
-  return html`<details id="own" ${location.hash === "#own" && html`open`}><summary>Rules for this agent</summary><p>${own.sentence} ${own.savedBy}</p>
+  return html`<details id="own" ${globalThis.location?.hash === "#own" && html`open`}><summary>Rules for this agent</summary><p>${own.sentence} ${own.savedBy}</p>
     ${own.kinds.map(k => html`<p>${action(k.actionClass)} · House · ${position(k.house)} · This agent · ${position(k.agent)}</p>`)}
     ${role(s,"OWNER") && s.kill?.active === false && s.freeze?.active === false ? html`<form data-act="reviewRules">
     ${own.kinds.map(({actionClass:k}) => html`<label for="kind-${k}">${action(k)}</label>
@@ -130,7 +130,7 @@ export function view(s) {
       ${(pending || offerSwitch || s.may) && html`<a class="r-link" href="./house-rules">House rules</a>`}
       ${!a.registered && !a.project && html`<p>AMC could not confirm this agent. These results alone do not show it exists.</p>`}
       ${listed(s)}
-      <details><summary>Kinds of actions in the house rules</summary>${board(s,a,rows)}</details>
+      <details id="kinds"><summary>Kinds of actions in the house rules</summary>${board(s,a,rows)}</details>
       <p>House rules hold for every agent that works through AMC. An agent can have stricter rules.</p>
       ${s.controls === null && html`<p>AMC could not check the approval rules.</p>`}
       ${edit(s)}${plan(s,a.project)}

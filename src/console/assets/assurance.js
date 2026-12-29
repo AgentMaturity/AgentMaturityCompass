@@ -47,7 +47,7 @@ function renderConfirmationScopeRows(scopes) {
 }
 
 export async function renderAssurancePage(params) {
-  const chosen = new URLSearchParams(window.location.search).get("agent") || "default", ofAgent = `?agentId=${encodeURIComponent(chosen)}`;
+  const chosen = new URLSearchParams(globalThis.location?.search).get("agent") || "default", ofAgent = `?agentId=${encodeURIComponent(chosen)}`;
   const card = await firstScreen(document.getElementById("first"), "shield", chosen, { after: () => renderAssurancePage(params) });
   const test = card?.steps.find((step) => step.ai);
   const policy = await params.apiGet("/assurance/policy");
