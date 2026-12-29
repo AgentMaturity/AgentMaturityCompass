@@ -36,7 +36,8 @@ export function programAwayWords(row: unknown): string | null {
 export function unknownAiWords(row: unknown): string | null {
   const asked = field(row, "asked"), provider = field(asked, "provider"), model = field(asked, "model");
   if (typeof provider !== "string" || typeof model !== "string") return null;
-  const who = aiName(provider), name = escapeTerminalControls(model);
-  return field(field(row, "guidance"), "code") === "HTTP_404" ? `${who} does not have ${name} for this question.`
-    : `${who} does not know an AI with the name ${name}${programHere(provider) === null ? ", or your account may not use it" : ""}.`;
+  const who = aiName(provider), name = escapeTerminalControls(model), here = programHere(provider) !== null;
+  if (field(field(row, "guidance"), "code") !== "HTTP_404") return `${who} does not know an AI with the name ${name}${here ? "" : ", or your account may not use it"}.`;
+  // A program on this computer names a missing AI itself, so any other 404 is about its address.
+  return here ? `No AI answers at the address of ${who}. Look at it with: amc models address.` : `${who} does not have ${name} for this question.`;
 }
