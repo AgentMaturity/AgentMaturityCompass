@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
 import { afterEach, beforeEach, test, expect, vi } from "vitest";
 import { askHost, openKey, runAsk } from "../src/cli/ask/askRun.js";
 import { inspectNativeFirstUse, missingCredentialGuidance } from "../src/setup/nativeFirstUseGuide.js";
 import type { AgentLoopCliIo } from "../src/cli-agent-options.js";
+import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 const io = vi.hoisted(() => ({
   vault: vi.fn(),
   unlock: vi.fn(),
@@ -70,8 +71,8 @@ vi.mock("../src/cli/agentLoopOutputOptions.js", async original => ({ ...await or
   RUN_EXIT_CODES: { ok: 0, failed: 1 },
   fencedText: (s: string) => "[" + s + "]"
 }));
-vi.mock("../src/cli/ask/askAi.js", async original => ({ ...await original<object>(), assertWayOut: vi.fn(), findAi: io.find, aiAsTyped: () => "local/model" }));
-vi.mock("../src/llm/aiCompanies.js", async original => ({ ...await original<object>(), splitAi: () => ({ provider: "local", model: "model" }) }));
+vi.mock("../src/cli/ask/askAi.js", async original => ({ ...await original<object>(), assertWayOut: vi.fn(), findAi: io.find, aiAsTyped: () => "ollama/model" }));
+vi.mock("../src/llm/aiCompanies.js", async original => ({ ...await original<object>(), splitAi: () => ({ provider: "ollama", model: "model" }) }));
 vi.mock("../src/cli/ask/askShape.js", async original => ({ ...await original<object>(), askForShape: io.shape }));
 vi.mock("../src/cli/ask/askSetup.js", async original => ({ ...await original<object>(), setupDeps: () => ({}) }));
 vi.mock("../src/session/sessionResume.js", async original => ({ ...await original<object>(), SessionResumeRefused: class extends Error {} }));
@@ -98,7 +99,7 @@ let root: string;
 const host = { write: vi.fn(), exit: vi.fn(), readStdin: vi.fn(), setUp: vi.fn(), error: vi.fn() };
 const code = process.exitCode;
 beforeEach(() => {
-  root = mkdtempSync(join(process.env.AMC_HOME!, "ask-"));
+  root = realpathSync(mkdtempSync(join(process.env.AMC_HOME!, "ask-")));
   mkdirSync(join(root, ".amc"));
   vi.resetAllMocks();
   vi.spyOn(process, "cwd").mockReturnValue(root);
@@ -106,7 +107,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
   io.operator.mockReturnValue({ ok: false });
   io.vault.mockReturnValue({ unlocked: true });
-  io.find.mockResolvedValue({ provider: "local", model: "model" });
+  io.find.mockResolvedValue({ provider: "ollama", model: "model" });
   io.input.mockResolvedValue("why");
 });
 afterEach(() => {
@@ -153,6 +154,7 @@ test("a script cannot approve a tool or silently open an unanchored folder", asy
   expect(io.find).not.toHaveBeenCalled();
 });
 test("a slash in piped text stays data and a shape produces one JSON value", async () => {
+  writeFileSync(join(root, "diagram.png"), Buffer.from(IMAGE_PNG_BASE64, "base64"));
   io.input.mockResolvedValue("/example");
   io.shape.mockResolvedValue({ value: { ok: true }, problem: null, result: { exitCode: 0, record: null } });
   await runAsk(["-"], { tell: true, shape: "object", image: ["diagram.png"], instructions: "brief" }, host);
