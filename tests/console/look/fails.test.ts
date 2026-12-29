@@ -6,7 +6,7 @@ import { aiCodes } from "../../../src/llm/aiFailures.js";
 import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
 
 // These render checks run without the page observer.
-vi.mock("../../../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+vi.mock("../../../src/console/assets/look/cover.js", async original => ({ ...await original<object>(), coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
 
 const CLAUDE = { provider: "anthropic", model: "claude-opus-5-6", name: "Claude Opus 5.6", leaves: null, pictures: true };
 const OLLAMA = { provider: "ollama", model: "qwen3:4b", name: "", leaves: false, pictures: false };

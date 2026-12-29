@@ -1,0 +1,159 @@
+import type { Browser, Page } from "@playwright/test";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { sections } from "../../../src/console/assets/look/places.js";
+import { clinic, withChat } from "./clinic.js";
+import { BUSY_MAC, withLook, startBrowser } from "./standIn.js";
+
+const name = "Westfield appointment book";
+const old = { id: "c".repeat(32), title: name, program: "claude", turns: 1, at: 1 };
+const brought = "/api/v1/chats/brought";
+const readOld = (path: string) => {
+  if (path === brought) return { status: 200, body: { ok: true, data: { chats: [old] } } };
+  if (path === `${brought}/${old.id}`) return { status: 200, body: { ok: true,
+    data: { chat: old, turns: [{ who: "you", text: "List the open dates." }] } } };
+  return false;
+};
+
+function appointments() {
+  const chats = clinic();
+  const { view: open } = chats.add(["Check Friday.", "Friday is free."], { title: name });
+  const { view: unread } = chats.add(["Check Monday.", "Two places."], { title: "Monday places" });
+  chats.settings.values = { "list.order": "project" };
+  chats.marks = { [open.taskId]: { project: name }, [unread.taskId]: { pinned: true, seen: 0 } };
+  return { chats, at: "?chat=" + open.taskId, answers: { instead: readOld } };
+}
+
+async function cover(page: Page): Promise<void> {
+  await page.locator('[data-act="amc-person"]').click();
+  await page.locator('[data-act="amc-cover"]').click();
+  await page.locator('#pop .actions [data-act="amc-shut"]').click();
+  await page.locator("#cover-sign").waitFor();
+}
+
+test("the tab covers and restores its name without another chat drawing", async () => {
+  const { nameTab } = await import("../../../src/console/assets/look/notices.js");
+  const events = new EventTarget();
+  vi.stubGlobal("addEventListener", events.addEventListener.bind(events));
+  vi.stubGlobal("document", { title: "", documentElement: { dataset: {} } });
+  try {
+    nameTab(name);
+    expect(document.title).toBe(name + " · AMC");
+    document.documentElement.dataset.covered = "";
+    events.dispatchEvent(new Event("amc-cover-changed"));
+    expect(document.title).toBe("Chat · AMC");
+    delete document.documentElement.dataset.covered;
+    events.dispatchEvent(new Event("amc-cover-changed"));
+    expect(document.title).toBe(name + " · AMC");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my screen", { timeout: BUSY_MAC }, () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await startBrowser(); });
+  afterAll(async () => { await browser?.close(); });
+
+  test("a changed name stays covered and the screen reader keeps its unread sign", () =>
+    withChat(browser, async ({ page }) => {
+      const label = page.locator(".c-open strong").filter({ hasText: "Not read yet:" });
+      expect(await label.textContent()).toContain("Monday places");
+      await cover(page);
+      expect(await label.textContent()).toBe("Not read yet: [name]");
+      await label.evaluate(element => { element.lastChild!.textContent = "Tuesday places"; });
+      expect(await label.textContent()).toBe("Not read yet: [name]");
+      await page.locator("#cover-sign").click();
+      expect(await label.textContent()).toBe("Not read yet: Tuesday places");
+    }, appointments()));
+
+  test("the name field shows dots while keeping its value", () =>
+    withChat(browser, async ({ page }) => {
+      await cover(page);
+      await page.locator('[data-act="chat-menu"]').click();
+      await page.locator('#pop [data-act="name"]').click();
+      const field = page.locator("#c-new-name");
+      await page.locator("#c-new-name[data-cover]").waitFor();
+      expect(await field.inputValue()).toBe(name);
+      expect(await field.evaluate(node => getComputedStyle(node).getPropertyValue("-webkit-text-security"))).toBe("disc");
+      await page.keyboard.press("Escape");
+      await page.locator("#cover-sign").click();
+      expect(await page.locator(".c-head h1 [data-named]").textContent()).toBe(name);
+    }, appointments()));
+
+  test("search finds a covered chat under its covered project and keeps the other headings readable", () =>
+    withChat(browser, async ({ page }) => {
+      const headings = page.locator(".c-days section h2");
+      expect(await headings.allTextContents()).toEqual(["Pinned", name, "No project"]);
+      await cover(page);
+      expect(await headings.allTextContents()).toEqual(["Pinned", "[name]", "No project"]);
+      await page.locator("#c-find").fill("westfield");
+      const match = page.locator(".c-open:visible");
+      expect(await match.count()).toBe(1);
+      expect(await match.getAttribute("aria-current")).toBe("true");
+      expect(await match.locator("strong").textContent()).toBe("[name]");
+      await page.locator("#cover-sign").click();
+      expect(await match.locator("strong").textContent()).toBe(name);
+    }, appointments()));
+
+  test("both tabs change their titles and restore them without replacing the chat", () =>
+    withChat(browser, async ({ page, context }) => {
+      const second = await context.newPage();
+      await second.goto(page.url());
+      const tabs = [page, second];
+      const titles = async (text: string) => {
+        for (const tab of tabs) await tab.waitForFunction(expected => document.title.endsWith(expected), text + " · AMC");
+      };
+      await titles(name);
+      const heading = await second.locator(".c-head h1").elementHandle();
+      await cover(page);
+      await titles("Chat");
+      await page.locator("#cover-sign").click();
+      await titles(name);
+      expect(await heading!.evaluate(node => node.isConnected)).toBe(true);
+    }, appointments()));
+
+  test.each(["forget", "archive", "end"])("%s asks to uncover names before asking for a decision", way => {
+    const chats = clinic();
+    const { view } = chats.add(["Check Friday.", "It is free."], { title: name, settings: { "chat.private": way === "end" } });
+    return withChat(browser, async ({ page }) => {
+      await cover(page);
+      await page.locator('[data-act="chat-menu"]').click();
+      await page.locator(`#pop [data-act="gone"][data-val="${way}"]`).click();
+      await page.locator('#toast [data-act="amc-uncover"]').waitFor();
+      expect(await page.locator("#toast").innerText()).toContain("Uncover");
+      expect(await page.locator("#pop.ask[open]").count()).toBe(0);
+    }, { chats, at: "?chat=" + view.taskId });
+  });
+
+  test("Find and both views of an old chat keep the same name covered", () =>
+    withChat(browser, async ({ page, console: base }) => {
+      await cover(page);
+      await page.locator('[data-act="amc-find"]').click();
+      await page.locator("#find-in").fill("westfield");
+      const result = page.locator("#found strong[data-named]").first();
+      await result.waitFor();
+      expect(await result.textContent()).toBe("[name]");
+      await page.goto(base + "/old-chats");
+      const row = page.locator(".o-list strong");
+      await row.waitFor();
+      expect(await row.textContent()).toBe("[name]");
+      await row.click();
+      await page.locator(".o-turns").waitFor();
+      expect(await page.locator("main [data-named]").textContent()).toBe("[name]");
+      await page.locator("#cover-sign").click();
+      expect(await page.locator("main [data-named]").textContent()).toBe(name);
+    }, appointments()));
+
+  for (const [section, pages] of sections()) test(`chat names stay covered throughout ${section}`, () =>
+    withLook(browser, async ({ page, console: base }) => {
+      await page.addInitScript(() => localStorage.setItem("amc-cover", String(Date.now() + 3_600_000)));
+      for (const { to } of pages) {
+        const response = await page.goto(new URL(to, base + "/").href);
+        expect(response?.ok(), to).toBe(true);
+        await page.locator("main .wait-note").first().waitFor({ state: "detached" });
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        expect(await page.title(), to).not.toContain(name);
+        expect(await page.locator("body").innerText(), to).not.toContain(name);
+      }
+    }, {}, { chat: appointments().chats, instead: readOld }));
+});

@@ -204,6 +204,27 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
       expect(trouble).toEqual([]);
     });
   });
+
+  test("Put it back covers the name of the other chat at work", { timeout: BUSY_MAC }, async () => {
+    await withLook(browser, async ({ page, console: base }) => {
+      const other = { taskId: "b".repeat(64), sessionId: "s-2", title: "Evening clinic", state: "running",
+        revision: 1, userId: "owner", tools: "workspace", agentId: "default" };
+      await page.addInitScript(() => localStorage.setItem("amc-cover", String(Date.now() + 60_000)));
+      await page.route(/\/api\/v1\/changes\?/, route => route.fulfill({ json: { ok: true, data: state.data } }));
+      await page.route(/\/api\/v1\/native-tasks\?/, route => route.fulfill({ json: { ok: true, data: { tasks: [other] } } }));
+      await page.route("**/api/v1/changes/put-back**", route =>
+        route.fulfill({ status: 409, json: { ok: false, error: "A chat still works here.", code: "CHANGES_LIVE_WRITER" } }));
+      await page.goto(`${base}/changes?chat=${state.chat}&answer=3`);
+      await page.getByRole("button", { name: "Put it back", exact: true }).click();
+      const notice = page.locator("#toast");
+      await notice.getByText(/still works in this folder/).waitFor();
+      expect(await notice.innerText()).toContain("“[name]” still works");
+      expect(await notice.innerText()).not.toContain(other.title);
+      expect(await notice.getByRole("link", { name: "Open that chat" }).getAttribute("href")).toContain(other.taskId);
+      await page.locator("#cover-sign").click();
+      expect(await notice.textContent()).toContain(other.title);
+    });
+  });
 });
 
 test.each([true, false])("the owner's check button follows the available checks (%s)", hasChecks => {
