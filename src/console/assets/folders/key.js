@@ -21,6 +21,7 @@ const keyBox = ({ fingerprint }) => html`<h2 tabindex="-1">Confirm the key of th
 
 /** AMC made a file now that only the person can keep safe, so this stays until it is closed. */
 const doneBox = (file) => html`<h2 tabindex="-1">The key is confirmed.</h2><p>Copy this file to a safe place away from this computer. You need it to confirm the key again in a year. Whoever has it can change what this computer trusts.</p>
+  ${navigator.platform.startsWith("Mac") && html`<p>It lies in a hidden folder. Press “Copy where it is”. In the Finder press Shift, Command and G, paste it, and press Return.</p>`}
   <p class="fo-print"><code>${file}</code></p><div class="actions">${btn("Copy where it is", { act: "amc-copy", val: file })}${btn("Done", { act: "amc-shut", go: true })}</div>`;
 
 /** The section of the page Folders. */
