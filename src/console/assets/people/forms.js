@@ -45,7 +45,8 @@ export function instructions(devices, address) {
   return html`<p>${where(here ? "localhost" : hostname)}</p>${!here && copied(address)}
     ${far.length > 0 ? html`<p>On another computer in your network they open this address. The way is not encrypted.</p>${far.map(copied)}
       ${devices.now.pairing && html`<p>A new device needs a code once.${settings("Make a code in Settings")}</p>`}`
-    : devices && html`<p>${devices.waits && devices.on ? "Another computer reaches AMC after you close it and open it again." : "This AMC opens on this computer only."}${settings("Open AMC from another computer")}</p>`}`;
+    : devices && html`<p>${devices.waits ? "What you saved in Settings counts after you close AMC and open it again." : devices.now.on ? "AMC has no address for another computer now."
+      : "This AMC opens on this computer only."}${settings("Open AMC from another computer")}</p>`}`;
 }
 
 /** The first password on paper. It is shown once, here and on the plan of an agent. */
