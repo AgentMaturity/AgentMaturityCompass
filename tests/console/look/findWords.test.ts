@@ -86,3 +86,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("finding what was said
     await page.getByRole("heading", { level: 1, name: "Table of stock orders" }).waitFor();
   }, { options: { viewport: { width: 390, height: 844 }, colorScheme: "light" } }));
 });
+
+import { saidPart } from "../../../src/console/assets/chat/finder.js";
+import { list } from "../../../src/console/assets/chat/list.js";
+
+test("a chat of another agent opens with that agent from the list and search", () => {
+  const task = { taskId: "c".repeat(64), title: "My notes", state: "idle", provider: "stub", agentId: "desk", updatedAt: Date.now() };
+  const state = { agent: "default", agents: [{ agentId: "desk", agentName: "Notebook" }], chats: [task], names: {}, archived: false,
+    said: { words: "notes", hits: [{ agentId: "desk", number: task.taskId, name: task.title, line: "notes", at: task.updatedAt }] } };
+  for (const html of [String(list({ ...state, said: null })), String(saidPart(state))]) {
+    expect(html).toContain('href="./chat?agent=desk&amp;chat=' + task.taskId + '"');
+    expect(html).toContain("Notebook");
+    expect(html).toContain("data-named");
+  }
+});

@@ -95,3 +95,49 @@ it("gives the page only the chats of the person who signed in, and writes the wo
   expect(logged.length).toBeGreaterThan(0);
   expect(logged.join("\n")).not.toMatch(/tomatoes/i);
 });
+
+it("searches this person's chats across agents and omits Setup trials of other agents", async () => {
+  const me = account(COMPUTER_ACCOUNT), other = account("colleague", ["OPERATOR"], false);
+  const here = browserChat(me, ["Garden here"]), away = browserChat(me, ["Garden there"], { agentId: "desk" });
+  browserChat(other, ["Garden elsewhere"], { agentId: "desk" });
+  const digest = "a".repeat(64);
+  browserChat(me, ["Garden trial"], { agentId: "desk", more: { maxSteps: 1, maxTokens: 1024, trial: { projectId: "a4p_" + "a".repeat(32), headSeq: 1, headDigest: digest,
+    answersDigest: digest, packDigest: null, connection: "configured", contextDigest: digest, reviewDigest: digest } } });
+  studio = await chatsEntrance(at.folder, someone(me));
+  const search = (query: string) => studio!.send("POST", "/search?agentId=default" + query, { words: "garden" });
+  expect((await search("")).data.hits).toMatchObject([{ number: here.taskId }]);
+  const found = await search("&everyAgent=true");
+  expect(found.data.hits).toHaveLength(2);
+  expect(found.data.hits).toEqual(expect.arrayContaining([expect.objectContaining({ number: here.taskId }), expect.objectContaining({ number: away.taskId, agentId: "desk" })]));
+  for (const value of ["false", "1", "", "TRUE"]) expect((await search("&everyAgent=" + value)).status).toBe(400);
+});
+
+it("the terminal list and Go on here use the name the person gave the chat", async () => {
+  const { markChats } = await import("../src/studio/nativeTaskLocalData.js");
+  const me = account("asha"), id = terminalChat(["First words"]);
+  markChats(me, { [id]: { name: "The garden" } });
+  const title = vi.fn((_actor, taskId, input) => ({ taskId, ...input }));
+  studio = await chatsEntrance(at.folder, someone(me), {
+    fromTerminal: vi.fn().mockResolvedValue({ taskId: "copy" }), title
+  });
+  expect((await studio.send("GET", "/terminal?agentId=default")).data.chats).toMatchObject([{ number: id, name: "The garden" }]);
+  const copied = await studio.send("POST", "/terminal/" + id + "/go-on?agentId=default", { clientRequestId: crypto.randomUUID() });
+  expect(copied).toMatchObject({ status: 202, data: { taskId: "copy", title: "The garden" } });
+  expect(title).toHaveBeenCalledWith(expect.objectContaining({ agentId: "default" }), "copy", { title: "The garden" });
+});
+
+it("opening a terminal search result keeps its name while the person is alone in the folder", async () => {
+  const { markChats } = await import("../src/studio/nativeTaskLocalData.js");
+  const { THIS_COMPUTER } = await import("../src/you/personalFile.js");
+  const me = account("asha"), id = terminalChat(["How much water do tomatoes need?"]);
+  markChats(THIS_COMPUTER, { [id]: { name: "Plant care" } });
+  studio = await chatsEntrance(at.folder, someone(me));
+  const search = () => studio!.send("POST", "/search?agentId=default&everyAgent=true", { words: "tomatoes" });
+  const found = await search();
+  expect(found).toMatchObject({ status: 200, data: { hits: [{ number: id, agentId: "default", name: "Plant care" }] } });
+  const path = `/terminal/${id}?agentId=default`;
+  expect(await studio.send("GET", path)).toMatchObject({ status: 200, data: { chat: { number: id, name: "Plant care" } } });
+  account("colleague", ["OPERATOR"], false);
+  expect((await search()).data.hits).toEqual([]);
+  expect(await studio.send("GET", path)).toMatchObject({ status: 404, code: "NATIVE_CHAT_NOT_FOUND" });
+});

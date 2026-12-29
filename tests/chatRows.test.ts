@@ -146,3 +146,73 @@ it("explains where to start when a folder has no AMC workspace", () => {
   expect(() => listChats(sub, "default")).toThrow("AMC is not set up in this folder. Go to your workspace, or start here with: amc");
   expect(existsSync(join(sub, ".amc"))).toBe(false);
 });
+
+import { nameStays, terminalName } from "../src/session/chatRows.js";
+
+it.each([["another", false], [COMPUTER_ACCOUNT, false], [COMPUTER_ACCOUNT, true]] as const)("the page reads the terminal name for %s with a second account %s", (username, shared) => {
+  const me = account(username), id = terminalChat(["First words"]);
+  markChats(THIS_COMPUTER, { [id]: { name: "On this computer" } });
+  const viewer = shared ? account("colleague", ["OPERATOR"], false) : me;
+  expect(terminalName(at.folder, viewer)(id)).toBe(shared ? undefined : "On this computer");
+  markChats(me, { [id]: { name: "My title" } });
+  expect(terminalName(at.folder, me)(id)).toBe("My title");
+});
+
+it("a shared folder explains where terminal names stay only for a terminal chat", () => {
+  const me = account(COMPUTER_ACCOUNT);
+  account("colleague", ["OPERATOR"], false);
+  terminalChat(["A terminal"]); browserChat(me, ["A page"]);
+  const rows = list().rows;
+  expect(nameStays(at.folder, chatBy(rows, "terminal"))).toContain("only in the terminal");
+  expect(nameStays(at.folder, chatBy(rows, "page"))).toBe("");
+});
+
+it.each(["first words", "given name", "empty parent", "deleted parent"])("the terminal and the picker agree through two short forms (%s)", async kind => {
+  const { recordHandoffNote } = await import("../src/session/handoffNote.js");
+  const { namedChats } = await import("../src/setup/nativeInteractiveNavigation.js");
+  const first = terminalChat(kind === "empty parent" ? [] : ["Grow beans"], { closed: kind === "deleted parent" });
+  if (kind === "given name") {
+    const chats = list();
+    renameChat(at.folder, chats, chatBy(chats.rows, first), "Garden");
+  }
+  function next(parent: string, id: string, text: string): void {
+    const session = new SessionService(at.folder, openSessionEventStore(at.folder));
+    session.open({ ...identity, sessionId: id, parent: { sessionId: parent, finalEventHash: "a".repeat(64), seq: 1 } });
+    session.startTurn({ trigger: "user" });
+    recordHandoffNote(session, "A short form", parent);
+    session.recordUserMessage(text);
+    session.endTurn({ reason: "complete" });
+    session.sealTurn();
+    session.releaseWithoutClosing();
+  }
+  next(first, "next-one", "Water them");
+  next("next-one", "next-two", "Pick them");
+  if (kind === "deleted parent") {
+    const { deleteChatWords } = await import("../src/studio/nativeTaskDelete.js");
+    const { NativeTaskDescriptors } = await import("../src/studio/nativeTaskDescriptors.js");
+    expect(chatBy(list().rows, "next-two").name).toBe("Grow beans");
+    await deleteChatWords(at.folder, { number: first, agentId: "default", sessionId: first, earlier: [] },
+      { account: THIS_COMPUTER, descriptors: new NativeTaskDescriptors(at.folder) });
+    expect(list().rows.some(row => row.number === first)).toBe(false);
+  }
+  const expected = kind === "first words" ? "Grow beans" : kind === "given name" ? "Garden" : "Water them";
+  for (const number of ["next-one", "next-two"]) {
+    expect(list().rows.find(row => row.number === number)?.name).toBe(expected);
+    expect(namedChats(at.folder, "default").find(row => row.chat.sessionId === number)?.name).toBe(expected);
+  }
+});
+
+it("two rounds of a goal give one name from the first question and no extra chats in the picker", async () => {
+  const { namedChats } = await import("../src/setup/nativeInteractiveNavigation.js");
+  const goal = new SessionService(at.folder, openSessionEventStore(at.folder));
+  goal.open({ ...identity, sessionId: "my-goal" });
+  for (const round of ["one", "two"]) {
+    goal.recordLoopEvent({ kind: "delegation-started", childRunAs: "goal-round", childSessionId: round,
+      governedAs: "default", depth: 1, packetId: "goal-round-" + round });
+  }
+  goal.releaseWithoutClosing();
+  terminalChat(["Find tomatoes"], { sessionId: "one" });
+  terminalChat(["Compare prices"], { sessionId: "two" });
+  expect(list().rows).toMatchObject([{ name: "Goal: Find tomatoes", sessionId: "my-goal" }]);
+  expect(namedChats(at.folder, "default")).toEqual([]);
+});

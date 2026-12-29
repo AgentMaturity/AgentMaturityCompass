@@ -164,3 +164,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the page Schedules", 
     }, { roles: ["OPERATOR"] });
   });
 });
+
+import { formView, listView } from "../../../src/console/assets/schedules/view.js";
+
+test("the first plan keeps the question through key confirmation", () => {
+  const card = plan(), form = { fields: fieldsOf(card), ais: [card] }, files = { why: "No folder" };
+  const before = String(formView({ form, files, off: "Confirm the key. In a terminal in this folder, type amc trust pin-monitor." }));
+  expect(before).toContain("Three steps to the first plan.");
+  expect(before).toContain("Your question waits here");
+  expect(before).toContain(card.question);
+  expect(String(formView({ form, files }))).toContain(card.question + "</textarea>");
+});
+
+test.each([{ off: "The folder is closed." }, { readOnly: true }])("an unavailable schedule explains why signing must wait (%s)", state => {
+  const page = String(formView({ form: { fields: {} }, ...state }));
+  expect(page).toContain("No plan can be signed here now.");
+  expect(page).not.toContain("Three steps");
+});
+
+test.each([true, false])("a plan names its agent in the form and list when the directory is readable (%s)", readable => {
+  const card = plan({ agentId: "desk" }), state = { plans: [card], files: { why: "No folder" }, form: { fields: fieldsOf(card), ais: [card] },
+    agents: readable ? [{ agentId: "desk", agentName: "Notebook" }] : [] };
+  const label = readable ? "Notebook" : "desk";
+  expect(String(formView(state))).toContain(`This plan asks your agent <strong>${label}</strong>`);
+  expect(String(listView(state))).toContain(`<span>${label} · `);
+});
