@@ -49,7 +49,8 @@ const said = ({ answers }: Asked, decision: ApprovalDecisionRecord["decision"], 
 const YES = "APPROVE_EXECUTE";
 const TERMINAL = ", at the terminal of this computer";
 /** The name at the terminal is the one of the computer account. It may be the same person as an account here, so it is told as what it is. */
-const nameOf = ({ username, authentication }: Pick<ApprovalDecisionRecord, "username" | "authentication">): string => authentication === "terminal" ? username + TERMINAL : username;
+const nameOf = ({ username, authentication }: Pick<ApprovalDecisionRecord, "username" | "authentication">): string => authentication === "terminal" ? username + TERMINAL
+  : username.toLowerCase() === "you" ? `The account "${username}"` : username;
 
 /** Who said yes, and to how many of these questions. The reader comes first, then the most. */
 function whoAllowed(yes: readonly Asked[], reader: ListReader): [name: string, count: number][] {
