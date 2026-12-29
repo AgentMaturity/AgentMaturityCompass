@@ -1,10 +1,11 @@
 // Your chats: the column on the left, and the same list in a box when the window has no room for a column.
-import { agentName } from "./taskAddress.js";
+import { agentName, itsAgent, itsPage } from "./taskAddress.js";
 import { day as date } from "../look/dates.js";
 import { asksLine } from "./handed.js";
 import { waitingLine } from "./requests.js";
 import { taskStateLabel } from "../nativeTasksView.js";
-import { onWeb, withWork } from "./setup.js";
+import { chatsWithAgents } from "./server.js";
+import { onWeb, readAgents, withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { chosen } from "../choices.js";
@@ -44,6 +45,16 @@ export function nameOfChat({ title, taskId, ...ai }, names) {
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
+/** A chat with an agent of the person stands in the list of all chats, and it opens on the page of that agent. */
+const ofAgent = (task, { agent }) => agent === "default" && !task.helperId && !task.terminal && Boolean(task.agentId) && task.agentId !== agent;
+/** The names of these agents. Their ids stand there until AMC has read them. */
+export function nameAgents(api) {
+  const { agents, whose, agent, signedOut } = api.state;
+  if (whose || agents?.length > 0 || agent !== "default" || signedOut || chatsWithAgents().length === 0) return;
+  api.set({ whose: [] });
+  void readAgents(api.me).then((read) => { if (read?.length > 0 && !api.state.signedOut) api.draw({ whose: read }); });
+}
+
 /** The two lines of a chat in the list: its name, and who answers in it and when. */
 function about(task, state) {
   const { names, open, chat, decisions, stale, declined } = state;
@@ -52,13 +63,13 @@ function about(task, state) {
   const wait = waitingLine(shown, decisions, current && stale) || (no ? "" : asksLine(shown));
   const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
   const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? asksAgain(current && chat ? chat.task : task) ? "asks again soon" : "is writing" : time;
-  const who = [task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
+  const who = [ofAgent(task, state) && itsAgent(task.agentId, state), task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
   return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
 }
 function entry(task, state, more = "", below = 0) {
-  const { wait, lines } = about(task, state);
-  return html`<li${below > 0 && html` data-below="${Math.min(below, 3)}"`}><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
-  task.taskId === state.open && html` aria-current="true"`}>${lines}</button>${more}</li>`;
+  const { wait, lines } = about(task, state), marks = html` class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`}`;
+  return html`<li${below > 0 && html` data-below="${Math.min(below, 3)}"`}>${ofAgent(task, state) ? html`<a${marks} href="${itsPage(task.agentId, task.taskId)}">${lines}</a>`
+    : html`<button type="button"${marks} data-act="open" data-val="${task.taskId}"${task.taskId === state.open && html` aria-current="true"`}>${lines}</button>`}${more}</li>`;
 }
 
 const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: (task) => task.tools === "workspace" && !onWeb(task) && !onlyPrograms(task) };
@@ -101,7 +112,7 @@ function toElsewhere({ chats, sorted, work, open }) {
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
 export function list({ archived, listNotice = "", ...state }, field = "c-find") {
-  const { only = "all" } = state, all = shown(state), chats = only === "all" ? all : all.filter((task) => FITS[only](task, state)), notice = listNotice || state.terminalProblem || state.sorted?.problem;
+  const { only = "all" } = state, all = [...shown(state), ...archived ? [] : shown({ ...state, chats: chatsWithAgents() })], chats = only === "all" ? all : all.filter((task) => FITS[only](task, state)), notice = listNotice || state.terminalProblem || state.sorted?.problem;
   const whose = state.agent && agentName(state.agent, state.agents);
   return html`${whose && html`<p class="c-whose"><strong>${whose}</strong><a href="./chat">All other chats</a></p>`}${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${!archived && newPrivate(state)}${
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
@@ -113,9 +124,10 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
 const toTidy = (state) => !state.readOnly && state.sorted && tidyable(state).length > 1
   && html`<button type="button" class="c-act" data-act="tidy" data-val="on">${ico("list", 20)}<span>Tidy</span></button>`;
 /** The list beside the chat. A person can hide it and choose its width (list.hidden, list.width). */
-export const column = (state) => html`<aside class="c-list" aria-label="Your chats">${list(state)}${state.chats.length > 0
+const some = ({ chats }) => chats.length > 0 || chatsWithAgents().length > 0;
+export const column = (state) => html`<aside class="c-list" aria-label="Your chats">${list(state)}${some(state)
   && html`<button type="button" class="c-hide" data-act="hide-list" aria-label="Hide the list of your chats">${ico("back", 18)}</button>`}</aside>`;
-export const columnLook = ({ chats }) => html`${chosen("list.hidden") === true && chats.length > 0 && html` data-list="hidden"`}${["narrow", "wide"].includes(chosen("list.width")) && html` data-list-width="${chosen("list.width")}"`}`;
+export const columnLook = (state) => html`${chosen("list.hidden") === true && some(state) && html` data-list="hidden"`}${["narrow", "wide"].includes(chosen("list.width")) && html` data-list-width="${chosen("list.width")}"`}`;
 /** The same list in a box, where the window has no room for the column. */
 export const listBox = (state) => html`<div class="c-listpop">${list(state, "c-find-box")}</div>`;
 

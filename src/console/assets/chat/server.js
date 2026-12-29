@@ -128,15 +128,22 @@ export async function programAction(task, action, more = {}) {
 
 /* ---- chats ---- */
 
-const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.test(task.taskId)
-  && (!task.userId || task.userId === getCurrentUser()?.userId);
-export const chats = async (archived = false) =>
-  (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
+const mine = task => /^[a-zA-Z0-9_-]{8,128}$/.test(task?.taskId) && (!task.userId || task.userId === getCurrentUser()?.userId);
+const belongs = task => task?.agentId === agent() && mine(task);
+/** Chat without an agent lists the person's chats with their agents too. AMC gives a person no chat of somebody else. */
+const EVERY = agent() === "default" ? "&everyAgent=true" : "";
+let withAgents = []; // as the page saw them last. Each one opens on the page of its agent, so nothing else here works with them.
+export const chatsWithAgents = () => withAgents;
+export const chats = async (archived = false) => {
+  const { tasks } = await apiNativeRequest(`${CHATS}?${AGENT}${EVERY}${archived ? "&includeArchived=true" : ""}`);
+  withAgents = tasks.filter(task => task.agentId !== agent() && mine(task) && !task.trial);
+  return tasks.filter(belongs);
+};
 
 /** How the person sorts the list (marks.js). */
 export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, { signal: AbortSignal.timeout(10000) });
 /** Finds words in what was said (finder.js). They go in the body, so that they stand in no address. */
-export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}`, { words, after });
+export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}${EVERY}`, { words, after });
 export const keepMarks = (changes) => changeChat("/api/v1/chats/marks", { chats: changes });
 /** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
 export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });

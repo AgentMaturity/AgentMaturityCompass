@@ -87,15 +87,16 @@ export async function handleChatsRoute(
       if (context.revalidateAuthority?.() === false) return true;
       apiSuccess(res, { marks: markChats(person, input.chats) });
     } else if (pathname === `${PREFIX}/search` && method === "POST") {
-      const me = actor(), { words, after } = await bodyJsonSchema(req, search);
+      const { everyAgent, ...asked } = Object.fromEntries(query), { words, after } = await bodyJsonSchema(req, search);
+      const me: NativeTaskActor = { ...actor(asked), ...(z.literal("true").optional().parse(everyAgent) && { everyAgent: true }) };
       if (context.revalidateAuthority?.() === false) return true;
       const descriptors = new NativeTaskDescriptors(workspace), names = nativeTaskNames(workspace, descriptors);
-      const browser = descriptors.list(true).filter(chat => chat.continuedBy === undefined && visible(me, chat))
+      const browser = descriptors.list(true).filter(chat => chat.continuedBy === undefined && visible(me, chat) && (!chat.trial || chat.agentId === me.agentId))
         .map(descriptor => ({ number: descriptor.taskId, sessionId: descriptor.sessionId, at: descriptor.updatedAt, chat: { descriptor } }));
       const mine = new Map([...browser, ...ofTerminal(me).rows].sort((a, b) => b.at - a.at).map(chat => [chat.number, chat]));
       const found = await searchChats(workspace, [...mine.values()], words, { after }), chats = found.hits.map(({ number }) => mine.get(number)!);
       names.look(chats.flatMap(one => "chat" in one ? [one.chat] : []));
-      apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => { const one = chats[index]!; return { ...hit, name: "chat" in one ? names.title(one.chat) : one.name, at: one.at }; }) });
+      apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => { const one = chats[index]!; return { ...hit, name: "chat" in one ? names.title(one.chat) : one.name, at: one.at, agentId: "chat" in one ? one.chat.descriptor.agentId : me.agentId }; }) });
     } else if (pathname === `${PREFIX}/terminal` && method === "GET") {
       const { rows, notes } = ofTerminal(actor());
       apiSuccess(res, { chats: rows.map(forPage), notes });

@@ -42,7 +42,9 @@ export class NativeTaskServiceError extends Error {
 export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending"; readonly turn: null; readonly reason: string };
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
 export interface NativeTaskActor { readonly thisComputer?: true; readonly plan?: import("./nativePlanChat.js").PersonalPlan; readonly principalId: string; readonly agentId: string;
-  readonly pageChat?: true; readonly demo: boolean }
+  readonly pageChat?: true; readonly demo: boolean;
+  /** Only for the list of a person's chats and the search in it: their chats with every agent. Each one opens under its own agent. */
+  readonly everyAgent?: true }
 export interface NativeTaskStart {
   readonly detached?: true;
   readonly clientRequestId: string;

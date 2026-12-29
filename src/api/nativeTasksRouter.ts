@@ -41,7 +41,7 @@ const resumeSchema = controlSchema.extend({ byItself: z.literal(true).optional()
 const shortenSchema = controlSchema.extend({ message: z.number().int().min(1).max(1_000_000) });
 const goPastSchema = controlSchema.extend({ how: z.enum(["more", "none"]) });
 const steerSchema = controlSchema.extend({ text: z.string() });
-const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
+const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional(), everyAgent: z.literal("true").optional() }).strict();
 
 /** The first and the next message of a chat may carry pictures. Any other request keeps the size of every route. */
 export const chatMessageBytes = (pathname: string, method: string): number | undefined =>
@@ -153,9 +153,9 @@ export async function handleNativeTasksRoute(
       return true;
     }
     if (pathname === prefix && method === "GET") {
-      assertQuery(params, ["agentId", "includeArchived"]);
+      assertQuery(params, ["agentId", "includeArchived", "everyAgent"]);
       const selection = listQuerySchema.parse(Object.fromEntries(params));
-      apiSuccess(res, { tasks: await native.service.list(actorFor(context.workspace, native, selection.agentId), selection.includeArchived === "true") });
+      apiSuccess(res, { tasks: await native.service.list({ ...actorFor(context.workspace, native, selection.agentId), ...(selection.everyAgent && { everyAgent: true }) }, selection.includeArchived === "true") });
       return true;
     }
     if (pathname === prefix && method === "POST") {

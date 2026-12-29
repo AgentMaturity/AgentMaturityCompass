@@ -5,6 +5,7 @@ import { day } from "../look/dates.js";
 import { fill, html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { searchSaid } from "./server.js";
+import { itsAgent, itsPage } from "./taskAddress.js";
 import { clock, dayOf } from "./turns.js";
 
 const HOSTS = ".c-list, .c-listpop"; // the column, and the same list in a box
@@ -12,22 +13,25 @@ const LEAST = 2;
 const enough = (typed) => (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= LEAST;
 const when = (time) => (dayOf(time) === "Today" ? clock(time) : day(time, { year: false }));
 
-const hit = ({ number, name, at, line }) => html`<li class="c-hit"><button type="button" class="c-open" data-act="open" data-val="${number}">
-  <strong>${name}</strong><small>${when(at)}</small><span class="c-quote">${line}</span></button></li>`;
+const hit = (state) => ({ number, name, at, line, agentId = state.agent }) => {
+  const other = agentId !== state.agent, lines = html`<strong>${name}</strong><small>${other && `${itsAgent(agentId, state)} · `}${when(at)}</small><span class="c-quote">${line}</span>`;
+  return html`<li class="c-hit">${other ? html`<a class="c-open" href="${itsPage(agentId, number)}">${lines}</a>` : html`<button type="button" class="c-open" data-act="open" data-val="${number}">
+  ${lines}</button>`}</li>`;
+};
 const unread = (count) => count > 0 && html`<p class="c-none">AMC could not read the words of ${count === 1 ? "1 chat" : `${count} chats`}.</p>`;
 
-function inside(found) {
-  const { hits = [], busy, after, problem } = found ?? {};
+function inside(state) {
+  const { said: found } = state, { hits = [], busy, after, problem } = found ?? {}, mine = state.agent === "default" ? "your chats" : "your chats with this agent";
   return html`<button type="button" class="c-act" data-act="look-said">${ico("search", 20)}<span>Look in what was said too</span></button>
-    ${found && html`<div class="c-hits"><h2 tabindex="-1">Said in your chats</h2>${hits.length > 0 && html`<ul>${hits.map(hit)}</ul>`}${
+    ${found && html`<div class="c-hits"><h2 tabindex="-1">Said in ${mine}</h2>${hits.length > 0 && html`<ul>${hits.map(hit(state))}</ul>`}${
     busy ? html`<p class="c-none">AMC looks through your chats…</p>` : problem ? html`<p class="c-none">${problem}</p>
       <button type="button" class="c-act" data-act="look-said" data-val="${after ?? ""}">${ico("retry", 20)}<span>Try again</span></button>` : html`${
-    hits.length === 0 && !after && html`<p class="c-none">These words were not said in your chats.</p>`}${unread(found.unread)}${
+    hits.length === 0 && !after && html`<p class="c-none">These words were not said in ${mine}.</p>`}${unread(found.unread)}${
     after && html`<button type="button" class="c-act" data-act="look-said" data-val="${after}">${ico("search", 20)}<span>Go on searching</span></button>`}`}</div>`}`;
 }
 
 /** Below the names in the list. It shows itself while something is typed ({@link fitSaid}). */
-export const saidPart = ({ said }) => html`<div class="c-said" data-said data-for="${said?.words ?? ""}" hidden>${inside(said)}</div>`;
+export const saidPart = (state) => html`<div class="c-said" data-said data-for="${state.said?.words ?? ""}" hidden>${inside(state)}</div>`;
 
 /** What was found belongs to the words that were looked for. With other words in the field the button stands there again. */
 export function fitSaid(host, typed) {
@@ -46,7 +50,7 @@ function show(api, said) {
     const part = host.querySelector("[data-said]");
     if (!part) continue;
     part.dataset.for = said.words;
-    fill(part, inside(said));
+    fill(part, inside(api.state));
     fitSaid(host, wordsIn(host));
   }
 }

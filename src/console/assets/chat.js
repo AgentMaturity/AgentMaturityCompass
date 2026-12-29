@@ -26,7 +26,7 @@ import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
-import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
+import { column, columnLook, find, firstWords, listBox, nameAgents, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
 import { setupAi, whySetup } from "./chat/flow.js";
 import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
@@ -289,6 +289,7 @@ function mount(main, api) {
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0], setupAi(state)));
   if (state.fresh) showQuestion();
+  queueMicrotask(() => { nameAgents(api); });
   if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); });
   queueMicrotask(() => { askAgain(api); }); // the time can have come while an answer was written // one drawing must not start inside another
   goOnWithList(api); // after both: a waiting message of the person goes first, then the next part of a research

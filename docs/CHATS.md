@@ -33,6 +33,10 @@ Open the menu of a chat and choose **Project**. Type a name of up to 80 letters,
 
 The project names are your own marks. The signed record does not hold them.
 
+## Find the chats with your agents
+
+The list shows the chats with your own agents too. The name of the agent stands below the name of the chat. A press opens the chat on the page of that agent, where its rules and its tools count. **All other chats** leads back. Only your own chats stand in your list.
+
 ## See which answers are new
 
 You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. **Mark all as read** beside it takes every dot away at once. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
@@ -249,9 +253,10 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | Request | What it does |
 | --- | --- |
 | `POST /api/v1/native-tasks` | With `"settings":{"chat.private":true}` it begins a private chat |
+| `GET /api/v1/native-tasks?agentId=&everyAgent=true` | Your chats with every agent. Each one has its `agentId`, and you open it under that one |
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
 | `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off. `seen` is the number of messages whose answer you have read, `null` says that there is nothing new. `back` is the number of messages when you brought back an old chat. `project` is the project name, `null` takes it off |
-| `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
+| `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on. `&everyAgent=true` looks in your chats with every agent |
 | `GET /api/v1/chats/terminal?agentId=` | The chats that were begun in the terminal, and notes about those that are not there |
 | `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |
 | `POST /api/v1/chats/terminal/<number>/go-on?agentId=` | Copies it into a new chat: `{"clientRequestId":"<uuid>"}`. The same number gives the same copy |

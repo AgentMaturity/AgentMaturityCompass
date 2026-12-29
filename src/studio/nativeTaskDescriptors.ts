@@ -152,7 +152,7 @@ export function recordWentByItself(workspace: string, { taskId, sessionId, agent
 }
 /** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
 export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {
-  return d.principalId === actor.principalId && d.agentId === actor.agentId && d.wordsDeletedAt === undefined &&
+  return d.principalId === actor.principalId && (actor.everyAgent || d.agentId === actor.agentId) && d.wordsDeletedAt === undefined &&
     (!actor.thisComputer || (d.tools === "none" && !d.detached && !d.trial)) &&
     (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"));
 }

@@ -69,10 +69,10 @@ export function chatsOperations(): Paths {
       description: "Copies the whole conversation with its steps, for the same AI. The chat of the terminal does not change. The same clientRequestId gives the same copy.", status: 202,
       body: only({ clientRequestId: { ...text, format: "uuid" } }), data: { type: "object", description: "The new chat, as a native task." },
       responses: { ...nobody, ...notHere, "409": { description: "The chat is open in a terminal, was cut off, has an AI that works only there, or holds something that AMC cannot copy, or the record of the folder does not check out. AMC copied nothing." } } },
-    { method: "POST", path: "/chats/search", summary: "Find words in what was said in the person's own chats", sessionOnly: true, nativeIntent: true, query: { agentId: text },
+    { method: "POST", path: "/chats/search", summary: "Find words in what was said in the person's own chats", sessionOnly: true, nativeIntent: true, query: { agentId: text, everyAgent: { ...text, enum: ["true"], description: "The person's chats with every agent." } },
       description: "Looks for about three seconds, the newest chat first, and keeps nothing of the search. To go on, send the same words with after.",
       body: { ...object({ words: { ...text, minLength: 2, maxLength: 200 }, after: { ...text, description: "The value of after in the answer before." } }, ["words"]), additionalProperties: false },
-      data: full({ hits: { type: "array", items: full({ number: text, name: text, at: integer, line: { ...text, description: "Up to 160 characters around the words, with secrets hidden." } }) },
+      data: full({ hits: { type: "array", items: full({ number: text, name: text, at: integer, agentId: text, line: { ...text, description: "Up to 160 characters around the words, with secrets hidden." } }) },
         after: { type: ["string", "null"], description: "Set when the time was over before all chats were looked at." },
         unread: { ...integer, description: "How many chats held words that AMC could not read." } }),
       responses: { ...nobody, ...broken, "400": { description: "Fewer than 2 or more than 200 letters." } } }

@@ -11,7 +11,7 @@ import { writing } from "./live.js";
 import { asksLine } from "./handed.js";
 import { changed, inBrowser, KEY, keep, marksAgain, shown } from "./marks.js";
 import { waitingLine } from "./requests.js";
-import { chats, checkVisit, keepMarks } from "./server.js";
+import { chats, chatsWithAgents, checkVisit, keepMarks } from "./server.js";
 
 const LOOK_AGAIN = 5000, AWAY = 60_000; // milliseconds
 const seenIn = ({ sorted }, { taskId }) => sorted?.marks[taskId]?.seen;
@@ -48,15 +48,16 @@ const missed = (ready, asking) => `While you were away:${some(ready.length, "1 a
 /** The page follows the open chat. An answer in another one shows here: the list is read again as long as one is written,
  *  and once when the person comes back. A computer that sleeps stops this clock, so a long gap says that it slept. */
 export function watchOthers(api, signal) {
-  let reading = false, last = Date.now(), known = api.state.chats; // the list as the person left it: coming back reads it again (refresh, flow.js)
+  let reading = false, last = Date.now(), known = api.state.chats, theirs = chatsWithAgents(); // the list as the person left it: coming back reads it again (refresh, flow.js)
   const timer = setInterval(async () => {
     const others = (state) => state.chats.filter((task) => task.taskId !== state.open && !task.terminal && !task.helperId);
     if (reading || document.hidden) return;
     const away = Date.now() - last > AWAY;
-    const left = known, { me } = api;
+    const left = known, leftTheirs = theirs, { me } = api;
     last = Date.now();
     known = api.state.chats;
-    if (api.state.archived || !away && !others(api.state).some(writing)) return;
+    theirs = chatsWithAgents();
+    if (api.state.archived || !away && ![...others(api.state), ...theirs].some(writing)) return;
     reading = true;
     try {
       const current = () => !signal.aborted && !api.state.signedOut && api.me === me && !api.state.archived;
@@ -75,12 +76,16 @@ export function watchOthers(api, signal) {
       }
       const before = others(away ? { ...api.state, chats: left } : api.state), moved = before.filter((task) => { const next = now.get(task.taskId); return next && (next.state !== task.state || next.revision > task.revision); });
       const fresh = away ? [...now.values()].filter(({ taskId }) => !left.some((task) => task.taskId === taskId)) : [];
-      if (moved.length === 0 && fresh.length === 0) return;
+      theirs = chatsWithAgents();
+      const withAgents = theirs.filter((task) => { const was = leftTheirs.find(({ taskId }) => taskId === task.taskId); return was ? was.state !== task.state || was.revision < task.revision : away; });
+      if (moved.length === 0 && fresh.length === 0 && withAgents.length === 0) return;
       const ids = new Set(moved.map(({ taskId }) => taskId));
       api.draw({ chats: [...api.state.chats.map((task) => (ids.has(task.taskId) ? now.get(task.taskId) : task)), ...fresh.filter(({ taskId }) => !api.state.chats.some((task) => task.taskId === taskId))].sort((one, two) => two.updatedAt - one.updatedAt), fresh: false });
       known = api.state.chats;
-      const ready = moved.filter(({ taskId }) => isNew(now.get(taskId), api.state));
-      const asking = [...moved.filter((task) => !waits(task)).map(({ taskId }) => now.get(taskId)), ...fresh].filter(waits);
+      // Nobody pressed Send for the answer of a plan, so it has no mark. It counts when it came while the person was away.
+      const byPlan = (task) => away && task.queue && !writing(task) && !waits(task);
+      const ready = [...moved.map(({ taskId }) => now.get(taskId)), ...fresh, ...withAgents].filter((task) => isNew(task, api.state) || byPlan(task));
+      const asking = [...moved.filter((task) => !waits(task)).map(({ taskId }) => now.get(taskId)), ...fresh, ...withAgents].filter(waits);
       if (away && ready.length + asking.length > 0) api.toast(missed(ready, asking), { stay: true });
       else if (ready.length > 0) api.say(`New answer: ${ready.map((task) => nameOfChat(task, api.state.names)).join(", ")}`);
     } catch { /* the next look tells more */ } finally { reading = false; }
