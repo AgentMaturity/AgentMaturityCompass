@@ -34,7 +34,7 @@ async function goOn(api, chosen, { sends, then, open, fail, waiting }) {
   await lookAgain(api);
   if (api.state.open !== open || api.state.fail !== fail || (sends && field()?.value.trim() !== waiting)) return;
   // After a new key for the same company the AI that was asked answers, and not the usual one of that company.
-  const ai = fail?.ai.provider.replace("-responses", "") === chosen.provider && fail.ai.model ? fail.ai : remember(forNew(api.state.can, chosen, api.state.ai));
+  const ai = fail?.ai.provider.replace("-responses", "") === chosen.provider && fail.ai.model ? fail.ai : remember(forNew(api.state.can, chosen, api.state.ai), !api.state.chat);
   await then(api, ai);
   return sends ? ask(api, field().value, api.state.files) : undefined;
 }

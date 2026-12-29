@@ -203,7 +203,7 @@ const moveOn = (api, ai) => goOnWith(api, ai, `From here ${nameOf(ai)} answers. 
 /** The choice counts from the next question on. When the last one failed, the new AI answers that one at once. */
 async function goOnWith(api, ai, next) {
   api.shut();
-  remember(ai);
+  remember(ai, !api.state.chat);
   checkWeb(api, ai);
   if (api.state.without && !api.state.chat) api.set(startWith(api.state, ai));
   else if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
