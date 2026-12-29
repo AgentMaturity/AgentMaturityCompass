@@ -16,7 +16,7 @@ A new folder begins like this:
 
 An update leaves your signed rules in place. In an earlier folder, tools may be off. Where the AI can read only `./workspace/`, AMC may just try out file changes.
 
-Choose **Review working rules** in Chat, or type `/rules update` in a terminal chat. Outside a chat, run `amc rules update` in the folder. Read what would change and what would stay. An owner types `y` to sign. Press Enter to keep the rules as they are.
+Choose **Review working rules** in Chat, or type `/rules update` in a terminal chat. Outside a chat, run `amc rules update` in the folder. Read what would change and what would stay. If you own an ordinary folder alone, type `y` to sign. Press Enter to keep the rules as they are. In a shared or regulated folder, an owner signs on the page. The same applies under an organisation’s rules or an active plan.
 
 The signed rules count at once. In the terminal, type `/exit` and start `amc chat` again to get the new tools. If AMC asks you to trust the folder again, run `amc trust workspace --status`. Review everything that changed. Run `amc trust workspace` if you trust all the changes.
 
@@ -42,6 +42,8 @@ Only an owner changes rules. AMC first shows what changes and what becomes less 
 | Close more files | **Secret files**, **Close more files** | |
 | Let an AI open a web site | **Which sites** | |
 | Bring rules from Claude Code or Codex | **Bring rules from Claude Code or Codex** | `amc rules bring <file>` |
+
+In a terminal chat, `/rules` also lists the checks AMC runs after a change. Use `/rules try git push` to see what would happen without running it. To review removing a check, type `/rules remove npm test`. If the same words name a command rule, AMC offers that rule first.
 
 The rules about commands need a folder in which agents may run commands. In a new folder commands are off: choose **Let agents run commands** first. [Let an AI work in a folder](WORK_IN_A_FOLDER.md#commands) says how.
 
