@@ -112,7 +112,7 @@ export function assertCopyPassword(password: string, nothing: string): string {
 }
 
 /** Makes a locked copy with a new name and opens it again. The password goes into the lock of the file and nowhere else. */
-export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number; readonly summary: string; readonly missing?: number; readonly beforeUpdate?: boolean }> {
+export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number; readonly summary: string; readonly lacks?: number | null; readonly beforeUpdate?: boolean }> {
   const passphrase = assertCopyPassword(password, NOTHING);
   return alone(async () => {
     let place: string, made: Awaited<ReturnType<typeof createBackupAsync>>;
@@ -126,7 +126,7 @@ export function makeCopy(workspace: string, password: string, planned = false): 
       throw new StepRefusal(409, "COPY_UNREADABLE", `AMC could not read the whole copy. It is called ${file}.broken now. Make another copy.`);
     }
     return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, summary: back.summary, planned,
-      ...(planned && { missing: back.missing }), ...(made.beforeUpdate ? { beforeUpdate: true } : {}) };
+      ...(planned && { lacks: back.lacks }), ...(made.beforeUpdate ? { beforeUpdate: true } : {}) };
   });
 }
 

@@ -19,7 +19,7 @@ These response fields are optional. Check for each field before displaying it.
 | `GET /api/v1/console/house-rules` | `noRuleSet: true` means the checked record shows no rule set was used. A null `ruleSet` alone leaves that question open. |
 | `GET /api/v1/chats/terminal/{session}` and native tasks | Each row of `memory.answersLeftOut` names a `message` and a `count` of earlier answers omitted. With `shortForm: true`, AMC omitted the summary and the count can be zero. The record keeps the full chat. |
 | Chat lists, search and helpers | `readFolders` maps chat numbers to folder names. Search hits and a helper’s `lastStep` can include `readFolder` while access remains open. |
-| `GET /api/v1/keeping/copies` | `plan.last.summary` reports missing files separately from files excluded by the rules. Creating or trying a copy also returns a summary. |
+| `GET /api/v1/keeping/copies` | `plan.last.summary` says whether the copy is whole. If not, it counts missing, damaged and excluded files separately and says whether the records check out. Creating or trying a copy also returns a summary. |
 
 For `POST /passport/verify`, send `file` with a workspace path or `data` with the file in base64. An approval number alone cannot identify a file. For `POST /assurance/run` and `POST /api/v1/assurance`, an optional `ai` object names both `provider` and `model`.
 

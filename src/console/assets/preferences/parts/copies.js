@@ -52,7 +52,7 @@ async function make(_, field, api) {
 }
 
 const EVERY = { day: "Every day", week: "Every week" };
-const RECOVERY = "If files go missing, AMC also keeps the newest copy with the fewest missing files for recovery.";
+const RECOVERY = "If records are missing or damaged, AMC also keeps the most complete of the earlier copies.";
 function planned({ plan }) {
   if (plan === "locked") return "AMC is locked, so it makes no copy by itself.";
   if (!plan) return "Off. While AMC runs, it can make a copy every day or every week and read it back.";

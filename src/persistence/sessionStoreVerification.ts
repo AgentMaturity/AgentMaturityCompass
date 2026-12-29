@@ -71,6 +71,8 @@ export interface StoredSessionVerifyOptions {
   /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
   readonly localAuthorityOnly?: true;
   readonly localReadOnly?: boolean;
+  /** With this list no payload file is opened: each one is named here, as under `blobKeyOptional: "closed"` (verifyEvidencePayload). */
+  readonly closedPayloads?: string[];
 }
 
 export interface StoredSessionTrustRoot {
@@ -143,16 +145,17 @@ function keysClosed(errors: string[]): void {
   if (!errors.includes(KEYS_CLOSED_FINDING)) errors.push(KEYS_CLOSED_FINDING);
 }
 
-function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[], retention: () => RetentionProofIndex): void {
+function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[], retention: () => RetentionProofIndex, closed?: string[]): void {
   // Retention states are not produced by any session-store write path, and no hash covers them. Only the signed archive
   // can say that a row was archived or that its words were deleted. Without that proof, say plainly that this verifier
   // does not adjudicate the row.
   if ((event.archived ?? 0) !== 0 || (event.payload_pruned ?? 0) !== 0) {
     const problems: string[] = [], proof = retention();
-    if (proof.ok) verifyEvidencePayload(event, workspace, problems, undefined, proof, problems);
+    if (proof.ok) verifyEvidencePayload(event, workspace, problems, undefined, proof, closed ?? problems, closed && "closed");
     if (!proof.ok || problems.length > 0) errors.push(`Event ${event.id} carries retention state this verifier does not adjudicate`);
     return;
   }
+  if (closed) return verifyEvidencePayload(event, workspace, errors, undefined, undefined, closed, "closed");
   if (protectedLedgerEnabled(workspace)) {
     const read = readEventPayload(workspace, event);
     if (read.status === "missing" && read.detail === "payload-key-unavailable") keysClosed(errors);
@@ -288,7 +291,7 @@ class StoredSessionVerifier {
     if (!this.active) return false;
     if (this.phase !== "events") throw new Error("Session events must precede lifecycle verification");
     if (this.seenEventId(event.id)) this.errors.push(`Event ${event.id} duplicate event id`);
-    if (this.full) verifyPayload(event, this.workspace, this.errors, () => this.retained ??= buildRetentionProofIndex(this.workspace));
+    if (this.full) verifyPayload(event, this.workspace, this.errors, () => this.retained ??= buildRetentionProofIndex(this.workspace), this.options.closedPayloads);
     if (event.prev_event_hash !== this.globalHead) this.errors.push(`Event ${event.id} previous hash mismatch`);
     verifyRowIntegrity(this.authority.keys, event, this.errors, this.workspace, this.options.localReadOnly);
     this.globalHead = event.event_hash;
@@ -405,14 +408,14 @@ function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], 
   }, verificationAuthority(workspace, options, errors, rows), errors, full);
   if (!verifier.active) return verifier.finish();
   for (const row of rows) verifier.visitEvent(row);
-  const fullErrors = full ? verifyFullHistory(workspace, rows, options.trust, options.localReadOnly) : [];
+  const fullErrors = full ? verifyFullHistory(workspace, rows, options) : [];
   for (const record of sessionRecords ?? []) verifier.visitSessionRecord(record);
   return verifier.finish(visit => rows.forEach(visit), fullErrors);
 }
 
-function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], trust?: TrustContext, localReadOnly = false): string[] {
+function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], { trust, localReadOnly = false, closedPayloads }: StoredSessionVerifyOptions): string[] {
   const errors: string[] = [];
-  try { validateSurfaceCompactions(workspace, rows, { trust, localReadOnly }); }
+  try { validateSurfaceCompactions(workspace, rows, { trust, localReadOnly, ...(closedPayloads && { blobKeyOptional: "closed" as const }) }); }
   catch (error) {
     // The envelope check reports malformed metadata with the event ID.
     if (!(error instanceof MalformedStoredMetadata)) errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`);

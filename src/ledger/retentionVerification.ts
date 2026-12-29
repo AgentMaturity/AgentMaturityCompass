@@ -13,10 +13,14 @@ import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadBlobMetadata, loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
 import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError, verifyBlobCurrentKeySignature } from "../storage/blobs/blobKeys.js";
+import { isPayloadFile } from "../storage/blobs/blobSchema.js";
 import type { RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import type { EvidenceEvent } from "../types.js";
 import { inlinePlaintextOrNull, isEncryptedField } from "./encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "./encryption/protectedProfile.js";
+
+/** How the line about a payload file ends under `blobKeyOptional: "closed"`: the file is there, or it is not. */
+export const CLOSED = "its file stayed closed", GONE = "its file is not here";
 
 export function verifyEvidencePayload(
   event: EvidenceEvent,
@@ -31,8 +35,10 @@ export function verifyEvidencePayload(
    * failing, as an encrypted inline payload always is. Only for a reader of the signed metadata (a delegated child's hook
    * forwarder, which never holds the vault passphrase) and for the CLI verify commands, which report such a row as not
    * evaluated and never as a pass (B1); every other key or blob failure still fails (blobKeyOutOfReach).
+   * "closed" opens no payload file and lists every one of them, also one that is gone: only for a caller that compares
+   * the files with their signed lines itself (ops/backup/recordCheck.ts).
    */
-  blobKeyOptional = false
+  blobKeyOptional: boolean | "closed" = false
 ): void {
   verifyEventRetentionState(event, workspace, errors, retentionProofs);
   const protectedLedger = protectedLedgerEnabled(workspace);
@@ -72,6 +78,12 @@ export function verifyEvidencePayload(
   if (event.payload_pruned === 1 && (!payloadPath || !storedPayloadExists(workspace, payloadPath))) return;
   if (!payloadPath) {
     if (event.payload_sha256 !== sha256Hex(Buffer.alloc(0))) errors.push(`Event ${event.id} payload hash mismatch`);
+    return;
+  }
+  if (blobKeyOptional === "closed" && isPayloadFile(payloadPath)) {
+    // The name of an older file is its digest, so the row must name that one. The index holds the digest of a locked file.
+    if (payloadPath.endsWith(".txt") && payloadPath.slice(-68, -4) !== event.payload_sha256) errors.push(`Event ${event.id} payload hash mismatch`);
+    else notEvaluated?.push(`Event ${event.id} payload not evaluated: ${storedPayloadExists(workspace, payloadPath) ? CLOSED : GONE}`);
     return;
   }
   if (!storedPayloadExists(workspace, payloadPath)) {

@@ -23,6 +23,10 @@ const blobIndexV2RowSchema = z.strictObject({ ...blobIndexV1RowSchema.omit({ has
 export const blobIndexRowSchema = z.discriminatedUnion("v", [blobIndexV1RowSchema, blobIndexV2RowSchema]);
 export type BlobIndexRow = z.infer<typeof blobIndexRowSchema>;
 
+/** The file of one saved text: a locked one has a signed line in the index, the name of an older one is the digest of its words. */
+export const isPayloadFile = (path: string): boolean =>
+  /^\.amc[\\/]blobs[\\/](?:v1[\\/])?(?:blob_[a-z2-7]{26}\.blob|[a-f0-9]{64}\.txt)$/.test(path);
+
 /** Writers append one newline-terminated JSON object. Check exactly that framing on
  * every read, so a successful migration check also admits the next append. */
 export const maxBlobIndexRowBytes = 4096;

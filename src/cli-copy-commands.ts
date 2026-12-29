@@ -50,8 +50,8 @@ async function opensKey(workspace: string): Promise<boolean> {
   }
 }
 
-/** What a whole copy shows as well: words that need the other key, and a chat that was still open while AMC made the copy. */
-const EXPECTED = /^(?:Event \S+ payload authentication failed|Session \S+ missing seal)$/;
+/** What a whole copy shows as well: a chat that was still open while AMC made the copy. */
+const EXPECTED = /^Session \S+ missing seal$/;
 
 async function open(file: string, opts: { to?: string; pubkey?: string }): Promise<void> {
   const backupFile = placeOf(file), workspace = process.cwd();
@@ -80,18 +80,20 @@ async function open(file: string, opts: { to?: string; pubkey?: string }): Promi
     const { restoredTo, ledger, report, warnings } = await restoreBackup({ workspace, backupFile, toDir, passphrase, trust, readingOnly: true });
     out(`The files of the copy are in ${restoredTo}. They are for reading: do not start AMC there.`);
     if (!report.trusted) out("AMC could not check whose key signed the copy.");
-    if (warnings?.some(line => /^(?:ops policy invalid|transparency:|merkle:)/.test(line))) {
+    const { locked = 0, checkedBefore = false } = ledger, unseen = locked > 0 && !checkedBefore;
+    if (locked > 0) {
+      out("The words of the chats in it stay locked. They open only with the passphrase of the workspace that was copied.");
+      out(unseen ? `AMC could not check ${locked === 1 ? "the text that stays" : `the ${locked} texts that stay`} locked.` : "AMC checked them when it made the copy.");
+    }
+    const unpinned = ledger.status === "monitor-key-not-pinned" && ledger.errors.every(line => line.startsWith("Not clean enough to rely on (monitor-key-not-pinned):"));
+    const sound = ledger.ok || unpinned || (ledger.errors.length > 0 && ledger.errors.every(line => EXPECTED.test(line)));
+    if (!sound || warnings?.some(line => /^(?:ops policy invalid|transparency:|merkle:)/.test(line))) {
       return wrong("Some records in the copy do not fit together. What AMC found is in .amc/RESTORE_WARNING.txt in that folder.");
     }
-    if (ledger.status === "monitor-key-not-pinned" && ledger.errors.every(line => line.startsWith("Not clean enough to rely on (monitor-key-not-pinned):"))) {
-      out("The records fit together. AMC checked them with the key inside the copy.");
-      out("To confirm that key, run amc trust pin-monitor in the original folder and compare with your saved fingerprint.");
-      return;
-    }
-    const rest = ledger.errors.filter(line => !EXPECTED.test(line));
-    if (!ledger.ok && rest.length < ledger.errors.length) out("The words of the chats in it stay locked. They open only with the passphrase of the workspace that was copied.");
-    if (!ledger.ok && (rest.length > 0 || ledger.errors.length === 0)) wrong("Some records in the copy do not fit together. What AMC found is in .amc/RESTORE_WARNING.txt in that folder.");
-    else out("The records in it fit together.");
+    const records = unseen ? "The other records" : "The records";
+    if (!unpinned) return out(`${records} in it fit together.`);
+    out(`${records} fit together. AMC checked them with the key inside the copy.`);
+    out("To confirm that key, run amc trust pin-monitor in the original folder and compare with your saved fingerprint.");
   } catch (error) { wrong(inspectable(error)); }
 }
 

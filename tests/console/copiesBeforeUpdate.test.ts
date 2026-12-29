@@ -57,7 +57,9 @@ test.each([true, false])("Settings tells the owner what records a copy made befo
   expect(String(copies.more(api.state.data.copies))).toContain(`data-act="copies-trying" data-val="${card.file}"`);
 });
 
-test.each(["This folder was missing 1 file named in the records (see amc verify).", "The signed copy rules leave out 2 files named in the records."])
+test.each(["This folder was missing 1 file named in the records (see amc verify).", "The signed copy rules leave out 2 files named in the records.",
+  "1 file named in the records is damaged (see amc verify). The copy holds it as it is.",
+  "AMC copied what is here. The records do not check out (see amc verify)."])
 ("Settings gives the same result for a new, planned and reopened copy (%s)", async summary => {
   const made = { ...card, files: 81, summary };
   const plan = { every: "day", keep: 7, nextTs: Date.now(), last: { ts: made.madeTs, summary }, failed: null };
@@ -134,7 +136,7 @@ test("an owner can set a weekly schedule and end it without making another copy"
   });
   copies.acts["copies-plan-ask"](null, null, api);
   expect(String(api.ask.mock.calls[0]![2])).toContain('data-act="copies-plan"');
-  const recovery = "If files go missing, AMC also keeps the newest copy with the fewest missing files for recovery.";
+  const recovery = "If records are missing or damaged, AMC also keeps the most complete of the earlier copies.";
   expect(api.ask.mock.calls[0]![1]).toContain(recovery);
   await copies.acts["copies-plan"](null, field, api);
   expect(lines()[1]?.text).toContain("Every week while AMC runs. It keeps the newest 3");

@@ -267,6 +267,7 @@ test.each([17, 9] as const)("the command in the notice keeps the version %i fold
   expect.soft(created.stderr).not.toContain(updateMessage);
   expect(created.status, created.stderr).toBe(0);
   expect(created.stdout).toContain("copy itself is the record");
+  expect(created.stdout).toContain("is whole.");
   expect(tree(workspace)).toEqual(before);
   if (version === 9) {
     expect(existsSync(join(home, "local/state/keyset-recovery"))).toBe(false);
@@ -275,6 +276,7 @@ test.each([17, 9] as const)("the command in the notice keeps the version %i fold
   }
   const copy = inspectBackup({ backupFile: outFile, passphrase: password, trust: workspaceSelfTrust(workspace) });
   expect(copy.verification.ok, copy.verification.errors.join("\n")).toBe(true);
+  expect(copy.verification.manifest!.recordCheck).toEqual({ damaged: 0, unreadable: 0, unchecked: 0, records: "checked" });
   const db = join(home, "from-copy.sqlite");
   writeFileSync(db, copy.files!.get(ledger)!.bytes);
   expect(contents(db)).toEqual(original);

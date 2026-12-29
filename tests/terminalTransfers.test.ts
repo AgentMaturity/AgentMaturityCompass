@@ -173,9 +173,10 @@ test("backup open requires a new directory and passes foreign key trust for read
   io.restore.mockResolvedValue({
     restoredTo: "output",
     report: { trusted: false },
-    ledger: { ok: false, errors: ["Session c missing seal", "other"] }
+    ledger: { ok: false, status: "failed", errors: ["Session c missing seal", "other"], locked: 3, checkedBefore: true }
   });
-  expect(await run("backup", "open", "archive.amcbackup", "--pubkey", file)).toMatch(/whose key.*[\s\S]*stay locked[\s\S]*RESTORE_WARNING/);
+  expect(await run("backup", "open", "archive.amcbackup", "--pubkey", file))
+    .toMatch(/whose key.*[\s\S]*stay locked[\s\S]*AMC checked them when it made the copy\.[\s\S]*RESTORE_WARNING/);
   expect(io.restore).toHaveBeenCalledWith(
     expect.objectContaining({
       readingOnly: true,
@@ -204,6 +205,25 @@ test("backup open requires a new directory and passes foreign key trust for read
   expect((await run("backup", "try", file)).trim()).toBe(COPY_NOT_READ);
   io.read.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
   expect((await run("backup", "try", file)).trim()).toBe("The archive tool timed out after 61 seconds. Try again when the computer is less busy.");
+});
+
+test.each([
+  [{ ok: false, status: "failed", errors: ["Session c missing seal"], locked: 0, checkedBefore: true }, 0, ["The records in it fit together."]],
+  [{ ok: true, status: "verified", errors: [], locked: 2, checkedBefore: false }, 0,
+    ["AMC could not check the 2 texts that stay locked.", "The other records in it fit together."]],
+  [{ ok: false, status: "monitor-key-not-pinned", errors: [], locked: 1, checkedBefore: false }, 0,
+    ["AMC could not check the text that stays locked.", "The other records fit together. AMC checked them with the key inside the copy."]],
+  [{ ok: false, status: "failed", errors: ["Event a payload authentication failed"], locked: 1, checkedBefore: true }, 1,
+    ["AMC checked them when it made the copy.", "Some records in the copy do not fit together. What AMC found is in .amc/RESTORE_WARNING.txt in that folder."]]
+])("backup open says which texts nobody checked and never that those fit together (%#)", async (ledger, code, lines) => {
+  const file = join(root, "archive.amcbackup");
+  writeFileSync(file, "dummy");
+  io.manifest.mockReturnValue({ workspace: { pathHint: "other" }, signing: { auditorFingerprint: "fixture" } });
+  io.restore.mockResolvedValue({ restoredTo: "output", report: { trusted: true }, warnings: [], ledger });
+  const said = (await run("backup", "open", file, "--pubkey", file)).split("\n");
+  expect(said).toEqual(expect.arrayContaining(lines));
+  expect(said.filter(line => /fit together/.test(line))).toHaveLength(1);
+  expect(process.exitCode ?? 0).toBe(code);
 });
 
 test("skill previews require a separate decision for taking only the chosen files", async () => {

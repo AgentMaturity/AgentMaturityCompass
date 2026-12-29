@@ -2,7 +2,7 @@
 import { flag, full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const card = { file: text, madeTs: integer, bytes: integer, planned: { ...flag, description: "Made by the plan. AMC deletes only such copies." } };
-const summary = { ...text, description: "Whether the copy is whole, or how many files named in the records it leaves out and why." };
+const summary = { ...text, description: "Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It also says whether the records check out." };
 const plan = object({ every: text, keep: integer, nextTs: integer, failed: { anyOf: [full({ ts: integer, why: text }), { type: "null" }] },
   last: full({ ts: integer, summary }) }, ["every", "keep", "nextTs", "failed"]);
 const copies = { folder: { ...text, description: "Always the folder AMC copies in the home folder of the person who started AMC." }, copies: list(full(card)),

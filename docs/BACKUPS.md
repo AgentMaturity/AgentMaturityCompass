@@ -51,13 +51,17 @@ The copy goes into the folder `AMC copies` in your home folder, always under a n
 
 An operator sees when AMC last made a copy, and that it is older than the days in **When a copy is too old**. AMC makes no copy while it is locked, while it only reads, or while an AI agent runs the command. `GET` and `POST /api/v1/keeping/copies` answer the page.
 
-If the records name a missing file, AMC copies what remains. It counts missing files separately from files the signed copy rules leave out. Run `amc verify` in the original folder to see which records name missing files. Checking the signed copy confirms the files it contains. Restoring it cannot bring back an absent file.
+A copy is whole only when the records check out and no file named in them is missing or damaged. AMC checks this while it makes the copy. If something is wrong, AMC still copies what is there. A damaged file goes into the copy as it is. The copy leaves out a saved text that AMC may not read. AMC counts missing, damaged and unreadable files separately from files the signed copy rules leave out.
 
-The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It leaves the copy alone and reports a wrong password or a damaged copy. You can keep using the page meanwhile. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
+Run `amc verify` in the original folder to see which records are affected. For a file that AMC may not read, or for the signed list of saved texts, run `amc blobs verify`. Checking the signed copy confirms the files it contains. Restoring it cannot bring back an absent file or repair a damaged one.
+
+The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It leaves the copy alone and reports a wrong password or a damaged copy. It also repeats what AMC found in the records when it made the copy. You can keep using the page meanwhile. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
 
 **Get it back** shows the command `amc backup open <name>`. Run it or `amc backup try <name>` from a folder set up by this AMC. AMC records the check there. An empty folder or one from an earlier AMC cannot do that. On another computer, run `amc init` in a separate empty folder first.
 
 `amc backup list` names the copies of this workspace. You can also give the path to a copy. For another workspace, compare the signing key with the one you saved or supply it with `--pubkey`. Enter the copy's password. **Open** puts the files in a new folder beside the copy, or where you specify with `--to`. It never writes over anything. Keep those files for reading. Do not start AMC there.
+
+**Open** checks the records in the new folder. If some do not fit together, it names the file that lists them and exits 1. The words of the chats stay locked, so AMC cannot check them there. It says whether it checked them when it made the copy.
 
 The words of chats in a copy are locked twice, with the password of the copy and with the passphrase of the workspace. Keep both. `amc vault passphrase` sets a passphrase that you know when AMC made one for you. To put a whole workspace back into its place, use `amc backup restore` as described under [Scheduled recovery copies](#scheduled-recovery-copies).
 
@@ -67,7 +71,7 @@ A copy keeps the words that were there when it was made. When you delete the wor
 
 Press **Set it up** beside **Copies by themselves**. Choose every day or every week, how many of these copies to keep, and a password. AMC keeps the plan and its password in the key store of this workspace, and the page never shows the password again. Keep it yourself as well: when the computer is gone, only you have it.
 
-AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. It then keeps the number of recent planned copies you chose. If files go missing, AMC also keeps the newest planned copy with the fewest missing files. For example, with a limit of three, a fourth copy can stay if it holds more of your history. Once a new copy has no missing files, the usual limit applies again.
+AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. It then keeps the number of recent planned copies you chose. If records are missing or damaged, AMC compares the earlier planned copies and also keeps the most complete one. For example, with a limit of three, a fourth copy can stay if it holds more of your history. If none of them is whole, copies that carry no result of a check stay as well. If AMC may not read one of them just then, it deletes nothing. Once a new copy is whole, the usual limit applies again.
 
 AMC deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that AMC cannot read back stays off the list.
 
@@ -91,7 +95,7 @@ With **Pro**, three more lines say how the records lie on the disk.
 
 - **Locks on the words**: whether the words of chats and calls are locked, and from which day the key is. **Make a new key** locks new words with a new key. Older words stay as they are, and AMC keeps the older keys to read them. AMC's own short notes are locked only after you turn that on, as [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) describes. In a terminal: `amc blobs key rotate`.
 - **After a power cut**: whether AMC waits until the disk has written a record. On a Mac it does. Elsewhere set `security.durability: power-loss` in `.amc/amc.config.yaml`.
-- **Where the records are**: in this workspace, or in a shared database. A copy of the workspace does not hold the list of records of a shared database. When you sent archive files to storage outside with `amc evidence-stores worm-export`, the line names the day.
+- **Where the records are**: in this workspace, or in a shared database. A copy of the workspace does not hold the list of records of a shared database, and says so. When you sent archive files to storage outside with `amc evidence-stores worm-export`, the line names the day.
 
 ## In a terminal
 

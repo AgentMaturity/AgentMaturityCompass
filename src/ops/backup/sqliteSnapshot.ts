@@ -9,6 +9,7 @@
 import Database from "better-sqlite3";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, type BigIntStats } from "node:fs";
 import { dirname, join } from "node:path";
+import { isPayloadFile } from "../../storage/blobs/blobSchema.js";
 import { checkBackupBytes } from "./backupLimits.js";
 
 const HEADER = Buffer.from("SQLite format 3\0", "binary");
@@ -78,7 +79,7 @@ export function snapshotSqliteFiles(workspace: string, files: string[], tempDir:
   const snapshots = new Map<string, SQLiteSnapshot>();
   for (const [index, rel] of files.entries()) {
     const source = join(workspace, rel);
-    if (SIDECAR.test(rel)) continue;
+    if (SIDECAR.test(rel) || isPayloadFile(rel)) continue;
     const opened = sqliteSource(source);
     if (!opened) continue;
     const expected = identity(opened);
