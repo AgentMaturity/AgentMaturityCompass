@@ -15,6 +15,6 @@ Chats keep up with their folder, their plans and their person.
 - "I want an agent that ..." gets the card "Make an agent from this". This card and "Remember this?" wait until you answer.
 - A goal begins with an example. "Find checks for this project" leads to the checks, and "Back to the chat" leads back.
 - "Do it, and all small changes" is one press for a plan and for the small changes in this chat.
-- "Send your work to GitHub or GitLab" stands on What changed for every owner. After that the page says where the branch went.
+- "Send your work to GitHub or GitLab" stands on What changed for an owner, also in Simple, where the folder has Git. After that the page says where the branch went.
 - "Take the changes over…" lets you choose the files. The others stay in the copy, and AMC offers them again.
 - The address of an ended private chat says that its words are gone.
