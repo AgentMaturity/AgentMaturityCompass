@@ -63,7 +63,7 @@ function reserve(peek = false): string | undefined {
 test("a tool reservation names the busy folder without making a promise about earlier requests", () => {
   writer.db.exec("BEGIN IMMEDIATE");
   try {
-    expect(reserve()).toBe("Another program is writing to this folder's records. Check the chat record first. Try again when the other program finishes.");
+    expect(reserve()).toBe("Another program is writing to this folder's records. Your question may already have gone to the AI. Look on the page Evidence first. Try again when the other program finishes.");
   } finally { writer.db.exec("ROLLBACK"); }
 });
 

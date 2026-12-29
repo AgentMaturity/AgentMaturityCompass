@@ -218,6 +218,21 @@ test.each([true, false])("Enforce reflects helpers set to %s for this chat and l
   expect(card.steps[1]?.page).toBe("./agent-rules?agent=desk#own");
 });
 
+test.each([
+  [["read"], "It can only read"],
+  [["read", "helpers"], "It can only read"],
+  [["read", "change"], "Asks before nothing"],
+  [["read", "web"], "Asks before nothing"],
+  [["read", "programs"], "Asks before nothing"],
+  [["helpers"], "Asks before nothing"],
+  [[], "May do nothing"]
+])("Enforce says in short what an agent may do that asks nothing (%s)", (free, brief) => {
+  data.own.mockReturnValue({ state: "none" });
+  data.rules.mockReturnValue({ rows: ["read", "change", "commands", "web", "helpers", "programs"].map(id =>
+    free.includes(id) ? { id, on: true, sentence: "Yes, without a question.", title: id } : { id, on: false, sentence: "No.", title: id }) });
+  expect(readEnforce({ ...look(), helpers: true, stopped: () => false, week: () => new Map() })).toMatchObject({ brief, state: free.length > 0 ? "good" : "look" });
+});
+
 test("a passport for information only shows no numeric level", () => {
   writeFileSync(join(at.project, "desk.amcpass"), "fixture");
   data.passport.mockReturnValue({ ok: true, errors: [], passport: { scope: { type: "AGENT", idHash: sha256Hex("AGENT:desk") },

@@ -1,7 +1,7 @@
 // The frame loads the main fact first. Later reads run in order because several verify the same ledger.
 import { account } from "../self/facts.js";
 import { greetingName, owner } from "./facts.js";
-import { apiGet, apiNativeRequest, installConsoleWorker } from "../api.js";
+import { apiGet, apiNativeRequest } from "../api.js";
 import { confirmedAssessment } from "../firstScore.js";
 
 const routes = {
@@ -127,7 +127,6 @@ export async function readGreeting(me) {
 }
 
 export async function load({ me }, page, first) {
-  void installConsoleWorker();
   const params = new URLSearchParams(location.search);
   const id = params.get("agent") || "default";
   const s = { id, me, page, host: location.pathname.startsWith("/w/"), now: Date.now(), pack: params.get("pack") };

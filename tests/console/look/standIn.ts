@@ -154,7 +154,10 @@ export async function withWindow(browser: Browser, base: string, run: (window: W
     page.setDefaultTimeout(20_000);
     const trouble: string[] = [];
     page.on("pageerror", (error) => trouble.push(`error: ${error.message}`));
-    page.on("console", (message) => { if (["error", "warning"].includes(message.type())) trouble.push(`${message.type()}: ${message.text()}`); });
+    page.on("console", (message) => {
+      const known = message.text().includes("blocked by Playwright"); // no page here keeps AMC in the browser, and Playwright says so
+      if (["error", "warning"].includes(message.type()) && !known) trouble.push(`${message.type()}: ${message.text()}`);
+    });
     page.on("response", (response) => { if (response.status() >= 400) trouble.push(`${response.status()} ${new URL(response.url()).pathname}`); });
     page.on("requestfailed", (request) => {
       const { pathname } = new URL(request.url());

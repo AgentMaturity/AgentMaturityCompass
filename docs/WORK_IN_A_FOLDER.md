@@ -84,7 +84,7 @@ AMC sends your branch when an owner presses that button. You read the server, th
 
 ## Work in a copy of the folder
 
-Let a chat try something while your own files stay as they are, or let two chats work side by side, each in a copy of its own. The folder needs Git and at least one commit. If it has no Git yet, open a terminal in the folder and type `git init`. Then make a first commit. On Windows AMC does not offer this yet.
+Let a chat try something while your own files stay as they are, or let two chats work side by side, each in a copy of its own. In a folder from an earlier AMC, [review the working rules](GIVE_RULES.md#review-the-rules-after-an-update) first. The folder needs Git and at least one commit. If it has no Git yet, open a terminal in the folder and type `git init`. Then make a first commit. On Windows AMC does not offer this yet.
 
 | | In the browser | In the terminal chat |
 | --- | --- | --- |

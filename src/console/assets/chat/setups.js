@@ -3,7 +3,7 @@
 // from the signed file. So nothing here is a rule: it only shows what AMC will do.
 import { html } from "../look/html.js";
 import { line } from "../look/kit.js";
-import { field, keepDraft, write } from "./bar.js";
+import { bringWords, field, keepDraft } from "./bar.js";
 import { known, modelOf, offerOf } from "./ais.js";
 import { openChat } from "./flow.js";
 import { isPrivate } from "./private.js";
@@ -63,7 +63,7 @@ export async function takeSetup(api, name) {
     if (words) keepDraft(open, "");
   }
   api.draw(chosen(api.state, setup));
-  if (words) { write(words); keepDraft("new", words); }
+  if (words) bringWords(api, words);
   field()?.focus();
   return api.say(`Set-up: ${name}.`);
 }

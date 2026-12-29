@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { nameOfChat } from "../../../src/console/assets/chat/list.js";
 import { startTitle } from "../../../src/console/assets/chat/setup.js";
 import { agentLabel } from "../../../src/console/assets/chat/taskAddress.js";
-import { withChat, clinic } from "./clinic.js";
-import { picture } from "./standIn.js";
+import { withChat, clinic, CLAUDE, drafts } from "./clinic.js";
+import { BUSY_MAC, picture } from "./standIn.js";
 
 const AGENTS = [{ agentId: "default", agentName: "Default Agent" },
   { agentId: "reminder-writer-a4", agentName: "Reminder writer", primaryTask: "Write a short reminder about a visit" }];
@@ -62,6 +62,63 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("in the browser", () =
       await page.getByRole("heading", { level: 1, name: /^What do you need/ }).waitFor();
     }, { chats, at: "?chat=new" });
   });
+
+  test.each([false, true])("unsent words go along when a finished chat goes on in a new one (with steps: %s)", steps => {
+    const chats = clinic({ folder: steps }), { view: { taskId: id } } = chats.add(["Write a short reminder.", "Please come on Monday at 9."], { state: "idle", ...(steps && { tools: "workspace", toolsDigest: "f".repeat(64) }) }), chat = chats.chats.get(id)!;
+    if (steps) {
+      chat.events.splice(1, 0, { cursor: 2, kind: "tool", text: "fs.read", toolCallId: "call_1", status: "completed", evidence: "committed" });
+      chat.events.forEach((event, index) => Object.assign(event, { cursor: index + 1 }));
+      chat.view = { ...chat.view, nextCursor: chat.events.length };
+    }
+    return withChat(browser, async ({ page }) => {
+      const field = page.locator("#c-in");
+      await field.fill("And one for Friday.");
+      chat.view = { ...chat.view, state: "closed", revision: chat.view.revision + 1, updatedAt: Date.now() };
+      await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await page.locator(".c-over").getByRole("button", { name: "Go on in a new chat", exact: true }).click();
+      await expect.poll(() => field.inputValue()).toBe("And one for Friday.");
+      const copy = new URL(page.url()).searchParams.get("chat")!;
+      expect(chats.sent.map(({ path, body }) => [path.split("/").at(-1), body.whole, body.words])).toEqual([["fork", steps || undefined, steps ? undefined : true]]);
+      expect(await drafts(page, id, copy)).toEqual(["", "And one for Friday."]);
+    }, { chats, at: "?chat=" + id, options: { viewport: { width: 1440, height: 900 } } });
+  }, BUSY_MAC);
+
+  test.each(["a finished chat", "a chat with other access", "a chat without a set-up", "an earlier question", "a deleted chat"])("words from %s come after the draft that waits in the new chat", from => {
+    const question = "Write a short reminder.", waiting = "First the flyer.\n\nIt needs two pages.", ended = from === "an earlier question", words = ended ? question : "And one for Friday.";
+    const chats = clinic(), { view: { taskId: id } } = chats.add([question, "Please come on Monday at 9."], { state: ended ? "closed" : "idle" }), chat = chats.chats.get(id)!;
+    return withChat(browser, async ({ page }) => {
+      const field = page.locator("#c-in"), press = (name: string) => page.getByRole("button", { name, exact: true });
+      const row = page.locator(`.c-list .c-open[data-native-task-id="${id}"]`), look = () => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await field.fill(waiting);
+      await row.click();
+      await page.getByText("Please come on Monday at 9.").waitFor();
+      if (!ended) await field.fill(words);
+      if (from === "a finished chat") {
+        chat.view = { ...chat.view, state: "closed", revision: chat.view.revision + 1, updatedAt: Date.now() };
+        await look();
+        await page.locator(".c-over").getByRole("button", { name: "New chat", exact: true }).click();
+      } else if (from === "a chat with other access") {
+        await page.locator('.c-bar [data-act="may"]').click();
+        await press("Start a new chat").click();
+      } else if (from === "a chat without a set-up") {
+        await page.locator('.c-bar [data-act="who"]').click();
+        await page.getByRole("dialog").getByRole("button", { name: /^Letters/ }).click();
+      } else if (ended) await press("Change question 1").click();
+      else {
+        chats.chats.delete(id);
+        await look();
+        await page.locator("#toast").getByText("This chat was deleted in another window.").waitFor();
+      }
+      const both = `${waiting}\n\n${words}`;
+      await expect.poll(() => field.inputValue()).toBe(both);
+      expect(await drafts(page, "new", id)).toEqual([both, ""]);
+      if (from !== "a finished chat" && !ended) return;
+      await row.click(); // the same way once more brings the words no second time
+      await (ended ? press("Change question 1") : page.locator(".c-over").getByRole("button", { name: "New chat", exact: true })).click();
+      await expect.poll(() => field.inputValue()).toBe(both);
+    }, { chats, at: "?chat=new", options: { viewport: { width: 1440, height: 900 } }, answers: { instead: path => path === "/api/v1/setups"
+      ? { status: 200, body: { ok: true, data: { seen: "", damaged: null, terminal: [], setups: [{ name: "Letters", about: "Writes letters", provider: CLAUDE.provider, model: CLAUDE.model, tools: "none" }] } } } : false } });
+  }, BUSY_MAC);
 
   test.each([
     ["default", "anthropic", "claude-opus-5-6", "amc chat"],
