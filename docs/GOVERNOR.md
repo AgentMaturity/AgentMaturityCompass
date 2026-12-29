@@ -86,7 +86,7 @@ names every command for the rules.
 | `amc rules allow "npm test"` | Runs exactly this command without a question in a chat, under the same conditions as on the page |
 | `amc rules only "npm"` | Runs only commands that begin with these words. With `--exact`, only this command |
 | `amc rules bring ~/.claude/settings.json` | Asks for each rule there that would make AMC stricter |
-| `amc rules remove "git push"` | Takes every rule for this command away |
+| `amc rules remove "git push"` | Takes every rule for this command away. When no rule holds it, the check after a change that runs it |
 
 Each of them first says what changes and asks for every point that makes AMC less strict. The last question signs the change. Without a
 yes nothing changes. While AMC runs for agents (`amc mode agent`), nobody changes a rule, here or on the page. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change

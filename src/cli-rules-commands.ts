@@ -129,7 +129,7 @@ function registerRuleChanges(rules: Command): void {
     .action((path: string, options: { agent?: string }) => signInTerminal({}, async (workspace) => ({ edit: editFolders(workspace, { path: resolve(path), agent: resolveAgentId(workspace, options.agent), on: name === "add" }) })));
   folder("add", "Let an agent read one more folder. It changes nothing there");
   folder("remove", "Close this folder for the agent again");
-  words("remove", "Take the rules for this command away").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
+  words("remove", "Take the rules for this command away, or the check that runs it").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
 }
 
 /** HL-03: `amc rules propose [dir]`. Prints an entry to review and sign; never writes, signs or applies anything. */
