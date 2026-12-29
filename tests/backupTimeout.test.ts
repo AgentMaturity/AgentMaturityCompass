@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkerOptions } from "node:worker_threads";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { beforeEach, expect, test, vi } from "vitest";
 import { handleKeepingRoute } from "../src/api/keepingRouter.js";
 import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
@@ -71,6 +71,12 @@ test.each([1, 2, 4])("Settings reports the time allowed for archive call %i", as
   expect(result.json?.error).toContain(`timed out after ${seconds} seconds. Try again when the computer is less busy.`);
   expect(result.body).not.toContain("private location");
   expect(listCopies(at.project)).toEqual([]);
+});
+
+test("a copy only wraps its locked files, because they cannot shrink", async () => {
+  const copy = readFileSync(join(copyFolder(), (await makeCopy(at.project, password)).file));
+  // Packed again, the list of the files beside them would shrink.
+  expect(copy.length).toBeGreaterThan(gunzipSync(copy).length);
 });
 
 test("trying a copy reports a timeout separately from a wrong password or damaged file", async () => {

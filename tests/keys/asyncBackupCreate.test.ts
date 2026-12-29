@@ -61,7 +61,7 @@ vi.mock("node:child_process", async original => {
   const real = await original<typeof import("node:child_process")>();
   return { ...real, spawnSync: ((...args: unknown[]) => {
     const result = Reflect.apply(real.spawnSync, real, args), argv = args[1];
-    if (result.status === 0 && args[0] === "tar" && Array.isArray(argv) && argv[0] === "-czf"
+    if (result.status === 0 && args[0] === "tar" && Array.isArray(argv) && /^-cz?f$/.test(String(argv[0]))
       && typeof argv[1] === "string" && basename(argv[1]) === "prepared.amcbackup") {
       const after = boundary.afterArchive; boundary.afterArchive = undefined; after?.();
     }

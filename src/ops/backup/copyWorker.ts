@@ -27,7 +27,7 @@ function beside<T>(job: Job, stop?: AbortSignal, question?: Promise<RecordsToChe
   const env = Object.fromEntries([...MACHINE_STATE_ROOT_ENV, "PATH", "SystemRoot", "TMPDIR", "LANG", "AMC_EXPECTED_MONITOR_FINGERPRINT"].flatMap(
     key => roots[key] === undefined ? [] : [[key, roots[key]]]));
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("../../../dist/ops/backup/copyWorker.js", import.meta.url), {
+    const worker = new Worker(new URL("../../../dist/ops/backup/copyWorkerStart.js", import.meta.url), {
       workerData: { amcCopy: job }, env, execArgv: []
     });
     stop?.addEventListener("abort", () => void worker.terminate(), { once: true });
@@ -60,7 +60,7 @@ export async function packPayload(temp: string, passphrase: string, background =
 export async function checkBundle(temp: string, passphrase: string, workspace: string, trust: TrustContext, background = false): Promise<Checked> {
   if (background) return beside({ stage: "bundle", temp, passphrase, workspace, trust });
   const backupFile = join(temp, "prepared.amcbackup");
-  createTarGzipArchive(join(temp, "amc-backup"), backupFile);
+  createTarGzipArchive(join(temp, "amc-backup"), backupFile, true);
   checkBackupBytes(statSync(backupFile).size);
   const { inspectBackup } = await import("./backupEngine.js");
   const { verification: { ok, manifest, report }, files } = inspectBackup({ backupFile, passphrase, trust }, "replacement");

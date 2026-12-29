@@ -1,11 +1,13 @@
 import {
   lstatSync,
   readdirSync,
+  readFileSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { posix, relative, resolve, sep } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 export interface TarArchiveLimits {
   maxEntries: number;
@@ -54,9 +56,12 @@ function runTar(args: string[], label: string, seconds?: number, input?: Buffer,
   return output.stdout;
 }
 
-export function createTarGzipArchive(sourceDir: string, outFile: string): void {
+/** Files that are `locked` cannot shrink. Packing them takes seconds and saves nothing, so AMC only wraps them. */
+export function createTarGzipArchive(sourceDir: string, outFile: string, locked = false): void {
   const { totalBytes, entries } = measureTree(sourceDir, "archive source");
-  runTar(["-czf", outFile, "-C", sourceDir, "."], "failed to create tarball", tarSeconds(totalBytes, entries));
+  const wrap = locked && totalBytes < 2e9; // Node reads less than 2 GiB at once.
+  runTar([wrap ? "-cf" : "-czf", outFile, "-C", sourceDir, "."], "failed to create tarball", tarSeconds(totalBytes, entries));
+  if (wrap) writeFileSync(outFile, gzipSync(readFileSync(outFile), { level: 0 }));
 }
 
 export function assertSafeTarMemberPath(input: {

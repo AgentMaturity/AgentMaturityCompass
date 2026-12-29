@@ -3,7 +3,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -68,11 +68,28 @@ describe("safe tar archive limits", () => {
     truncateSync(file, 2 * 1024 ** 3);
     const tar = vi.mocked(spawnSync);
     const failure = Object.assign(new Error("interrupted"), { code: "ETIMEDOUT" });
-    tar.mockReturnValueOnce({
-      pid: 42, signal: "SIGKILL", output: [], status: null, error: failure, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0)
-    });
-    expect(() => createTarGzipArchive(source, join(root, "copy.tgz"))).toThrow("archive tool timed out after 1085 seconds");
-    expect(tar.mock.lastCall?.[2]).toMatchObject({ timeout: 1_085_000, killSignal: "SIGKILL" });
+    // Node reads less than 2 GiB at once, so the archive program also packs files that are locked when they are this large.
+    for (const locked of [false, true]) {
+      tar.mockReturnValueOnce({
+        pid: 42, signal: "SIGKILL", output: [], status: null, error: failure, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0)
+      });
+      expect(() => createTarGzipArchive(source, join(root, "copy.tgz"), locked)).toThrow("archive tool timed out after 1085 seconds");
+      expect(tar.mock.lastCall?.[1]?.[0]).toBe("-czf");
+      expect(tar.mock.lastCall?.[2]).toMatchObject({ timeout: 1_085_000, killSignal: "SIGKILL" });
+    }
+  });
+
+  it("wraps files that are locked already, and the archive program of this computer opens them", () => {
+    const source = join(root, "source"), dest = join(root, "out"), file = join(root, "copy.tgz"), body = "x".repeat(50_000);
+    mkdirSync(source);
+    mkdirSync(dest);
+    writeFileSync(join(source, "locked"), body);
+    createTarGzipArchive(source, file);
+    expect(statSync(file).size).toBeLessThan(5_000);
+    createTarGzipArchive(source, file, true);
+    expect(statSync(file).size).toBeGreaterThan(50_000);
+    extractValidatedTarGzipArchive({ file, label: "sample", limits: LIMITS, destination: dest });
+    expect(readFileSync(join(dest, "locked"), "utf8")).toBe(body);
   });
 
   it("refuses a link in the source before starting the archive program", () => {
