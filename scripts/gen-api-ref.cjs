@@ -162,6 +162,7 @@ let md = `# AMC API Reference
 
 ## Table of Contents
 
+- [Studio requests, response fields and error codes](API_SURFACES.md#chat-rules-and-copies)
 - [CLI Commands](#cli-commands)
 - [Configuration Options](#configuration-options)
 - [Assurance Packs](#assurance-packs)
