@@ -6,9 +6,11 @@ import { ico } from "../look/icons.js";
 import { cmd } from "../look/kit.js";
 import { owner } from "../self/facts.js";
 import { longResult } from "./longResult.js";
-import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outputWords, outsideList, planLine, siteClosed, stepLine, stopped, summary, usedUp, waitsFor } from "./workFacts.js";
+import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outputWords, outsideList, planLine, serverClosed, siteClosed, stepLine, stopped, summary, usedUp, waitsFor } from "./workFacts.js";
 
 /** The way out after a step whose end AMC does not know. The second line files the question, and AMC then prints the last two. */
+/** Under a command that wanted to start a server, in an answer and in the background. */
+export const noServers = html`<p class="c-reach">Commands start no servers here. An owner can change that: <a class="link" href="./ai-rules#servers">Let commands start servers</a></p>`;
 const resolving = id => html`${cmd(`amc approvals login --username YOUR_NAME --token-file ~/amc-${id}.session`, null)}
   ${cmd(`amc action resolve ${id} --effect applied --note "I looked at the files" --session-token-file ~/amc-${id}.session`, null)}
   <p>Write your own name in the first line. Write not_applied in the second one when the step changed nothing. AMC then shows the next two lines.</p>`;
@@ -43,6 +45,7 @@ export function steps(list, finished = false, id = "", task = null, again = fals
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
     ${finished && !task?.folderCopy && list.some(siteClosed) && html`<p class="c-reach">A command could not reach a web site, because it is closed. ${again && owner(getCurrentUser())
       ? html`<button type="button" class="btn quiet" data-act="reach-open">Open the site…</button>` : html`<a class="link" href="./ai-rules#reach">See which one</a>`}</p>`}
+    ${finished && !task?.folderCopy && list.some(step => /^(?:bash|job_output)(?:\s|$)/.test(step.text) && serverClosed(step.output)) && noServers}
     ${finished && !task?.folderCopy && [...new Set(list.flatMap(step => step.missed ?? []))].map(name => html`<p class="c-reach"><span><code>${name}</code> has a value where AMC runs, but commands do not get it.</span> <a class="link" href="./ai-rules#names">Values for commands</a></p>`)}
     ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`} ${again && list.some(step => step.refused?.again) && html`open`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
