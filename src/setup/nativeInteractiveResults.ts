@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import chalk from "chalk";
 import { wantedSites } from "../rules/commandSites.js";
 import { reachedList } from "../sandbox/egress/reachedList.js";
@@ -59,7 +60,11 @@ export function callArguments(workspace: string, event: EvidenceEvent | undefine
 export function callTarget(workspace: string, event: EvidenceEvent | undefined, max = 60): string {
   const args = callArguments(workspace, event);
   const key = typeof args.pattern === "string" ? "pattern" : TARGET_KEYS.find(name => typeof args[name] === "string");
-  return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, max);
+  if (key === undefined) return "";
+  // A file outside the workspace is named with its folder, because many folders hold a file of the same name.
+  const said = String(args[key]), folder = typeof args.folder === "string" ? basename(args.folder) : "";
+  const target = folder && key === "file" ? `${folder}/${said}` : folder && key === "search" ? `${said} in ${folder}` : said;
+  return short(redactSecrets(target, type => `[REDACTED:${type}]`).redacted, max);
 }
 
 // An open chat is read again and again, and what a recorded end means does not change.
