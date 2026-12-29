@@ -1,4 +1,4 @@
-import { fixtureLogin, nextFixtureCode } from "./helpers/ownerFactor.js";
+import { fixtureLogin, nextFixtureCode, ownPasswordChosen } from "./helpers/ownerFactor.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,7 +49,7 @@ async function studio() {
     const response = await fetch(`${api.url}/auth/me`, { headers: { cookie } });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
-  return { workspace, post, ownerCookie, ownerCode, me, usersFiles };
+  return { url: api.url, workspace, post, ownerCookie, ownerCode, me, usersFiles };
 }
 
 function humanLog(workspace: string, type: string): Array<{ payload: Record<string, unknown> }> {
@@ -115,7 +115,7 @@ describe("an owner sets a new password for somebody else", () => {
   const NEW = "member-new-pass-123", memberNew = { username: "member", password: NEW };
 
   test("with a fresh code of their own: the old password and every sign-in end, the change names the owner, and the person reads who knows the password", async () => {
-    const { workspace, post, ownerCookie, ownerCode, me } = await studio();
+    const { url, workspace, post, ownerCookie, ownerCode, me } = await studio();
     const old = await post("/auth/login", { username: "member", password: "member-route-pass-123" }, {}), oldCookie = old.cookie!.split(";", 1)[0]!;
     const answer = await post("/users/password", { ...memberNew, oneTimeCode: ownerCode() }, { cookie: ownerCookie });
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
@@ -125,10 +125,12 @@ describe("an owner sets a new password for somebody else", () => {
     expect((await post("/auth/login", { username: "member", password: "member-route-pass-123" }, {})).status).toBe(401);
     const member = await post("/auth/login", memberNew, {});
     expect(member.status).toBe(200);
-    expect((await me(member.cookie!.split(";", 1)[0]!)).body.ownerNotices).toEqual([{ kind: "new-password", ts: expect.any(Number) as number, username: "member", by: "owner" }]);
+    const first = member.cookie!.split(";", 1)[0]!;
+    expect(await me(first)).toMatchObject({ status: 401, body: { code: "OWN_PASSWORD_FIRST", madeBy: "owner" } });
+    expect((await me(await ownPasswordChosen(url, first, NEW, "member-own-pass-456"))).body.ownerNotices).toEqual([{ kind: "new-password", ts: expect.any(Number) as number, username: "member", by: "owner" }]);
     expect((await me(ownerCookie)).body).not.toHaveProperty("ownerNotices");
-    expect(userChanges(workspace).at(-1)!.payload).toMatchObject({ action: "password", username: "member", actor: { kind: "session", username: "owner" } });
-    expect(readFileSync(join(workspace, ".amc", "studio", "audit", "human.log"), "utf8").includes(NEW)).toBe(false);
+    expect(userChanges(workspace).slice(-2).map(({ payload }) => payload)).toMatchObject(["owner", "member"].map((username) => ({ action: "password", username: "member", actor: { kind: "session", username } })));
+    expect(readFileSync(join(workspace, ".amc", "studio", "audit", "human.log"), "utf8")).not.toMatch(/member-(?:new|own)-pass/);
   });
 
   test("not without a fresh code of the owner: each wrong one is recorded, and after ten AMC takes none for a while", async () => {

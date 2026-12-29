@@ -1,5 +1,5 @@
 // The bare frame has no navigation, stop stream or signed-in page loader.
-import { apiGet, checkOwner, firstOwnerStatus, lockedPerson, whoami, withBase } from "./api.js";
+import { apiGet, checkOwner, firstOwnerStatus, lockedPerson, passwordMadeBy, whoami, withBase } from "./api.js";
 import { startReady, takeOwnerCode } from "./startCode.js";
 import { drawOwnerQr } from "./ownerCheck.js";
 import { BOXES, quiet, startBoxes } from "./look/boxes.js";
@@ -17,7 +17,7 @@ const status = document.getElementById("status");
 const host = /^\/(w|host)\//.test(location.pathname);
 const demo = /^\/w\/demo\//.test(location.pathname);
 const team = location.pathname.startsWith("/host/"); // the sign-in of a company: it leads to its workspaces
-let state = { mac: macApp(), host, demo, team };
+let state = { mac: macApp(), host, demo, team, next: new URLSearchParams(location.search).get("next") };
 let busy = false;
 const acts = { ...own, "amc-quiet": quiet, "amc-uncover": coverActs["amc-uncover"] };
 
@@ -34,9 +34,9 @@ function draw(patch) {
   const address = document.getElementById("pairQr");
   if (address) address.textContent = location.origin + withBase("/console/login");
   const heading = main.querySelector("h1");
-  document.title = ({ workspaces: "Workspaces", locked: "Locked" }[state.step] ?? "Sign in") + " · AMC";
+  document.title = ({ workspaces: "Workspaces", locked: "Locked", own: "Your own password" }[state.step] ?? "Sign in") + " · AMC";
   if (state.step === "unavailable") main.querySelector(".w-lock").classList.add("w-unavailable");
-  (state.step === "locked" ? document.getElementById("loginPass") : heading).focus({ preventScroll: true });
+  (["locked", "own"].includes(state.step) ? main.querySelector("#givenPass, #loginPass") : heading).focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
 
@@ -64,7 +64,7 @@ async function start() {
   const code = takeOwnerCode(), company = ofCompany();
   const me = await whoami();
   coverPerson(me ?? { username: lockedPerson() ?? "" });
-  if (lockedPerson()) return draw({ step: "locked", locked: lockedPerson() });
+  if (lockedPerson()) return draw({ step: passwordMadeBy() ? "own" : "locked", locked: lockedPerson(), madeBy: passwordMadeBy() });
   const full = me && !me.thisComputer, linking = new URLSearchParams(location.search).has("phone"); // from "Add a second step" on the profile
   const prompt = demo || code || (full && !linking) ? null : await checkOwner();
   const setup = demo || host || full || prompt?.step ? "closed" : await firstOwnerStatus();
@@ -88,12 +88,13 @@ async function press(control) {
   } catch (error) {
     if (state.owner && state.step === "first" && error?.status === 403) return draw({ step: "linkDone" });
     const message = control.dataset.act === "cancel" ? "AMC could not sign you out. Try again." :
-      state.step === "locked" ? lockedProblem(error) : problem(state.step, error, !!document.getElementById("loginForgot"));
+      ["locked", "own"].includes(state.step) ? lockedProblem(error) : problem(state.step, error, !!document.getElementById("loginForgot"));
     if (alert) {
       alert.hidden = false;
       alert.textContent = message;
-      if (state.step === "first") document.getElementById("w-len").textContent = remaining(0);
-      main.querySelector("#ownerCode, #loginPass")?.focus();
+      const length = document.getElementById("w-len");
+      if (length) length.textContent = remaining(0);
+      main.querySelector("#givenPass, #ownerCode, #loginPass")?.focus();
     } else say(message);
   } finally {
     control.removeAttribute("aria-busy");
@@ -108,9 +109,9 @@ function onInput({ target }) {
     const count = 16 + Math.round(16 * target.value.length / 6);
     main.querySelectorAll(".tk").forEach((tick, i) => tick.classList.toggle("done", i < count));
   }
-  if (state.step !== "first") return;
-  if (target.id === "loginUser") document.getElementById("w-name").textContent = target.value.trim() || "Your name";
-  if (target.id === "loginPass") document.getElementById("w-len").textContent = remaining(target.value.length);
+  const length = document.getElementById("w-len");
+  if (length && target.id === "loginPass") length.textContent = remaining(target.value.length);
+  if (state.step === "first" && target.id === "loginUser") document.getElementById("w-name").textContent = target.value.trim() || "Your name";
 }
 
 document.addEventListener("click", event => { void press(event.target.closest("button[data-act]")); });

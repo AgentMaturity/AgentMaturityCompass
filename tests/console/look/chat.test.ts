@@ -22,7 +22,7 @@ const canMove = (page: Page) => page.evaluate(() => {
 });
 
 test("the command that the page shows for the terminal is a command of AMC", () => {
-  const [, command] = /cmd\(agent === "default" \? "amc ([^"]+)"/.exec(readFileSync("src/console/assets/chat.js", "utf8"))!;
+  const [, command] = /cmd\(\["amc ([^"]+)"/.exec(readFileSync("src/console/assets/chat.js", "utf8"))!;
   const { commands } = JSON.parse(readFileSync("src/surface.json", "utf8")) as { commands: Record<string, string[]> };
   expect(Object.values(commands).flat()).toContain(command);
 });

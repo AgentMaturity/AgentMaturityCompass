@@ -2,11 +2,11 @@ import { html } from "../look/html.js";
 import { btn, face } from "../look/kit.js";
 import { seal } from "../look/parts/seal.js";
 import { companyLine } from "../look/parts/company.js";
-import { dial, startView } from "../look/parts/start.js";
+import { dial, startView, waitsBehind } from "../look/parts/start.js";
 import { owner } from "../self/facts.js";
 import { loginHelp } from "../loginView.js";
 import { codesAdvice } from "../ownerCheck.js";
-import { lockedView } from "./locked.js";
+import { lockedView, ownPasswordView } from "./locked.js";
 import { accountName, recoveryCode, remaining, setupCommand } from "./facts.js";
 
 const error = html`<p id="ownerError" role="alert" hidden></p>`;
@@ -48,9 +48,9 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
       Open this address on the other device and enter the pairing code.</p>
     <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 
-function password({ step, host, demo, team, company, companies = [], onlyCompany, refused }) {
+function password({ step, host, demo, team, company, companies = [], onlyCompany, refused, next }) {
   const command = step === "command";
-  return lock(command ? "Make your account" : "Welcome back.", html`
+  return lock(command ? "Make your account" : waitsBehind(next)?.title ?? "Welcome back.", html`
     ${command && html`<p>Keep AMC running. In another terminal in this workspace, type <code>amc account</code>.
       Open the link it gives you. If you have already made your account, sign in below.</p>
       <details><summary>Set up an owner by hand</summary><p>In the workspace folder run
@@ -148,6 +148,7 @@ export function view(data) {
     case "limited": case "loading": case "requestFailed": case "linkDone": case "offline": return startView(step, mac);
     case "password": case "command": return password(data);
     case "locked": return lockedView(data.locked);
+    case "own": return ownPasswordView(data.locked, data.madeBy, data.given);
     case "first": case "enroll": case "backup": return protect(data);
     case "code": case "recovery": case "link":
       return lock(step === "link" ? "Link your authenticator" : step === "code" ? "Six numbers" : "One spare code",

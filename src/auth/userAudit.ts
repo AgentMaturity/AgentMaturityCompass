@@ -12,6 +12,9 @@ import type { SignInRule, UserRecord } from "./userSchema.js";
 export type UserChangeActor = { kind: "cli"; osUser: string; by?: { userId: string; username: string } } | { kind: "session"; userId: string; username: string } | { kind: "terminal-code" }
   /** The person typed a spare code of the account in a terminal (`amc user password --spare-code`). */
   | { kind: "spare-code"; osUser: string; codesLeft: number };
+/** The account that made a change, when the way there names one. */
+export const changedBy = (actor: UserChangeActor | undefined): { userId: string; username: string } | undefined =>
+  actor?.kind === "session" ? actor : actor?.kind === "cli" ? actor.by : undefined;
 export interface UserChange {
   action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name" | "signed-out" | "sign-in-rules" | "second-step-on" | "second-step-off"
     | "ends" | "ends-never" | "lent" | "lent-end" | "name-corrected";
@@ -26,6 +29,8 @@ export interface UserChange {
   /** When the account ends, and which rights it has beside its own until when. */
   endsTs?: number;
   lent?: UserRecord["lent"];
+  /** A new account: who made its first password. An own password: who had made the one that it replaces. */
+  passwordFrom?: string;
   /** New roles ended the rights that were lent. */
   lentEnded?: true;
   actor: UserChangeActor;
