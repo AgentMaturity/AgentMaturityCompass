@@ -5,6 +5,8 @@ import { connectFailureCode } from "../utils/connectFailure.js";
 import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
 import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import type { Ledger } from "../ledger/ledger.js";
+import { noteCheckedRows, worthCheckingBeforeLock } from "../ledger/checkedRows.js";
+import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { openLedgerToRead } from "../ledger/readLedger.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
@@ -74,6 +76,13 @@ function readJsonlBudgetSnapshot(workspace: string): BudgetSessionSnapshot {
   }
 }
 
+/** Fill the row and signature caches without holding the write lock. Only the locked check decides admission. */
+export function checkBudgetBeforeLock(workspace: string, ledger: Ledger): void {
+  try {
+    if (worthCheckingBeforeLock(ledger)) readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) });
+  } catch { /* A writer may have committed during this read. The locked check reports any failure in its snapshot. */ }
+}
+
 /** Reads both the native backend and legacy/journal rows, never a caller's event body. */
 export function readBudgetEvents(workspace: string, existing?: Ledger, options: OperationalEvidenceOptions = {}): EvidenceEvent[] {
   const ledger = existing ?? openLedgerToRead(workspace);
@@ -126,6 +135,7 @@ export function readBudgetEvents(workspace: string, existing?: Ledger, options: 
     }
     verifyBudgetSessionSeals(workspace, sqlite, rows.values(), keys);
     if (jsonl) verifyJsonlBudgetSessionSeals(workspace, jsonl, keys);
+    noteCheckedRows(ledger, sqlite.events.length);
     return [...rows.values()];
   } finally { if (!existing) ledger.close(); }
 }
