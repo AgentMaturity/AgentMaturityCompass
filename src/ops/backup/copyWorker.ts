@@ -28,7 +28,8 @@ function beside<T>(job: Job, stop?: AbortSignal, question?: Promise<RecordsToChe
     key => roots[key] === undefined ? [] : [[key, roots[key]]]));
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("../../../dist/ops/backup/copyWorkerStart.js", import.meta.url), {
-      workerData: { amcCopy: job }, env, execArgv: []
+      // The check of a long history makes many short-lived objects. With this room it takes about a tenth less time.
+      workerData: { amcCopy: job }, env, execArgv: [], resourceLimits: { maxYoungGenerationSizeMb: 128 }
     });
     stop?.addEventListener("abort", () => void worker.terminate(), { once: true });
     void question?.then(input => worker.postMessage(input));
