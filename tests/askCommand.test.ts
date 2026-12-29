@@ -311,3 +311,29 @@ describe("amc ask in a new folder", () => {
     expect(existsSync(join(home, ".amc", "amc.config.yaml"))).toBe(false);
   }, 60_000);
 });
+
+describe("amc ask with a PDF", () => {
+  const here = askFolder();
+  it("says a file goes along only after all the files pass their checks", async () => {
+    const reader = await import("../src/documents/pdfWords.js");
+    vi.spyOn(reader, "readsPdfHere").mockReturnValue(true);
+    const read = vi.spyOn(reader, "pdfWords").mockResolvedValue({ text: "Grüße", pages: 1, read: 1 });
+    writeFileSync(join(here.folder, "report.pdf"), "%PDF-1.7\n%%EOF");
+    writeFileSync(join(here.folder, "other.png"), "plain text");
+    const refused = await here.ask("Read this", { image: ["report.pdf", "other.png"] });
+    expect(read).toHaveBeenCalledOnce();
+    expect(refused.code).toBe(1);
+    expect(refused.errors).not.toContain("Attached report.pdf");
+    expect(here.ai.sent).toHaveLength(0);
+  });
+
+  it("says when the words alone went with the question", async () => {
+    const reader = await import("../src/documents/pdfWords.js");
+    vi.spyOn(reader, "readsPdfHere").mockReturnValue(true);
+    vi.spyOn(reader, "pdfWords").mockResolvedValue({ text: "Grüße", pages: 1, read: 1 });
+    writeFileSync(join(here.folder, "report.pdf"), "%PDF-1.7\n%%EOF");
+    const accepted = await here.ask("Read this", { file: ["report.pdf"] });
+    expect(accepted.errors).toContain("Attached report.pdf. Only its words go along (1 page).");
+    expect(here.ai.sent[0]?.messages.filter(message => message.role === "user" && message.content.includes("Grüße"))).toHaveLength(1);
+  });
+});

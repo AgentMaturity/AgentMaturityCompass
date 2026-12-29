@@ -76,3 +76,63 @@ test("the PDF reader explains a missing file, a link, a false PDF and the size l
   writeFileSync(path, Buffer.alloc(7 * 1024 * 1024 + 1));
   expect(read).toThrow("This PDF is larger than 7 MB.");
 });
+
+import { describe } from "vitest";
+import * as reader from "../src/documents/pdfWords.js";
+import { filesForAi } from "../src/documents/pdfsAtTerminal.js";
+
+describe("a PDF for the AI at the terminal", () => {
+  const bytes = Buffer.from("%PDF-1.7\n%%EOF");
+  afterEach(() => { vi.restoreAllMocks(); });
+  function ready() {
+    const path = join(at.project, "report.pdf"), picture = join(at.project, "my photo.png");
+    writeFileSync(path, bytes);
+    const available = vi.spyOn(reader, "readsPdfHere").mockReturnValue(true);
+    const read = vi.spyOn(reader, "pdfWords").mockResolvedValue({ text: "Grüße", pages: 1, read: 1 });
+    return { path, picture, available, read };
+  }
+
+  test("an AI that takes PDFs gets the whole file", async () => {
+    const { path, read } = ready();
+    const along = await filesForAi([path], "anthropic");
+    expect(along).toMatchObject({ files: [path], texts: [], refusal: null });
+    expect(along.notes[0]).toContain("The whole file goes out, also its author and title.");
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test("an AI that takes words gets those beside the other pictures", async () => {
+    const { path, picture, read } = ready();
+    read.mockResolvedValueOnce({ text: "Grüße\n```\n", pages: 201, read: 200 });
+    const along = await filesForAi([picture, path], "ollama");
+    expect(read).toHaveBeenCalledWith(bytes);
+    expect(along).toEqual({ files: [picture], texts: ["Attached file report.pdf (its words):\n````\nGrüße\n```\n````"],
+      notes: ["Attached report.pdf. Only its words go along (the first 200 pages)."], refusal: null });
+  });
+
+  test("without a reader the PDF still goes through the check for whole files", async () => {
+    const { path, available, read } = ready();
+    available.mockReturnValue(false);
+    expect(await filesForAi([path], "ollama")).toMatchObject({ files: [path], texts: [], refusal: null });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test("the 256 KB limit counts bytes across all the PDFs of one question", async () => {
+    const { path, read } = ready(), second = join(at.project, "other.pdf");
+    writeFileSync(second, bytes);
+    read.mockResolvedValue({ text: "ä".repeat(128 * 1024), pages: 2, read: 2 });
+    expect((await filesForAi([path], "ollama")).refusal).toBeNull();
+    const along = await filesForAi([path, second], "ollama");
+    expect(along).toEqual({ files: [], texts: [], notes: [], refusal: expect.stringContaining("other.pdf does not go along.") });
+    expect(along.refusal).toContain("one question takes 256 KB");
+    read.mockResolvedValueOnce({ text: "x".repeat(256 * 1024 + 1), pages: 1, read: 1 });
+    expect((await filesForAi([path], "ollama")).refusal).toContain("257 KB of words");
+  });
+
+  test.each([true, false])("a suggestion to send a scan as a picture depends on whether the AI sees pictures (%s)", async sees => {
+    const { path, read } = ready();
+    read.mockRejectedValueOnce(new reader.PdfProblem("This PDF holds no words.", true));
+    const along = await filesForAi([path], "ollama", sees);
+    expect(along.refusal).toBe("report.pdf does not go along. This PDF holds no words." + (sees ? " Send a page as a picture." : ""));
+    expect(along.notes).toEqual([]);
+  });
+});
