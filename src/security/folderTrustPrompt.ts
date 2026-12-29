@@ -78,7 +78,8 @@ export function countsWithTrust(workspace: string): readonly string[] {
 export function trustPaper(workspace: string): readonly string[] {
   const counts = countsWithTrust(workspace);
   return ["This happens when you trust this folder:", ...(counts.length === 0 ? ["- It has no file for an AI at its top. One that comes later counts too."] : counts.map(line => `- ${line}`)),
-    "- Files with instructions in the folders below count too, when the AI works there.", "- New skills, hooks and tool programs still wait for a yes of their own."];
+    "- Files with instructions in the folders below count too, when the AI works there.", "- Skills and commands that come later into .amc or .agents count too, and so do helpers in .amc.",
+    "- New hooks and tool programs still wait for a yes of their own."];
 }
 
 /** Why AMC can write nothing into the records of this folder, said before the first question. Null: it can. */

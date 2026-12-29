@@ -7,6 +7,7 @@ import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { registerBringCommand, trustedWords } from "../src/cli-bring-command.js";
+import { catalogHere } from "../src/cli-skills-commands.js";
 import { programsToBring } from "../src/mcp/mcpBringCli.js";
 import { countsWithTrust, noRecordsHere, nothingSignedYet } from "../src/security/folderTrustPrompt.js";
 import { folderContentVerdict } from "../src/security/workspaceTrust.js";
@@ -331,6 +332,7 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   const no = await speak();
   expect(no).toContain("instruction file AGENTS.md");
   expect(no).toContain("AMC may use the keys for AI companies that stand in its file .env.");
+  expect(no).toContain("- Skills and commands that come later into .amc or .agents count too, and so do helpers in .amc.\n- New hooks and tool programs still wait for a yes of their own.");
   expect(no).toContain("Nothing was changed.");
   noKeyIn(no);
   expect(folderContentVerdict(folder).loaded).toBe(false);
@@ -339,6 +341,9 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   expect(yes).toContain("You trust this folder on this computer.");
   expect(yes).toContain("These wait for a yes of their own:");
   expect(folderContentVerdict(folder).loaded).toBe(true);
+  for (const place of [".amc", ".agents", ".claude"]) putFiles(folder, { [`${place}/skills/later-${place.slice(1)}/SKILL.md`]: `---\nname: later-${place.slice(1)}\ndescription: Came later.\n---\nWrite a note.\n` });
+  const { skills, held } = catalogHere(folder), later = (list: readonly { readonly name: string }[]): string[] => list.map(({ name }) => name).filter(name => name.startsWith("later")).sort();
+  expect([later(skills), later(held)], "what the words before the yes said").toEqual([["later-agents", "later-amc"], ["later-claude"]]);
   expect(await speak()).not.toContain("This happens when");
   expect(ask).toHaveBeenCalledTimes(2);
 });

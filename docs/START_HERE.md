@@ -28,7 +28,7 @@ The Chat sample writes no file. Its record disappears when you leave the page. I
 
 Before keeping a skill, check the instructions for private names, addresses and numbers. Read **The exact file** and choose **Review and keep**. Enter your password and choose **Keep and accept**. This accepts that version across workspaces on this computer.
 
-A skill of your own is a folder with a file `SKILL.md`. Put it into `~/.amc/skills` for all folders, or into `.amc/skills` for one folder. It waits on **Skills** until you read it and say yes. In a terminal that is `amc skills review`.
+A skill of your own is a folder with a file `SKILL.md`. Put it into `~/.amc/skills` for all folders, or into `.amc/skills` for one folder. In a folder that you trust, it works at once. A skill in `~/.amc/skills` waits on **Skills** until you read it and say yes. In a terminal that is `amc skills review`.
 
 To start an agent from your chat, name it, review the first question and choose **Save**. Answer what remains of five questions, choose the field and risk when asked, then choose **Write the plan**. Review **Job**, **Setup**, **Rules** and **Go live** with the people responsible for the data, limits and approvals. Choose **Answer them** to fill in each later part one question at a time. Check the papers and choose **Save these answers**. Saving a plan starts no agent. Choose **Ask for approval** when ready.
 

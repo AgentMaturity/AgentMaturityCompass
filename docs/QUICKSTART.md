@@ -84,8 +84,8 @@ Follow the explicit stub/echo command it prints. This exercises local recording,
 
 A new workspace starts with signed rules for its tools (`--tools workspace`). `fs.read`,
 `ls` and `glob` run on their own inside the folder, and so does `skill.load`, which reads
-skills that a person accepted. `fs.write` and `fs.edit` ask first and
-run after one person says yes. There is no shell and no network tool, and files that
+skills that a person accepted, or that a trusted folder brings. `fs.write` and `fs.edit` ask
+first and run after one person says yes. There is no shell and no network tool, and files that
 usually hold secrets stay closed. See [Starting rules](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#starting-rules). A
 workspace made by an earlier version denies every workspace tool call with
 `missing-policy` until `amc firewall enable` has signed its Runtime Firewall policy.

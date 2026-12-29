@@ -117,9 +117,11 @@ commands, programs in `.amc/hooks.json`, kinds of helper, tool programs and a `.
 - **Trust it** shows each name and what it does, then asks an owner for the password. The yes counts for exactly the
   list that was shown: when a name, or the text of an instruction file, a skill, the hooks file, a kind of helper or a server file changed
   in the meantime, AMC asks to look again. Afterwards the yes covers later changes too, as `amc trust workspace` does. The next answer reads the
-  instructions of the folder, also in a chat that is open. The rest counts in new chats. Skills still need a review of their
-  own. Programs in `.amc/hooks.json` too: until a person accepted them (`amc native-extension hooks inspect` shows them and
-  the next command), a chat in a trusted folder refuses each message and says why.
+  instructions of the folder, also in a chat that is open. The rest counts in new chats. Skills and commands in `.amc`
+  and `.agents`, and helpers in `.amc`, count without another yes. That holds for later ones too. Skills and commands in
+  `.claude` and `.pi` still wait for a review of their own. Programs in `.amc/hooks.json` too: until a person accepted them
+  (`amc native-extension hooks inspect` shows them and the next command), a chat in a trusted folder refuses each message
+  and says why.
 - **Look only** leaves these things out and closes the note in this browser until the folder brings something else. It
   does not close the folder: an AI in a folder chat reads its files under the rules of the folder as before.
 - When the folder's signed rules or keys are new to this computer, or changed since the yes, no chat starts there. The
