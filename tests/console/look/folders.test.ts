@@ -19,6 +19,7 @@ test("the note counts what the folder brings in words, and names are text", () =
   expect(String(cardView(card))).toMatch(/Nothing of it counts until you trust the folder\.[^]*Trust it…[^]*Look only/);
   const box = String(trustView(card, { mayDecide: true, me: OWNER }));
   expect(box).toContain("&lt;b&gt;");
+  expect(box).toMatch(/<bdi>notes<\/bdi><\/strong><span>It works in new chats from then on\.<\/span>/);
   expect(box.indexOf("AGENTS.md"), "the list stands before the password").toBeLessThan(box.indexOf("Your password"));
 });
 
