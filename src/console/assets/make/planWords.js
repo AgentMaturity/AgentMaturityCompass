@@ -156,7 +156,7 @@ const PENDING = (ctx, gate) => {
   const own = isMine(ctx, gate), refusals = list(ctx.allowed?.decide?.reasonCodes);
   if (refusals.includes("A4_DUPLICATE_DECISION")) return ["You have answered.", "Now the others decide."];
   if (heldBack(ctx, gate)) return ["Your answer is asked for.", "You cannot give it yet."];
-  if (own && !decidesAlone(ctx, gate)) return [gate.kind !== "direction" ? "The sign-off is asked for." : askedByMe(ctx, gate) ? "You asked for approval." : "You worked on this plan.", "Someone else decides next."];
+  if (own && !decidesAlone(ctx, gate)) return [gate.kind !== "direction" ? "The sign-off is asked for." : askedByMe(ctx, gate) ? "You asked for approval." : "You worked on this plan.", deciders(ctx)?.count === 0 ? "Nobody can decide it yet." : "Someone else decides next."];
   if (ctx.allowed?.decide?.allowed !== true) return ["This plan waits for an answer.", "You do not have to do anything."];
   return ["It is your turn.", gate.kind === "direction" ? "Is this plan right?" : "Is the work right?"];
 };

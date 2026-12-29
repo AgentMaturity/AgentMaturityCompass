@@ -683,7 +683,7 @@ function mountProject(projectId, options, session, make = null) {
         const live = open ?? met;
         return post("Add member", projectPath("/members"), { principalKey: row.dataset.principal,
           projectRoles: [row.querySelector('[name="role"]').value], ...headBinding() }, [`member:${row.dataset.principal}:role`],
-          () => { if (live) tell(`Member added. The open ${live.gate} approval request was superseded by the add: request it again.`); });
+          () => { if (live) tell("This person is on the plan now. The open question has ended, so ask for approval again."); });
       }
       case "invite-member": {
         const username = value("inviteUsername");

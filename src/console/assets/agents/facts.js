@@ -15,9 +15,9 @@ export function progress(project, inbox) {
 
 /** Where an agent stands on its way: "Setup, step 2 of 8". One that works here has no way left that somebody waits for. */
 function wayOf(project, inbox, live) {
-  const done = progress(project, inbox), part = stages.indexOf(project?.stage);
+  const done = progress(project, inbox);
   if (done === null || done === 32 || !live && worksHere(inbox)) return "";
-  return `${live ? "New version · " : ""}${QUARTERS[part]}, step ${Math.max(done - 8 * part, 1)} of 8`;
+  return `${live ? "New version · " : ""}${QUARTERS[Math.floor(done / 8)]}, step ${done % 8 + 1} of 8`;
 }
 
 function nextStep(p, inbox, me) {
@@ -55,7 +55,7 @@ function state(a, s) {
   if (a.pending) {
     if (a.pending.stopped) return "A request is on hold";
     if (a.pending.you === "decide") return "Waits for you";
-    if (["only_no", "decided", "no_role"].includes(a.pending.you)) return "Waits for someone else";
+    if (["only_no", "decided", "no_role"].includes(a.pending.you)) return [a.pending.canDecide].flat().length === 0 ? "Nobody can decide it yet" : "Waits for someone else";
     return "A request is open";
   }
   if (a.here) return "Works here, in Chat";
