@@ -2187,8 +2187,8 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand);
   // `amc bring` alone only lists. What it starts, and what somebody types to say yes to skills or tool programs, signs that yes in this folder.
-  const { json, ...options } = actionCommand.opts<Record<string, unknown>>(), begins = path === "chat" || process.env.AMC_BRING_GOES_ON === "1" || (path === "mcp bring" && json !== true)
-    || (path === "bring" && actionCommand.args.length > 0) || ((path === "trust workspace" || path === "skills review") && json !== true && Object.keys(options).length === 0);
+  const { json, ...options } = actionCommand.opts<Record<string, unknown>>(), begins = path === "chat" || process.env.AMC_BRING_GOES_ON === "1" || ((path === "mcp bring" || path === "mcp review") && json !== true)
+    || (path === "bring" && actionCommand.args.length > 0) || (/^(trust workspace|skills review|skills accept)$/.test(path) && json !== true && Object.keys(options).length === 0);
   if (begins && interactiveOperator({workspace: commandRoot}).ok && (path === "chat" ? !isWorkspaceInitialized(commandRoot) : nothingSignedYet(commandRoot))) {
     const given = process.env.AMC_VAULT_PASSPHRASE;
     ensureInstantWorkspace(commandRoot, "default");

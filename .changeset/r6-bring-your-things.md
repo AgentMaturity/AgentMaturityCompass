@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-`amc bring` shows what this folder and your home folder have from Claude Code, Codex and pi: skills and commands, tool programs, helpers, hooks, rules that forbid, instruction files, old chats, settings, and values for commands. Each kind has one line with its count, how it stands, and the command that goes on. At a terminal AMC offers to go through all of it. Each step asks before it changes anything, and the files of the other program stay as they are. Until your first answer in a terminal chat on this computer, `amc chat` names this command when one of the three programs has a folder there.
+`amc bring` shows what this folder and your home folder have from Claude Code, Codex and pi: skills and commands, tool programs, helpers, hooks, rules that forbid, instruction files, old chats, settings, and values for commands. Each kind has one line with its count, how it stands, and the command that goes on. At a terminal AMC offers to go through all of it. Each step asks before it changes anything, and the files of the other program stay as they are. In a folder that you do not trust yet, AMC shows what your yes does and then asks. In a folder where you never used AMC, the first step sets AMC up there. Until your first answer in a terminal chat on this computer, `amc chat` names this command when one of the three programs has a folder there.
 
 You can read several skills, commands and helpers together and accept them with one password. AMC shows the words of each one before. In the terminal, `amc skills review` without a name goes through all that wait. `amc bring helpers` saves your own agents from Claude Code.
 
