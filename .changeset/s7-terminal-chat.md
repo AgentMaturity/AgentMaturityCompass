@@ -3,3 +3,5 @@
 ---
 
 `amc chat --continue --ai <company/model>` and `--model <name>` take the AI that you name. The chat goes on in a copy at once, one line names the chat and both AIs, and the chat until now stays as it is. The copy keeps the tools and the limits of its chat.
+
+A goal ends with its window: the round and the goal get a signed end, and the list of chats calls them finished. While `amc ask` or `amc review` runs in another window, `amc chat --continue` opens your newest chat without a question. The record names such a single question.

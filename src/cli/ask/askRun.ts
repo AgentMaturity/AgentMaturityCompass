@@ -24,7 +24,7 @@ import { WHOLE_CHAT } from "../../studio/nativeTaskNames.js";
 import { monthStop, withMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { openKeptFolder } from "../../vault/keptFolder.js";
-import { rememberNobodyHere } from "../../vault/nobodyHere.js";
+import { rememberNobodyHere, rememberOneQuestion } from "../../vault/nobodyHere.js";
 import { agentMarker, interactiveOperator } from "../../vault/operatorContext.js";
 import { unlockWithPassphraseFile } from "../../vault/passphraseFile.js";
 import { learnLocalModel } from "../../llm/companyRequest.js";
@@ -214,7 +214,8 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       const kept = openKeptFolder(folder, host.error);
       if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
     });
-    if (!person()) rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
+    if (person()) rememberOneQuestion(folder);
+    else rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
     const agentId = resolveAgentId(folder);
     told = tell === undefined ? null : tellReady(folder, agentId, tell, host.error);
     const earlier = opts.continue || opts.from !== undefined ? earlierRecord(folder, agentId, opts.from) : null;

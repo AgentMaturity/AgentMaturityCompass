@@ -106,7 +106,7 @@ function withNamedAi(options: NativeChatOptions, begun: ChatSettings, own: strin
   const { options: saved, notes } = same ? leaveUnfit(begun, provider, model!, { tools: begun.tools ?? "none", workspace, agentId: resolveAgentId(workspace) }) : { options: limitsOf(begun), notes: [] };
   return { options: { ...options, provider, session: undefined, forkFrom: sessionId, asBegun: true }, saved, copy: true, written: true,
     instead: `With its own AI it goes on as it is: amc chat --session ${sessionId}`,
-    words: [`${nameOf(workspace, sessionId)} goes on here in a copy, with ${inSentence(provider, model)}. The chat until now stays as it is, with ${inSentence(own, begun.model)}.`, ...notes].join(" ") };
+    words: [`${nameOf(workspace, sessionId).replace(/^chat/, "Chat")} goes on here in a copy, with ${inSentence(provider, model)}. The chat until now stays as it is, with ${inSentence(own, begun.model)}.`, ...notes].join(" ") };
 }
 
 /** The choices for a chat that the person named at the start. Read only after the folder is trusted. */

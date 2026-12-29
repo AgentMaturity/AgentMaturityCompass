@@ -80,6 +80,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   ANSWER_SHAPE_RESULT: "AMC compared the answer with the shape.",
   "automatic-schema-retry": "The answer had the wrong shape. AMC asked the AI once more.",
   NOBODY_AT_TERMINAL: "Nobody was at a terminal when this began.",
+  ONE_QUESTION: "A command such as amc ask asked one question here.",
   EDITOR_SHOWS_QUESTIONS: "An editor could show the questions of this chat and send the answers.",
   REASONING_MEMORY_BASELINE: "AMC recorded the starting state of an agent's memory.",
   REASONING_MEMORY_NATIVE_REMOVED: "A memory of an agent was removed.",
