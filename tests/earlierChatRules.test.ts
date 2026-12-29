@@ -1,13 +1,16 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
+import YAML from "yaml";
 import * as history from "../src/auth/humanLog.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { trustWorkspace, workspaceTrustVerdict } from "../src/security/workspaceTrust.js";
 import { changeSettings } from "../src/settings/settingsStore.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
-import { startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
+import { starterToolsText, startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { surfaceCard } from "../src/surfaces/surfaceCards.js";
-import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
+import { defaultToolsConfig, toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { THIS_COMPUTER } from "../src/you/personalFile.js";
 import { asTerminal, talk } from "./helpers/terminalChat.js";
@@ -49,6 +52,28 @@ test.each([false, true])("the opening, rules and Enforce agree with the earlier 
   const started = await chat();
   expect(started.problems).toEqual([]);
   expect(started.said).not.toContain("/rules update");
+  expect((await chat("/rules update --back", "y")).said).toContain("AMC signed the earlier rules.");
+  trustWorkspace(at.project, "command");
+  const back = await chat();
+  expect(back.said).toContain("only tries out file changes.");
+  expect(back.said.includes("rules of an earlier AMC"), "AMC keeps the list of today beside the firewall that the switch made").toBe(firewall);
+});
+
+test("a folder for regulated work says what counts there, and nothing sends its owner to looser rules", async () => {
+  enable();
+  mkdirSync(join(at.project, "amc-control-plans", "regulated-starter"), { recursive: true });
+  const now = "The signed list limits what the AI can read. AMC only tries out file changes.";
+  for (const list of [toolsConfigSchema.parse(YAML.parse(starterToolsText({}))), defaultToolsConfig()]) {
+    initToolsConfig(at.project, list);
+    trustWorkspace(at.project, "command");
+    const seen = await chat("/rules", "/status");
+    expect(seen.problems).toEqual([]);
+    expect(seen.said).not.toMatch(/earlier AMC|rules update/);
+    expect(seen.said).toContain("Your yes: The ");
+    expect(seen.said.match(/only tries out file changes\./g), "at the start and in /status").toHaveLength(2);
+    expect(seen.said.includes(now)).toBe(list.tools.allowedTools.some(tool => tool.name === "skill.load"));
+    expect((await card()).steps[0]).toEqual({ label: "Change what it may do", page: "./ai-rules", command: "rules show" });
+  }
 });
 
 test("Enforce records the review as a rules command before asking the owner", async () => {
@@ -69,8 +94,8 @@ test("the opening distinguishes a list an owner wrote and names that remain open
   trustWorkspace(at.project, "command");
   const first = await chat();
   expect(first.problems).toEqual([]);
-  expect(first.said).toContain("/rules update");
-  expect(first.said).toContain("The signed list limits what the AI can read. It cannot save files here.");
+  expect(first.said).not.toMatch(/earlier AMC|\/rules update/);
+  expect(first.said).toContain("The signed list limits what the AI can read. It cannot save files here. Some files that usually hold secrets are open.");
   expect(first.said).not.toContain("./workspace/");
   initActionPolicy(at.project, withWorkingYes(defaultActionPolicy()));
   const now = await chat();

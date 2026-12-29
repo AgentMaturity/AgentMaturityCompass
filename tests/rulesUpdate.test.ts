@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { registerRulesCommands } from "../src/cli-rules-commands.js";
-import { defaultActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { governorOutcomes } from "../src/governor/yesOutcomes.js";
 import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
@@ -181,6 +181,7 @@ test("where two owners work, the terminal shows the review and names the page wh
   enable();
   initUsersConfig({ workspace: dir, username: "ana", password: PASSWORD });
   secondOwner();
+  expect((await cli("show")).split("\n")[0]).toBe("This folder keeps the rules of an earlier AMC. amc rules update shows what would change.");
   const before = [listText(dir), policy()], seen = JSON.parse(await cli("update", "--json"));
   expect(seen).toMatchObject({ ok: false, code: "NOT_POSSIBLE", signed: false, digest: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(seen.words).toContain("The AI may then read and search every file of this folder without a question, not only ./workspace/.");
@@ -207,6 +208,19 @@ test("where two owners work and the working rules count already, the terminal sa
   expect(process.exitCode).toBe(1);
   expect(await cli("update", "--back", "--yes", back.digest)).toBe(who);
   expect([listText(dir), policy()]).toEqual(signed);
+});
+
+test.each([
+  ["regulated work", () => mkdirSync(join(dir, "amc-control-plans", "regulated-starter"), { recursive: true }), ON_PAGE],
+  ["a list that somebody wrote", changedList, "The list of tools stays as it is."],
+  ["a policy that somebody changed", () => initActionPolicy(dir, { ...defaultActionPolicy(), actions: defaultActionPolicy().actions.map(rule => rule.actionClass === "WRITE_LOW" ? { ...rule, why: "The auditor asked for it." } : rule) }),
+    "Saving or changing a file"]
+] as const)("%s is strict on purpose: AMC pushes nobody, and the review is there for whoever asks", async (_, make, words) => {
+  enable();
+  make();
+  expect(await cli("show")).toMatch(/^What an AI may do in this folder/);
+  expect(await cli("show")).toContain("Only tried out in this folder, also after a yes.");
+  expect(await cli("update")).toContain(words);
 });
 
 test("the terminal checks the owner again when a second account joins", async () => {
