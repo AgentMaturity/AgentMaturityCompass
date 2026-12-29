@@ -2,7 +2,7 @@
 import inquirer from "inquirer";
 import { openStore, readSecretFromStdinOrPrompt } from "../cli-credentials-commands.js";
 import { credentialRef } from "../credentials/credentialRef.js";
-import { keepNamedKey } from "../llm/companyKeys.js";
+import { CompanyKeyRefused, keepNamedKey } from "../llm/companyKeys.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
@@ -42,7 +42,7 @@ async function refusedHere(workspace: string, ids: readonly string[]): Promise<R
 export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDeps {
   const log = (line: string): void => { wrapLine(line, process.stdout.columns ?? null).forEach(io.log); };
   const ask: ChatSetupDeps["ask"] = (message) => orNull(async () => (await inquirer.prompt<{ answer: string }>([{ type: "input", name: "answer", message }])).answer);
-  const askSecret: ChatSetupDeps["askSecret"] = (ref) => orNull(() => readSecretFromStdinOrPrompt(credentialRef(ref)));
+  const askSecret: ChatSetupDeps["askSecret"] = (ref) => orNull(() => readSecretFromStdinOrPrompt(credentialRef(ref), "Your key:"));
   const storeCredential: ChatSetupDeps["storeCredential"] = async ({ ref, value, options }) => {
     const store = openStore({ projectDir: options.workspace, home: options.credentialsHome, file: options.credentialsFile });
     try {
@@ -77,7 +77,8 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
             if (closed !== undefined) { log(closed); return false; }
             const value = (await askSecret(ref))?.trim();
             if (!value) return false;
-            await storeCredential({ ref, value, options });
+            try { await storeCredential({ ref, value, options }); }
+            catch (error) { if (!(error instanceof CompanyKeyRefused)) throw error; log(error.message); return false; } // the list again, with the reason above it
             await store?.close();
             store = find(); // it read the keys when it was opened
             return true;
