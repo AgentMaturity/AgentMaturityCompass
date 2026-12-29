@@ -78,10 +78,10 @@ export async function pullRequestDraft(folder: string, sessionId: string, option
   if (branch === null) return stop("This folder stands on no branch. Make one for your change.", "git switch -c my-change");
   // Git reads a plus sign at the front as a forced push and a dash as an option, whatever stands around the word.
   if (/[\p{Cc}\p{Cf}]/u.test(branch) || !/^[\p{L}\p{N}]/u.test(branch)) return stop("The name of this branch begins with a special sign or holds hidden ones, so AMC writes no command with it. Give the branch another name first.", "git branch -m my-change");
-  if (base === null ? /^(main|master)$/.test(branch) : base === `origin/${branch}`) return stop(`You are on the main branch, ${line(branch)}. A pull request needs a branch of its own. This command makes one that holds your commit.`, "git switch -c my-change");
-  if (read === null) return stop("This folder has no address of a server yet. Copy the title and the text.");
+  if (base === null ? /^(main|master)$/.test(branch) : base === `origin/${branch}`) return stop(`You are on the main branch, ${line(branch)}. Others look at a change on a branch of its own, before it goes into the main one. This command makes one that holds your commit.`, "git switch -c my-change");
+  if (read === null) return stop("This folder has no address of a server yet, so there is no place to send to.");
   const place = placeOf(read);
-  if (place === null) return stop("AMC opens this page only for GitHub and GitLab. Copy the title and the text, and open your server yourself.", `git push -u origin ${quoted(branch)}`);
+  if (place === null) return stop("AMC sends a branch by itself only for GitHub and GitLab. This command sends yours. Then open the page of your server yourself.", `git push -u origin ${quoted(branch)}`);
   // The branch must go where the page is. Git can hold a second address for sending.
   const goes = sent === null ? null : placeOf(sent);
   if (goes === null || pageOf(goes, branch) !== pageOf(place, branch)) return stop("Git reads from one server here and sends to another. Look at the addresses first, then send the branch yourself.", "git config --get-regexp '^remote\\.origin\\.'");
