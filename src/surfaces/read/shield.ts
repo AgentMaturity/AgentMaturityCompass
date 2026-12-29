@@ -38,8 +38,8 @@ function testing({ workspace, agentId, person, chatAi }: Look): { readonly step:
   if (set) return { step: { label: "Test it", run: "shield", command: named }, facts: [{ label: "Asks", value: `${set}, through the gateway of AMC` }, { label: "Questions", value: `${questions()}, without tools or files` }], note: "" };
   if (person === null) return { step: { label: "Test it", page: `./assurance?agent=${encodeURIComponent(agentId)}`, command: named }, facts: [], note: "" };
   const ai = aiForTest({ workspace, agentId, ...(person === undefined ? {} : { person }) }, chatAi);
-  // ponytail: "?ask=ai" opens the list of AIs in the chat. No AI is taken by itself here.
-  if (ai === null) return { step: { label: "Choose an AI", page: `./chat?agent=${encodeURIComponent(agentId)}&ask=ai`, command: `${named} --ai <company/name>` }, facts: [],
+  // "ask=ai" opens the list of AIs, and "surface=shield" this card beside the chat, for a page without a chat. No AI is taken by itself here.
+  if (ai === null) return { step: { label: "Choose an AI", page: `./chat?agent=${encodeURIComponent(agentId)}&surface=shield&ask=ai`, command: `${named} --ai <company/name>` }, facts: [],
     note: chatAi === undefined ? " Choose the AI that answers as this agent first." : ` AMC cannot test ${chatAi.model}. Choose an AI with a key, or one on this computer.` };
   const { name, where } = whoAnswers(workspace, ai);
   return { step: { label: "Test it", run: "shield", command: `${named} --ai ${ai.provider}/${ai.model}`, ai }, facts: [{ label: "Asks", value: name }, { label: "Where", value: where }, { label: "Questions", value: `${questions()}, without tools or files` }], note: "" };

@@ -195,11 +195,13 @@ async function askAbout(_, __, api) {
 
 export const cardActs = { surface: openCard, "surface-shut": leave, "surface-run": run, "surface-ask": askAbout };
 
-/** "./chat?surface=score", from Find on another page. The address loses it, so that a reload does not open it again. */
+/** "./chat?surface=score", from Find on another page. "ask=ai" opens the list of AIs too. The address loses both, so that a reload does not open them again. */
 export function cardOfAddress(api) {
-  const params = new URLSearchParams(location.search), wanted = params.get("surface");
+  const params = new URLSearchParams(location.search), wanted = params.get("surface"), asks = params.get("ask") === "ai";
   if (wanted === null) return;
   params.delete("surface");
+  params.delete("ask");
   history.replaceState(history.state, "", params.size > 0 ? `?${params}` : location.pathname);
   openCard(wanted, undefined, api);
+  if (asks) document.querySelector('.c-bar [data-act="who"]')?.click();
 }
