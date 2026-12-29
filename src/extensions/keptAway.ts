@@ -15,7 +15,7 @@ export async function keptAwayByHooks(workspace: string, agentId: string, paths:
   for (const [index, path] of paths.entries()) {
     const folder = openFolderAround(workspace, agentId, path), callId = `named-file-${index + 1}`;
     const call: ToolExecution = { token: callId, callId, rootCallId: callId, parentToken: null, agentId, workspace, actionClass: "READ_ONLY", requestedMode: "EXECUTE", effectiveMode: "EXECUTE",
-      ...(folder === null ? { name: statSync(path).isDirectory() ? "ls" : "fs.read", arguments: { path: relative(workspace, path) || "." } } : { name: FOLDER_TOOL, arguments: { folder, file: relative(folder, path) || "." } }) };
+      ...(folder === null ? { name: statSync(path).isDirectory() ? "ls" : "fs.read", arguments: { path: relative(workspace, path) || "." } } : { name: FOLDER_TOOL, arguments: { folder: folder.root, file: relative(folder.root, folder.real) || "." } }) };
     await hooks.prepare(call);
     if (hooks.guard(call) !== undefined) away.add(path);
   }

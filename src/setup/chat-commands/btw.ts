@@ -11,7 +11,7 @@ import type { ChatCommand, ChatCommandView } from "./command.js";
 import { answerText } from "./copy.js";
 
 /** The switches of the chat that a side question takes too: which AI, where it is, which key, and how long an answer may be. */
-const ROUTE = ["--provider", "--model", "--base-url", "--credential", "--credentials-home", "--credentials-file", "--max-tokens"];
+const ROUTE = ["--provider", "--model", "--base-url", "--credential", "--credentials-home", "--credentials-file", "--max-tokens", "--context-window"];
 const THINKING = ["--effort", "--thinking", "--reasoning-effort", "--thinking-budget"];
 const AS_IT_WAS = "This chat goes on as it was.";
 

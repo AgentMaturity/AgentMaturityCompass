@@ -71,10 +71,10 @@ export const isSetupLine = (line: string): boolean => { const text = stripVTCont
  * a step whose size nobody measured, or a short form that was not needed.
  */
 function shorterWords(notice: string): string | null {
-  if (/^prompt measured .*; \d+ tool output\(s\) pruned/.test(notice)) return "AMC made the older part of this chat shorter, so that the AI can go on. Your own messages stay word for word.";
+  if (/^prompt measured .*; (?:[1-9]\d* tool output\(s\) pruned|\d+ tool output\(s\) pruned, 1 summary)/.test(notice)) return "AMC made the older part of this chat shorter, so that the AI can go on. Your own messages stay word for word.";
   if (notice.endsWith("; asking once more")) return "This chat was too long for this AI. AMC made the older part shorter and asks again.";
   if (/^\d+ older picture\(s\) left /.test(notice)) return "Older pictures left the memory of the AI, so that the new ones fit.";
-  const full = /^prompt measured (\d+) of (\d+) declared tokens; nothing was eligible/.exec(notice);
+  const full = /^prompt measured (\d+) of (\d+) declared tokens; (?:nothing was eligible|0 tool output)/.exec(notice);
   if (full === null) return null;
   const share = Math.round(Number(full[1]) / Number(full[2]) * 100);
   return `${share > 100 ? "This chat is longer than this AI can hold at once, so the AI no longer sees its beginning." : `This chat fills ${share}% of what this AI can hold at once.`

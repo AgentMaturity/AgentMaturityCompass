@@ -252,16 +252,18 @@ export function watchedChange(workspace: string, sessionId: string): string | nu
     .filter(event => event.event_type === "audit" && meta(event).kind === VERIFICATION_CHANGED_KIND);
   if (rows.length === 0) return null;
   const files = new Set<string>();
-  let more = 0;
+  let incomplete = false;
   for (const row of rows) {
     const read = readText(workspace, row);
     let listed: z.infer<typeof watchedFiles> | null = null;
     try { listed = watchedFiles.parse(JSON.parse("text" in read ? read.text : "")); } catch { /* The names are not in the record any more. The sentence stands without them. */ }
     listed?.paths.forEach(path => files.add(path));
-    more += listed?.more ?? 0;
+    if (!listed || listed.more > 0) incomplete = true;
   }
-  const named = [...files].slice(0, 5), rest = files.size - named.length + more;
-  return escapeTerminalControls(`Files that you asked AMC to watch changed during the goal${named.length === 0 ? "" : `: ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`}. Read them before you rely on the checks.`);
+  const named = [...files].slice(0, 5).map(path => path.replaceAll("\n", "\\n").replaceAll("\t", "\\t"));
+  const rest = files.size - named.length;
+  const others = incomplete ? " and others" : rest > 0 ? ` and ${rest} more` : "";
+  return escapeTerminalControls(`Files that you asked AMC to watch changed during the goal${named.length === 0 ? "" : `: ${named.join(", ")}${others}`}. Read them before you rely on the checks.`);
 }
 
 /** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. A check of the folder that failed is what /show opens first. `most`: only so many lines of each step (the key for the steps). */

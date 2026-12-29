@@ -92,3 +92,24 @@ test("a message takes the words of a file along from a folder that is open for i
   policy.valid = false;
   stays("port.txt", "worker");
 });
+
+test("both file options keep a neighbouring folder's media and closed names out of the question", () => {
+  const workspace = join(at.project, "work"), root = join(at.project, "other");
+  for (const folder of [workspace, root]) mkdirSync(folder);
+  Object.assign(policy, { root, valid: true });
+  for (const name of ["report.PDF", "shot.png", "private.txt", "plain.txt", ".ENV"]) writeFileSync(join(root, name), "example words");
+  writeFileSync(join(root, "copy.txt"), "%PDF-1.4\ncontents");
+  symlinkSync(join(root, "report.PDF"), join(root, "link.txt"));
+  writeFileSync(join(at.project, "elsewhere"), "other words");
+  symlinkSync(join(at.project, "elsewhere"), join(root, "away"));
+  const file = (name: string) => attachMentionedFiles(workspace, "read", ["../other/" + name], undefined, "worker");
+  for (const name of ["report.PDF:1", "shot.png:1", "link.txt", "copy.txt:2", "private.txt", ".ENV", "away"]) {
+    expect.soft(file(name), name).toMatchObject({ prompt: "read", pictures: [], refused: [expect.stringContaining("Not attached")] });
+    const mention = "read @../other/" + name;
+    expect.soft(attachMentionedFiles(workspace, mention, [], undefined, "worker").prompt, name).toBe(mention);
+  }
+  expect(file("").prompt).not.toContain("private.txt");
+  expect(file("plain.txt:1").prompt).toContain("example words");
+  policy.valid = false;
+  expect(file("plain.txt:1").prompt).toBe("read");
+});
