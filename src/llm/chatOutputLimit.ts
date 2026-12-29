@@ -1,6 +1,6 @@
 import { roomInFolder } from "../budgets/answerRoom.js";
 import { lookupModelPrice } from "../product/modelPricing.js";
-import { abilitiesOf } from "./modelAbilities.js";
+import { abilitiesOf, CUT_THE_ANSWER } from "./modelAbilities.js";
 import { claudeVersion } from "./providers/anthropicThinkingDefaults.js";
 
 /** The most output tokens one chat answer may ask for, in the terminal and in Studio. Thinking counts as output. */
@@ -42,15 +42,16 @@ const CHOSEN_TOKENS: Readonly<Record<string, number>> = { short: 2048, medium: 8
 
 /**
  * The output tokens one chat answer gets when nobody typed a number: the length that the person chose, or the room for the
- * level of thinking. At most what the model can write, a quarter of what it reads at once where the company's list says that
- * number, so that the chat itself has room too, and what the signed numbers of the folder leave.
+ * level of thinking. At most what the model can write, a quarter of what it reads at once where somebody said that number,
+ * so that the chat itself has room too, and what the signed numbers of the folder leave. A program that ends an answer where
+ * its memory ends refuses no question for the room of its answer, so there it is half.
  */
 export function chatMaxTokens(provider: string, model: string | null, place?: AnswerPlace): number {
   if (provider === "ondevice") return 1024;
   if (provider === "stub") return STAND_IN_TOKENS;
   if (model === null) return UNKNOWN_MODEL_TOKENS;
-  const said = abilitiesOf(provider, model), quarter = said?.reads ? Math.floor(said.reads / 4) : Infinity;
-  const longest = Math.min(said?.longest ?? lookupModelPrice(model)?.maxOutputTokens ?? byName(provider, model), quarter);
+  const said = abilitiesOf(provider, model), part = said?.reads ? Math.floor(said.reads / (CUT_THE_ANSWER.includes(provider) ? 2 : 4)) : Infinity;
+  const longest = Math.min(said?.longest ?? lookupModelPrice(model)?.maxOutputTokens ?? byName(provider, model), part);
   const folder = place === undefined ? Infinity : roomInFolder(place.workspace, place.agentId, { provider, model }, USUAL_TOKENS);
   const chosen = hasOwnLength(provider) ? undefined : CHOSEN_TOKENS[String(place?.length)];
   return Math.min(chosen ?? roomFor(place?.effort), longest, folder);

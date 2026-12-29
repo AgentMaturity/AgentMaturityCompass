@@ -10,10 +10,11 @@
  */
 import { AGENT_INSTRUCTIONS_MAX_BYTES, readSignedAgentContextPlugin, withoutPlaceholders } from "../prompt/agentContextPluginFile.js";
 import { readPromptPackSnapshot } from "../prompt/promptPackSnapshot.js";
+import { USUAL_INSTRUCTION } from "../prompt/promptTemplates.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 /** `amc acp`'s own default system prompt (src/acp/acpCli.ts), kept when no pack is loaded. */
-export const NATIVE_DEFAULT_SYSTEM_PROMPT = "You are a careful assistant.";
+export const NATIVE_DEFAULT_SYSTEM_PROMPT = USUAL_INSTRUCTION;
 
 export interface NativeTaskContext {
   /** The composed system prompt, or null when nothing was loaded (the child keeps its default). */

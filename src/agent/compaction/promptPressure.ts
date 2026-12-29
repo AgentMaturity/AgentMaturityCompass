@@ -1,5 +1,6 @@
 /** Provider-reported prompt pressure and reviewed, exact-route compaction settings. */
 import { z } from "zod";
+import { CUT_THE_ANSWER } from "../../llm/modelAbilities.js";
 import { parseModelMetadataSnapshot } from "../../llm/modelCatalog.js";
 import type { TokenUsage } from "../../session/sessionTypes.js";
 import { PROMPT_TOKENS_FORMULA, promptTokensFor } from "../../session/surfaceCompactionValidation.js";
@@ -60,8 +61,6 @@ function selectedSettings(input: Partial<CompactionConfig>, route: Selection): P
 /** HL-18: how a catalogued route's default reserve is applied; `smaller-of` only under the eval `compaction-smaller-of` switch. */
 export type CompactionRule = "reserve" | "smaller-of";
 const DEFAULT_RESERVE_TOKENS = 16384;
-/** These programs end an answer where their memory ends. Everybody else refuses a question that does not fit beside the room for its answer. */
-const CUT_THE_ANSWER: readonly string[] = ["ollama", "lmstudio", "llamacpp"];
 
 /** The answer limit in a request's params, by the name each provider gives it. */
 function answerLimit(params: Record<string, unknown> | undefined): number {

@@ -71,9 +71,9 @@ describe("the native-task loader (P2-37)", () => {
     expect(anthropic.systemPrompt).toBe(`${pack.providerFiles.anthropic.system}\n\n${plugin.text}`);
     expect(anthropic.loaded[0]).toMatch(/^prompt-pack:[0-9a-f]{64}$/);
     const device = loadNativeTaskContext({ workspace: root, agentId: "default", provider: "ondevice", regulated: true });
-    expect(device.systemPrompt).toContain("Instruction format: OpenAI");
+    expect(device.systemPrompt).toContain("AMC Northstar Prompt (openai_northstar_");
     expect(device.systemPrompt).not.toContain("Provider: Openai");
-    expect(anthropic.systemPrompt).toContain("Instruction format: Anthropic");
+    expect(anthropic.systemPrompt).toContain("AMC Northstar Prompt (anthropic_northstar_");
     expect(loadNativeTaskContext({ workspace: root, agentId: "default", provider: "openai", regulated: false }).systemPrompt)
       .toBe(`${pack.providerFiles.openai.systemMessage}\n\n${plugin.text}`);
   });

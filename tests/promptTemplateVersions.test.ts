@@ -10,6 +10,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
 
 /**
+ * Version 3 is for a person who asks: an ordinary question gets an ordinary answer. The versions before keep their words.
  * S-10: the prompt asked for evidence references in every answer, so a model put invented ones into a made-up example.
  * Version 2 of the templates makes the exception. The text of version 1 stays as it is, because a signed policy that
  * names it, and every approval bound to a pack built from it, rest on those words.
@@ -38,24 +39,34 @@ afterAll(() => {
   rmSync(workspace, { recursive: true, force: true });
 });
 
-test("a new workspace asks for evidence in every provider's prompt, but not for a made-up example", () => {
+test("a new workspace asks for plain answers, and for evidence where a request asks for it", () => {
   const built = buildPromptPackForApi({ workspace, agentId: "default" });
   for (const text of texts(built.providerFiles)) {
-    expect(text).toMatch(/^AMC Northstar Prompt \([a-z]+_northstar_v2\)\n/);
-    expect(contract(text)).toEqual([...VERSION_1, EXCEPTION]);
+    expect(text).toMatch(/^AMC Northstar Prompt \([a-z]+_northstar_v3\)\nMission: .+\nHow to work:\n- Answer what the person asks/);
+    expect(text).not.toMatch(/Allowlisted|schemaId:|Continuous recurrence|\n\n/);
+    expect(text.split("\n").slice(-5)).toEqual(["When a request asks for evidence, for an audit or for the format amc.output.v1:", ...VERSION_1.slice(1), EXCEPTION]);
+    for (const rule of built.pack.northstar.constraints) expect(text).toContain(`- ${rule}`);
   }
   expect(verifies(promptLatestPackPath(workspace, "default")).ok).toBe(true);
 });
 
+test("a policy that refuses claims without evidence tells the AI so for every answer", () => {
+  const current = loadPromptPolicy(workspace), strict = structuredClone(current);
+  strict.promptPolicy.truth.enforcementMode = "ENFORCE";
+  promptPolicyApplyForApi({ workspace, policy: strict, reason: "evidence in every answer", actor: "test-owner" });
+  for (const text of texts(buildPromptPackForApi({ workspace, agentId: "default" }).providerFiles)) expect(text.split("\n").at(-5)).toBe("In every answer:");
+  promptPolicyApplyForApi({ workspace, policy: current, reason: "as before", actor: "test-owner" });
+});
+
 test("a workspace whose signed policy names version 1 keeps that text to the letter until its owner names version 2, and the old pack still verifies", () => {
   const current = loadPromptPolicy(workspace), kept = join(workspace, "version-1.amcprompt");
-  const policy = JSON.parse(JSON.stringify(current).replaceAll("_northstar_v2", "_northstar_v1")) as typeof current;
+  const named = (version: string) => JSON.parse(JSON.stringify(current).replaceAll("_northstar_v3", `_northstar_${version}`)) as typeof current, policy = named("v1");
   promptPolicyApplyForApi({ workspace, policy, reason: "a policy of an earlier build", actor: "test-owner" });
   const old = buildPromptPackForApi({ workspace, agentId: "default" });
   for (const text of texts(old.providerFiles)) expect(contract(text)).toEqual(VERSION_1);
   writeFileSync(kept, readFileSync(promptLatestPackPath(workspace, "default")));
 
-  promptPolicyApplyForApi({ workspace, policy: current, reason: "take the new wording", actor: "test-owner" });
+  promptPolicyApplyForApi({ workspace, policy: named("v2"), reason: "take the new wording", actor: "test-owner" });
   const now = buildPromptPackForApi({ workspace, agentId: "default" });
   // Nothing else in the prompt differs between the two versions.
   expect(texts(now.providerFiles).map(text => text.replace("_northstar_v2", "_northstar_v1").replace(`${EXCEPTION}\n`, ""))).toEqual(texts(old.providerFiles));
