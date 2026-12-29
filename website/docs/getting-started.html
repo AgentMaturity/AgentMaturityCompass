@@ -102,7 +102,7 @@ pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</co
         <p><code>npm link</code> makes the <code>amc</code> command available everywhere. Either way, check it:</p>
         <pre><code>amc --version
 amc doctor</code></pre>
-        <p>In this checkout, <code>amc --version</code> prints <code>2.0.0</code>. In a folder AMC has not set up yet, <code>amc doctor</code> checks only the install and ends with "CLI install checks passed".</p>
+        <p>In this checkout, <code>amc --version</code> prints <code>2.0.0</code>. In a folder AMC has not set up yet, <code>amc doctor</code> checks only the install and says “AMC passed the installation checks.”</p>
         <div class="callout callout-orange">
           <strong>The one-line installers give an older version.</strong>
           <p><code>curl -fsSL https://agentmaturity.co/install.sh | sh</code>, the PowerShell installer and npm all install the published 1.1.1 release. It has no menu, no A4 Forge and no Claude Code or Codex sign-in. Use the source build above to follow this guide.</p>
@@ -116,10 +116,11 @@ amc doctor</code></pre>
         <ul>
           <li><strong>Chat here in the terminal.</strong> Choose an AI and ask a question.</li>
           <li><strong>Chat with an AI in my browser.</strong> Open a private local chat.</li>
+          <li><strong>Set up file edits and commands (asks you first).</strong> AMC says what changes and asks you to confirm. An AI can then ask you for edits and commands in this folder.</li>
           <li><strong>Watch Claude Code or Codex.</strong> If one of them is installed, AMC offers to watch it, or to sign in to it first. Sign-in happens in the vendor's own tool; AMC never sees a password, token or plan. <code>amc login status</code> shows where each one stands.</li>
           <li><strong>Try made-up answers (no account or key needed).</strong> The replies come from the built-in stand-in model, which gives canned answers, so the chat says nothing about a real agent.</li>
-          <li><strong>Give an agent a job.</strong> Opens the project form in AMC.</li>
-          <li><strong>Open AMC in my browser.</strong> This choice appears in Pro or when AMC is already running.</li>
+          <li><strong>Give an agent a job.</strong> Opens the five questions for a new plan in your browser.</li>
+          <li><strong>Open AMC in my browser.</strong> This line appears while AMC is running, or when you set <strong>How much you see</strong> to <strong>Pro</strong> in the settings.</li>
           <li><strong>Score this folder (no score yet).</strong> Scores the folder from the records AMC has. In a new folder it is empty, and the menu says so.</li>
         </ul>
 
@@ -134,7 +135,7 @@ amc doctor</code></pre>
         <p>The <a href="../a4.html">A4 Forge page</a> walks through each step and who signs it off.</p>
 
         <h2 id="console">Open AMC</h2>
-        <p>Type <code>amc menu</code> and choose <strong>Give an agent a job</strong>. The guided trial requires a local owner on this computer. Run <code>amc account</code> in the project folder. Use its private link to make your account and pair an authenticator.</p>
+        <p>The guided trial requires a local owner on this computer. Run <code>amc account</code> in the project folder. Use its private link to make your account and pair an authenticator. Then open <strong>More</strong> on Home and choose <strong>Try a guided example</strong>.</p>
         <p>Choose <strong>Find a pack</strong>. Type “timetable”. Select <strong>Higher Education</strong> in the results, then choose <strong>Use this example</strong>. Review the job, choose a sample reply and compare the result with the original timetable. A phrase can match even when the reply misses a booking conflict.</p>
         <p>For a manual start, run <code>amc up</code>. Use the chat link within ten minutes. For an account, type <code>amc account</code>. Only if the sign-in page offers a command, replace <code>&lt;you&gt;</code> with your username and run the second line without the leading <code>#</code>.</p>
         <pre><code>amc up

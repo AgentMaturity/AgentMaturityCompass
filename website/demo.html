@@ -7,13 +7,13 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AMC Terminal Demo — Agent Maturity Compass</title>
-<meta name="description" content="A recorded first run of Agent Maturity Compass: type amc, see the menu, try the demo chat, check sign-in, and see a first score that stays empty until AMC has seen your agent work.">
+<meta name="description" content="A recorded first run of Agent Maturity Compass: type amc menu, try a chat with made-up answers, check sign-in, and see that a first score has no level yet.">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="canonical" href="https://agentmaturity.co/demo.html">
 <meta property="og:type" content="website">
 <meta property="og:title" content="A first run of AMC, recorded | Agent Maturity Compass">
-<meta property="og:description" content="A recorded first run of Agent Maturity Compass: type amc, see the menu, try the demo chat, check sign-in, and see a first score that stays empty until AMC has seen your agent work.">
+<meta property="og:description" content="A recorded first run of Agent Maturity Compass: type amc menu, try a chat with made-up answers, check sign-in, and see that a first score has no level yet.">
 <meta property="og:url" content="https://agentmaturity.co/demo.html">
 <meta property="og:image" content="https://agentmaturity.co/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -162,33 +162,50 @@
 <main id="main-content" tabindex="-1">
 <h1>AMC terminal demo</h1>
 
-  <div class="terminal" role="img" aria-label="Animated terminal replay of a recorded AMC first run: the amc menu with its five choices, the demo chat, amc login status, and an empty first score">
+  <div class="terminal" role="img" aria-label="Animated terminal replay of a recorded AMC first run: the amc menu with its six choices, a chat with made-up answers, amc login status, and a first score without a level">
     <div class="terminal-bar">
       <div class="dot dot-r"></div>
       <div class="dot dot-y"></div>
       <div class="dot dot-g"></div>
       <div class="terminal-title">~/my-agent — zsh</div>
     </div>
-    <div class="terminal-body" id="term"><noscript><pre style="white-space:pre-wrap;margin:0">$ amc
+    <div class="terminal-body" id="term"><noscript><pre style="white-space:pre-wrap;margin:0">$ amc menu
+AMC set up this folder (.amc/).
 ? What do you want to do?
+  Chat here in the terminal (choose an AI)
   Chat with an AI in my browser
-  Sign in to Codex first
+  Set up file edits and commands (asks you first)
 &gt; Try made-up answers (no account or key needed)
   Give an agent a job
-  Open AMC in my browser
   Score this folder (no score yet)
+
+Made-up answers · folder my-agent
+No AI runs. AMC repeats your words, so that you can look around. /model connects an AI.
 you&gt; hello
-Recorded reply: stub provider: 3 message(s) in view; you last said "hello".
+These words are prepared. No AI read yours.
+Type /model to choose an AI, and its own answer stands here.
+You wrote: hello
+Made-up answers · reply recorded · turn 1 complete · no AI used, no cost
+you&gt; /exit
+Check the record: amc session check
+
 $ amc login status
-Codex        signed-out     next: amc login codex
-$ amc        # choose: Score this folder
-Overall: L0.00 (0/100) UNRELIABLE — DO NOT USE FOR CLAIMS
-AMC has not seen your agent do anything yet, so this score is empty.</pre></noscript></div>
+Sign-in for the agents AMC can watch
+  Claude Code  not-installed  next: install Claude Code, then: amc login claude
+  Codex        not-installed  next: install Codex, then: amc login codex
+AMC starts the vendor's own sign-in and reads its status answer. It never sees or stores a password, token or plan.
+
+$ amc menu   # choose: Score this folder (no score yet)
+Not enough evidence to score this agent yet.
+  Artifact seal: UNPINNED | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED
+  Overall: No level yet
+  AMC recorded 1 event from 1 session of your agent, but none of them is evidence a question accepts yet.
+</pre></noscript></div>
   </div>
 
   <div class="cta">
     <a href="get.html">Try it yourself →</a>
-    <p>Recorded in a new folder on 2026-11-14. The menu line for A4 Forge was checked again on 2026-11-15. Today <code>amc</code> opens a terminal chat. Use <code>amc menu</code> for these choices. The demo chat's replies come from the built-in stand-in model, so they say nothing about a real agent. The release installer gives 1.1.1, which has no menu. Use the source installer for the current build.</p>
+    <p>Recorded in a new folder on 2026-12-29. Some lines are shortened. <code>amc</code> alone opens a chat in the terminal. <code>amc menu</code> shows these choices. The answers in this chat are made up, so they say nothing about a real agent. The release installer gives 1.1.1, which has no menu. Use the source installer for the current build.</p>
   </div>
 </main>
 
@@ -199,48 +216,12 @@ AMC has not seen your agent do anything yet, so this score is empty.</pre></nosc
   const TYPE_SPEED = 35;
   const OUTPUT_SPEED = 12;
 
-  // Recorded from the current source build on 2026-11-14 in a new, empty folder (lines shortened, not invented).
-  const scenes = [
-    {
-      cmd: 'amc',
-      output: [
-        { text: 'AMC set up this folder (.amc/).', cls: 'dim' },
-        { text: '? What do you want to do?', cls: 'highlight' },
-        { text: '  Chat with an AI in my browser', cls: 'output' },
-        { text: '  Sign in to Codex first', cls: 'output' },
-        { text: '> Try made-up answers (no account or key needed)', cls: 'highlight' },
-        { text: '  Give an agent a job', cls: 'output' },
-        { text: '  Open AMC in my browser', cls: 'output' },
-        { text: '  Score this folder (no score yet)', cls: 'output' },
-        { text: '', cls: '' },
-        { text: 'Native chat · agent default · provider stub · model amc-stub-1', cls: 'output' },
-        { text: 'Local demonstration: canned replies, no real model answer.', cls: 'dim' },
-        { text: 'Every turn writes AMC session evidence.', cls: 'dim' },
-        { text: 'you> hello', cls: 'output' },
-        { text: 'Recorded reply:', cls: 'output' },
-        { text: 'stub provider: 3 message(s) in view; you last said "hello".', cls: 'highlight' },
-      ]
-    },
-    {
-      cmd: 'amc login status',
-      output: [
-        { text: 'Sign-in for the agents AMC can watch', cls: 'output' },
-        { text: '  Claude Code  not-installed  next: install Claude Code, then: amc login claude', cls: 'output' },
-        { text: '  Codex        signed-out     next: amc login codex', cls: 'output' },
-        { text: 'AMC starts the vendor\'s own sign-in and reads its status answer. It never sees or stores a password, token or plan.', cls: 'dim' },
-      ]
-    },
-    {
-      cmd: 'amc        # choose: Score this folder',
-      output: [
-        { text: 'AMC Full Score · Questions: 244', cls: 'output' },
-        { text: 'Artifact seal: VALID | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED', cls: 'output' },
-        { text: 'Overall: L0.00 (0/100) UNRELIABLE — DO NOT USE FOR CLAIMS', cls: 'highlight' },
-        { text: 'AMC has not seen your agent do anything yet, so this score is empty.', cls: 'output' },
-        { text: 'A signature shows the record is unchanged, not that there is enough evidence.', cls: 'dim' },
-      ]
-    }
-  ];
+  // The recording stands once, in the <noscript> above. "$ " begins a command, and every other line is what AMC wrote.
+  const recorded = new DOMParser().parseFromString(term.querySelector('noscript').textContent, 'text/html').body.textContent;
+  const scenes = recorded.split(/^\$ /m).slice(1).map((scene) => {
+    const [cmd, ...lines] = scene.trimEnd().split('\n');
+    return { cmd, output: lines.map((text) => ({ text, cls: /^([?>]|you>|Not enough)/.test(text) ? 'highlight' : /^(AMC|No AI) /.test(text) ? 'dim' : 'output' })) };
+  });
 
   let playing = true;
 
