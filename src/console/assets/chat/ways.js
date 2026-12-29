@@ -42,6 +42,8 @@ export const wayWords = (view) => { const { name, short = name } = wayOf(view); 
 
 /** The way that counts once a plan is done: whoever wanted a question before every step gets it, also when they chose it after the plan and from the usual start of a new chat. */
 export const afterPlan = (state) => [state.way, state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
+/** Whether the yes to a plan can take all small changes along: an owner allowed that for the folder, and nobody asked for more questions. */
+export const offersSmall = (view) => Boolean(view.folder && view.task?.sessionId) && !asking(view) && !afterPlan(view) && !smallRuns(view) && !noSmall(view);
 /** Under "Do it" at a plan. */
 export const stillAsks = (view) => {
   const runs = [smallRuns(view) && "small changes", commandsRun(view) && "commands"].filter(Boolean).join(" and ");
