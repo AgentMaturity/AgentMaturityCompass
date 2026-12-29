@@ -230,12 +230,19 @@ export async function recheck(_, __, api) {
   }
 }
 
+let later; // the look at the rules that waits for the end of an answer
 /** An owner can change the rules of this folder on another page or in the terminal while this page is open. The page reads them again, and the
- *  chat with them: a chat can go on under a list where only the questions about commands changed, and AMC says that in the chat. */
+ *  chat with them: a chat can go on under a list where only the questions about commands changed, and AMC says that in the chat.
+ *  While the AI writes, this waits for the end of its answer. */
 export async function rulesAgain(api) {
   const free = () => { const { state } = api; return !state.signedOut && !state.readOnly && !state.stale && !state.pending && !state.changing && !state.steering && !state.sent
     && !state.two && !now(state).busy && !Object.values(state.decisions ?? {}).some(({ sending }) => sending); };
-  if (document.hidden || !free()) return;
+  clearTimeout(later);
+  if (document.hidden) return;
+  if (!free()) {
+    if (now(api.state).busy) later = setTimeout(() => void rulesAgain(api).catch(() => undefined), 500);
+    return;
+  }
   const { chat, setup, can: { scope: was } } = api.state, can = await options();
   if (!free() || api.state.chat !== chat || can.scope?.digest === was?.digest && can.scope?.ready === was?.ready) return;
   const start = !chat && setup ? await sameSetup(api, can, setup) : {};
