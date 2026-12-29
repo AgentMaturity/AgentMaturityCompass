@@ -30,7 +30,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a private chat", { ti
       await note(page).waitFor();
       expect(await note(page).innerText()).toContain("The words of this chat go when you end it. Until then they stand sealed on this computer, as in every chat.");
       await picture(page, "private-new-1440-dark");
-      await button(page, "How the AI works in this chat").click();
+      await button(page, "How the AI works in this chat Tune").click();
       await box(page).getByRole("link", { name: "All settings" }).waitFor();
       expect(await box(page).getByRole("button", { name: "Use for all new chats" }).count()).toBe(0); // it is never a usual choice
       await page.keyboard.press("Escape");

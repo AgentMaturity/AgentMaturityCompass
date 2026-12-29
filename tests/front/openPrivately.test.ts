@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -9,7 +9,9 @@ import { chatAtTerminal } from "../../src/cli-account-commands.js";
 import { listenerProof, openPrivately, verifiedStudio } from "../../src/setup/openPrivately.js";
 import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
 import { initWorkspace } from "../../src/workspace.js";
-import { ensureAdminToken, writeStudioState } from "../../src/studio/studioState.js";
+import { ensureAdminToken, readAdminToken, writeStudioState } from "../../src/studio/studioState.js";
+import { folderState } from "../../src/workspaces/knownFolders.js";
+import { studio } from "./studio.js";
 
 test("the Mac opener receives a link only on stdin, and never over SSH", async () => {
   const dir = mkdtempSync(join(tmpdir(), "open-"));
@@ -30,9 +32,17 @@ printf "%s" "$XAUTHORITY $XDG_CURRENT_DESKTOP $SECRET" > "$PATH/display"
   expect(readFileSync(join(dir,"display"),"utf8")).toBe("cookie GNOME ");
 });
 
-test("another listener gets neither the link nor the admin credential", async () => {
-  const workspace = mkdtempSync(join(tmpdir(),"port-"));
+const hour = 3_600_000;
+function datePass(workspace: string, issuedTs: number): void {
+  const path = join(workspace, ".amc/studio/admin.token.meta.json");
+  const meta = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...meta, issuedTs, expiresTs: issuedTs + hour }));
+}
+
+test.each([0, 2])("another listener gets neither the link nor the admin credential after %i hours", async hours => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(),"port-")));
   const token = ensureAdminToken(workspace);
+  datePass(workspace, Date.now() - hours * hour);
   let received = "";
   const server = createServer((req,res) => { received += JSON.stringify([req.url, req.headers]); res.end('{"ok":true}'); });
   await new Promise<void>(done => server.listen(0,"127.0.0.1",done));
@@ -46,6 +56,61 @@ test("another listener gets neither the link nor the admin credential", async ()
     expect(received.includes(token) || received.includes("#start")).toBe(false);
   } finally { server.close(); }
 });
+
+test("the terminal recognizes Studio after two hours and the start pass lasts one hour", async () => {
+  const f = await studio();
+  const { workspace, base } = f, port = Number(new URL(base).port);
+  const status = async (path: string, token: string) => (await fetch(base + path, { headers: { "x-amc-admin-token": token } })).status;
+  try {
+    writeStudioState(workspace, { pid: process.pid, apiPort: port, host: "127.0.0.1", gatewayPort: 0, proxyPort: 0,
+      dashboardPort: 0, startedTs: Date.now(), vaultUnlocked: true, untrustedConfig: false, currentAgent: "default", logFile: "" });
+    const token = ensureAdminToken(workspace);
+    const paths = ["/auth/me", "/users"];
+    for (const path of paths) expect(await status(path, token)).toBe(200);
+    expect(await verifiedStudio(workspace)).toEqual({ base, links: true });
+    const issuedTs = Date.now() - 2 * hour;
+    datePass(workspace, issuedTs);
+    expect(() => readAdminToken(workspace)).toThrow(/expired/);
+    for (const path of paths) for (const value of [token, ""]) expect(await status(path, value)).toBe(401);
+    expect(await verifiedStudio(workspace)).toEqual({ base, links: true });
+    expect(await folderState(workspace)).toEqual({ state: "running", address: base + "/console/home", command: null });
+
+    const noProof = async () => {
+      const response = await fetch(base + "/healthz", { headers: { "x-amc-challenge": "a".repeat(48) } });
+      expect(response.status).toBe(200);
+      expect(response.headers.has("x-amc-listener")).toBe(false);
+      expect(response.headers.has("x-amc-links")).toBe(false);
+      expect(await verifiedStudio(workspace)).toBeNull();
+    };
+    datePass(workspace, Date.now() + hour);
+    await noProof();
+    datePass(workspace, issuedTs);
+    const file = join(workspace, ".amc/studio/admin.token");
+    if (process.platform !== "win32") {
+      chmodSync(file, 0o644);
+      try { await noProof(); } finally { chmodSync(file, 0o600); }
+      const other = vi.spyOn(process, "geteuid").mockReturnValue(process.geteuid!() + 1);
+      try { await noProof(); } finally { other.mockRestore(); }
+    }
+    writeFileSync(file, randomBytes(32).toString("hex"));
+    await noProof();
+    renameSync(file, file + ".old");
+    renameSync(file + ".meta.json", file + ".old.meta.json");
+    await noProof();
+    expect(await status("/auth/me", f.token)).toBe(401);
+  } finally { await f.close(); }
+}, 120000);
+
+test("embedded Studio keeps its listener identity after its start pass expires", async () => {
+  const f = await studio();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * hour);
+  try {
+    const nonce = "b".repeat(48);
+    const response = await fetch(f.base + "/healthz", { headers: { "x-amc-challenge": nonce } });
+    expect(response.headers.get("x-amc-listener") === listenerProof(f.token, nonce, process.pid, Number(new URL(f.base).port))).toBe(true);
+    expect((await fetch(f.base + "/auth/me", { headers: { "x-amc-admin-token": f.token } })).status).toBe(401);
+  } finally { clock.mockRestore(); await f.close(); }
+}, 120000);
 
 test("a Studio that takes no links gets none, and the person reads what to type", async () => {
   for (const key of [...AGENT_ENV_MARKERS, "CI", "GITHUB_ACTIONS", "AMC_BIND"]) vi.stubEnv(key, undefined);

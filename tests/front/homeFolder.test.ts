@@ -9,7 +9,11 @@ import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
 
 const io = vi.hoisted(() => ({ operator: vi.fn(), prompt: vi.fn(), ask: vi.fn(), proxy: vi.fn(() => process.env) }));
 vi.mock("../../src/cli/throughProxy.js", async original => ({ ...await original<object>(), proxyEnvironment: io.proxy }));
-vi.mock("../../src/vault/operatorContext.js", async original => ({ ...await original<object>(), interactiveOperator: io.operator }));
+vi.mock("../../src/vault/operatorContext.js", async original => {
+  const real = await original<typeof import("../../src/vault/operatorContext.js")>();
+  return { ...real, interactiveOperator: (...args: Parameters<typeof real.interactiveOperator>) =>
+    io.operator(...args) ?? real.interactiveOperator(...args) };
+});
 vi.mock("inquirer", async original => {
   const real = await original<typeof import("inquirer")>();
   return { ...real, default: { ...real.default, createPromptModule: io.ask } };

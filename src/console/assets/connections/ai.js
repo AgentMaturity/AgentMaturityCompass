@@ -4,6 +4,7 @@ import { btn, cmd } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { table } from "../look/parts/table.js";
 import { installed } from "../home/routes.js";
+import { account } from "../self/facts.js";
 import { nameOf, PLAN, same, SMALL } from "../chat/ais.js";
 import { amount, buckets, count, family, when } from "./facts.js";
 import { endWarning } from "../chat/aiFacts.js";
@@ -82,7 +83,7 @@ export function shelf(s, { ai, known }) {
     <div class="block pro">${table(["AI","Exact model","Answer limit"], ai.map(c =>
       [c.name, c.model || "Choose in Chat", c.kind === PLAN ? "Set by OpenAI" : c.provider === SMALL ? "1,024 tokens" :
         s.can?.limits?.maxTokens ? `${s.can.limits.maxTokens} tokens` : "Not known"]))}
-      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>${known[0] && s.about && best(s)}${askProgram(s)}${firmServer(s)}${webSearch(s)}`;
+      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>${known[0] && s.about && account(s.me) && best(s)}${askProgram(s)}${firmServer(s)}${webSearch(s)}`;
 }
 
 function notes(s, c) {

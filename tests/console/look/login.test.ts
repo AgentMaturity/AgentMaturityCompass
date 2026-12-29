@@ -240,7 +240,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the first minute", ()
     test("Copy the line uses the username field for " + (name || "an empty name"), () =>
       withLook(browser, async ({ page, console: base, answers }) => {
         answers.me = null;
-        answers.instead = path => path === "/auth/first-owner" ? reply(200, { setup: "closed" }) : false;
+        answers.instead = (path, method) => {
+          if (method !== "GET") return false;
+          if (path === "/auth/organisation") return reply(200, { message: null });
+          if (path === "/auth/owner-check") return reply(200, {});
+          return path === "/auth/first-owner" ? reply(200, { setup: "closed" }) : false;
+        };
         await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
           writeText: async (text: string) => { document.body.dataset.copied = text; }
         } }));

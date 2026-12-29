@@ -54,9 +54,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     const browser = await startBrowser();
     try {
       await withChat(browser, async (look) => {
-        const { page, chats } = look;
-        chats.instead = (action) => { if (action === "next") void page.locator("#c-in").fill("And one more thing"); return undefined; };
-        await send(look, "Write one letter");
+        const { page } = look;
+        await Promise.all([
+          page.waitForRequest("**/native-tasks/*/next?*").then(() => page.locator("#c-in").fill("And one more thing")),
+          send(look, "Write one letter")
+        ]);
         await page.getByText("Here is your letter.").waitFor();
         expect(await page.locator(".c-turn .c-note").last().innerText()).toBe("Claude did not answer, so GPT did. OpenAI got the chat up to this point. You chose this in Settings.");
         expect(forks(look)).toMatchObject([{ takeOver: true, replaces: true, words: true, upTo: 2, provider: "openai", model: GPT.model }]);

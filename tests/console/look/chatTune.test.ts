@@ -397,7 +397,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       await shut(page);
       await pick(page, /^Which AI answers/, /^GPT-4o/);
       await page.locator("#toast").getByText(`GPT does not have “Hard” for “${EFFORT}”.`).waitFor();
-      await expect.poll(() => levelOnBar(page)).toEqual([]);
+      await expect.poll(() => levelOnBar(page)).toEqual([" Tune"]);
       expect(await marked(page)).toBe(0);
       await ask(page, "How many boxes do we need?");
       await answered(page);

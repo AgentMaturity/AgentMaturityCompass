@@ -93,6 +93,13 @@ test("a person without an account sees empty places, never folders or programs t
   expect(locked).toContain("amc account");
 });
 
+test("Connections offers to count chats only for a signed-in person", () => {
+  const ais = { ...one, view: "ais", pro: true };
+  expect(verify(ais)).toContain("Count my chats");
+  const me = { roles: ["OPERATOR"], thisComputer: true, account: false };
+  expect(verify({ ...ais, me })).not.toContain("Count my chats");
+});
+
 test("connect offers setup instructions without starting a program or granting access", () => {
   for (const view of ["wall","bring","ai"]) verify({ ...full, view });
   for (const kind of ["folder","web"]) expect(verify({ ...full, view: "tool", kind })).toContain("Look at the change");

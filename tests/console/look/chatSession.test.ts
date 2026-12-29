@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { whoami } from "../../../src/console/assets/api.js";
 import { draft, keepDraft } from "../../../src/console/assets/chat/bar.js";
-import { begin, options, skills, used } from "../../../src/console/assets/chat/server.js";
+import { begin, options, skills, tookAnswer, used } from "../../../src/console/assets/chat/server.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -66,6 +66,21 @@ test("a person without an account makes no request for skills or personal lines"
   expect(await skills()).toEqual([]);
   expect(await used("chat-id", 1)).toEqual([]);
   expect(calls).toEqual(["/auth/me"]);
+});
+
+test.each([true, false])("Chat counts an answer choice only for an account (this computer %s)", async thisComputer => {
+  const { person } = tab();
+  if (thisComputer) Object.assign(person, { thisComputer, account: false, roles: ["OPERATOR"] });
+  await whoami();
+  await options();
+  const send = vi.fn(async () => Response.json({ ok: true, data: { counted: true } }));
+  vi.stubGlobal("fetch", send);
+  const took = "a".repeat(64), left = "b".repeat(64);
+  await tookAnswer(took, left);
+  expect(send).toHaveBeenCalledTimes(thisComputer ? 0 : 1);
+  if (!thisComputer) expect(send).toHaveBeenCalledWith("/api/v1/about-you/ais", expect.objectContaining({
+    method: "POST", body: JSON.stringify({ took, left })
+  }));
 });
 
 import { acts, suggest } from "../../../src/console/assets/chat/help.js";

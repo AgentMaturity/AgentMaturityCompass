@@ -12,7 +12,7 @@ const META = FILE + ".meta.json";
 const VALID = /^[a-f0-9]{64}$/;
 type Authority = { token: string; issuedTs: number; expiresTs: number };
 
-function current(workspace: string, warn = false): Authority | null {
+function stored(workspace: string, warn = false): Authority | null {
   const token = readContainedOrNull(workspace, FILE, 512)?.toString("utf8").trim();
   if (token === undefined) return null;
   if (!VALID.test(token)) {
@@ -28,11 +28,21 @@ function current(workspace: string, warn = false): Authority | null {
   let meta;
   try { meta = JSON.parse(raw.toString("utf8")); }
   catch { return null; }
-  const now = Date.now();
   if (meta?.v !== 1 || !secretEquals(meta.digest, sha256Hex(token)) ||
       !Number.isSafeInteger(meta.issuedTs) || meta.expiresTs !== meta.issuedTs + HOUR ||
-      now < meta.issuedTs || now >= meta.expiresTs) return null;
+      Date.now() < meta.issuedTs) return null;
   return { token, issuedTs: meta.issuedTs, expiresTs: meta.expiresTs };
+}
+
+function current(workspace: string, warn = false): Authority | null {
+  const pass = stored(workspace, warn);
+  return pass && Date.now() < pass.expiresTs ? pass : null;
+}
+
+/** Only for the local listener challenge. Recognizing Studio lasts beyond the pass's hour. */
+export function listenerSecret(workspace: string): string | null {
+  try { return stored(workspace)?.token ?? null; }
+  catch { return null; }
 }
 
 function issue(workspace: string, rotate: boolean): Authority {
@@ -76,14 +86,16 @@ export function readAdminToken(workspace: string): string {
 export function studioAdminAuthority<T extends { workspace: string; token: string }>(input: T) {
   const workspace = input.workspace;
   const issuedTs = Date.now(), expiresTs = issuedTs + HOUR;
-  let managed = existsSync(join(workspace, FILE)) || existsSync(join(workspace, META));
+  const onDisk = (): boolean => existsSync(join(workspace, FILE)) || existsSync(join(workspace, META));
+  // Once Studio has used a workspace pass, it never goes back to an embedded one.
+  let managed = onDisk();
+  const usesWorkspace = (): boolean => managed ||= onDisk();
   const active = (): Authority | null => {
     try {
-      if (!managed) managed = existsSync(join(workspace, FILE)) || existsSync(join(workspace, META));
-      if (managed) return current(workspace);
+      if (usesWorkspace()) return current(workspace);
       return Date.now() >= issuedTs && Date.now() < expiresTs ? { token: input.token, issuedTs, expiresTs } : null;
     } catch { return null; }
   };
   const options = new Proxy(input, { get: (target, field) => field === "token" ? active()?.token ?? "" : Reflect.get(target, field) });
-  return { options, active };
+  return { options, active, listener: (): string | null => usesWorkspace() ? listenerSecret(workspace) : input.token };
 }
