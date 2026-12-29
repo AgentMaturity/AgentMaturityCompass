@@ -433,7 +433,7 @@ import {
   passportPolicyApplyAttemptForApiAsync,
   passportPolicyForApi,
   passportReadinessGate,
-  passportVerifyForApi
+  passportVerifyBytesForApi, passportVerifyForApi
 } from "../passport/passportApi.js";
 import { verifyPassportPolicySignatureForApi as verifyPassportPolicySignature } from "../passport/passportReadAdmission.js";
 import { passportPublicationFailure } from "../passport/passportPublication.js";
@@ -4921,8 +4921,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { file?: unknown }) : {};
-        if (typeof parsed.file !== "string" || parsed.file.trim().length === 0) {
+        const parsed = body ? (JSON.parse(body) as { file?: unknown; data?: unknown }) : {};
+        const data = typeof parsed.data === "string" && parsed.data.length > 0 ? parsed.data : null;
+        if (data === null && (typeof parsed.file !== "string" || parsed.file.trim().length === 0)) {
           json(res, 400, { error: "file is required" });
           return;
         }
@@ -4932,13 +4933,14 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 400, { error: refused });
           return;
         }
-        const out = passportVerifyForApi({ workspace: options.workspace, file: requestFile(options.workspace, parsed.file, "check"), trust: loadTrustContext() });
+        const out = data === null ? passportVerifyForApi({ workspace: options.workspace, file: requestFile(options.workspace, String(parsed.file), "check"), trust: loadTrustContext() })
+          : passportVerifyBytesForApi({ workspace: options.workspace, data, trust: loadTrustContext() });
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: out.ok ? "PASSPORT_VERIFIED" : "PASSPORT_VERIFICATION_FAILED",
           severity: out.ok ? "LOW" : "MEDIUM",
           payload: {
-            file: parsed.file,
+            ...(data === null ? { file: parsed.file } : { sha256: out.fileSha256 }),
             ok: out.ok,
             errors: out.errors.map((row) => row.code)
           }

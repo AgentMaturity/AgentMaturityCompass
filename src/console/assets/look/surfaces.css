@@ -214,6 +214,10 @@ main:has(> .s-pane) .s-dock {
 }
 
 /* The same card as the first screen of an older page (chat/surfaces/first.js). */
+.page .s-first {
+  margin-bottom: 20px;
+}
+
 .page .s-first > * {
   margin-top: 0;
 }

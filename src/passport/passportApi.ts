@@ -9,8 +9,9 @@ import { capturePassportBadgeRead } from "./passportLazyReads.js";
 import { loadPassportPolicyAttemptAsync, preparePassportPolicyAsync } from "./passportPairPublication.js";
 import { passportPublicationFailure, type PassportPublicationOptions } from "./passportPublication.js";
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { createApprovalForIntent, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
@@ -305,6 +306,16 @@ export function passportVerifyForApi(params: {
     });
   }
   return verified;
+}
+
+/** A passport that a person chose in the browser, in base64. AMC checks a copy of its own and keeps none. `signedHere`: this folder made it. */
+export function passportVerifyBytesForApi({ workspace, data, trust }: { workspace: string; data: string; trust: TrustContext }) {
+  const copies = mkdtempSync(join(tmpdir(), "amc-passport-check-"));
+  try {
+    const file = join(copies, "chosen.amcpass");
+    writeFileSync(file, Buffer.from(data, "base64"), { mode: 0o600, flag: "wx" });
+    return { ...passportVerifyForApi({ workspace, file, trust }), signedHere: verifyPassportArtifactFile({ workspace, file, trust: workspaceSelfTrust(workspace) }).ok };
+  } finally { rmSync(copies, { recursive: true, force: true }); }
 }
 
 export function passportCacheLatestForApi(params: {
