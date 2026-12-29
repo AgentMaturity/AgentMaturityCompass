@@ -23,11 +23,16 @@ const verification = {
   failed: "Evidence verification failed", "not-verified": "AMC recorded this chat. Nobody has checked the whole record yet."
 };
 
+/** The server's words when the last check met nothing but a key that nobody confirmed, and the records of the folder went on since. */
+const CHECK_AGAIN = "Refresh the record and verify it again before trusting the signing key.";
+
 function verdict(t, fail) {
   const text = waitingForPin(t) ? "Recorded, not yet verified" : t.error?.startsWith("NOT EVALUATED:")
     ? "AMC could not read all the evidence." : verification[t.verification] || "Verification unavailable";
   if (waitingForPin(t)) return html`<div id="nativeTaskVerification"><p><strong>${text}</strong> The record fits together. Nobody has confirmed whose key signed it.</p>
     <details><summary>How to confirm the key</summary><p>${t.error}</p></details></div>`;
+  if (t.verification === "failed" && t.error === CHECK_AGAIN) return html`<p id="nativeTaskVerification"><strong>Recorded, not yet verified.</strong>
+    Newer records came after the last check. Choose “Verify evidence” in the menu of this chat to check again.</p>`;
   const { plain, recorded } = serverWords(t, fail);
   return html`<p id="nativeTaskVerification"><strong>${text}</strong>
     ${t.verification === "anchored-prefix" && html`Open records · ${t.verificationScope?.unfinalizedSessions?.join(", ")}`}
