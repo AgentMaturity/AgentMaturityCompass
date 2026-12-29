@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Browser, Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { fileOf, historyOf, madeOf } from "../../../src/console/assets/chat/made.js";
 import { madeKind } from "../../../src/console/assets/look/words.js";
 import { clinic, withChat, type Chatting } from "./clinic.js";
@@ -211,4 +211,36 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("beside the chat", { t
     await panel(page).getByText("Too large to show here. Save it as a file.").waitFor();
     expect(await page.locator("aside.c-made iframe").count()).toBe(0);
   }));
+});
+
+import { awaitDrawing, followMade, shutMade } from "../../../src/console/assets/chat/made.js";
+
+test.each(["drawing", "words", "another chat", "closed"])("a request to draw follows the right answer (%s)", how => {
+  const children = [{ innerHTML: "" }, { innerHTML: "" }, { innerHTML: "" }];
+  const panel = { children, contains: () => false, setAttribute: vi.fn(), remove: vi.fn(), addEventListener: vi.fn() };
+  const place = { after: vi.fn() };
+  vi.stubGlobal("DOMParser", class {
+    parseFromString(text: string) {
+      return { querySelectorAll: () => [], createElement: () => ({}), head: { prepend: vi.fn() }, documentElement: { outerHTML: text } };
+    }
+  });
+  vi.stubGlobal("document", { querySelector: (selector: string) => selector === ".c-made" ? null : place, createElement: () => panel });
+  const events: { kind: string; text: string }[] = [];
+  const api = { state: { open: "one", chat: { task: { provider: "stub", state: "idle" }, events }, times: [] }, say: vi.fn() };
+  try {
+    awaitDrawing(api);
+    followMade(api);
+    expect(place.after).not.toHaveBeenCalled();
+    if (how === "another chat") api.state.open = "two";
+    events.push({ kind: "user", text: "Draw it" }, { kind: "assistant", text: how === "words" ? "A circle." : fenced("svg", "<svg><circle/></svg>") });
+    followMade(api);
+    const drawn = how === "drawing" || how === "closed";
+    expect(place.after).toHaveBeenCalledTimes(drawn ? 1 : 0);
+    if (drawn) expect(children[1]!.innerHTML).toContain("<iframe");
+    if (how === "closed") {
+      shutMade();
+      followMade(api);
+      expect(place.after).toHaveBeenCalledOnce();
+    }
+  } finally { shutMade(); vi.unstubAllGlobals(); }
 });
