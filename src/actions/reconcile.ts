@@ -9,7 +9,8 @@ import { consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExe
 import { approvalRequestBindingDigest, listApprovalDecisions } from "../approvals/approvalChainStore.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
-import { approvalRuleForCall, ownYesCounts, RESOLVE_TOOL } from "../rules/callRule.js";
+import { approvalRuleForCall, RESOLVE_TOOL } from "../rules/callRule.js";
+import { ownYesHere } from "../rules/programYes.js";
 import { authorizationRecordV1Schema } from "../contracts/v1/authorizationRecord.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -207,8 +208,8 @@ export async function reconcile(executionId: string, opts: { readonly workspace:
 /** The approvals engine's tool name for an operator's resolution; its quorum is the execution's own action class. */
 export { RESOLVE_TOOL };
 
-/** A command or a web page of a chat that the own yes could let run here is settled by as many people as its own question needs, and every other action by the rule of its kind. */
-const settles = (workspace: string, intent: ActionIntentV1 | null): string | undefined => intent !== null && intent.sessionId !== null && ownYesCounts(workspace, intent.toolName) ? intent.toolName : undefined;
+/** A command, a web page or a tool of a program of a chat that the own yes could let run here is settled by as many people as its own question needs, and every other action by the rule of its kind. */
+const settles = (workspace: string, intent: ActionIntentV1 | null): string | undefined => intent !== null && intent.sessionId !== null && ownYesHere(workspace, intent.toolName) ? intent.toolName : undefined;
 
 /** What an operator states about an execution's effect. Self-reported: AMC did not observe it. */
 export interface ManualResolutionInput {

@@ -149,13 +149,13 @@ export async function letCommandsRun(input: Change & { readonly terminal?: true 
 }
 
 /** The own yes alone: on, or two people again. */
-export async function changeOwnYes(input: Change, kind: OwnYesKind, on: boolean): Promise<ListPreview | { readonly signed: true; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly also: readonly string[]; readonly eventId: string }> {
-  const { workspace, approve } = input, again = () => ({ rules: rulesNow(workspace), kinds: [kind], on, fenced: commandsFenced(workspace) });
+export async function changeOwnYes(input: Change & { readonly terminal?: true }, kind: OwnYesKind, on: boolean): Promise<ListPreview | { readonly signed: true; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly also: readonly string[]; readonly eventId: string }> {
+  const { workspace, approve } = input, again = () => ({ rules: rulesNow(workspace), kinds: [kind], on, fenced: commandsFenced(workspace), terminal: input.terminal });
   input.checkOwner();
-  const seen = previewOwnYes(again()), also = [...(on ? ownYesNotes(workspace, [kind]) : []), "A question that is open now keeps the number it was asked with."];
-  if (approve === undefined) return { signed: false, ...seen, also, ...(on ? { password: true as const } : {}) };
+  const seen = previewOwnYes(again()), also = [...(on ? ownYesNotes(workspace, [kind]) : []), on && kind.startsWith("mcp:") ? "A question about this program that is open now comes again, and then your own yes is enough." : "A question that is open now keeps the number it was asked with."];
+  if (approve === undefined) return { signed: false, ...seen, also, ...(on && !input.terminal ? { password: true as const } : {}) };
   if (approve !== seen.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   if (seen.weaker.some((point) => input.confirmed?.includes(point) !== true)) throw new ListRefusal("CONFIRM_WEAKER", "This makes AMC less strict. Confirm each point first.");
-  if (on) await input.confirmOwner();
+  if (on && !input.terminal) await input.confirmOwner();
   return { signed: true, ...seen, also, eventId: await signOwnYes(input, seen, again) };
 }

@@ -5,20 +5,22 @@ import { THIS_COMPUTER } from "../you/personalFile.js";
 import { askRefusal, CLOSE_NAMES_FIRST } from "./commandQuestions.js";
 import { aboutSites, editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { commandsFenced, OWN_YES_TOOLS } from "./callRule.js";
-import { commandsRefusal, FENCED, letCommandsRun, ownYesView, rulesNow } from "./commandsOn.js";
+import { changeOwnYes, commandsRefusal, FENCED, letCommandsRun, ownYesView, rulesNow } from "./commandsOn.js";
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
 import { goalNeeds, letGoalsRun } from "./goalNeeds.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { onlyLooks } from "./onlyLooks.js";
 import { editFolders } from "./openFolders.js";
-import { namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal } from "./ownYes.js";
+import { namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal, type ProgramYesKind } from "./ownYes.js";
 import { letPagesOpen } from "./pagesOn.js";
+import { programToSign } from "./programYes.js";
 import { personRefusal, WHEN_SIGNED } from "./rulesCli.js";
 
 type Say = (line: string) => void;
 type Confirm = (question: string) => Promise<boolean>;
 
-const signsHere = (workspace: string): boolean => personRefusal(workspace) === null && namedOwnerRefusal(workspace) === null;
+/** Whether the person at this terminal owns this folder alone, under rules of their own. */
+export const signsHere = (workspace: string): boolean => personRefusal(workspace) === null && namedOwnerRefusal(workspace) === null;
 /** Whether the person at this terminal can sign such a rule for this command now. In doubt the terminal does not offer it. */
 export function canAlways(workspace: string, { command, workdir }: { readonly command: string; readonly workdir: string }): boolean {
   if (workdir !== "." || !signsHere(workspace)) return false;
@@ -37,6 +39,11 @@ export const signAlways = (workspace: string, command: string, say: Say, confirm
 export const canOpenSites = (workspace: string): boolean => signsHere(workspace) && !planFixesList(workspace);
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
+
+/** The tool program of this tool, when the person at this terminal can sign that their own yes is enough for it. */
+export const programHere = (workspace: string, toolName: string): ReturnType<typeof programToSign> => signsHere(workspace) ? programToSign(workspace, toolName) : null;
+export const signProgram = (workspace: string, kind: ProgramYesKind, say: Say, confirm: Confirm): Promise<boolean> =>
+  shownAndSigned((more) => changeOwnYes({ ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")), terminal: true }, kind, true), say, confirm, () => true);
 
 /** The site of a page, a folder outside this one that is only for reading, or everything that a goal still needs (./goalNeeds.ts), with the check that goes on the list. Without one of them it is commands alone. */
 type Needed = { readonly page?: string; readonly folder?: { readonly path: string; readonly agent: string }; readonly goal?: { readonly check?: string } };
@@ -99,7 +106,7 @@ const personOnly = (workspace: string) => (): void => { const refusal = personRe
 type Confirmed = Pick<ListChangeInput, "approve" | "confirmed">;
 /** The line that says that the person has to trust this folder once more, before an AI works here again. */
 const trustsAgain = (words: string): boolean => words.includes("amc trust workspace");
-async function shownAndSigned(change: (more: Confirmed) => Promise<ListPreview | ListSigned>, say: Say, confirm: Confirm, tells: (words: string) => boolean, goal = false): Promise<boolean> {
+async function shownAndSigned(change: (more: Confirmed) => Promise<Pick<ListPreview, "digest" | "words" | "weaker" | "also">>, say: Say, confirm: Confirm, tells: (words: string) => boolean, goal = false): Promise<boolean> {
   const seen = await change({});
   for (const line of [WHEN_SIGNED, ...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)]) say(line);
   if (!await confirm(goal && !seen.also.some(trustsAgain) ? "Sign this for this folder and start the goal?" : "Sign this for this folder?")) return false;

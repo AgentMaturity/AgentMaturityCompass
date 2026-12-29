@@ -25,8 +25,10 @@ function action(s, { action: does }, name) {
   return html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify(does)}" aria-label="${words}: ${name}">${words}</button>`;
 }
 
-/** Whether the own yes of an owner who works alone is enough. It stands with the row about commands, and with the one about web pages. */
+/** Whether the own yes of an owner who works alone is enough. It stands with the row about commands, with the one about web pages, and for each tool program with its row. */
 function ownYes(s, one) {
+  if (one.id === "programs") return mayChange(s) && (s.rules.programs ?? []).map(({ id, on, refusal }) => (on || refusal === null)
+    && btn(on ? `Ask two people again for ${id}` : `Make my own yes enough for ${id}`, { act: "switch", val: JSON.stringify({ ownYes: on ? "two" : "on", program: id }) }));
   const { commands, sites: web } = s.rules, rule = one.id === "commands" ? commands?.state === "on" && commands.ownYes : one.id === "web" && one.on && web?.ownYes;
   if (!rule || !mayChange(s)) return "";
   const act = value => ({ act: "switch", val: JSON.stringify({ ownYes: value, for: one.id }) });
