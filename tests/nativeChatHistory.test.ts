@@ -47,7 +47,7 @@ function chat(questions: readonly string[], agentId = "default", auditType?: str
 }
 
 test("a chat left for three hours shows the last question and the file count on return", () => {
-  const sessionId = chat(["First", "Read the notes"]);
+  const sessionId = chat(["First", "Read\nthe notes"]);
   const last = loadSessionEventHistory({ workspace: root, sessionId }).events.filter(row => row.event_type === "loop/inbox").at(-1)!;
   const boundary = last.ts + 3 * 3_600_000;
   expect(whereItStands(root, sessionId, boundary - 1)?.away).toBe(false);

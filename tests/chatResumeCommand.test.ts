@@ -60,10 +60,10 @@ test("/status counts the open chat before and after the first answer in a copy a
 }, 60_000);
 
 test("a chat is found by a word of its name, shows its last words, and goes on", async () => {
-  seed("letters", "Write a letter to the bank", "Dear bank,"); seed("invoice", "The March invoice\u001b[2J is wrong", "It says **12**.");
+  seed("letters", "Write a letter to the bank", "Dear bank,"); seed("invoice", "The March invoice\u001b[2J\n\n  is \"wrong\"", "It says **12**.");
   const talked = await chat("/resume INVOICE march", "And now?");
   expect(flagIn(talked, "--session")).toEqual(["invoice"]);
-  expect(talked.said).toContain("You asked: The March invoice\\u001b[2J is wrong");
+  expect(talked.said).toContain('You asked: The March invoice\\u001b[2J is "wrong"');
   expect(talked.said).toContain("It says 12.");
   expect(talked.said).toContain("/inspect shows all of it.");
   expect(talked.said).not.toContain("Dear bank");
