@@ -440,7 +440,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // reach a fake host, every request fails, and a turn "succeeds" having said
   // nothing -- which is how this was first shipped and what an end-to-end test
   // caught: the conversation completed and the agent produced no text at all.
-  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({ studioSample: init.trialReview !== undefined })
+  const transport = route.providerId === STUB_PROVIDER_ID ? stubProviderTransport({ studioSample: init.trialReview !== undefined, reader: "page" })
     : route.providerId === "codex" ? codexTrialTransport(init.workspace)
     : route.providerId === "ondevice" ? onDeviceTransport : undefined;
 
