@@ -76,7 +76,7 @@ test("the opening distinguishes a list an owner wrote and names that remain open
   const now = await chat();
   expect(now.problems).toEqual([]);
   expect(now.said).not.toContain("/rules update");
-  expect(now.said).toMatch(/usually hold secrets.*Secret files.*Close them/);
+  expect(now.said).toContain("Some files that usually hold secrets are open. On the page What an AI may do, under Secret files, choose Close them. amc up opens AMC.");
   initToolsConfig(at.project, startingToolsConfig());
   trustWorkspace(at.project, "command");
   const closed = await chat();

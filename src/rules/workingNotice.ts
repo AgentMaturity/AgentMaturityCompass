@@ -37,7 +37,7 @@ export function chatRuleNotice(workspace: string, agentId: string, tools: string
     const rules = rulesInForce(workspace, agentId), { earlier } = workingNotice(rules);
     if (earlier) return { earlier: tools === "workspace" ? earlier : "The AI cannot use tools in this chat." };
     if (tools === "workspace" && rules.tools && (closedNames(rules.tools)?.open ?? 0) > 0) {
-      return { warning: "Some files that usually hold secrets are open. In What an AI may do, choose Secret files, then Close them." };
+      return { warning: "Some files that usually hold secrets are open. On the page What an AI may do, under Secret files, choose Close them. amc up opens AMC." };
     }
   } catch { /* The chat reports any trouble with the rules when it checks its tools. */ }
   return {};
