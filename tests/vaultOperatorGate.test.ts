@@ -299,6 +299,8 @@ describe("a signing command asks an interactive operator for the passphrase inst
     const fresh = await freshModules();
     prompt.mockResolvedValue({ useSaved: false });
     await fresh.askToUnlockForSigning(workspace, "policy sign");
+    await fresh.unlockSavedForReading(workspace);
+    expect(fresh.vaultStatus(workspace).unlocked).toBe(false);
     expect(prompt).toHaveBeenCalledTimes(1);
     const { VAULT_LOCKED_MESSAGE } = await import("../src/vault/vaultLockedError.js");
     await expect(fresh.opensAfterRefusal(new Error(VAULT_LOCKED_MESSAGE), workspace, "policy sign")).rejects.toThrow("type amc policy sign again and answer y");
@@ -385,3 +387,53 @@ it.each(["agent", "provider"])("%s add asks for the passphrase first and Enter l
     expect(readFileSync(path)).toEqual(before);
   } finally { process.chdir(cwd); }
 }, 120_000);
+
+it.each(["EOF", "Ctrl+C"])("locks the remembered keys when the signing prompt ends with %s", async reason => {
+  const { workspace, env } = rememberedWorkspace(), operator = await freshModules();
+  setTTY(process.stdin, true);
+  operator.unlockWithRememberedPassphrase(workspace, env);
+  prompt.mockRejectedValueOnce(new Error(reason));
+  await expect(operator.confirmRememberedUnlock(workspace, "policy sign")).rejects.toThrow(reason);
+  expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+  expect(operator.rememberedUnlockLocation(workspace)).toBeNull();
+  operator.unlockWithRememberedPassphrase(workspace, env);
+  expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+});
+
+it("Enter goes on after amc account, because the person asked for exactly this signature", async () => {
+  const { workspace, env } = rememberedWorkspace(), operator = await freshModules();
+  setTTY(process.stdin, true);
+  operator.unlockWithRememberedPassphrase(workspace, env);
+  prompt.mockImplementationOnce(([question]) => ({ sign: question.default }));
+  await operator.confirmRememberedUnlock(workspace, "account");
+  expect(operator.vaultStatus(workspace).unlocked).toBe(true);
+});
+
+it.each(["", PASS])("asks once across the pre-action and the account action for answer %s", async passphrase => {
+  const workspace = lockedWorkspace(), operator = await freshModules();
+  setTTY(process.stdin, true);
+  prompt.mockResolvedValueOnce({ passphrase }).mockResolvedValue({ passphrase: PASS });
+  await operator.askToUnlockForSigning(workspace, "account");
+  await operator.askToUnlockForSigning(workspace, "account");
+  expect(prompt).toHaveBeenCalledTimes(1);
+  expect(operator.vaultStatus(workspace).unlocked).toBe(passphrase !== "");
+});
+
+it("keeps the remembered location for the operator", () => {
+  const { workspace, env, file } = rememberedWorkspace();
+  setTTY(process.stdin, true);
+  const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  unlockWithRememberedPassphrase(workspace, { ...env, GEMINI_CLI: "1" });
+  expect(stderr.mock.calls.flat().join("")).not.toContain(file);
+});
+
+it("keeps the folder passphrase separate from the key of its credential store", async () => {
+  const { workspace, env } = rememberedWorkspace(), operator = await freshModules();
+  const store = join(workspace, "keys");
+  operator.rememberStoreKey(store, "first", "file", env);
+  operator.renewStoreKey(store, "first", "second", env);
+  expect(operator.rememberedStoreKey(store, env)).toBe("second");
+  expect(operator.forgetStoreKey(store, env)).toBe(true);
+  expect(operator.rememberedStoreKey(store, env)).toBeNull();
+  expect(operator.getRememberedVaultPassphrase(workspace, env)?.passphrase).toBe(PASS);
+});

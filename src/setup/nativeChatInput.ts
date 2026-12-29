@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { joinStops } from "../agent/runLimits.js";
-import { fileTypeForFilename, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
+import { fileTypeForFilename, nativeImageMediaType, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
 import { isOffice, OFFICE_MOST_BYTES, officeWords } from "../attachments/officeFile.js";
 import { askedLines, takeLines } from "../cli/ask/fileLines.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
@@ -55,17 +55,24 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     const leaveOut = (why: string): void => { notes.push(why); if (asked) refused.push(why); };
     // Looking at such a name can already make a computer sign in elsewhere.
     if (/^[\\/]{2}/.test(written)) { leaveOut(`Not attached: ${shown} can lie on another computer.`); continue; }
-    const lines = askedLines(workspace, written), path = resolve(workspace, lines?.file ?? written), beside = agentId === undefined ? null : openFolderAround(workspace, agentId, path), root = beside ?? workspace;
+    const lines = askedLines(workspace, written), path = resolve(workspace, lines?.file ?? written), beside = agentId === undefined ? null : openFolderAround(workspace, agentId, path), root = beside?.root ?? workspace;
     let size: number;
     const read = (bytes: number): Buffer | null => {
-      try { return readBounded(root, path, bytes); }
+      try {
+        const data = readBounded(root, beside?.real ?? path, bytes);
+        if (beside && (nativeImageMediaType(data) !== null || data.toString("latin1", 0, 5) === "%PDF-")) {
+          leaveOut(`Not attached: ${shown} is not a text file.`);
+          return null;
+        }
+        return data;
+      }
       catch { leaveOut(`Not attached: ${shown}: AMC could not read it, or it changed at this moment.`); return null; }
     };
     try {
       const stats = statSync(path);
       if (stats.isDirectory()) {
         if (!written.endsWith("/")) { leaveOut(`Not attached: ${shown} is a folder${asked || lines !== null ? "; name a file." : `. ${shown}/ gives the AI the names in it.`}`); continue; }
-        const found = namesIn(root, relative(resolve(root), path), MAX_NAMES);
+        const found = namesIn(root, relative(resolve(root), beside?.real ?? path), MAX_NAMES, beside?.allows);
         if (found === null) { leaveOut(`Not attached: ${shown}: AMC does not look into this folder.`); continue; }
         attach(`names in ${written}`, found.names.length === 0 ? "(no names)" : found.names.join("\n") + (found.more ? "\n(and more)" : ""));
         notes.push(`Attached ${found.more ? "the first " : ""}${found.names.length} name${found.names.length === 1 ? "" : "s"} in ${shown}, not the words of the files.`);
@@ -77,9 +84,9 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     const place = canonicalImportRefusal(root, path), refusal = place === OUTSIDE ? refusedPathDetail([basename(path)]) ?? OUTSIDE : place;
     if (refusal === OUTSIDE) { leaveOut(`Not attached: ${shown} lies outside this folder. To let the AI read in one more folder, type /add-dir and the folder in a chat.`); continue; }
     if (refusal !== null) { leaveOut(`Not attached: ${shown}: ${refusal.replace(/^the import/, "the file")}.`); continue; }
-    const type = lines === null ? fileTypeForFilename(path) : null;
-    if (type !== null) {
-      if (beside !== null) { leaveOut(`Not attached: ${shown} lies in a folder beside this one, and from there only words go along. Copy it into this folder.`); continue; }
+    const type = fileTypeForFilename(path);
+    if (beside !== null && (type !== null || fileTypeForFilename(beside.real) !== null)) { leaveOut(`Not attached: ${shown} lies in a folder beside this one, and from there only words go along. Copy it into this folder.`); continue; }
+    if (lines === null && type !== null) {
       pictures.push(path);
       // AMC reads no PDF, so it can take nothing out of one.
       notes.push(type === PDF_MEDIA_TYPE ? `Attached the PDF ${shown}. The whole file goes out, also its author and title. A page can cost 1,500 to 3,000 tokens.` : `Attached the picture ${shown}.`);

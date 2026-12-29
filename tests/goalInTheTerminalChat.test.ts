@@ -182,3 +182,18 @@ test("a missing file must be accepted before repeating a goal that keeps it", as
   expect(said).toContain("Menu finished.");
   expect(said).toContain("The goal is reached after 1 round.");
 });
+
+test("the terminal names watched files on one line and counts only distinct known paths", async () => {
+  const { watchedChange } = await import("../src/setup/nativeChatSteps.js");
+  const root = new SessionService(at.project);
+  root.open({ agentId: "default", harnessVersion: "goal", compositionDigest: "0".repeat(64), policyDigest: "0".repeat(64) });
+  const paths = ["line\nbreak", ...Array.from({ length: 49 }, (_, i) => `check-${i}.ts`)];
+  for (const turn of [1, 2]) root.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify({ paths, more: 1 }),
+    meta: { kind: "native-verification-changed", version: 1, turn } });
+  root.close({ reason: "completed" });
+  const notice = watchedChange(at.project, root.sessionId);
+  expect.soft(notice).toContain("line\\nbreak");
+  expect.soft(notice).not.toContain("\n");
+  expect.soft(notice).toContain("and others");
+  expect.soft(notice).not.toContain("47 more");
+});

@@ -9,7 +9,7 @@
  */
 import { totalmem } from "node:os";
 import { z } from "zod";
-import { endsOf, rememberEnds, ROOM_FOR_A_CHAT, type ModelAbilities } from "./modelAbilities.js";
+import { endsOf, MAX_LOCAL_WINDOW, rememberEnds, ROOM_FOR_A_CHAT, type ModelAbilities } from "./modelAbilities.js";
 import { EFFORT_LEVELS } from "./reasoningParams.js";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -75,6 +75,7 @@ const isRow = (value: unknown): value is Row => typeof value === "object" && val
 const at = (row: Row, ...keys: string[]): unknown => keys.reduce<unknown>((value, key) => isRow(value) ? value[key] : undefined, row);
 const text = (value: unknown): string | null => typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+const localSize = (value: unknown): number | null => typeof value === "number" && value <= MAX_LOCAL_WINDOW ? count(value) : null;
 const flag = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
 const has = (value: unknown, word: string): boolean | null => Array.isArray(value) ? value.includes(word) : null;
 const day = (value: unknown): number => { const ms = Date.parse(text(value) ?? ""); return Number.isNaN(ms) ? 0 : Math.floor(ms / 1000); };
@@ -126,7 +127,7 @@ const ollamaFacts = (row: Row): Partial<Facts> => {
 /** Model servers on this computer: the first model that can chat is suggested, because the person put it there. */
 const LOCAL_LISTS: Readonly<Record<string, CompanyList>> = {
   ollama: { ...openAiLike, path: "/api/tags", rows: "models", idOf: (row) => row.name, facts: ollamaFacts },
-  lmstudio: openAiLike, vllm: { ...openAiLike, facts: (row) => ({ leaves: null, reads: count(row.max_model_len) }) }, llamacpp: openAiLike
+  lmstudio: openAiLike, vllm: { ...openAiLike, facts: (row) => ({ leaves: null, reads: localSize(row.max_model_len) }) }, llamacpp: openAiLike
 };
 
 const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
@@ -224,7 +225,8 @@ export const UNSAID = { levels: null, stops: null, usual: null, longest: null } 
  * ponytail: goes by the memory of this computer, also for an Ollama on another one.
  */
 export function ollamaHolds(answer: Row, gigabytes = totalmem() / 2 ** 30): number | null {
-  const facts = answer.model_info, most = isRow(facts) ? count(facts[`${text(facts["general.architecture"])}.context_length`]) : null;
+  const facts = answer.model_info, architecture = text(at(answer, "model_info", "general.architecture"));
+  const most = isRow(facts) && architecture !== null ? localSize(facts[`${architecture}.context_length`]) : null;
   if (most === null || text(answer.remote_model) !== null || text(answer.remote_host) !== null) return most;
   const own = Number(/^\s*num_ctx\s+(\d+)\s*$/m.exec(text(answer.parameters) ?? "")?.[1] ?? 0);
   return Math.min(most, own >= ROOM_FOR_A_CHAT ? own : Math.min(65_536, Math.max(ROOM_FOR_A_CHAT, Math.round(gigabytes) * 1024)));
@@ -255,12 +257,12 @@ export const ONE_LOCAL_MODEL: Readonly<Record<string, LocalAnswer>> = {
   } },
   llamacpp: { path: "/props", holdsOne: true, says: (answer) => {
     const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels")), pictures = flag(at(answer, "modalities", "vision"));
-    const reads = count(at(answer, "default_generation_settings", "n_ctx"));
+    const reads = localSize(at(answer, "default_generation_settings", "n_ctx"));
     return said.levels === null && pictures === null && reads === null ? null : { ...UNSAID, ...said, pictures, reads };
   } },
   lmstudio: { path: "/api/v1/models", says: ({ models }, model) => {
     const row = (Array.isArray(models) ? models : []).find((one) => at(one as Row, "key") === model) as Row, pictures = flag(at(row, "capabilities", "vision"));
-    const loaded = at(row, "loaded_instances"), reads = count(at((Array.isArray(loaded) ? loaded[0] : undefined) as Row, "config", "context_length"));
+    const loaded = at(row, "loaded_instances"), reads = localSize(at((Array.isArray(loaded) ? loaded[0] : undefined) as Row, "config", "context_length"));
     return pictures === null && reads === null ? null : { ...UNSAID, pictures, reads };
   } }
 };

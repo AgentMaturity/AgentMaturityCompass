@@ -159,3 +159,19 @@ test("the terminal refuses a longer sign-in than the workspace allows before wri
   expect(existsSync(file(userId))).toBe(false);
   expect(existsSync(file(THIS_COMPUTER))).toBe(false);
 });
+
+test("sets several model sizes at once and keeps the choices together if one value is refused", async () => {
+  const result = await amcSettings("set", "ai.memory-size", "local:8b", "=", "16000,", "local:4b=8192");
+  expect(result.failed, result.problem).toBe(false);
+  const sizes = { "local:8b": "16000", "local:4b": "8192" };
+  expect(settingsOf(THIS_COMPUTER).get("ai.memory-size")).toEqual(sizes);
+  for (const wrong of ["", "-5", "9007199254740991", "8192.5"]) {
+    await refused("set", "ai.memory-size", "local:8b=32000", "local:4b=" + wrong);
+    expect(settingsOf(THIS_COMPUTER).get("ai.memory-size")).toEqual(sizes);
+  }
+});
+
+test("a shortcut can be left empty before the next named key", () => {
+  const control: SettingControl = { kind: "map", most: 4, longest: 20, default: {} };
+  expect(typed({ control }, ["send=", "new=ctrl+enter"])).toEqual({ send: "", new: "ctrl+enter" });
+});

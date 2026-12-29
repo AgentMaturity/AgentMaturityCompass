@@ -264,7 +264,7 @@ function finishedSetup(events: readonly SetupEvent[]): string | null {
  */
 async function fromPlans(workspace: string): Promise<Pick<InventoryFacts, "making" | "setupAis">> {
   try {
-    const { parseProvider } = await import("../a4/spec/assemble.js");
+    const { parseProvider } = await import("../a4/spec/providerAnswer.js");
     const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
     try {
       const rows = ledger.db.prepare("SELECT project_id, agent_id, deployed_release_id FROM a4_projects WHERE stage <> 'retired'")
