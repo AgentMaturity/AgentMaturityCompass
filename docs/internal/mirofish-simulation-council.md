@@ -7,7 +7,7 @@
 ## Council Roles Simulated
 
 ### 🎯 Product Manager
-**Assessment**: AMC has a broad source inventory (94 score modules, 142 assurance packs, 4,076 Vitest test source files) but the first-touch experience needs simplification. 0 CLI command paths is powerful but intimidating. The task-first `amc` entry point should remain the default front door.
+**Assessment**: AMC has a broad source inventory (94 score modules, 142 assurance packs, 4,076 Vitest test source files) but the first-touch experience needs simplification. The long list of commands offers much but intimidates. The task-first `amc` entry point should remain the default front door.
 **Score**: 7/10 — depth is there, onboarding needs work.
 
 ### 🔒 Security Researcher  

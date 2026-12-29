@@ -4,7 +4,7 @@
 
 Open **AMC** beside a chat to choose Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport or A4. Each card explains its result and offers a next step.
 
-- In **Shield**, choose **Test it** to ask your chat’s AI eight questions. Check the AI and possible cost first, then read each question and answer. Use `/shield` in a terminal chat or choose the AI with `amc assurance run --ai ollama/llama3.2`.
+- In **Shield**, choose **Test it** to ask your chat’s AI eight questions. Check the AI and possible cost first, then read each question and answer. Use `/shield` in a terminal chat or run `amc assurance run --pack security-starter --ai ollama/llama3.2`.
 - **Enforce** shows which steps need approval, which can run directly and which are forbidden. Open the count on Home, Enforce or Watch to see the refused steps.
 - **Comply** identifies missing evidence and who can supply it.
 - In **Passport**, an owner can save a signed file. You can check a passport someone sent you without keeping a copy in AMC.

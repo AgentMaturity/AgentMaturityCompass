@@ -2,6 +2,6 @@
 "agent-maturity-compass": minor
 ---
 
-Run `amc up` for a fresh chat link when the one-hour start pass expires. Sign in to have your choice between two answers count.
+Type `amc up` at any time for a fresh chat link, also when AMC has run for more than an hour. Sign in to have your choice between two answers count.
 
-If the test card is unavailable, the results page shows how to start a test in Chat.
+When the page **Attack tests** cannot show the card of Shield, it has a link to start the test in Chat.
