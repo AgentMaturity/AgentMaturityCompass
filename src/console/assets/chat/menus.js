@@ -43,10 +43,10 @@ export function hold() {
   const button = anchor();
   if (button) button.dataset.near = "";
 }
-export function menu({ show }, button, title, content, look = "") {
+export function menu({ show }, button, title, content, look = "", named = false) {
   if (!button?.closest("#pop")) anchor = bookmark(inRow(button)); // a box that a line of a box opens stands at the same place
   hold();
-  show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
+  show(html`<h2 class="menu-head" tabindex="-1"${named && html` data-named`}>${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
 }
 
 /** What has no room in the row under the field now (look/parts/bar.css). */

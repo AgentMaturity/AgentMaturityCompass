@@ -118,8 +118,8 @@ async function yes(way, _, api) {
   if (ended.includes(api.state.open)) await openChat(api, nextOpen(api.state), "replaceState");
   const rest = go.length - gone.length - kept.length, copies = gone.map((task) => ({ task, left: stillSaid(same.get(task), gone) })).filter(({ left }) => left);
   api.ask(gone.length > 0 ? words.all(gone.length) : `Nothing was ${words.done}.`, html`${rest > 0 && `You stopped. ${count(rest)} stayed as before. `}${
-    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong>${task.title}</strong>${closed && "It is closed for good. "}${why}</span>`)}${
-    copies.map(({ task, left }) => html`<span class="c-kept"><strong>${task.title}</strong>${left}</span>`)}`);
+    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong data-named>${task.title}</strong>${closed && "It is closed for good. "}${why}</span>`)}${
+    copies.map(({ task, left }) => html`<span class="c-kept"><strong data-named>${task.title}</strong>${left}</span>`)}`);
 }
 
 export const tidyActs = {

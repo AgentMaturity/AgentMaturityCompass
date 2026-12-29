@@ -52,7 +52,7 @@ function asText(_, __, api) {
 const plain = (words) => html`<bdi class="c-plain">${words}</bdi>`;
 function wholeChat(api) {
   const { turns, task } = now(api.state);
-  return html`<h1>${nameNow(api)}</h1>${turns.map((turn) =>
+  return html`<h1 data-named>${nameNow(api)}</h1>${turns.map((turn) =>
     html`<section><h2>You</h2>${plain(turn.you)}${[...turn.files, ...turn.pictures.map(({ type }) => (type === "audio" ? "Audio" : "A picture"))].map((file) => html`<p class="c-from-chat">${ico("file", 16)}<span>${file}</span></p>`)}
       <h2>${writer(turn, task)}${turn.at && `, ${clock(turn.at)}`}</h2>${!turn.say ? html`<p>${NO_ANSWER}</p>` : task.helperId ? plain(turn.say) : answerText(turn)}</section>`)}`;
 }

@@ -23,8 +23,8 @@ export function search(typed, pages, limit = MOST) {
   return [0, 1, 2].flatMap((at) => hits.filter((page) => rank(page) === at)).slice(0, limit);
 }
 
-function row({ to, act, val, id, name, text, icon, keys }) {
-  const inside = html`${ico(icon)}<span><strong>${name}</strong>${text && html`<small>${text}</small>`}</span>${keys}`;
+function row({ to, act, val, id, name, named, text, icon, keys }) {
+  const inside = html`${ico(icon)}<span><strong${named && html` data-named`}>${name}</strong>${text && html`<small>${text}</small>`}</span>${keys}`;
   const option = html`role="option" aria-selected="false" tabindex="-1" id="hit-${id ?? (to ? to.slice(2) : `${act}-${val}`)}"`;
   return to ? html`<a ${option} href="${address(to)}">${inside}</a>`
     : html`<button type="button" ${option} data-act="${act}" data-val="${val}">${inside}</button>`;

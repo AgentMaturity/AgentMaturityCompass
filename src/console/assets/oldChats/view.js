@@ -26,7 +26,7 @@ const how = open => html`<details class="o-how" id="o-how"${open && html` open`}
   <p>A name that begins with a dot is hidden. On a Mac, press ⌘⇧. in the window for choosing to see it.</p>
   <p>Your browser may ask if it can upload the files. They stay on this computer. AMC keeps only the chats that you tick, and the other program stays as it is.</p></details>`;
 
-const row = (one, said) => html`<li><a href="#${one.id}"><span><strong>${one.title}</strong><small>${from(one)}</small>${said && html`<small>${said}</small>`}</span><span class="o-when">${day(one.at)}</span></a></li>`;
+const row = (one, said) => html`<li><a href="#${one.id}"><span><strong data-named>${one.title}</strong><small>${from(one)}</small>${said && html`<small class="o-said">${said}</small>`}</span><span class="o-when">${day(one.at)}</span></a></li>`;
 
 function listView({ list, hits, wanted = "", shown = ON_PAGE }) {
   if (list.problem) return html`${lede("Old chats.", "AMC cannot show them.", list.problem)}`;
@@ -43,7 +43,7 @@ function listView({ list, hits, wanted = "", shown = ON_PAGE }) {
 
 function readView({ one: { chat, turns } }) {
   const name = PROGRAMS[chat.program];
-  return html`<a class="back" href="#">${ico("back", 18)}<span>Old chats</span></a>${lede("", chat.title, [from(chat), day(chat.at)].filter(Boolean).join(" · "))}
+  return html`<a class="back" href="#">${ico("back", 18)}<span>Old chats</span></a>${lede("", html`<span data-named>${chat.title}</span>`, [from(chat), day(chat.at)].filter(Boolean).join(" · "))}
     <p class="o-note">Brought over. AMC did not record this.${chat.cut && " The beginning was too long and is not here."} What the AI did with tools is not here either.</p>
     <div class="actions" data-lamp>${btn("Go on in a new chat", { act: "o-go-on", go: true })}${btn("Delete it…", { act: "o-delete", val: chat.id })}</div>
     <ol class="o-turns" role="list">${turns.map(({ who, text }) => html`<li><h2>${who === "you" ? "You" : name}</h2>${who === "you" ? html`<div class="o-you">${text}</div>` : html`<div class="words">${words(text)}</div>`}</li>`)}</ol>`;
@@ -59,7 +59,7 @@ function foundView({ found, picked, shown = ON_PAGE, reading, sending }) {
     <div class="actions" data-lamp>${btn(sending ? "One moment…" : ticked === 0 ? "Tick a chat first" : `Bring ${chats(ticked)}`, { act: "o-take", go: true, off: ticked === 0 || !!sending })}
       ${btn(ticked === 0 ? "Tick all" : "Take all ticks out", { act: "o-tick-all" })}</div>
     <ul class="o-list" role="list">${found.chats.slice(0, shown).map((one, index) => html`<li><label><input type="checkbox" id="o-t-${index}" data-tick="${one.key}"${picked.has(one.key) && html` checked`}>
-      <span><strong>${one.title}</strong><small>${from({ ...one, turns: one.turns.length })}${one.here && html` · ${one.here === "same" ? "Here already" : "Longer than the one here"}`}</small></span><span class="o-when">${day(one.at)}</span></label></li>`)}</ul>${more(shown, found.chats.length)}`;
+      <span><strong data-named>${one.title}</strong><small>${from({ ...one, turns: one.turns.length })}${one.here && html` · ${one.here === "same" ? "Here already" : "Longer than the one here"}`}</small></span><span class="o-when">${day(one.at)}</span></label></li>`)}</ul>${more(shown, found.chats.length)}`;
 }
 
 export function oldChatsView(s) {

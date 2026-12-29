@@ -69,14 +69,14 @@ function desk(s, steps = []) {
   const chats = chatsHere(s), asking = chats.filter(asksLine).length;
   const agents = steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] }));
   const cards = chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
-      title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: asksLine(t) ? `It ${asksLine(t)}.` : t.title && (t.model || t.provider),
+      named: Boolean(t.title), title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: asksLine(t) ? `It ${asksLine(t)}.` : t.title && (t.model || t.provider),
       small: stamp(t.updatedAt), last: t.provider === "stub" && "No AI ran." }));
   const list = [...cards.slice(0, asking), ...agents, ...cards.slice(asking)].slice(0, 3);
   return html`<div class="h-desk" data-lamp="1.1">
     ${s.tasks === null && html`<p>AMC could not read your last chats.</p>`}
     <ul class="h-chats" aria-label="${steps.length ? "Where you left off" : "Your last chats"}">${list.map((card, i) =>
       html`<li style="--i:${i + (3 - list.length) / 2}"><a class="paper h-chat" href="${card.to}">
-      <strong>${card.title}</strong>${card.line && html`<span>${card.line}</span>`}<small>${card.small}</small>${card.last && html`<span>${card.last}</span>`}</a></li>`)}</ul>${ask(s.me, true)}</div>`;
+      <strong${card.named && html` data-named`}>${card.title}</strong>${card.line && html`<span>${card.line}</span>`}<small>${card.small}</small>${card.last && html`<span>${card.last}</span>`}</a></li>`)}</ul>${ask(s.me, true)}</div>`;
 }
 
 function stopTitle(s) {

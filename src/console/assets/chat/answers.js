@@ -102,7 +102,7 @@ function page(index, _, api) {
   const turn = turnAt(api, index), { say, at } = turn;
   const day = at && date(at);
   api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${api.state.ai?.helperId ? html`<bdi class="c-plain">${say}</bdi>` : answerText(turn)}
-    <p class="c-from-chat">${ico("file", 16)}<span>${nameNow(api)}${day && `, ${day}`}</span></p></article>
+    <p class="c-from-chat">${ico("file", 16)}<span><span data-named>${nameNow(api)}</span>${day && `, ${day}`}</span></p></article>
     <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${
       btn("Copy the text", { act: "copy", val: index, icon: "copy" })}${
       say && btn("Save as a Word file", { act: "save-word", val: index, icon: "save" })}${
@@ -243,11 +243,11 @@ function chatMenu(_, button, api) {
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
         : withWork(task) || api.state.work ? html`${recordMenu(now(api.state))}${canDelete(api.state) && !task.queue && task.sessionId && out("forget")}`
-          : html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
+          : html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right", true);
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">
-  <label for="c-new-name">Name</label><input id="c-new-name" autofocus maxlength="80" autocomplete="off" value="${nameNow(api)}">
+  <label for="c-new-name">Name</label><input id="c-new-name" data-named autofocus maxlength="80" autocomplete="off" value="${nameNow(api)}">
   <div class="actions">${btn("Keep this name", { act: "rename", go: true })}</div></form>
   <button type="button" class="icon-btn pop-x" data-act="amc-shut" aria-label="Close">${
     ico("close")}</button>`, { label: "Another name for this chat", look: "ask" });

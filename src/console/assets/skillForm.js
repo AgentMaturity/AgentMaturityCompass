@@ -70,7 +70,7 @@ function stays({ edit }) {
 
 function source(s) {
   if (s.edit) return stays(s);
-  if (s.source) return html`<div class="q-source"><div class="paper q-answer"><p class="q-by"><strong>${s.source.title}</strong>
+  if (s.source) return html`<div class="q-source"><div class="paper q-answer"><p class="q-by"><strong data-named>${s.source.title}</strong>
     <span>${s.source.madeUp ? "Made-up data. No AI ran." : s.source.model}</span></p><div class="words">${words(s.source.say)}</div></div>
     ${s.blank && btn("Return to my draft", { act: "q-blank" })}</div>`;
   return html`<div class="q-source q-pick"><h2>Or start from an answer</h2>${btn("Open a chat", { to: "./chat" })}
@@ -78,7 +78,7 @@ function source(s) {
     ${s.chats === undefined && html`<p role="status">Looking for your chats…</p>`}
     ${s.chats === null && html`<p>AMC could not read your chats.</p>`}
     <ul>${s.chats?.map((task, i) => html`<li style="--i:${i}"><button class="paper q-slip" type="button"
-      data-act="q-from" data-val="${task.taskId}"><strong>${task.title || task.model || "Chat"}</strong>
+      data-act="q-from" data-val="${task.taskId}"><strong data-named>${task.title || task.model || "Chat"}</strong>
       <span>${when(task.updatedAt, s.now)}</span></button></li>`)}</ul></div>`;
 }
 

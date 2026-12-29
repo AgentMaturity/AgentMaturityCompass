@@ -50,7 +50,7 @@ async function inChat() {
 async function chats() {
   const [{ tasks }, { nameOfChat }, { alive }] = await Promise.all([apiNativeRequest("/api/v1/native-tasks"), import("../chat/list.js"), import("../chat/turns.js")]);
   return tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt)
-    .map((task) => ({ to: `./chat?chat=${encodeURIComponent(task.taskId)}`, name: nameOfChat(task, {}), text: task.settings?.["chat.private"] === true ? "Private chat" : "Chat", icon: "chat" }));
+    .map((task) => ({ to: `./chat?chat=${encodeURIComponent(task.taskId)}`, name: nameOfChat(task, {}), named: true, text: task.settings?.["chat.private"] === true ? "Private chat" : "Chat", icon: "chat" }));
 }
 async function agents() {
   const { data } = await apiGet("/api/v1/fleet/inventory?light=1");

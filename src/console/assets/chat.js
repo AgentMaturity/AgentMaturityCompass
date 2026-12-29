@@ -69,7 +69,6 @@ import { planActs as agentPlanActs } from "./chat/a4/plan.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { findActs, findAgain, findField, startFind } from "./chat/findHere.js";
 import { endLine } from "./chat/aiFacts.js";
-import { isCovered } from "./look/coverRule.js";
 import { asideActs } from "./chat/aside.js";
 import { nameTab } from "./look/notices.js";
 import { forgetThoughts, readThoughts, workActs } from "./chat/workSeen.js";
@@ -213,7 +212,7 @@ function recorded(view) {
   const { plain } = serverWords(t, fail);
   return html`${unclean}${NO_REASON.includes(fail.kind) && plain && html`<p class="c-note simple-only">${plain}</p>`}<div class="pro">${shown}</div>`;
 }
-const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
+const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}<span data-named>${titleOf(view)}</span></h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || neededPaper({ ...view, me }) || questionCard(view) || keptNote(view) })}${!view.pending && recorded(view)}</div>
   ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
@@ -279,7 +278,7 @@ function mount(main, api) {
   noteNews(api);
   reading(api);
   findAgain();
-  const titleView = (state.chat || state.sent) && !isCovered() ? now(state) : null;
+  const titleView = state.chat || state.sent ? now(state) : null;
   nameTab(titleView ? titleOf(titleView) : "Chat", titleView && isPrivate(titleView));
   bringQuestion(state);
   followMade(api);

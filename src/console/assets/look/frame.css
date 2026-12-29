@@ -99,8 +99,9 @@
   white-space: nowrap;
 }
 
+/* The lines that a search finds in chats are often the first question, and so the name of the chat. */
 #cover-sign[hidden],
-[data-covered] .space {
+[data-covered] :is(.space, .c-quote, .o-said) {
   display: none;
 }
 
