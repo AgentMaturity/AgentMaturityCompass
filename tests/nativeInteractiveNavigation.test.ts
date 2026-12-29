@@ -48,7 +48,7 @@ it("shows sealed sessions as inspect/fork only", () => {
   const service = session("sealed"); service.close({ reason: "completed" }); service.disposeWithoutClosing();
   const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
   expect(selected).toMatchObject({ state: "sealed", canResume: false });
-  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/closed for good/);
+  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow("This chat is finished. A copy can go on: use /fork.");
 });
 it("keeps imported or foreign runtime history browse-only", () => {
   const service = session("foreign", "jsonl", "claude"); service.releaseWithoutClosing();
