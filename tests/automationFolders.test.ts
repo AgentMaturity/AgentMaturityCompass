@@ -188,10 +188,10 @@ describe("a project with its own Git below the chosen workspace", () => {
     }
   });
 
-  test("review takes a name that leads out of the project from the folder above", async () => {
+  test.each(["../outer.txt", "../", ".."])("review takes a name that leads out of the project from the folder above (%s)", async name => {
     project(process.cwd(), "code.js");
     project(here.folder, "outer.txt");
-    const answer = await review("--", "../outer.txt");
+    const answer = await review("--", name);
     expect(answer.got, answer.errors).toContain("+after in outer.txt");
     expect(answer.got).not.toContain("code.js");
   });

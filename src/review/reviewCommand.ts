@@ -59,7 +59,7 @@ const closedName = (name: string): boolean => isClosedPath(name) || refusedPathD
 /** Git answers in the folder where the person typed, or in the nearest above it that has a Git and holds every name. AMC's own folder is the last one. */
 function gitFolder(typedIn: string, workspace: string, names: readonly string[]): string {
   for (let at = typedIn; at !== workspace && dirname(at) !== at; at = dirname(at)) {
-    if (existsSync(join(at, ".git")) && names.every(name => !fileAsTyped(typedIn, at, name).startsWith("../"))) return at;
+    if (existsSync(join(at, ".git")) && names.every(name => !/^\.\.(?:\/|$)/.test(fileAsTyped(typedIn, at, name)))) return at;
   }
   return workspace;
 }
