@@ -26,10 +26,11 @@ function browserChat(workspace: string, id: string): NativeTaskDescriptor | unde
 
 export const isPrivateChat = (workspace: string, id: string): boolean => isPrivate(browserChat(workspace, id));
 
-function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
+function choicesInBrowser({ provider, model, tools, toolNames, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
   const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {}), helpers = tools === "workspace" ? helperLimits(settings ?? {}) : null;
   return {
     provider, ...(provider === "stub" || model === null ? {} : { model }), tools: tools === "workspace" ? "workspace" : "none", maxSteps: String(maxSteps), maxTokens: String(maxTokens),
+    ...(tools === "workspace" && toolNames ? { onlyTools: toolNames.join(",") } : {}),
     ...Object.fromEntries(Object.entries(rest).flatMap(([key, value]) => value === undefined ? [] : [[key, String(value)]])),
     ...(helpers === null ? {} : { helpers: `${helpers.atOnce} ${helpers.minutes}` }), ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") }),
     ...(mcp === undefined ? {} : { servers: mcp.map(({ id, sha256 }) => ({ name: id, sha256 })) })
@@ -89,9 +90,14 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
   const id = typed.session ?? typed.forkFrom;
   if (id === undefined) return { options: typed, saved: null, copy: false, words: null };
   const { settings, browser, sessionId, asks } = chatBegun(workspace, id), options = typedAsking(typed) ? typed : { ...typed, ...asks };
-  // What was chosen for the AI of one company says nothing about another's. What limits the chat stays.
+  // What was chosen for the AI of one company says nothing about another's. What limits the chat stays. The length of an answer fits one model, so another model gets its usual one, as on the page Chat.
   const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings?.provider;
-  const kept = settings === null || same ? settings : { tools: settings.tools, onlyTools: settings.onlyTools, stop: settings.stop, helpers: settings.helpers, servers: settings.servers };
+  const sameModel = same && (options.model === undefined || options.model === settings?.model);
+  const compatible = settings === null || sameModel ? settings : same ? { ...settings, maxTokens: undefined } : {
+    tools: settings.tools, onlyTools: settings.onlyTools, stop: settings.stop, helpers: settings.helpers, servers: settings.servers,
+    maxSteps: settings.maxSteps, commandMinutes: settings.commandMinutes, commandOutputKb: settings.commandOutputKb
+  };
+  const kept = compatible && typed.tools === "none" ? { ...compatible, onlyTools: undefined } : compatible;
   if (!browser) return options.session === undefined ? { options, saved: options.asBegun === true ? kept : null, copy: false, words: null }
     : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
   return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: kept, copy: options.session !== undefined, words: BROWSER_COPY };

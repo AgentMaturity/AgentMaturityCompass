@@ -65,7 +65,9 @@ test("assurance counts only conclusive tests and ranks failing packs", () => {
   save([]);
   data.seal.mockReturnValueOnce(false).mockReturnValue(true);
   expect(readShield(look()).facts.map(({ label }) => label)).toEqual(["Asks", "Questions"]); // what a new test would do
-  expect(readShield(look()).brief).toBe("No result yet");
+  const pending = readShield(look());
+  expect(pending.brief).toBe("No result yet");
+  expect(pending.facts.find(f => f.label === "Asks")?.value).toMatch(/local.*gateway.*can cost money/i);
   save([{ title: "A", passCount: 3, failCount: 1 }, { title: "B", passCount: 1, failCount: 3 }]);
   expect(readShield(look())).toMatchObject({ brief: "4 of 8 held", facts: [{ value: "4 of 8" }, { label: "B" }, { label: "Tests without a result", value: "2" }, { label: "Asks" }, { label: "Questions" }] });
   save([{ title: "C", passCount: 2, failCount: 0 }]);

@@ -3,6 +3,8 @@ import { expect, test, vi } from "vitest";
 import { createChatClipboard } from "../src/setup/nativeChatClipboard.js";
 import { sessionDetailLines, whyNoAnswer } from "../src/setup/nativeChatFailure.js";
 import { chatBegun, isPrivateChat, openingOf } from "../src/setup/nativeChatOpening.js";
+import { initialPlanMode } from "../src/setup/nativeChatPlanMode.js";
+import { copyFlags } from "../src/setup/nativeChatCopies.js";
 import { askAboutPlan, planReady } from "../src/setup/nativeChatPlanReady.js";
 import { whereItStands } from "../src/setup/whereItStands.js";
 import { extensions, load, unload } from "../src/setup/chat-commands/extensions.js";
@@ -368,4 +370,32 @@ test("a browser chat goes on at the terminal with the same limits and read-only 
   expect(next).toMatchObject({ copy: true, options: { forkFrom: "talk" }, saved: { helpers: "2 4" } });
   expect(withHelpers(["--no-delegate"], next.saved!.helpers)).toEqual(["--delegate", "--delegate-provider=in-process",
     "--max-delegation-depth=1", "--max-active-children=2", "--delegate-scope=READ_ONLY", "--delegate-stop=timeout-ms:240000"]);
+});
+
+test.each(["ollama", "anthropic"])("a page chat with selected file tools keeps them in a terminal copy with %s", provider => {
+  io.tasks.mockReturnValue([{ taskId: "page", sessionId: "talk", provider: "ollama", model: "local", tools: "workspace",
+    toolNames: ["fs.read", "ls"], maxSteps: 5, maxTokens: 100, way: "ask-all" }]);
+  const copy = openingOf({ workspace: root, session: "page", provider }, root);
+  expect(copy.options.approvalMode).toBe("untrusted");
+  expect(copy.saved).toMatchObject({ tools: "workspace", onlyTools: "fs.read,ls", maxSteps: "5" });
+  // The length of an answer fits one model.
+  expect(copy.saved!.maxTokens).toBe(provider === "ollama" ? "100" : undefined);
+  expect(openingOf({ workspace: root, session: "page", provider: "ollama", model: "other" }, root).saved!.maxTokens).toBeUndefined();
+});
+
+test("a copy takes finished answers and restores plan mode from the latest turn", () => {
+  const row = (turn: number, audit = false) => ({ event_type: audit ? "audit" : "turn/start", meta_json: JSON.stringify({
+    amcSession: { v: 1, sessionId: "chat", seq: turn, prevSessionEventHash: "", turn, step: null, synthetic: false, surface: { op: "none" } },
+    ...(audit ? { auditType: "NATIVE_PLAN_MODE" } : {})
+  }) });
+  const planned = [row(1), row(1, true)];
+  io.rows.mockReturnValue(planned);
+  const copy = { forkFrom: "chat" };
+  expect(initialPlanMode(root, copy, null)).toEqual({ on: true, restored: true });
+  expect(initialPlanMode(root, { ...copy, plan: false }, null)).toEqual({ on: false, restored: false });
+  io.rows.mockReturnValue([...planned, row(2)]);
+  expect(initialPlanMode(root, copy, null)).toEqual({ on: false, restored: false });
+  expect(copyFlags("whole")).toEqual(["--fork-finished"]);
+  expect(copyFlags("words")).toEqual(["--fork-finished", "--fork-words"]);
+  expect(copyFlags("written")).toEqual(["--fork-finished", "--fork-words", "--leave-steps"]);
 });
