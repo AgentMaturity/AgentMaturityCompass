@@ -23,7 +23,6 @@ export const mayLeaveSteps = ({ question }: Pick<ChatCommandView, "question">) =
 /** The inside of the chat that its own commands show and switch. Other commands use the rest of ChatCommandView. */
 export interface ChatOwn {
   readonly commands: readonly ChatCommand[];
-  readonly skills: () => readonly string[];
   readonly extensions: NativeExtensionManager;
   readonly plan: { readonly on: boolean; readonly refusal: string | null };
   /** The lines at the start of a chat: which AI, which tools, what asks first. */

@@ -519,7 +519,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         await ask(words, false, extra);
       },
       later: words => { waiting.add(plainMessage(words)); },
-      own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
+      own: { commands: CHAT_COMMANDS, extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
         scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, every: repeats, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
         until: async (label, work) => {
           const held = cancelActiveCommand;
