@@ -67,7 +67,8 @@ const TOOL_LABELS = {
 };
 
 // The short label never upgrades a self-report. Preserve the complete server label in the record.
-export function toolClaim(claim) {
+// `said`: what this very result says, in place of the general sentence for a self-report. The mark stays the same.
+export function toolClaim(claim, said) {
   if (typeof claim?.claimKind !== "string") return "";
   const kind = claim.claimKind;
   const result = claim.statusDimensions?.result;
@@ -75,7 +76,7 @@ export function toolClaim(claim) {
   const outcome = result === "pass" ? "Reported as passed. " : result === "fail" ? "Reported as failed. " : "";
   const pending = !outcome && ["seen", "checked"].includes(strength) ? " No verdict yet." : "";
   return `<span class="claim-note claim-badge ${resultTone(result)}" data-claim-kind="${esc(kind)}">`
-    + `${mark(strength)}<span>${outcome}${words}${pending}</span></span>`;
+    + `${mark(strength)}<span>${said && kind === "self_reported" ? esc(said) : outcome + words + pending}</span></span>`;
 }
 
 export function uncheckedAssessment(reason) {
