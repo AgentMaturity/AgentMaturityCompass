@@ -155,8 +155,8 @@ export async function start({ page, title, place = page, load = async () => ({})
 }
 
 /** A link can lead to a part that the page draws later, like `./home#cost`. The page goes there once, as long as nobody scrolled. */
-let part = location.hash.slice(1);
-function toPart(page) {
+let part = globalThis.location?.hash.slice(1);
+export function toPart(page) {
   const target = part && scrollY === 0 && document.getElementById(part);
   if (!target || !page.contains(target)) return;
   part = "";

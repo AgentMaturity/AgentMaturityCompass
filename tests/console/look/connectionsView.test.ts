@@ -7,7 +7,7 @@ import { useChoices } from "../../../src/console/assets/choices.js";
 import { askAtOpen } from "../../../src/console/assets/connections/aiMore.js";
 import { acts } from "../../../src/console/assets/connections/actions.js";
 
-const first = { me: { roles: ["OWNER"] }, can: { providers: [] }, keys: { store: "open", companies: [] },
+const first = { remembered: [], me: { roles: ["OWNER"] }, can: { providers: [] }, keys: { store: "open", companies: [] },
   plan: { state: "disconnected" }, about: { order: [], work: {}, companies: [] }, stop: { kills: [] },
   tools: { integrity: { status: "trusted" }, groups: [] }, health: {}, usage: { known: true, total: { requests: 0 }, day: [] },
   status: { codingHookProviders: [], signature: { reason: "integrations config missing" }, status: { channels: [] } } };
@@ -362,15 +362,22 @@ test("Web search opens once when Connections redraws after a visit from Find", a
   const { mount } = await import("../../../src/console/assets/connections/data.js");
   const state = { ...first, view: "ais", checked: true };
   const scrollIntoView = vi.fn();
-  const main = Object.assign(new EventTarget(), { querySelector: (selector: string) => selector === "#web-search" ? { scrollIntoView } : null });
+  const target = { scrollIntoView };
+  const main = Object.assign(new EventTarget(), { querySelector: () => null, contains: (node: unknown) => node === target });
   const api = { state, set: (change: object) => Object.assign(state, change) };
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("location", { hash: "#web-search" });
-  vi.stubGlobal("document", Object.assign(new EventTarget(), { documentElement: { dataset: {} } }));
+  vi.stubGlobal("scrollY", 0);
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { documentElement: { dataset: {} },
+    getElementById: (id: string) => id === "web-search" ? target : null }));
   vi.stubGlobal("MutationObserver", class { observe(): void {} disconnect(): void {} });
   try {
-    mount(main, api)();
-    mount(main, api)();
+    const { toPart } = await import("../../../src/console/assets/look/frame.js");
+    for (let draw = 0; draw < 2; draw++) {
+      const clean = mount(main, api);
+      toPart(main);
+      clean();
+    }
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center" });
   } finally { vi.unstubAllGlobals(); }
 });
