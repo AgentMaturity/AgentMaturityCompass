@@ -263,3 +263,18 @@ test.each(["aspire", "assemble", "adapt", "activate"])("a changed resource calls
   expect(box.match(/class="btn go/g)).toHaveLength(1);
   expect(box).toContain("Change my answers");
 });
+
+test("the plan says You only to people who approved the current request", () => {
+  const yes = (username: string) => ({ username, decision: "APPROVE_EXECUTE" });
+  const members = people.map(person => person.username === "ben" ? { ...person, projectRoles: ["approver"] } : person);
+  const ctx = base({ step: "proposed", members }, {
+    gates: [
+      gate("STALE", { gateId: "earlier", requestedByKey: LENA, excludedKeys: [LENA], decisions: [yes("nina")] }),
+      gate("QUORUM_MET", { approvals: 2, decisions: [yes("ben"), yes("lena")] })
+    ],
+    readiness: { items: [], gates: { direction: { gateId: "g", status: "QUORUM_MET", required: 2, approvals: 2 } } }
+  });
+  expect(headline({ ...ctx, me: { userId: "u-lena", username: "lena" } }, { waits: true }))
+    .toEqual(["You said yes to the plan.", "Its maker goes on."]);
+  expect(headline(ctx, {})).toEqual(["They said yes to the plan.", "Now carry it out."]);
+});
