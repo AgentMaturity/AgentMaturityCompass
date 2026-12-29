@@ -350,7 +350,7 @@ function refusedTurn() {
   return { chats, id, question: "What sizes of gloves are there?" };
 }
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "reload"])("the refused question waits in the copy during a slow opening (%s)", async leave => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "another chat and back", "reload"])("the refused question waits in the copy during a slow opening (%s)", async leave => {
   const browser = await startBrowser(), { chats, id, question } = refusedTurn();
   try {
     await withChat(browser, async ({ page }) => {
@@ -358,12 +358,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "rel
       await box.fill(question);
       await box.press("Enter");
       await press.waitFor();
-      let release!: () => void, started!: (id: string) => void;
-      const held = new Promise<void>(resolve => { release = resolve; });
+      let release!: () => void, started!: (id: string) => void, first = true;
+      const held = new Promise<void>(resolve => { release = resolve; }), back = leave === "another chat and back";
       const reading = new Promise<string>(resolve => { started = resolve; });
       await page.route("**/native-tasks/*/timeline?*", async route => {
         const number = new URL(route.request().url()).pathname.split("/").at(-2)!;
-        if (number !== id) { started(number); await held; }
+        if (number !== id && (first || !back)) { first = false; started(number); await held; }
         await route.fallback();
       });
       const next = "And the price of masks?";
@@ -380,9 +380,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["another chat", "rel
           await page.locator(".c-list .c-open", { hasText: "Holiday opening hours" }).first().click();
           await page.getByRole("heading", { level: 1, name: "Holiday opening hours" }).waitFor();
           expect(await box.inputValue()).toBe("");
-          release();
+          if (!back) release();
           await page.locator(`.c-list .c-open[data-native-task-id="${copy}"]`).click();
           await page.waitForURL(url => url.searchParams.get("chat") === copy);
+          if (back) { // the first opening ends only now, beside a copy that stands open already
+            await words(page, "Gloves cost 4.").waitFor();
+            const late = page.waitForResponse(answer => answer.url().includes(`${copy}/timeline`));
+            release();
+            await late;
+            await page.waitForTimeout(500);
+          }
         }
       } finally { release(); }
       await words(page, "Gloves cost 4.").waitFor();
