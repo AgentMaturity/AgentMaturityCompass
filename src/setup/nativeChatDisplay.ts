@@ -277,12 +277,12 @@ export function createChatDisplay(options: {
       out(`  ${options.goOn?.(id!) ?? `amc chat --session ${id}`} ${larger}\n`); // in one piece, so that it can be copied
       return;
     }
-    // Nobody could count, so a larger number does not help.
+    // Nobody could count, so a larger number does not help. An AI that costs nothing has no price either.
     const uncounted = /^Run limit reached: (max-(?:tokens|cost-usd):[\d.]+) \(.*\)\. .*A larger number does not help\. /.exec(text)?.[1];
     if (uncounted !== undefined) {
       clear(); failure = RUN_LIMIT;
       const command = record === null ? undefined : options.freshCopy?.(record);
-      wrapLine(`AMC does not know what one step ${uncounted.startsWith("max-cost-usd:") ? "cost" : "used"}, so it cannot keep the limit of ${stopsInWords([uncounted]).chat}.${
+      wrapLine(`AMC ${uncounted.startsWith("max-cost-usd:") ? "has no price for one step" : "does not know what one step used"}, so it cannot keep the limit of ${stopsInWords([uncounted]).chat}.${
         command === undefined ? "" : " To go on in a copy without the limits of this chat, type /exit, and then this:"}`, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
       if (command !== undefined) out(`  ${command}\n`);
       return;

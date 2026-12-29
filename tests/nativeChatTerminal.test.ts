@@ -238,7 +238,7 @@ describe("chat display of a turn child's stderr", () => {
   });
 
   it.each<[Omit<RunLimitBreach, "kind">, string]>([
-    [{ condition: "max-cost-usd", bound: 3, unmeasured: true }, "AMC does not know what one step cost, so it cannot keep the limit of 3 dollars."],
+    [{ condition: "max-cost-usd", bound: 3, unmeasured: true }, "AMC has no price for one step, so it cannot keep the limit of 3 dollars."],
     [{ condition: "max-tokens", bound: 20_000, unmeasured: true }, "AMC does not know what one step used, so it cannot keep the limit of 20,000 tokens."],
     [{ condition: "max-tokens", bound: 1, unmeasured: true, unmeasuredBy: "compaction-summary" }, "AMC does not know what one step used, so it cannot keep the limit of 1 token."]
   ])("says that nobody could count for the limit %j, and names the command for a copy without it", (limit, words) => {

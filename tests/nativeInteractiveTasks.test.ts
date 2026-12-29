@@ -232,7 +232,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       ]);
       expect(code, output).toBe(0);
       expect(asked).toHaveLength(1); // the second question goes to nobody
-      expect(output.replace(/\s+/g, " ").match(/AMC does not know what one step cost, so it cannot keep the limit of 3 dollars\. To go on in a copy /g)).toHaveLength(2);
+      expect(output.replace(/\s+/g, " ").match(/AMC has no price for one step, so it cannot keep the limit of 3 dollars\. To go on in a copy /g)).toHaveLength(2);
       expect(output).not.toMatch(/Run limit reached|loop\/cancel|has no recorded ending|Recorded session usage|Task completion is not established/);
       const lines = [...new Set(output.split(/\r?\n/).filter(line => line.includes("amc chat --fork-from ")))];
       expect(lines, output).toHaveLength(1);
