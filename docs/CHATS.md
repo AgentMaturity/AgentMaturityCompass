@@ -57,7 +57,17 @@ The small arrow beside **New chat** hides the list, so the chat has the window f
 
 ## Put two chats side by side
 
+Ask several questions at once in the same folder by starting separate chats. If another program is writing records, AMC tells you when your question has yet to go out. Otherwise, check the chat record before sending it again.
+
 Hold Cmd on a Mac, or Ctrl elsewhere, and press a chat in the list: it opens in a new window of the Mac app, or in a new tab of your browser. The middle button of a mouse does the same, and so does **Open in a new window** in the menu of the chat. Each window carries the name of its chat. The chat that you had open stays where it is.
+
+## When the AI runs out of room
+
+Open **What the AI remembers** in the chat menu to see how full the chat is. With automatic shortening on, AMC can replace older parts with a short form. **Read the last short form** shows what the AI wrote.
+
+If Ollama, LM Studio or llama.cpp on this computer refuses a full chat, AMC can try a shorter request once. When there are no tool results to shorten, AMC leaves out older answers first and the short form last. Your words stay. The page and terminal say how many answers the AI no longer sees. Your screen and the record keep them all.
+
+If it still cannot answer, choose **Shorten now** or type `/compact` in the terminal. Check the draft for details you need before you use it. If your words alone take too much room, start a new chat.
 
 ## Tidy many chats
 

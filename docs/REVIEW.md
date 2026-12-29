@@ -45,6 +45,8 @@ For each part the AI gives at most eight remarks. When an answer cannot be read,
 
 `--ai <company>/<model>` names the AI, as with [`amc ask`](ASK.md). Without it AMC takes your own first choice, or asks you.
 
+For an AI with its own address, AMC uses the address and key name saved for this folder. The [signed list of AIs](CONSOLE.md#which-ais-may-answer) applies to reviews too.
+
 AMC signs every review with the key of the folder. At a terminal it opens the key as `amc ask` does. A script needs a private file with the
 passphrase: `AMC_VAULT_PASSPHRASE_FILE=/full/path/to/file`. A folder that AMC set up by itself does not open for a script here.
 

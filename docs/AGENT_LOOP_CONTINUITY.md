@@ -166,16 +166,16 @@ Sometimes the model's provider refuses a request because it no longer fits the m
 
 1. The refused request is recorded and settled like any failed request: its usage stays unknown and counts against the budget as a failed request does.
 2. If a run limit (`--stop`) would stop the run, or no step is left in the turn, nothing else happens: the turn ends with the provider's error, as before. With a `--stop` token limit this is always the case, because the refused request's usage is unknown.
-3. AMC shortens large tool outputs in the context, this time including those of the most recent steps, and removes file text it restored after an earlier compaction. It does not ask the model for a summary here: that request would carry the whole context that just overflowed.
+3. AMC shortens large tool results, including recent ones, and removes file text restored after an earlier compaction. Asking for a summary here would send the same oversized request again. If neither step frees space, a local Ollama, LM Studio or llama.cpp chat can omit older answers instead. AMC leaves out the short form last. It keeps your words and the current turn. With Ollama this can work even when the model's size is unknown.
 4. Each change is a signed `loop/compact` record that says it was caused by an overflow and names the refused request. Nothing is deleted from the record; only what the model sees changes.
 5. If nothing could be removed, or a limit leaves no room, the turn ends with the provider's original error.
 6. Otherwise AMC reads recent files again (see below), writes a signed `CONTEXT_OVERFLOW_RECOVERY` record saying the request overflowed, was compacted and is asked once more, and sends the next request. A second overflow in the same turn ends the turn.
 7. Verification checks this from the record: `amc agent-loop verify` fails a session where a request followed an overflow in the same turn without both signed records for that overflow, or where one turn asked again more than once.
 
-AMC does not estimate tokens from text size, so it cannot promise the next request fits; the provider's answer decides, and a second refusal ends the turn.
+When leaving out answers, AMC estimates four bytes per token and aims to use three quarters of the available room. The model decides what fits. [What the AI remembers](CHATS.md#when-the-ai-runs-out-of-room) shows how many earlier answers it no longer sees.
 
 **Which providers.** AMC recognises an overflow from the error the provider sends: the error's own code `context_length_exceeded`, or a message that starts with one of a few known wordings. Echoed words elsewhere in an error do not count, and an error that blames the requested output length (`max_tokens`) is not treated as an overflow, because compaction cannot fix it.
-- Known to work (tested with recorded examples of the wording): none. AMC has no recording from a real provider.
+- Local tests cover Ollama's refusal when a request exceeds the available context size. They use a stand-in for the server.
 - Believed to work: OpenAI-compatible APIs that send `context_length_exceeded` or "This model's maximum context length is N tokens" (OpenAI, DeepSeek, OpenRouter, Mistral, older vLLM, Ollama's OpenAI-compatible endpoint). Also Anthropic's "prompt is too long: N tokens > M maximum" and Gemini's "The input token count (N) exceeds the maximum number of tokens allowed". The Anthropic and Gemini wordings come from user reports, not from the providers' documentation, and so do those of llama.cpp ("the request exceeds the available context size") and LM Studio ("The number of tokens to keep from the initial prompt is greater than the context length"); the others are from memory.
 - Not covered: newer vLLM ("longer than the maximum model length"), Amazon Bedrock, Anthropic's 413 "request too large", and anything else. These end the turn as before.
 

@@ -18,6 +18,8 @@ A Claude plan works only in Anthropic's own program, Claude Code. AMC can watch 
 
 An AI on this computer can answer at another address than usual. Press **Type its address** in the same place. An owner signs the address, because it counts for everybody in the folder. In a terminal, choose **Type the address of an AI on this computer** in the first list.
 
+If the folder has a signed list of AIs, check that it includes the new address. When Chat says the AI moved, ask an owner to [renew the list](CONSOLE.md#which-ais-may-answer).
+
 Paste a key only into the field that asks for one, never into a message. In a terminal:
 
 ```sh
@@ -43,6 +45,8 @@ Connect only programs that you trust. A program on this computer runs with your 
 ## Bring what you have
 
 Did you use Claude Code or Codex before? Open the menu under your initials and choose **Bring your things**. AMC first names what this folder has already: hooks, helpers, rules, skills and commands. Below it shows skills, tools and settings that it found and copies what you tick. Nothing changes in the other program.
+
+In a terminal, [`amc bring`](NATIVE_SKILLS.md#everything-at-once-amc-bring) also looks for pi. Review each item before you agree to copy it. Use `amc bring helpers` for Claude Code helpers or `amc mcp bring` for tool programs.
 
 ## Watch an assistant that you already use
 

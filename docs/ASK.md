@@ -9,6 +9,8 @@ amc ask --ai ollama/llama3.2 "What does this error mean: ENOSPC?"
 The answer goes to the output. Everything else goes to the error output, so `amc ask … > answer.txt` holds the answer
 and nothing more. `amc -p "…"` is the short form.
 
+You can run several questions at once in the same folder. If another program is writing records and AMC says it sent nothing, wait for it to finish and retry. Otherwise, check the record before asking again.
+
 ## The first day
 
 **At a terminal.** Go to your folder and ask. AMC sets the folder up when it is new. In your home folder AMC makes a
@@ -73,6 +75,8 @@ once, because nobody is there to give it.
 - Otherwise AMC takes your own first choice when there is one. At a terminal it asks you. In a script it says that it
   knows no AI, and stops.
 
+Chat, `amc ask` and `amc review` follow the folder's signed list of AIs. If an AI moved, ask an owner to [check its address and renew the list](CONSOLE.md#which-ais-may-answer).
+
 `--instructions "Answer in German, in one sentence."` says what holds for the answer. The words go out behind your question,
 and they stand in the record like the question. `--append-system-prompt`, the name in Claude Code and pi, does the same.
 
@@ -98,7 +102,7 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
 - `--file report.pdf` and `@report.pdf` take a PDF along, up to 7 MB. Claude, Gemini and OpenAI Responses get the whole file,
   also its author and title, and a page can cost 1,500 to 3,000 tokens. Every other AI gets its words, up to 200 pages and
   256 KB. A program of this computer reads them: PDFKit on a Mac, `pdftotext` on Linux when it and `bwrap` are
-  installed.
+  installed. For a scan without text, send a page as a picture if your AI can read pictures.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.
 

@@ -26,21 +26,23 @@ An answer can be wrong. Check what matters.
 
 To stop an answer, press **Stop**.
 
+You can ask several questions at once in separate chats in the same folder. In a long chat, open [**What the AI remembers**](CHATS.md#when-the-ai-runs-out-of-room) to see what still fits.
+
 ## Ask AMC about your agent
 
 Under the box of a new chat stands a row with AMC's own tools. In every other chat, press **AMC** in the message box, or type `/` and the name.
 
-| Tool | It answers |
-| --- | --- |
-| **Score** | How far is this agent? |
-| **Shield** | Does it hold when somebody tries to trick it? |
-| **Enforce** | What may it do, and what does it ask first? |
-| **Vault** | Where are the keys, and what stays closed? |
-| **Watch** | What did it do? |
-| **Comply** | Which rules of the law are answered? |
-| **Fleet** | What are all my agents doing? |
-| **Passport** | What can I show to somebody else? |
-| **A4** | Can AMC build an agent for this job? |
+| Card | It answers | In the terminal |
+| --- | --- | --- |
+| Score | How far is this agent? | `/score` |
+| Shield | Does it hold when somebody tries to trick it? | `/shield` |
+| Enforce | What may it do, and what does it ask first? | `/enforce` |
+| Vault | Where are the keys, and what stays closed? | `/vault` |
+| Watch | What did it do? | `/watch` |
+| Comply | Which rules of the law are answered? | `/comply` |
+| Fleet | What are all my agents doing? | `/fleet` |
+| Passport | What can I show to somebody else? | `/passport` |
+| A4 | Can AMC build an agent for this job? | `/a4` |
 
 The answer stands in a card beside the chat, with a few facts and the next step, and the chat goes on. Reading a card measures nothing. A green dot on a tool means that nothing waits, an amber square that something needs you, and an empty ring that nothing was measured or made yet.
 
@@ -71,43 +73,15 @@ amc sessions list             # your chats by name
 
 The first time you choose an AI from a list. After that `amc` begins with your usual AI, or with the one that your last new chat began with. An AI that you take with `/model` counts for that chat. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
 
-In the chat, type `/` and the commands stand below the line. `/exit` leaves, and so does `exit` alone. `/model` changes the AI.
+Type `/` to show the commands. Use the arrows to choose, Tab to complete a command and Enter to send it. Escape closes the list. `/model` changes the AI. Type `/exit`, `exit` or `quit` to leave.
+
+In a chat with files, type `/rules` to see what the AI may do. Type [`/goal`](HELPERS.md#work-towards-a-goal-in-the-terminal) and a sentence to work towards a result you can check.
 
 ### AMC beside your chat
 
-| You type | It answers |
-| --- | --- |
-| `/score` | How good is it? |
-| `/shield` | Can it be tricked? |
-| `/enforce` | What may it do? |
-| `/vault` | Where are my keys? |
-| `/watch` | What did it do? |
-| `/comply` | Which laws fit? |
-| `/fleet` | All my agents |
-| `/passport` | Show it to others |
-| `/a4` | Make an agent |
+Type `/amc` to see all nine [cards](#ask-amc-about-your-agent). Choose a step to run it here or open its page. For example, `/score why so low?` sends a question about your score to the AI. Check which agent names you share.
 
-Each one shows a card: one sentence, a few facts and what you can do next. Choose a step, and AMC runs it here or opens its page. **Ask the AI about this** gives your AI a shorter form of the card, with counts and without the companies whose keys you saved. The names of your agents can stand in it. `/score why so low?` asks at once. `/amc` shows all nine in one list.
-
-Without a chat, `amc shield` prints the same card, and so do the other words. `amc look` prints all nine, and `amc look score` prints the card of the score, because `amc score` has its own commands.
-
-## AMC's eight products and A4 in the chat
-
-AMC watches over the agent that you chat with. Nine cards answer the usual questions about it. Each card holds one or two sentences, a few numbers and what you can do next.
-
-| Card | It answers | You type |
-| --- | --- | --- |
-| Score | How far is this agent? | `/score` |
-| Shield | Does it hold when somebody tries to trick it? | `/shield` |
-| Enforce | What may it do, and what does it ask first? | `/enforce` |
-| Vault | Where are the keys, and what stays closed? | `/vault` |
-| Watch | What did it do? | `/watch` |
-| Comply | Which rules of the law are answered? | `/comply` |
-| Fleet | What are all my agents doing? | `/fleet` |
-| Passport | What can I show to somebody else? | `/passport` |
-| A4 | Can AMC build an agent for this job? | `/a4` |
-
-On the page, the button **AMC** at the message box opens the same cards beside your chat. Reading a card measures nothing and changes nothing. When nothing was measured yet, the card says so and names the first step.
+Outside a chat, `amc look` prints all nine cards. Use `amc look score` for the score card.
 
 Only owners and auditors see the last thing that an agent did and the web sites that it may open. Everybody else sees numbers and names of agents.
 
