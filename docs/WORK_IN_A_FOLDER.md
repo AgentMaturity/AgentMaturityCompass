@@ -23,7 +23,7 @@ In the browser, press **Way of working** below the box.
 
 In the terminal chat, `/mode` changes the way.
 
-Under a plan, **Do it** begins the work, and the AI still asks before each change. **Do it, and all small changes** lets it change files by itself in this chat. In a folder with more than one owner, an owner allows small changes first.
+Under a plan, **Do it** begins the work, and the AI still asks before each change. **Do it, and all small changes** lets it change files by itself in this chat. You see the second button when you are the only owner here, or once an owner allowed small changes for this folder. A folder for regulated work has no such button. [What small changes are](APPROVALS.md#let-small-changes-run-without-a-question).
 
 When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends. **Always, in this folder** makes a rule for it, and **Yes, and tell it …** gives the AI a sentence with your yes. In the terminal chat, the line under the question names every key that works, and `?` explains each one. [More about approvals](APPROVALS.md).
 

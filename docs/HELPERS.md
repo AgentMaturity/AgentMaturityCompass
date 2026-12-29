@@ -139,7 +139,7 @@ Pro also sets the longest answer, the steps for one answer that reads files, the
 
 There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too. In a chat with one of your agents, the plan asks that agent and names it.
 
-The first plan of a folder needs three steps. The page **Schedules** shows them in order: confirm the key of the folder, copy one file to a safe place, choose the times. Your question waits there meanwhile, and the form opens by itself.
+The first plan of a folder needs three steps. The page **Schedules** shows them in order. Confirm the key of the folder, copy one file to a safe place, and choose the times. Your question waits there meanwhile, and the form opens by itself.
 
 ### A plan that reads files
 
@@ -153,7 +153,7 @@ The plan counts for the tools that this folder has when you sign. If an owner ch
 
 ### The list
 
-Each plan shows its next time and its answers. **Open the chat** leads to the answer. The chat says "AMC asked this by itself, by your plan.", and the list of chats marks it with **Your plan**. It stays as long as any other chat.
+Each plan shows its next time and its answers. **Open the chat** leads to the answer. The chat says "AMC asked this by itself, by your plan." In the list of chats stands **Your plan**. It stays as long as any other chat.
 
 To go on from an answer, write below it. AMC begins a new chat with the question and the answer. The chat of the plan stays as it is. In the new chat AMC asks you before a step, as in every chat.
 
