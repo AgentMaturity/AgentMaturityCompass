@@ -252,7 +252,7 @@ function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<
  */
 async function fromPlans(workspace: string): Promise<Pick<InventoryFacts, "making" | "setupAis">> {
   try {
-    const [{ parseProvider }, { finishedSetup, setupEvents }] = await Promise.all([import("../a4/spec/assemble.js"), import("../a4/planTools.js")]);
+    const [{ parseProvider }, { finishedSetup, setupEvents }] = await Promise.all([import("../a4/spec/providerAnswer.js"), import("../a4/planTools.js")]);
     const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
     try {
       const rows = ledger.db.prepare("SELECT project_id, agent_id, deployed_release_id FROM a4_projects WHERE stage <> 'retired'")
