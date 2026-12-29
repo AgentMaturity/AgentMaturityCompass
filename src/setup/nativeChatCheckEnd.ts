@@ -1,9 +1,14 @@
 import chalk from "chalk";
 import type { NativeValidationCheckResult } from "../agent/nativeValidation.js";
-import { describeTurnCheck, needsCheckWarning, onlyUnchecked, workspaceCheckFailed } from "../agent/turnVerification.js";
+import { describeTurnCheck, needsCheckWarning, onlyUnchecked, READ_ONLY_TOOLS, workspaceCheckFailed } from "../agent/turnVerification.js";
 import { INTEGRITY_FAILED } from "../execution/executionContract.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
+import { onlyLooks } from "../rules/onlyLooks.js";
+import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
+import { callArguments } from "./nativeInteractiveResults.js";
 
 /** One line for steps whose end nobody knows. */
 export const NOT_EVERY_STEP = "Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record.";
@@ -19,6 +24,18 @@ interface CheckEnd {
 }
 
 const named = (checks: readonly NativeValidationCheckResult[]): string => checks.map(({ title }) => escapeTerminalControls(title)).join(", ");
+
+/** The answer changed something, and nobody set up a check. A command that only looks changes nothing. In doubt it did. */
+export function changedUnchecked(workspace: string, { sessionId, turnChecks }: NativeChatChildSummary, turn: number | undefined): boolean {
+  if (!(turnChecks ?? []).some(row => row.turn === turn && onlyUnchecked(row))) return false;
+  try {
+    return loadSessionEventHistory({ workspace, sessionId }).events.map(event => evidenceWithOpenedMetadata(workspace, event)).some(event => {
+      if (event.event_type !== "tool/call" || extractEnvelope(event.meta_json)?.turn !== turn) return false;
+      const { toolName } = JSON.parse(event.meta_json) as { toolName?: unknown }, { command } = callArguments(workspace, event);
+      return !READ_ONLY_TOOLS.has(String(toolName)) && !(toolName === "bash" && typeof command === "string" && onlyLooks(workspace, command));
+    });
+  } catch { return true; }
+}
 
 /** HP-04: a failed check, or one that could not run, sits right under the answer, in plain words. Without any check set up, the line under the answer says so. */
 export function checkEnd(summary: NativeChatChildSummary, ending: NativeChatChildSummary["endings"][number] | undefined, { code, truncated, cancelRequested }: Outcome): CheckEnd {

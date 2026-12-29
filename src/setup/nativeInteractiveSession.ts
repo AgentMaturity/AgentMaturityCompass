@@ -25,8 +25,7 @@ import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
-import { onlyUnchecked } from "../agent/turnVerification.js";
-import { checkEnd, NOT_EVERY_STEP } from "./nativeChatCheckEnd.js";
+import { changedUnchecked, checkEnd, NOT_EVERY_STEP } from "./nativeChatCheckEnd.js";
 import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
 import { callHelpers, chatExtras, type TakenExtras } from "./nativeChatExtras.js";
 import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
@@ -653,7 +652,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       repeats.answered(ending?.reason === "complete" && !outcome.truncated && !noAnswer);
       const check = checkEnd(summary, ending, outcome);
       check.lines.forEach(say);
-      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: (summary.turnChecks ?? []).some(row => row.turn === ending?.turn && onlyUnchecked(row)) }));
+      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: changedUnchecked(cwd, summary, ending?.turn) }));
       const thought = chatDisplay.unseenThoughts();
       if (thought !== null) say(chalk.dim(`The AI thought for ${thought} second${thought === 1 ? "" : "s"}. ${process.env.TERM === "dumb" ? "/show thinking" : thinkingKey()} shows it.`));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.

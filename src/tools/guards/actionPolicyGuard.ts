@@ -95,6 +95,12 @@ export function actionPolicyMode(workspace: string): (call: ActionPolicyCall) =>
 }
 
 const BY_RULE = "[amc] Ran without a question. Rule: ";
+/** The signed rule that let a call run without a question, and the output below that line. Null when AMC wrote no such line on top. */
+export function ranByRule(output: string): { readonly rule: string; readonly output: string } | null {
+  if (!output.startsWith(BY_RULE)) return null;
+  const [head = "", ...rest] = output.split("\n");
+  return { rule: head.slice(BY_RULE.length).replace(/\.$/, ""), output: rest.join("\n") };
+}
 /** What AMC itself writes on top of an answer: a rule let the call run, a person allowed it with words, or a stage refused it. */
 const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |(?:visibility|approval|guard|authorization) denied: )/;
 /**

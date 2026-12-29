@@ -11,6 +11,7 @@ import { extractSpillRef } from "../session/spill/spillTypes.js";
 import { thinkingRows, thoughtsOf } from "../studio/chatReads.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
+import { ranByRule } from "../tools/guards/actionPolicyGuard.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { wrapLine } from "../utils/terminalMarkdown.js";
 import type { EvidenceEvent } from "../types.js";
@@ -41,6 +42,8 @@ export interface EndedStep {
   readonly said: string;
   /** `said` is no line of the output, but what the end of the command means. */
   readonly meant?: true;
+  /** The signed rule that let it run without a question. */
+  readonly rule?: string;
   readonly lines: readonly string[];
   /** All lines, also those that are not in `lines`. */
   readonly all: number;
@@ -145,7 +148,7 @@ export function createStepReader(workspace: string) {
       const simulated = row.outcome === "OK" && tried.has(id);
       const ending: Ending = simulated ? "simulated" : row.outcome === "OK" ? "done" : row.outcome === "DENIED" ? no.has(id) ? "refused-by-person" : "refused"
         : end?.fine === true ? "done" : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? waits.has(id) ? "never-began" : "stopped" : "unknown";
-      const lines = "problem" in read ? [] : linesOf(tool, text, callArguments(workspace, call?.event));
+      const byRule = ranByRule(text), lines = "problem" in read ? [] : linesOf(tool, byRule?.output ?? text, callArguments(workspace, call?.event));
       const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
       const said = "problem" in read ? read.problem : ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
         : simulated ? cut(simulatedReason(text), 240)
@@ -154,7 +157,7 @@ export function createStepReader(workspace: string) {
       return { kind: "ended", id, tool, target: call === undefined ? "" : callTarget(workspace, call.event, whole ? WHOLE_TARGET : undefined), at: call?.at ?? 0, ending, said,
         lines: whole ? [...lines, ...(spilled ? ["AMC kept only this part of a long output here."] : [])]
           : CHANGES.has(tool) && (ending === "done" || ending === "simulated") ? lines.slice(0, SHOWN_LINES).map(line => cut(line, MAX_LINE)) : [],
-        all: end === null ? lines.length : lines.filter(line => line.trim() !== "" && !/^\[?amc[\]:] /.test(line)).length, ...(end !== null && { meant: true as const }) };
+        all: end === null ? lines.length : lines.filter(line => line.trim() !== "" && !/^\[?amc[\]:] /.test(line)).length, ...(end !== null && { meant: true as const }), ...(byRule !== null && { rule: byRule.rule }) };
     }
   };
 }
@@ -179,7 +182,7 @@ function headOf(step: EndedStep): string {
   const words = step.ending === "done" ? `${did}${said === "" ? "" : ` · ${said}`}` : step.ending === "failed" ? `${did} · failed${said === "" ? "" : `: ${said}`}`
     : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? `${not} · refused${said === "" ? "" : `: ${said}`}`
       : step.ending === "simulated" ? `${not} · only simulated${said === "" ? "" : `: ${said}`}` : step.ending === "never-began" ? `${not} · stopped` : step.ending === "stopped" ? `${did} · stopped` : `${did} · AMC does not know how it ended${said === "" ? "" : `: ${said}`}`;
-  return `  ${SIGNS[step.ending]()} ${words}`;
+  return `  ${SIGNS[step.ending]()} ${words}${step.rule === undefined ? "" : chalk.dim(` · by the rule: ${escapeTerminalControls(step.rule)}`)}`;
 }
 
 /** What the AI thought, set apart from what it says. */
