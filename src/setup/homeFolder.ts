@@ -76,6 +76,6 @@ export async function workFolder(command: string, cwd = process.cwd()): Promise<
     return there ? above : null;
   } catch { // Ctrl+C
     (automation ? process.stderr : process.stdout).write("Nothing was started.\n");
-    return process.exit(command === "ask" ? 3 : automation ? 1 : 0);
+    return process.exit(automation ? 3 : 0);
   }
 }

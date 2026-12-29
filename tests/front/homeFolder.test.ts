@@ -142,7 +142,7 @@ function nested() {
 }
 
 test.each([
-  ["ask", 3], ["review", 1], ["pass make", 1], ["pass list", 1], ["pass end", 1],
+  ["ask", 3], ["review", 3], ["pass make", 3], ["pass list", 3], ["pass end", 3],
   ["chat", 0], ["menu", 0], ["up", 0]
 ] as const)("%s returns its stop code on Ctrl+C at the folder choice", async (command, code) => {
   const { child } = nested();

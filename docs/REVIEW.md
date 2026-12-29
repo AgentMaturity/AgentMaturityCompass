@@ -80,5 +80,6 @@ key of the folder once with `amc trust pin-monitor`. `amc session export` writes
 |---|---|
 | 0 | The AI read every file that AMC sent, with or without remarks |
 | 1 | AMC refused, a name on the command line fits nothing, or at least one file was not reviewed |
+| 3 | You stopped it with Ctrl+C at the question about the folder above |
 
 To let an AI of another company look at the work of an agent, see `amc eval cross-review` in [ACP delegates](ACP_DELEGATES.md).
