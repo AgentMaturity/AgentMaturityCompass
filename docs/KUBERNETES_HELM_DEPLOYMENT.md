@@ -210,7 +210,7 @@ kubectl -n amc-system create secret generic amc-amc-test-operator \
   --from-file=username=./check-username.txt --from-file=password=./check-password.txt
 ```
 
-The test pod mounts the read-only `<release>-amc-test-operator` Secret. It has no access to the bootstrap or vault credentials. If you supplied the wrong role, the probe stops before requesting a task. After the final check, run `amc user revoke <name>` in the workspace and retire the test Secret and private files.
+The test pod mounts the read-only `<release>-amc-test-operator` Secret. It has no access to the bootstrap or vault credentials. If you supplied the wrong role, the probe stops before requesting a task. After the final check, run `amc user revoke <name> --yes` in the workspace and retire the test Secret and private files.
 
 Then run the governed-turn check. The chart runs Studio in LAN mode (`env.AMC_LAN_MODE: "true"`), which refuses login until the client claims a one-time pairing code, so mint one inside the Studio pod and hand it to the test as the Secret `<release>-amc-test-pairing` (key `code`). The vault passphrase is read inside the pod and the code goes to a file, not your terminal:
 

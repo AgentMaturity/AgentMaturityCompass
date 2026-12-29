@@ -97,4 +97,6 @@ Vault secret reads are owner-only. Studio log reads require `OPERATOR`, `AUDITOR
 - `amc user role set <username> --roles OWNER,APPROVER`
 - `amc user verify`
 
+If removing a user leaves just the owner, a script must confirm with `amc user revoke <name> --yes`.
+
 `amc user revoke` also ends the user's sessions and every [lease issued for that user](LEASES.md#leases-issued-for-a-user). Leases that name no one keep working until you revoke them.
