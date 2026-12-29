@@ -57,7 +57,7 @@ The small arrow beside **New chat** hides the list, so the chat has the window f
 
 ## Put two chats side by side
 
-Ask several questions at once in the same folder by starting separate chats. If another program is writing records, AMC tells you when your question has yet to go out. Otherwise, check the chat record before sending it again.
+Ask several questions at once in the same folder by starting separate chats. If another program is writing records and AMC says that it sent nothing, wait and ask again. Otherwise your question may already have gone to the AI. Look on the page **Evidence** before you ask again.
 
 Hold Cmd on a Mac, or Ctrl elsewhere, and press a chat in the list: it opens in a new window of the Mac app, or in a new tab of your browser. The middle button of a mouse does the same, and so does **Open in a new window** in the menu of the chat. Each window carries the name of its chat. The chat that you had open stays where it is.
 
@@ -89,7 +89,7 @@ In the terminal `amc session away --older-than 90d` puts away what nobody used f
 
 A chat can go on in a copy that has everything: your words, your pictures, the answers, and each step with its result. The old chat stays as it is.
 
-- On the page: open the menu of the chat and choose **New chat from here**.
+- On the page: open the menu of the chat and choose **New chat from here**. A chat without a folder has **Start a new chat from here** behind **More** under an answer.
 - When you change how the AI works in this chat, your next question goes on in a copy.
 - When you change an earlier question, a new chat opens beside the old one. The changed question is its name. A name that you gave stays.
 - When you allow commands, a web page or another folder that the AI asked for, the chat goes on by itself in a copy. The copy takes its place in the list.
@@ -222,9 +222,11 @@ The words of your chats are locked with the passphrase of the folder. When this 
 
 A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. When you chose only some tools for it, the copy has only these too. When this folder offers none of them any more, AMC says so and starts nothing. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
 
-`amc chat --continue` takes your newest chat of the terminal. When a chat of yours in the browser is newer, AMC names the command that copies it, or says why it does not show it here. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it. A question of `amc ask` or `amc review` that still runs is no chat, so AMC passes over it.
+`amc chat --continue` takes your newest chat of the terminal. When a chat of yours in the browser is newer, AMC names the command that copies it, or says why it does not show it here. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While the AI writes in another window, AMC offers a copy up to the last finished answer, or the chat before it. When nothing is written there, both windows go on with the same chat. A chat with an AI on this computer goes on at the address where it was begun. For an address elsewhere that you typed, use the command that AMC prints when you leave the chat. A question of `amc ask` or `amc review` that still runs is no chat, so AMC passes over it.
 
 With the name of another AI, for example `amc chat --continue --ai ollama/llama3.2` or `--model <name>`, the chat goes on in a copy at once, as after `/model`. One line names the chat and both AIs. The copy keeps the tools and the limits of its chat, and the chat until now stays as it is. `amc chat --session 3f2a` does the same for a chat of the list.
+
+An AI on this computer costs nothing, so a limit in dollars does not count there. One line says so. When another AI has no price that AMC knows, AMC cannot keep such a limit. It then sends nothing and names the command for a copy without the limits.
 
 AMC shows you the browser chats of the account that has the same name as your account on this computer. When yours has another name, AMC says so. You then go on with those chats in the browser, with `amc up`. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
 

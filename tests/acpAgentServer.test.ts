@@ -6,6 +6,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { createAcpAgent, type AcpAgent } from "../src/acp/acpAgentServer.js";
 import { checkAcpDefinition } from "../src/acp/acpSchema.js";
 import type { AgentPromptResult, AgentSession } from "../src/agent/agentSession.js";
+import { busyWords, RECORDS_BUSY } from "../src/ledger/recordsBusy.js";
 import type { EvidenceEvent } from "../src/types.js";
 
 /**
@@ -269,14 +270,16 @@ describe("session/prompt and cancellation", () => {
     expect(h.cancels).toEqual([]);
   });
 
-  it("names AMC's own budget refusal in the error data of a failed turn (P0-59)", async () => {
+  it.each([
+    ["AMC_NATIVE_BUDGET_REFUSED", "the turn did not complete"],
+    [RECORDS_BUSY, busyWords(RECORDS_BUSY)]
+  ])("names %s in the error data of a failed turn, and says what a person can do about it (P0-59)", async (code, message) => {
     const { h, sessionId } = await promptingHarness();
     h.send({ jsonrpc: "2.0", id: 2, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text: "hi" }] } });
     await settle();
-    h.finish({ ok: false, reason: "signed turn 1 ended error; idle is not successful completion", failureCodes: ["AMC_NATIVE_BUDGET_REFUSED"] });
+    h.finish({ ok: false, reason: "signed turn 1 ended error; idle is not successful completion", failureCodes: [code] });
     await replied(h, 2);
-    expect(replyTo(h.sent, 2)?.["error"]).toMatchObject({ code: -32603, message: "the turn did not complete",
-      data: { reason: expect.stringContaining("ended error"), failureCodes: ["AMC_NATIVE_BUDGET_REFUSED"] } });
+    expect(replyTo(h.sent, 2)?.["error"]).toMatchObject({ code: -32603, message, data: { reason: expect.stringContaining("ended error"), failureCodes: [code] } });
   });
 
   it("names a protected-data refusal's reason, processor and purpose as recorded, never the content (P2-02)", async () => {

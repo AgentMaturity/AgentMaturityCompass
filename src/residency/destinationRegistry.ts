@@ -1,5 +1,4 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
-import { isIP } from "node:net";
 import { realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import YAML from "yaml";
@@ -12,6 +11,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { validHost, validPrefix } from "./destinationMatch.js";
 import { prepareProfileVersion, readPreparedProfile } from "./profileVersions.js";
 import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { EGRESS_CHANNELS, type DestinationRegistrySnapshot, type DestinationRegistryV1 } from "./types.js";
@@ -24,21 +24,11 @@ const safeUrl = (raw: string): boolean => {
   try { const url = new URL(raw); return raw.length <= 4096 && /^https?:\/\//.test(raw) && ["https:", "http:"].includes(url.protocol)
     && !url.username && !url.password && !raw.includes("#") && !raw.split(/[/?#]/, 3)[2]?.includes("@"); } catch { return false; }
 };
-const validHost = (raw: string): boolean => {
-  const host = raw.startsWith("*.") ? raw.slice(2) : raw;
-  if (raw !== raw.toLowerCase() || raw.length > 253 || host.endsWith(".")) return false;
-  const ip = isIP(host.replace(/^\[|\]$/g, ""));
-  if (raw.startsWith("*.")) return !ip && host.includes(".") && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(host);
-  try { return new URL(`https://${host}`).hostname === host && (ip > 0 || /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(host)); } catch { return false; }
-};
-const validPrefix = (path: string): boolean => {
-  try { return path.startsWith("/") && !path.startsWith("//") && path.length <= 2048 && !/[?#\\]/.test(path)
-    && !/%(?:2e|2f|5c)/i.test(path) && new URL(path, "https://residency.invalid").pathname === path; } catch { return false; }
-};
 const profileSchema = z.strictObject({ path: z.string().min(1).max(1024).refine(path => !isAbsolute(path) && !/[\\\x00]/.test(path)
   && !path.split("/").includes("..")), storageUrl: z.string().refine(safeUrl) });
 const destinationSchema = z.strictObject({ destinationId: term,
-  match: z.strictObject({ hosts: z.array(z.string().refine(validHost)).min(1).max(128), pathPrefixes: z.array(z.string().refine(validPrefix)).min(1).max(128).optional() }),
+  match: z.strictObject({ hosts: z.array(z.string().refine(validHost)).min(1).max(128), pathPrefixes: z.array(z.string().refine(validPrefix)).min(1).max(128).optional(),
+    port: z.number().int().min(1).max(65_535).optional() }),
   channels: z.array(z.enum(EGRESS_CHANNELS)).min(1).max(EGRESS_CHANNELS.length),
   region: z.strictObject({ jurisdiction: term, code: term }).nullable(),
   transferBasis: z.strictObject({ kind: term, reference: declaration, reviewedBy: declaration }).nullable() });

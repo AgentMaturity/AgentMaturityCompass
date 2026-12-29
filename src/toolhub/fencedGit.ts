@@ -30,13 +30,13 @@ export interface GitAnswer {
   readonly cut: boolean;
 }
 
-interface GitOptions { readonly index?: string; readonly write?: boolean; /** For tests. */ readonly backend?: SandboxBackend }
+interface GitOptions { readonly index?: string; readonly write?: boolean; /** Places outside the folder that stay closed to Git and to what it starts. */ readonly readDeny?: readonly string[]; /** For tests. */ readonly backend?: SandboxBackend }
 /** One call of Git in the folder that `gitIn` was asked for. */
 export type Git = (...args: readonly string[]) => Promise<GitAnswer>;
 
-async function start(workspace: string, args: readonly string[], { write = false, index, backend = process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend() }: GitOptions): Promise<GitAnswer> {
+async function start(workspace: string, args: readonly string[], { write = false, index, readDeny, backend = process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend() }: GitOptions): Promise<GitAnswer> {
   const outcome = await new SandboxRunner({ backends: [backend] }).run(["/usr/bin/env", "GIT_OPTIONAL_LOCKS=0", ...(index === undefined ? [] : [`GIT_INDEX_FILE=${index}`]), "git", ...SAFE, ...args], workspace,
-    { writableRoots: write ? [workspace] : [], timeoutMs: GIT_TIMEOUT_MS, network: "deny", maxProcesses: DEFAULT_MAX_PROCESSES });
+    { writableRoots: write ? [workspace] : [], timeoutMs: GIT_TIMEOUT_MS, network: "deny", maxProcesses: DEFAULT_MAX_PROCESSES, ...(readDeny && { readDeny }) });
   if (!outcome.confined || outcome.failure !== null) throw new GitRefused(outcome.failure?.kind === "unavailable" ? NO_FENCE : "AMC could not start Git inside its fence. Nothing was changed.");
   if (outcome.timedOut || outcome.exitCode === null) throw new GitRefused("Git took too long, so AMC stopped it.");
   return { code: outcome.exitCode, text: outcome.stdout, problem: outcome.stderr, cut: (outcome.droppedBytes ?? 0) > 0 };

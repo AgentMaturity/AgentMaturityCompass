@@ -11,6 +11,7 @@ import { registerMcpDailyCommands } from "./mcpDailyCli.js";
 import { removeMcp } from "./mcpRemove.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { nativeMcpAllowsUnchangedSubset, nativeMcpPinLabel, nativeMcpPinState } from "./nativeMcpReviewPin.js";
+import { toErrorMessage } from "../utils/errors.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import {
@@ -20,7 +21,7 @@ import {
 /** `amc mcp remove | list | get | sign`; `add` is in mcpAddCli.ts, the short commands for a saved server in mcpDailyCli.ts. */
 export function fail(error: unknown, json: boolean): void {
   const code = error instanceof McpScopeError ? error.code : error instanceof NativeMcpConfigError ? error.code : "mcp-scope-failed";
-  const message = error instanceof Error ? error.message : "The MCP scope operation failed.";
+  const message = error instanceof Error ? toErrorMessage(error) : "The MCP scope operation failed.";
   if (json) console.log(JSON.stringify({ ok: false, code, message }, null, 2)); else console.error(message);
   process.exitCode = 1;
 }

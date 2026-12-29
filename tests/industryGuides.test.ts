@@ -42,7 +42,7 @@ interface Citation { id: string; file: string; anchor?: string; token: string }
 function citations(md: string): Citation[] {
   const appendix = md.slice(md.indexOf("## Verification appendix"));
   const rows: Citation[] = [];
-  for (const line of appendix.split("\n")) {
+  for (const line of appendix.replaceAll("\\|", "|").split("\n")) {
     const m = /^\| (C\d+) \|.*\| `([^`\s]+)` \| (?:`([^`]+)` … )?`([^`]+)` \|$/.exec(line);
     if (m) rows.push({ id: m[1]!, file: m[2]!, anchor: m[3], token: m[4]! });
   }

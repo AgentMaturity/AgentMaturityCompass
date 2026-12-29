@@ -12,6 +12,7 @@ import { preparePostgresReferences, visitAlternateReferences, type PostgresRefer
 
 type Locator = Pick<EvidenceEvent, "canonical_payload_path" | "payload_path" | "payload_sha256" | "blob_ref">;
 type Entry = Pick<BlobIndexRow, "path" | "payloadSha256">;
+type Indexed = Pick<ReadonlyMap<string, Entry>, "get">;
 const relativeIndex = ".amc/blobs/index.jsonl";
 const blob = /^\.amc\/blobs\/(?:v1\/)?(blob_[a-z2-7]{26})\.blob$/;
 const portable = (path: string) => path.replaceAll("\\", "/");
@@ -19,7 +20,7 @@ const managed = (path: string) => path.startsWith(".amc/blobs/") && path.endsWit
 
 /** The signed event commits to the canonical path, even after retention clears
  * the live path. blob_ref is only a hint. Migration 5 also filled it for .txt. */
-export function matchesBlobIndex(event: Locator, indexed: ReadonlyMap<string, Entry>): boolean {
+export function matchesBlobIndex(event: Locator, indexed: Indexed): boolean {
   const path = portable(event.canonical_payload_path ?? event.payload_path ?? "");
   const id = blob.exec(path)?.[1];
   if (!id) return !/^blob_[a-z2-7]{26}$/.test(event.blob_ref ?? "") &&
@@ -29,7 +30,7 @@ export function matchesBlobIndex(event: Locator, indexed: ReadonlyMap<string, En
     (!event.payload_path || portable(event.payload_path) === path) && row.payloadSha256 === event.payload_sha256;
 }
 
-export function checkLedgerReferences(workspace: string, indexed: ReadonlyMap<string, Entry>, postgres: PostgresReferences) {
+export function checkLedgerReferences(workspace: string, indexed: Indexed, postgres: PostgresReferences) {
   const check = (event: Locator) => {
     if (!matchesBlobIndex(event, indexed)) throw new Error("The signed index no longer covers the retained ledger. Check the workspace before appending.");
   };

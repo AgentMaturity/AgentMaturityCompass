@@ -54,6 +54,20 @@ test("AI plates and one connection show real choices, with no promises about aut
     ({ id: "key" + i, name: "a".repeat(1000), saved: true })) } })).not.toContain("goes on by itself");
 });
 
+test.each(["OWNER", "OPERATOR"])("an AI that moved says so on Connections and leads to House rules (%s)", role => {
+  const addressChange = "LM Studio has a different address from the one on the list. An owner can renew the list.";
+  const offer = { id: "lmstudio", local: true, address: "http://[::1]:4340", refused: "rules" };
+  for (const screen of [{}, { view: "ais" }, { view: "one", open: "local:lmstudio" }]) {
+    const shown = (more: object) => String(view({ ...first, ...screen, me: { roles: [role] }, about: { ...first.about, order: [{ provider: offer.id, model: "firm" }] }, can: { providers: [{ ...offer, ...more }] } }));
+    const moved = shown({ addressChange }), refused = shown({});
+    expect(moved).toContain(addressChange);
+    expect(moved).toContain('<a class="link" href="./house-rules#allowed-ais">Open House rules</a>');
+    expect(moved).not.toMatch(/Not allowed by the rules here|Allow it/);
+    expect(refused).toContain("Not allowed by the rules here");
+    expect([refused.includes("Allow it</a>"), refused.includes("Open House rules")]).toEqual([role === "OWNER", false]);
+  }
+});
+
 const codex = { provider: "codex", label: "Codex", control: false, qualifiedVersions: [] };
 const full = { ...one, direct:true, status: { codingHookProviders: [codex], signature: { valid: true },
   status: { channels: [{ id: "ops", type: "teams", enabled: true, routedEvents: ["INCIDENT_CLOSED"] }] } },

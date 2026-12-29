@@ -1,6 +1,10 @@
 import { PassThrough } from "node:stream";
 import { vi } from "vitest";
 
+/** What a question throws after Ctrl+C, and what AMC says then. */
+export const unanswered = (): Error => Object.assign(new Error("User force closed the prompt with SIGINT"), { name: "ExitPromptError" });
+export const UNANSWERED = "You did not answer the question, so AMC stopped here.";
+
 /**
  * A person at a terminal: each question that ends in "Type yes …:" gets the next answer, and none is typed before its question
  * stands there. `vi.restoreAllMocks()` takes the terminal away again.

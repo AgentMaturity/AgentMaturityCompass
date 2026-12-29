@@ -83,7 +83,7 @@ screen("house-rules", ".y-pill", houseRules, async ({ page }) => {
   await press(page, "Next");
   const [list] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/allowed-ais") && r.method() === "POST"),
     press(page, "I checked this. Save it")]);
-  expect(list.postDataJSON()).toEqual({ expectedRegistrySha256: "f".repeat(64), ais: [], clientRequestId: expect.any(String) });
+  expect(list.postDataJSON()).toEqual({ expectedRegistrySha256: "f".repeat(64), ais: [], addresses: {}, clientRequestId: expect.any(String) });
   await page.getByText("No company or local program is allowed yet.").waitFor();
 }, async page => {
   await page.locator('[data-val="asks"]').first().click();

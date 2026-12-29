@@ -1,10 +1,10 @@
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { placeName } from "./planWords.js";
-import { editPaper, introduction, locationOf, reasons } from "./switchOn.js";
+import { editPaper, introduction, locationOf, nameAndAddress, reasons } from "./switchOn.js";
 
 const place = code => placeName(code).replace(/^the /, "The ");
-export const whereOf = ai => ai.addressChange ?? `${ai.name} · ${ai.onThisComputer ? "On this computer" : ai.place ? place(ai.place) : "Place not named"}`;
+export const whereOf = ai => ai.addressChange ?? `${nameAndAddress(ai)} · ${ai.onThisComputer ? "On this computer" : ai.place ? place(ai.place) : "Place not named"}`;
 const pill = (text, value, on) => html`<button class="pill" type="button" data-act="switch-pick" data-val="${value}"
   aria-pressed="${String(on)}">${text}</button>`;
 const field = (r, key, label, max) => html`<label class="m-field" for="sw-${r.provider}-${key}">${label}
@@ -16,7 +16,7 @@ function row(s, r) {
   const where = locationOf(r, s.place);
   const places = [...new Set([s.place, ...s.places, "US"])];
   return html`<section class="switch-row">
-    ${tick(r.provider, r.name + (r.project ? " · This agent’s AI" : "") + (r.onThisComputer ? " · On this computer" : ""), r.chosen)}
+    ${tick(r.provider, nameAndAddress(r) + (r.project ? " · This agent’s AI" : "") + (r.onThisComputer ? " · On this computer" : ""), r.chosen)}
     ${r.chosen && !r.onThisComputer && html`<p>Where does it answer?</p>
       <div class="pills" role="group" aria-label="Where does ${r.name} answer?">
       ${[...places, "another", "unknown"].map(id => pill(id === "another" ? "Another place" : id === "unknown" ? "I do not know" : place(id),

@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-**Smaller things around agents, chats and Find.**
+**Find leads to the example of each industry, and a running command shows its output line by line.**
 
 - **Find** (Cmd+K on a Mac, Ctrl+K elsewhere) leads to the example of each industry, by its name or by words of its field such as "health record" or "refund".
 - When you gave an agent another AI, `amc resource evaluate` asks for a review of its signed files, and its plan goes on with a new version. A signed file that changed without a valid signature still blocks.

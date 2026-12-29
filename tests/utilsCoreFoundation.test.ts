@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 // ── utils/errors ──────────────────────────────────────────────────────────────
 import { toErrorMessage, validateOption } from "../src/utils/errors.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 describe("utils/errors", () => {
   test("toErrorMessage extracts message from Error", () => {
@@ -19,6 +20,10 @@ describe("utils/errors", () => {
     let error: unknown;
     try { readFileSync("/nonexistent-amc-path"); } catch (caught) { error = caught; }
     expect(toErrorMessage(error)).toBe("The file or folder /nonexistent-amc-path does not exist. Check the path and try again.");
+  });
+  test("toErrorMessage says one plain sentence for a question without an answer", () => {
+    expect(toErrorMessage(unanswered())).toBe(UNANSWERED);
+    expect(toErrorMessage(new Error("User force closed the prompt with 0 null"))).toBe(UNANSWERED);
   });
   test("toErrorMessage returns string as-is", () => {
     expect(toErrorMessage("raw string")).toBe("raw string");

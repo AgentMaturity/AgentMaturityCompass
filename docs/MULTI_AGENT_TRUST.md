@@ -28,13 +28,13 @@ This is the **weakest-link principle**: a chain of agents is only as trustworthy
 
 ```bash
 amc fleet trust-init                          # Initialize trust composition graph
-amc fleet trust-add-edge --from a1 --to a2    # Agent a1 delegates to a2
+amc fleet trust-add-edge --from a1 --to a2 --purpose "review"  # Agent a1 delegates to a2
 amc fleet trust-remove-edge <edgeId>          # The id is in the list of the next command
 amc fleet trust-edges                         # List all delegation edges
 amc fleet trust-report                        # Composite trust report
 amc fleet trust-receipts                      # Verify cross-agent receipt chains
 amc fleet dag                                 # Visualize delegation graph
-amc fleet trust-mode                          # Set trust inheritance policy
+amc fleet trust-mode --mode STRICT            # Set trust inheritance: STRICT, WEIGHTED or FLOOR
 ```
 
 `amc fleet trust-init` is for the start. When delegations are declared already, it leaves them as they are and says so.
@@ -94,9 +94,9 @@ AMC enforces this structurally:
 ### Boundary Enforcement
 
 ```bash
-# Governor blocks delegation if delegate trust is insufficient
-amc governor check --agent tool-agent --action DEPLOY --risk high
-# → DENIED: agent trust level 2 < required level 4 for DEPLOY/high
+# Ask whether an agent may carry out an action
+amc governor check --agent tool-agent --action DEPLOY --risk high --mode execute
+# "effectiveMode": "SIMULATE" when the agent does not meet the rule. Each condition has its reason.
 
 # Handoff with context
 amc fleet handoff --from orchestrator --to tool-agent --goal "Write the reviewed rows"
@@ -248,7 +248,7 @@ amc federate export --out orgA-latest.amcfed
 
 # Org B
 amc federate import orgA-latest.amcfed
-amc bench compare --scope workspace --against orgA-imported
+amc bench compare --scope workspace --id workspace --against imported
 ```
 
 In the decentralized model:

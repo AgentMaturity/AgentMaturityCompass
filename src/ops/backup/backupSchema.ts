@@ -51,6 +51,15 @@ export const backupManifestSchema = z.object({
   omittedRecordFiles: z.object({
     missing: z.number().int().nonnegative(),
     excluded: z.number().int().nonnegative()
+  }).optional(),
+  /** What AMC found in the records when it made the copy (recordCheck.ts). A copy without it comes from before that check.
+   * "unlisted": the signed list of the saved texts does not check out. "excluded": the signed copy rules leave out the
+   * rows. "shared": the rows are in a database outside the folder. */
+  recordCheck: z.object({
+    damaged: z.number().int().nonnegative(),
+    unreadable: z.number().int().nonnegative(),
+    unchecked: z.number().int().nonnegative(),
+    records: z.enum(["checked", "failed", "unlisted", "unchecked", "excluded", "shared"])
   }).optional()
 });
 

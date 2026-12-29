@@ -25,13 +25,30 @@ interface ChatScopeInput {
 export const otherAddress = ({ provider, goesTo }: Pick<ChatRoute, "provider" | "goesTo">): string | null =>
   provider === "stub" || goesTo === usualBase(provider) ? null : `AI address: ${goesTo}`;
 
-/** The limits that the chat passes to each run. */
-export function chatLimitLines({ maxSteps, maxTokens, options }: ChatRoute): string[] {
+const many = (count: number, one: string, rest = ""): string => `${count.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${one}${count === 1 ? "" : "s"}${rest}`;
+type InWords = Readonly<Record<string, (most: number) => string>>;
+const ENDS_CHAT: InWords = { "max-cost-usd": most => many(most, "dollar"), "max-tokens": most => many(most, "token"), "max-turns": most => many(most, "question") };
+const ENDS_ANSWER: InWords = { "timeout-ms": most => many(most / 1000, "second"), "repeated-calls": most => many(most, "equal step"), denials: most => many(most, "refusal"),
+  "malformed-responses": most => many(most, "step", " that AMC cannot read") };
+
+function listed(stops: readonly string[], kind: InWords): string | null {
+  const said = stops.flatMap(stop => { const [name, most] = stop.split(":"), words = kind[name!]; return words === undefined ? [] : [words(Number(most))]; });
+  return said.length === 0 ? null : new Intl.ListFormat("en-GB", { type: "disjunction" }).format(said);
+}
+
+/** `--stop` conditions in words: what ends the whole chat, and what ends one answer. Null where there is none. */
+export function stopsInWords(stops: readonly string[]): { readonly chat: string | null; readonly answer: string | null } {
+  return { chat: listed(stops, ENDS_CHAT), answer: listed(stops, ENDS_ANSWER) };
+}
+
+/** The limits that the chat passes to each run. `words`: for the short form, without the names of the switches. */
+export function chatLimitLines({ maxSteps, maxTokens, options }: ChatRoute, words = false): string[] {
   const stops = options.stop?.filter(one => one !== ABOUT) ?? [], { commandMinutes, commandOutputKb } = options;
   const commands = [commandMinutes && `${commandMinutes} minute${commandMinutes === "1" ? "" : "s"}`, commandOutputKb && `${commandOutputKb} KB of output`].filter(Boolean);
+  const { chat, answer } = stopsInWords(stops), plain = [...(chat === null ? [] : [`This chat stops at ${chat}.`]), ...(answer === null ? [] : [`An answer stops after ${answer}.`])];
   return [
     `Limits per question: ${maxSteps} step${maxSteps === "1" ? "" : "s"}. Each AI answer can use up to ${maxTokens} tokens.`,
-    ...(stops.length ? [`Run limits: ${stops.join(", ")}.`] : []),
+    ...(words ? plain : stops.length ? [`Run limits: ${stops.join(", ")}.`] : []),
     ...(commands.length ? [`Limits per command: ${commands.join(", ")}.`] : [])
   ];
 }

@@ -187,6 +187,11 @@ const DECISIONS: Record<string, Decision> = {
     reason: "requires evaluated payloads and an anchored root, or an admitted monitor for a local source",
     mustContain: "verified.trustRoot.monitorAdmission?.status"
   },
+  "src/ops/backup/recordCheck.ts": {
+    decision: "a copy is whole only when its rows, its saved texts and the signed list of these texts check out",
+    reason: "it says that the records fit together, not whose key signed them. Whoever opens the copy hears about the key",
+    mustContain: 'return found("failed")'
+  },
   "src/ledger/verifyRepair.ts": { decision: "repair tool: reads the verdict before repairing", reason: "issues nothing" },
   "src/migration/legacy/scan.ts": { decision: "migration scan: a gate on the raw verdict, issues nothing", reason: "issues nothing" },
   "src/unified/unifiedSurfaceInspection.ts": { decision: "inspection display: shows not-evaluated payloads separately (B1), issues nothing", reason: "display only" },

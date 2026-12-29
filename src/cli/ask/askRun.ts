@@ -3,7 +3,7 @@
  * every check of a run in a script stays in force. It opens the key of the folder, finds the AI and gives the tools.
  */
 import { existsSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { planTools } from "../../a4/planTools.js";
@@ -41,6 +41,7 @@ import { assertWayOut, earlierRecord, findAi, type AskAi } from "./askAi.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { askForShape, NO_PICTURES } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
+import { askedLines } from "./fileLines.js";
 import { RECORD_DOES_NOT_CHECK_OUT } from "../../session/recordFaults.js";
 import { SessionHistoryRefused } from "../../session/sessionHistoryReader.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
@@ -107,12 +108,15 @@ export function goToFolder(person: () => boolean): void {
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
-async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, typedIn: string, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[]; readonly notes: readonly string[] }> {
+async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, typedIn: string, moved: boolean, setUp: () => void): Promise<{ readonly question: string; readonly pictures: readonly string[]; readonly notes: readonly string[] }> {
   const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-", home = process.cwd(), agentId = resolveAgentId(home);
   const attached = await attachAsTyped(typedIn, home, fromPipe ? "" : typed, opts.file, agentId);
   const away = [...await keptAwayByHooks(home, agentId, (opts.image ?? []).filter(file => existsSync(file)))].map(file => `Not attached: ${plainLine(relative(home, file))}. Your hook keeps this file away from the AI.`);
-  const missing = moved && attached.notes.length + attached.pictures.length > 0 ? [MOVED(home)] : [], refused = [...attached.refused, ...away];
-  if (refused.length > 0) throw new AskRefusal([...refused, ...missing].join("\n"));
+  const missing = moved && attached.outside.length > 0 ? [MOVED(basename(home), attached.outside.map(name => [plainLine(askedLines(typedIn, name)?.file ?? name), plainLine(name)]))] : [], refused = [...attached.refused, ...away];
+  if (refused.length > 0) {
+    if (missing.length > 0) setUp(); // A folder that holds a file but no AMC would not be AMC's own the next time.
+    throw new AskRefusal([...refused, ...missing].join("\n"));
+  }
   const said: string[] = [];
   const read = await readHeadlessPrompt({ log: host.error, error: line => { said.push(plainLine(line)); }, fail: () => undefined, readStdin: host.readStdin },
     { promptParts: fromPipe ? (typed === "-" ? ["-"] : []) : [attached.prompt] });
@@ -207,14 +211,16 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const shape = opts.shape === undefined ? null : readShape(opts.shape, typedIn);
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
-    const { question: asked, pictures, notes } = await questionOf(words, opts, host, typedIn, process.cwd() !== start), folder = process.cwd();
-    if (!existsSync(join(folder, ".amc"))) {
+    const folder = process.cwd(), setUp = (): void => {
+      if (existsSync(join(folder, ".amc"))) return;
       if (!person() && opts.setUp !== true) throw new AskRefusal(NEW_FOLDER_ASK);
       // Another assistant could not open this folder afterwards, so it does not get it by setting it up.
       if (agentMarker() !== null) throw new AskRefusal(LOCKED["agent-marker"]);
       host.setUp(folder, "default");
       host.error(SET_UP);
-    }
+    };
+    const { question: asked, pictures, notes } = await questionOf(words, opts, host, typedIn, folder !== start, setUp);
+    setUp();
     // Start while the person enters the passphrase. A continuation may read the whole history immediately after it.
     const signatures = beginSignatureChecks(folder, true);
     await openKey(folder, person(), () => {

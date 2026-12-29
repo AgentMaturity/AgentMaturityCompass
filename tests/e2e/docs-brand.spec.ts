@@ -125,6 +125,28 @@ test.describe("AMC Docs brand shell", () => {
     await expect(page.locator("#search-results")).toContainText("No results found");
   });
 
+  test("no word of a command lies under its Copy button", async ({ page }) => {
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      // The CLI page shows its commands in tables, without a button.
+      for (const file of standaloneDocs.filter(name => name !== "cli.html")) {
+        await page.goto(`file://${resolve(websiteDirectory, `docs/${file}`)}`);
+        const buttons = page.locator("pre > .copy-btn");
+        expect(await buttons.count(), file).toBeGreaterThan(0);
+        const covered = await buttons.evaluateAll(all => all.filter(button => {
+          const box = button.getBoundingClientRect();
+          const words = document.createRange();
+          words.selectNodeContents(button.parentElement!.querySelector("code")!);
+          return [...words.getClientRects()].some(line => line.right > box.left && line.left < box.right && line.bottom > box.top && line.top < box.bottom);
+        }).map(button => button.parentElement!.textContent));
+        expect(covered, `${file} at ${width} px`).toEqual([]);
+        // The name of the framework stands at the end of the command in a card.
+        const cut = await page.locator(".card pre").evaluateAll(all => all.filter(box => box.scrollWidth > box.clientWidth).map(box => box.textContent));
+        expect(cut, `${file} at ${width} px`).toEqual([]);
+      }
+    }
+  });
+
   for (const file of standaloneDocs) {
     test(`${file} uses the shared AMC shell without mobile overflow`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });

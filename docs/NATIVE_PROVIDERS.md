@@ -8,7 +8,7 @@ The native agent harness (`amc agent-loop run`, `amc agent-loop chat` and `guide
 
 An owner can sign an address and key name in **Connections** for this folder. Chat, `amc ask` and `amc review` use them together. When a signed list limits which AIs may answer, it must also allow that destination.
 
-If the AI moves to another host, an owner must [renew the list under House rules](CONSOLE.md#which-ais-may-answer). Check where the words go and who may approve the change. The list names the host. The signed address in `.amc/ais.yaml` also controls the port and path.
+If the AI moves to another server, port or path, an owner must [renew the list under House rules](CONSOLE.md#which-ais-may-answer). Check where the words go and who may approve the change. The list names the host, the port and the path. For a company at its usual address and for an AI on this computer it names only the host, so another port on this computer needs no new list. AMC cannot see where a program on this computer sends the words next. If it passes them on to a company, check that company yourself before you allow the AI.
 
 ## Installed programs in Chat
 
@@ -85,7 +85,7 @@ AMC reserves the maximum searches before dispatch. Each reported search counts a
 | `deepseek` | `thinking: {type}` | `reasoning_effort` low, high, max | refused |
 | `anthropic` | enabled: `thinking: {type: "adaptive"}` (Claude 4.6 and later), or manual `{type: "enabled", budget_tokens}` when a budget is given (Claude 4.5/4.6); disabled: `{type: "disabled"}` | `output_config.effort` low, medium, high, xhigh, max (only on models Anthropic documents effort for; see below) | manual `budget_tokens`: at least 1024 and below `--max-tokens` |
 | `gemini`, `gemini-audio` | `thinkingConfig.includeThoughts` (disabled also sets `thinkingBudget: 0`) | `thinkingConfig.thinkingLevel` MINIMAL, LOW, MEDIUM, HIGH, XHIGH | `thinkingConfig.thinkingBudget` (not with a level) |
-| `ollama` | `think: true|false` | `think` low, medium, high, max (not with `--thinking`) | refused |
+| `ollama` | `think: true` or `think: false` | `think` low, medium, high, max (not with `--thinking`) | refused |
 | `openai` | disabled: `reasoning_effort: "none"`; enabled is refused | `reasoning_effort` none, minimal, low, medium, high, xhigh | refused |
 | `openai-responses` | disabled: `reasoning: {effort: "none"}`; enabled is refused | `reasoning.effort` none, minimal, low, medium, high, xhigh, max | refused |
 | `groq`, `mistral`, `xai`, `together`, `fireworks`, `vllm`, `llamacpp` | disabled: `reasoning_effort: "none"`; enabled is refused | `reasoning_effort` none, minimal, low, medium, high, xhigh, max (only what the model takes; see below) | refused |

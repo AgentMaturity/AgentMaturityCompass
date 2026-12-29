@@ -109,7 +109,7 @@ describe("what a chat changed in the files", () => {
     try { expect((await run()).problem).toContain("There is no chat in this folder yet. Start one with: amc"); }
     finally { process.chdir(folder.workspace); rmSync(empty, { recursive: true }); }
     expect(JSON.parse((await run(chat.slice(0, 4), "--json")).out)).toMatchObject({ sessionId: chat });
-    expect((await run("no-such-chat")).problem).toContain("AMC has no chat with this number in this folder.");
+    expect((await run("no-such-chat")).problem).toContain("AMC has no chat with this number in this folder. To see the whole number of each chat, type: amc sessions list --full");
     expect((await run(chat, "--answer", "x")).problem).toContain("--answer takes the number of an answer, or last.");
     expect((await run(chat, "--git")).problem).toContain("leave out the chat");
     expect(process.exitCode).toBe(1);

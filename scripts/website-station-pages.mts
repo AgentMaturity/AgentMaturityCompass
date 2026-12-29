@@ -1,6 +1,7 @@
 // Renders the seven website/station-<id>.html pages ("Build an AI agent for <sector>") from the same data as
 // website/industry-packs.json, in the site's station design (style.css + station.css). The pages are generated: change this template, then run `npm run gen-website-packs`.
 // The counts it writes are the ones scripts/gen-counts.mjs would write, so the two never disagree.
+import { fieldName } from "../src/console/assets/make/answers.js";
 
 export interface WebsitePack {
   id: string;
@@ -193,10 +194,10 @@ ${station.packs.map(packItem).join("\n")}
       <div class="station-two-col gs">
         <ol class="station-steps">
           <li>Install the current source build (see <a href="get.html">install</a>). The published 1.1.1 release does not have A4 Forge, and it still locks the packs behind the earlier licence gate.</li>
-          <li>Type <code>amc menu</code> in a project folder and choose <strong>Give an agent a job</strong>. AMC opens the project form in your browser. Sign in if it asks.</li>
-          <li>For the industry, pick ${esc(station.name)} and the pack closest to the work.</li>
-          <li>Under <strong>Who says yes to the first steps?</strong> keep the first answer. This pack has a high risk, so somebody else says yes. As the workspace owner, use <strong>Add a person</strong>: it creates their account and shows their first password once.</li>
-          <li>Name the project and press <strong>Start building</strong>. Correct the draft, answer the questions, and ask for approval when the page says so.</li>
+          <li>Type <code>amc menu</code> in a project folder and choose <strong>Give an agent a job</strong>. AMC asks before it opens your browser. Sign in as the owner. Without an account, type <code>amc account</code> first.</li>
+          <li>Open <strong>All ${stations.reduce((sum, other) => sum + other.packs.length, 0)} ideas</strong>. Under <strong>${esc(fieldName(station.id))}</strong>, pick the one closest to the work. Change its sentence until it says your job.</li>
+          <li>Answer the five questions and give the agent a name. Press <strong>Write the plan</strong>. Nothing runs yet.</li>
+          <li>Read how AMC understood you. Every idea here has a high risk, so somebody else says yes to the plan. As the owner, write their user name beside the plan and press <strong>Add this person</strong>. AMC shows their first password once.</li>
         </ol>
         <div>
           <p class="station-body">A pack's questions are plain questions about how your agent is run. Your answers are self-reported: AMC records them as you gave them and does not check them. In a terminal, <code>amc domain pack run --pack &lt;id&gt;</code> asks a pack's questions without starting a project.</p>

@@ -5,7 +5,8 @@ export type EgressChannel = typeof EGRESS_CHANNELS[number];
 
 export interface DestinationRecordV1 {
   readonly destinationId: string;
-  readonly match: { readonly hosts: readonly string[]; readonly pathPrefixes?: readonly string[] };
+  /** Without `pathPrefixes` every path of these hosts counts, without `port` every port. */
+  readonly match: { readonly hosts: readonly string[]; readonly pathPrefixes?: readonly string[]; readonly port?: number };
   readonly channels: readonly EgressChannel[];
   readonly region: { readonly jurisdiction: string; readonly code: string } | null;
   /** An operator declaration, never proof of a lawful transfer or independent legal approval. */

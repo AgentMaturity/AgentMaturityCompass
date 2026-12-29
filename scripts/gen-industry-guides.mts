@@ -57,7 +57,8 @@ class Cites {
   }
   table(): string[] {
     return ["| ID | Claim | Source | Text in that file (after the first, when two are given) |", "|---|---|---|---|",
-      ...this.rows.map((r) => `| ${r.id} | ${r.claim} | \`${r.file}\` | ${r.anchor === undefined ? "" : `\`${r.anchor}\` … `}\`${r.token}\` |`)];
+      // A bar in the cited text would start a new cell.
+      ...this.rows.map((r) => `| ${[r.id, r.claim, bt(r.file), (r.anchor === undefined ? "" : bt(r.anchor) + " … ") + bt(r.token)].map((cell) => cell.replaceAll("|", "\\|")).join(" | ")} |`)];
   }
 }
 

@@ -6,6 +6,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'src');
 
+/** A bar inside a table cell starts a new cell unless a backslash stands before it. */
+const cell = (text) => text.replaceAll('|', '\\|');
+
 // 1. Extract CLI commands from cli.ts
 function extractCliCommandsFromInventory() {
   const inventoryPath = path.join(ROOT, 'docs', 'CLI_COMMAND_INVENTORY.md');
@@ -20,13 +23,13 @@ function extractCliCommandsFromInventory() {
       continue;
     }
 
-    const cells = line.slice(2, -2).split(' | ');
+    const cells = line.slice(2, -2).split(' | ').map((text) => text.replaceAll('\\|', '|'));
     const command = cells[0]?.match(/^`amc ([^`]+)`$/)?.[1];
     if (!command) {
       continue;
     }
 
-    const description = (cells[1] || '').replaceAll('\\|', '|');
+    const description = cells[1] || '';
     const optionCell = cells[2] || '-';
     const options = optionCell === '-'
       ? []
@@ -176,7 +179,7 @@ AMC provides ${commandCount} public CLI command paths in the live command invent
 
 | # | Command | Description |
 |---|---------|-------------|
-${commands.map((c, i) => `| ${i+1} | \`amc ${c.name}\` | ${c.description} |`).join('\n')}
+${commands.map((c, i) => `| ${i+1} | \`amc ${c.name}\` | ${cell(c.description)} |`).join('\n')}
 
 ### Command Details
 
@@ -188,7 +191,7 @@ ${c.aliases?.length > 0 ? `Alias: ${c.aliases.map(alias => `\`amc ${alias}\``).j
 ` : ''}
 | Option | Description |
 |--------|-------------|
-${c.options.length > 0 ? c.options.map(o => `| \`${o.flag}\` | ${o.desc || '-'} |`).join('\n') : '| - | - |'}
+${c.options.length > 0 ? c.options.map(o => `| \`${cell(o.flag)}\` | ${cell(o.desc || '-')} |`).join('\n') : '| - | - |'}
 `).join('\n')}
 
 ---

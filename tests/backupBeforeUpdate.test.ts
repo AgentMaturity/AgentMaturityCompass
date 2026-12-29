@@ -1,20 +1,22 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import Database from "better-sqlite3";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { readsBackupSource, registerCopyCommands } from "../src/cli-copy-commands.js";
 import { signHexDigest } from "../src/crypto/keys.js";
+import * as signer from "../src/crypto/signing/signer.js";
 import { highWaterPath, type HighWaterEntry } from "../src/keys/highWater.js";
 import { runMigrations } from "../src/ledger/ledgerSchema.js";
 import { acquireWorkspaceSetup } from "../src/lifecycle/restoreLock.js";
 import * as audit from "../src/ops/audit.js";
 import { inspectBackup, createBackupAsync, restoreBackup } from "../src/ops/backup/backupEngine.js";
 import { makeCopy } from "../src/ops/backup/copyDesk.js";
+import * as copyWorker from "../src/ops/backup/copyWorker.js";
 import { defaultOpsPolicy, loadOpsPolicy, opsPolicyPath, opsPolicySigPath, signOpsPolicy } from "../src/ops/policy.js";
 import { destinationRegistryPath } from "../src/residency/destinationRegistry.js";
 import { headScope, readStoreHead } from "../src/session/ledgerHeadAnchor.js";
@@ -267,6 +269,7 @@ test.each([17, 9] as const)("the command in the notice keeps the version %i fold
   expect.soft(created.stderr).not.toContain(updateMessage);
   expect(created.status, created.stderr).toBe(0);
   expect(created.stdout).toContain("copy itself is the record");
+  expect(created.stdout).toContain("is whole.");
   expect(tree(workspace)).toEqual(before);
   if (version === 9) {
     expect(existsSync(join(home, "local/state/keyset-recovery"))).toBe(false);
@@ -275,6 +278,7 @@ test.each([17, 9] as const)("the command in the notice keeps the version %i fold
   }
   const copy = inspectBackup({ backupFile: outFile, passphrase: password, trust: workspaceSelfTrust(workspace) });
   expect(copy.verification.ok, copy.verification.errors.join("\n")).toBe(true);
+  expect(copy.verification.manifest!.recordCheck).toEqual({ damaged: 0, unreadable: 0, unchecked: 0, records: "checked" });
   const db = join(home, "from-copy.sqlite");
   writeFileSync(db, copy.files!.get(ledger)!.bytes);
   expect(contents(db)).toEqual(original);
@@ -508,4 +512,46 @@ test.each(["file", "remembered", "decline", "agent"])("signing a tagged copy ask
     expect(output.mock.calls.flat().join(" ").includes(phrase)).toBe(false);
     expect(tree(workspace)).toEqual(original);
   } finally { process.stdin.isTTY = tty; process.exitCode = code; }
+});
+
+describe("no copy is made before an update", () => {
+  async function refused({ workspace, outFile }: ReturnType<typeof example>, words: RegExp) {
+    await expect(createBackupAsync({ workspace, outFile })).rejects.toThrow(words);
+    expect(existsSync(outFile)).toBe(false);
+  }
+
+  test("while AMC cannot read the list of holds", async () => {
+    const folder = example(17), holds = join(folder.workspace, ".amc/residency/legal-holds");
+    mkdirSync(holds, { recursive: true });
+    writeFileSync(join(holds, "broken.json"), "{");
+    await refused(folder, /AMC cannot read the list of holds/);
+  });
+
+  test("when the signed copy rules leave out the records", async () => {
+    const folder = example(17), { opsPolicy } = loadOpsPolicy(folder.workspace);
+    const backups = { ...opsPolicy.backups, excludePaths: [...opsPolicy.backups.excludePaths, "/" + ledger] };
+    writeFileSync(opsPolicyPath(folder.workspace), JSON.stringify({ opsPolicy: { ...opsPolicy, backups } }));
+    signOpsPolicy(folder.workspace);
+    await refused(folder, /The signed copy rules leave out the records/);
+  });
+
+  test("when another program writes a record while AMC signs", async () => {
+    const folder = example(17), sign = signer.signDigestWithPolicyAsync;
+    vi.spyOn(signer, "signDigestWithPolicyAsync").mockImplementationOnce(async input => {
+      const db = new Database(join(folder.workspace, ledger));
+      try { db.exec("INSERT INTO schema_meta VALUES ('late', 'while AMC signs')"); } finally { db.close(); }
+      return sign(input);
+    });
+    await refused(folder, /updating or using this folder/);
+  });
+
+  test("when the prepared file changes after its check", async () => {
+    const check = copyWorker.checkBundle;
+    vi.spyOn(copyWorker, "checkBundle").mockImplementationOnce(async (temp, ...rest) => {
+      const checked = await check(temp, ...rest);
+      appendFileSync(join(temp, "prepared.amcbackup"), "x");
+      return checked;
+    });
+    await refused(example(17), /AMC could not read the whole copy/);
+  });
 });

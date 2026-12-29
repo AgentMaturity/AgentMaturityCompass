@@ -56,7 +56,7 @@ export function trustView(card, { mayDecide, me, mac = false }) {
     ${card.items.length > 0 && html`<ul class="fo-items" role="list">${card.items.map(itemRow)}</ul>`}
     ${!card.complete && card.items.length > 0 && html`<p>AMC could not list everything.</p>`}
     ${card.items.some(({ kind }) => kind === "hooks") && cmd("amc native-extension hooks inspect", "Shows these programs in a terminal, and how you accept them.")}
-    <p>Say yes only when you know who made these files. Your yes also counts when they change later.</p>
+    <p>Say yes only when you know who made these files. Your yes also counts when they change later. New instructions, skills, commands and helpers count then too.</p>
     ${mayDecide ? html`<form data-act="fo-yes"><label for="fo-word">Your password</label>
         <input id="fo-word" aria-describedby="fo-error" name="password" type="password" autocomplete="current-password" required maxlength="1024">
         <p id="fo-error" role="alert" hidden></p>

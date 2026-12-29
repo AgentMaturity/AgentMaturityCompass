@@ -73,13 +73,15 @@ amc sessions list             # your chats by name
 
 The first time you choose an AI from a list. After that `amc` begins with your usual AI, or with the one that your last new chat began with. An AI that you take with `/model` counts for that chat. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
 
+To go on with a chat whose AI has an address of its own, use the command that AMC prints when you leave it.
+
 Type `/` to show the commands. Use the arrows to choose, Tab to complete a command and Enter to send it. Escape closes the list. `/model` changes the AI. Type `/exit`, `exit` or `quit` to leave.
 
 In a chat with files, type `/rules` to see what the AI may do. Type [`/goal`](HELPERS.md#work-towards-a-goal-in-the-terminal) and a sentence to work towards a result you can check.
 
 ### AMC beside your chat
 
-Type `/amc` to see all nine [cards](#ask-amc-about-your-agent). Choose a step to run it here or open its page. For example, `/score why so low?` sends a question about your score to the AI. Check which agent names you share.
+Type `/amc` to see all nine [cards](#ask-amc-about-your-agent). Choose a step to run it here or open its page. For example, `/score why so low?` asks your AI about your score. The question, the facts of the card and the name of your agent go to it.
 
 Outside a chat, `amc look` prints all nine cards. Use `amc look score` for the score card.
 

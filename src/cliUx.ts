@@ -298,7 +298,7 @@ export function renderCommandInventoryMarkdown(entries: CliCommandInventoryEntry
     const description = entry.description || "-";
     const options = entry.options.length > 0 ? entry.options.map((option) => `\`${option}\``).join("<br>") : "-";
     const aliases = entry.aliases.length > 0 ? entry.aliases.map((alias) => `\`${alias}\``).join(", ") : "-";
-    lines.push(`| \`${command}\` | ${description.replaceAll("|", "\\|")} | ${options} | ${aliases} |`);
+    lines.push(`| ${[`\`${command}\``, description, options, aliases].map((cell) => cell.replaceAll("|", "\\|")).join(" | ")} |`);
   }
   lines.push("");
   return lines.join("\n");

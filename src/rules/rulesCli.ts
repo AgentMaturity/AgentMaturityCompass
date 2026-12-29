@@ -1,5 +1,6 @@
 /** The rules in a terminal: the same view, the same question "Would this run?" and the same signed change as the page What an AI may do. */
-import { RulesConflict, switchRules, type RulesPreview, type RulesSigned } from "../governor/workingRules.js";
+import { asSeen, RulesConflict, switchRules, type RulesPreview, type RulesSigned } from "../governor/workingRules.js";
+import { rulesInForce } from "../governor/yesOutcomes.js";
 import { namedOwnerRefusal } from "./ownYes.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -12,7 +13,7 @@ import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { rulesView } from "./listView.js";
 import { editMyChecks } from "./myChecks.js";
 import { changeTried, tryCall } from "./tryCall.js";
-import { EARLIER_FOLDER, REVIEW_IN_CHAT } from "./workingNotice.js";
+import { EARLIER_FOLDER, REVIEW_IN_CHAT, toolsOff } from "./workingNotice.js";
 
 const ANSWERS = { yes: "Yes.", asks: "It asks first.", never: "Never." } as const;
 const line = (title: string, entries: readonly string[]): string[] => entries.length === 0 ? [] : [`${title}: ${entries.join(", ")}`];
@@ -20,7 +21,8 @@ const line = (title: string, entries: readonly string[]): string[] => entries.le
 /** The six rows of the page and the words of the rules under them. */
 export function showLines(workspace: string, chatView?: ReturnType<typeof rulesView>): string[] {
   const { earlier, rows, problem, commands, closed, folders, sites, reach, checks } = chatView ?? rulesView(workspace), rules = commands?.rules, wide = Math.max(0, ...rows.map(({ title }) => title.length)) + 2;
-  const review = earlier ? [`${EARLIER_FOLDER} ${chatView ? REVIEW_IN_CHAT : "amc rules update shows what would change."}`, earlier, ""] : [];
+  const off = earlier ? null : toolsOff(rulesInForce(workspace), chatView ? "/rules update" : "amc rules update");
+  const review = earlier ? [`${EARLIER_FOLDER} ${chatView ? REVIEW_IN_CHAT : "amc rules update shows what would change."}`, earlier, ""] : off === null ? [] : [off, ""];
   return [...review, "What an AI may do in this folder", "", ...rows.map(({ title, sentence }) => `${title.padEnd(wide)}${sentence}`), ...(rows.length > 0 ? [""] : []),
     ...(rules ? [...line("Never", rules.never.map(({ words }) => words)), ...line("Written by hand, never", rules.byHand), ...line("Always asks", rules.always),
       ...line(rules.asks === null ? "Runs without a question" : "Would run without a question, and asks for now", rules.skip), ...(rules.asks === null ? [] : [rules.asks]),
@@ -96,40 +98,54 @@ export async function signChange(workspace: string, change: Pick<ListChangeInput
 /** The line for a shell that makes this rule, with the words in quotes. */
 export const shellLine = (word: string, text: string): string => `amc rules ${word} '${text.replaceAll("'", "'\\''")}'`;
 
-/** A script may return the exact digest instead of answering a prompt. All the other checks still apply, also while publishing. */
+/** A script may return the exact digest instead of answering a prompt. All the other checks still apply, also while publishing. Where only an owner on the page may sign, `code` says that this was the review alone. */
 export async function updateRules(workspace: string, options: {
   readonly back?: boolean; readonly yes?: string; readonly ask?: AskPerson; readonly say: (line: string) => void;
   readonly open: () => void | Promise<void>; readonly inChat?: true;
-}): Promise<{ readonly message: string; readonly change?: RulesPreview | RulesSigned }> {
+}): Promise<{ readonly message: string; readonly change?: RulesPreview | RulesSigned; readonly code?: "NOT_POSSIBLE" }> {
   const { back, yes, ask, say, open } = options;
-  const checkOwner = (): void => {
+  const checkPerson = (): void => {
     const person = interactiveOperator({ workspace });
     if (!person.ok && (person.reason !== "no-tty" || ask !== undefined)) {
       throw new ListRefusal("NOT_POSSIBLE", `AMC needs an owner here, and ${operatorRefusalText(person)}. ${NOT_SIGNED}`);
     }
-    const refusal = namedOwnerRefusal(workspace);
-    if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} An owner can choose Review working rules on the agent's rules page.`);
   };
-  const input = { workspace, ownerId: THIS_COMPUTER, checkOwner, set: back ? "previous" as const : "working" as const };
+  const notHere = (): string | null => {
+    const refusal = namedOwnerRefusal(workspace);
+    if (refusal === null) return null;
+    return back ? "The terminal cannot bring back the earlier rules of this folder, and no page has a button for it. docs/GOVERNOR.md shows an owner the request."
+      : `${refusal} An owner can choose Review working rules on the agent's rules page.`;
+  };
+  const checkOwner = (): void => {
+    checkPerson();
+    const refusal = notHere();
+    if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
+  };
+  const input = { workspace, ownerId: THIS_COMPUTER, set: back ? "previous" as const : "working" as const };
   let approve = yes;
   if (approve === undefined) {
     let seen: RulesPreview | RulesSigned;
-    try { seen = await switchRules(input); }
+    try { seen = await switchRules({ ...input, checkOwner: checkPerson }); }
     catch (error) {
       if (error instanceof RulesConflict && error.code === "NOTHING_TO_CHANGE") return { message: "This folder already has the working rules." };
       throw error;
     }
+    const refusal = notHere(), lines = [refusal === null ? WHEN_SIGNED : "This happens when an owner signs:", ...seen.words];
+    const review = { change: seen, ...(refusal !== null && { code: "NOT_POSSIBLE" as const }) };
     if (ask === undefined) {
       const command = `amc rules update${back ? " --back" : ""}`;
-      return { change: seen, message: [WHEN_SIGNED, ...seen.words, NOT_SIGNED, `In a terminal, run ${command}`, `To sign exactly this change, run ${command} --yes ${seen.digest}`].join("\n") };
+      const next = refusal === null ? [`In a terminal, run ${command}`, `To sign exactly this change, run ${command} --yes ${seen.digest}`] : [refusal];
+      return { ...review, message: [...lines, NOT_SIGNED, ...next].join("\n") };
     }
-    for (const line of [WHEN_SIGNED, ...seen.words]) say(line);
+    for (const line of lines) say(line);
+    if (refusal !== null) { say(NOT_SIGNED); return { ...review, message: refusal }; }
     if (!await ask("Sign this change?")) return { message: NOT_SIGNED };
     approve = seen.digest;
   }
   checkOwner();
+  asSeen(workspace, input.set, approve); // opening can update the records of an earlier folder, so only for a digest that still fits
   await open();
-  const change = await switchRules({ ...input, approve });
+  const change = await switchRules({ ...input, checkOwner, approve });
   const again = "If AMC asks you to trust the folder again, check amc trust workspace --status first. Review all changes before running amc trust workspace.";
   return { change, message: `AMC signed the ${back ? "earlier" : "working"} rules. They count from now on.${options.inChat ? " Type /exit." : ""} Start a new chat with amc chat. ${again}` };
 }

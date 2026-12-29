@@ -16,6 +16,8 @@ export interface UpdateProbe {
   marked: boolean;
   reviewed: boolean;
   notice: { command: string; digest: string } | null;
+  /** Why the store is unknown, when AMC has words for it. An error of the system or of SQLite has only a code. */
+  reason?: string;
 }
 
 /** Stream from a checked descriptor. Do not open the source by name again. */
@@ -169,8 +171,8 @@ export function probeUpdate(workspace: string, includeChats: boolean, runtime?: 
       // For a schema change it is the store, not the newly created keys, that identifies the update.
       header, state.store === "earlier" ? null : histories, version])).digest("hex");
     return { ...state, notice: { command, digest } };
-  } catch {
+  } catch (error) {
     // Only the normal ledger path decides whether to recover, refuse or migrate a store.
-    return unknown;
+    return error instanceof Error && !("code" in error) ? { ...unknown, reason: error.message } : unknown;
   }
 }

@@ -38,6 +38,7 @@ test("keep the call name when the result holds output and never infer success fr
   const waits = step("authorization denied: blocked_by_unreconciled:act-1: an earlier action's outcome or evidence is unreconciled");
   expect(stopped(waits)).toBe("AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner opens a terminal in this folder, signs in and says how it ended:");
   expect(String(steps([waits]))).toContain("amc action resolve act-1 --effect applied");
+  expect(stopped(step("guard denied: path './notes.txt' not in allowlist"))).toBe("This place is not open to an AI here.");
   expect(stopped(step("authorization denied: tool is not on the list"))).toBe("The rules of this workspace do not allow it.");
   expect(String(steps([step("authorization denied: tool is not on the list")]))).not.toContain("amc action resolve");
   expect(stopped({ text: "bash npm test", status: "failed", output: "guard denied: words of a program" })).toBe("");

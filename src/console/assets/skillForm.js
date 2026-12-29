@@ -88,15 +88,18 @@ const changed = (d, key, text) => key === "name" || key === "about" ? { ...d, [k
 const hit = (s, key) => personal(value(s.draft, key), s.people).find(h => !s.allowed?.[key]?.includes(h.at + ":" + h.word));
 function warning(s, key) {
   const h = hit(s, key);
-  return h ? html`${ico("alert", 18)}<strong>${h.reason} “${h.word}”</strong>
+  return h ? html`${ico("alert", 18)}<strong>${h.reason} “<bdi data-named>${h.word}</bdi>”</strong>
     <button type="button" data-act="q-cut" data-val="${key}">Take it out</button>
     ${/^\d+$/.test(key) && html`<button type="button" data-act="q-swap" data-val="${key}">Make it a blank</button>`}
     <button type="button" data-act="q-leave" data-val="${key}">Leave it in</button>` : html``;
 }
 
+/** A skill from a chat begins with the name of the chat and the first line of its question. */
+const chatName = s => s.source && html` data-named`;
+
 function field(s, key, label, example = "") {
   const text = value(s.draft, key);
-  return html`<span class="q-edit"><span class="q-ghost" aria-hidden="true">${text}&nbsp;</span>
+  return html`<span class="q-edit"${["name", "about"].includes(key) && chatName(s)}><span class="q-ghost" aria-hidden="true">${text}&nbsp;</span>
     <textarea id="q-${key}" data-q="${key}" name="${key}" aria-label="${label}" rows="1" placeholder="${example}"
       aria-describedby="q-w-${key}" ${key === "name" && html`maxlength="64"`}>${text}</textarea></span>`;
 }
@@ -105,7 +108,7 @@ const warn = (s, key) => html`<span class="q-spot" id="q-w-${key}" role="status"
 
 /** AMC makes the file of a skill that stands there, because only AMC knows its other lines. */
 const fileOf = s => s.edit ? s.checked?.file ?? "One moment." : keptSkillFile(wordsOf(s));
-const tryIt = s => html`<section class="q-try"><label for="q-typed"><strong>Try the blanks</strong> What you type after ${command(wordsOf(s).name) || "the name"}</label>
+const tryIt = s => html`<section class="q-try"><label for="q-typed"><strong>Try the blanks</strong> What you type after <bdi${chatName(s)}>${command(wordsOf(s).name) || "the name"}</bdi></label>
   <input id="q-typed" name="typed" type="text" maxlength="4096" autocomplete="off" aria-describedby="q-typed-help" placeholder="${wordsOf(s).blanks.map(blank => `[${blank}]`).join(" ")}" value="${s.typed ?? ""}">
   <p id="q-typed-help">Several words for one blank go in quotes. Without words, the text stays as it is written.</p>
   <h3>The AI then reads</h3><pre id="q-preview" role="status">${s.checked?.preview ?? s.draft.steps.join("\n")}</pre></section>`;
@@ -124,7 +127,7 @@ function card(s) {
     <button type="button" class="q-plus" data-act="q-hole">${ico("edit")}Add a blank</button>
     <p class="q-check" id="q-check" role="status">${s.checked?.problem}</p>
     ${hasBlanks(s.draft) && tryIt(s)}
-    <details><summary>The exact file</summary><pre id="q-file">${fileOf(s)}</pre></details></div></article>`;
+    <details><summary>The exact file</summary><pre id="q-file"${chatName(s)}>${fileOf(s)}</pre></details></div></article>`;
 }
 
 export function newView(s) {
@@ -144,7 +147,7 @@ export function newView(s) {
     ${s.unchecked && html`<p>AMC will check the name when you save.</p>`}
     <div class="q-stage q-make q-done"><i class="q-sun" data-lamp="1.2"></i><div class="q-bench ${!s.source && "q-blank"}">
       ${source(s)}${card(s)}</div><i class="q-rear"></i><section class="q-fixed" aria-label="Your decision">
-      <div class="q-tell"><strong id="q-command">${command(wordsOf(s).name)}</strong>
+      <div class="q-tell"><strong id="q-command"${chatName(s)}>${command(wordsOf(s).name)}</strong>
       <span>Check names, addresses and numbers. AMC cannot see everything. ${s.edit ? "Saving also accepts it." : "Keeping a skill also accepts it."}</span>
       ${s.edit?.numbered && html`<span>In this text, $0 and $1 are blanks with a number, and so is $5. For an amount, write \\$5.</span>`}
       ${!s.edit?.numbered && s.draft.steps.some(step => /\$\d{1,2}\b/.test(step)) && html`<span>AMC adds a backslash before amounts like $5 so the number stays in the text.</span>`}</div>

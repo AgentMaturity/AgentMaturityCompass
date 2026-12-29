@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
@@ -13,6 +13,7 @@ import { diff } from "../src/setup/chat-commands/diff.js";
 import { pr } from "../src/setup/chat-commands/pullRequest.js";
 import { withItsChange } from "../src/skills/ready/change.js";
 import { prepareSkillTurn } from "../src/skills/skillTurn.js";
+import * as copyFolder from "../src/studio/chatCopyFolder.js";
 import * as drafts from "../src/studio/chatDraft.js";
 import { copiesOperations } from "../src/studio/copiesOpenapi.js";
 import { StepRefusal } from "../src/studio/localOwner.js";
@@ -90,6 +91,16 @@ test("agent mode and a single writable directory keep work in the folder", () =>
     initToolsConfig(workspace, defaultToolsConfig());
     expect(whyNoCopy(workspace)).toMatch(/one place/);
   } finally { setMode(workspace, "owner"); initToolsConfig(workspace, startingToolsConfig()); }
+});
+
+test("a folder asks for Git only when its rules let a copy help", () => {
+  const folder = join(root, "no-git");
+  initWorkspace({ workspacePath: folder, startingRules: true, trustBoundaryMode: "isolated" });
+  initToolsConfig(folder, startingToolsConfig());
+  expect(whyNoCopy(folder)).toMatch(/needs Git/);
+  initToolsConfig(folder, defaultToolsConfig());
+  expect(whyNoCopy(folder)).toMatch(/one place/);
+  expect(whyNoCopy(folder)).not.toMatch(/Git/);
 });
 
 test.each(["take", "remove", "Bad", "../other", "-bad", "x".repeat(41)])("the copy name %s is refused", async name => {
@@ -274,6 +285,17 @@ function copyRequests(name: string) {
   };
   return { ask, chat, password, confirm, descriptor };
 }
+
+test("an agent whose own rules leave no copy is not asked for Git", async () => {
+  const { ask } = copyRequests("orchard"), aside = join(root, "git-aside"), why = "This agent may use files in one folder only, so it cannot work in a copy.";
+  const own = vi.spyOn(copyFolder, "whyNotInCopy").mockReturnValue(why);
+  renameSync(join(workspace, ".git"), aside);
+  try {
+    expect(await ask("")).toMatchObject({ status: 200, body: { data: { why, copies: [] } } });
+    own.mockReturnValue(null);
+    expect(await ask("")).toMatchObject({ status: 200, body: { data: { why: expect.stringContaining("needs Git"), copies: [] } } });
+  } finally { renameSync(aside, join(workspace, ".git")); }
+});
 
 test("the owner previews a copy and confirms each change with the password", async () => {
   const name = "orchard", { ask, chat, password, confirm, descriptor } = copyRequests(name);

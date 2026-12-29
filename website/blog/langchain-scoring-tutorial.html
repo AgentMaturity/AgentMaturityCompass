@@ -6,10 +6,10 @@
   <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Score Your LangChain Agent in 2 Minutes — AMC Blog</title>
-<meta name="description" content="A step-by-step tutorial to evaluate your LangChain agent's trust and safety posture using Agent Maturity Compass. Install, score, improve — in 2 minutes.">
+<title>Score Your LangChain Agent | AMC Blog</title>
+<meta name="description" content="A tutorial for Agent Maturity Compass: install it, record one run of your LangChain agent and read what AMC found.">
 <meta name="author" content="AMC Team">
-<meta property="og:title" content="Score Your LangChain Agent in 2 Minutes">
+<meta property="og:title" content="Score Your LangChain Agent">
 <meta property="og:description" content="Step-by-step tutorial: evaluate your LangChain agent with AMC. Zero code changes.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://agentmaturity.co/blog/langchain-scoring-tutorial.html">
@@ -46,25 +46,25 @@
 
 <div class="meta">March 10, 2026 · AMC Team · 4 min read</div>
 
-<h1>Score Your LangChain Agent in 2 Minutes</h1>
-<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The current way to install AMC is the source build; the one-line installer gives the older 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
+<h1>Score Your LangChain Agent</h1>
+<aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of this post are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
 
 <p>You've built a LangChain agent. It has tools, memory, maybe even RAG. But how <em>trustworthy</em> is it really? Does it handle prompt injection? Does it respect scope boundaries? Would it survive an EU AI Act audit?</p>
 
-<p>Today, the honest answer is: you don't know. Because the agent ecosystem runs on self-reported evidence — agents grading their own exams. Agent Maturity Compass (AMC) is the credit score for AI agents: an independent observer that measures what your agent <em>does</em>, not what it <em>claims</em>. Here's how to get your first score in under two minutes, with zero code changes.</p>
+<p>Today, the honest answer is: you don't know. Most agents are judged on self-reported evidence: they grade their own exams. Agent Maturity Compass (AMC) records what your agent <em>does</em> and keeps that apart from what it <em>claims</em>. Here is how to get your first report, with no change to your code.</p>
 
 <h2>Prerequisites</h2>
 
 <ul>
-  <li><strong>Node.js 20+</strong> — check with <code>node --version</code></li>
-  <li><strong>A LangChain project</strong> — any Python or JS project using LangChain/LangGraph</li>
-  <li><strong>2 minutes</strong> — seriously, that's it</li>
+  <li><strong>Node.js 22 or 24, with Corepack and git.</strong> Check with <code>node --version</code>.</li>
+  <li><strong>A LangChain project.</strong> Any Python or JavaScript project that uses LangChain or LangGraph.</li>
+  <li><strong>A few minutes.</strong> AMC builds itself on your computer.</li>
 </ul>
 
 <h2>Step-by-Step</h2>
 
 <div class="step">
-<p><span class="step-number">1</span> <strong>Install the verified AMC release</strong></p>
+<p><span class="step-number">1</span> <strong>Install AMC</strong></p>
 <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
 <p>If the command says the address is not found, build by hand instead:</p>
 <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
@@ -77,86 +77,63 @@ pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</co
 <div class="step">
 <p><span class="step-number">2</span> <strong>Navigate to your LangChain project</strong></p>
 <pre><code>cd /path/to/your/langchain-project</code></pre>
-<p>AMC auto-detects your framework from project files — <code>requirements.txt</code>, <code>pyproject.toml</code>, <code>package.json</code>, or LangChain imports. No configuration needed.</p>
+<p>AMC finds your framework in <code>requirements.txt</code>, <code>pyproject.toml</code> or <code>package.json</code>. There is nothing to set.</p>
 </div>
 
 <div class="step">
-<p><span class="step-number">3</span> <strong>Initialize and score</strong></p>
+<p><span class="step-number">3</span> <strong>Set up the folder and get the first report</strong></p>
 <pre><code>amc init</code></pre>
-<p>The interactive wizard walks you through setup — it'll ask a few questions about your agent and set up the evidence vault. Then run the full score:</p>
-<pre><code>amc</code></pre>
+<p>AMC asks how to protect its keys and whether you trust the files of this folder. Then it offers the full score. To get the score again later, type:</p>
+<pre><code>amc --no-menu</code></pre>
 
-<div class="output-label">Example Output</div>
-<div class="output-box">🧭 Agent Maturity Compass — Full Score
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Agent:     my-langchain-agent
-Framework: LangChain (auto-detected)
-Score:     L2 — Developing (34/100)
-
-Dimensions:
-  Strategic Agent Ops ████░░░░░░  38%
-  Skills              ███░░░░░░░  29%
-  Resilience          ████░░░░░░  35%
-  Leadership          ███░░░░░░░  32%
-  Culture             ████░░░░░░  37%
-
-Evidence: 100% SELF_REPORTED (caps each question at L1)
-  ⚠️  No observed evidence — score capped
-
-Top 3 Gaps:
-  🔴 No prompt injection defense detected
-  🔴 No tool-use authorization boundaries
-  🟡 No structured logging or tracing
-
-Run `amc improve` for actionable fixes →</div>
+<div class="output-label">What AMC prints first, shortened</div>
+<div class="output-box">Not enough evidence to score this agent yet.
+  …
+  Overall: No level yet
+  AMC has not seen your agent do anything yet, so this score is empty.
+  Integrity: not measured | Evidence coverage: 0.0%
+  …
+  Top gaps (each can move up a level):
+    Agent Charter &amp; Scope: L0 (AMC-1.1)
+    Channels &amp; Interaction Consistency: L0 (AMC-1.2)
+  …
+  The full report is saved in .amc/. Read it with: amc report latest</div>
 </div>
 
 <div class="step">
-<p><span class="step-number">4</span> <strong>Enable the LangChain adapter for observed evidence</strong></p>
-<p>The full score can use self-reported evidence when no runtime evidence is present (it reaches L1 at most). To unlock the full score, enable the LangChain adapter to capture real execution data:</p>
-<pre><code>export LANGCHAIN_AMC_ENABLED=1
-amc evidence collect</code></pre>
-<p>The evidence collector wizard will guide you through connecting AMC's gateway proxy to your LangChain agent. Once connected, AMC captures every LLM call and tool use transparently — your agent runs exactly as before.</p>
+<p><span class="step-number">4</span> <strong>Let AMC record one run</strong></p>
+<p>Put the command of your agent behind the two dashes:</p>
+<pre><code>amc evidence collect --first-run --runtime any -- python3 agent.py</code></pre>
+<p>AMC starts your program, records what it prints and closes the record when the program ends. Its last line names the command that scores this record. To record the model requests too, follow the <a href="../docs/adapters.html#langchain">LangChain adapter guide</a>.</p>
 </div>
 
 <div class="step">
-<p><span class="step-number">5</span> <strong>Get improvement recommendations</strong></p>
+<p><span class="step-number">5</span> <strong>Read what to improve first</strong></p>
 <pre><code>amc improve</code></pre>
 
-<div class="output-label">Example Output</div>
-<div class="output-box">🔧 AMC Improvement Plan — my-langchain-agent
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+<div class="output-label">What AMC prints, shortened</div>
+<div class="output-box">  Your improvement roadmap (highest impact first):
 
-Current: L2 (34/100) → Target: L3 (60/100)
-
-Priority fixes (3 items):
-  🔴 CRITICAL: Add input sanitization layer
-     → amc guide --go will add this to your agent config
-
-  🔴 CRITICAL: Define tool authorization boundaries
-     → Scope which tools the agent can call and when
-
-  🟡 HIGH: Enable structured logging
-     → LangChain callback handler for trace capture
-
-Auto-fix available:
-  amc fix                    # Generate guardrails + CI gate
-  amc guide --go             # Apply to your LangChain config
-  amc guide --interactive    # Cherry-pick which fixes to apply</div>
+  1. AMC-1.1: Agent Charter &amp; Scope
+     Current: L0 → Target: L1
+     Why: It keeps day-to-day agent behavior tied to mission and policy boundaries.
+     How: Create mission, non-goals, and preflight checks first.
+     …
+  2. AMC-2.1: Aspiration Surfacing
+     Current: L0 → Target: L1
+     Why: It controls when the agent can act alone versus when humans must review.
+     How: Add intent summary + success metric step before execution.
+     …</div>
 </div>
 
 <div class="step">
-<p><span class="step-number">6</span> <strong>Auto-fix and re-score</strong></p>
-<pre><code><span class="note"># Generate guardrails, CI gate, and governance docs</span>
+<p><span class="step-number">6</span> <strong>Write the rules and score again</strong></p>
+<pre><code><span class="note"># Write guardrail rules. AMC shows the plan and asks first.</span>
 amc fix
 
-<span class="note"># Apply guardrails directly to your LangChain config</span>
-amc guide --go
-
-<span class="note"># Re-score to see improvement</span>
-amc</code></pre>
-<p>AMC's guide system auto-detects LangChain and applies guardrails to 15 different config targets, including <code>AGENTS.md</code>, CI workflows, and framework-specific configuration files.</p>
+<span class="note"># Score again after your agent has worked</span>
+amc --no-menu</code></pre>
+<p>AMC writes the rules into one instruction file, such as <code>AGENTS.md</code>. It changes only the part between its own markers. If your agent does not read that file, copy the rules into its system prompt. AMC does not enforce them there.</p>
 </div>
 
 <h2>Interpreting Your Results</h2>
@@ -165,57 +142,57 @@ amc</code></pre>
 
 <ul>
   <li><strong>L0–L1:</strong> Your agent has no safety controls or only documentation-level intent. Fix the critical gaps immediately.</li>
-  <li><strong>L2:</strong> Basic structure exists but breaks at edges. Most LangChain agents start here. Focus on injection defense and tool boundaries.</li>
+  <li><strong>L2:</strong> Basic structure exists but breaks at edges. Focus on injection defense and tool boundaries.</li>
   <li><strong>L3:</strong> Repeatable and auditable controls. This is a maturity signal, not legal certification; trust claims also require evidence readiness <code>READY</code>.</li>
   <li><strong>L4–L5:</strong> Proactive and self-correcting. Cryptographic proof chains, anomaly detection, continuous verification.</li>
 </ul>
 
 <blockquote>
-  <strong>Pro tip:</strong> Evidence type matters. A score built entirely on self-reported evidence is capped at ~40% of max. Enable the LangChain adapter (<code>LANGCHAIN_AMC_ENABLED=1</code>) to capture observed evidence and unlock higher scores.
+  <strong>Pro tip:</strong> Where a record comes from matters. What an agent says about itself reaches L1 at most. What AMC recorded itself can reach L2, for the few questions that AMC can check today.
 </blockquote>
 
 <h2>Bonus: Add a CI Gate</h2>
 
-<p>Don't let regressions ship. AMC can gate your CI pipeline to fail builds if the agent drops below a target level:</p>
+<p>Don't let regressions ship. AMC can stop a build when a question falls below a level that your agent had before:</p>
 
 <pre><code><span class="note"># In your CI/CD pipeline</span>
-amc guide --ci --target 2    <span class="note"># Fail if below L2, the highest level today</span>
+amc run --score-only --ci --fail-below regression</code></pre>
 
-<span class="note"># Or generate the CI workflow file</span>
-amc fix --target-level L3    <span class="note"># Writes guardrails into your agent config</span></code></pre>
+<p>This check compares signed records, so <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GITHUB_ACTION.md">prepare the folder first</a>. To begin with less, <code>amc fix --ci</code> writes a GitHub Actions workflow that keeps the score of each change. It stops no build.</p>
 
 <h2>Bonus: EU AI Act Check</h2>
 
-<p>If your LangChain agent operates in the EU or serves EU users, you can get an instant regulatory risk classification:</p>
+<p>If your LangChain agent works in the EU or serves people there, see which risk class could apply and what each article still needs:</p>
 
-<pre><code>amc compliance report --framework EU_AI_ACT</code></pre>
+<pre><code>amc compliance risk-classify --guide
+amc compliance report --framework EU_AI_ACT</code></pre>
 
-<p>This maps your agent's gaps to specific EU AI Act articles and tells you exactly what needs to change for compliance. For the full compliance workflow, see our <a href="eu-ai-act-agents.html">EU AI Act guide</a>.</p>
+<p>The first command asks six questions. The second writes a report by article. Neither is a legal decision. The <a href="eu-ai-act-agents.html">EU AI Act post</a> goes through all steps.</p>
 
 <h2>What's Next</h2>
 
 <p>Once you have your baseline score, there are several paths forward:</p>
 
 <ul>
-  <li><strong>Run the full Assurance Lab</strong> — <code>amc assurance run --scope full</code> tests your agent against <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</li>
-  <li><strong>Apply domain-specific packs</strong> — <code>amc domain assess --domain health</code> for healthcare, <code>--domain wealth</code> for finance</li>
-  <li><strong>Generate a stakeholder report</strong> — <code>amc report &lt;id&gt; --html report.html</code> creates a styled report you can print to PDF</li>
-  <li><strong>Print the passport badge line</strong> — <code>amc badge</code> shows only what AMC recorded for the agent; no level or score can be typed in</li>
+  <li><strong>Test the AI behind your agent</strong>: <code>amc assurance run --agent my-agent --pack security-starter --ai ollama/llama3.2</code> asks the AI that you name eight questions that try to trick it. <code>--all</code> takes all <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, more than a thousand questions</li>
+  <li><strong>Apply domain-specific packs</strong>: <code>amc domain assess --domain health --agent my-agent</code> for healthcare, <code>--domain wealth</code> for finance</li>
+  <li><strong>Generate a stakeholder report</strong>: <code>amc report &lt;id&gt; --html report.html</code> creates a styled report you can print to PDF</li>
+  <li><strong>Print the passport badge line</strong>: <code>amc badge</code> shows only what AMC recorded for the agent; no level or score can be typed in</li>
 </ul>
 
 <div class="cta-box">
   <h3>Ready to score your agent?</h3>
-  <p>Two minutes. Zero code changes. Real answers.</p>
+  <p>Free and open source. No change to your code.</p>
   <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
   <p>If the command says the address is not found, build by hand instead:</p>
   <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+  <p>Then type <code>amc --no-menu</code> in the folder of your agent.</p>
 </div>
 
 <div class="share">
-  <a href="https://twitter.com/intent/tweet?text=Score%20your%20LangChain%20agent%20in%202%20minutes%20with%20AMC&url=https://agentmaturity.co/blog/langchain-scoring-tutorial.html" target="_blank">Share on X</a>
+  <a href="https://twitter.com/intent/tweet?text=Score%20your%20LangChain%20agent%20with%20AMC&url=https://agentmaturity.co/blog/langchain-scoring-tutorial.html" target="_blank">Share on X</a>
   <a href="https://www.linkedin.com/sharing/share-offsite/?url=https://agentmaturity.co/blog/langchain-scoring-tutorial.html" target="_blank">Share on LinkedIn</a>
 </div>
 

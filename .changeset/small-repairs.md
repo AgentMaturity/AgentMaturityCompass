@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-**Smaller things that make a day with AMC easier.**
+**Mark all new answers as read with one press, and see the size of every part of a chat with `/compact parts`.**
 
 - "Mark all as read" stands beside the number of new answers above the list of chats.
 - The page Agents says what an agent still needs and which step settles it. "Verified control" is named only where Claude Code or Pi is connected.

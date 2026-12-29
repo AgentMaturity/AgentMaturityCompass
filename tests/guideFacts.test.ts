@@ -17,13 +17,17 @@ test.each([
   expect(guide).not.toContain(stale);
 });
 
-test("review dates are scoped and the playground theme is described separately", () => {
+test("review dates are scoped, and the statement names the looks and the checks that the website has", () => {
   const statement = read("website/accessibility.html");
   const last = statement.match(/Last reviewed: (\d{4}-\d\d-\d\d)/)?.[1];
   expect(last).toBeTruthy();
   expect(read("docs/ACCESSIBILITY.md")).toContain("separate review on " + last);
-  expect(statement).not.toContain("website is dark only");
-  expect(statement).toContain("playground also offers a light theme");
+  // The page carries the choice that it describes, and the browser suite makes the check that it names.
+  expect(statement).toContain('<option value="light">Light</option>');
+  expect(statement).toContain("Each page of the website has a dark and a light look. It follows your device until you choose one at the top.");
+  expect(read("tests/e2e/accessibility.spec.ts")).toContain("every page can be read in ");
+  expect(statement).toContain("On every page it checks the contrast of the words in both looks.");
+  expect(statement).not.toMatch(/uses a dark theme|dark only|Lite page/);
 });
 
 test("the Python guide, guide menu and bare invocation avoid superseded claims", () => {

@@ -243,7 +243,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
   transition: border-color 0.2s;
 }
 .card:hover { border-color: var(--border-green); }
-.card h4 { margin-top: 0; margin-bottom: 8px; color: var(--green); font-family: var(--mono); font-size: 0.95rem; }
+.card h3 { margin-top: 0; margin-bottom: 8px; color: var(--green); font-family: var(--mono); font-size: 0.95rem; }
 .card p { margin-bottom: 0; color: var(--text-muted); font-size: 0.9rem; }
 
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-bottom: 24px; }
@@ -277,12 +277,12 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 }
 .step-num {
   flex-shrink: 0; width: 36px; height: 36px; background: var(--green);
-  color: #000; border-radius: 50%; display: flex; align-items: center;
+  color: var(--bg); border-radius: 50%; display: flex; align-items: center;
   justify-content: center; font-weight: 700; font-size: 0.9rem;
   font-family: var(--mono); margin-top: 2px;
 }
 .step-content { flex: 1; min-width: 0; }
-.step-content h4 { margin-top: 0; margin-bottom: 4px; }
+.step-content h3 { margin-top: 0; margin-bottom: 4px; }
 
 /* ─── Dimension bars ─── */
 .dim-bar {

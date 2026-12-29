@@ -221,7 +221,6 @@ export function startNotices(me) {
   addEventListener("focus", seen);
   document.addEventListener("visibilitychange", seen);
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", ({ data }) => goTo(data?.notice?.path));
-  if (permission() === "granted") void installConsoleWorker();
   const watch = () => watchNews(`amc-news ${withBase("/")} ${me.userId}`, !me.thisComputer);
   let leave = watch();
   addEventListener("pagehide", () => leave());

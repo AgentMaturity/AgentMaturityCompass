@@ -46,7 +46,7 @@ export async function openPage() {
 <ul class="pane o-three">${commands.map(([label,c])=>`<li><span>${label}</span><code>${c}</code>${copy}</li>`).join("")}</ul></section>
 <section class="o-band on-paper o-inside"><h2 class="o-h">Inside AMC.</h2><div class="o-comb">
 ${[["code","cliCommandPaths","CLI command paths"],["tests","testFiles","test source files"]].map(([part,key,label])=>
-    `<p data-part="${part}" style="--n:${Math.round(counts[key]/40)}"><i aria-hidden="true"></i><strong>${marker(key,counts[key])}</strong><span>${label}</span></p>`).join("")}</div>
+    `<p data-part="${part}" style="--n:${Math.round(100*counts[key]/Math.max(counts.cliCommandPaths,counts.testFiles))}"><i aria-hidden="true"></i><strong>${marker(key,counts[key])}</strong><span>${label}</span></p>`).join("")}</div>
 <p class="sub">These are inventory counts. See <a href="${repo}/actions">test results</a> for each build.</p></section>
 <section class="o-band o-black o-measured" data-theme="dark"><div class="o-two"><h2 class="o-h">What is measured, and what is not.</h2>
 <p class="sub">AMC asks ${marker("diagnosticQuestions",total)} questions in the default score. A self-reported answer can reach level 1 at most. Recorded work can raise some answers higher. <a href="methodology.html">Read the scoring rules</a>.</p></div>

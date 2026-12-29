@@ -1928,7 +1928,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:rmSync:27a92ae6cc8a4e68:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 110,
+      "line": 111,
       "call": "rmSync",
       "source": "admit([workspace], executor, () => rmSync(path, { recursive: true, force: true }));",
       "status": "gated",
@@ -1938,7 +1938,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:bfb05e3751425039:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 239,
+      "line": 240,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);",
       "status": "gated",
@@ -1948,7 +1948,7 @@
     {
       "siteId": "src/ops/backup/backupEngine.ts:replace backup output:06056bc8a9c71ed2:1",
       "path": "src/ops/backup/backupEngine.ts",
-      "line": 482,
+      "line": 483,
       "call": "replace backup output",
       "source": "writeFileAtomic(outFile, archiveBytes, mode); progress.archiveWriteReturned = true;",
       "status": "gated",
@@ -1968,7 +1968,7 @@
     {
       "siteId": "src/ops/backup/copyPlan.ts:deleteVaultSecret:edab1dde2c4ec59a:1",
       "path": "src/ops/backup/copyPlan.ts",
-      "line": 59,
+      "line": 58,
       "call": "deleteVaultSecret",
       "source": "if (!deleteVaultSecret(workspace, SECRET)) return;",
       "status": "non-data-exempt",
@@ -1977,7 +1977,7 @@
     {
       "siteId": "src/ops/backup/copyPlan.ts:unlinkSync:31d3f915000832b5:1",
       "path": "src/ops/backup/copyPlan.ts",
-      "line": 69,
+      "line": 68,
       "call": "unlinkSync",
       "source": "withBackupDeletion([realpathSync(workspace)], \"backup.copy-plan-tidy\", () => { for (const { file } of old) unlinkSync(join(folder, file)); });",
       "status": "gated",
@@ -2444,6 +2444,15 @@
       "source": "} finally { if (own !== null) rmSync(own, { recursive: true, force: true }); }",
       "status": "non-data-exempt",
       "reason": "The call made this temporary folder itself with mkdtemp a moment before. It holds only the shape that the caller handed over and still has, no answer and no record."
+    },
+    {
+      "siteId": "src/security/workspaceTrust.ts:rmSync:7375bc7746ffabd5:1",
+      "path": "src/security/workspaceTrust.ts",
+      "line": 160,
+      "call": "rmSync",
+      "source": "try { return withEphemeralHighWater(copy, () => workspaceTrustSurface(workspace)); } finally { rmSync(copy, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder with the copied counters that a look at an unknown folder uses, so that only the consent takes its keys over. It holds no words, no keys and no record of a person."
     },
     {
       "siteId": "src/session/handoffDraft.ts:rmSync:f76d2a359e334814:1",

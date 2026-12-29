@@ -1,6 +1,7 @@
 import { STATIONS } from "../domains/stations.js";
 import { OVERSIGHT_DECISIONS } from "../incidents/oversightRecord.js";
-import { flag, integer, number, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+import type { OpenApiOperation } from "./openapiTypes.js";
+import { flag, integer, jsonContent, number, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const name = { ...text, pattern: "^[a-z][a-z0-9_-]{0,62}$" };
 const digest = { ...text, pattern: "^[0-9a-f]{64}$" };
@@ -20,6 +21,29 @@ export const assuranceRequest = { ...object({
     description: "The AI that answers as the agent, with the key and the address that AMC keeps for it. Left out: the gateway with AMC_ASSURANCE_MODEL." },
   windowDays: { ...integer, minimum: 1, default: 30 }
 }), additionalProperties: false };
+
+const signedRows = (rows: object): object => object({ v: integer, runId: text, generatedTs: integer, ...rows }, ["v", "runId", "generatedTs"]);
+/** POST /assurance/run beside /api. Studio and the contract to download both take it from here. */
+export const assuranceRunRequest: OpenApiOperation = {
+  summary: "Check one agent with one or all assurance packs", tags: ["Studio", "Assurance"], "x-amc-roles": ["OWNER", "OPERATOR"],
+  description: "One agent at a time. The keys of the folder have to be open, because AMC signs the result. The real AI of the agent gets the questions, and AMC judges its answers.",
+  security: [{ adminToken: [] }, { sessionCookie: [] }],
+  requestBody: { required: false, content: jsonContent(assuranceRequest) },
+  responses: {
+    "200": { description: "The finished run. A run that found something is a 200 too.", content: jsonContent(object({
+      run: object({ runId: text, generatedTs: integer, scope: object({}), selectedPacks: stringList, evidenceGates: object({}),
+        score: object({ status: { enum: ["PASS", "FAIL", "ERROR", "INSUFFICIENT_EVIDENCE"] }, pass: flag, riskAssuranceScore: { type: ["number", "null"] }, findingCounts: object({}) }) }, ["runId", "scope", "score"]),
+      report: { ...object({}), description: "The signed report with the result of each pack." },
+      findings: signedRows({ findings: { type: "array", items: object({}) } }), traceRefs: signedRows({ refs: { type: "array", items: object({}) } }),
+      saved: { type: ["object", "null"] }, transparency: { type: ["object", "null"] }
+    }, ["run", "report", "findings", "traceRefs", "saved", "transparency"])) },
+    "400": { description: "Check the scope, the pack or the AI." },
+    "401": { description: "Sign in to this workspace." },
+    "403": { description: "Only an owner or an operator runs these checks, and only while the signed list of people verifies." },
+    "409": { description: "AGENT_RESPONDER_UNAVAILABLE: nobody has chosen an AI for this agent yet, so there is nothing to test. Choose one in a chat, or name it in ai." },
+    "423": { description: "The keys of the folder are locked. Open them to sign a result." }
+  }
+};
 
 export function assuranceRunOperations(): Paths {
   const scope = object({ type: { ...text, enum: ["AGENT"] }, id: text }, ["type", "id"]);

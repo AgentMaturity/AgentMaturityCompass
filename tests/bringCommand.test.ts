@@ -67,7 +67,7 @@ it("names instructions and keys, and leaves the folder closed on no", async () =
   prompt.mockResolvedValueOnce({ go: true });
   const words = await bring();
   expect(words).toContain("AGENTS.md");
-  expect(words).toContain("New skills, hooks and tool programs still wait");
+  expect(words).toContain("Hooks, tool programs and skills from other programs still wait");
   expect(words).toContain("Nothing was changed.");
   expect(words).not.toContain("EXAMPLE");
   expect(folderThings(workspace).trusted).toBe(false);

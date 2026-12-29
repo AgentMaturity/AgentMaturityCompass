@@ -1,3 +1,4 @@
+import { nameAndAddress } from "../make/switchOn.js";
 import { time } from "../self/facts.js";
 
 export const rules = {
@@ -105,7 +106,7 @@ export function aiStatus(list) {
 
 export function aiRequestText(waiting) {
   const { askedBy, ais, yes, needed, status, note } = waiting;
-  const names = ais.map(ai => ai.name).join(", ");
+  const names = ais.map(nameAndAddress).join(", ");
   const answer = status === "DENIED" ? note || "Someone said no." : status === "EXPIRED" ? "Nobody answered in time."
     : `${yes} of ${needed} people said yes.`;
   return `${askedBy} asked to allow ${names}. ${answer}`;

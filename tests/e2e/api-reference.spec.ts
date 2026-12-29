@@ -54,6 +54,8 @@ test("API reference updates local examples without sending a request or forwardi
   // Nested references need a hierarchical base. A blob URL renders the index but breaks the request schemas.
   expect(await rendered()).toMatchObject({ address: origin + "/openapi.yaml", externalBlocked: true, deepLinking: false, methods: [], validator: null });
   const input = page.getByLabel("Server address");
+  // The text says what to do with /api, so the field shows the address to its end.
+  expect(await input.evaluate(field => field.scrollWidth - field.clientWidth)).toBe(0);
   await input.fill("https://studio.example/team/api/");
   await input.press("Enter");
   await expect.poll(async () => (await rendered())?.body.includes("https://studio.example/team/api")).toBe(true);
@@ -118,5 +120,7 @@ test("the pinned renderer opens nested examples by keyboard on a phone without c
     await page.setViewportSize({ width, height: 836 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
   }
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".expand-operation path").first()).not.toHaveCSS("fill", "rgb(0, 0, 0)");
   expect(unexpected).toEqual([]);
 });

@@ -43,7 +43,7 @@ amc-verify verify attestation.json \
 | `--as-of <RFC 3339>` | Every time comparison is made as of this instant. Default: now. |
 | `--expect-tenant`, `--expect-deployment`, `--expect-subject`, `--expect-profile` | What the record must be about. A record without the field fails scope. |
 | `--known-sequence <id>=<n>` | The highest sequence you already saw for an id (below). Repeatable. |
-| `--revocation-list <file>` | A signed passport revocation list (`amc keys revoke --passport` publishes it). Repeatable. At most 64 MiB. Without one, a passport's freshness is `not-evaluated`: nobody checked whether it was revoked. |
+| `--revocation-list <file>` | A signed passport revocation list (`amc keys revoke` with `--passport` publishes it). Repeatable. At most 64 MiB. Without one, a passport's freshness is `not-evaluated`: nobody checked whether it was revoked. |
 | `--evidence-dir <dir>` | Evidence files, addressed by the sha256 of their bytes; file names are ignored. Regular files only, at most 4,096 files of 64 MiB each and 256 MiB in all. |
 | `--json` | Print the verifier report instead of the summary. |
 
@@ -160,9 +160,9 @@ envelope, bare or in a Sigstore bundle), or a JSON string (a receipt token).
 
 | Kind | Signed bytes and issuer | Scope | Freshness | Completeness | Satisfaction |
 | --- | --- | --- | --- | --- | --- |
-| Scoped attestation v2 (spec/schemas/v2/scoped-attestation; v1 is `UNSUPPORTED_VERSION`) | Ed25519 over sha256(`AMC_SCOPED_ATTESTATION_V2`, 0x00, canonical attestation without `signature`), by `issuerKeyId` admitted for `independent-attestation` | tenant `tenantId`, deployment `deployment.deploymentId`, subject `subjectId`, profile `profile.id`; evidence receipts must name `workspaceId` and `subjectId` | `issuedAt`, `expiresAt`, sequence per `subjectId` | the control results `controlResultsDigest` names, each control's cited receipts | below |
+| Scoped attestation v2 (`spec/schemas/v2/scoped-attestation`; v1 is `UNSUPPORTED_VERSION`) | Ed25519 over sha256(`AMC_SCOPED_ATTESTATION_V2`, 0x00, canonical attestation without `signature`), by `issuerKeyId` admitted for `independent-attestation` | tenant `tenantId`, deployment `deployment.deploymentId`, subject `subjectId`, profile `profile.id`; evidence receipts must name `workspaceId` and `subjectId` | `issuedAt`, `expiresAt`, sequence per `subjectId` | the control results `controlResultsDigest` names, each control's cited receipts | below |
 | State receipt (receipt v2 token, as a JSON string) | Ed25519 over the payload bytes, by a key admitted for `receipt`; anchored by its ledger row | subject `agentId` | `ts` | the body `body_sha256` names | `NOT_RECOMPUTABLE`: a receipt proves a row was written, not the outcome |
-| External evidence profile v1 | docs/EXTERNAL_EVIDENCE_PROFILE.md; authority key admitted for `evidence-authority` within its entry's producers and capture methods | subject `session.id` | `normalization.ingestedAt` | events, original bytes (`source.originalSha256`), tool calls with results | the declared tier must not exceed what the admitted authority supports |
+| External evidence profile v1 | `docs/EXTERNAL_EVIDENCE_PROFILE.md`; authority key admitted for `evidence-authority` within its entry's producers and capture methods | subject `session.id` | `normalization.ingestedAt` | events, original bytes (`source.originalSha256`), tool calls with results | the declared tier must not exceed what the admitted authority supports |
 | Trust list | P0-09 bytes; the issuer is the pinned root set | none | `issuedAt` | the list itself | not evaluated |
 | Key rotation (`amc.key-rotation`) | P1-08 bytes; authorized by the previous key as a counted list admits it for the purpose, or by pinned roots for `key-compromise` and a first key; `next` proves possession | none | `issuedAt` | first of its chain, or not evaluated | not evaluated |
 | Root rotation (`amc.root-rotation`) | P1-08 bytes; `previousRoots` must be the pinned roots and sign `previousThreshold` times; the new set proves possession | none | `issuedAt` | first of its chain, or not evaluated | not evaluated |

@@ -5,14 +5,16 @@ import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { menu, use } from "./menus.js";
+import { workingRules } from "./setup.js";
 import { agent } from "./taskAddress.js";
 
 const PATH = "/api/v1/copies";
 /** The agent of this page. AMC asks its rules whether it may work in a copy. */
 const whose = () => (agent() === "default" ? {} : { agentId: agent() });
 
-function view({ why, copies }, now) {
-  if (why) return html`<p class="c-why">${why}</p><div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`;
+/** `rules`: the notice about earlier rules, with the way to review them. */
+function view({ why, copies }, now, rules) {
+  if (why) return html`<p class="c-why">${why}</p>${rules}<div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`;
   return html`<p>AMC copies the folder, and the AI works in the copy. Your own files stay as they are until you take the changes over.</p>
     <p>The copy starts from the last commit, on a Git branch of its own. Your open changes stay in your folder. In a copy the AI runs no commands.</p>
     <form class="c-name" data-act="copy-make"><label for="c-copy-name">A name for the copy, if you want one</label>
@@ -34,7 +36,7 @@ export const copyActs = {
     let known;
     try { known = await apiNativeRequest(`${PATH}?${new URLSearchParams(whose())}`); } catch (error) { api.shut(); return void api.toast(error.message, { stay: true }); }
     if (api.state.chat || api.state.ai !== ai) return;
-    menu(api, at, "Work in a copy of the folder", view(known, settings?.folderCopy));
+    menu(api, at, "Work in a copy of the folder", view(known, settings?.folderCopy, can.earlier && workingRules(api.state, true)));
   },
   async "copy-make"(_, form, api) {
     const name = form.elements.name.value.trim(), wrong = form.querySelector(".c-wrong"), go = form.querySelector("button");

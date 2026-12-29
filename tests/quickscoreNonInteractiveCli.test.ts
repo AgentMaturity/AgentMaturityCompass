@@ -211,7 +211,6 @@ describe("quickscore non-interactive CLI output", () => {
 
   test("audit and getting-started docs record the first-run hint fix", () => {
     const audit = readFileSync("docs/archive/AUDIT_50_AGENTS_BATCH5.md", "utf8");
-    const gettingStarted = readFileSync("docs/GETTING_STARTED.md", "utf8");
     const quickstart = readFileSync("docs/QUICKSTART.md", "utf8");
     const commands = readFileSync("docs/COMMANDS_BY_JOB.md", "utf8");
     const uxAudit = readFileSync("docs/archive/UX_AUDIT_REPORT.md", "utf8");
@@ -221,8 +220,7 @@ describe("quickscore non-interactive CLI output", () => {
     expect(audit).toContain("Node.js TTY documentation");
     expect(audit).not.toContain('No "did you mean to run interactive mode?" hint');
     expect(audit).not.toContain("still gets 0");
-    expect(gettingStarted).toContain("Did you mean to run the interactive score?");
-    expect(gettingStarted).toContain("AUTO_NO_EVIDENCE");
+    expect(commands).toContain("Did you mean to run the interactive score?");
     expect(quickstart).toContain("AUTO_NO_EVIDENCE");
     expect(commands).toContain("AUTO_NO_EVIDENCE");
     expect(uxAudit).toContain("R25 — non-interactive quickscore fails closed before placeholder scoring");

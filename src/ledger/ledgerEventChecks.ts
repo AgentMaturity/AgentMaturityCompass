@@ -43,7 +43,7 @@ function verifyEachEvent(
   externallyAuthenticatedPayloads?: ReadonlyMap<string, string>,
   notEvaluated?: string[],
   audits?: AuditCollector,
-  blobKeyOptional = false,
+  blobKeyOptional: boolean | "closed" = false,
   from: { readonly previous: string; readonly knownHash: (hash: string) => boolean } = { previous: "GENESIS", knownHash: () => false }
 ): void {
   const retentionProofs = events.some((event) => event.archived === 1 || event.payload_pruned === 1)

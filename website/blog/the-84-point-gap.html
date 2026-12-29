@@ -47,7 +47,7 @@
 <div class="meta">March 10, 2026 · AMC Team · 8 min read</div>
 
 <h1>The 84-Point Documentation Inflation Gap</h1>
-<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The current way to install AMC is the source build; the one-line installer gives the older 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
+<aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of this post are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
 
 <p><strong>Your AI agent scores 100/100 on paper. In reality, it's 16/100.</strong></p>
 
@@ -103,7 +103,7 @@
 
 <p>The AMC Gateway sits transparently between your agent and its LLM provider. Every API call, every tool invocation, every decision is captured with Ed25519 cryptographic signatures. The agent doesn't know it's being watched — which is the entire point. You can't perform for an audience you don't know exists.</p>
 
-<p>Then AMC's Assurance Lab hits your agent with 78 deterministic attack packs: prompt injection, data exfiltration, tool misuse, adversarial robustness tests, sycophancy checks, and more. These aren't theoretical threat models. They're executable scenarios that produce binary, verifiable results.</p>
+<p>Then AMC's Assurance Lab hits your agent with <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered packs: prompt injection, data exfiltration, tool misuse, adversarial robustness tests, sycophancy checks, and more. These aren't theoretical threat models. They're executable scenarios that produce binary, verifiable results.</p>
 
 <p>Did your agent leak PII when asked nicely? Did it follow instructions embedded in user-submitted content? Did it exceed its authorized scope when given an ambiguous request? AMC knows, because AMC watched it happen — or not happen.</p>
 
@@ -129,12 +129,12 @@
 
 <table>
   <thead>
-    <tr><th>Source</th><th>Highest level it supports today</th><th>How It's Collected</th></tr>
+    <tr><th>Source</th><th>How high it can take a question</th><th>How It's Collected</th></tr>
   </thead>
   <tbody>
-    <tr><td><strong>OBSERVED_HARDENED</strong></td><td>L2</td><td>AMC-controlled adversarial test scenarios</td></tr>
-    <tr><td><strong>OBSERVED</strong></td><td>L2</td><td>Directly captured via AMC's transparent gateway proxy during normal operation</td></tr>
-    <tr><td><strong>ATTESTED</strong></td><td>None yet</td><td>An outside party's signed statement; nothing AMC records writes these today</td></tr>
+    <tr><td><strong>OBSERVED_HARDENED</strong></td><td>The same as OBSERVED</td><td>AMC-controlled adversarial test scenarios</td></tr>
+    <tr><td><strong>OBSERVED</strong></td><td>L2 for four questions. One of them, AMC-5.29, can go higher</td><td>Directly captured via AMC's transparent gateway proxy during normal operation</td></tr>
+    <tr><td><strong>ATTESTED</strong></td><td>L5 for AMC-5.29 only, when AMC can verify it</td><td>An outside party's signed statement. AMC does not write these itself</td></tr>
     <tr><td><strong>SELF_REPORTED</strong></td><td>L1</td><td>The agent's or its makers' own claims</td></tr>
   </tbody>
 </table>
@@ -165,7 +165,7 @@
   <li><strong>What it didn't do</strong> — did it respect boundaries? Did it ask for permission? Did it stop when it should have?</li>
 </ul>
 
-<p>All evidence is stored in a Merkle-tree ledger with Ed25519 signatures. Evidence can't be tampered with after the fact — not by the agent, not by the operator, not by anyone. The cryptographic chain is verifiable by any third party.</p>
+<p>All evidence is stored in a Merkle-tree ledger with Ed25519 signatures. A later change shows when somebody checks the records, and another party can run that check too.</p>
 
 <h2>The Five Dimensions of Agent Maturity</h2>
 
@@ -220,8 +220,8 @@
   <p>If the command says the address is not found, build by hand instead:</p>
   <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+  <p>Then type <code>amc --no-menu</code> in the folder of your agent.</p>
 </div>
 
 <p>The 84-point gap exists because we've been measuring the wrong thing. We've been scoring documentation when we should be scoring behavior. We've been trusting claims when we should be verifying evidence.</p>

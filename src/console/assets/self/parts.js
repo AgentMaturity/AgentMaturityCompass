@@ -12,7 +12,8 @@ export function waiting(state, title) {
   return null;
 }
 
-export const command = (text, note) => html`<div class="cmd y-line"><code>${text}</code><span class="tiny">${note}</span>
+/** `named`: the name of a folder stands in the command. */
+export const command = (text, note, named = false) => html`<div class="cmd y-line"><code${named && html` data-named`}>${text}</code><span class="tiny">${note}</span>
   <button type="button" class="icon-btn" data-act="amc-copy" data-val="${text}" aria-label="Copy ${text}">${ico("copy")}</button></div>`;
 export const close = (label = "Close") => btn(label, { act: "amc-shut", quiet: true });
 

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -6,6 +7,15 @@ import { menuOptions } from "../src/setup/frontDoor.js";
 const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 
 describe("website content validation", () => {
+  // Each names the command that writes the page again.
+  test.each(["pages", "frame-pages", "links"])("the pages that scripts/site/%s.mjs writes are what it writes now", name => {
+    execFileSync(process.execPath, [`scripts/site/${name}.mjs`, "--check"], { stdio: "pipe" });
+  }, 60_000);
+
+  test("the longer bar on the source page fills its column and does not leave it", () => {
+    expect([...read("website/open.html").matchAll(/style="--n:(\d+)"/g)].map(bar => Number(bar[1])).sort((a, b) => b - a)[0]).toBe(100);
+  });
+
   test("blog page contains real article cards and long-form article bodies", () => {
     const blog = read("website/blog.html");
 
@@ -114,18 +124,26 @@ describe("website hero truth", () => {
     expect(install).toContain("so you can type <code>amc</code> in any folder");
     expect(install).toContain("installs the published 1.1.1");
     expect(install).toContain("has not been tested on a real Windows machine");
-    const state = { signIn: [], providerKeys: [], studioRunning: false, hasRun: false, lastChoice: null };
+    // A new folder can be set up for work, so its menu has that line too.
+    const state = { signIn: [], providerKeys: [], studioRunning: false, hasRun: false, lastChoice: null, coding: "can-set-up" } as const;
     const labels = menuOptions(state).map(option => option.name);
-    expect(labels).toEqual(["Chat here in the terminal (choose an AI)", "Chat with an AI in my browser",
+    expect(labels).toEqual(["Chat here in the terminal (choose an AI)", "Chat with an AI in my browser", "Set up file edits and commands (asks you first)",
       "Try made-up answers (no account or key needed)", "Give an agent a job", "Score this folder (no score yet)"]);
     const extra = "Open AMC in my browser";
     expect(menuOptions({ ...state, all: true })).toContainEqual({ name: extra, value: "console" });
-    for (const file of ["index.html", "get.html", "install.html", "install/index.html"]) {
-      const html = read("website/" + file);
-      expect(html, file).toContain("amc menu");
-      for (const label of labels) expect(html, file).toContain(label);
-      if (file === "index.html") expect(html).not.toContain(extra);
-      else expect(html, file).toContain("The Pro menu also offers <strong>Open AMC in my browser</strong>");
+    expect(read("src/settings/register/look.ts")).toContain('title: "How much you see"');
+    for (const file of ["index.html", "get.html", "install.html", "install/index.html", "docs/getting-started.html", "llms.txt", "demo.html"]) {
+      const text = read("website/" + file);
+      // Every line of the menu in its order. A guide may leave out the words in brackets.
+      let menu = text.slice(text.indexOf("amc menu"));
+      for (const label of labels) {
+        const at = menu.indexOf(file.startsWith("docs/") ? label.replace(/ \(.*/, "") : label);
+        expect(at, `${file}: ${label}`).toBeGreaterThan(-1);
+        menu = menu.slice(at + 1);
+      }
+      // "Pro" is a free setting, so no page may leave it without its name.
+      expect(/\bPro\b/.test(text), file).toBe(text.includes(extra));
+      if (text.includes(extra)) expect(text.replace(/<[^>]+>/g, ""), file).toMatch(/while AMC is running, or when you set How much you see to Pro in the settings/i);
     }
     for (const os of ["mac", "win", "linux"]) expect(install).toContain(`id="${os}"`);
     for (const [file, line] of [["sh", "curl -fsSL https://agentmaturity.co/install-source.sh | sh"],
@@ -133,6 +151,24 @@ describe("website hero truth", () => {
       expect(read(`website/install-source.${file}`)).toContain(line);
       expect(install).toContain(`>${line}</code>`);
     }
+  });
+
+  test("the terminal demo plays the words of today's program, and says them once", () => {
+    const page = read("website/demo.html"), played = page.match(/<noscript><pre[^>]*>([^]*?)<\/pre><\/noscript>/)![1]!;
+    expect(played.match(/^\$ .*$/gm)).toEqual(["$ amc menu", "$ amc login status", "$ amc menu   # choose: Score this folder (no score yet)"]);
+    for (const [file, words] of [
+      ["setup/starterWords.ts", ["No AI runs. AMC repeats your words, so that you can look around. /model connects an AI."]],
+      ["agent/stubProvider.ts", ["These words are prepared. No AI read yours.", "Type /model to choose an AI", ", and its own answer stands here.", "You wrote: "]],
+      ["setup/nativeChatSummary.ts", ["reply recorded", "no AI used, no cost"]],
+      ["setup/starterStatus.ts", ["Check the record: "]],
+      ["setup/agentSignIn.ts", ["Sign-in for the agents AMC can watch", "It never sees or stores a password, token or plan."]],
+      ["cli.ts", ["AMC set up this folder (.amc/).", "Not enough evidence to score this agent yet.", "No level yet", "but none of them is evidence a question accepts yet."]]
+    ] as const) for (const text of words) {
+      expect(read("src/" + file), file).toContain(text);
+      expect(played, file).toContain(text);
+    }
+    // The script plays these lines, so it holds none of its own.
+    expect(page.split(played)[1]).not.toMatch(/Made-up answers|No level yet|What do you want to do/);
   });
 
   test("the home page calls the built-in model the stand-in model, so it is not confused with a practice project", () => {

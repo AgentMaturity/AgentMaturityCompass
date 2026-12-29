@@ -157,10 +157,14 @@ export async function unlockSavedForReading(workspace: string, env: NodeJS.Proce
   if (saved.length > 0 && vaultOpensWith(workspace, saved)) unlockVault(workspace, saved);
 }
 
-/** These commands collect more answers for a signed change. A preview can still run with closed keys. */
+/**
+ * These commands collect more answers for a signed change, or can only sign and explain a closed key in words of their own.
+ * A preview can still run with closed keys.
+ */
 const SIGNED_QUESTIONS = new Set([
   "user init", "user add", "user revoke", "workorder create", "target set", "studio lan enable", "studio lan disable",
-  "backup create", "backup restore", "backup open", "vault passphrase", "vault rotate-keys", "keys rotate", "keys revoke"
+  "backup create", "backup restore", "backup open", "vault passphrase", "vault rotate-keys", "keys rotate", "keys revoke",
+  "pass make", "pass end", "budgets sign", "tools sign", "compliance init", "compliance regulatory-check", "watch profiler-start", ...DSAR_SIGNING_PATHS
 ]);
 
 type SigningOptions = { dryRun?: boolean; spareCode?: boolean };

@@ -14,15 +14,24 @@ export const backupLimits = {
   maxListingBytes: 480 * 1024 * 1024
 } satisfies TarArchiveLimits;
 
+/** Large sizes as the guide says them (docs/BACKUPS.md), small ones to the byte. */
+const amount = (size: number): string => size < 1e6 ? `${size} bytes` : size < 1e9 ? `${Math.ceil(size / 1e6)} MB` : `${Math.ceil(size / 1e8) / 10} GB`;
+const most = (size: number): string => size < 1e6 ? amount(size) : `about ${size < 1e9 ? `${Math.floor(size / 1e6)} MB` : `${Math.round(size / 1e9)} GB`}`;
+
 export class BackupSizeError extends Error {
-  constructor(what: string, readonly size: number, limit: number, unit = "bytes") {
-    super(`${what} needs ${size} ${unit}. The limit is ${limit} ${unit}. Run amc backup preview. Ask the owner to leave out unneeded folders in opsPolicy.backups.excludePaths.`);
+  constructor(what: string, readonly size: number, limit: number, unit?: string) {
+    const [needs, room] = unit ? [size, limit].map(count => `${count.toLocaleString("en-US")} ${unit}`) : [amount(size), most(limit)];
+    super(`${what} needs ${needs}. The limit is ${room}. Run amc backup preview. Ask the owner to leave out unneeded folders in opsPolicy.backups.excludePaths.`);
   }
 }
 
 export class BackupReadError extends Error {
   constructor() { super("AMC could not read the whole copy. Try again with a new file."); }
 }
+
+/** AMC could not look: it may not read the file now, or time or memory ran out. That says nothing about the copy in it. */
+export const couldNotLook = (error: unknown): boolean => error instanceof Error && ("code" in error || error.cause !== undefined);
+export const COPY_NOT_READ = "AMC could not read the file just now. Check that you may read it, then try again.";
 
 export const BACKUP_BUSY = "Others work in this folder now. Try again in a minute.";
 export const SETUP_BUSY = "AMC is updating or using this folder. Wait for setup and other work to finish, then try again.";
@@ -54,10 +63,10 @@ export function checkSelection(workspace: string, files: readonly string[], snap
     totals.set(folder, (totals.get(folder) ?? 0) + size);
   }
   const entries = files.length + dirs.size;
-  if (entries > backupLimits.maxEntries) throw new BackupSizeError("The selection", entries, backupLimits.maxEntries, "entries");
+  if (entries > backupLimits.maxEntries) throw new BackupSizeError("The selection", entries, backupLimits.maxEntries, "files and folders");
   if (listing > backupLimits.maxListingBytes) throw new BackupSizeError("The file list", listing, backupLimits.maxListingBytes);
   if (total > backupLimits.maxTotalBytes) {
     const largest = [...totals].sort((a, b) => b[1] - a[1])[0]!;
-    throw new BackupSizeError(`The selection, mostly ${largest[0]} (${largest[1]} bytes),`, total, backupLimits.maxTotalBytes);
+    throw new BackupSizeError(`The selection, mostly ${largest[0]} (${amount(largest[1])}),`, total, backupLimits.maxTotalBytes);
   }
 }

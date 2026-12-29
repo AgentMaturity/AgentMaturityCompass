@@ -104,7 +104,7 @@ test("one question collects files in order and proxy runs do not review twice", 
   await run("review", "src");
   expect(io.review).not.toHaveBeenCalled();
   await run("review", "src", "--against", "main");
-  expect(io.review).toHaveBeenCalledWith(["src"], expect.objectContaining({ against: "main" }), host);
+  expect(io.review).toHaveBeenCalledWith(["src"], expect.objectContaining({ against: "main" }), { ...host, typedIn: process.cwd() });
 });
 test("passes keep each allowed origin and end by name", async () => {
   await run("pass", "make", "--name", "read", "--from", "https://a.example", "--from", "https://b.example");

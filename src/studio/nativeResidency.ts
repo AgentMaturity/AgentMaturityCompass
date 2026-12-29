@@ -47,7 +47,7 @@ export function nativeUpdateStartupRefusal(error: unknown): unknown {
   return new NativeTaskServiceError("UPDATE_POLICY_REFUSED", 409, oneLineText(error.message, 512));
 }
 
-const UNCLEAN = "AMC could not finish this answer. Check the chat record before sending your message again.";
+const UNCLEAN = "AMC could not finish this answer. Look on the page Evidence before you send your message again.";
 const FIXED = /^[a-z_]{1,64}$/;
 const fixed = (value: unknown): value is string => typeof value === "string" && FIXED.test(value);
 /** AMC's own budget refused the turn's next model request, as the runtime's ACP error data names it (P0-59). */

@@ -61,7 +61,7 @@ vi.mock("node:child_process", async original => {
   const real = await original<typeof import("node:child_process")>();
   return { ...real, spawnSync: ((...args: unknown[]) => {
     const result = Reflect.apply(real.spawnSync, real, args), argv = args[1];
-    if (result.status === 0 && args[0] === "tar" && Array.isArray(argv) && argv[0] === "-czf"
+    if (result.status === 0 && args[0] === "tar" && Array.isArray(argv) && /^-cz?f$/.test(String(argv[0]))
       && typeof argv[1] === "string" && basename(argv[1]) === "prepared.amcbackup") {
       const after = boundary.afterArchive; boundary.afterArchive = undefined; after?.();
     }
@@ -145,7 +145,8 @@ test("the maintained async backup wrapper encrypts exact selected bytes and pres
     policy: { opsPolicySha256: sha256Hex(policy) }, payload: actual.manifest.payload,
     files: [{ path: "backup-source/owned.txt", sha256: sha256Hex(source), bytes: source.byteLength }],
     integrity: { transparencyRoot: root?.root ?? "", transparencySealSigSha256: sha256Hex(seal?.bytes ?? Buffer.alloc(0)), evidenceDbSha256: db ? sha256Hex(db.bytes) : null },
-    signing: { algorithm: "ed25519", auditorFingerprint: sha256Hex(f.pem) } };
+    signing: { algorithm: "ed25519", auditorFingerprint: sha256Hex(f.pem) },
+    recordCheck: { damaged: 0, unreadable: 0, unchecked: 0, records: "excluded" } };
   expect(actual.bytes).toEqual(Buffer.from(JSON.stringify(expectedManifest, null, 2)));
   const digestSha256 = sha256Hex(actual.bytes), signature = sign(null, Buffer.from(digestSha256, "hex"), getSigningKey(f.workspace, "artifact-seal")).toString("base64");
   expect(actual.sigBytes).toEqual(Buffer.from(JSON.stringify({ digestSha256, signature, signedTs: now, signer: "auditor",

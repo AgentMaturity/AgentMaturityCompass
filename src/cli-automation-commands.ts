@@ -1,5 +1,6 @@
 /** Commands for work without a person in front of it: one question from a script, a review of a change, AMC inside an editor, and passes for programs. */
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { Option, type Command } from "commander";
 import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
@@ -96,11 +97,7 @@ function registerReview(program: Command, setUp: AskHost["setUp"], typedIn: stri
     .action(async (names: string[], opts: ReviewOptions) => {
       if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { reviewHost, runReview } = await import("./review/reviewCommand.js");
-      const folder = process.cwd();
-      if (folder === typedIn || (names.length === 1 && names[0] === "-")) return runReview(names, opts, reviewHost(setUp));
-      const { fileAsTyped } = await import("./cli/automationFiles.js");
-      const paths = names.length === 0 && opts.diff === undefined ? ["."] : names;
-      await runReview(paths.map(name => fileAsTyped(typedIn, folder, name)), opts, reviewHost(setUp));
+      await runReview(names, opts, { ...reviewHost(setUp), typedIn });
     });
 }
 
@@ -139,8 +136,9 @@ async function firstVisit(workspace: string): Promise<void> {
   if (card.state === "unreadable") throw new Error(card.words!);
   const later = "To trust it later, type amc trust workspace.";
   if (!card.complete) throw new Error(`AMC could not list everything in this folder. Check its files first. ${later}`);
+  const rules = [".amc/tools.yaml", ".amc/agents.yaml"].filter(name => existsSync(join(workspace, name)));
   process.stderr.write(escapeTerminalControls(["This computer does not know this folder yet.",
-    "Check .amc/tools.yaml and .amc/agents.yaml first. Their rules would apply with your rights.", ...trustPaper(workspace)].join("\n")) + "\n");
+    ...(rules.length === 0 ? [] : [`Check ${rules.join(" and ")} first. ${rules.length === 1 ? "Its" : "Their"} rules would apply with your rights.`]), ...trustPaper(workspace)].join("\n")) + "\n");
   const { default: inquirer } = await import("inquirer");
   const { trust } = await inquirer.prompt<{ trust: boolean }>([{ type: "confirm", name: "trust", default: false, message: "Trust this folder on this computer?" }]);
   if (!trust) throw new Error(`AMC did not open a chat. ${later}`);

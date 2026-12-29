@@ -62,7 +62,7 @@ describe("compare badge DevRel docs", () => {
     // P0-15: model comparison is not evaluated, so the README no longer advertises a per-model badge.
     expect(read("docs/COMMANDS_BY_JOB.md")).toContain("writes compare-badge.svg beside the report");
     expect(read("docs/COMMANDS_BY_JOB.md")).not.toContain("model-compare-badge.svg");
-    expect(read("docs/GETTING_STARTED.md")).toContain("Compare scored runs and write a comparison SVG badge");
+    expect(read("docs/COMMANDS_BY_JOB.md")).toContain("Compare two scored runs and write a comparison SVG badge");
     expect(read("docs/QUICKSTART.md")).toContain("Compare scored runs with badge output");
     expect(read("docs/archive/AUDIT_50_AGENTS_BATCH5.md")).toContain("compare-badge docs/runtime behavior are resolved");
   });

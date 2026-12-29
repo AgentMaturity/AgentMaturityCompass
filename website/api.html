@@ -23,7 +23,7 @@
   .top-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1.4rem var(--g); border-bottom: 1px solid var(--line-2); }
   .api-heading { display: flex; gap: .2rem 1.4rem; align-items: baseline; flex-wrap: wrap; }
   .reading main .top-bar h1 { margin: 0; font-size: clamp(28px, 3vw, 44px); }
-  .base-url-form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-width: 100%; min-width: 0; }
+  .base-url-form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; width: 500px; max-width: 100%; min-width: 0; }
   .base-url-form label { font-size: 14px; color: var(--ink-2); }
   .base-url-form input, .swagger-ui :is(input[type=text], textarea, select) {
     background: var(--solid) !important; color: var(--ink) !important; border: 1px solid var(--edge) !important; border-radius: 10px !important; box-shadow: none !important; font-family: var(--mono) !important; font-size: 14px !important;
@@ -58,7 +58,7 @@
   .swagger-ui .opblock .opblock-section-header { background: var(--sunk) !important; box-shadow: none !important; }
   .swagger-ui .opblock-body { background: none !important; }
   .swagger-ui table tbody tr td, .swagger-ui table thead tr :is(td, th) { border-color: var(--line-2) !important; }
-  .swagger-ui :is(.opblock-control-arrow, .opblock-summary-control, .expand-operation, .model-toggle) svg { fill: var(--ink-2); }
+  .swagger-ui :is(.opblock-control-arrow, .opblock-summary-control, .expand-operation, .model-toggle) svg { color: var(--ink-2); }
   .swagger-ui .btn { border-radius: 999px !important; border-color: var(--edge) !important; }
   .swagger-ui .model-box, .swagger-ui section.models { background: none !important; border-color: var(--line-2) !important; border-radius: 14px !important; }
   .swagger-ui .highlight-code > .microlight, .swagger-ui .microlight { background: var(--sunk) !important; color: var(--ink) !important; font-family: var(--mono) !important; border: 1px solid var(--line-2) !important; border-radius: 10px !important; }
@@ -105,7 +105,7 @@
     </form>
   </div>
   <p class="api-version-note">Start Studio with <code>amc up</code>. On the same computer, open <code>http://127.0.0.1:3212/api/v1/health</code> to check the connection. Use the address Studio prints if it differs.</p>
-  <p class="api-version-note">The examples show the source version below. Enter your server address to update them. When a request names a file, AMC can open or write files only in that request’s workspace. Keep credentials private. <a href="openapi.yaml" download>Download the OpenAPI file</a></p>
+  <p class="api-version-note">The examples show the source version below. Enter your server address to update them. Paths that do not begin with <code>/v1</code> use the server address without <code>/api</code>, for example <code>/auth/me</code>. When a request names a file, AMC can open or write files only in that request’s workspace. Keep credentials private. <a href="openapi.yaml" download>Download the OpenAPI file</a></p>
   <p id="addressStatus" class="api-version-note" role="status"></p>
 
   <div id="swagger-ui"></div>
