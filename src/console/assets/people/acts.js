@@ -7,7 +7,7 @@ import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stale, stillHere, workspace } from "../self/reads.js";
 import { dayWords, endOfDay, lasting, password, signInName } from "./facts.js";
-import { answers, editRoles, ends, instructions, invite, more, rename, reset, stepOff, ticket } from "./forms.js";
+import { answers, editRoles, ends, forAgents, instructions, invite, more, rename, reset, stepOff, ticket } from "./forms.js";
 
 const show = (api, label, content) => api.show(content, { label, look: "ask" });
 const person = (api, name) => api.state.users.find(p => p.username === name);
@@ -60,6 +60,10 @@ function auditorFirst(api, content, label, auditor, other) {
     if (["role", "roles"].includes(target.name)) chosen = true;
     if (target === day && day.value && !chosen) { document.getElementById(other).checked = false; role.checked = true; }
   });
+  const agents = document.getElementById("yAgents");
+  if (api.state.users.filter(row => row.status === "ACTIVE").length > 1) return;
+  fill(agents, forAgents());
+  void apiNativeRequest("/api/v1/a4/inbox").then(({ items }) => { if (agents.isConnected) fill(agents, forAgents(items)); }, () => null);
 }
 
 async function create(_, form, api) {

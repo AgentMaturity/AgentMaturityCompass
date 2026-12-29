@@ -111,6 +111,15 @@ export const acts = {
   async copyAll(_, api) {
     if (await copy(api.state.codes.join("\n"))) api.say("Copied the recovery codes.");
   },
+  async copySpare(button, api) {
+    const field = document.getElementById("loginUser"), name = field.value.trim();
+    if (!name) { api.say("Type your username first. It belongs in the line."); return field.focus(); }
+    // The line goes into a terminal. A name of another form than AMC gives (userSchema.ts) stands in quotes there.
+    const word = /^[\p{L}\p{M}\p{N}._@-]+$/u.test(name) ? name : `'${name.replaceAll("'", "'\\''")}'`;
+    const line = button.previousElementSibling;
+    line.textContent = `amc user password ${word} --spare-code`;
+    await copy(line.textContent, { button });
+  },
   finish(_, api) {
     if (!document.getElementById("ownerKept").checked) return;
     api.draw({ codes: [], step: "loading" });

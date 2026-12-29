@@ -13,7 +13,7 @@ export function readScore({ workspace, agentId }: Look): Answer {
   const seen = [{ label: "Questions answered from records", value: `${Math.round(report.evidenceCoverage * 100)}%` },
     ...(work === undefined ? [] : [{ label: "Work it looked at", value: work.events === 0 ? "None yet" : `${many(work.sessions, "chat or run", "chats and runs")}, ${many(work.events, "record")}` }])];
   // Without this no record counts, however much the agent works.
-  if (ready?.claimEligible !== true && !monitorPinStatus(workspace).pinned) return { state: "look", brief: "Confirm the key first", at: report.ts, facts: seen,
+  if (ready?.claimEligible !== true && !monitorPinStatus(workspace).pinned) return { state: "look", brief: "Confirm the key of your records", at: report.ts, facts: seen,
     says: "AMC measured, but nobody has confirmed the key that signs the records here. Confirm it once, then measure again.", steps: [{ label: "Confirm the key", command: "trust pin-monitor", page: "./folders#key" }, { ...measure, label: "Measure again" }] };
   if (ready?.claimEligible !== true || areas.length === 0) return { state: "look", brief: "No level yet", at: report.ts, facts: seen,
     says: "AMC measured, but it has seen too little work for a level. Let the agent work for a while, then measure again.", steps: [measure, { label: "See what is missing", page: `./score?agent=${encodeURIComponent(agentId)}` }] };

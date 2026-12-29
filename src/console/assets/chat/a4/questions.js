@@ -7,7 +7,7 @@ import { FIELDS, NOTHING, QUESTIONS, RISKS, answersToSend, changedAnswers, isAns
 
 const ASKED = [...QUESTIONS.filter(({ id }) => id !== "job"),
   { id: "risk", ask: "How much could go wrong?", help: "Think of the worst mistake it could make. With a high risk somebody else has to say yes.", one: RISKS },
-  { id: "field", ask: "Which field is it for?", help: "It says which rules AMC looks at.", one: FIELDS }];
+  { id: "field", ask: "Which field is it for?", help: "It says which rules AMC looks at. If none fits, choose Technology.", one: FIELDS }];
 const FIXED = { risk: ["riskTier", "governance"], field: ["stations"] }; // these go out only with their own question
 let later = { id: "", put: [] }; // what the person put off, while this page is open
 

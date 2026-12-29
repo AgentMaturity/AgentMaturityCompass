@@ -85,9 +85,9 @@ async function choose(way, _, api) {
 
 /** Where the words of a deleted chat still stand, because one chat was copied from the other and was not deleted with it. */
 function stillSaid({ copies = [], unlisted = false } = {}, gone) {
-  const names = copies.filter(({ number }) => !gone.some(({ taskId }) => taskId === number)).map(({ name }) => `“${name}”`);
+  const names = copies.filter(({ number }) => !gone.some(({ taskId }) => taskId === number)).map(({ name }) => html`“<span data-named>${name}</span>”`);
   if (unlisted) names.push("a copy that you cannot tick here, for example a chat of the terminal");
-  return names.length > 0 ? `The same words can still stand in ${names.join(", ")}.` : "";
+  return names.length > 0 ? html`The same words can still stand in ${names.map((name, at) => html`${at > 0 && ", "}${name}`)}.` : "";
 }
 
 /** One after the other. One that AMC keeps does not stop the others, and the person can stop in between: closing the box stops it too. */
@@ -118,8 +118,8 @@ async function yes(way, _, api) {
   if (ended.includes(api.state.open)) await openChat(api, nextOpen(api.state), "replaceState");
   const rest = go.length - gone.length - kept.length, copies = gone.map((task) => ({ task, left: stillSaid(same.get(task), gone) })).filter(({ left }) => left);
   api.ask(gone.length > 0 ? words.all(gone.length) : `Nothing was ${words.done}.`, html`${rest > 0 && `You stopped. ${count(rest)} stayed as before. `}${
-    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong>${task.title}</strong>${closed && "It is closed for good. "}${why}</span>`)}${
-    copies.map(({ task, left }) => html`<span class="c-kept"><strong>${task.title}</strong>${left}</span>`)}`);
+    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong data-named>${task.title}</strong>${closed && "It is closed for good. "}${why}</span>`)}${
+    copies.map(({ task, left }) => html`<span class="c-kept"><strong data-named>${task.title}</strong>${left}</span>`)}`);
 }
 
 export const tidyActs = {

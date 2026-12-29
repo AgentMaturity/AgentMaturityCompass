@@ -39,10 +39,10 @@ export const over = task => Boolean(task && (task.trial || task.queue || task.te
 const goesWith = (event, turn) => turn && !turn.say && turn.steps.length === 0
   && (event.attachment ? true : turn.you === "" && turn.pictures.length > 0);
 
-function step(turn, { toolCallId: id, text, kind, status = "", refused, allowed, ended, file }) {
+function step(turn, { toolCallId: id, text, kind, status = "", refused, allowed, ended, missed, file }) {
   const known = id ? turn.steps.findIndex((one) => one.id === id) : -1;
   const title = kind === "tool" ? (file ? `${text} ${file}` : text) : turn.steps[known]?.text || "Tool update";
-  const next = { id, text: title, status, ...(text && text !== title && { output: text }), ...(refused && { refused }), ...(allowed && { allowed }), ...(ended && { ended }) };
+  const next = { id, text: title, status, ...(text && text !== title && { output: text }), ...(refused && { refused }), ...(allowed && { allowed }), ...(ended && { ended }), ...(missed && { missed }) };
   return known < 0 ? [...turn.steps, next] : turn.steps.map((one, index) => (index === known ? next : one));
 }
 
@@ -189,8 +189,8 @@ export function along({ task, turns }, ai, upTo) {
   return apart || alone || stepsStay({ task, turns: goes }) ? "written" : "whole";
 }
 
-/** The only question of this chat failed, and nothing of its work can go along to this AI. */
-export const startsOver = (view, ai) => view.turns.length === 1 && along(view, ai, 0) !== "whole";
+/** The only question of this chat failed, and nothing of its work can go along to this AI. Without a task the question never arrived. */
+export const startsOver = (view, ai) => view.turns.length === 1 && (!view.task || along(view, ai, 0) !== "whole");
 
 /** Whether a person can change this question and go on from there. AMC copies the words that stand before it, and nobody writes. */
 export function canChange({ task, turns, busy, two, readOnly, stale, pending }, index) {

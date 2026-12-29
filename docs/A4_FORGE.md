@@ -361,9 +361,11 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 
    Go live shows ready, test and live as the records confirm each step. AMC never starts the agent itself. If you
    need a server, the page gives setup steps. Without one, an agent that runs on AMC itself still works in **Chat**
-   once its rules are signed off. For one person alone it works there as soon as **Setup** is built: the page says **Your
-   agent is set up**, and **Talk to it** opens a chat. **Agents** then says **Works here, in Chat**, and the first button opens a chat with it. Each release shows the agent’s qualifying unsafe tools test since
-   that release was made. This one test does not identify the package that ran.
+   once its rules are signed off. With a low or medium risk, or with your own recorded yes, it works there as soon as **Setup** is
+   built: the page says **Your agent is set up**, and **Talk to it** opens a chat. **Agents** then says **Works here, in Chat**,
+   and the first button opens a chat with it. It stays set up when an account is added or taken away later. Only the next
+   change of its plan asks the people that the rules name then. With others here, **Ask for the sign-off** goes on to Rules.
+   Each release shows the agent’s qualifying unsafe tools test since that release was made. This one test does not identify the package that ran.
 
    The button only moves to, or presses, the page's own control for that step; Studio checks every action again. When a
    step is not yours to take (an approver at Build, say), the panel says so instead. Errors are shown as sentences with
@@ -720,9 +722,19 @@ framework through a scaffold, connect instructions and a trace import.
   paths are gateway-only previews (P1-54). An unsupported path or plan item stays listed with its
   key, and the stage completes only after an owner acknowledges it out of scope with a reason.
 - **Choose the least access.** Start with **Give advice only** for a writing task. To work with files, choose
-  **Use tools with approval** and select the tools you need. For example, pick **Read files** to check a document.
+  **Use tools, and ask before a change** and select the tools you need. For example, pick **Read files** to check a document.
   A file digest check needs `fs.read`. A command check needs `bash`. A missing tool never gets added just to run a check.
-  Review the names on the native plan before approving it. Each tool call still needs the signed approval quorum.
+  Review the names on the native plan before approving it. Reading runs without a question, and a change asks. The rules
+  of the folder can ask more often.
+- **The plan is the limit.** Once Setup was carried out, a run of this agent gets the tools that its plan names, as far as
+  the signed list of the folder has them too. This counts for a chat and its copy, a plan by the clock, `amc chat --agent`,
+  `amc ask`, a chat in an editor and the helpers that the agent sends. An agent with **Give advice only** gets no tool: the
+  folder, the web and tool programs stay closed for it. AMC reads the limit from the signed plan when a run begins. An
+  agent whose plan does not check out gets no tools. A new plan can name more tools. They count as soon as the new Setup
+  is carried out.
+- **Where the plan is no limit.** It does not reach a program that works outside AMC, such as an agent that AMC only
+  watches. An agent whose Setup was never carried out, or whose older plan names no tools, has the list of the folder. A
+  chat with another agent follows the plan of that agent. An answer that is running keeps the tools it began with.
 - **What stays fixed.** Native Assemble records the chosen names and signed policy digest in the graph, saved preset and
   task. The task keeps this limit on resume and fork. To start a background job, explicitly select both
   `job_start` and `bash`. To review another agent’s requests, select

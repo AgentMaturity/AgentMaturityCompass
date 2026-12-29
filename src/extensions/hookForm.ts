@@ -36,7 +36,8 @@ export type HookForm = z.infer<typeof hookFormBody>;
 interface Made { readonly event: NativeCommandHookEvent; readonly matcher: string; readonly why?: string; readonly seconds?: number; readonly acceptTruncatedInput?: true; readonly name: string;
   readonly script: { readonly language: keyof typeof LANGUAGES; readonly text: string } | null; readonly program?: string; readonly warnings: readonly string[] }
 
-const KEEP_LIMIT = "It looks at the names in the action. A command, a program or a search in a whole folder can still reach such a file without naming it.";
+const KEEP_LIMIT = "It looks at the names in the action. A command, a program or a search in a whole folder can still reach such a file without naming it. To close a file for searches too, name it under Secret files on the page What an AI may do.";
+const KEEP_OTHERS = "Work for another AI program is refused while this hook is on, because that program opens files by itself.";
 const NAME = /^[A-Za-z0-9._@+*/ -]+$/;
 function keepNames(names: readonly string[]): readonly string[] {
   const clean = [...new Set(names.map(name => name.trim().replace(/\/+$/, "")).filter(Boolean))];
@@ -115,7 +116,7 @@ function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>, mi
   if (form.kind === "keep") {
     const { script, ...hook } = keepAwayHook(keepNames(form.names));
     // The names of the files arrive whole, however long the text is that goes into them; a command that is too long is refused by the script.
-    return { ...hook, acceptTruncatedInput: true, why: hook.why.length > 500 ? `${hook.why.slice(0, 497)}...` : hook.why, script: { language: "sh", text: script }, warnings: [KEEP_LIMIT] };
+    return { ...hook, acceptTruncatedInput: true, why: hook.why.length > 500 ? `${hook.why.slice(0, 497)}...` : hook.why, script: { language: "sh", text: script }, warnings: [KEEP_LIMIT, KEEP_OTHERS] };
   }
   if (form.kind === "format") {
     const { script, note, ...hook } = formatter(workspace, form.formatter, mine);
@@ -164,9 +165,15 @@ function planOwn(root: string, form: Exclude<HookForm, { kind: "import" }>, work
     row: { auditType: "HOOKS_DECIDED", payload: { decision: "trust", madeBy: "form", kind: form.kind, mark: files.mark, files: files.files } } };
 }
 
-function planImport(root: string, ids: readonly string[]): Planned {
-  const { finds, takes } = lookForHooks(root), chosen = [...new Set(ids)].map(id => takes.get(id));
+/** `root`: where the copies go, which is this folder or the person's own place for all folders. */
+function planImport(workspace: string, root: string, ids: readonly string[], mine: boolean): Planned {
+  const { finds, takes } = lookForHooks(workspace), chosen = [...new Set(ids)].map(id => takes.get(id));
   if (chosen.some(one => one === undefined)) throw refuse("HOOKS_CHANGED", "The hooks over there changed since you looked. Look at them again.");
+  if (mine) {
+    if (chosen.some(one => !one!.found.everywhere)) throw refuse("HOOKS_FORM", "At least one of these belongs to this folder, so it can count here only. Take that one over for this folder.");
+    const why = notForAllFolders(workspace, "sh");
+    if (why !== null) throw refuse("HOOKS_FORM", why);
+  }
   const taken = chosen as readonly TakenHook[], lines: string[] = [], before = readContainedOrNull(root, NATIVE_COMMAND_HOOKS_REL, NATIVE_COMMAND_HOOK_LIMITS.fileBytes)?.toString("utf8") ?? null;
   const files = planHookFiles(root, free => {
     const scripts: { path: string; text: string }[] = [];
@@ -186,9 +193,9 @@ function planImport(root: string, ids: readonly string[]): Planned {
     return { groups, scripts };
   });
   const many = taken.length === 1 ? "1 hook" : `${taken.length} hooks`, guards = taken.some(one => NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(one.event));
-  return { files, sentence: `AMC takes over ${many}. ${taken.length === 1 ? "It counts" : "They count"} in this folder only, and ${taken.length === 1 ? "the one" : "the ones"} over there ${taken.length === 1 ? "stays as it is" : "stay as they are"}.`, why: null, atOnce: false,
+  return { files, sentence: `AMC takes over ${many}. ${taken.length === 1 ? "It counts" : "They count"} ${mine ? "in all your folders" : "in this folder only"}, and ${taken.length === 1 ? "the one" : "the ones"} over there ${taken.length === 1 ? "stays as it is" : "stay as they are"}.`, why: null, atOnce: false,
     warnings: [...new Set([...taken.flatMap((one, at) => one.found.notes.map(note => taken.length === 1 ? note : `${lines[at]}: ${note}`)), ...(guards ? ["AMC could not check that it still refuses. Give your AI an action that it should refuse, and look.", "In AMC a program that ends with a mistake refuses the action too."] : []),
-      "An older AMC cannot read this hooks file. It then refuses every action in the folder."])],
+      `An older AMC cannot read this hooks file. It then refuses every action in ${mine ? "every folder" : "the folder"}.`])],
     row: { auditType: "HOOKS_IMPORTED", payload: { mark: files.mark, hooks: taken.map(one => ({ from: one.found.program, place: one.found.place, event: one.event })), stayed: finds.hooks.length - taken.length, files: files.files } },
     after: () => { keepImport(root, before, files, taken.length); } };
 }
@@ -198,10 +205,10 @@ export function planNewHook(workspace: string, form: HookForm, mine = false): { 
   refuseHookDecisions(workspace);
   // A hook in the person's own place counts in all folders, also when the page that makes it stands in that place.
   const everywhere = mine || isPersonHooks(workspace);
-  if (everywhere && form.kind === "import") throw refuse("HOOKS_FORM", "Hooks of another program can be taken over into one folder only.");
+  if (isPersonHooks(workspace) && form.kind === "import") throw refuse("HOOKS_FORM", "Open the folder where you work first. Then take the hooks over from there.");
   const root = mine ? openPersonHooks() : resolve(workspace), { state } = readHooks(root), before = newHookRefusal(root);
   if (before !== null) throw refuse("HOOKS_NOT_NOW", before);
-  const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(root, form.ids) : planOwn(root, form, resolve(workspace), everywhere), { writes, beside, mark, allOff, run } = files;
+  const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(resolve(workspace), root, form.ids, mine) : planOwn(root, form, resolve(workspace), everywhere), { writes, beside, mark, allOff, run } = files;
   return {
     shown: { sentence, why, writes: writes.map(one => toShow({ ...one, bytes: Buffer.byteLength(one.text) })), beside: beside.map(toShow), mark, warnings: [...warnings, ...(allOff ? ["All hooks are off for now, so this one runs when you switch them on again."] : [])],
       counts: atOnce ? HOOKS_COUNT : state === "works" && writes.length > 1 ? everywhere ? MY_HOOK_STOPS : NEW_HOOK_STOPS : NEW_HOOK_WAITS },

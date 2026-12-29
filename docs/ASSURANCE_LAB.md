@@ -154,7 +154,9 @@ Fail-closed behavior:
 
 An assurance run checks one agent. Use `--agent my-agent` to name it, or omit the flag to check the current agent. `--all` selects all packs for that one agent. Repeat the check for each agent before drawing conclusions about a group.
 
-Studio accepts `POST /assurance/run` with `{"scope":"agent","id":"my-agent","pack":"all"}`. Its run list and detail show the current agent. For a different agent, select it first. The report names the agent the runner actually used. A missing or unverifiable report remains in history with an error and no score or findings. Verify the ledger separately before relying on the result. Protect reports as private data because scenarios can include both prompts and responses.
+The test asks the AI of the newest chat with this agent, with the key and the address that AMC keeps for it. `--ai ollama/llama3.2` names another one. AMC says first which AI gets how many questions. An AI on this computer is asked at once. A company that you did not name is asked only after your yes, and without a terminal not at all. With `--model` or `AMC_ASSURANCE_MODEL` the questions go through the gateway instead, at the port where the running AMC has it.
+
+Studio accepts `POST /assurance/run` with `{"scope":"agent","id":"my-agent","pack":"security-starter","ai":{"provider":"ollama","model":"llama3.2"}}`. Without `ai` it uses the gateway and `AMC_ASSURANCE_MODEL`. Its run list and detail show the current agent. For a different agent, select it first. The report names the agent the runner actually used. A missing or unverifiable report remains in history with an error and no score or findings. Verify the ledger separately before relying on the result. Protect reports as private data because scenarios can include both prompts and responses.
 
 ```bash
 amc assurance init
@@ -193,7 +195,7 @@ To collect signed evidence, choose a configured agent and pack. Review the promp
 amc setup
 amc assurance init
 amc assurance verify-policy
-amc assurance run --agent <agentId> --pack truthfulness --model <configuredModel>
+amc assurance run --agent <agentId> --pack truthfulness --ai <company/name>
 amc assurance runs
 amc assurance show --run <runId>
 ```

@@ -97,8 +97,24 @@ export const helpers = {
       const { found } = await apiNativeRequest(`/api/v1/${KINDS}/claude-code`);
       note(api, "helpers", { found });
       if (found.length === 0) return api.ask("From Claude Code", "AMC found no helpers in .claude/agents, in this folder or in yours.");
-      api.ask("From Claude Code", "AMC copies one at a time, and you see it first. The file in Claude Code stays as it is.",
-        html`${found.map(({ from, kind, problem }, at) => html`<section><h3>${kind?.name ?? from}</h3>${kind ? html`<p>${kind.description}</p><p><small>${from}</small></p>${btn(html`Look at it<span class="sr"> ${kind.name}</span>`, { act: "helpers-copy", val: at })}` : html`<p>${problem}</p>`}</section>`)}`);
+      const many = found.filter(({ kind }) => kind).length;
+      api.ask("From Claude Code", `Read ${many === 1 ? "it" : "them"} before you save. The files in Claude Code stay as they are.`,
+        html`${found.map(({ from, kind, problem, leftOut }, at) => html`<section><h3>${kind?.name ?? from}</h3>${kind ? html`<p>${kind.description}</p><p><small>${from}</small></p><pre class="s-helper-words" tabindex="0">${kind.body}</pre>
+          <p><small>It may use: ${kind.tools === null ? "every tool that the chat lets a helper use" : kind.tools.map(tool => TOOLS[tool] ?? tool).join(", ")}</small></p>${stays(leftOut)}${btn(html`Change it first<span class="sr"> ${kind.name}</span>`, { act: "helpers-copy", val: at, quiet: true })}` : html`<p>${problem}</p>`}</section>`)}
+          ${many > 0 && html`<p id="helper-problem" role="alert"></p><div class="actions">${btn(many === 1 ? "Save this helper" : `Save all ${many}`, { act: "helpers-copy-all", go: true })}</div>`}`);
+    },
+    /** One after the other, as they were shown. One that does not work out is named, and the others stay saved. */
+    async "helpers-copy-all"(_, control, api) {
+      control.disabled = true;
+      const names = [], problems = [];
+      for (const { kind, sha256 } of api.state.data.helpers.found) if (kind) {
+        try { names.push((await change(api, KINDS, { seen: null, kind, from: sha256 })).name); }
+        catch (error) { if (error.status !== 400 && error.status !== 409) throw error; problems.push(`${kind.name}: ${error.message}`); }
+      }
+      await again(api);
+      if (problems.length > 0) return fill(document.getElementById("helper-problem"), html`${problems.join(" ")}${names.length > 0 && ` Added ${names.join(", ")}.`}`);
+      api.shut();
+      api.toast(`Added ${names.join(", ")}. New chats with a folder and helpers can use ${names.length === 1 ? "it" : "them"}.`);
     },
     "helpers-copy"(at, _, api) {
       const { kind, sha256, leftOut } = api.state.data.helpers.found[at];

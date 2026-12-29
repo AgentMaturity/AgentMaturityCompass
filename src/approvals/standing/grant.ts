@@ -8,8 +8,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { AFTER_YES } from "../../enforce/ownChatInput.js";
-import { readShellCommand } from "../../enforce/shellCommandJudge.js";
+import { readChatCommand, readShellCommand } from "../../enforce/shellCommandJudge.js";
 import { secretKinds } from "../../evidence/secretKinds.js";
+import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
+import { readNativeSessionEvents } from "../../session/readNativeSessionEvents.js";
 import { publishSignedRecord } from "../../governor/boundRecords.js";
 import { nativeShellReadiness } from "../../sandbox/nativeShellGate.js";
 import { callMatchesRequest, describeReportedCall, type ReportedCall } from "../../setup/nativeApprovalPreview.js";
@@ -21,7 +23,7 @@ import { canonicalize } from "../../utils/json.js";
 import { loadApprovalRequestRecord } from "../approvalChainStore.js";
 import { decideApprovalForIntent } from "../approvalEngine.js";
 import { GIT_ABOVE, gitBeginsAbove } from "../../rules/commandSites.js";
-import { alwaysAsks, deletesOrSends, keepsQuestion } from "../../rules/commandQuestions.js";
+import { alwaysAsks, chatKeepsQuestion, deletesOrSends } from "../../rules/commandQuestions.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
@@ -43,7 +45,6 @@ export interface AskedStep {
 export const EACH_TIME = "This needs more than one yes, so AMC asks each time.";
 const NO_SUCH_STEP = "A step like this can have no yes for the whole chat, so AMC asks each time.";
 const NOT_WHOLE = "AMC cannot show this step whole, so it asks each time.";
-const SEVERAL = "This is more than one command, so AMC asks each time.";
 const HOLDS_A_KEY = "Something in this step looks like a key, so AMC asks each time.";
 export const UNREAD = "AMC cannot read this command whole, so it asks each time.";
 export const SENDS = "This deletes, moves or sends. AMC asks each time.";
@@ -97,11 +98,11 @@ function toolRefusal(workspace: string, request: ApprovalRequestRecord, asked: A
 }
 
 /** Why AMC asks each time before this command, whoever says yes, in words for the person. Null: one yes can cover it for a whole chat, or for a goal. */
-export function commandAsksEachTime(workspace: string, call: ReportedCall): string | null {
+export function commandAsksEachTime(workspace: string, call: ReportedCall, read = readShellCommand): string | null {
   const step = shellStep(call);
   if (step === null) return NO_SUCH_STEP;
   if (alwaysAsks(workspace, step)) return RULE;
-  const reading = readShellCommand(step.command);
+  const reading = read(step.command);
   if (reading.unread !== null || !describeReportedCall(workspace, call)?.complete) return UNREAD;
   if (reading.commands.some(({ words }) => deletesOrSends(words))) return SENDS;
   if (gitBeginsAbove(workspace, step.command)) return GIT_ABOVE;
@@ -109,14 +110,14 @@ export function commandAsksEachTime(workspace: string, call: ReportedCall): stri
 }
 
 /** Why this step gets no yes for the whole chat, in words for the person, or null when it can have one. */
-export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean): string | null {
+export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean, read = readShellCommand): string | null {
   const command = shellStep(asked.call) !== null;
   if (!command && reviewedProgram(workspace, request.toolName) === null) return NO_SUCH_STEP;
   if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
     || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
   if (!asked.mayStand) return RULE;
   if (!command) return toolRefusal(workspace, request, asked);
-  return commandAsksEachTime(workspace, asked.call) ?? (stepFingerprint(workspace, request, asked) === null ? UNREAD : null);
+  return commandAsksEachTime(workspace, asked.call, read) ?? (stepFingerprint(workspace, request, asked) === null ? UNREAD : null);
 }
 
 /** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */
@@ -130,16 +131,12 @@ export function smallChangesRefusal(workspace: string, request: ApprovalRequestR
   return allows || smallChangesPermission(workspace) !== null || ownsAlone(workspace, giver) ? null : ASK_OWNER;
 }
 
-/** The same for the commands of the whole chat: first this command, then the folder, the person and the chat (commands.ts). */
+/** The same for the commands of the whole chat: first this line, with each command in it, then the folder, the person and the chat (commands.ts). A yes is given and matched by this one judgement. */
 export function commandsRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, giver: SmallChangesGiver): string | null {
   const step = shellStep(asked.call);
   if (step === null) return NO_SUCH_STEP;
-  const each = chatYesRefusal(workspace, request, asked, giver.authentication === "terminal");
-  if (each !== null) return each;
-  const kept = keepsQuestion(step.command);
-  // The words of keepsQuestion also say how to write a signed rule, which helps nobody here.
-  if (kept !== null) return readShellCommand(step.command).plan.segments.length > 1 ? SEVERAL : kept.slice(0, kept.indexOf(".") + 1);
-  return holdsAKey(asked.call) ? HOLDS_A_KEY : commandsHereRefusal(workspace, request, asked.sessionId, giver);
+  return chatYesRefusal(workspace, request, asked, giver.authentication === "terminal", readChatCommand) ?? chatKeepsQuestion(workspace, step)
+    ?? (holdsAKey(asked.call) ? HOLDS_A_KEY : commandsHereRefusal(workspace, request, asked.sessionId, giver));
 }
 
 /** Why a yes of this kind does not cover this step, or null. */
@@ -252,9 +249,39 @@ function readingEndedYes(workspace: string, request: ApprovalRequestRecord, aske
   } catch { return false; }
 }
 
+const RULES_CHANGED = "The rules of this folder changed, so AMC asks again.", NEW_CHAT = "The new chat asks again.";
+/** The chat that this one goes on from, as a copy or from a short form, or null. */
+function chatBefore(workspace: string, sessionId: string): string | null {
+  for (const row of readNativeSessionEvents(workspace, sessionId)) {
+    if (row.event_type !== "session/open" && row.event_type !== "audit") continue;
+    const { parentSession, auditType, parentSessionId } = JSON.parse(evidenceWithOpenedMetadata(workspace, row).meta_json) as { parentSession?: { sessionId?: unknown }; auditType?: unknown; parentSessionId?: unknown };
+    const before = auditType === "HANDOFF_NOTE_ATTACHED" ? parentSessionId : parentSession?.sessionId;
+    if (typeof before === "string") return before;
+  }
+  return null;
+}
+/** The question that said why a yes is over, by the number of the yes. ponytail: in memory, so another start of AMC says it once more. */
+const saidAt = new Map<string, string>();
+/** A yes would cover this step, but the rules changed since then, or it stayed in the chat before this copy. The first question after such an end says so, and no other one. */
+function endedQuietly(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): string | null {
+  try {
+    if (listStandingYes(workspace).length === 0) return null;
+    const rulesSha256 = rulesFingerprint(workspace, request.agentId);
+    const wouldHold = (record: StandingYes): boolean => voteBeforeReading(workspace, { ...record, rulesSha256 }, request) !== null && refusalOf(record.covers, workspace, request, asked, record.givenBy) === null;
+    const here = yesesFor(workspace, request, asked).find((record) => record.rulesSha256 !== rulesSha256 && wouldHold(record)), before = here === undefined ? chatBefore(workspace, asked.sessionId) : null;
+    const over = here ?? (before === null ? undefined : yesesFor(workspace, request, { ...asked, sessionId: before }).find(wouldHold));
+    if (over === undefined) return null;
+    const first = saidAt.get(over.standingId + asked.sessionId) ?? request.approvalRequestId;
+    saidAt.set(over.standingId + asked.sessionId, first);
+    return first !== request.approvalRequestId ? null : here === undefined ? NEW_CHAT : RULES_CHANGED;
+  } catch { return null; }
+}
+
 /** Why AMC asks about this step although a person said yes for the whole chat, in words. Null: no such yes is in question. */
 export function whyAgain(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): string | null {
   if (readingEndedYes(workspace, request, asked)) return AFTER_YES;
+  const ended = endedQuietly(workspace, request, asked);
+  if (ended !== null) return ended;
   if (request.toolName !== "bash") return null;
   try {
     const held = standingYesNow(workspace, asked.sessionId).find(({ record }) => record.covers === "commands" && record.agentId === request.agentId);

@@ -22,7 +22,7 @@ The files stand in the order in which an AI gets them. When two of them disagree
 | No room | All files together may have 128 KB. The stronger files came first. |
 | Same text | It is a link to another file of the list, or a copy of it. An AI gets the words once. |
 | Cannot be read | It is a link to another place, a folder, or no text. Or AMC cannot tell for which files a rule counts. |
-| Waits | Nobody trusted this folder on this computer yet, so no AI gets any of these files. Read them. Then an owner trusts the folder on the page Folders, or types `amc trust workspace` in the folder. |
+| Waits | Nobody trusted this folder on this computer yet, so no AI gets any of these files. Read them. Then an owner trusts the folder on the page Folders, types `/trust` in a terminal chat, or types `amc trust workspace` in the folder. |
 
 Under a file stands what you should look at although it counts: an `@name` that leads nowhere, or a line that looks like planted text. An AI gets a file with such a line as information, not as an instruction.
 

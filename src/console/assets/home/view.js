@@ -64,19 +64,20 @@ function scene(q, now) {
 const again = s => html`<div class="h-page"><div class="h-calm"><h1 id="homeGreeting"><span class="dim">${hello(s)}</span> Go on where you stopped.</h1>
   ${desk(s)}${keepMyWork(s.me)}</div>${shelf(s)}</div>`;
 
+const aiOf = ({ provider, model }) => provider === "stub" ? "Made-up answers" : model || provider;
 /** The desk: agents that wait for this person first, then the last chats. One place stays for a chat. */
 function desk(s, steps = []) {
   const chats = chatsHere(s), asking = chats.filter(asksLine).length;
   const agents = steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] }));
   const cards = chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
-      title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: asksLine(t) ? `It ${asksLine(t)}.` : t.title && (t.model || t.provider),
+      named: Boolean(t.title), title: t.title || aiOf(t), line: asksLine(t) ? `It ${asksLine(t)}.` : t.title && aiOf(t),
       small: stamp(t.updatedAt), last: t.provider === "stub" && "No AI ran." }));
   const list = [...cards.slice(0, asking), ...agents, ...cards.slice(asking)].slice(0, 3);
   return html`<div class="h-desk" data-lamp="1.1">
     ${s.tasks === null && html`<p>AMC could not read your last chats.</p>`}
     <ul class="h-chats" aria-label="${steps.length ? "Where you left off" : "Your last chats"}">${list.map((card, i) =>
       html`<li style="--i:${i + (3 - list.length) / 2}"><a class="paper h-chat" href="${card.to}">
-      <strong>${card.title}</strong>${card.line && html`<span>${card.line}</span>`}<small>${card.small}</small>${card.last && html`<span>${card.last}</span>`}</a></li>`)}</ul>${ask(s.me, true)}</div>`;
+      <strong${card.named && html` data-named`}>${card.title}</strong>${card.line && html`<span>${card.line}</span>`}<small>${card.small}</small>${card.last && html`<span>${card.last}</span>`}</a></li>`)}</ul>${ask(s.me, true)}</div>`;
 }
 
 function stopTitle(s) {
@@ -108,11 +109,11 @@ function headline(s, d) {
 }
 
 function money(u) {
-  if (u?.known !== true || !u.window || ![u.day, u.company, u.model].every(Array.isArray)) return html`<div class="h-cost"><h3>AI this month</h3><p>${u === undefined ? "Reading costs…" : u?.reason || "Cost is not known."}</p></div>`;
-  if (u.total?.requests === 0) return html`<div class="h-cost"><h3>AI this month</h3>${emptyMonth()}
+  if (u?.known !== true || !u.window || ![u.day, u.company, u.model].every(Array.isArray)) return html`<div class="h-cost" id="cost"><h3>AI this month</h3><p>${u === undefined ? "Reading costs…" : u?.reason || "Cost is not known."}</p></div>`;
+  if (u.total?.requests === 0) return html`<div class="h-cost" id="cost"><h3>AI this month</h3>${emptyMonth()}
     <p>Nothing asked yet this month.</p><a href="./integrations">See what each AI costs</a></div>`;
   const top = Math.max(...u.day.map(b => b.usd ?? 0), 0.01);
-  return html`<div class="h-cost"><h3>AI this month</h3><p class="h-big num">${cost(u.total)}</p>
+  return html`<div class="h-cost" id="cost"><h3>AI this month</h3><p class="h-big num">${cost(u.total)}</p>
     ${u.day.some(b => b.usd > 0) && html`<span class="bars" aria-hidden="true">${u.day.map(b => html`<i style="--v:${(b.usd ?? 0) / top}"></i>`)}</span>`}
     <p class="small soft">Estimate through ${stamp(Date.parse(u.window.until))}. ${u.note}</p>
     <details id="prices"><summary>See what each AI costs</summary>${[...u.company, ...u.model, ...u.day].map(b => html`<p>${b.key} · ${cost(b)}</p>`)}

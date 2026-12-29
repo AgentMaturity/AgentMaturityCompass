@@ -133,7 +133,7 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
   const groupsNow = s.me.thisComputer ? [ai, [], [], []] : [ai, watched.filter(p => p.installed), places.filter(p=>!prepared.includes(p)), channels.filter(c => c.enabled && !c.example)];
   const total = groupsNow.flat().length, partial = missing.length || !(s.me.thisComputer ? known[0] : known.every(Boolean));
   const first = s.connect && !partial && total === 0;
-  const heading = partial ? "Your connections." : first ? "Connect your first AI." : `${count(total,"connection")}.`;
+  const heading = partial ? "Your connections." : first || s.connect && !ai.length ? "Connect your first AI." : `${count(total,"connection")}.`;
   const stop = stopped(s);
   const notice = stop === "Stopped" ? "No agent may use them now." :
     stop === "Only reading" ? "Agents may read and ask an AI. AMC refuses every change." : "";

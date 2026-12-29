@@ -13,7 +13,7 @@ import { commitOne, refuseBeforeWrite, refuseRedactionPlaceholder, shownDiff, st
 import type { PinnedRunOptions } from "./pinnedWriteHelper.js";
 import { readPinnedPresentation } from "../../toolhub/toolhubExecutors/pinnedRead.js";
 import { readPresentation, type ReadPresentation } from "./fsReadPresentation.js";
-import { readOfficePresentation } from "./fsOfficeRead.js";
+import { readOfficePresentation, readPdfPresentation } from "./fsOfficeRead.js";
 import { recordCheckedDigest } from "./fileAcceptance.js";
 import { pictureOf } from "./toolPicture.js";
 import { confinedRoot, insideWorkspace } from "./workspacePath.js";
@@ -92,7 +92,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         "Read a regular file from the workspace, with file content capped at maxBytes on UTF-8 character boundaries. " +
         "A picture (PNG, JPEG, GIF or WebP) comes to you with your next message, when you can look at pictures. " +
         "Other binary content (a NUL byte in the first 8 KB) is described by media type, size and sha256, not shown. " +
-        "Of a Word, Excel, PowerPoint or OpenDocument file the words are shown, as Markdown or comma-separated rows. " +
+        "Of a Word, Excel, PowerPoint or OpenDocument file the words are shown, as Markdown or comma-separated rows, and of a PDF where this computer can read one. " +
         "With offset or limit, returns numbered UTF-8 lines: each line is its number " +
         "right-aligned in 6 columns, a tab, then the text. The number and tab are not part of the file; leave them out " +
         "of fs.edit find text.",
@@ -106,7 +106,7 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
         },
         required: ["path"]
       },
-      body: (execution) => {
+      body: async (execution) => {
         const args = readArgs.parse(execution.arguments);
         const { full } = insideWorkspace(execution.workspace, args.path, execution.fileBoundary);
         const range = args.offset === undefined && args.limit === undefined
@@ -114,7 +114,8 @@ export function fsTools(deps: FsToolDeps): readonly ToolDefinition[] {
           : { offset: args.offset ?? 1, limit: args.limit ?? DEFAULT_LINE_LIMIT };
         // HP-36 fifth review: a confined read is presented inside the held attempt folder by the pinned reader's child,
         // streaming as the native read does (bounded memory, the same output and digest).
-        const office = execution.fileBoundary === undefined ? readOfficePresentation(full, args.path, args.maxBytes, range) : null;
+        const office = execution.fileBoundary !== undefined ? null : readOfficePresentation(full, args.path, args.maxBytes, range)
+          ?? await readPdfPresentation(full, args.path, args.maxBytes, range, execution.signal);
         const shown: ReadPresentation = office ?? (execution.fileBoundary === undefined ? readPresentation((consume) => scanRegularFile(full, consume), args.path, args.maxBytes, range)
           : readPinnedPresentation(confinedRoot(execution.fileBoundary), full, { path: args.path, maxBytes: args.maxBytes, range }));
         // The streamed digest covers bytes outside the retained prefix/range too.

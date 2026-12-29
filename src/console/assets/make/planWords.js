@@ -4,7 +4,7 @@ import { clock, day as date } from "../look/dates.js";
 import { STAGE_SHORT as QUARTERS, itemTitle } from "../a4Plain.js";
 import { filesChanged, missingText } from "./partQuestions.js";
 import { retryMove } from "../a4PlanStep.js";
-import { answerSummary } from "../a4Choices.js";
+import { answerSummary, choiceLabel, inRow, labelFor } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
 import { FIELDS, fieldName, isStrict } from "./answers.js";
 import { aiWords, listed } from "./needs.js";
@@ -56,16 +56,19 @@ const SPOKEN = {
   markets: lands,
   jurisdictions: lands,
   stations: (value) => list(value).map(fieldName).join(", "),
+  autonomy: labelFor,
+  path: labelFor,
+  tools: (value) => list(value).map((name) => choiceLabel("tools", name, true)).join(", "),
   providers: aiWords
 };
 /** One answer in words: a choice by its name, a list without its brackets, and everything with a structure as a4View shows it. */
 export function answerWords(row, ctx = {}) {
   if (row.value != null && Object.hasOwn(SPOKEN, row.questionId)) return SPOKEN[row.questionId](row.value) || "none";
   if (list(ctx.questions).some(({ id }) => id === row.questionId)) return answerSummary({ ...ctx, answers: list(ctx.answers) }, row) || "none";
-  return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? row.value.join(", ") || "none" : answerText([row], row.questionId);
+  return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? inRow(row.value.map(String)) || "none" : answerText([row], row.questionId);
 }
 export const answerOf = (ctx, id) => list(ctx.answers).find((row) => row.questionId === id)?.value;
-const UNWRITTEN = ["asked", "understood", "explained"];
+export const UNWRITTEN = ["asked", "understood", "explained"];
 /** May the only person here say yes to their own plan? The server counts a job as strict until its plan is written, because it does not
  *  know the risk before. Until then the answers of the person say it, also when they make an earlier plan strict. For an agent that AMC
  *  knew before (agentKnown), its earlier risk counts too, and only the written plan says who approves it. */
@@ -85,7 +88,12 @@ export async function knownBefore(ctx, read) {
 }
 export const KNOWN = "If AMC knew this agent before, its earlier risk counts too. The plan will say whether you may approve it yourself.";
 /** The head of the page before the plan is written: who approves it. */
-export const whoReads = (ctx) => (mayAlone(ctx) ? "You may approve it yourself." : ctx.agentKnown ? "The plan will say who approves it." : "Now somebody else reads it.");
+export const whoReads = (ctx) => (mayAlone(ctx) ? "You may approve it yourself." : ctx.agentKnown ? "The plan will say who approves it." : "Somebody else has to say yes.");
+/** No question is out yet, so nobody reads the plan: who has not been asked, by name where the server gives the names. */
+function notAsked(ctx) {
+  const names = voters(ctx).map((name) => (name === "you" ? "You" : name));
+  return names.length ? `${listed(names)} ${names.length > 1 || names[0] === "You" ? "have" : "has"} not been asked yet.` : "Nobody has been asked yet.";
+}
 
 const ASK_YES = ["confirm", "explain", "propose", "request-direction"];
 /** Presses that belong together: one press of a person, one signed record after the other. */
@@ -148,7 +156,7 @@ const PENDING = (ctx, gate) => {
   const own = isMine(ctx, gate), refusals = list(ctx.allowed?.decide?.reasonCodes);
   if (refusals.includes("A4_DUPLICATE_DECISION")) return ["You have answered.", "Now the others decide."];
   if (heldBack(ctx, gate)) return ["Your answer is asked for.", "You cannot give it yet."];
-  if (own && !decidesAlone(ctx, gate)) return [gate.kind !== "direction" ? "The sign-off is asked for." : askedByMe(ctx, gate) ? "You asked for approval." : "You worked on this plan.", "Someone else decides next."];
+  if (own && !decidesAlone(ctx, gate)) return [gate.kind !== "direction" ? "The sign-off is asked for." : askedByMe(ctx, gate) ? "You asked for approval." : "You worked on this plan.", deciders(ctx)?.count === 0 ? "Nobody can decide it yet." : "Someone else decides next."];
   if (ctx.allowed?.decide?.allowed !== true) return ["This plan waits for an answer.", "You do not have to do anything."];
   return ["It is your turn.", gate.kind === "direction" ? "Is this plan right?" : "Is the work right?"];
 };
@@ -158,7 +166,7 @@ const CLOSED = {
 };
 
 function atStep(ctx, move) {
-  const { project, stage } = ctx, gate = openGate(ctx), last = lastClosed(ctx);
+  const { project, stage } = ctx, gate = openGate(ctx), last = lastClosed(ctx), theirs = move.waits && !move.act?.press;
   if (move.end) return ["Your agent is set up.", "You can use it here."];
   switch (project.step) {
     case "asked": return !ctx.stageRevision && move.act?.press === "understand" ? [`${QUARTERS[stage]} comes next.`, "Start with what AMC knows."] : checksOpen(ctx) ? ["This is how AMC understood you.", "Is it right?"]
@@ -166,12 +174,12 @@ function atStep(ctx, move) {
     case "understood": case "explained": return ["AMC understood you.", whoReads(ctx)];
     case "proposed": case "reviewed":
       if (gate?.status === "PENDING") return PENDING(ctx, gate);
-      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
-        ? ["The work is signed off.", "It needs one more yes."] : ["The work is signed off.", `Now finish ${QUARTERS[stage]}.`];
+      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, theirs ? "Its maker goes on." : "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
+        ? ["The work is signed off.", "It needs one more yes."] : ["The work is signed off.", theirs ? "Its maker goes on." : `Now finish ${QUARTERS[stage]}.`];
       if (last) return CLOSED[last.status];
       if (move.open) return ["The plan is nearly ready.", move.open === 1 ? "AMC asks one more thing." : `AMC asks ${move.open} more things.`];
       if (move.also) return ["The plan is ready.", "AMC needs one more word from you."];
-      return project.step === "proposed" ? ["The plan is ready.", mayAlone(ctx) ? "You may approve it yourself." : "Now somebody else reads it."] : ["The work is checked.", mayAlone(ctx) && ctx.readiness?.nextGate?.required === 1 ? "You may sign it off yourself." : "Now other people sign it off."];
+      return project.step === "proposed" ? ["The plan is ready.", mayAlone(ctx) ? "You may approve it yourself." : notAsked(ctx)] : ["The work is checked.", mayAlone(ctx) && ctx.readiness?.nextGate?.required === 1 ? "You may sign it off yourself." : notAsked(ctx)];
     case "direction_approved": return ["The plan is agreed.", "Now carry it out."];
     case "built": return runWords(move)?.lead ?? (move.act?.press === "review" || move.act?.press === "probe" ? ["AMC has written it.", "Look at it once more."] : [stage === "assemble" ? "The AI run stopped." : "AMC has written it.", "Look at it before you go on."]);
     default: return [`${QUARTERS[stage]} is done.`, stage === "activate" ? "The live key is made." : `${QUARTERS[AFTER[stage]]} comes next.`];
@@ -221,7 +229,7 @@ export function boxText(ctx, move) {
   return "";
 }
 const costs = ({ stageRevision }) => (onThisComputer({ provider: stageRevision?.spec?.session?.provider }) ? "." : ", and an AI company can charge for it.");
-const withTools = ({ stageRevision }) => (stageRevision?.spec?.session?.tools === "none" ? " It only gives advice and uses no tool." : " It asks before it uses a tool. The question stands in Approvals.");
+const withTools = ({ stageRevision }) => (stageRevision?.spec?.session?.tools === "none" ? " It only gives advice and uses no tool." : " It reads without a question, and asks before it changes something. The question stands in Approvals.");
 const CARRY = {
   aspire: "AMC writes the job down as the plan says. Nothing runs, and nothing goes live.",
   assemble: "This starts the AI that the plan names",

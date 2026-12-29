@@ -22,6 +22,14 @@ export const toolGroups = (tools, chosen) => {
     .filter(({ names }) => names.length > 0);
 };
 
+/** Whether the finished Setup of the agent names the tools of its chats (src/a4/planTools.ts). */
+export const planned = (can) => Boolean(can?.scope?.planned);
+/** What such a chat can choose from. A plan without tools leaves no folder either. */
+export const ofPlan = (can) => {
+  const { tools, message } = can.scope?.planned ?? {};
+  return tools ? { ...can, scope: { ...can.scope, ready: can.scope.ready && tools.length > 0, message: can.scope.ready || !tools.length ? message : can.scope.message, tools: can.scope.tools.filter(({ name }) => tools.includes(name)) } } : can;
+};
+
 /** What a chat with this set-up can choose from: a set-up with a list of its own has only those tools. */
 export const ofSetup = (can, setup) => {
   const only = (names) => names?.filter((name) => setup.toolNames.includes(name));

@@ -74,7 +74,10 @@ const isLong = (you) => you.length > LETTERS || you.split("\n", LINES + 1).lengt
 const folded = (you, id) => html`<span class="sr">You wrote: </span><details class="c-long" id="${id}"><summary><span class="c-begin">${
   you.split("\n").slice(0, FIRST_LINES).join("\n").slice(0, FIRST_LETTERS)}…</span><b class="c-open-it">Show all of it</b><b class="c-fold-it">Show less</b></summary><p>${you}</p></details>`;
 
-const question = ({ you, files, pictures, helperId }, index, now, asked = !helperId && studyQuestion(you, `c-asked-${now.task?.taskId ?? "new"}-${index}`)) => html`<div class="c-you native-task-event-user">${
+/** The first task of an agent in Setup, whole, as src/a4/stages/assemble.ts writes it from the plan. It is not a message of the person. */
+const OF_SETUP = /^You are .+, an agent being assembled in AMC\.\nShow, step by step, how you would do each of these, using only the tools you are given:(\n- .*)*$/;
+const ofSetup = (you, index) => index === 0 && OF_SETUP.test(you);
+const question = ({ you, files, pictures, helperId }, index, now, asked = !helperId && (studyQuestion(you, `c-asked-${now.task?.taskId ?? "new"}-${index}`) || ofSetup(you, index) && html`<p>${you}</p>`)) => html`<div class="c-you native-task-event-user">${
   asked || (!helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`)}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
     pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${mimeType === PDF ? ico("file", 18) : ownPicture(own)}${type === "audio" ? "Audio" : mimeType === PDF ? "A PDF" : "A picture"}, ${size(byteLength)}
@@ -225,7 +228,7 @@ function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const by = tookOver(now.task, turn, index);
   const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
-  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && rememberCard(now, turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${!by && now.task?.wentByItself?.includes(turn.n) && html`<p class="c-note">${ico("send", 18)}<span>This message went out by itself.</span></p>`}${shortened(now.task, turn)}${
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && rememberCard(now, turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${!by && now.task?.wentByItself?.includes(turn.n) && html`<p class="c-note">${ico("send", 18)}<span>This message went out by itself.</span></p>`}${ofSetup(turn.you, index) && html`<p class="c-note">${ico("agents", 18)}<span>AMC wrote this message from the plan, as the test in Setup.</span></p>`}${shortened(now.task, turn)}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${

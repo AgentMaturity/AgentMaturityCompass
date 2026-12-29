@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { LOOKING, LOOKS, gitForLooking } from "../../src/rules/keptNames.js";
+import { LOOKING_LINES } from "../../src/rules/onlyLooks.js";
 
 const folders: string[] = [];
 afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
@@ -41,6 +42,27 @@ test("a Git line that only looks starts no program that a Git folder names", () 
   expect(look(folder, "git status --short", gitForLooking(LOOKS))).toContain("?? program");
   // The same folder without AMC's settings: here the programs do start.
   look(folder, "git status --short", {});
+  expect(existsSync(started)).toBe(true);
+});
+
+test("a Git line that only looks reads no settings from the home folder of the commands", () => {
+  const { folder, started } = twoGitFolders(), home = join(folder, "home"), { GIT_CONFIG_GLOBAL: _none, ...env } = ENV;
+  mkdirSync(join(home, ".config", "git"), { recursive: true });
+  writeFileSync(join(home, ".gitconfig"), `[filter "x"]\n\tclean = '${join(folder, "program")}'\n`);
+  writeFileSync(join(home, ".config", "git", "ignore"), "/home/\n");
+  writeFileSync(join(folder, ".gitattributes"), "note.txt filter=x\n");
+  const lookAtHome = (line: string, more: Readonly<Record<string, string>>): string => {
+    writeFileSync(join(folder, "note.txt"), "two\n"); // as long as before, so that Git has to read it
+    utimesSync(join(folder, "note.txt"), 2, 2);
+    return execFileSync("/bin/sh", ["-c", line], { cwd: folder, env: { ...env, HOME: home, ...more }, encoding: "utf8", stdio: "pipe" });
+  };
+  for (const line of [...LOOKING, ...LOOKING_LINES].filter((words) => words.startsWith("git "))) {
+    lookAtHome(line, gitForLooking(LOOKS));
+    expect(existsSync(started), line).toBe(false);
+  }
+  // What Git leaves out of its lists stays left out: AMC writes that file into the same home.
+  expect(lookAtHome("git status --short", gitForLooking(LOOKS))).not.toContain("home/");
+  lookAtHome("git status --short", { GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "core.hooksPath", GIT_CONFIG_VALUE_1: "/dev/null" });
   expect(existsSync(started)).toBe(true);
 });
 

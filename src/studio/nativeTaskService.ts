@@ -43,7 +43,7 @@ import { webOptions, requireWeb } from "./nativeWeb.js";
 import { proxyHere, proxyProblem } from "./firmProxy.js";
 import { chatStart } from "./chatStart.js";
 import { folderChatMode, planMode } from "./folderChatApproval.js";
-import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
+import { asksHere, assertNoPlan, namesForNewChat, namesInPlan, noTools, plannedHere, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withPause, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
@@ -249,7 +249,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers = webOptions(workspace, actor, await describeProviders(actor), ready), { through, words } = proxyHere(workspace, environment);
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor, workspace), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
-      scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true, ...folder,
+      scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true, ...folder, ...plannedHere(workspace, actor.agentId),
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
           paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
           ...(t.folders && { folders: t.folders.filter(({ agent }) => agent === actor.agentId).map(({ path }) => path) }), nativeSandbox: t.nativeSandbox ?? null })),
@@ -505,7 +505,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         let admittedNames: string[] | undefined;
         if (input.tools === "workspace" || input.validation) {
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
-          const available = offeredTools(tools).map(tool => tool.name);
+          const available = namesInPlan(workspace, actor.agentId, offeredTools(tools).map(tool => tool.name));
           const pinned = tools.signatureValid && !!input.toolsDigest && (tools.digestSha256 === input.toolsDigest || (!!source?.scheduleId && listFits(workspace, input.toolsDigest, tools)));
           const forChat = namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached, !!source?.scheduleId);
           if (input.toolNames && (!pinned || input.toolNames.some(name => !available.includes(name) && !forChat.includes(name))))
@@ -514,10 +514,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && available.includes(name))))
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
-          if (!available.length || (!input.toolNames && !forChat.length)) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
+          if (!available.length || (!input.toolNames && !forChat.length)) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, noTools(workspace, actor.agentId));
           admittedNames = namesInCopy(input.folderCopy, input.toolNames ? [...new Set([...input.toolNames.filter(name => trial || shownInChat({ name })), ...(input.mcp ? ["tool_search"] : [])])] : forChat); // without the search the AI could not find a tool of a program
         }
-        const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);
+        if (input.mcp) assertNoPlan(workspace, actor.agentId); const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);
         assertNativeStorageAdmission(workspace); capacity(1, true);
         const tasks = descriptors.list();
         if (trial?.binding.approvedPlan && tasks.some(task => task.pendingTurn && !task.closed &&

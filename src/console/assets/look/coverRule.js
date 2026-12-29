@@ -48,9 +48,10 @@ const PASS = [
   ["POST", /^\/api\/v1\/native-tasks$/, (body) => ["none", "web"].includes(body?.tools) && START(body)],
   // The next message, which may have to open the chat again or to make room for it ("rest"), and its stop.
   ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, (body) => [undefined, "rest"].includes(body?.intent) && only(...NEXT, "text", "intent")(body)],
-  // How a person sorts their own list, which AMC also does by itself when an answer was read, and a search in the own chats.
+  // How a person sorts their own list, which AMC also does by itself when an answer was read, and a search in the own chats and in the old ones.
   ["POST", /^\/api\/v1\/chats\/marks$/, only("chats")],
   ["POST", /^\/api\/v1\/chats\/search$/, only("words", "after")],
+  ["POST", /^\/api\/v1\/chats\/brought\/search$/, only("words")],
   // A chat with a helper. To start or to open one carries a yes to the program.
   ["POST", /^\/api\/v1\/program-chats\/[\w-]+\/(?:turn|stop)$/, only(...MESSAGE)],
   // Stopping one agent or all of them. The end of a stop has another address and does not pass.
@@ -76,7 +77,7 @@ export function refusal(path, { method = "GET", body } = {}) {
 
 const HOME = /(?<![\p{L}\p{N}._-])(?:[A-Za-z]:)?(?:\/(?:Users|home)\/[^/\s"'`<>|:;,)\]]+|\\{1,2}Users\\{1,2}(?:[^\\/:*?"<>|\r\n]+(?=\\)|[^\\\s"'`<>|:;,)\]]+))/gu;
 const MAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
-const NAME = "[name]";
+export const NAME = "[name]";
 
 const whole = (words, flags) => words.length > 0 && new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...new Set(words)].sort((one, two) => two.length - one.length)
   .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\p{L}\\p{N}])`, flags);

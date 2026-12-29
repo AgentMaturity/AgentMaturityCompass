@@ -76,8 +76,10 @@ export async function handleGovernorRoute(
   // GET /api/v1/governor/outcomes — what really happens to each kind of action here, and what a yes changes (UX-06). A read.
   if (pathname === '/api/v1/governor/outcomes' && method === 'GET') {
     try {
-      const { governorOutcomes } = await import('../governor/yesOutcomes.js');
-      apiSuccess(res, governorOutcomes(workspace, queryParam(req.url ?? '', 'agentId') ?? 'default'));
+      const [{ governorOutcomes }, { planTools }] = await Promise.all([import('../governor/yesOutcomes.js'), import('../a4/planTools.js')]);
+      const outcomes = governorOutcomes(workspace, queryParam(req.url ?? '', 'agentId') ?? 'default');
+      // The tools that its finished Setup names are the most that the agent has. Null: no Setup names any, so the list of the folder counts.
+      apiSuccess(res, { ...outcomes, planned: planTools(workspace, outcomes.agentId) });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Governor outcomes could not be read');
     }

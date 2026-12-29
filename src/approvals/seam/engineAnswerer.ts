@@ -35,7 +35,7 @@ import { verifiedActionPolicy } from "../../governor/actionPolicyStore.js";
 import { readContainedOrNull } from "../../utils/containedFs.js";
 import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { ownYesCounts } from "../../rules/callRule.js";
+import { ownYesHere, programYesCounts } from "../../rules/programYes.js";
 import {
   approvalStatusPayload,
   cancelApprovalRequestForIntent,
@@ -174,7 +174,9 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
   if (nobody !== null) return { answer: "unavailable", approvalRequestId: null, reason: nobody };
 
   let raised: ReturnType<typeof createApprovalForIntent>;
+  let ownYes = false;
   try {
+    ownYes = ownYesHere(workspace, ask.toolName);
     raised = createApprovalForIntent({
       workspace,
       agentId,
@@ -186,7 +188,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       toolName: ask.toolName,
       actionClass: ask.actionClass,
       ...(ask.classFloor ? { classFloor: ask.classFloor } : {}),
-      ...(ownYesCounts(workspace, ask.toolName) ? { ownYes: true } : {}),
+      ...(ownYes ? { ownYes: true } : {}),
       requestedMode: mode,
       effectiveMode: mode,
       riskTier: ask.riskTier,
@@ -244,7 +246,9 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       };
     }
 
-    if (status === "PENDING" && rulesChangedSince(workspace, raised.request)) {
+    // The person signed meanwhile that the own yes is enough for this tool program: the next question asks for one yes.
+    const signedSince = status === "PENDING" && !ownYes && raised.request.requiredApprovals > 1 && programYesCounts(workspace, ask.toolName);
+    if (signedSince || (status === "PENDING" && rulesChangedSince(workspace, raised.request))) {
       withdraw(workspace, agentId, approvalRequestId);
       return { answer: "unavailable", approvalRequestId, listChanged: true, reason: "the signed rules changed while the question waited, so AMC looks at this step again" };
     }

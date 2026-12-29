@@ -111,6 +111,7 @@
       "backup restore",
       "backup try",
       "backup verify",
+      "bring",
       "changelog",
       "chat",
       "commands",

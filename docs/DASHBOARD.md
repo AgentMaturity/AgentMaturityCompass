@@ -6,7 +6,7 @@ For a first local account, run `amc account` in your terminal, in the folder of 
 
 ## Find a record or make a case file
 
-Open **Evidence**. Search by name, time or word. Read **How strong is a record?** to see who reported the action. In **Pro**, open **Look closer at one agent**. Select the agent and choose **Save its records as CSV** or **Save its records as JSON**. In the terminal, use `amc evidence export --agent <agentId> --format csv --out records.csv`.
+Open **Evidence**. Search by name, time or word. The search looks through all records of today, and **Refused** shows only the steps that AMC refused. Read **How strong is a record?** to see who reported the action. In **Pro**, open **Look closer at one agent**. Select the agent and choose **Save its records as CSV** or **Save its records as JSON**. In the terminal, use `amc evidence export --agent <agentId> --format csv --out records.csv`.
 
 For a signed report, sign in as an owner on the computer running AMC. Choose **Make a case file**. Select an agent or the workspace and choose **Look at it first**. Check the names and missing records. Tick **I read what goes out**, then choose **Make the file**. AMC reads the records again when it saves. Read the saved file and choose **Check it again** to check its seal. The seal alone cannot tell you whether the agent was right.
 

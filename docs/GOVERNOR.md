@@ -154,13 +154,14 @@ name. A signed plan or an organisation that asks for two people wins. After a co
 one yes is enough for `amc action resolve`, while the rule counts here.
 
 On the page, AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none. In
-the terminal chat, `f` signs the same with one paper when an AI asks for commands that are off. It works for a person who works
-alone, also before anybody has an account. In a workspace from `amc init --regulated`, the named owner signs it on the page.
+the terminal chat, `f` shows the same paper when an AI asks for commands that are off. `y` signs it, and `l` signs it together
+with looking around. It works for a person who works alone, also before anybody has an account. In a workspace from `amc init --regulated`, the named owner signs it on the page.
 The rule counts on the page and in the terminal. It ends when commands are switched off and come back, and the owner signs it
 again. It does not count for work that goes on after the owner leaves the chat.
 
 With **Let it look around without asking** in the same form, `ls src`, `cat README.md` and other commands that only look run
-without a question from the start ("Commands that run without a question" below). One signature covers both. The tick
+without a question from the start ("Commands that run without a question" below). One signature covers both. When commands
+come on for the first time in your own folder, the tick is set, and you can take it away. The tick
 counts where one yes is enough: tick your own yes too, unless the form says that one yes is enough here.
 
 The form has one more tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It
@@ -260,16 +261,23 @@ without a question**. Every other command asks, as before.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
 - **Let agents look around** covers all commands that only look, in one step: `cat`, `cmp`, `cut`, `diff`, `du`, `file`,
-  `grep`, `head`, `ls`, `pwd`, `stat`, `tail`, `wc` and `which`, and of Git the lines `git status`, `git status --short`,
-  `git log --oneline -20` and `git branch`. So `ls src`, `cat README.md` and `grep -n price src/cart.ts | head` run
-  without a question. They also show the AI what stands in files that are not closed.
+  `grep`, `head`, `ls`, `pwd`, `stat`, `tail`, `wc` and `which`, and of Git the lines `git status`, `git status --short`
+  and `git branch`. So `ls src`, `cat README.md` and `grep -n price src/cart.ts | head` run without a question. They also
+  show the AI what stands in files that are not closed.
+- Of three more programs it covers only lines of one kind. `sed -n 3,20p file` shows lines of a file. `find src -name x`
+  shows names, with `-name`, `-iname`, `-path`, `-ipath`, `-type`, `-maxdepth` and `-mindepth`. `git log -5`, with a number
+  and words such as `--oneline`, `--graph` or `--stat`, shows commits. `git diff --stat`, `git diff --name-only`, both also
+  with `--cached`, and `git show --stat` show which files changed. With any other word AMC asks, so also before `git diff`
+  alone, which shows what stands in the files.
 
 AMC lets a command look only when it can read the whole line and place each word in it. It asks when a file is closed or
 lies outside the folder, also behind a link, and when it does not know an option. It also asks before `grep -r` in a folder
 that holds Git's own folder, however deep, because an address in there can carry a password. A program in this folder can
-have a name such as `cat`, for example in `node_modules/.bin`. Where a command would start that one, AMC asks. While
-**Read files** is off, AMC asks before all of them but `ls`, `ls -la`, `pwd` and the lines of Git. An answer that only looked
-is no change for AMC, so your checks do not run after it.
+have a name such as `cat`, for example in `node_modules/.bin`. Where a command would start that one, AMC asks. It
+also asks before `git status` and `git diff --stat` when the settings of the Git folder name a filter, because a filter is a
+program, and when another Git folder lies in this one, because that one has settings of its own. While **Read files** is
+off, AMC asks before all of them but `ls`, `ls -la`, `pwd` and the lines of Git. An answer that only looked is no change
+for AMC, so your checks do not run after it.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
 another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with

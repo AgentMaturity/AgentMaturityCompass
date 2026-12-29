@@ -17,6 +17,8 @@ const KNOWN: readonly { readonly name?: string; readonly usual?: string }[] = [
   { usual: ".local/share/uv" }, { usual: ".local/share/pipx" }, { usual: ".local/share/pypoetry" }
 ];
 
+export const TOOL_HOME_NAMES: readonly string[] = KNOWN.flatMap(({ name }) => name ?? []);
+
 export type ToolHomes = Required<Pick<SandboxPolicy, "readAlso" | "toolNames">>;
 
 /** Only places that exist. Never one that is closed, lies in a closed one, or holds one, the home folder or the workspace. */

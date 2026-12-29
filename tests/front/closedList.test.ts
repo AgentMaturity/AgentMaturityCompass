@@ -14,7 +14,7 @@ const allowed = new Set([
   // About you, in the file that the terminal of this computer uses too.
   ...["GET ", "PATCH ", "DELETE "].map(method => method + "/api/v1/about-you"), "PUT /api/v1/about-you/always", "PUT /api/v1/about-you/way", "GET /api/v1/about-you/used", "POST /api/v1/about-you/lines", "POST /api/v1/about-you/signals",
   ...["keys","chatgpt","local-models"].map(name => "POST /api/v1/a4/connections/" + name),
-  "POST " + chats, ...["","/options","/{}","/{}/timeline","/{}/live","/{}/memory"].map(path => "GET " + chats + path),
+  "POST " + chats, "POST " + chats + "/pdf-words", ...["","/options","/{}","/{}/timeline","/{}/live","/{}/memory"].map(path => "GET " + chats + path),
   ...["turn","cancel","release","resume","shorten","go-past","fork","title","archive","verify"].map(action => "POST " + chats + "/{}/" + action)
 ]);
 

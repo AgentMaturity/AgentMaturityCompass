@@ -4,6 +4,7 @@ import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import type { FileCheckpoint } from "../tools/builtin/fileCheckpoint.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import type { SessionService } from "../session/sessionService.js";
+import { commandFolderIn } from "./skillCatalog.js";
 import { scanSkill } from "./skillPrompt.js";
 import { markSkills, realSkillPath } from "./skillTrustStore.js";
 import type { GovernedSkill, GovernedSkillCatalog } from "./skillTiers.js";
@@ -168,20 +169,21 @@ export function skillOfWrite(target: string, roots: readonly { readonly root: st
   return bySegments(real);
 }
 
-const SKILL_PARENTS = new Set([".amc", ".agents", ".claude"]);
+const SKILL_PARENTS = new Set([".amc", ".agents", ".claude", ".pi"]);
 /**
  * The fallback, independent of which roots this session loads (an untrusted folder, a nested project, a session started
- * elsewhere): any `.amc`, `.agents` or `.claude` segment followed by `skills` (the next segment is the skill) or
- * `commands` (the file), or a `.claude-plugin` segment (its parent is the plugin), compared without case.
+ * elsewhere): any `.amc`, `.agents`, `.claude` or `.pi` segment followed by `skills` (the next segment is the skill) or
+ * `commands` (the file; `prompts` in a folder of pi), or a `.claude-plugin` segment (its parent is the plugin), compared
+ * without case. pi's folder at home is `.pi/agent`.
  */
 function bySegments(real: string): string | null {
   const parts = real.split(sep);
   for (let at = 0; at < parts.length - 1; at++) {
     const here = parts[at]!.toLowerCase(), next = parts[at + 1]!.toLowerCase();
     if (here === ".claude-plugin") return parts.slice(0, at).join(sep) || sep;
-    if (!SKILL_PARENTS.has(here)) continue;
+    if (!SKILL_PARENTS.has(here) && !(here === "agent" && parts[at - 1]?.toLowerCase() === ".pi")) continue;
     if (next === "skills" && at + 2 < parts.length) return parts.slice(0, at + 3).join(sep);
-    if (next === "commands" && at + 2 < parts.length) return real;
+    if (next === commandFolderIn(parts.slice(0, at + 1).join(sep)) && at + 2 < parts.length) return real;
   }
   return null;
 }

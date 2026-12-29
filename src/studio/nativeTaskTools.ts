@@ -10,7 +10,7 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import { searchState } from "../tools/webSearchService.js";
 import { chatTimes } from "./chatTimes.js";
 import { withSetupWords } from "./chatSetup.js";
-import { namesForNewChat, pinnable } from "./chatToolNames.js";
+import { namesForNewChat, namesInPlan, noTools, pinnable } from "./chatToolNames.js";
 import { helpersRefusal } from "./helpersOfChat.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
@@ -41,7 +41,7 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
   function toolsNow(actor: NativeTaskActor): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {
     const snapshot = loadVerifiedToolsConfigSnapshot(workspace), offered = snapshot.signatureValid ? offeredTools(snapshot).map(tool => tool.name) : [];
     const names = offered.length ? namesForNewChat(workspace, { ...actor, pageChat: true }, offered, selectSupportedNativeTools(snapshot), false) : [];
-    if (!names.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
+    if (!names.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, noTools(workspace, actor.agentId));
     return { toolsDigest: snapshot.digestSha256, toolNames: names };
   }
   function assertToolPin(d: NativeTaskDescriptor): void {
@@ -51,7 +51,7 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
     if (d.tools === "workspace") {
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       const names = d.toolNames;
-      const available = names || needed ? pinnable(offeredTools(snapshot), selectSupportedNativeTools(snapshot)) : new Set<string>();
+      const available = names || needed ? new Set(namesInPlan(workspace, d.agentId, [...pinnable(offeredTools(snapshot), selectSupportedNativeTools(snapshot))])) : new Set<string>();
       if (d.toolsDigest === null || !listFits(workspace, d.toolsDigest, snapshot) || names?.some(name => !available.has(name)) ||
           needed?.some(name => !available.has(name) || (names && !names.includes(name)))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them and start a new chat.");
     }

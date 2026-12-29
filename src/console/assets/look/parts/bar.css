@@ -96,8 +96,26 @@
   flex: none;
 }
 
-.c-tools > .c-more {
+.c-tools > .c-more,
+.c-word {
   display: none;
+}
+
+@container bar (min-width: 720px) {
+  .c-tools.has-room > .c-round[data-act="tune"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    padding: 0 10px;
+    border-radius: var(--r-pill);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .has-room .c-word {
+    display: inline;
+  }
 }
 
 /* Without room for every name, "More" holds the buttons that are needed less (menus.js). bar.js says when the names are long.

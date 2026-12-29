@@ -13,7 +13,7 @@ const enough = (typed) => (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= LEAST;
 const when = (time) => (dayOf(time) === "Today" ? clock(time) : day(time, { year: false }));
 
 const hit = ({ number, name, at, line }) => html`<li class="c-hit"><button type="button" class="c-open" data-act="open" data-val="${number}">
-  <strong>${name}</strong><small>${when(at)}</small><span class="c-quote">${line}</span></button></li>`;
+  <strong data-named>${name}</strong><small>${when(at)}</small><span class="c-quote">${line}</span></button></li>`;
 const unread = (count) => count > 0 && html`<p class="c-none">AMC could not read the words of ${count === 1 ? "1 chat" : `${count} chats`}.</p>`;
 
 function inside(found) {

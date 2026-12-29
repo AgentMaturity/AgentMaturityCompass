@@ -2,7 +2,7 @@ import { shownServerText } from "../../mcp/mcpAddReview.js";
 import { MCP_NOT_RECORDED, signInMcpByName, switchMcpEverywhereByName, switchMcpOffByName, switchMcpOnByName } from "../../mcp/mcpByName.js";
 import { checkMcpServer } from "../../mcp/mcpCheck.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs, type ScopedMcpConfig } from "../../mcp/mcpScopes.js";
-import type { ChatServers } from "../../mcp/mcpForChat.js";
+import { folderMcpNote, type ChatServers } from "../../mcp/mcpForChat.js";
 import { mcpWordsInChat } from "../../mcp/mcpNeeds.js";
 import { nameQuestion } from "../../mcp/mcpReviewSteps.js";
 import { MCP_USE_DAMAGED, mcpInUse, mcpKeptOff, McpUseError } from "../../mcp/mcpUse.js";
@@ -27,13 +27,15 @@ function state(entry: ScopedMcpConfig, name: string, { servers }: ChatCommandVie
 
 function list(chat: ChatCommandView): void {
   const { entries, problems } = listScopedMcpConfigs(chat.workspace, scopedMcpDirs(chat.workspace, chat.servers.home));
-  if (entries.length + problems.length === 0) { chat.say(NONE); return; }
+  const brought = folderMcpNote(chat.workspace, chat.servers.home);
+  if (entries.length + problems.length === 0) { for (const line of brought.length === 0 ? [NONE] : ["No tool program works here yet.", ...brought]) chat.say(line); return; }
   for (const entry of entries) {
     const name = entries.filter(({ id }) => id === entry.id).length > 1 ? fullName(entry) : entry.id;
     chat.log(`${entry.id} · ${entry.scope === "user" ? "only for you" : "for this folder"} · ${state(entry, name, chat)}`);
   }
   for (const { path } of problems) chat.error(`AMC could not read ${shownServerText(path, 4096)}.`);
   if (mcpInUse(chat.workspace, chat.servers.home) === "damaged") chat.error(MCP_USE_DAMAGED);
+  for (const line of brought) chat.say(line);
   chat.say("Try one: /mcp test <name>. Switch: /mcp on <name>, /mcp off <name>. Sign in: /mcp login <name>. What the last answer started: /mcp details");
 }
 

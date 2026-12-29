@@ -136,6 +136,8 @@ export interface NativeTaskToolScope {
   readonly smallChanges?: true; readonly noSmallChanges?: string;
   /** Every tool that a new chat of the page has here. A chat with fewer tools names the ones that it keeps (`toolNames`). */
   readonly chatTools?: readonly string[];
+  /** The finished Setup of this agent names the tools of its chats (src/a4/planTools.ts). `tools` above stays the list of the folder, for the next plan. */
+  readonly planned?: { readonly tools: readonly string[]; readonly message: string };
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;
@@ -185,6 +187,8 @@ export interface NativeTaskEvent {
   readonly allowed?: AllowedStep;
   /** On the result of a command that ended with another number than 0, when AMC knows what that means. The status stays "failed". */
   readonly ended?: import("../tools/commandEnd.js").CommandEnd;
+  /** On the result of a failed command: names in it that have a value where AMC runs, while commands do not get it. Never the value. */
+  readonly missed?: readonly string[];
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */

@@ -453,7 +453,7 @@ describe("a yes for the whole chat", () => {
   }, 120_000);
 
   it.each([["npm test ../other", "This command names a place outside this folder, so AMC asks each time."],
-    ["npm test && npm run build", "This is more than one command, so AMC asks each time."],
+    ["npm test && rm notes.txt", SENDS],
     ["rm notes.txt", SENDS], ["git push", SENDS]])(
     "the terminal asks separately for %s", async (command, reason) => {
       const { asked } = await step({ command }, { person: request => {
@@ -462,6 +462,14 @@ describe("a yes for the whole chat", () => {
       } });
       expect(asked).toBe(1);
     }, 120_000);
+
+  it("fits a line with several commands that AMC reads whole", async () => {
+    const { asked } = await step({ command: "npm test && npm run build" }, { person: request => {
+      expect(commandsRefusal(workspace, request, askedStep(workspace, request)!, { userId: request.initiator!, authentication: "terminal" })).toBeNull();
+      return no(request);
+    } });
+    expect(asked).toBe(1);
+  }, 120_000);
 
   it("stands in the lists of the giver and of owners only, and each of them can end it", async () => {
     const { chat } = await begin();

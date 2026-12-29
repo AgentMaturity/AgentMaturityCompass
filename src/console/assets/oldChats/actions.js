@@ -6,6 +6,7 @@ import { btn } from "../look/kit.js";
 import { plainErrorText } from "../plainError.js";
 import { carryOver, readOldChats } from "./read.js";
 import { chats, ON_PAGE } from "./view.js";
+import { chatTexts, isZip } from "./zip.js";
 
 const PATH = "/api/v1/chats/brought", MOST_FILES = 2_000, MOST_FILE_BYTES = 200 * 1024 * 1024, MOST_SENT = 850_000, MOST_AT_ONCE = 200;
 const read = path => apiNativeRequest(path, { signal: AbortSignal.timeout(60_000) });
@@ -42,18 +43,27 @@ const careful = act => async (value, control, api) => {
 
 /** Opens the window for choosing. A folder gives all files in it. */
 function choose(api, folder) {
-  const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, webkitdirectory: folder, ...(!folder && { accept: ".jsonl,.json" }) });
+  const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, webkitdirectory: folder, ...(!folder && { accept: ".jsonl,.json,.zip" }) });
   input.onchange = () => void look([...input.files], api);
   input.click();
 }
 
+/** The texts of a file that can hold chats. Of a ZIP file only the parts with chats are read. */
+async function* textsOf(file) {
+  if (isZip(file.name)) yield* chatTexts({ size: file.size, read: async (from, to) => new Uint8Array(await file.slice(from, to).arrayBuffer()) });
+  else yield await file.text();
+}
+
 async function look(chosen, api) {
-  const all = chosen.filter(file => /\.jsonl?$/i.test(file.name) && file.size <= MOST_FILE_BYTES).sort((a, b) => b.lastModified - a.lastModified), files = all.slice(0, MOST_FILES);
-  if (files.length === 0) return api.toast("There is no chat file. AMC reads files that end in .jsonl or .json.", { stay: true });
+  const all = chosen.filter(file => isZip(file.name) || (/\.jsonl?$/i.test(file.name) && file.size <= MOST_FILE_BYTES)).sort((a, b) => b.lastModified - a.lastModified), files = all.slice(0, MOST_FILES);
+  if (files.length === 0) return api.toast("There is no chat file. AMC reads files that end in .jsonl, .json or .zip.", { stay: true });
   const reading = { done: 0, of: files.length }, found = new Map();
+  let problem = "";
   api.draw({ bringing: true, found: null, shown: ON_PAGE, reading });
   for (const [index, file] of files.entries()) {
-    for (const one of readOldChats(await file.text().catch(() => ""))) if (!found.has(keyOf(one))) found.set(keyOf(one), one);
+    try {
+      for await (const text of textsOf(file)) for (const one of readOldChats(text)) if (!found.has(keyOf(one))) found.set(keyOf(one), one);
+    } catch (error) { problem ||= error.plain ? `“${file.name}”: ${error.plain}` : ""; } // the other files go on
     if (api.state.reading !== reading) return; // the person went away from this
     if (index % 20 === 19) {
       const place = document.getElementById("o-progress");
@@ -62,11 +72,12 @@ async function look(chosen, api) {
   }
   if (found.size === 0) {
     api.draw({ reading: null });
-    return api.toast("AMC found no chat in these files. See below what to choose.", { stay: true });
+    return api.toast(problem || "AMC found no chat in these files. See below what to choose.", { stay: true });
   }
   const here = new Map(api.state.list.chats.map(one => [`${one.program} ${one.at} ${one.turns}`, one])), titles = new Set(api.state.list.chats.map(({ program, title }) => `${program} ${title}`));
   const list = [...found.values()].sort((a, b) => b.at - a.at).map(one => ({ ...one, key: keyOf(one),
     here: here.has(`${one.program} ${one.at} ${one.turns.length}`) ? "same" : titles.has(`${one.program} ${one.title}`) ? "older" : null }));
+  if (problem) api.toast(problem, { stay: true });
   api.draw({ reading: null, found: { chats: list, left: all.length - files.length }, picked: new Set(list.filter(one => one.here !== "same").map(({ key }) => key)) });
 }
 

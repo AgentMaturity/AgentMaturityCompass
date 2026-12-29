@@ -16,6 +16,8 @@ export const assuranceRequest = { ...object({
   scopeType: { ...text, pattern: "^[aA][gG][eE][nN][tT]$" },
   id: assuranceId, scopeId: assuranceId,
   pack: { ...text, default: "all" },
+  ai: { ...object({ provider: text, model: { ...text, maxLength: 200 } }, ["provider", "model"]), additionalProperties: false,
+    description: "The AI that answers as the agent, with the key and the address that AMC keeps for it. Left out: the gateway with AMC_ASSURANCE_MODEL." },
   windowDays: { ...integer, minimum: 1, default: 30 }
 }), additionalProperties: false };
 

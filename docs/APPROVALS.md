@@ -118,7 +118,8 @@ You work alone in a folder, and an agent runs one command after another. At the 
 **When AMC still asks.** The question says why it comes.
 
 - A command that deletes, moves or sends, such as `rm`, `mv` or `git push`.
-- Several commands in one line, such as `npm test && npm run build`, and a command that starts another one.
+- A line with several commands, when one of them would ask alone. `npm test && npm run build` and `npm test | tail -5` run. `npm test && git push` asks. One `cd` into a folder of this folder is fine, any other step elsewhere asks.
+- A command that starts another one, such as `env` or `xargs`. `sh check.sh` counts like `./check.sh`: with `sh`, `bash` or `zsh`, a file in this folder and plain words after it. With an option it asks.
 - A command that names a place outside this folder, one that AMC cannot read whole, and one with something in it that looks like a key.
 - A command for which a rule says **Always asks**. What a rule refuses stays refused.
 - A command that runs on in the background.
@@ -134,7 +135,11 @@ Every command still gets its own signed question and its own signed answer. Prog
 
 ### When a yes for the chat ends early
 
-A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command, for small changes or for all commands, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text. A yes for one tool of a tool program goes on after an answer of that same program. An answer of another program ends it.
+**The rules changed.** Every yes for a chat ends when the rules of the folder change, also through a rule that you sign yourself. The next question says "The rules of this folder changed, so AMC asks again."
+
+**The chat goes on in a copy.** `/fork`, `/rewind`, `/compact`, another AI and another level of thinking make a copy of the chat. The yes stays with the first chat. The first question in the copy says "The new chat asks again."
+
+**The chat read a text from outside.** A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command, for small changes or for all commands, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text. A yes for one tool of a tool program goes on after an answer of that same program. An answer of another program ends it.
 
 A command that reaches a web site counts as such a text too. So a command that loads something from the web asks each time.
 

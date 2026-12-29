@@ -60,9 +60,9 @@ async function runStep({ amc, say }: ChatCommandView, command: string, quiet: bo
 const runsHere = (command: string): boolean => !/[<>"'[\]]|^(?:vault unlock|agent add|approvals|leaves|init|passport verify)\b/.test(command);
 
 async function show(chat: ChatCommandView, surface: Surface): Promise<string | void> {
-  const { workspace, agentId, say, log, pick } = chat;
+  const { workspace, agentId, say, log, pick, provider, model } = chat;
   for (;;) {
-    const card = await surfaceCard(surface, { workspace, agentId, sees: "all" });
+    const card = await surfaceCard(surface, { workspace, agentId, sees: "all", ...(model === null || provider === "stub" ? {} : { chatAi: { provider, model } }), helpers: !chat.switches().includes("--no-delegate") });
     cardLines(card).forEach((line, at) => { if (line.startsWith("  ")) log(line); else say(at === 0 ? chalk.bold(line) : line); });
     type Choice = SurfaceStep | "ask" | null;
     // The page stands here only while AMC runs, so that the choice does something.
@@ -79,6 +79,7 @@ async function show(chat: ChatCommandView, surface: Surface): Promise<string | v
     if (command !== undefined && runsHere(command)) {
       // A folder where the page never ran has no rules for passports yet. The page writes the usual ones too.
       if (taken.run === "passport" && !pathExists(passportPolicyPath(workspace)) && !await runStep(chat, "passport init", true)) return;
+      if (taken.run === "shield") say("AMC tries its tricks on this agent now. It can take some minutes. Esc stops it.");
       if (!await runStep(chat, command, taken.run !== undefined) || taken.run === undefined) return;
       if (taken.run === "passport") say("The passport is a file in this folder. Its name ends in .amcpass. Give it on together with the two files beside it that begin with the same name.");
       continue; // the same card with its new facts

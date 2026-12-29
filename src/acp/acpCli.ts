@@ -81,9 +81,9 @@ export function registerAcpCommands(program: Command): void {
     .option("--keep-recent-steps <n>", "Newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "Prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "Turn automatic compaction off (on by default for a reviewed model context window)")
-    .option("--agent-id <id>", "Agent identity recorded in the ledger", "default")
+    .option("--agent-id <id>", "Agent identity recorded in the ledger (default: the agent that --agent names, or \"default\")")
     .option("--system-prompt <text>", "System prompt for each session, in place of AMC's own rules for an ordinary chat")
-    .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact"> & {
+    .action((given: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact"> & {
       provider: string;
       model?: string;
       baseUrl?: string;
@@ -115,9 +115,11 @@ export function registerAcpCommands(program: Command): void {
       maxTokens: string;
       inputBytes?: string;
       stop?: string[];
-      agentId: string;
+      agentId?: string;
       systemPrompt?: string;
-    }) => {
+    }, command: Command) => {
+      // Whoever writes the switch of every other command into an editor gets that agent too, with its rules and its tools.
+      const opts = { ...given, agentId: given.agentId ?? command.optsWithGlobals<{ agent?: string }>().agent ?? "default" };
       let handle;
       const initiator = process.env[NATIVE_TASK_INITIATOR_ENV];
       delete process.env[NATIVE_TASK_INITIATOR_ENV];

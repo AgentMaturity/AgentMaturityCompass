@@ -26,7 +26,8 @@ const keptBody = z.strictObject({ name: z.string(), ...words, blanks: blanks.def
 const textBody = z.strictObject({ digest, ...words, blanks, as: z.string().optional(), password });
 const checkBody = z.strictObject({ name: z.string().max(200), ...words, blanks, typed: z.string().max(4_096).default(""), from: z.strictObject({ name: z.string().min(1).max(200), digest }).optional() });
 
-const batchBody = z.strictObject({ skills: z.array(z.strictObject({ name: z.string().min(1).max(200), digest })).min(1).max(1_000), password });
+/** `shown`: the page showed every text and file of them above the field for the password. */
+const batchBody = z.strictObject({ skills: z.array(z.strictObject({ name: z.string().min(1).max(200), digest })).min(1).max(1_000), shown: z.literal(true).optional(), password });
 /** Closing takes something away from the AI, so it needs no password. Opening does. */
 const byItselfBody = z.union([z.strictObject({ byItself: z.literal(false) }), z.strictObject({ byItself: z.literal(true), password })]);
 const oneByItselfBody = z.union([z.strictObject({ byItself: z.literal(false), digest }), z.strictObject({ byItself: z.literal(true), digest, password })]);
@@ -48,7 +49,7 @@ function versionIn(req: IncomingMessage): string | undefined {
 }
 
 /** What the signed rows say about a decision: never the text, never the password. */
-interface Decision { readonly step: SkillStep; readonly skill: string; readonly decision: "accept" | "remove" | "keep" | "changed" | "copied"; readonly fromList?: true }
+interface Decision { readonly step: SkillStep; readonly skill: string; readonly decision: "accept" | "remove" | "keep" | "changed" | "copied"; readonly fromList?: true; readonly shown?: boolean }
 
 /**
  * One decision of the owner. It is planned first, so what stands in its way costs no try. Then the password, then the
@@ -59,10 +60,10 @@ async function decide(context: OwnerRouteContext, owner: LocalOwner, decision: D
   return carryOut(context, owner, decision);
 }
 /** The signed row, then the change. Null when the sign-in ended. */
-async function carryOut(context: OwnerRouteContext, owner: LocalOwner, { step, skill, decision, fromList }: Decision): Promise<SkillCard | null> {
+async function carryOut(context: OwnerRouteContext, owner: LocalOwner, { step, skill, decision, fromList, shown = false }: Decision): Promise<SkillCard | null> {
   if (context.revalidateAuthority?.() === false) return null;
   const record = (auditType: string, more: Record<string, unknown> = {}): Promise<unknown> => writeStudioAuditEventAsync({ workspace: context.workspace, auditType, severity: "MEDIUM",
-    payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...(step.before && { before: step.before }), ...(step.copyOf && { copyOf: step.copyOf }), ...(fromList && { textOpened: false }), ...more } });
+    payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...(step.before && { before: step.before }), ...(step.copyOf && { copyOf: step.copyOf }), ...(fromList && { textOpened: shown }), ...more } });
   await record("SKILL_DECIDED");
   try { return step.run(owner, fromList && { fromList }); } catch (error) {
     const refused = error instanceof StepRefusal;
@@ -128,7 +129,7 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
         await checkBatch(workspace, input.skills);
         await owner.confirm(input.password, { about: `${input.skills.length} skills from the list`, nothing: NOTHING_CHANGED });
         const answer = await acceptBatch(workspace, input.skills, async (skill, step) =>
-          await carryOut(context, owner, { step, skill, decision: "accept", fromList: true }) !== null);
+          await carryOut(context, owner, { step, skill, decision: "accept", fromList: true, shown: input.shown === true }) !== null);
         if (context.revalidateAuthority?.() !== false) apiSuccess(res, { ...await listSkillsForPage(workspace), ...answer });
       } finally { input.password = ""; }
       return true;

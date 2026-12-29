@@ -8,7 +8,7 @@ import { seal } from "../look/parts/seal.js";
 import { sign } from "../look/parts/signs.js";
 import { STRENGTHS, mark, strengthName } from "../look/parts/strength.js";
 import { group, lede } from "../look/parts/facts.js";
-import { askAgents, askFiles, askNames, askRecords, merge, nextStep, today } from "./ask.js";
+import { askAgents, askAll, askFiles, askNames, askRecords, checkChain, merge, nextStep, today } from "./ask.js";
 import { drawer } from "./folders.js";
 import { GROUPS, moreActs, openGroup } from "./more.js";
 import { maySave, summaryActs } from "./summary.js";
@@ -57,7 +57,7 @@ const nameOf = ({ names, records }, id) => names[id] ?? records.find((record) =>
 
 function nothing(state) {
   const filtered = state.kind || state.q;
-  if (state.older) return html`<p class="e-none">${state.next ? `AMC looked back to ${day(state.lookedTo)}. No record fits so far.` : "No record fits."}</p>`;
+  if (state.older || state.next?.cursor) return html`<p class="e-none">${state.next ? `AMC looked back to ${midnight(state.lookedTo) === midnight(Date.now()) ? clock(state.lookedTo) : day(state.lookedTo)}. No record fits so far.` : "No record fits."}</p>`;
   return filtered ? html`<p class="e-none">No record from today fits. ${btn("Show all of today", { act: "clear", quiet: true })}</p>`
     : html`<p class="e-none">Nothing was recorded today.</p>`;
 }
@@ -65,15 +65,16 @@ function nothing(state) {
 function goOn(state) {
   if (front(state).length) return btn(goesBack(state) ? "All of these records" : "All records of today", { act: "all" });
   if (!state.next) return state.older && state.records.length > 0 && html`<p class="soft">These are all of them.</p>`;
-  return btn(state.next.since === undefined ? (state.older && !state.records.length ? "Look further back" : "Show older records") : goesBack(state) ? "Show more" : "Show more of today", { act: "older" });
+  return btn(state.next.since === undefined ? (state.records.length ? "Show older records" : state.older ? "Look further back" : "Look at the days before") : goesBack(state) ? "Show more" : "Show more of today", { act: "older" });
 }
 
-const chainPart = ({ chain, total }) => {
+const chainPart = ({ chain, total, checking }) => {
   const { state, title, lines, first } = chainWords(chain, total);
   const label = { whole: "Whole seal", broken: "Broken seal", grey: "Grey seal" }[state];
   return html`<div class="e-chain">${seal({ size: 64, state, label })}<div><strong>${title}</strong>${lines.map((line) => html`<p>${line}</p>`)}
     ${first && html`<a class="link" href="${recordLink(first)}">Open the first record that does not fit</a>`}
-    ${chain?.keyPinned === false && html`<p class="pro">Nobody confirmed the key for these records on this computer. <a class="link" href="./folders#key">Confirm it</a></p>`}</div></div>`;
+    ${chain?.keyPinned === false && html`<p class="pro">Nobody confirmed the key for these records on this computer. <a class="link" href="./folders#key">Confirm it</a></p>`}
+    ${checking ? html`<p class="soft">AMC checks all records now. That can take some minutes.</p>` : btn(chain ? "Check again" : "Check now", { act: "check", quiet: true })}</div></div>`;
 };
 
 export const listPart = (state, now = Date.now()) => {
@@ -117,11 +118,11 @@ export const render = (state) => html`${top(state)}<div id="e-files">${drawer(st
 const taken = (asked, answer) => ({ next: nextStep(asked, answer), lookedTo: answer.searchedTo, total: answer.total, chain: answer.chain,
   firstAt: answer.firstAgentRecordAt, elsewhere: answer.elsewhere, at: Date.now(), stale: null });
 
-/** since: what agents did from this time on, also before midnight. Home leads here with it. */
-export const load = (agent, since) => async ({ me }) => {
-  const kind = since > 0 ? "action" : "", longer = kind !== "" && since < midnight(Date.now());
+/** since: what agents did from this time on, also before midnight. Home leads here with it, and a card beside a chat with `which`, the kind of records. */
+export const load = (agent, since, which) => async ({ me }) => {
+  const kind = KINDS.some(([one]) => one && one === which) ? which : since > 0 ? "action" : "", longer = kind !== "" && since < midnight(Date.now());
   const asked = { ...today({ agent, kind }), ...(longer && { since }) };
-  const answer = await askRecords(asked);
+  const answer = await (kind ? askAll : askRecords)(asked);
   const roles = me.roles ?? [];
   return { agent, kind, q: "", all: longer, older: longer, records: answer.records, names: {}, agents: [agent || "default"], look: agent || "default",
     owner: roles.includes("OWNER"), operator: roles.includes("OWNER") || roles.includes("OPERATOR"), roles, ...taken(asked, answer) };
@@ -149,7 +150,7 @@ async function search(api, patch) {
   const still = () => api.state.kind === kind && api.state.q === q;
   let answer;
   try {
-    answer = await askRecords(asked);
+    answer = await askAll(asked);
   } catch (error) {
     // The old list does not belong to the new question, so it goes.
     if (still()) { api.set({ records: [], next: null, failed: true }); drawList(api); }
@@ -165,12 +166,13 @@ async function search(api, patch) {
 async function refresh(api) {
   const { agent, kind, q } = api.state;
   try {
-    const answer = await askRecords(today({ agent, kind, q }));
+    const asked = today({ agent, kind, q }), newest = await askRecords(asked), held = api.state.records;
+    // After a long pause the newest part may not reach down to the old list. A list with a hole would not be true.
+    const reaches = !newest.nextCursor || newest.searchedTo <= (held[0]?.at ?? api.state.at) || newest.records.some(({ id }) => held.some((record) => record.id === id));
+    const answer = reaches || !(kind || q) ? newest : await askAll(asked);
     const { state } = api;
     if (state.kind !== kind || state.q !== q) return;
-    // After a long pause the newest page may not reach down to the old list. A list with a hole would not be true.
-    const reaches = !answer.nextCursor || answer.records.some(({ id }) => state.records.some((record) => record.id === id));
-    if (!reaches || state.failed) api.set({ next: nextStep(today({ agent, kind, q }), answer), older: false });
+    if (!reaches || state.failed) api.set({ next: nextStep(asked, answer), older: false });
     const records = reaches ? merge(state.records, answer.records) : answer.records;
     // Who reads the whole list keeps it, also when the first important record of the day comes in.
     const all = state.all || (state.records.length > 0 && !front(state).length);
@@ -249,6 +251,18 @@ export const acts = {
     drawList(api);
     document.querySelectorAll(".e-list a")[records.length]?.focus({ preventScroll: true });
     api.say(answer.records.length ? `${count(answer.records.length, "more record", "more records")}.` : "No older record fits.");
+  },
+  async check(_, __, api) {
+    api.set({ checking: true });
+    drawList(api);
+    try {
+      api.set(await checkChain());
+    } finally {
+      api.set({ checking: false });
+      drawList(api);
+    }
+    document.querySelector(".e-chain [data-act=check]")?.focus({ preventScroll: true });
+    api.say(chainWords(api.state.chain, api.state.total).title);
   },
   files(_, __, api) {
     api.set({ files: undefined });

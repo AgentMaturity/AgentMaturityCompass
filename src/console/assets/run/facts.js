@@ -4,6 +4,7 @@ const titles = { READ_ONLY: "Read files", WRITE_LOW: "Write a small change", WRI
 export const action = kind => Object.hasOwn(titles, kind) ? titles[kind] : kind;
 /** What the lanes say together, in one sentence: "" when a lane is missing or unknown, or when this agent may do more than read. */
 export function inShort(rows) {
+  if (rows.length > 0 && rows.every(r => r.noTool)) return "This agent uses no tools. It gives advice only.";
   const happens = { own: "runs", dry: "simulated" }, words = { never: "blocked", dry: "only tried out" };
   const [read, ...rest] = Object.keys(titles).map(kind => rows.find(r => r.actionClass === kind))
     .map(r => r?.afterYes == null || !happens[r.lane] || happens[r.lane] === r.afterYes ? r?.lane : "unknown");
@@ -19,9 +20,11 @@ export function after(row) {
 }
 export function boardRows(rules) {
   const lanes = { runs: "own", "asks a person": "ask", blocked: "never", "dry run": "dry" };
-  return (rules?.outcomes ?? []).map(row => ({ ...row, name: action(row.actionClass),
-    lane: row.afterYes === "refused" ? "never" : row.afterYes === "simulated" ? "dry" : lanes[row.outcome] || "unknown"
-  }));
+  return (rules?.outcomes ?? []).map(row => rules.planned && !row.tools?.some(tool => rules.planned.includes(tool))
+    ? { actionClass: row.actionClass, name: action(row.actionClass), lane: "never", noTool: true, outcome: "blocked", afterYes: "refused",
+      sentence: "The Setup of this agent gives it no tool of this kind." }
+    : { ...row, name: action(row.actionClass),
+      lane: row.afterYes === "refused" ? "never" : row.afterYes === "simulated" ? "dry" : lanes[row.outcome] || "unknown" });
 }
 export function version(s,p) {
   if (!p) return "House rules";

@@ -15,7 +15,7 @@ export function hookExample(event: NativeCommandHookEvent, workspace: string, to
 /** The files of that action: the made-up one before it, and none afterwards, because nothing was written. */
 export function exampleFiles(event: NativeCommandHookEvent, workspace: string, tool: string): readonly string[] | undefined {
   if (event === "PostToolUse") return [];
-  const files = event === "PreToolUse" || event === "PermissionRequest" ? filesBefore(workspace, { name: tool, arguments: { path: "hooks-test.txt" } }) : undefined;
+  const files = event === "PreToolUse" || event === "PermissionRequest" ? filesBefore(workspace, { name: tool, agentId: "", arguments: { path: "hooks-test.txt" } }) : undefined;
   return files !== undefined && "refused" in files ? undefined : files;
 }
 

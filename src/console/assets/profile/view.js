@@ -125,7 +125,7 @@ export const acts = {
       }
       if (!await stillHere(api)) return;
       api.ask("Pair another device", html`Keep this code private. On the other device, open the sign-in page for this workspace.
-        Choose Advanced: pairing code and enter <strong>${created.code}</strong>. It expires on ${time(created.expiresTs)}.`, close("Done"));
+        Press More ways to sign in and enter <strong>${created.code}</strong>. It expires on ${time(created.expiresTs)}.`, close("Done"));
     } catch (error) {
       api.toast(error.status === 400 ? "Check that LAN mode is on and requires pairing, then try again." : issue(error), { stay: true });
     } finally { api.set({ saving: false }); }

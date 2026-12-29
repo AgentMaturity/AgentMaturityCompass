@@ -27,7 +27,7 @@ const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_S
   "INSTRUCTION_FILE_CHANGED", "INSTRUCTION_FILE_NOT_CHANGED", "INSTRUCTION_FILE_SWITCHED", "INSTRUCTION_FILE_NOT_SWITCHED"]);
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
-  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
+  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "OWN_YES_FOR_TOOL_PROGRAMS_STARTED", "OWN_YES_FOR_TOOL_PROGRAMS_CHANGED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
   "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED", "EDITOR_QUESTIONS_ALLOWED", "EDITOR_QUESTIONS_ENDED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
@@ -41,6 +41,18 @@ export function agentActivity(event: string, meta: Fields): RecordKind | null {
   if (meta.source === "ops" || type.startsWith("KILL_SWITCH")) return null;
   const kind = kindOf(type, meta);
   return kind === "action" || kind === "chat" || requests.has(type) ? kind : null;
+}
+
+const knocks = /^(?:TOOL_CALL|TOOLHUB_GOVERNED_CALL|ACTION_DISPATCH|MANAGED_MODEL|KILL_SWITCH|AGENT_RULES|REQUEST_FIELD|GATEWAY|NETWORK|BRIDGE|LEASE|ACP_DELEGATE|PROGRAM_PERMISSION|RESIDENCY_ROUTE|DATA_FLOW|PROTECTED_DATA_EGRESS)_(?:\w+_)?(?:DENIED|REFUSED|BLOCKED)$/;
+/**
+ * A step of an agent that did not run, or a request of its program that AMC did not let through: the rules or a person said no. Every
+ * number of refusals counts these. It leaves out the other rows of a refused step in a chat, a notice of AMC that could not go out, and
+ * an answer that the AI itself refused.
+ */
+export function refusedStep(type: string, meta: Fields, inChat: boolean): boolean {
+  if (type === "tool/result") return meta.denied === true || meta.outcome === "DENIED";
+  if (inChat) return false;
+  return meta.controlSchemaVersion !== undefined || meta.approvalControlSchemaVersion !== undefined ? meta.decision === "deny" : knocks.test(type);
 }
 
 export function kindOf(type: string, meta: Fields): RecordKind {
@@ -184,6 +196,8 @@ export const sentences: Readonly<Record<string, string>> = {
   OWN_YES_FOR_WEB_PAGES_STARTED: "An owner began to change how many people have to say yes to a web page or a search.",
   OWN_YES_FOR_WEB_PAGES_CHANGED: "An owner changed how many people have to say yes to a web page or a search.",
   OWN_YES_FOR_WEB_PAGES_KEPT: "An owner kept the rule that one yes is enough to open a web page.",
+  OWN_YES_FOR_TOOL_PROGRAMS_STARTED: "An owner began to change how many people have to say yes to a tool of a tool program.",
+  OWN_YES_FOR_TOOL_PROGRAMS_CHANGED: "An owner changed how many people have to say yes to a tool of a tool program.",
   AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
   SETTINGS_CHANGED: "An owner changed the settings of the workspace.",
   SETTINGS_NOT_CHANGED: "AMC could not finish a change of the settings of the workspace.",
@@ -300,6 +314,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "PASSPORT_POLICY_CONFIGURED": "The rules for agent passports were set.",
   "PROMPT_SCHEDULER_CONFIGURED": "The times for checking prompts were set.",
   "TOOLHUB_GOVERNED_CALL_DENIED": "The rules of the agent did not allow an action.",
+  "ACTION_DISPATCH_DENIED": "AMC did not let an action begin.",
   "GATEWAY_OPERATION_DENIED": "AMC refused a request at the gateway.",
   "GATEWAY_PAYLOAD_TOO_LARGE": "A request was too large for the gateway.",
   "GUARD_CHECK": "AMC recorded a rule check.",

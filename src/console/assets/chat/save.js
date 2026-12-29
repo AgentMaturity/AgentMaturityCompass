@@ -12,11 +12,13 @@ import { menu } from "./menus.js";
 import { canForget, chatFile, signedRecord } from "./server.js";
 import { answerText } from "./talk.js";
 import { clock, over } from "./turns.js";
+import { wordFile } from "./wordFile.js";
 
 const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 /** A name that every system takes for a file. */
 const fileName = (name, kind) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.${kind}`;
-const TYPES = { md: "text/markdown", txt: "text/plain", html: "text/html", json: "application/json" };
+const WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const TYPES = { docx: WORD, md: "text/markdown", txt: "text/plain", html: "text/html", json: "application/json" };
 export function saveText(name, text, kind = "md", type = TYPES[kind]) {
   const href = URL.createObjectURL(new Blob([text], { type }));
   const link = Object.assign(document.createElement("a"), { download: fileName(name, kind), href });
@@ -35,6 +37,7 @@ function ways(_, button, api) {
   const recorded = document.documentElement.dataset.depth === "pro" && !task.helperId && (task.terminal || task.sessionId);
   menu(api, beside, "Save this chat", html`${line("file", "Text (Markdown)", { act: "save-text", text: "To read, and to use in other programs" })}
     ${line("save", "Print or save as PDF", { act: "save-print", text: "All questions and answers" })}
+    ${line("edit", "Save as a Word file", { act: "save-chat-word", text: "To go on writing in Word or Pages" })}
     ${recorded && html`${canForget(api.state.sorted) && line("lock", "Every word, for somebody who checks it", { act: "save-ask", val: "words", text: "With the signed record" })}
     ${line("evidence", "The signed record without the words", { act: "save-ask", val: "record", text: "Shows whether somebody changed it" })}`}`, "c-right");
 }
@@ -46,11 +49,24 @@ function asText(_, __, api) {
   saveText(name, `# ${name}\n\n${parts.join("\n\n---\n\n")}\n`);
 }
 
-function toPrint(_, __, api) {
-  const { turns, task } = now(api.state), plain = (words) => html`<bdi class="c-plain">${words}</bdi>`;
-  api.show(html`<article class="paper words c-page c-whole" tabindex="0" aria-label="The whole chat"><h1>${nameNow(api)}</h1>${turns.map((turn) =>
+const plain = (words) => html`<bdi class="c-plain">${words}</bdi>`;
+function wholeChat(api) {
+  const { turns, task } = now(api.state);
+  return html`<h1 data-named>${nameNow(api)}</h1>${turns.map((turn) =>
     html`<section><h2>You</h2>${plain(turn.you)}${[...turn.files, ...turn.pictures.map(({ type }) => (type === "audio" ? "Audio" : "A picture"))].map((file) => html`<p class="c-from-chat">${ico("file", 16)}<span>${file}</span></p>`)}
-      <h2>${writer(turn, task)}${turn.at && `, ${clock(turn.at)}`}</h2>${!turn.say ? html`<p>${NO_ANSWER}</p>` : task.helperId ? plain(turn.say) : answerText(turn)}</section>`)}</article>
+      <h2>${writer(turn, task)}${turn.at && `, ${clock(turn.at)}`}</h2>${!turn.say ? html`<p>${NO_ANSWER}</p>` : task.helperId ? plain(turn.say) : answerText(turn)}</section>`)}`;
+}
+
+/** A Word file of one answer, or of the whole chat. The headings of an answer stand below the ones of the chat. */
+function asWord(index, _, api) {
+  const { turns, task } = now(api.state), turn = turns[index];
+  const file = turn ? wordFile(task.helperId ? plain(turn.say) : answerText(turn)) : wordFile(wholeChat(api), { under: 2 });
+  api.shut();
+  saveText(nameNow(api), file, "docx");
+}
+
+function toPrint(_, __, api) {
+  api.show(html`<article class="paper words c-page c-whole" tabindex="0" aria-label="The whole chat">${wholeChat(api)}</article>
     <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
   { label: "The whole chat as a page", look: "c-sheet" });
 }
@@ -92,4 +108,4 @@ async function go(what, _, api) {
     <div class="actions">${btn("Close", { act: "amc-shut" })}</div>`, { label: "The file is saved", look: "ask" });
 }
 
-export const saveActs = { "save-chat": ways, "save-text": asText, "save-print": toPrint, "save-ask": first, "save-go": go };
+export const saveActs = { "save-chat": ways, "save-text": asText, "save-print": toPrint, "save-word": asWord, "save-chat-word": asWord, "save-ask": first, "save-go": go };
