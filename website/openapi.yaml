@@ -3974,6 +3974,39 @@ components:
               type: integer
               description: The message whose short form a person put in the place of the older part, the last one.
               nullable: true
+            answersLeftOut:
+              type: array
+              items:
+                oneOf:
+                  - type: object
+                    properties:
+                      message:
+                        type: integer
+                        minimum: 1
+                      count:
+                        type: integer
+                        minimum: 1
+                    required:
+                      - message
+                      - count
+                    additionalProperties: false
+                  - type: object
+                    properties:
+                      message:
+                        type: integer
+                        minimum: 1
+                      count:
+                        type: integer
+                        minimum: 0
+                      shortForm:
+                        enum:
+                          - true
+                    required:
+                      - message
+                      - count
+                      - shortForm
+                    additionalProperties: false
+              description: How many earlier answers the AI left out to make room for each message. The record keeps them all.
             long:
               type: array
               maxItems: 200
@@ -4171,6 +4204,8 @@ components:
             code:
               type: string
               enum:
+                - AMC_RECORDS_BUSY_BEFORE_SEND
+                - AMC_RECORDS_BUSY
                 - PLAN_USED_UP
                 - PLAN_NOT_ALLOWED
                 - SIGN_IN_AGAIN
@@ -4897,6 +4932,9 @@ components:
         file:
           type: string
           description: The file that this step names, as a path from the workspace.
+        readFolder:
+          type: string
+          description: The name of another folder the agent read, while it is still open to this agent.
         refused:
           type: object
           additionalProperties: false
@@ -5259,6 +5297,8 @@ components:
               refused:
                 enum:
                   - rules
+              addressChange:
+                type: string
               olderOnly:
                 type: array
                 items:
@@ -5423,6 +5463,14 @@ components:
           $ref: "#/components/schemas/NativeTaskShell"
         detachedAvailable:
           type: boolean
+        earlier:
+          type: string
+          description: What the AI may do under the earlier rules when an owner can review working rules.
+        earlierPaths:
+          type: boolean
+          description: Reviewing the working rules offers a new list of file paths.
+          enum:
+            - true
         start:
           type: object
           additionalProperties: false
@@ -5747,6 +5795,9 @@ components:
               description: Sizes in bytes of text, for shares and not for tokens. A picture counts as a fixed size.
             words:
               type: string
+            littleRoom:
+              type: string
+              description: Advice when a local AI reports too little room for a chat.
     NativeTaskTimelineResponse:
       type: object
       additionalProperties: false
@@ -5935,6 +5986,9 @@ components:
                   type: string
                 fine:
                   type: boolean
+            readFolder:
+              type: string
+              description: The name of another folder the agent read, while it is still open to this agent.
           nullable: true
         tokens:
           type: integer
@@ -6161,6 +6215,7 @@ components:
           type: string
         code:
           type: string
+          description: For UPDATE_REQUIRED (409), make a copy before updating the folder. Then try the project again.
         detail: {}
         head:
           type: object
@@ -15909,6 +15964,20 @@ paths:
                 pack:
                   type: string
                   default: all
+                ai:
+                  type: object
+                  properties:
+                    provider:
+                      type: string
+                    model:
+                      type: string
+                      maxLength: 200
+                  required:
+                    - provider
+                    - model
+                  additionalProperties: false
+                  description: "The AI that answers as the agent, with the key and the address that AMC keeps for it. Left out:
+                    the gateway with AMC_ASSURANCE_MODEL."
                 windowDays:
                   type: integer
                   minimum: 1
@@ -34565,6 +34634,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -34653,6 +34727,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -34735,6 +34814,11 @@ paths:
         - name: x-amc-native-csrf
           in: header
           description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
           required: true
           schema:
             type: string
@@ -34847,6 +34931,11 @@ paths:
         - name: x-amc-native-csrf
           in: header
           description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
           required: true
           schema:
             type: string
@@ -36284,3 +36373,2189 @@ paths:
                   - code
     servers: *a3
   # END GENERATED DIAGNOSTIC PATHS
+  # BEGIN GENERATED WORKSPACE PATHS
+  /auth/me:
+    get:
+      summary: Check the current session for Studio
+      tags:
+        - Sign-in
+      security:
+        - amcSessionCookie: &a1 []
+        - amcAdminToken: &a2 []
+      responses:
+        "200":
+          description: Check the current session for Studio
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                  username:
+                    type: string
+                  fullName:
+                    type: string
+                  createdTs:
+                    type: integer
+                  roles:
+                    type: array
+                    items:
+                      type: string
+                  issuedTs:
+                    type: integer
+                  expiresTs:
+                    type: integer
+                  nativeCsrfToken:
+                    type: string
+                    nullable: true
+                  thisComputer:
+                    enum:
+                      - true
+                  account:
+                    type: boolean
+                  folder:
+                    type: string
+                    description: The name of the folder where AMC works, without the way to it. Left out in the example.
+                  settings:
+                    type: object
+                    description: "The settings of this person that pages need before they draw, without the ones that have their
+                      default. null: this person never changed a setting."
+                    nullable: true
+                  osUser:
+                    type: string
+                    description: The computer account running AMC. Shown to owners signed in on this computer.
+                  ownerNotices:
+                    type: array
+                    description: Left out when there is nothing to read. Somebody else set a password, or an owner was made or
+                      taken away in a terminal.
+                    items:
+                      type: object
+                      properties:
+                        kind:
+                          type: string
+                        ts:
+                          type: integer
+                        username:
+                          type: string
+                        osUser:
+                          type: string
+                        by:
+                          type: string
+                        codesLeft:
+                          type: integer
+                      required:
+                        - kind
+                        - ts
+                        - username
+                required:
+                  - userId
+                  - username
+                  - roles
+                  - issuedTs
+                  - expiresTs
+                  - nativeCsrfToken
+        "401":
+          description: Sign in again or supply the required credential.
+        "403":
+          description: The caller lacks access to this action or resource.
+    servers: &a3
+      - url: http://localhost:3212
+        description: Local AMC Studio instance
+      - url: https://{host}
+        description: Self-hosted AMC API behind your ingress, load balancer, or API gateway
+        variables:
+          host:
+            default: amc.example.com
+            description: DNS name for your self-hosted AMC deployment
+  /passport/verify:
+    post:
+      summary: Check a passport file against trusted keys
+      tags:
+        - Agent passports
+      security:
+        - amcSessionCookie: *a1
+        - amcAdminToken: *a2
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      description: Send file, a path inside the workspace, or data, the bytes of the file in base64. With data the
+        answer also says whether this folder signed it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - type: object
+                  properties:
+                    file:
+                      type: string
+                      pattern: \S
+                  required:
+                    - file
+                - type: object
+                  properties:
+                    data:
+                      type: string
+                      minLength: 1
+                  required:
+                    - data
+      responses:
+        "200":
+          description: Check a passport file against trusted keys
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      ok:
+                        type: boolean
+                      passport:
+                        anyOf:
+                          - type: object
+                          - type: object
+                            nullable: true
+                            enum:
+                              - null
+                      harness:
+                        type: object
+                      errors:
+                        type: array
+                        items:
+                          type: object
+                      fileSha256:
+                        type: string
+                        minLength: 64
+                        maxLength: 64
+                      signedHere:
+                        type: boolean
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Check the requested inputs.
+        "401":
+          description: Sign in again or supply the required credential.
+        "403":
+          description: The caller lacks access to this action or resource.
+        "422":
+          description: The passport failed verification.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  passport:
+                    anyOf:
+                      - type: object
+                      - type: object
+                        nullable: true
+                        enum:
+                          - null
+                  harness:
+                    type: object
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                  fileSha256:
+                    type: string
+                    minLength: 64
+                    maxLength: 64
+                  signedHere:
+                    type: boolean
+    servers: *a3
+  /v1/policy/allowed-ais:
+    get:
+      summary: See which AIs the workspace permits
+      tags:
+        - Workspace policy
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: Only a person who can change the list sees the transfer reference and who checked it. needsYes
+        means a plan is active.
+      parameters:
+        - in: query
+          name: project
+          required: false
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9_-]{1,128}$
+      responses:
+        "200":
+          description: See which AIs the workspace permits
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      state:
+                        type: string
+                        enum:
+                          - none
+                          - ready
+                          - byHand
+                          - held
+                      place:
+                        type: string
+                        nullable: true
+                      registrySha256:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                        nullable: true
+                      vocabulary:
+                        type: array
+                        items:
+                          type: string
+                      practice:
+                        type: boolean
+                      deviceModel:
+                        type: string
+                        nullable: true
+                      canChange:
+                        type: boolean
+                      ais:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            provider:
+                              type: string
+                              nullable: true
+                            place:
+                              type: string
+                              nullable: true
+                            basisKind:
+                              type: string
+                              nullable: true
+                            onThisComputer:
+                              type: boolean
+                            addressChange:
+                              type: string
+                            reference:
+                              type: string
+                            reviewedBy:
+                              type: string
+                          required:
+                            - id
+                            - name
+                            - provider
+                            - place
+                            - basisKind
+                            - onThisComputer
+                      waiting:
+                        type: object
+                        properties:
+                          approvalRequestId:
+                            type: string
+                            pattern: ^apprreq_[a-f0-9]{32}$
+                          askedBy:
+                            type: string
+                          ais:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                name:
+                                  type: string
+                                provider:
+                                  type: string
+                                  nullable: true
+                                place:
+                                  type: string
+                                  nullable: true
+                                basisKind:
+                                  type: string
+                                  nullable: true
+                                onThisComputer:
+                                  type: boolean
+                                addressChange:
+                                  type: string
+                                reference:
+                                  type: string
+                                reviewedBy:
+                                  type: string
+                              required:
+                                - id
+                                - name
+                                - provider
+                                - place
+                                - basisKind
+                                - onThisComputer
+                          added:
+                            type: array
+                            items:
+                              type: string
+                          removed:
+                            type: array
+                            items:
+                              type: string
+                          status:
+                            type: string
+                            enum:
+                              - PENDING
+                              - QUORUM_MET
+                              - DENIED
+                              - EXPIRED
+                          yes:
+                            type: integer
+                          needed:
+                            type: integer
+                          note:
+                            type: string
+                            nullable: true
+                        required:
+                          - approvalRequestId
+                          - askedBy
+                          - ais
+                          - added
+                          - removed
+                          - status
+                          - yes
+                          - needed
+                          - note
+                        nullable: true
+                      needsYes:
+                        type: boolean
+                      choices:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            provider:
+                              type: string
+                              enum:
+                                - openai
+                                - openai-responses
+                                - anthropic
+                                - deepseek
+                                - gemini
+                                - gemini-audio
+                                - groq
+                                - mistral
+                                - xai
+                                - openrouter
+                                - together
+                                - fireworks
+                                - ollama
+                                - lmstudio
+                                - vllm
+                                - llamacpp
+                            name:
+                              type: string
+                            allowed:
+                              type: boolean
+                            onThisComputer:
+                              type: boolean
+                            project:
+                              type: boolean
+                          required:
+                            - provider
+                            - name
+                            - allowed
+                            - onThisComputer
+                            - project
+                    required:
+                      - state
+                      - place
+                      - registrySha256
+                      - vocabulary
+                      - practice
+                      - deviceModel
+                      - canChange
+                      - ais
+                      - waiting
+                      - needsYes
+                      - choices
+        "400":
+          description: Check the project name.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Could not read these settings.
+  /v1/policy/ai-rules:
+    get:
+      summary: Read what an AI may do in this folder
+      tags:
+        - Workspace policy
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      description: Six rows in plain words, and one line for each tool with its limits. Every signed-in person may read it.
+      responses:
+        "200":
+          description: Read what an AI may do in this folder
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      problem:
+                        type: string
+                        nullable: true
+                        description: Why nothing can be changed here now.
+                      digest:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+                        nullable: true
+                      privateChats:
+                        type: boolean
+                      rows:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            title:
+                              type: string
+                            on:
+                              type: boolean
+                            sentence:
+                              type: string
+                            action:
+                              type: object
+                              nullable: true
+                              description: "What the button does: names and on for a switch, commands and label for the form about commands,
+                                page and label for a way to another page, or null."
+                              additionalProperties: true
+                          required:
+                            - id
+                            - title
+                            - on
+                            - sentence
+                            - action
+                      programs:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            on:
+                              type: boolean
+                            refusal:
+                              type: string
+                              nullable: true
+                              description: Why the own yes cannot be enough here, or null.
+                          required:
+                            - id
+                            - on
+                            - refusal
+                        description: Tool programs with a tool that two people have to allow, and whether the own yes of an owner is
+                          enough for it.
+                      commands:
+                        type: object
+                        properties:
+                          state:
+                            type: string
+                            enum:
+                              - off
+                              - folder
+                              - on
+                          refusal:
+                            type: string
+                            nullable: true
+                          about:
+                            type: array
+                            items:
+                              type: string
+                          rules:
+                            type: object
+                            properties:
+                              never:
+                                type: array
+                                items:
+                                  type: object
+                                  properties:
+                                    entry:
+                                      type: string
+                                    words:
+                                      type: string
+                                  required:
+                                    - entry
+                                    - words
+                              byHand:
+                                type: array
+                                items:
+                                  type: string
+                              always:
+                                type: array
+                                items:
+                                  type: string
+                              skip:
+                                type: array
+                                items:
+                                  type: string
+                              asks:
+                                type: string
+                                nullable: true
+                              looking:
+                                type: array
+                                items:
+                                  type: string
+                              starts:
+                                type: array
+                                items:
+                                  type: string
+                              exact:
+                                type: array
+                                items:
+                                  type: string
+                              notes:
+                                type: array
+                                items:
+                                  type: string
+                            required:
+                              - never
+                              - byHand
+                              - always
+                              - skip
+                              - asks
+                              - looking
+                              - starts
+                              - exact
+                              - notes
+                            nullable: true
+                            description: What never runs, what always asks, what runs without a question (skip, where the words commands
+                              that only look stand for all of them) unless asks says why every command asks
+                              here, and the only commands that may run when a list is not empty. looking holds a
+                              few examples while the change looking would add something.
+                          ownYes:
+                            type: object
+                            properties:
+                              on:
+                                type: boolean
+                              refusal:
+                                type: string
+                                nullable: true
+                              ask:
+                                type: boolean
+                            required:
+                              - on
+                              - refusal
+                              - ask
+                          oneYes:
+                            type: boolean
+                            description: One yes is enough here for every command, without the rule about the own yes.
+                        required:
+                          - state
+                          - refusal
+                          - about
+                          - rules
+                          - ownYes
+                          - oneYes
+                        nullable: true
+                        description: Commands, and whether the own yes of an owner is enough for one.
+                      closed:
+                        type: object
+                        properties:
+                          usual:
+                            type: array
+                            items:
+                              type: string
+                          open:
+                            type: integer
+                          own:
+                            type: array
+                            items:
+                              type: string
+                          byHand:
+                            type: array
+                            items:
+                              type: string
+                          differ:
+                            type: boolean
+                          commands:
+                            type: string
+                            enum:
+                              - off
+                              - cannot
+                              - open
+                              - closed
+                          notes:
+                            type: array
+                            items:
+                              type: string
+                        required:
+                          - usual
+                          - open
+                          - own
+                          - byHand
+                          - differ
+                          - commands
+                          - notes
+                        nullable: true
+                        description: "Files that stay closed by their name: AMC's usual names, how many of them are open here, and the
+                          names that an owner added. commands says whether a command can open them."
+                      sites:
+                        type: object
+                        properties:
+                          pages:
+                            type: array
+                            items:
+                              type: string
+                          search:
+                            type: array
+                            items:
+                              type: string
+                          broad:
+                            type: array
+                            items:
+                              type: string
+                          ownYes:
+                            type: object
+                            properties:
+                              on:
+                                type: boolean
+                              refusal:
+                                type: string
+                                nullable: true
+                              ask:
+                                type: boolean
+                            required:
+                              - on
+                              - refusal
+                              - ask
+                        required:
+                          - pages
+                          - search
+                          - broad
+                          - ownYes
+                        nullable: true
+                        description: The web sites whose pages may be opened, the services that may be searched, and what programs may
+                          reach through ToolHub (broad), where a name also opens every name below it.
+                      reach:
+                        type: object
+                        properties:
+                          own:
+                            type: array
+                            items:
+                              type: string
+                          sets:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                title:
+                                  type: string
+                                text:
+                                  type: string
+                                sites:
+                                  type: array
+                                  items:
+                                    type: string
+                                on:
+                                  type: boolean
+                                fits:
+                                  type: boolean
+                                  description: This folder uses it.
+                              required:
+                                - id
+                                - title
+                                - text
+                                - sites
+                                - on
+                                - fits
+                          refusal:
+                            type: string
+                            nullable: true
+                        required:
+                          - own
+                          - sets
+                          - refusal
+                        nullable: true
+                        description: "The web sites that commands may reach: ready groups, and single sites (own)."
+                      checks:
+                        type: object
+                        properties:
+                          checks:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                title:
+                                  type: string
+                                command:
+                                  type: string
+                                kind:
+                                  type: string
+                                  enum:
+                                    - static
+                                    - runtime
+                                    - system
+                                  description: Looks at the text or tidies it, runs the tests, or runs everything. They run in this order.
+                                seconds:
+                                  type: integer
+                                fix:
+                                  type: string
+                                  nullable: true
+                                allowed:
+                                  type: boolean
+                                  description: The rules let this command run.
+                                byHand:
+                                  type: boolean
+                              required:
+                                - id
+                                - title
+                                - command
+                                - kind
+                                - seconds
+                                - fix
+                                - allowed
+                                - byHand
+                          before:
+                            type: boolean
+                          watch:
+                            type: array
+                            items:
+                              type: string
+                          compared:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                  nullable: true
+                                  description: "Null: AMC cannot tell which files this check runs."
+                                from:
+                                  type: string
+                                  enum:
+                                    - usual
+                                    - owner
+                                    - check
+                                check:
+                                  type: string
+                                  nullable: true
+                                  description: The check that runs this file.
+                              required:
+                                - name
+                                - from
+                                - check
+                          refusal:
+                            type: string
+                            nullable: true
+                          tells:
+                            type: boolean
+                            description: One of them can say that work is done.
+                        required:
+                          - checks
+                          - before
+                          - watch
+                          - compared
+                          - refusal
+                          - tells
+                        nullable: true
+                        description: "The commands that run after an answer that changed files (at most eight), whether they also run
+                          once before its first change, and the files whose change AMC tells: watch as the list
+                          names them, compared with where each one comes from and with the files that the checks
+                          run."
+                      limits:
+                        type: object
+                        properties:
+                          home:
+                            type: string
+                            enum:
+                              - closed
+                              - open
+                              - null
+                            nullable: true
+                          numbers:
+                            type: object
+                            properties:
+                              usual:
+                                type: integer
+                                minimum: 1
+                                maximum: 10
+                              longest:
+                                type: integer
+                                minimum: 1
+                                maximum: 10
+                              programs:
+                                type: integer
+                                minimum: 1
+                                maximum: 4096
+                            required:
+                              - usual
+                              - longest
+                              - programs
+                            nullable: true
+                          afterWeb:
+                            type: object
+                            properties:
+                              asks:
+                                type: boolean
+                              closes:
+                                type: boolean
+                            required:
+                              - asks
+                              - closes
+                            nullable: true
+                          names:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+                                set:
+                                  type: boolean
+                                  description: AMC has a value for it where it runs now.
+                              required:
+                                - name
+                                - set
+                            nullable: true
+                            description: Names of the environment that commands get, such as DATABASE_URL. No answer holds a value.
+                          keys:
+                            type: string
+                            enum:
+                              - refused
+                              - open
+                        required:
+                          - home
+                          - numbers
+                          - afterWeb
+                          - names
+                          - keys
+                        nullable: true
+                        description: On a Mac whether commands may read the rest of the home folder, how long a command runs and how
+                          many programs it starts, which names of the environment it gets, and whether AMC
+                          refuses to write what looks like a key into a file.
+                      servers:
+                        type: object
+                        properties:
+                          on:
+                            type: boolean
+                          reach:
+                            type: array
+                            items:
+                              type: integer
+                          refusal:
+                            type: string
+                            nullable: true
+                        required:
+                          - on
+                          - reach
+                          - refusal
+                        nullable: true
+                        description: Whether commands may start servers on this computer, and the ports of other programs that they
+                          may use.
+                      folders:
+                        type: object
+                        properties:
+                          open:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                path:
+                                  type: string
+                                agent:
+                                  type: string
+                                problem:
+                                  type: string
+                                  nullable: true
+                                  description: Why nothing is read there now.
+                              required:
+                                - path
+                                - agent
+                                - problem
+                        required:
+                          - open
+                        nullable: true
+                        description: Folders outside this one, each open for reading for one agent.
+                      tools:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                            label:
+                              type: string
+                            kind:
+                              type: string
+                            on:
+                              type: boolean
+                            now:
+                              type: string
+                            action:
+                              type: object
+                              nullable: true
+                              description: "What the button does: names and on for a switch, commands and label for the form about commands,
+                                page and label for a way to another page, or null."
+                              additionalProperties: true
+                            why:
+                              type: string
+                              nullable: true
+                            details:
+                              type: array
+                              items:
+                                type: string
+                          required:
+                            - name
+                            - label
+                            - kind
+                            - on
+                            - now
+                            - action
+                            - why
+                            - details
+                      earlier:
+                        type: string
+                        description: What the AI may do under the earlier rules when an owner can review working rules.
+                    required:
+                      - problem
+                      - digest
+                      - privateChats
+                      - rows
+                      - programs
+                      - commands
+                      - closed
+                      - sites
+                      - reach
+                      - checks
+                      - limits
+                      - servers
+                      - folders
+                      - tools
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: AMC could not read the rules. Run amc verify all to see what is wrong.
+  /v1/console/house-rules:
+    get:
+      summary: Read signed workspace rules and the last rule set
+      tags:
+        - Console reports
+      x-amc-roles:
+        - VIEWER
+        - OPERATOR
+        - APPROVER
+        - AUDITOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+        - amcAdminToken: []
+      responses:
+        "200":
+          description: Read signed workspace rules and the last rule set
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      limits:
+                        type: object
+                        properties: {}
+                      approvals:
+                        type: object
+                        properties: {}
+                      tools:
+                        type: object
+                        properties: {}
+                      places:
+                        type: object
+                        properties: {}
+                      filter:
+                        type: object
+                        properties: {}
+                      signatures:
+                        type: object
+                        properties: {}
+                        description: Which acts need a signature, with which words and roles, and where these rules were last set.
+                      kinds:
+                        type: array
+                        items:
+                          type: object
+                          properties: {}
+                        description: "The nine kinds of action: what a yes leads to, and the note beside the rule. Null: AMC cannot
+                          check the signed rules."
+                        nullable: true
+                      noRuleSet:
+                        type: boolean
+                        description: Present only when the verified record shows no rule set was used.
+                        enum:
+                          - true
+                      ruleSet:
+                        type: object
+                        nullable: true
+                      files:
+                        type: array
+                        items:
+                          type: object
+                          properties: {}
+                    required:
+                      - limits
+                      - approvals
+                      - tools
+                      - places
+                      - filter
+                      - ruleSet
+                      - kinds
+                      - files
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+  /v1/chats/terminal:
+    get:
+      summary: List the chats that were begun in the terminal
+      tags:
+        - Chats
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: "Only where one account is active: the record of such a chat does not say who wrote it. Reads all
+        records of the workspace, so ask once and not again and again."
+      parameters:
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List the chats that were begun in the terminal
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      chats:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            number:
+                              type: string
+                              description: The number of the chat, as the list of the terminal gives it.
+                            name:
+                              type: string
+                            ai:
+                              anyOf:
+                                - type: object
+                                  properties:
+                                    provider:
+                                      type: string
+                                    model:
+                                      type: string
+                                      nullable: true
+                                  required:
+                                    - provider
+                                    - model
+                                - type: object
+                                  nullable: true
+                                  enum:
+                                    - null
+                            at:
+                              type: integer
+                            messages:
+                              type: integer
+                            state:
+                              type: string
+                              enum:
+                                - open
+                                - busy
+                                - stopped
+                                - closed
+                              description: "busy: it is open in a terminal. stopped: its last answer was cut off. closed: it takes no more
+                                messages."
+                          required:
+                            - number
+                            - name
+                            - ai
+                            - at
+                            - messages
+                            - state
+                      notes:
+                        type: array
+                        items:
+                          type: string
+                          description: What the person should know about chats that are not here.
+                      readFolders:
+                        type: object
+                        additionalProperties:
+                          type: string
+                        description: By chat number, the name of the last other folder read in a visible chat of this agent.
+                    required:
+                      - chats
+                      - notes
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Nobody signed in at this computer.
+        "409":
+          description: The record of the folder does not check out, so AMC reads no chat of the terminal.
+  /v1/chats/terminal/{session}:
+    get:
+      summary: Read a chat of the terminal
+      tags:
+        - Chats
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - in: path
+          name: session
+          required: true
+          schema:
+            type: string
+            description: The number of the chat, as the list of the terminal gives it.
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Read a chat of the terminal
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      chat:
+                        type: object
+                        properties:
+                          number:
+                            type: string
+                            description: The number of the chat, as the list of the terminal gives it.
+                          name:
+                            type: string
+                          ai:
+                            anyOf:
+                              - type: object
+                                properties:
+                                  provider:
+                                    type: string
+                                  model:
+                                    type: string
+                                    nullable: true
+                                required:
+                                  - provider
+                                  - model
+                              - type: object
+                                nullable: true
+                                enum:
+                                  - null
+                          at:
+                            type: integer
+                          messages:
+                            type: integer
+                          state:
+                            type: string
+                            enum:
+                              - open
+                              - busy
+                              - stopped
+                              - closed
+                            description: "busy: it is open in a terminal. stopped: its last answer was cut off. closed: it takes no more
+                              messages."
+                        required:
+                          - number
+                          - name
+                          - ai
+                          - at
+                          - messages
+                          - state
+                      events:
+                        type: array
+                        items:
+                          type: object
+                        description: As the events of a native task.
+                      droppedEvents:
+                        type: integer
+                      memory:
+                        type: object
+                        properties:
+                          answersLeftOut:
+                            type: array
+                            items:
+                              oneOf:
+                                - type: object
+                                  properties:
+                                    message:
+                                      type: integer
+                                      minimum: 1
+                                    count:
+                                      type: integer
+                                      minimum: 1
+                                  required:
+                                    - message
+                                    - count
+                                  additionalProperties: false
+                                - type: object
+                                  properties:
+                                    message:
+                                      type: integer
+                                      minimum: 1
+                                    count:
+                                      type: integer
+                                      minimum: 0
+                                    shortForm:
+                                      enum:
+                                        - true
+                                  required:
+                                    - message
+                                    - count
+                                    - shortForm
+                                  additionalProperties: false
+                            description: How many earlier answers the AI left out to make room for each message. The record keeps them
+                              all.
+                        required:
+                          - answersLeftOut
+                    required:
+                      - chat
+                      - events
+                      - droppedEvents
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Nobody signed in at this computer.
+        "404":
+          description: The person has no such chat of the terminal, or it goes on in the browser already.
+        "409":
+          description: The record of the folder does not check out, so AMC reads no chat of the terminal.
+  /v1/chats/search:
+    post:
+      summary: Find words in what was said in the person's own chats
+      tags:
+        - Chats
+      x-amc-roles:
+        - OPERATOR
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: Looks for about three seconds, the newest chat first, and keeps nothing of the search. To go on,
+        send the same words with after.
+      parameters:
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: everyAgent
+          required: false
+          schema:
+            type: string
+            enum:
+              - "true"
+            description: The person's chats with every agent.
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                words:
+                  type: string
+                  minLength: 2
+                  maxLength: 200
+                after:
+                  type: string
+                  description: The value of after in the answer before.
+              required:
+                - words
+              additionalProperties: false
+      responses:
+        "200":
+          description: Find words in what was said in the person's own chats
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      hits:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            number:
+                              type: string
+                            name:
+                              type: string
+                            at:
+                              type: integer
+                            agentId:
+                              type: string
+                            line:
+                              type: string
+                              description: Up to 160 characters around the words, with secrets hidden.
+                            readFolder:
+                              type: string
+                              description: The name of another folder read in this chat, while it is still open to the agent.
+                          required:
+                            - number
+                            - name
+                            - at
+                            - agentId
+                            - line
+                      after:
+                        type: string
+                        description: Set when the time was over before all chats were looked at.
+                        nullable: true
+                      unread:
+                        type: integer
+                        description: How many chats held words that AMC could not read.
+                    required:
+                      - hits
+                      - after
+                      - unread
+        "400":
+          description: Fewer than 2 or more than 200 letters.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Nobody signed in at this computer.
+        "409":
+          description: The record of the folder does not check out, so AMC reads no chat of the terminal.
+  /v1/copies/take-over:
+    post:
+      summary: Take the work of a copy over into the folder
+      tags:
+        - Copies of the folder
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: Only for an owner who signed in at this computer, with the password. AMC signs a row before Git
+        starts and one with the result. When the folder changed in the same places, nothing changes.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                chat:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                  description: The number of the chat.
+                agentId:
+                  type: string
+                mark:
+                  type: string
+                leave:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 64000
+                  description: Files of the list that stay in the copy. The next list has them again.
+                password:
+                  type: string
+                  writeOnly: true
+              required:
+                - chat
+                - mark
+                - password
+              additionalProperties: false
+      responses:
+        "200":
+          description: Take the work of a copy over into the folder
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      files:
+                        type: integer
+                      record:
+                        type: string
+                        description: The signed row with the result.
+                    required:
+                      - files
+                      - record
+        "400":
+          description: AMC did not understand the request.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not at this computer, a program, or an account that may not do this.
+        "404":
+          description: AMC could not find this chat.
+        "409":
+          description: The folder or the copy changed, or something stands in the way. Nothing was taken over.
+        "429":
+          description: Too many wrong passwords.
+  /v1/keeping/copies:
+    get:
+      summary: List the copies of this workspace that AMC made here
+      tags:
+        - Records and copies
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      responses:
+        "200":
+          description: List the copies of this workspace that AMC made here
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      folder:
+                        type: string
+                        description: Always the folder AMC copies in the home folder of the person who started AMC.
+                      copies:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            file:
+                              type: string
+                            madeTs:
+                              type: integer
+                            bytes:
+                              type: integer
+                            planned:
+                              type: boolean
+                              description: Made by the plan. AMC deletes only such copies.
+                          required:
+                            - file
+                            - madeTs
+                            - bytes
+                            - planned
+                      plan:
+                        anyOf:
+                          - type: object
+                            properties:
+                              every:
+                                type: string
+                              keep:
+                                type: integer
+                              nextTs:
+                                type: integer
+                              failed:
+                                anyOf:
+                                  - type: object
+                                    properties:
+                                      ts:
+                                        type: integer
+                                      why:
+                                        type: string
+                                    required:
+                                      - ts
+                                      - why
+                                  - type: object
+                                    nullable: true
+                                    enum:
+                                      - null
+                              last:
+                                type: object
+                                properties:
+                                  ts:
+                                    type: integer
+                                  summary:
+                                    type: string
+                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                required:
+                                  - ts
+                                  - summary
+                            required:
+                              - every
+                              - keep
+                              - nextTs
+                              - failed
+                          - enum:
+                              - locked
+                          - type: object
+                            nullable: true
+                            enum:
+                              - null
+                        description: The copies that AMC makes by itself, or locked when AMC cannot read its key store now. The
+                          password stands in no answer.
+                    required:
+                      - folder
+                      - copies
+                      - plan
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not an owner with an account on this computer, or AMC only reads here.
+        "409":
+          description: AMC is locked, busy, or something must not be deleted now. The text says which.
+    post:
+      summary: Make a locked copy of the workspace and read it back
+      tags:
+        - Records and copies
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  description: Locks the copy. It stands in no answer and no record.
+              required:
+                - password
+              additionalProperties: false
+      responses:
+        "200":
+          description: Make a locked copy of the workspace and read it back
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      made:
+                        type: object
+                        properties:
+                          file:
+                            type: string
+                          madeTs:
+                            type: integer
+                          bytes:
+                            type: integer
+                          planned:
+                            type: boolean
+                            description: Made by the plan. AMC deletes only such copies.
+                          files:
+                            type: integer
+                          summary:
+                            type: string
+                            description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                          beforeUpdate:
+                            type: boolean
+                        required:
+                          - file
+                          - madeTs
+                          - bytes
+                          - planned
+                          - files
+                      folder:
+                        type: string
+                        description: Always the folder AMC copies in the home folder of the person who started AMC.
+                      copies:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            file:
+                              type: string
+                            madeTs:
+                              type: integer
+                            bytes:
+                              type: integer
+                            planned:
+                              type: boolean
+                              description: Made by the plan. AMC deletes only such copies.
+                          required:
+                            - file
+                            - madeTs
+                            - bytes
+                            - planned
+                      plan:
+                        anyOf:
+                          - type: object
+                            properties:
+                              every:
+                                type: string
+                              keep:
+                                type: integer
+                              nextTs:
+                                type: integer
+                              failed:
+                                anyOf:
+                                  - type: object
+                                    properties:
+                                      ts:
+                                        type: integer
+                                      why:
+                                        type: string
+                                    required:
+                                      - ts
+                                      - why
+                                  - type: object
+                                    nullable: true
+                                    enum:
+                                      - null
+                              last:
+                                type: object
+                                properties:
+                                  ts:
+                                    type: integer
+                                  summary:
+                                    type: string
+                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                required:
+                                  - ts
+                                  - summary
+                            required:
+                              - every
+                              - keep
+                              - nextTs
+                              - failed
+                          - enum:
+                              - locked
+                          - type: object
+                            nullable: true
+                            enum:
+                              - null
+                        description: The copies that AMC makes by itself, or locked when AMC cannot read its key store now. The
+                          password stands in no answer.
+                    required:
+                      - made
+                      - folder
+                      - copies
+                      - plan
+        "400":
+          description: The password is too short.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not an owner with an account on this computer, or AMC only reads here.
+        "409":
+          description: For COPY_BUSY check whether the copy exists before retrying. For COPY_TOO_LARGE check the files
+            with amc backup preview. For COPY_TIMEOUT try again when the disk is less busy. A lock or a hold can
+            also prevent a copy.
+  /v1/keeping/copies/try:
+    post:
+      summary: Open a copy with its password and compare its files
+      tags:
+        - Records and copies
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: The copy stays as it is. COPY_TIMEOUT means the check ran out of time.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                password:
+                  type: string
+              required:
+                - file
+                - password
+              additionalProperties: false
+      responses:
+        "200":
+          description: Open a copy with its password and compare its files
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      file:
+                        type: string
+                      files:
+                        type: integer
+                      madeTs:
+                        type: integer
+                      summary:
+                        type: string
+                        description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                      current:
+                        type: boolean
+                        description: False when the copy is older than the rules and holds that count now. AMC then takes it out for
+                          reading only.
+                    required:
+                      - file
+                      - files
+                      - madeTs
+                      - summary
+                      - current
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not an owner with an account on this computer, or AMC only reads here.
+        "404":
+          description: No copy with this name in the folder.
+        "409":
+          description: AMC is locked, busy, or something must not be deleted now. The text says which.
+  /v1/keeping/copies/plan:
+    post:
+      summary: Make a copy by itself every day or every week while AMC runs
+      tags:
+        - Records and copies
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                every:
+                  enum:
+                    - day
+                    - week
+                keep:
+                  type: integer
+                  minimum: 2
+                  maximum: 60
+                password:
+                  type: string
+              required:
+                - every
+                - keep
+                - password
+              additionalProperties: false
+      responses:
+        "200":
+          description: Make a copy by itself every day or every week while AMC runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      folder:
+                        type: string
+                        description: Always the folder AMC copies in the home folder of the person who started AMC.
+                      copies:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            file:
+                              type: string
+                            madeTs:
+                              type: integer
+                            bytes:
+                              type: integer
+                            planned:
+                              type: boolean
+                              description: Made by the plan. AMC deletes only such copies.
+                          required:
+                            - file
+                            - madeTs
+                            - bytes
+                            - planned
+                      plan:
+                        anyOf:
+                          - type: object
+                            properties:
+                              every:
+                                type: string
+                              keep:
+                                type: integer
+                              nextTs:
+                                type: integer
+                              failed:
+                                anyOf:
+                                  - type: object
+                                    properties:
+                                      ts:
+                                        type: integer
+                                      why:
+                                        type: string
+                                    required:
+                                      - ts
+                                      - why
+                                  - type: object
+                                    nullable: true
+                                    enum:
+                                      - null
+                              last:
+                                type: object
+                                properties:
+                                  ts:
+                                    type: integer
+                                  summary:
+                                    type: string
+                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                required:
+                                  - ts
+                                  - summary
+                            required:
+                              - every
+                              - keep
+                              - nextTs
+                              - failed
+                          - enum:
+                              - locked
+                          - type: object
+                            nullable: true
+                            enum:
+                              - null
+                        description: The copies that AMC makes by itself, or locked when AMC cannot read its key store now. The
+                          password stands in no answer.
+                    required:
+                      - folder
+                      - copies
+                      - plan
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not an owner with an account on this computer, or AMC only reads here.
+        "409":
+          description: AMC is locked, busy, or something must not be deleted now. The text says which.
+  /v1/keeping/copies/plan/end:
+    post:
+      summary: End these copies. The ones that are there stay
+      tags:
+        - Records and copies
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+              additionalProperties: false
+      responses:
+        "200":
+          description: End these copies. The ones that are there stay
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      folder:
+                        type: string
+                        description: Always the folder AMC copies in the home folder of the person who started AMC.
+                      copies:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            file:
+                              type: string
+                            madeTs:
+                              type: integer
+                            bytes:
+                              type: integer
+                            planned:
+                              type: boolean
+                              description: Made by the plan. AMC deletes only such copies.
+                          required:
+                            - file
+                            - madeTs
+                            - bytes
+                            - planned
+                      plan:
+                        anyOf:
+                          - type: object
+                            properties:
+                              every:
+                                type: string
+                              keep:
+                                type: integer
+                              nextTs:
+                                type: integer
+                              failed:
+                                anyOf:
+                                  - type: object
+                                    properties:
+                                      ts:
+                                        type: integer
+                                      why:
+                                        type: string
+                                    required:
+                                      - ts
+                                      - why
+                                  - type: object
+                                    nullable: true
+                                    enum:
+                                      - null
+                              last:
+                                type: object
+                                properties:
+                                  ts:
+                                    type: integer
+                                  summary:
+                                    type: string
+                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                required:
+                                  - ts
+                                  - summary
+                            required:
+                              - every
+                              - keep
+                              - nextTs
+                              - failed
+                          - enum:
+                              - locked
+                          - type: object
+                            nullable: true
+                            enum:
+                              - null
+                        description: The copies that AMC makes by itself, or locked when AMC cannot read its key store now. The
+                          password stands in no answer.
+                    required:
+                      - folder
+                      - copies
+                      - plan
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not an owner with an account on this computer, or AMC only reads here.
+        "409":
+          description: AMC is locked, busy, or something must not be deleted now. The text says which.
+  # END GENERATED WORKSPACE PATHS

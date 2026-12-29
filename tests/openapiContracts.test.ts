@@ -314,6 +314,40 @@ describe("full OpenAPI contract", () => {
   });
 
   test("documents schemas for key endpoint responses", () => {
+    const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8"));
+    const routes = published.paths;
+    for (const path of ["chats/search", "copies/take-over", "keeping/copies", "keeping/copies/try",
+      "keeping/copies/plan", "keeping/copies/plan/end"]) {
+      const action = routes["/v1/" + path].post;
+      expect(action.security).toEqual([{ amcSessionCookie: [] }]);
+      for (const name of ["Origin", "x-amc-native-intent", "x-amc-native-csrf"]) {
+        expect(action.parameters, path).toContainEqual(expect.objectContaining({ in: "header", name, required: true }));
+      }
+    }
+    for (const path of ["/auth/me", "/passport/verify"]) {
+      expect(routes[path].servers.map((server: { url: string }) => new URL(server.url).pathname)).toEqual(["/", "/"]);
+    }
+    const me = routes["/auth/me"].get.responses["200"].content["application/json"].schema;
+    expect(me.properties.osUser).toMatchObject({ type: "string" });
+    expect(me.required).not.toContain("osUser");
+    const passport = routes["/passport/verify"].post.requestBody.content["application/json"].schema;
+    const verify = new Ajv().compile(passport);
+    expect(verify({ file: "agent.amc" })).toBe(true);
+    expect(verify({ data: "YQ==" })).toBe(true);
+    expect(verify({ approvalRequestId: "request" })).toBe(false);
+    const response = (path: string) => routes["/v1/" + path].get.responses["200"].content["application/json"].schema.properties.data;
+    expect(response("console/house-rules").properties.noRuleSet.enum).toEqual([true]);
+    expect(response("console/house-rules").required).not.toContain("noRuleSet");
+    expect(response("policy/allowed-ais").properties.ais.items.properties.addressChange.type).toBe("string");
+    expect(response("policy/ai-rules").properties.earlier.type).toBe("string");
+    expect(response("keeping/copies").properties.plan.anyOf).toContainEqual(expect.objectContaining({ nullable: true, enum: [null] }));
+    const omitted = response("chats/terminal/{session}").properties.memory.properties.answersLeftOut;
+    expect(omitted).toEqual(published.components.schemas.NativeTask.properties.memory.properties.answersLeftOut);
+    const valid = new Ajv().compile(omitted);
+    expect(valid([{ message: 2, count: 1 }, { message: 3, count: 0, shortForm: true }])).toBe(true);
+    expect(valid([{ message: 3, count: 0 }])).toBe(false);
+    expect(valid([{ message: 3, count: 1, shortForm: false }])).toBe(false);
+
     const spec = generateFullOpenApiSpec();
     const ready = spec.paths["/api/readyz"] as Record<string, any>;
     const issueLease = spec.paths["/api/leases/issue"] as Record<string, any>;

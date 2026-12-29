@@ -51,7 +51,7 @@ export function parametersFor({ path, parameters, query, requiredQuery, nativeIn
     result.push({ name: NATIVE_INTENT_HEADER, in: "header", required: true, schema: { type: "string", enum: [NATIVE_INTENT_VALUE] } },
       { name: NATIVE_CSRF_HEADER, in: "header", description: "Required for a browser session.", required: !!sessionOnly, schema: text });
   }
-  if (requireOrigin) result.push({ name: "Origin", in: "header", required: true, schema: text });
+  if (requireOrigin || (nativeIntent && sessionOnly)) result.push({ name: "Origin", in: "header", required: true, schema: text });
   return result;
 }
 
