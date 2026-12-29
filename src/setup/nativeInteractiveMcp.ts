@@ -32,7 +32,7 @@ export function reportNativeInteractiveMcpMount(mount: Pick<MountedNativeMcpServ
   if (!parsed.success) return;
   try {
     // A chat named its programs when it began, and /mcp details shows the tools of the last answer.
-    if (!inChat) progress(`Mounted reviewed MCP tools for this run: ${parsed.data.toolNames.join(", ")}. Signed allowlist, approval gate and budgets remain in force.`);
+    if (!inChat) progress(`This run has the tool program ${parsed.data.receipt.serverId} with ${parsed.data.toolNames.length === 1 ? "1 tool" : `${parsed.data.toolNames.length} tools`}. AMC asks before a call as your rules say.`);
     // HP-20: once per source, in words; the location is AMC's own tool name, never the server's text. A chat says it with its first question.
     for (const found of inChat && goesOn ? [] : mount.untrustedFindings ?? []) progress(`AMC's scan flagged the description of ${found.location}: ${describeUntrustedFindings(found.findings)}. `
       + "It was accepted when this catalog was reviewed with amc mcp add; its text reaches the model inside AMC's untrusted-data fence.");

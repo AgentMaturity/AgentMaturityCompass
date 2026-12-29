@@ -5,12 +5,13 @@ import { cmd, line } from "../look/kit.js";
 import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabel, waitingForPin, usageFacts } from "../nativeTasksView.js";
 import { evidence } from "../run/trials.js";
 import { onWeb, setupProblem, withWork } from "./setup.js";
-import { writing } from "./live.js";
+import { planDone, writing } from "./live.js";
 import { act, options, read } from "./server.js";
 import { serverWords } from "./fails.js";
-import { failFor, leave, learnMore, now, put } from "./flow.js";
+import { failFor, leave, learnMore, now, openChat, put } from "./flow.js";
 import { requests } from "./requests.js";
 import { onlyPrograms } from "./servers.js";
+import { fromAddress } from "./setups.js";
 import { changedFiles } from "./workFacts.js";
 import { changesLink, filesLink } from "./workView.js";
 import { forkWhole } from "./whole.js";
@@ -23,11 +24,17 @@ const verification = {
   failed: "Evidence verification failed", "not-verified": "AMC recorded this chat. Nobody has checked the whole record yet."
 };
 
-function verdict(t, fail) {
+/** The server's words when the last check met nothing but a key that nobody confirmed, and the records of the folder went on since. */
+const CHECK_AGAIN = "Refresh the record and verify it again before trusting the signing key.";
+
+function verdict(view) {
+  const { task: t, fail } = view;
   const text = waitingForPin(t) ? "Recorded, not yet verified" : t.error?.startsWith("NOT EVALUATED:")
     ? "AMC could not read all the evidence." : verification[t.verification] || "Verification unavailable";
   if (waitingForPin(t)) return html`<div id="nativeTaskVerification"><p><strong>${text}</strong> The record fits together. Nobody has confirmed whose key signed it.</p>
     <details><summary>How to confirm the key</summary><p>${t.error}</p></details></div>`;
+  if (t.verification === "failed" && t.error === CHECK_AGAIN) return html`<p id="nativeTaskVerification"><strong>Recorded, not yet verified.</strong>
+    Newer records came after the last check.${controls(view).some(([name]) => name === "verify") && " Choose “Verify evidence” in the menu of this chat to check again."}</p>`;
   const { plain, recorded } = serverWords(t, fail);
   return html`<p id="nativeTaskVerification"><strong>${text}</strong>
     ${t.verification === "anchored-prefix" && html`Open records · ${t.verificationScope?.unfinalizedSessions?.join(", ")}`}
@@ -67,9 +74,14 @@ function detail(t, quiet) {
     <a href="./evidence?agent=${encodeURIComponent(t.agentId)}">Workspace evidence</a></details>`;
 }
 
+const NO_WHOLE = "It got no whole answer. The page Schedules says when AMC asks again.";
+/** What a plan did, in the words of its person. A reason that needs a look keeps its own words. */
+const planWords = (q) => ({ FAILED: NO_WHOLE, DEAD_LETTER: NO_WHOLE, CANCELLED: "It was stopped." })[q.teardown === "unconfirmed" ? "" : q.state] ?? queueWords(q);
 function background(t) {
   const q = t.queue;
-  if (!q) return "";
+  if (!q || planDone(t)) return "";
+  if (q.plan) return writing(t) && ["QUEUED", "CLAIMED", "RUNNING"].includes(q.state) ? html`<div id="nativeTaskRecovery"><p>AMC asks this by itself now, by your plan.</p></div>`
+    : html`<div id="nativeTaskRecovery"><p>AMC asked this by itself, by your plan. ${planWords(q)}</p><p class="pro">Queue record ${q.eventId}</p></div>`;
   const check = q.verdict;
   return html`<div id="nativeTaskRecovery"><p>${queueWords(q)} Attempt ${q.attempt} · ${
     ({ sealed: "Session sealed", released: "Released", "not-started": "Never started", unconfirmed: "Cleanup unconfirmed" })[q.teardown]}</p>
@@ -111,18 +123,18 @@ export function record(view) {
   const attention = unread || t.error || t.failure || t.state === "failed" || t.turnEndReason && t.turnEndReason !== "complete"
     || ["failed", "anchored-prefix"].includes(t.verification) || ["pending", "failed", "unavailable"].includes(t.validation?.status)
     || CHECKS.includes(t.completion?.reason);
-  const quiet = !attention && !busy && !t.queue && !t.trial;
+  const quiet = !attention && !busy && (!t.queue || planDone(t)) && !t.trial;
   const state = html`<strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>`;
   const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
-        A record does not tell you whether the answer is correct.</p>${verdict(t, view.fail)}`;
+        A record does not tell you whether the answer is correct.</p>${verdict(view)}`;
   const checked = html`${view.observed && html`<small>Status of ${stamp(view.observed)}</small>`}
       ${!view.pending && html`<button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`}`; // admission.js has one of its own then
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
     ${t.trial && reviews(view.reviews)}
-    ${!quiet && state}
+    ${!quiet && !t.queue?.plan && state}
     ${stale ? html`<p id="nativeTaskError">${view.notice}</p><p id="nativeTaskUsage">Current status is unconfirmed.</p>` : html`
       ${background(t)}${t.recovery && html`<p id="nativeTaskRecovery" data-native-recovery-state="${t.recovery.state}">${t.recovery.message}</p>`}
-      ${t.resumeBlockedReason && html`<p>${t.resumeBlockedReason}</p>`}
+      ${t.resumeBlockedReason && !t.queue?.plan && html`<p>${t.resumeBlockedReason}</p>`}
       ${!view.turns.length && !t.trial && requests(view)}
       ${!busy && !quiet && outcome}${detail(t, quiet && html`${state}${outcome}${checked}`)}`}
     ${busy && html`<button class="c-act" type="button" data-act="latest">Jump to new activity</button>`}
@@ -224,6 +236,30 @@ export async function recheck(_, __, api) {
   }
 }
 
+let later; // the look at the rules that waits for the end of an answer
+/** An owner can change the rules of this folder on another page or in the terminal while this page is open. The page reads them again, and the
+ *  chat with them: a chat can go on under a list where only the questions about commands changed, and AMC says that in the chat.
+ *  While the AI writes, this waits for the end of its answer. */
+export async function rulesAgain(api) {
+  const free = () => { const { state } = api; return !state.signedOut && !state.readOnly && !state.stale && !state.pending && !state.changing && !state.steering && !state.sent
+    && !state.two && !now(state).busy && !Object.values(state.decisions ?? {}).some(({ sending }) => sending); };
+  clearTimeout(later);
+  if (document.hidden) return;
+  if (!free()) {
+    if (!api.state.signedOut && now(api.state).busy) later = setTimeout(() => void rulesAgain(api).catch(() => undefined), 500);
+    return;
+  }
+  const { chat, setup, can: { scope: was } } = api.state, can = await options();
+  if (!free() || api.state.chat !== chat || can.scope?.digest === was?.digest && can.scope?.ready === was?.ready) return;
+  const start = !chat && setup ? await sameSetup(api, can, setup) : {};
+  if (free() && api.state.chat === chat && api.state.setup === setup) await openChat(api, api.state.open, "replaceState", { can, start });
+}
+/** A new chat keeps its set-up under the new rules, or AMC says why it cannot. What the person chose on top of it stays too. */
+async function sameSetup(api, can, { name }) {
+  const { tune: _own, notice, ...start } = await fromAddress({ ...api.state, can }, name);
+  return { ...start, ...(notice && { notice }) };
+}
+
 export const recordActs = {
   async "cancel-start"(_, __, api) {
     const { chat, readOnly, stale, changing } = api.state;
@@ -254,6 +290,8 @@ export function observe(api, signal) {
       !api.state.changing && !api.state.sent && !api.state.stale && !signal.aborted;
     waiting = true;
     try {
+      await rulesAgain(api).catch(() => undefined); // the reading of the chat says what is wrong
+      if (!current()) return;
       const next = await read(chat.task.taskId, 0, chat);
       if (!current() || next.task.revision < chat.task.revision || next.task.updatedAt < chat.task.updatedAt) return;
       if (JSON.stringify(next.task) === JSON.stringify(chat.task)) return;

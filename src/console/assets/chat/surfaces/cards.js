@@ -26,9 +26,10 @@ export function readCards() {
   return mine.work;
 }
 
-/** One card, new from AMC. */
-export async function readCard(surface, forAi = false) {
-  const of = agent(), opened = session, { data: { card } } = await apiGet(address(surface) + (forAi ? "&view=counts" : ""));
+/** One card, new from AMC. `chat`: what only the open chat knows. Shield tests its AI, and Enforce says whether it has helpers. */
+export async function readCard(surface, forAi = false, { ai = null, helpers } = {}) {
+  const asks = surface === "shield" && !forAi && ai?.model && !ai.helperId ? `&ai=${encodeURIComponent(`${ai.provider}/${ai.model}`)}` : surface === "enforce" && helpers !== undefined ? `&helpers=${helpers ? "on" : "off"}` : "";
+  const of = agent(), opened = session, { data: { card } } = await apiGet(address(surface) + (forAi ? "&view=counts" : "") + asks);
   if (!whole(card) || card.surface !== surface || card.agentId !== of) throw new Error("AMC gave no card.");
   if (!forAi && opened === session && of === agent()) kept = { of, at: kept.of === of ? kept.at : 0, cards: [...(kept.of === of ? kept.cards : []).filter((one) => one.surface !== surface), card] };
   return card;

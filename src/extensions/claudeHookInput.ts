@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { FOLDER_TOOL } from "../toolhub/folderFields.js";
 import { parsePatch } from "../tools/builtin/applyPatchParse.js";
 import { insideWorkspace } from "../tools/builtin/workspacePath.js";
 import { commandHookMatches, type NativeCommandHookHandler } from "./nativeCommandHookConfig.js";
@@ -49,8 +50,8 @@ function asPatch(name: string, fields: Words): string | null {
   return `*** Begin Patch\n*** Update File: ${text(fields.path)}\n@@\n${marked("-", text(before))}${marked("+", text(after))}*** End Patch`;
 }
 
-/** The inputs for this hook, one after the other. It throws when a patch cannot be read. */
-export function inputsFor(handler: NativeCommandHookHandler, input: Words, workspace: string): readonly Words[] {
+/** The inputs for this hook, one after the other. It throws when a patch cannot be read. `files`: what the call names, by whole paths (hookFiles.ts). */
+export function inputsFor(handler: NativeCommandHookHandler, input: Words, workspace: string, files?: readonly string[]): readonly Words[] {
   if (handler.speaks === undefined || typeof input.tool_name !== "string") return [input];
   const name = input.tool_name, own = input.tool_input, named = { ...input, tool_name: IN_CLAUDE_CODE[name] ?? name, amc_tool_name: name };
   if (own === null || typeof own !== "object") return [named];
@@ -58,6 +59,10 @@ export function inputsFor(handler: NativeCommandHookHandler, input: Words, works
   if (handler.speaks === "codex") {
     const patch = asPatch(name, fields);
     return [patch === null ? named : { ...named, tool_name: "apply_patch", tool_input: { ...fields, command: patch } }];
+  }
+  if (name === FOLDER_TOOL) { // Claude Code reads and searches with the same two tools in every folder
+    const place = files?.[0]?.replace("/./", "/") ?? text(fields.file), looks = typeof fields.search === "string";
+    return [{ ...named, tool_name: looks ? "Grep" : "Read", tool_input: { ...fields, ...(looks ? { pattern: fields.search, path: place } : { file_path: place }) } }];
   }
   if (name === "apply_patch" && typeof fields.patch === "string") return patchInputs(input, fields.patch, workspace, handler.matcher);
   return [{ ...named, tool_input: { ...fields,

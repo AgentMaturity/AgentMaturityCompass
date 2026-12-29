@@ -192,7 +192,7 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
   }
   let rendering: ReturnType<typeof renderSkillBody>;
   try {
-    rendering = renderSkillBody(resolved.skill.body, { rest: resolved.rest, workspace: init.workspace,
+    rendering = renderSkillBody(resolved.skill.body, { rest: resolved.rest, workspace: init.workspace, file: resolved.skill,
       ...(resolved.skill.argumentNames === undefined ? {} : { argumentNames: resolved.skill.argumentNames }),
       ...(resolved.skill.directory === undefined ? {} : { skillDirectory: resolved.skill.directory }) });
   } catch (error) {

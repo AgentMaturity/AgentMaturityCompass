@@ -9,6 +9,7 @@ const KIND = { new: "New", removed: "Goes away", changed: "Changes" };
 const LOST = "AMC did not answer in time. Open this page again to see what happened.";
 const words = (error) => error.code?.startsWith("COPY_") ? error.message : wordsOf(error);
 const list = (files) => html`<ul class="h-fates" role="list">${files.map(({ path, kind }) => html`<li><strong><bdi>${JSON.stringify(path).slice(1, -1)}</bdi></strong>${kind && html`<span>${KIND[kind]}</span>`}</li>`)}</ul>`;
+const pick = ({ path, kind }, at) => html`<li><label><input type="checkbox" name="file" value="${at}" checked><span><strong><bdi>${JSON.stringify(path).slice(1, -1)}</bdi></strong><span>${KIND[kind]}</span></span></label></li>`;
 const names = (paths) => list(paths.map((path) => ({ path })));
 const password = (id) => html`<label for="${id}">Your password</label><input id="${id}" name="password" type="password" autocomplete="current-password" required maxlength="1024">`;
 const NO = btn("Not now", { act: "amc-shut" }), CLOSE = html`<div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`;
@@ -27,11 +28,13 @@ export function copyPart({ data, owner, taken }) {
 function takeView({ files, stays, more }) {
   if (files.length === 0 || more) return html`<h2 tabindex="-1">${more ? "Too many files" : "Nothing to take over"}</h2>
     <p>${more ? "This copy changed more files than AMC takes over at once. Commit them on the branch of the copy, then merge that branch with your own Git." : "Your folder has everything from this copy already."}</p>${CLOSE}`;
-  return html`<h2 tabindex="-1">Take ${files.length === 1 ? "this change" : `these ${files.length} changes`} over?</h2>
-    <p>Your folder gets ${files.length === 1 ? "it as an open change" : "them as open changes"}. When your folder changed in the same places, nothing happens and AMC says so.</p>
-    ${list(files)}
+  const one = files.length === 1;
+  return html`<h2 tabindex="-1">Take ${one ? "this change" : "these changes"} over?</h2>
+    <p>Your folder gets ${one ? "it as an open change" : "them as open changes"}. When your folder changed in the same places, nothing happens and AMC says so.</p>
+    <form data-act="h-take-yes">${one ? list(files) : html`<fieldset class="h-pick"><legend>Files for your folder</legend><ul role="list">${files.map(pick)}</ul></fieldset>
+      <p class="soft">What you leave out stays in the copy. You can take it over later.</p>`}
     ${stays.length > 0 && html`<p><strong>${stays.length === 1 ? "This file stays" : "These files stay"} in the copy, because ${stays.length === 1 ? "it usually holds" : "they usually hold"} keys</strong></p>${names(stays)}`}
-    <form data-act="h-take-yes">${password("h-take-word")}<div class="actions"><button type="submit" class="btn go">Take ${files.length === 1 ? "it" : "them"} over</button>${NO}</div></form>`;
+    ${password("h-take-word")}<div class="actions"><button type="submit" class="btn go">Take ${one ? "it" : "them"} over</button>${NO}</div></form>`;
 }
 
 function goneView({ name, branch, open, leftOut, taken, since }) {
@@ -77,7 +80,9 @@ export function copyActs({ chat, agent, reload }) {
     "h-take": ask(takeView, "Take the changes over"),
     "h-copy-gone": ask(goneView, "Remove the copy"),
     "h-take-yes": async (_, form, api) => {
-      const taken = await step(form, api, "take-over", { mark: work.mark });
+      const leave = [...form.querySelectorAll("[name=file]:not(:checked)")].map(({ value }) => work.files[Number(value)].path);
+      if (leave.length === work.files.length) return api.toast("Choose at least one file.", { stay: true });
+      const taken = await step(form, api, "take-over", { mark: work.mark, ...(leave.length > 0 && { leave }) });
       if (!taken) return;
       api.shut();
       api.toast("The changes are in your folder now."); // in place of an earlier refusal

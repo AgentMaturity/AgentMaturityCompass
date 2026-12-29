@@ -33,7 +33,7 @@ vi.mock("../src/rules/listView.js", () => ({ rulesView: data.rules }));
 vi.mock("../src/governor/agentRules.js", () => ({ readAgentRules: data.own }));
 vi.mock("../src/vault/vault.js", () => ({ vaultStatus: data.vault }));
 vi.mock("../src/leaves/leaves.js", () => ({ connectedAis: data.ais, companyOf: (name: string) => name === "openai-responses" ? "openai" : name }));
-vi.mock("../src/toolhub/toolhubValidators.js", () => ({ loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: {} }) }));
+vi.mock("../src/toolhub/toolhubValidators.js", async (original) => ({ ...await original<typeof import("../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: {} }) }));
 vi.mock("../src/rules/closedNames.js", () => ({ closedNames: () => ({ usual: ["private"], own: [], byHand: [], commands: "closed" }) }));
 
 ownHome();
@@ -64,10 +64,10 @@ test("assurance counts only conclusive tests and ranks failing packs", () => {
   const save = (packResults: object[]) => writeFileSync(latest, JSON.stringify({ agentId: "desk", packResults, inconclusiveScenarioCount: 2, ts: 42 }));
   save([]);
   data.seal.mockReturnValueOnce(false).mockReturnValue(true);
-  expect(readShield(look()).facts).toEqual([]);
+  expect(readShield(look()).facts.map(({ label }) => label)).toEqual(["Asks", "Questions"]); // what a new test would do
   expect(readShield(look()).brief).toBe("No result yet");
   save([{ title: "A", passCount: 3, failCount: 1 }, { title: "B", passCount: 1, failCount: 3 }]);
-  expect(readShield(look())).toMatchObject({ brief: "4 of 8 held", facts: [{ value: "4 of 8" }, { label: "B" }, { label: "A" }, { value: "2" }] });
+  expect(readShield(look())).toMatchObject({ brief: "4 of 8 held", facts: [{ value: "4 of 8" }, { label: "B" }, { label: "Tests without a result", value: "2" }, { label: "Asks" }, { label: "Questions" }] });
   save([{ title: "C", passCount: 2, failCount: 0 }]);
   expect(readShield(look())).toMatchObject({ state: "good", brief: "2 of 2 held" });
 });
@@ -115,7 +115,7 @@ test("stops and unreadable rules take priority over permission counts", () => {
   data.own.mockReturnValue({ state: "none" });
   data.rules.mockReturnValue({ rows: [{ on: true, sentence: "Yes, without a question", title: "Read" },
     { on: true, sentence: "Yes, after a yes", title: "Write" }, { on: false, sentence: "No", title: "Send" }] });
-  expect(readEnforce(card).facts.map(f => f.value)).toEqual(["Read", "Write", "Send", "2 times"]);
+  expect(readEnforce(card).facts.map(f => f.value)).toEqual(["Read", "Write", "Send", "2 steps"]);
   expect(readEnforce({ ...card, stopped: () => true }).brief).toBe("Stopped");
   data.own.mockReturnValueOnce({ state: "refused" });
   expect(readEnforce(card).brief).toBe("Everything is refused");

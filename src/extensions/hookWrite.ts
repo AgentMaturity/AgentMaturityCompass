@@ -103,10 +103,10 @@ export function lastImport(workspace: string): Import | null {
   } catch { return null; } // without it nothing can be taken back, and nothing else changes
 }
 
-/** Sets the copied files aside and brings the hooks file from before back. Nothing is deleted. */
-export function planImportUndo(workspace: string): HookStep<void> {
+/** Sets the copied files aside and brings the hooks file from before back. Nothing is deleted. `root`: this folder, or the person's own place for all folders. */
+export function planImportUndo(workspace: string, root = resolve(workspace)): HookStep<void> {
   refuseHookDecisions(workspace);
-  const root = resolve(workspace), last = lastImport(root);
+  const last = lastImport(root);
   if (last === null) throw refuse("HOOKS_NOT_NOW", "There is nothing to take back, or somebody changed the hooks since.");
   const left = hooksTreeReferences(root).filter(({ rel }) => !last.files.includes(rel)), mark = last.before === null ? null : commandHookTrustMark(sha256Hex(last.before), left);
   return { row: { auditType: "HOOKS_IMPORT_UNDONE", payload: { before: last.after, after: mark, hooks: last.hooks, files: last.files } }, run: () => {

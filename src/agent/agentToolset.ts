@@ -1,3 +1,4 @@
+import { planTools } from "../a4/planTools.js";
 import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
 import { composeNativeBackground } from "./nativeBackground.js";
@@ -157,7 +158,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // Opened on the first journaled call (P1-03), which also recovers what crashed runs left. One that cannot open denies that call `journal_unavailable` and is tried again on the next.
   let journal: ActionJournal | null = null;
   // In a copy of the folder its fixed list counts here too, so AMC makes no shell for such a chat.
-  const listed = options.folderCopy === undefined ? toolNames : [...copyTools()].filter(name => toolNames?.includes(name) !== false);
+  const inPlace = options.folderCopy === undefined ? toolNames : [...copyTools()].filter(name => toolNames?.includes(name) !== false);
+  // Every run comes by here: Studio, the terminal, an editor, a plan by the clock and a helper, which has the id of the agent that sent it.
+  const plan = planTools(workspace, agentId), listed = plan === null ? inPlace : (inPlace ?? plan).filter(name => plan.includes(name));
   const readiness = checkToolsetReadiness(workspace, { ...(listed ? { toolNames: listed } : {}), additionalCapabilities: [
     ...(options.additionalCapabilities ?? []), ...(options.subagents ? NATIVE_DELEGATION_CAPABILITIES : [])
   ], ...(options.unconfinedShell === undefined ? {} : { unconfinedShell: options.unconfinedShell }),
@@ -165,6 +168,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const registry = new ToolRegistry();
   if (toolNames) registry.restrict({ allow: new Set([...toolNames, ...(options.chosenBesideList ?? []).filter(name => (options.additionalCapabilities ?? []).some(one => one.name === name))]) }); // for the registry's lifetime: late registrations must obey it too
   if (options.folderCopy !== undefined) registry.restrict({ allow: copyTools() });
+  if (plan !== null) registry.restrict({ allow: new Set(plan) }); // no other tool exists for this agent, also none of a tool program
   let pipeline!: ToolPipeline;
   const background = composeNativeBackground({ workspace, sessionId: () => options.sessionId,
     pipeline: () => pipeline, confinedShell: () => readiness.shell.decision === "confined",

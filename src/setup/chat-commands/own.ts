@@ -3,12 +3,13 @@ import type { NativeExtensionManager } from "../../extensions/nativeExtensionRun
 import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatContextReading } from "../nativeChatDisplay.js";
+import type { ChosenAi } from "../starterAi.js";
 import type { StatusLine } from "../starterStatus.js";
 import type { NativeChatRow } from "../nativeInteractiveNavigation.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 /** What a recorded chat was begun with. A part that is left out stays as it is. */
-export interface ChatAiChange { readonly provider?: string; readonly model?: string; readonly effort?: string; readonly approvalMode?: string }
+export interface ChatAiChange { readonly provider?: string; readonly model?: string; readonly effort?: string; readonly approvalMode?: string; /** Another address on this computer than the one that counts here. */ readonly baseUrl?: string }
 
 /** False when AMC refuses the change or the person says no; the person has the reason then, and the chat stays as it was. */
 export async function turned(own: ChatOwn, next: ChatAiChange, error: (line: string) => void, agree?: (stepsStay: boolean) => Promise<boolean>): Promise<boolean> {
@@ -44,6 +45,8 @@ export interface ChatOwn {
   /** Where AMC looks for the saved keys, when the person named a place. */
   readonly credentialsHome: string | undefined;
   readonly credentialsFile: string | undefined;
+  /** The choice of the first screen: an AI, the address of one on this computer, or the key of a company. Null where this terminal cannot show it. */
+  readonly firstChoice: () => Promise<ChosenAi | "type" | null> | null;
   /** Waits with a moving sign. Null when the person stops it with Esc or Ctrl+C; the chat goes on then. */
   readonly until: <T>(label: string, work: Promise<T>) => Promise<T | null>;
   /** How often AMC asks the person: the mode, null without one, and why it stays as it is. */

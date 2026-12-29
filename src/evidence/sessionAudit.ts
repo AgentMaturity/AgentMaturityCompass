@@ -221,7 +221,7 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
     else rows.push(row);
   }
   // The agent argument only decides `canResume`, which this list does not show; agents are filtered per request.
-  const readable: AuditSession[] = summarizeNativeSessions(workspace, "", history).filter((summary) => summary.source === "native").map((summary) => {
+  const readable: AuditSession[] = summarizeNativeSessions(workspace, "", history, { tests: true }).filter((summary) => summary.source === "native").map((summary) => {
     const rows = rowsBy.get(summary.sessionId) ?? [];
     const actions = actionsOf(workspace, summary.agentId, rows);
     const hooks = projectHookRuns(rows);
@@ -595,7 +595,7 @@ interface CommandOffers {
 function commandOffers(workspace: string, request: ApprovalRequestRecord, step: AskedStep, userId: string | null): CommandOffers {
   const command = shellStep(step.call)?.command ?? "", closed = closedSetFor(workspace, command), gitAbove = gitBeginsAbove(workspace, command);
   const needsName = !gitAbove && userId !== null && browserPerson(request.initiator) === userId && commitWithoutName(workspace, userId, command);
-  const chatYes = chatYesRefusal(workspace, request, step, false) === null, chatCommands = chatYes && commandsRefusal(workspace, request, step, { userId, authentication: "authenticated" }) === null;
+  const chatYes = chatYesRefusal(workspace, request, step, false) === null, chatCommands = commandsRefusal(workspace, request, step, { userId, authentication: "authenticated" }) === null;
   return { ...(needsName && { needsName }), ...(gitAbove && { gitAbove }), ...(closed !== null && { needsSites: closed }), ...(chatYes && { chatYes }), ...(chatCommands && { chatCommands }),
     ...(chatYes && onlyLooks(workspace, command) && { looks: true }) };
 }

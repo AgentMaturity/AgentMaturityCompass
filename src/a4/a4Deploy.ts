@@ -54,14 +54,16 @@ export function hostingNow(): { kind: "compose" | "helm" | null; signal: string 
 const SIGN_OFF_OPEN = ["PENDING", "QUORUM_MET", "CONSUMED", "DENIED", "CHANGES_REQUESTED"];
 /**
  * The agent works here, for the person who asks it in Chat, and it runs on AMC itself. Either its rules are signed off and this Studio cannot
- * deploy it. Or it is set up, its AI run is closed, and the only person of this workspace stands before a sign-off that needs others.
+ * deploy it. Or its Setup had its yes under the rules of that day, its AI run is closed, and nobody has asked for the sign-off: a person who is
+ * added or taken away later changes only who says yes to the next plan. A strict plan that other people approved needs its sign-off first.
  */
-export const worksHere = (state: Pick<A4ReadinessState, "project" | "revisions">, readiness?: A4ReadinessV1): boolean => {
+export const worksHere = (state: Pick<A4ReadinessState, "project" | "revisions">, readiness?: A4ReadinessV1, strict: () => boolean = () => true): boolean => {
   const { stage, step } = state.project;
   if (assembleSpecOf(state).spec.path !== "native") return false;
   if (stage === "activate") return hostingNow().kind === null;
-  return stage === "assemble" && readiness?.selfApprovalAllowed === true && (step === "built" ? readiness.allowed.review?.allowed === true
+  const run = readiness && stage === "assemble" && (step === "built" ? readiness.allowed.review?.allowed === true
     : step === "reviewed" && !SIGN_OFF_OPEN.includes(String(readiness.gates.completion?.status)));
+  return Boolean(run) && (readiness?.gates.direction?.selfApproved === true || !strict());
 };
 
 export interface DeployPlanInput {

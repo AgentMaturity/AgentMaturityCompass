@@ -6,7 +6,7 @@ import { btn, cmd } from "../look/kit.js";
 import { wordsOf } from "./putBack.js";
 
 const PATH = "/api/v1/changes/pull-request", MOMENT = 200_000;
-const SERVER = { "github.com": "GitHub", "gitlab.com": "GitLab" };
+export const SERVER = { "github.com": "GitHub", "gitlab.com": "GitLab" };
 const CHECKS = "This project checks a branch before it goes out. AMC does not start that check. To run it, copy the command.";
 const SENT = "Your branch is on the server.";
 const LOST = "AMC did not answer in time. The branch may be on the server. Look at its page.";
@@ -71,6 +71,7 @@ export const pullRequestActs = ({ chat, agent }) => {
       // What the person changed in the words meanwhile stays.
       const now = (id, before) => document.getElementById(id)?.value ?? before;
       draft = { ...draft, title: now("h-pr-title", draft.title), text: now("h-pr-text", draft.text), send: { ...send, there: true } };
+      api.draw({ made: { ...api.state.made, sent: { ...place, branch, commit: send.commit } } });
       show(api);
       api.toast(done.record === null ? `${SENT} AMC could not write the last row of its record about it.` : SENT);
     }

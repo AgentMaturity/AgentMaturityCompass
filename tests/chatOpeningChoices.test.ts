@@ -151,6 +151,7 @@ test("a terminal resume falls back to the latest header and keeps asking before 
     saved: { provider: "ollama", model: "small", tools: "none" }
   });
   expect(openingOf({ workspace: root, forkFrom: "s" }, root).saved).toBeNull();
+  expect(openingOf({ workspace: root, forkFrom: "s", asBegun: true }, root)).toMatchObject({ options: { forkFrom: "s", approvalMode: "untrusted" }, saved: { tools: "none" } });
   io.rows.mockImplementation(() => {
     throw new Error("unreadable");
   });
@@ -161,7 +162,7 @@ test("failure guidance follows the ending code and never repeats service respons
   const summary = {
     diagnostics: [
       null,
-      ...["QUOTA", "EMPTY_RESPONSE", "MODEL_UNAVAILABLE", "UNKNOWN"].map((code) => ({ turn: 1, guidance: { code, summary: "private" } })),
+      ...["QUOTA", "EMPTY_RESPONSE", "MODEL_UNAVAILABLE", "UNKNOWN"].map((code) => ({ turn: 1, ...(code === "MODEL_UNAVAILABLE" ? { asked: { provider: "ollama", model: "small" } } : {}), guidance: { code, summary: "private" } })),
       { turn: 2, origin: "https://pat:password@local.example/path", guidance: { code: "FAILED" } }
     ]
   } as unknown as Parameters<typeof whyNoAnswer>[0];

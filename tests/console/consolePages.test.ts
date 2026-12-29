@@ -231,9 +231,7 @@ describe("C-04, C-08, C-17: refusals are 4xx with words", () => {
   test("assurance with no agent to test is a 409 that names the fix", () => {
     const refusal = studioSetupError({ code: "AGENT_RESPONDER_UNAVAILABLE", reason: "no model configured for the agent under test", remediation: "Set AMC_ASSURANCE_MODEL=<model-id>." });
     expect(refusal?.status).toBe(409);
-    expect(refusal?.body.error).toContain("no model configured");
-    expect(refusal?.body.error).toContain("AMC_ASSURANCE_MODEL");
-    expect(refusal?.body.error).toContain("From the console: stop AMC Studio and start it again with AMC_ASSURANCE_MODEL set");
+    expect(refusal?.body.error).toBe("Nobody has chosen an AI for this agent yet, so there is nothing to test. Choose one in a chat, then press Test it in Shield.");
     expect(studioSetupError(new Error("other"))).toBeNull();
   });
 
@@ -265,13 +263,13 @@ describe("Passport page with no passport yet", () => {
     try {
       await renderPassportPage({
         root, currentAgent: () => "<b>bot</b>", card: (title: string, body: string) => `<section><h3>${title}</h3>${body}</section>`,
-        apiGet: async (path: string) => path === "/agents" ? { agents: [{ id: "default" }] } : path.startsWith("/passport/cache") ? { passport: null } : {},
+        apiGet: async (path: string) => path === "/agents" ? { agents: [{ id: "<b>bot</b>" }] } : path.startsWith("/passport/cache") ? { passport: null } : {},
         apiPost: async () => ({})
       });
     } finally {
       (globalThis as { document?: unknown }).document = saved;
     }
-    expect(root.innerHTML).toContain("No passport yet for <strong>&lt;b&gt;bot&lt;/b&gt;</strong>");
+    expect(root.innerHTML).toContain('<code>&lt;b&gt;bot&lt;/b&gt;</code><span class="muted">No passport yet</span>');
     expect(root.innerHTML).not.toMatch(/UNTRUSTED|UNKNOWN|Risk avg/);
   });
 });

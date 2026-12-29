@@ -116,8 +116,8 @@ test("status recognises stale process information without a connection error cod
   writeStudioState(workspace, { pid: 2147483647, startedTs: 10, apiPort: 0, gatewayPort: 0, proxyPort: 0, dashboardPort: 0,
     host: "127.0.0.1", currentAgent: "default", vaultUnlocked: false, untrustedConfig: false, logFile: "" });
   const text = await status(workspace);
-  expect(text).toContain("AMC is not running.");
-  expect(text).toContain("Ready for work: no, because AMC is not running");
+  expect(text).toContain("The page of AMC is closed, also for programs that you connected. Open it with: amc up");
+  expect(text).toContain("The chat in the terminal works without it: amc chat");
   expect(text).not.toMatch(/ECONN|ETIMEDOUT/);
 });
 

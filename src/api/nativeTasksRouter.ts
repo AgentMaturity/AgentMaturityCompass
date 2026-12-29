@@ -12,6 +12,8 @@ import type { LocalOwner } from "../studio/localOwner.js";
 import { apiError, apiInternalError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { openPage, openPageSchema, pageAccess } from "../studio/openPage.js";
+import { pdfForPage, pdfWordsSchema } from "../documents/pdfForPage.js";
+import { readsPdfHere } from "../documents/pdfWords.js";
 import { assertSkillStarts } from "../studio/nativeTaskSkill.js";
 import { streamLiveWords } from "./nativeTaskLiveStream.js";
 import { isOwnerHere } from "./mcpServersRouter.js";
@@ -41,11 +43,11 @@ const resumeSchema = controlSchema.extend({ byItself: z.literal(true).optional()
 const shortenSchema = controlSchema.extend({ message: z.number().int().min(1).max(1_000_000) });
 const goPastSchema = controlSchema.extend({ how: z.enum(["more", "none"]) });
 const steerSchema = controlSchema.extend({ text: z.string() });
-const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
+const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional(), everyAgent: z.literal("true").optional() }).strict();
 
-/** The first and the next message of a chat may carry pictures. Any other request keeps the size of every route. */
+/** The first and the next message of a chat may carry pictures, and a PDF comes whole so that AMC can read its words. Any other request keeps the size of every route. */
 export const chatMessageBytes = (pathname: string, method: string): number | undefined =>
-  method === "POST" && /^\/api\/v1\/native-tasks(?:\/[a-zA-Z0-9_-]{8,128}\/turn)?$/.test(pathname) ? NATIVE_MESSAGE_BYTES : undefined;
+  method === "POST" && /^\/api\/v1\/native-tasks(?:\/pdf-words|\/[a-zA-Z0-9_-]{8,128}\/turn)?$/.test(pathname) ? NATIVE_MESSAGE_BYTES : undefined;
 
 /** Native admission hashes the exact supported body: never sanitize away unknown fields first. */
 export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessage, schema: T, maxBytes = NATIVE_REQUEST_BYTES): Promise<z.output<T>> {
@@ -126,7 +128,7 @@ export async function handleNativeTasksRoute(
         return { ...row, ...(refused.has(row.id) && { refused: "rules" }), ...(Object.keys(costs).length > 0 && { costs }), ...(Object.keys(ends).length > 0 && { ends }), ...(row.id === "openai" && olderOnly.length > 0 && { olderOnly }) };
       });
       apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
-        pages: pageAccess(context.workspace, actorFor(context.workspace, native, params.get("agentId"))), shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
+        pages: pageAccess(context.workspace, actorFor(context.workspace, native, params.get("agentId"))), shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined), pdfWords: readsPdfHere() });
       return true;
     }
     if (pathname === `${prefix}/open-page` && method === "POST") {
@@ -135,6 +137,15 @@ export async function handleNativeTasksRoute(
       if (context.revalidateAuthority?.() === false) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only, so AMC opens no page. Ask the owner to check its signatures.");
       apiSuccess(res, await openPage(context.workspace, actorFor(context.workspace, native, asked.agentId), asked));
+      return true;
+    }
+    if (pathname === `${prefix}/pdf-words` && method === "POST") {
+      assertQuery(params, []);
+      const asked = await bodyJsonSchema(req, pdfWordsSchema, NATIVE_MESSAGE_BYTES);
+      actorFor(context.workspace, native, asked.agentId);
+      if (context.revalidateAuthority?.() === false) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only, so AMC reads no file for a message. Ask the owner to check its signatures.");
+      apiSuccess(res, await pdfForPage(asked));
       return true;
     }
     if (pathname === `${prefix}/files` && method === "GET") {
@@ -153,9 +164,9 @@ export async function handleNativeTasksRoute(
       return true;
     }
     if (pathname === prefix && method === "GET") {
-      assertQuery(params, ["agentId", "includeArchived"]);
+      assertQuery(params, ["agentId", "includeArchived", "everyAgent"]);
       const selection = listQuerySchema.parse(Object.fromEntries(params));
-      apiSuccess(res, { tasks: await native.service.list(actorFor(context.workspace, native, selection.agentId), selection.includeArchived === "true") });
+      apiSuccess(res, { tasks: await native.service.list({ ...actorFor(context.workspace, native, selection.agentId), ...(selection.everyAgent && { everyAgent: true }) }, selection.includeArchived === "true") });
       return true;
     }
     if (pathname === prefix && method === "POST") {

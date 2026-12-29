@@ -4,6 +4,7 @@ import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { NO_MARKS, stays } from "./answers.js";
 import { openChat } from "./flow.js";
+import { nameOfChat } from "./list.js";
 import { writing } from "./live.js";
 import { drawList, isAway, isPinned, keep, listAgain, nextOpen, shown, shownAgain } from "./marks.js";
 import { unread } from "./news.js";
@@ -14,6 +15,9 @@ import { askDeletion, canForget, deleteWords } from "./server.js";
 const DAY = 86_400_000, OLD = 30, AT_ONCE = 200; // days, and the marks that AMC changes in one request
 const ROOM = 20; // chats that are ticked for a person who has no room for another one
 const count = (number) => (number === 1 ? "1 chat" : `${number} chats`);
+const NAMED = 8; // as many names as a question holds without a long way to its buttons
+/** Which chats a press reaches, by their names. */
+const names = (chats, state) => html`${chats.slice(0, NAMED).map((task) => html`<span class="c-kept"><strong data-named>${nameOfChat(task, state.names)}</strong></span>`)}${chats.length > NAMED && html`<span class="c-kept">and ${count(chats.length - NAMED)} more</span>`}`;
 
 /** The chats that can get a tick: those of the list, or the ones under "Put away". */
 export const tidyable = (state) => (state.archived ? state.chats.filter((task) => !task.continuedBy && (task.archived || isAway(task, state))) : shown(state));
@@ -75,7 +79,7 @@ async function choose(way, _, api) {
   if (go.length === 0) return api.ask("None of these chats can go", left);
   if (way !== "away") {
     const { title, text, button } = WAYS[way];
-    return api.ask(title(go.length), [text(go.length), left].filter(Boolean).join(" "), html`${btn(go.length === 1 ? "Keep it" : "Keep them", { act: "amc-shut" })}${btn(button(go.length), { act: "tidy-yes", val: way, cls: "stop" })}`);
+    return api.ask(title(go.length), html`${[text(go.length), left].filter(Boolean).join(" ")}${names(go, api.state)}`, html`${btn(go.length === 1 ? "Keep it" : "Keep them", { act: "amc-shut" })}${btn(button(go.length), { act: "tidy-yes", val: way, cls: "stop" })}`);
   }
   if (!(await keepAll(api, go.map((task) => [task.taskId, { away: task.revision }])))) return undefined;
   drawList(api, { tidy: null });
@@ -85,9 +89,9 @@ async function choose(way, _, api) {
 
 /** Where the words of a deleted chat still stand, because one chat was copied from the other and was not deleted with it. */
 function stillSaid({ copies = [], unlisted = false } = {}, gone) {
-  const names = copies.filter(({ number }) => !gone.some(({ taskId }) => taskId === number)).map(({ name }) => `“${name}”`);
+  const names = copies.filter(({ number }) => !gone.some(({ taskId }) => taskId === number)).map(({ name }) => html`“<span data-named>${name}</span>”`);
   if (unlisted) names.push("a copy that you cannot tick here, for example a chat of the terminal");
-  return names.length > 0 ? `The same words can still stand in ${names.join(", ")}.` : "";
+  return names.length > 0 ? html`The same words can still stand in ${names.map((name, at) => html`${at > 0 && ", "}${name}`)}.` : "";
 }
 
 /** One after the other. One that AMC keeps does not stop the others, and the person can stop in between: closing the box stops it too. */
@@ -118,8 +122,8 @@ async function yes(way, _, api) {
   if (ended.includes(api.state.open)) await openChat(api, nextOpen(api.state), "replaceState");
   const rest = go.length - gone.length - kept.length, copies = gone.map((task) => ({ task, left: stillSaid(same.get(task), gone) })).filter(({ left }) => left);
   api.ask(gone.length > 0 ? words.all(gone.length) : `Nothing was ${words.done}.`, html`${rest > 0 && `You stopped. ${count(rest)} stayed as before. `}${
-    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong>${task.title}</strong>${closed && "It is closed for good. "}${why}</span>`)}${
-    copies.map(({ task, left }) => html`<span class="c-kept"><strong>${task.title}</strong>${left}</span>`)}`);
+    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong data-named>${task.title}</strong>${closed && "It is closed for good. "}${why}</span>`)}${
+    copies.map(({ task, left }) => html`<span class="c-kept"><strong data-named>${task.title}</strong>${left}</span>`)}`);
 }
 
 export const tidyActs = {

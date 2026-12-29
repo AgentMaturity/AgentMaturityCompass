@@ -100,6 +100,8 @@ export interface ForkHooks {
   assertToolPin(d: NativeTaskDescriptor): void;
   /** The signed list of tools of today, for a new chat with a folder. */
   toolsNow(actor: NativeTaskActor): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames">;
+  /** This chat had every tool that a new chat had when it began. */
+  hadAll(actor: NativeTaskActor, d: NativeTaskDescriptor, had: readonly string[]): boolean;
   capacity(needed: number, allowIdle: boolean): void;
   remember(d: NativeTaskDescriptor): Entry;
   prepare(actor: NativeTaskActor, entry: Entry, mode: CopyMode): Promise<void>;
@@ -130,14 +132,15 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   const { workspace, descriptors } = hooks;
 
   /**
-   * Today's signed list for a copy, with only the tools that the old chat had. A plan or a signed set-up can have given it
-   * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
-   * `more`: the one exception, commands, web pages or other folders that the AI asked for while the folder had none.
+   * Today's signed list for a copy, with only the tools that the old chat had. A plan, a signed set-up or the person can have
+   * given it fewer than the folder allowed, and then the copy has no more either.
+   * `more`: commands, web pages or other folders that the AI asked for while the folder had none. Null: nobody kept a tool
+   * from the old chat (`hadAll`), so the copy has what a new chat of this person has today.
    */
-  function toolsToday(actor: NativeTaskActor, folderCopy: string | undefined, had: readonly string[], more: readonly string[] = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
+  function toolsToday(actor: NativeTaskActor, folderCopy: string | undefined, had: readonly string[], more: readonly string[] | null = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
     const { toolsDigest, toolNames = [] } = hooks.toolsNow(actor);
     // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
-    const same = toolNames.filter(name => had.includes(name) || more.includes(name)).map(name => ({ name })), kept = namesInCopy(folderCopy, [...pinnable(eligibleStudioTools(same, "confined", true), same)].sort());
+    const same = toolNames.filter(name => more === null || had.includes(name) || more.includes(name)).map(name => ({ name })), kept = namesInCopy(folderCopy, [...pinnable(eligibleStudioTools(same, "confined", true), same)].sort());
     return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
   }
 
@@ -228,7 +231,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
     const { byItself = parsed.data.takeOver, ...wish } = parsed.data; // nobody pressed for this copy
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, asked, stepsStay } = wish;
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, asked, stepsStay, again } = wish;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
@@ -259,7 +262,8 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
           // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
           const { need, folder } = (asked ? lastNeed(workspace, rows) : undefined) ?? {};
           if (asked && need === undefined) throw new NativeTaskServiceError("NOTHING_ASKED", 409, "This chat did not ask for more. Start a new chat to use other tools.");
-          tools = toolsToday(actor, parent.folderCopy, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);
+          const had = parent.toolNames ?? offeredTools(workspace, rows);
+          tools = toolsToday(actor, parent.folderCopy, had, need !== undefined ? NEEDED_TOOLS[need] : hooks.hadAll(actor, parent, had) ? null : []);
           if (need !== undefined && (!tools?.toolNames?.includes(NEEDED_TOOLS[need][0]!) || folder !== undefined && !openFoldersNow(workspace, parent.agentId).includes(folder))) throw new NativeTaskServiceError("STILL_CLOSED", 409, STILL_CLOSED[need]);
           if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
         }
@@ -284,14 +288,16 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, hooks.chatAi({ ...ai, agentId: parent.agentId }, { ...parent, ...tools }), parsed.data.settings)), effort = next.settings?.["chat.effort"];
       const keepsLength = sameAi && effort === parent.settings?.["chat.effort"] && parsed.data.settings?.["chat.max-tokens"] === undefined;
+      // An earlier question in other words: the old chat stays in the list too, so the first message of its own names the copy. A later copy that takes its place keeps that name, and so does the same question to another AI.
+      const before = parent.forkedFrom?.named, named = words && !replaces && !again ? upTo || undefined : before !== undefined && (upTo ?? before) >= before ? before : undefined;
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.folderCopy ? { folderCopy: parent.folderCopy } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...(parent.way === "ask-all" || parent.wayBefore ? { way: "ask-all" as const } : {}), ...next,
+        ...(parent.approvalMode === "refuse" ? folderChatMode(workspace, { ...actor, pageChat: true }) : parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...(parent.way === "ask-all" || parent.wayBefore ? { way: "ask-all" as const } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens
           : chatMaxTokens(ai.provider, ai.model, { effort, length: next.settings?.["chat.max-tokens"], workspace, agentId: parent.agentId })),
-        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }), ...(copy.words?.stepsStay && { stepsStay: true as const }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
+        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }), ...(copy.words?.stepsStay && { stepsStay: true as const }), ...(named !== undefined && { named }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
     });

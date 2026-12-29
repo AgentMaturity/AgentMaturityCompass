@@ -1,6 +1,7 @@
 // Questions for the three later parts. Only a confirmed paper contributes values to a write.
-import { choiceLabel, labelFor, missingToolMessage, toolLimits, validToolAnswer } from "../a4Choices.js";
+import { choiceLabel, inRow, labelFor, missingToolMessage, toolLimits, toolWords, validToolAnswer } from "../a4Choices.js";
 import { companyOf, madeUp, modelOf, nameOf, ordered, PROGRAMS, recall } from "../chat/ais.js";
+import { html } from "../look/html.js";
 import { aiWords } from "./needs.js";
 
 export const STAGES = { setup: "assemble", rules: "adapt", live: "activate" };
@@ -40,9 +41,11 @@ const acting = values => values.autonomy === "act_with_approval";
 const actions = { READ_ONLY: "Read only", WRITE_LOW: "Make small changes", WRITE_HIGH: "Make important changes",
   DEPLOY: "Put changes into use", SECURITY: "Change security settings", FINANCIAL: "Handle money",
   NETWORK_EXTERNAL: "Contact other services", DATA_EXPORT: "Send data out", IDENTITY: "Manage accounts" };
+/** "It must never send anything itself." is no work. It stands in the Job already, among what the agent never does. */
+const FORBIDS = /^((it|you|they|please|and|but|(the|this|my|our) \w+)\s+)*(never|nobody|no one|(must|may|can|should|shall|will|do|does|is|are)\s*(never|not|n['’]t)|(ca|wo)n['’]t)\b/i;
 function setup({ job = {}, values, options, scope, providers, start }) {
   const goals = list(job.goals);
-  const work = (goals.length ? goals : list(job.problem ?? job.job)).flatMap(g => g.split(/(?<=[.!?])\s+/));
+  const work = (goals.length ? goals : list(job.problem ?? job.job)).flatMap(g => g.split(/(?<=[.!?])\s+/)).filter(sentence => !FORBIDS.test(sentence));
   const tools = scope?.ready && Array.isArray(scope.tools) ? [...scope.tools].sort((a, b) => Number(b.actionClass === "READ_ONLY") - Number(a.actionClass === "READ_ONLY")) : [];
   const paths = options.choices?.assemble?.path ?? [];
   const act = acting(values);
@@ -50,10 +53,10 @@ function setup({ job = {}, values, options, scope, providers, start }) {
     free("capabilities", "The work", "What must it be able to do?", "Name the work, not the program. For example: draft a reply.", work, values),
     question("autonomy", "What it may do", "May it act, or does it only answer?", "Choose how much it may do on its own.", [
       choice("advise", "It only answers", "It reads what you give it and writes an answer. It uses no tool."),
-      choice("act_with_approval", "It may act, and asks first", "It may use the tools you choose. Each use needs a yes.")
+      choice("act_with_approval", "It may act, and asks first", "It may use the tools you choose. It reads without a question, and asks before it changes something.")
     ], { keys: ["autonomy", act ? "path" : "tools"] }),
-    ...(act ? [question("tools", "Tools", "Which tools may it use?", "Choose only what it needs. AMC asks before each use.",
-      tools.map(t => choice(t.name, choiceLabel("tools", t.name, true), toolLimits(t, actions[t.actionClass]))), { many: true })] : []),
+    ...(act ? [question("tools", "Tools", "Which tools may it use?", "Choose only what it needs. A chat with this agent gets no other tool.",
+      tools.map(t => choice(t.name, choiceLabel("tools", t.name, true), html`${toolWords(t)}<span class="pro"> ${toolLimits(t, actions[t.actionClass])}</span>`)), { many: true })] : []),
     question("providers", "Its AI", "Which AI does the work?", "Choose one AI for this agent.", aiChoices({ providers, start }), { initial: inChat({ providers, start })[0]?.value }),
     ...(!act ? [question("path", "Who runs it", "Who runs it?", "Choose where the work happens.",
       paths.map(p => choice(p, p === "native" ? "AMC, on this computer" : labelFor(p))), { initial: "native" })] : [])
@@ -184,7 +187,7 @@ export function papers(state) {
       : q.id === "autonomy" && acting(v) ? name(v.autonomy) + " · AMC, on this computer"
       : q.id === "leaseScopes" ? name(list(v[q.id]).join(","))
         : q.id === "modelAllowlist" ? [list(v.modelAllowlist).join(", "), "Test: " + list(v.stagingRoutes).join(", "), "Live: " + list(v.productionRoutes).join(", ")].join(" · ")
-          : list(v[q.id]).map(name).join(", ");
+          : inRow(list(v[q.id]).map(name));
     return [q.id, complete(q, v) ? text : ""];
   }));
 }

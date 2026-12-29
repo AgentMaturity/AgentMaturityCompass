@@ -18,7 +18,7 @@ const labels = {
   card_number: "Payment card numbers", customer_financial: "Customer financial information", credential: "Sign-in credentials",
   children_personal_data: "Children’s personal data", ot_telemetry: "Operational technology data (OT telemetry)",
   novice: "Simple explanation", practitioner: "Practical detail", expert: "Technical detail",
-  med: "Medium", advise: "Give advice only", act_with_approval: "Use tools with approval",
+  med: "Medium", advise: "Give advice only", act_with_approval: "Use tools, and ask before a change",
   regulated: "Regulated", standard: "Standard", native: "AMC’s built-in tools", "claude-code": "Claude Code",
   "generic-http": "HTTP gateway", other: "Other integration", pi: "Pi", compose: "Docker Compose",
   helm: "Kubernetes with Helm", not_required: "Approval is not required", required: "Approval is required",
@@ -28,7 +28,7 @@ const help = {
   stations: "Choose every sector this agent will work in. Use a second sector if the work crosses industries.",
   governance: "Choose regulated for a high or critical risk project that needs stronger review.",
   autonomy: "Start with advice if the agent only needs to answer. Tools can change things in your workspace.",
-  tools: "With approval, select only what the agent needs. Every tool call needs approval. Give advice only uses no tools.",
+  tools: "Select only what the agent needs. It reads without a question, and asks before it changes something. Give advice only uses no tools.",
   path: "Choose the way this agent will run. Check which actions AMC can see and stop before you rely on it.",
   target: "AMC prepares the deployment files. A person still needs to apply them.",
   jurisdictions: "Leave this blank to use the markets from Aspire. Choose “I’m not sure” to record that the location needs checking.",
@@ -61,6 +61,25 @@ const toolLabels = {
 const toolLabel = (name, plain) => Object.hasOwn(toolLabels, name) ? toolLabels[name] + (plain ? "" : " (" + name + ")") : name;
 export const choiceLabel = (id, name, plain = false) => id === "tools" ? toolLabel(name, plain) : labelFor(name);
 
+/** What AMC does when an agent works with tools. The question, the plan and the box before a run say the same. */
+export const ASKS = "It reads without a question, and asks before it changes something. House rules can ask more often.";
+/** What the tools do, as a part of a sentence: "read files and list a folder". */
+export const toolsInWords = (names) => {
+  const all = names.map((name) => toolLabel(name, true)).map((label) => label[0].toLowerCase() + label.slice(1));
+  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+};
+
+/** What a tool may touch, for a person. The signed limits with their patterns (`toolLimits`) are for Pro. */
+export function toolWords({ name, actionClass, paths = [], deniedPaths = [], hosts = [] }) {
+  const where = paths.length && !paths.includes("./**") ? `in ${paths.join(", ")}` : "in this folder";
+  const closed = deniedPaths.some((path) => path.includes(".env")) ? " Keys and passwords stay closed." : "";
+  const also = name === "job_start" ? " Also needs Run a command." : name === "acp_delegate_permission" ? " Also needs Ask another agent." : "";
+  if (name === "bash") return "A command can read and change files. AMC asks first, unless House rules allow it.";
+  if (actionClass === "NETWORK_EXTERNAL") return `It reaches ${hosts.length ? hosts.join(", ") : "the web"}.${also}`;
+  if (actionClass === "READ_ONLY") return (paths.length ? `It only reads, ${where}.${closed}` : "It changes nothing.") + also;
+  return (paths.length ? `It changes files ${where}, and asks first.${closed}` : "It asks first.") + also;
+}
+
 export function toolLimits(tool, action = tool.actionClass) {
   const name = tool.name;
   const limits = [["Paths", tool.paths], ["Excluded", tool.deniedPaths], ["Hosts", tool.hosts], ["Programs", tool.binaries]]
@@ -73,21 +92,21 @@ export function toolLimits(tool, action = tool.actionClass) {
 
 function toolDetails(ctx, name) {
   const tool = ctx.toolScope.tools.find(item => item.name === name);
-  return tool ? '<small class="a4-q-help muted">' + esc(toolLimits(tool)) + "</small>" : "";
+  return tool ? `<br><small class="a4-q-help muted">${esc(toolWords(tool))}<span class="pro"> ${esc(toolLimits(tool))}</span></small>` : "";
 }
 
 /** The approved revision names the tools. Only the very same signed policy can explain their limits. */
 export function buildAccess(session, scope) {
   if (!session) return "";
-  if (session.tools === "none") return "<p><strong>Advice only</strong> · No workspace tools.</p>";
+  if (session.tools === "none") return "<p>It gives advice only and uses no tool. A chat with it opens no folder.</p>";
   const names = session.toolNames;
   if (!Array.isArray(names) || !names.length) {
     return '<p class="status-bad">This earlier plan uses the entire signed tool list. Propose again to choose individual tools.</p>';
   }
   const current = scope?.ready && session.toolsDigest && scope.digest === session.toolsDigest &&
     names.every(name => scope.tools.some(tool => tool.name === name));
-  const rows = names.map(name => `<li>${esc(toolLabel(name))}${current ? toolDetails({ toolScope: scope }, name) : ""}</li>`);
-  return `<p><strong>Selected tools</strong> · Each call needs approval.</p><ul class="a4-rows">${rows.join("")}</ul>
+  const rows = names.map(name => `<li>${esc(toolLabel(name, true))}<code class="pro"> ${esc(name)}</code>${current ? toolDetails({ toolScope: scope }, name) : ""}</li>`);
+  return `<p><strong>What it may do.</strong> ${ASKS} A chat with it gets no other tool.</p><ul class="a4-rows">${rows.join("")}</ul>
     ${current ? "" : '<p class="status-bad">Check access again before approving. AMC could not confirm the limits for this plan. Run Understand and propose again.</p>'}`;
 }
 
@@ -165,12 +184,16 @@ export function choiceField(ctx, question, answer, label) {
 }
 
 /** Show the actual saved answer in ordinary language without changing its provenance or the stored value. */
+/** Several answers in one line: whole sentences keep their dots, everything else gets commas. */
+export const inRow = (values) => (values.some(value => /[.!?]$/.test(value))
+  ? values.map(value => (/[.!?]$/.test(value) ? value : value + ".")).join(" ") : values.join(", "));
+
 export function answerSummary(ctx, answer) {
   if (answer.value == null) return "No answer yet";
   const question = ctx.questions.find(row => row.id === answer.questionId);
   const spec = question && choices(ctx, question);
   if (spec && canDisplay(answer, spec)) return entries(answer.value).map(value => choiceLabel(question.id, value)).join(", ");
-  if (Array.isArray(answer.value) && answer.value.every(value => typeof value === "string")) return answer.value.join(", ");
+  if (Array.isArray(answer.value) && answer.value.every(value => typeof value === "string")) return inRow(answer.value);
   return shown(answer.value);
 }
 

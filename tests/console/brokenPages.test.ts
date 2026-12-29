@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { describe, expect, test, vi } from "vitest";
 import { roleGateNoteText } from "../../src/console/assets/api.js";
+import { RUNS } from "../../src/console/assets/chat/surfaces/runs.js";
 import { renderScoreGauge } from "../../src/console/assets/components/scoreGauge.js";
 import { loginCardHtml } from "../../src/console/assets/loginView.js";
 import { plainCodeHtml } from "../../src/console/assets/plainError.js";
@@ -157,7 +158,7 @@ describe("Assurance", () => {
     };
     vi.stubGlobal("document", { getElementById: () => null });
     const render = () => renderAssurancePage({ root, card: (title: string, html: string) => title + html,
-      apiGet: async (path: string) => fixtures[path] ?? {} });
+      apiGet: async (path: string) => fixtures[path.split("?")[0]!] ?? {} });
     try {
       await render();
       expect(root.innerHTML).toContain("Not evaluated");
@@ -192,7 +193,9 @@ describe("Assurance", () => {
 
   test("its write buttons are role-gated like the other write controls", () => {
     const assurance = readFileSync("src/console/assets/assurance.js", "utf8");
-    expect(assurance).toContain('id="assuranceRunNow" data-roles="OWNER,OPERATOR"');
+    // The test itself begins at the card above, which names who may press it.
+    expect(readFileSync("src/console/assets/chat/surfaces/first.js", "utf8")).toContain('data-roles="${RUNS[step.run].who.join(",")}"');
+    expect(RUNS.shield.who).toEqual(["OWNER", "OPERATOR"]);
     expect(assurance).toContain('id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR"');
     expect(assurance).toContain('id="assuranceRequestWaiver" class="secondary" data-roles="OWNER"');
   });

@@ -6,12 +6,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { liveWords, startLiveSteps } from "../src/cli-agent-live-steps.js";
 import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { SessionService } from "../src/session/sessionService.js";
-import { failedChecks, lastSteps, readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
+import { createStepsKey, failedChecks, readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
 import { todoTool } from "../src/tools/builtin/todoTool.js";
 import type { EvidenceEvent } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
 
 const sessionId = "steps-of-a-chat";
+/** The first press of the key for the steps. */
+const lastSteps = (folder: string, id: string): readonly string[] => createStepsKey()(folder, id);
 let workspace: string, writer: SessionService, sent: string[], stop: () => void;
 beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "a-passphrase-of-this-test");

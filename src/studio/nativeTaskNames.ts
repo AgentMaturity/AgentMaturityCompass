@@ -12,6 +12,7 @@ import { openSessionEventStore, resolveSessionStoreBackend } from "../persistenc
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { isHandoffNote } from "../session/handoffNote.js";
+import { messageCounter } from "../session/forkWords.js";
 import { readPersonWords } from "../session/spill/spillInput.js";
 import { decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "../storage/blobs/blobEncryptor.js";
 import { ensureBlobKey, readBlobKeyMaterial } from "../storage/blobs/blobKeys.js";
@@ -90,17 +91,21 @@ export const noWordsLeft = (found: FirstWords | undefined): boolean => found?.ev
 const wordsRemoved = (entry: Named): boolean => noWordsLeft(entry.words);
 export const WORDS_REMOVED = "The words of this chat were removed, so AMC keeps no name for it either.";
 
-/** The automatic name from the rows of a chat that hold its person's messages, in their order. */
-export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent>): FirstWords {
-  let removed = false;
+/** The automatic name from the rows of a chat that hold its person's messages, in their order. `after`: the first message after this
+ *  number names it (`named` in ./nativeTaskDescriptors.ts), and until there is one the first of all. */
+export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent>, after = 0): FirstWords {
+  const numberOf = messageCounter();
+  let removed = false, earlier = "";
   for (const row of messages) {
     const read = readPersonWords(workspace, row);
     if (read.status === "pruned") { removed = true; continue; }
     if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) || isHandoffNote(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
-    if (title) return { eventId: row.id, title };
+    const text = read.bytes.toString("utf8"), own = !isContextSnapshot(text) && !isHandoffNote(text), number = own ? numberOf(row) : null;
+    const title = own ? firstWordsOf(questionIn(redactSdkText(text))) : "";
+    if (title && (after === 0 || (number ?? 0) > after)) return { eventId: row.id, title };
+    earlier ||= title;
   }
-  return { eventId: null, title: removed ? REMOVED : NEW };
+  return { eventId: null, title: earlier || (removed ? REMOVED : NEW) };
 }
 
 /** Ties a sealed name to its own chat, so it cannot be put into the record of another one. */
@@ -114,7 +119,7 @@ export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescri
       const there = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ? AND COALESCE(payload_pruned, 0) = 0");
       const messages = ledger.db.prepare("SELECT * FROM evidence_events WHERE session_id = ? AND event_type = 'user/message' ORDER BY rowid");
       for (const chat of chats) if (!chat.words?.eventId || !there.get(chat.words.eventId))
-        chat.words = firstWordsIn(workspace, messages.iterate(chat.descriptor.sessionId) as Iterable<EvidenceEvent>);
+        chat.words = firstWordsIn(workspace, messages.iterate(chat.descriptor.sessionId) as Iterable<EvidenceEvent>, chat.descriptor.forkedFrom?.named);
     } finally { ledger.close(); }
   }
 
@@ -125,7 +130,7 @@ export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescri
     const store = openSessionEventStore(workspace, undefined, { readOnly: true });
     try { for (const row of store.readAllEvents()) if (row.event_type === "user/message") unknown.get(row.session_id)?.rows.push(row); }
     finally { store.close(); }
-    for (const { chat, rows } of unknown.values()) chat.words = firstWordsIn(workspace, rows);
+    for (const { chat, rows } of unknown.values()) chat.words = firstWordsIn(workspace, rows, chat.descriptor.forkedFrom?.named);
   }
 
   function rename(entry: Named, name: string | undefined): void {

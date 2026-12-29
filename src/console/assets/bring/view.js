@@ -5,7 +5,7 @@ import { back, lede } from "../look/parts/facts.js";
 import { trustButton, trustStep } from "../folders/card.js";
 import { notice, unavailable } from "../mine/common.js";
 import { kinds } from "../mine/facts.js";
-import { askOther, count, current, lineLimit } from "./facts.js";
+import { askOther, count, current, lineLimit, ofFolder, waitsFor } from "./facts.js";
 
 const doors = s => html`<div class="n-doors" role="group" aria-label="Where do your things come from?">
   <button type="button" class="n-door" data-act="n-way" data-val="found" aria-pressed="${String(!s.paste)}">
@@ -74,7 +74,7 @@ function column(s, rows, kind) {
 function stays(s, groups) {
   const left = groups.flatMap(g => g.items.filter(it => it.kind === "instructions" || it.kind === "note")
     .flatMap(it => [...it.leftOut, ...(!it.comes ? [{ what: it.name, why: it.why }] : [])]));
-  if (!s.paste) left.push(...s.found.flatMap(p => p.stays.map(f => ({ what: p.name + " · " + f.what, why: f.why, hooks: f.what === "Hooks" }))));
+  if (!s.paste) left.push(...s.found.flatMap(p => p.stays.filter(f => !trustStep(f.why).asks).map(f => ({ what: p.name + " · " + f.what, why: f.why, hooks: f.what === "Hooks" }))));
   else left.push({ what: "The answer itself", why: "AMC keeps only the lines you copy." });
   return left.length > 0 && html`<section class="n-stays"><h2>Stays behind</h2><ul>
     ${left.map(f => html`<li>${ico("lock")}<p><strong>${f.what}</strong>${trustStep(f.why ?? "").words}${f.hooks && html` <a href="./hooks?take=1">Look at them</a>`}</p></li>`)}</ul></section>`;
@@ -82,15 +82,16 @@ function stays(s, groups) {
 
 function found(s, { groups, rows }) {
   const at = s.first ?? 0, chunk = rows.slice(at, at + 40);
-  const empty = !rows.length && !s.pending && !s.errors?.length;
-  // The file of this folder that AMC opens only after a yes. It is why many come here, so it does not wait at the end.
-  const closed = s.found.flatMap(p => p.stays).find(f => trustStep(f.why).asks);
+  // What this folder has and AMC opens only after a yes. It is why many come here, so it does not wait at the end.
+  const waits = s.paste ? "" : waitsFor(s.here, s.found.some(p => p.stays.some(f => trustStep(f.why).asks))), more = s.paste || waits ? [] : ofFolder(s.here);
+  const empty = !rows.length && !s.pending && !s.errors?.length, nothing = empty && !waits && !more.length;
   return html`${!s.paste && html`${s.errors?.map(e => html`<p role="alert">${e}</p>`)}
-      ${!empty && html`<div class="n-looked"><p>${s.found.map(p => p.name + " · " + count(p.items.length, "thing")).join(", ")}</p>
+      ${!nothing && html`<div class="n-looked"><p>${s.found.filter(p => p.items.length > 0).map(p => p.name + " · " + count(p.items.length, "thing")).join(", ") || "AMC found nothing to copy from Claude Code or Codex."}</p>
         ${s.pending ? html`<p role="status">Reading the next group…</p>` : btn("Look again", { act: "n-refresh" })}</div>`}
       ${!s.readOnly && s.found.filter(p => p.asks).map(p => html`<div class="n-looked"><p>${p.asks}</p>
         ${btn(p.asked ? "Ask Codex again" : "Ask Codex for its tool programs", { act: "n-codex", off: !!s.pending })}</div>`)}
-      ${!s.readOnly && closed && html`<div class="n-looked"><p>${closed.what}: ${trustStep(closed.why).words}</p>${trustButton()}</div>`}`}
+      ${waits && html`<div class="n-looked"><p>${waits}</p>${!s.readOnly && trustButton()}</div>`}
+      ${more.map(one => html`<div class="n-looked"><p><strong>${one.what} in this folder.</strong> ${one.why}</p>${btn(one.press, { to: one.to })}</div>`)}`}
     ${whole(s, groups)}
     ${s.paste && btn("Change the answer", { act: "n-reset" })}
     ${rows.length > 40 && html`<div class="actions">${btn("Previous", { act: "n-page", val: at - 40, off: at === 0 })}
@@ -98,19 +99,19 @@ function found(s, { groups, rows }) {
       ${btn("Next", { act: "n-page", val: at + 40, off: at + 40 >= rows.length })}</div>`}
     ${rows.length ? html`<div class="n-cols ${s.paste && "n-one"}">
       ${column(s, chunk, "line")}${!s.paste && html`<div class="n-c2">${column(s, chunk, "skill")}${column(s, chunk, "tool")}</div>`}</div>` :
-      empty && html`<div class="n-empty"><span class="n-none" aria-hidden="true"><i></i><i></i><i></i></span>
+      nothing && html`<div class="n-empty"><span class="n-none" aria-hidden="true"><i></i><i></i><i></i></span>
         <h2>${s.paste ? "No lines to bring." : "Nothing is here."}</h2>
         ${!s.paste && html`<p>AMC looked for Claude Code and Codex on the computer it runs on. It found nothing to copy.</p>
           <div class="actions">${btn("Paste an answer instead", { act: "n-way", val: "paste" })}${btn("Look again", { act: "n-refresh" })}</div>`}</div>`}
     ${stays(s, groups)}`;
 }
 
-function slot(chosen, kind, name, already) {
+function slot(chosen, kind, name, already, waiting) {
   const n = chosen.filter(row => row.kind === kind).length;
   return html`<li class="n-slot n-s-${kind}"><span class="n-edges" aria-hidden="true">
     ${Array.from({ length: Math.min(3, n) }, (_, i) => html`<i class="next" style="--k:${i}"></i>`)}</span>
     <div class="n-div"><h3>${name}</h3><p><strong>${count(n, kind)}</strong>
-      <span class="n-far">${already != null ? already + " here already." :
+      <span class="n-far">${already != null ? already + " here already." + (waiting ? " " + waiting + (waiting === 1 ? " waits" : " wait") + " for your yes." : "") :
         kind === "line" ? "You choose each line." : kind === "skill" ? "Each copy waits for review." : "Nothing starts."}</span></p></div></li>`;
 }
 
@@ -119,7 +120,7 @@ function destination(s, { chosen }) {
   const limit = lineLimit(s.about, lines), picking = !s.paste || s.pasted;
   return html`<section class="n-amc deep" aria-label="AMC"><ul class="n-slots">
     ${slot(chosen, "line", "About you", s.about?.damaged ? null : s.about?.lines.length)}
-    ${slot(chosen, "skill", "Skills", s.skills?.length)}${slot(chosen, "tool", "Tools")}</ul>
+    ${slot(chosen, "skill", "Skills", s.skills?.filter(one => one.state === "ready").length, s.skills?.filter(one => ["waiting", "changed"].includes(one.state)).length)}${slot(chosen, "tool", "Tools")}</ul>
     <div class="n-front"><p class="n-name">${needle(30)}AMC</p>
     ${limit && html`<p role="alert">${limit}</p>`}
     ${!s.readOnly && picking && btn(amount ? "Copy " + count(amount, s.paste ? "line" : "thing") : "Tick what you want",

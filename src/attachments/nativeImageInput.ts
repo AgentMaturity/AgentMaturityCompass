@@ -36,7 +36,7 @@ export function imageTypeForFilename(filename: string): NativeImageMediaType | n
 }
 /** The same for a picture or a PDF. */
 export const fileTypeForFilename = (filename: string): NativeImageMediaType | null => /\.pdf$/i.test(filename) ? PDF_MEDIA_TYPE : imageTypeForFilename(filename);
-/** Claude, Gemini and OpenAI's newer interface read a PDF. AMC sends it as it is, and never reads one itself. */
+/** Claude, Gemini and OpenAI's newer interface read a PDF. AMC sends it to them as it is. The others get its words (documents/pdfWords.ts). */
 export const readsPdf = (provider: string): boolean => ["openai-responses", "anthropic", "gemini", "gemini-audio"].includes(provider);
 export const NO_PDF = "This AI gets no PDF from AMC. Claude, Gemini and OpenAI Responses do, with a key.";
 /** Header/container checks only; no decoder, malware or prompt-injection verdict. */

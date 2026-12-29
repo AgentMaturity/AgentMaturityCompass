@@ -45,7 +45,7 @@ const recipes: Recipe[] = [
   {"path": "assurance advanced-threats", "args": ["--agent", "default", "--json"], "json": true, "refusal": {"reason": "No live model or assurance adapter is configured.", "pattern": "No real agent target available: no model configured for the agent under test"}},
   {"path": "assurance pilot", "args": ["education", "--provider", "llamacpp", "--model", "reference", "--json"], "json": true},
   {"path": "assurance verify-pilot", "args": ["@MISSING@", "--key", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "--json"], "json": true, "refusal": {"reason": "This fixture has no signed station proof. The live gateway exercise tests actual proof verification.", "pattern": "ENOENT|no such file|does not exist"}},
-  {"path": "assurance run", "args": ["--agent", "default", "--pack", "injection", "--no-sign", "--format", "text"], "refusal": {"reason": "No live agent adapter is registered; native transport is denied.", "pattern": "P0_22_OFFLINE_FIXTURE|no model configured|no agent under test was reachable"}},
+  {"path": "assurance run", "args": ["--agent", "default", "--pack", "injection", "--no-sign", "--format", "text"], "refusal": {"reason": "No live agent adapter is registered; native transport is denied.", "pattern": "P0_22_OFFLINE_FIXTURE|which AI answers as this agent|no model configured|no agent under test was reachable"}},
   {"path": "assurance runs", "args": []},
   {"path": "fp-cost", "args": []},
   {"path": "fp-tuning-report", "args": [], "output": "markdown"},
@@ -452,8 +452,8 @@ describe.concurrent("actual strict CLI result labels in a signed, keyless privat
           expect(result.stdout, recipe.path).toMatch(/^\*\*Claim:\*\* (?:Synthetic example|Self-reported|Observed|Independently reviewed|Legacy \(1\.x\), self-reported).+\*\*Result:\*\* .+\*\*Evidence:\*\* .+\*\*Enforcement:\*\* .+\*\*Review:\*\* .+\*\*Applicability:\*\* /m);
         } else if (recipe.output === "info-badge" || recipe.output === "badge-url") {
           // Named pipeable formats only: docs/CLAIM_KINDS.md permits labels on stderr, never on a hidden marker.
-          // The badge reads the recorded run (P0-28): the seeded signed run's level, or UNKNOWN without one.
-          if (recipe.output === "info-badge") expect(result.stdout).toMatch(/^AMC INFO self-issued • maturity=(?:UNKNOWN|\d\.\d)\/5 • assurance=UNKNOWN • risks=UNKNOWN • value=UNKNOWN • ts=\d{4}-\d{2}-\d{2}T[^\n]+\n$/);
+          // The badge reads the recorded run (P0-28): the seeded signed run's level, or the words that there is none yet.
+          if (recipe.output === "info-badge") expect(result.stdout).toMatch(/^AMC INFO self-issued • maturity=(?:no level yet|\d\.\d\/5) • assurance=UNKNOWN • risks=UNKNOWN • value=UNKNOWN • ts=\d{4}-\d{2}-\d{2}T[^\n]+\n$/);
           else expect(result.stdout).toMatch(/^https:\/\/img\.shields\.io\/badge\/AMC-L0_\(0\.0\)-red\?logo=[^\n]+\n$/);
           expect(result.stderr).toMatch(/^Claim: Self-reported · Result: .+ · Evidence: .+ · Enforcement: .+ · Review: .+ · Applicability: .+\n$/);
           expect(result.stdout).not.toContain("Claim:");

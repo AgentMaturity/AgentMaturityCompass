@@ -17,6 +17,12 @@ export interface ChainCheck {
    * noted one and all that a check saw are still there. Else records can be missing.
    */
   end: "fits" | "newer" | "not-checked";
+  /**
+   * Why the end was not checked. "quick": AMC only read the records for a list, and that read does not look at the end. "no-note": this
+   * computer has not noted yet where the records ended. "unread-note": it could not read that note. "other-store": the note belongs to
+   * chats outside these records. "fewer": an earlier check saw more records.
+   */
+  why: "quick" | "no-note" | "unread-note" | "other-store" | "fewer" | null;
   /** How many records came after the noted one, also when they are gone again. Null when there was no note to compare. */
   newer: number | null;
   keyPinned: boolean;
@@ -50,20 +56,24 @@ export function recordCount(workspace: string): number {
 /**
  * Only a workspace-wide read may publish a result. Never forward a raw diagnostic or a path.
  * The read behind the list of sessions sees no texts and no missing end, and a locked vault hides texts from any check.
- * So a failure stays until a whole check passes. A pass of the seals alone does not replace the answer of a whole check.
+ * So a failure stays until a whole check passes. A pass of the seals alone does not replace the answer of a whole check, nor one that
+ * looked at the end, unless it read fewer records than that check did.
  */
 export function rememberCheck(workspace: string, input: {
-  whole: boolean; records: number; texts: ChainCheck["texts"]; ok: ChainCheck["ok"]; head?: { position: number; newer: number }; firstError?: string; words?: string; keyPinned?: boolean;
+  whole: boolean; records: number; texts: ChainCheck["texts"]; ok: ChainCheck["ok"]; head?: { position: number; newer: number }; note?: "no-note" | "unread-note"; firstError?: string; words?: string; keyPinned?: boolean;
 }): void {
   const errors: string[] = [];
   const keyPinned = input.keyPinned ?? recordTrust(workspace, errors).anchored;
   const ok = errors.length ? false : input.ok;
   const last = checks.get(key(workspace));
   // Chats kept outside the ledger have a note of their own. It says nothing about the records.
-  const head = resolveSessionStoreBackend(workspace) === "sqlite" ? input.head : undefined;
+  const elsewhere = resolveSessionStoreBackend(workspace) !== "sqlite", head = elsewhere ? undefined : input.head;
+  const quick = input.head === undefined && input.note === undefined;
   const most = Math.max(last?.most ?? 0, input.records, head ? head.position + head.newer : 0);
+  const fewer = last !== undefined && (input.records < last.check.records || (quick && last.check.why === "fewer"));
   if (ok !== false && !(ok && input.whole)
-    && (last?.check.ok === false || (!input.whole && last?.whole && (ok || last.check.ok === null)))) {
+    && (last?.check.ok === false || (!input.whole && last?.whole && ((ok && !fewer) || last.check.ok === null))
+      || (ok && quick && !fewer && last?.check.ok && last.check.end !== "not-checked"))) {
     checks.set(key(workspace), { ...last, most });
     return;
   }
@@ -71,8 +81,9 @@ export function rememberCheck(workspace: string, input: {
   const words = input.words ?? (errors.length ? KEY_WORDS
     : ok === false ? "The check failed. Run amc verify in the workspace folder."
     : "AMC could not finish the check. Run amc verify in the workspace folder.");
-  checks.set(key(workspace), { whole: input.whole, most, check: { checkedAt: Date.now(), records: input.records, texts: input.texts,
-    end: head?.position === most ? "fits" : head && head.position + head.newer === most ? "newer" : "not-checked", newer: head ? most - head.position : null, ok, keyPinned, problem: ok === true ? null : { recordId, words } } });
+  const end = head?.position === most ? "fits" : head && head.position + head.newer === most ? "newer" : "not-checked";
+  checks.set(key(workspace), { whole: input.whole, most, check: { checkedAt: Date.now(), records: input.records, texts: input.texts, end,
+    why: end !== "not-checked" || ok !== true ? null : elsewhere ? "other-store" : head || fewer ? "fewer" : input.note ?? "quick", newer: head ? most - head.position : null, ok, keyPinned, problem: ok === true ? null : { recordId, words } } });
 }
 
 interface StoreAnswer {
@@ -94,7 +105,7 @@ export function storeAnswer(answer: StoreAnswer): Omit<Parameters<typeof remembe
   const read = !failed && !open && !answer.payloadsNotEvaluated?.length;
   return { whole: open || read, ok: failed ? false : open ? null : true, texts: read ? "verified" : "not-read",
     ...(!failed && !open && anchor?.status === "matched" && typeof anchor.position === "number"
-      ? { head: { position: anchor.position, newer: anchor.newer ?? 0 } } : {}),
+      ? { head: { position: anchor.position, newer: anchor.newer ?? 0 } } : { note: anchor?.status === "no-mark" ? "no-note" : "unread-note" }),
     keyPinned: answer.trustRoot.anchored, firstError: answer.firstError,
     ...(refused ? { words: KEY_WORDS } : open && !failed ? { words: answer.onlyMoved ? "The workspace moved. Run amc verify in its new folder."
       : "A person must look at the result of the check. Run amc verify in the workspace folder." } : {}) };

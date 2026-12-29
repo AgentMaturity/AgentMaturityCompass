@@ -28,13 +28,15 @@ The Chat sample writes no file. Its record disappears when you leave the page. I
 
 Before keeping a skill, check the instructions for private names, addresses and numbers. Read **The exact file** and choose **Review and keep**. Enter your password and choose **Keep and accept**. This accepts that version across workspaces on this computer.
 
+A skill of your own is a folder with a file `SKILL.md`. Put it into `~/.amc/skills` for all folders, or into `.amc/skills` for one folder. It waits on **Skills** until you read it and say yes. In a terminal that is `amc skills review`.
+
 To start an agent from your chat, name it, review the first question and choose **Save**. Answer what remains of five questions, choose the field and risk when asked, then choose **Write the plan**. Review **Job**, **Setup**, **Rules** and **Go live** with the people responsible for the data, limits and approvals. Choose **Answer them** to fill in each later part one question at a time. Check the papers and choose **Save these answers**. Saving a plan starts no agent. Choose **Ask for approval** when ready.
 
 ### Keep going
 
 - In a terminal, type `amc session check` to check your newest chat and `amc verify` to check the whole folder. In a new folder both say **Half checked** until you confirm its key once: type `amc trust pin-monitor`, or press **Confirm the key** on **Folders**. [What each answer means](CHECK_RECORDS.md)
 - Open your picture menu and choose **People and roles** to see who can decide. With local password sign-in, only owners also need an authenticator app. Review requests in [Approvals](APPROVALS.md).
-- Choose **Bring your things** from the same menu to review skills and settings from **Claude Code and Codex** before copying them. In **About you**, check what AMC has learned or choose **Pause**. Old chats keep the words they received.
+- Choose **Bring your things** from the same menu to review skills and settings from **Claude Code and Codex** before copying them. In a terminal, `amc bring` shows what a folder and your home folder have from them and from pi, and goes through it with you. In **About you**, check what AMC has learned or choose **Pause**. Old chats keep the words they received.
 - For a single test without tools, a local owner can open **More** on Home and choose **Try a guided example** in a writable workspace. A shared website or forwarded connection cannot run it. [Try the job and check the saved reply](A4_FORGE.md#try-one-task-before-asking-for-approval), [repeat it with fresh input](A4_FORGE.md#run-the-same-task-with-another-example) or [change a permission](A4_FORGE.md#check-a-change-in-permission). [Ask someone to check the reply](A4_FORGE.md#ask-someone-to-check-one-reply).
 - Industry Packs are experimental. If you choose **Only me, to practise** under **More choices**, AMC records your own initial approval. Other people sign off Setup and decide about every part after it. [Check who must approve each part](A4_FORGE.md#approvals-and-separation-of-duties).
 

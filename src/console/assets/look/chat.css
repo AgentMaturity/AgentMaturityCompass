@@ -629,17 +629,23 @@
   box-shadow: inset 0 1px 0 var(--lip);
 }
 
-.c-remember label {
+.c-remember :is(label, p:has(svg)) {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* Under an answer, so it stands where the answer stands. */
+div.c-remember {
+  justify-self: start;
+  margin-inline: 0 auto;
 }
 
 .c-remember .actions {
   margin: 0;
 }
 
-.c-remember textarea {
+:is(.c-remember, .c-over) textarea {
   width: 100%;
   padding: 10px 14px;
   border: 1px solid var(--edge);
@@ -781,6 +787,13 @@
 }
 
 .c-start h1 {
+  text-align: center;
+}
+
+.c-whom {
+  margin-top: -14px;
+  color: var(--ink-2);
+  font-size: 16px;
   text-align: center;
 }
 
@@ -1081,6 +1094,9 @@
 }
 .c-over p {
   margin: 0;
+}
+.c-over textarea {
+  flex: 1 1 320px;
 }
 .c-over .actions {
   display: flex;

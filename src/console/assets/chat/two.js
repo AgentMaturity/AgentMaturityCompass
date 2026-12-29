@@ -69,7 +69,7 @@ function askHarder(api) {
 }
 
 function chosen(api, ai) {
-  [wanted, level] = [remember(ai), null];
+  [wanted, level] = [remember(ai, false), null];
   const view = now(api.state), so = leavesNow(view, ai), company = companyOf(ai);
   if (!so) return askBoth(api);
   const [title, text] = view.turns.length === 1
@@ -96,7 +96,7 @@ async function askBoth(api) {
     const ai = await withModel(wanted, api.state.can), upTo = turns.at(-1).n - 1;
     // A copy takes its choices along (nativeTaskSettings.ts). A first question starts a new chat, so they go with it.
     const tune = more ? more.tune : turns.length === 1 ? await carried(task, ai) : undefined;
-    const other = await deliver({ id: newNumber(), copy: newNumber(), upTo, beside: true, words: body, ai, tune }, turns.length === 1 ? null : task);
+    const other = await deliver({ id: newNumber(), copy: newNumber(), upTo, beside: true, again: true, words: body, ai, tune }, turns.length === 1 ? null : task);
     change({ ai, task: other });
     if (ours()) await watch(api, other, change, ours);
   } catch (error) {

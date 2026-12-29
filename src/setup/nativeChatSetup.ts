@@ -27,8 +27,8 @@ export interface ChatSetupDeps {
   readonly usual?: (workspace: string, agentId?: string) => Promise<readonly UsualAi[]>;
   /** Which of OpenAI's two ways a new chat with this model takes here (src/llm/providers/openaiLevels.ts). */
   readonly openaiWay?: (options: NativeFirstUseOptions, model: string) => Promise<ReturnType<typeof newChatWay>>;
-  /** A list of what can answer now (starterAi.ts), of one company when the person named it. `type`: ask for the names instead. */
-  readonly choose?: (options: NativeFirstUseOptions) => Promise<{ readonly provider: string; readonly model?: string; readonly baseUrl?: string } | "type" | null>;
+  /** A list of what can answer now (starterAi.ts), of one company when the person named it. `type`: ask for the names instead. `asks`: also when the last AI can answer. */
+  readonly choose?: (options: NativeFirstUseOptions, asks?: boolean) => Promise<{ readonly provider: string; readonly model?: string; readonly baseUrl?: string } | "type" | null>;
   /** The company or program of the person's usual AI, when it has this model. Null: AMC asks for the company. */
   readonly whose?: (options: NativeFirstUseOptions, model: string) => Promise<string | null>;
 }

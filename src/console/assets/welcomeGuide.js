@@ -1,11 +1,10 @@
-// The "How AMC works" guide on Home, and the plain-language help Home shows beside its status words. The HTML builders
-// are pure (tests/console/welcomeGuide.test.ts); installWelcomeGuide wires a native <dialog>. The guide never opens by
-// itself: the top bar's "How AMC works" link (./home?guide=1) opens it. A close is still remembered in localStorage when
-// the browser allows it, which changes nothing now that it never opens on its own. No counts here: scripts/gen-counts.mjs
-// owns every published number.
+// How AMC works in four steps and the words of AMC, for Help on every page (look/help.js), and the plain-language help beside
+// the status words of the older Home, with its guide in a native <dialog>. The HTML builders are pure
+// (tests/console/welcomeGuide.test.ts). The guide never opens by itself. No counts here: scripts/gen-counts.mjs owns every
+// published number.
 
+import { SURFACES } from "./chat/surfaces/words.js";
 import { picture } from "./iconSet.js";
-import { routeTrack, moreInfo } from "./pageKit.js";
 
 export const GUIDE_STORAGE_KEY = "amc.welcomeGuide.dismissed.v1";
 
@@ -23,31 +22,29 @@ export const GLOSSARY = [
   ["Trust label", "An indication of how strongly the evidence supports a claim."]
 ];
 
-/** The guide's steps: a title and a body of static, trusted markup. Few words on sight; the rest one click away. */
+/** What AMC does, in four steps. Help shows them on every page (look/help.js), and the guide begins with them. */
+export const HOW = [
+  ["Ask an AI that you choose", "With your ChatGPT plan, with a key from a company, or with an AI that runs on this computer."],
+  ["See where your words go", "AMC names the AI under your message. When you pay for use, it says what the answer cost."],
+  ["Get a signed record", "AMC writes down which AI answered, when, and what an agent did. You can check later whether somebody changed it."],
+  ["Make an agent", "A4 asks you about a job and builds an agent for it. You test it, and it works only after your yes."]
+];
+
+/** The guide's steps: a title and a body of static, trusted markup. */
 export const GUIDE_STEPS = [
   {
-    title: "What AMC is",
+    title: "What AMC does",
     body: `<div class="welcome-guide-picture">${picture("check") ?? ""}</div>
-      <p class="welcome-guide-lead">Build, run and check AI agents for regulated work.</p>
-      <p>Start with a fictional case. In A4, you can test a reply, check the evidence and improve the agent before release.</p>
-      ${moreInfo("How does it check?", `<p>Agent Maturity Compass can record actions such as tool calls. It checks which questions those records help answer and can withhold a maturity level when the evidence falls short.</p>
-      <p>Wording checks can miss factual mistakes. Compare the reply with the source before using it.</p>`)}`
+      <ol class="welcome-guide-list">${HOW.map(([name, text]) => `<li><strong>${esc(name)}.</strong> ${esc(text)}</li>`).join("")}</ol>`
   },
   {
-    title: "How it works, in three moves",
-    body: `${routeTrack([{ label: "Choose a case", state: "todo" }, { label: "Test and tune", state: "todo" }, { label: "Review", state: "todo" }], { label: "How AMC works", className: "welcome-guide-route", diagram: true })}
-      <p>On Home, choose an industry. In the demo, select <strong>Try the example</strong> to edit a reply. In your own workspace, review the task and choose a model.</p>
-      ${moreInfo("Inside an A4 project", `<ol class="welcome-guide-list">
-        <li><strong>Test</strong> a case with known facts. Check the reply against them.</li>
-        <li>Open <strong>Score</strong> to see what the records support. Use <strong>Tune</strong> to change one thing and repeat the same test.</li>
-        <li>Open <strong>Deploy</strong> to review hosting and approval requirements. Opening the panel starts no deployment.</li>
-      </ol>`)}
-      <p class="muted">For a single task outside a project, choose "Run a task" or "Try a demo task".</p>`
+    title: "The tools of AMC",
+    body: `<ul class="welcome-guide-list">${SURFACES.map(({ name, asks }) => `<li><strong>${esc(name)}.</strong> ${esc(asks)}</li>`).join("")}</ul>`
   },
   {
     title: "Words you will see",
     body: `<div class="welcome-guide-glossary">${GLOSSARY.map(([term, text]) => `<details class="welcome-guide-term"><summary>${esc(term)}</summary><p>${esc(text)}</p></details>`).join("")}</div>
-      <p class="muted">Press a word to read what it means. The ? button at the top opens this guide again.</p>`
+      <p class="muted">Press a word to read what it means. Help, in the menu under your name, opens this again.</p>`
   }
 ];
 

@@ -67,7 +67,8 @@ const TOOL_LABELS = {
 };
 
 // The short label never upgrades a self-report. Preserve the complete server label in the record.
-export function toolClaim(claim) {
+// `said`: what this very result says, in place of the general sentence for a self-report. The mark stays the same.
+export function toolClaim(claim, said) {
   if (typeof claim?.claimKind !== "string") return "";
   const kind = claim.claimKind;
   const result = claim.statusDimensions?.result;
@@ -75,13 +76,16 @@ export function toolClaim(claim) {
   const outcome = result === "pass" ? "Reported as passed. " : result === "fail" ? "Reported as failed. " : "";
   const pending = !outcome && ["seen", "checked"].includes(strength) ? " No verdict yet." : "";
   return `<span class="claim-note claim-badge ${resultTone(result)}" data-claim-kind="${esc(kind)}">`
-    + `${mark(strength)}<span>${outcome}${words}${pending}</span></span>`;
+    + `${mark(strength)}<span>${said && kind === "self_reported" ? esc(said) : outcome + words + pending}</span></span>`;
 }
 
 export function uncheckedAssessment(reason) {
-  return `<details class="assessment-note"><summary>${mark("none")} Not checked yet <span>Why</span></summary>
+  return `<details class="assessment-note"><summary>${mark("none")} Not checked yet: the score of this agent <span>Why</span></summary>
     <p>${esc(reason)} <a href="./trust">Check trust settings</a></p></details>`;
 }
+
+// AMC asked and kept these answers itself, so the general sentence for a self-report does not fit there.
+const TESTS = "Tests do not raise the score. A text check cannot judge the whole answer.";
 
 /** Collapsed, so the strip stays a few lines long. */
 export function claimLegend() {
@@ -107,11 +111,11 @@ export function installClaimStrip(page, onClaims) {
   if (tool) app.parentElement.insertAdjacentHTML("beforeend", claimLegend());
   strip.innerHTML = tool ? "<div></div>" : `<${tag}>Claims on this page</${tag}><p></p>${claimLegend()}`;
   const badgeLine = strip.querySelector(tool ? "div" : "p");
-  const seen = new Map();
+  const seen = new Map(), said = page.startsWith("assurance") ? TESTS : undefined;
   // A page with no labelled result has nothing to explain: the strip is not shown until one arrives (styles.css).
   const render = () => {
     const claims = [...seen.values()];
-    badgeLine.innerHTML = tool ? [...new Set(claims.map(toolClaim))].join("") : claims.map(claimBadge).join(" ");
+    badgeLine.innerHTML = tool ? [...new Set(claims.map((claim) => toolClaim(claim, said)))].join("") : claims.map(claimBadge).join(" ");
     if (tool) {
       const legend = document.getElementById("claim-legend");
       if (!legend) return; // The frame may have ended the session during a read.

@@ -1,11 +1,13 @@
 // The AI's own list of steps above the message box, and the plan that waits for the person. Both come from signed rows.
+import { STILL_ASKS } from "../approvals/smallChanges.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
+import { letSmall } from "./allowed.js";
 import { field, plansOpen } from "./bar.js";
 import { planEditor, send } from "./planEdit.js";
 import { asWords } from "./talk.js";
-import { afterPlan, stillAsks } from "./ways.js";
+import { afterPlan, offersSmall, stillAsks } from "./ways.js";
 
 /** The words of a list (src/tools/builtin/nativeToolBreadth/sessionListTool.ts): the sign it gets, and how it is read out. */
 const MARKS = {
@@ -56,6 +58,8 @@ export function steps(task, more = "") {
 export const planBefore = ({ handed } = {}) => handed?.answered && handed.kind === "plan" && handed.text !== undefined && html`<details class="c-plan c-work" id="c-plan-before"><summary>The plan</summary>
   <div class="words c-text">${asWords(handed.text)}</div></details>`;
 
+const SMALL = "Do it, and all small changes";
+
 /** The plan that the last answer handed over, with the three answers of a person. Silence is never a yes. */
 export function planCard(view) {
   const { task, busy, fail, stale, readOnly, declined } = view, plan = task?.handed;
@@ -66,8 +70,8 @@ export function planCard(view) {
   const editor = !readOnly && plansOpen(view) && planEditor(view);
   if (editor) return html`<section class="pane c-handed" aria-label="The plan of the AI">${editor}</section>`;
   return html`<section class="pane c-handed" aria-label="The plan of the AI">${plan.text !== undefined && html`<div class="words c-text">${asWords(plan.text)}</div>`}
-    ${!readOnly && plansOpen(view) && html`<div class="actions">${btn("Do it", { act: "plan-do", go: true })}${btn("Edit it myself", { act: "plan-edit" })}${btn("Change it", { act: "plan-change" })}${btn("More", { act: "plan-more", quiet: true })}${btn("No", { act: "plan-no", quiet: true })}</div>
-    <p class="small">${stillAsks(view)}</p>`}
+    ${!readOnly && plansOpen(view) && html`<div class="actions">${btn("Do it", { act: "plan-do", go: true })}${offersSmall(view) && btn(SMALL, { act: "plan-do-small" })}${btn("Edit it myself", { act: "plan-edit" })}${btn("Change it", { act: "plan-change" })}${btn("More", { act: "plan-more", quiet: true })}${btn("No", { act: "plan-no", quiet: true })}</div>
+    <p class="small">${stillAsks(view)}${offersSmall(view) && html` With “${SMALL}” it changes files without asking you until this chat ends, 8 hours at most. ${STILL_ASKS}`}</p>`}
     ${plan.sha256 && html`<p class="pro mono">${plan.sha256}</p>`}</section>`;
 }
 
@@ -86,6 +90,12 @@ export function keptNote({ task, busy, fail, stale }) {
 
 export const planActs = {
   "plan-do": (_, __, api) => send(api, "Do this plan.", afterPlan(api.state)),
+  /** The same yes as at a change: AMC writes it down for this chat before the plan goes out. */
+  async "plan-do-small"(_, __, api) {
+    const { open } = api.state;
+    if (await letSmall(api) && api.state.open === open) return planActs["plan-do"](_, __, api);
+    return undefined;
+  },
   "plan-change"(_, __, api) {
     api.draw({ way: "plan" });
     field()?.focus();

@@ -4,6 +4,7 @@ import { apiNativeRequest, apiPost } from "../../api.js";
 import { clock } from "../../look/dates.js";
 import { fill, html } from "../../look/html.js";
 import { btn, cmd } from "../../look/kit.js";
+import { addresses } from "../../people/facts.js";
 import { plainErrorText } from "../../plainError.js";
 import { close } from "../../self/parts.js";
 import { note } from "./note.js";
@@ -36,9 +37,6 @@ const form = (data) => html`<form class="y-invite" data-act="devices-save"><h2>O
   <label>Your password<input id="devPassword" name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
   <p id="devResult" class="y-wrong" role="alert"></p>
   <div class="actions"><button type="submit" class="btn go">Save</button>${close("Not now")}</div></form>`;
-
-/** The addresses for the other computer. They work only while the network is let in. */
-const addresses = ({ networks, chosen, now }) => networks.filter(({ cidr }) => chosen.includes(cidr)).map(({ address }) => `http://${address}:${now.port}/console/login`);
 
 export const devices = {
   id: "devices", group: "computer",
@@ -76,7 +74,7 @@ export const devices = {
       try {
         const { mode, code, expiresTs } = await apiPost("/pair/create", { ttlSeconds: 600 });
         if (mode !== "LAN_LOGIN" || !/^\d{8,10}$/.test(code)) throw new Error("AMC could not make a code. Try again.");
-        api.ask("A code for a new device", html`Keep it private. On the other computer, open the address of this page, choose Advanced: pairing code and type
+        api.ask("A code for a new device", html`Keep it private. On the other computer, open the address of this page, press More ways to sign in and type
           <strong>${code}</strong>. It works once, until ${clock(expiresTs)}.`, close("Done"));
       } catch (error) { api.toast(plainErrorText(error), { stay: true }); }
     }

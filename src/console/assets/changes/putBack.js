@@ -113,7 +113,7 @@ export function putBackActs({ chat, agent, reload }) {
     if (error.status === 401 || error.code === "ACCOUNT_NEEDED") throw error;
     const other = error.code === "CHANGES_LIVE_WRITER" && (await chats().catch(() => [])).find((task) => task.taskId !== chat && writing(task));
     if (!other) return api.toast(wordsOf(error), { stay: true });
-    api.toast(`“${other.title}” still works in this folder, or waits for your yes. Answer it or stop it first. No file was changed.`, { stay: true,
+    api.toast(html`“<span data-named>${other.title}</span>” still works in this folder, or waits for your yes. Answer it or stop it first. No file was changed.`, { stay: true,
       button: btn("Open that chat", { to: `./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat: other.taskId })}` }) });
   };
   return {

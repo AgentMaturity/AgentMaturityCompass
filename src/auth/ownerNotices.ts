@@ -5,7 +5,7 @@
  * until everybody it names in `unread` has read it or is switched off.
  */
 import { z } from "zod";
-import type { UserChangeActor } from "./userAudit.js";
+import { changedBy, type UserChangeActor } from "./userAudit.js";
 import type { OwnerNotice, UserRecord, UsersFile } from "./userSchema.js";
 
 /** `seen` holds the times of the notices that stood on the page. */
@@ -27,7 +27,7 @@ function withoutDone({ ownerNotices = [], ...file }: UsersFile): UsersFile {
 /** The list to sign: `after`, and what the change from `before` has to say to people who did not make it themselves. */
 export function withOwnerNotices(before: UsersFile | null, after: UsersFile, actor: UserChangeActor | undefined): UsersFile {
   if (!before || !actor) return withoutDone(after);
-  const by = actor.kind === "session" ? actor : actor.kind === "cli" ? actor.by : undefined;
+  const by = changedBy(actor);
   const readers = before.users.filter(isOwner).map(user => user.userId);
   const ts = Math.max(after.updatedTs, ...(before.ownerNotices ?? []).map(notice => notice.ts + 1));
   const added = after.users.flatMap((user): OwnerNotice[] => {

@@ -11,7 +11,7 @@ import { withWhole } from "./forThisChat.js";
 import { keepChoices, staying } from "./kept.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
 import { fitTo } from "./tune.js";
-import { ofSetup, pickedTools, toolGroups, toolPicker } from "./toolPick.js";
+import { ofSetup, pickedTools, planned, toolGroups, toolPicker } from "./toolPick.js";
 import { over } from "./turns.js";
 import { noWays, talkFirst } from "./ways.js";
 import { changesLink } from "./workView.js";
@@ -51,7 +51,8 @@ export function webAccess(can, ai, { task, tune } = {}) {
   const limit = `Up to ${count} ${count === 1 ? "search" : "searches"} for each answer.${wanted > most ? " The workspace allows no more." : ""}`;
   if (available && web.service) return { available, service: true, text: message };
   const closed = web?.closed > 0 && `An owner closed ${web.closed} ${web.closed === 1 ? "site" : "sites"} for every search.`;
-  return { available, text: available ? [message, limit, closed, web.cost].filter(Boolean).join(" ") : message };
+  // The sentence of AMC ends with the place where an owner sets the search up (src/tools/webSearchService.ts).
+  return { available, text: available ? [message, limit, closed, web.cost].filter(Boolean).join(" ") : message, ...(!available && message.includes("under Web search") && { place: "./integrations?view=ais#web-search" }) };
 }
 
 /** The web in a chat with this AI. null: wanted, and this AI cannot search. The next AI may be able to. */
@@ -96,7 +97,7 @@ export function setupProblem(view) {
   }
   if (folder || task?.tools === "workspace") {
     if (!can.scope.ready || can.demo || (task?.toolsDigest ?? folder) !== can.scope.digest)
-      return web ? "The rules for the search changed. Start a new chat for the web." : "The folder permissions changed. Review the settings in a new chat.";
+      return web ? "The rules for the search changed. Start a new chat for the web." : planned(can) && !can.scope.tools.length ? `${can.scope.message} Start a new chat to go on.` : "The folder permissions changed. Review the settings in a new chat.";
     if (offer?.tools === false) return web ? "This AI cannot search here. Choose another one." : "Choose an AI that can use a folder.";
     if (ai && noFolderHere(ai)) return `This chat uses OpenAI's older way, and ${modelOf(ai)} cannot use a folder there. ${whyOlder(can, ai) ? "Choose another AI." : "Start a new chat."}`;
     if (pin && (!can.validation?.ready || can.validation.configSha256 !== pin.configSha256
@@ -127,7 +128,7 @@ function permissions({ scope, limits, shell }, folder, task, tune, setup, settin
   if (chosen["chat.helpers"]) actions.push(chosen["chat.helpers.may"] === "chat" ? "Send out helpers that may do the same, and ask you the same way" : "Send out helpers that read");
   return html`<p>${ASKING[setup?.asking] ?? folderRule}${ASKING[setup?.asking] ? " Who has to say yes stands in " : ""}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
     ${actions.length > 0 && html`<ul class="${picker && "simple-only"}">${actions.map((label) => html`<li>${label}</li>`)}</ul>`}
-    ${!scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
+    ${scope.planned ? html`<p>The Setup of this agent names these tools. Its chats get no others.</p>` : !scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
     <p>${task && `Up to ${task.maxSteps} ${task.maxSteps === 1 ? "step" : "steps"} per answer.`}
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;

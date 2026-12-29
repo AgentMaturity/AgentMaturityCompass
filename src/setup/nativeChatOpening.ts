@@ -89,9 +89,10 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
   const id = typed.session ?? typed.forkFrom;
   if (id === undefined) return { options: typed, saved: null, copy: false, words: null };
   const { settings, browser, sessionId, asks } = chatBegun(workspace, id), options = typedAsking(typed) ? typed : { ...typed, ...asks };
-  if (!browser) return options.session === undefined ? { options, saved: null, copy: false, words: null }
+  // What was chosen for the AI of one company says nothing about another's. What limits the chat stays.
+  const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings?.provider;
+  const kept = settings === null || same ? settings : { tools: settings.tools, onlyTools: settings.onlyTools, stop: settings.stop, helpers: settings.helpers, servers: settings.servers };
+  if (!browser) return options.session === undefined ? { options, saved: options.asBegun === true ? kept : null, copy: false, words: null }
     : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
-  // What was chosen for the AI of one company says nothing about another's.
-  const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings!.provider;
-  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, helpers: settings!.helpers, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };
+  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: kept, copy: options.session !== undefined, words: BROWSER_COPY };
 }

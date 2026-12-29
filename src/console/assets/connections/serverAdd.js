@@ -8,6 +8,7 @@ import { ico } from "../look/icons.js";
 import { info, lede } from "./parts.js";
 import { canManage } from "./review.js";
 import { signInActs, signInScreen } from "./serverSignIn.js";
+import { manyStart, manyTools } from "./serverMany.js";
 import { toolActs, toolsScreen } from "./serverTools.js";
 
 const LIST = "./integrations?view=servers";
@@ -102,7 +103,7 @@ function start(add) {
       <div class="actions"><button type="submit" class="btn go"${(!ready || add.running) && html` disabled`}>Look at its tools</button>${!add.saved && btn("Change it", { act: "addBack" })}</div></form>`;
 }
 
-const steps = { form, start, sign: signInScreen, tools: toolsScreen };
+const steps = { form, start, sign: signInScreen, tools: toolsScreen, manyStart, manyTools };
 export function addServer(s) {
   if (!canManage(s)) return html`${lede("Add a tool program.", "", "Open AMC on the computer where it runs, as its owner. Tool programs start there.")}${btn("Go to Connections", { to: "./integrations", go: true })}`;
   const add = s.add ?? empty;
@@ -136,8 +137,8 @@ const again = (api, more) => api.draw({ add: { ...typed(api), note: "", ...more 
 const signing = signInActs(turn, fresh);
 /** AMC reads what is written, starts nothing, and gives back the whole start with a word for the next step. */
 async function plan(api, body, more = {}) {
-  const { word, notes, name, id, saved, runs, keys } = await change(api, "mcp/servers/plan", body);
-  turn(api, { step: "start", body, word, notes, full: name, id, saved, runs, asks: keys, why: "", running: false, note: "", ...more });
+  const { word, notes, name, id, saved, runs, keys, fetches } = await change(api, "mcp/servers/plan", body);
+  turn(api, { step: "start", body, word, notes, full: name, id, saved, runs, asks: keys, unpinned: fetches === true, why: "", running: false, note: "", ...more });
 }
 /** A look that ended needs a new word. What was written stays. */
 const OVER = ["MCP_LOOK_ENDED", "MCP_TOOLS_CHANGED"];
@@ -173,7 +174,7 @@ export const addActs = {
     addReady: async (id, _, api) => {
       const { url, keys, page, wants } = api.state.mcp.ready.find((one) => one.id === id);
       api.set({ add: { ...fromText({ name: id, url }), keys } });
-      await plan(api, { name: id, scope: "user", keys, url }, { unpinned: false, marks: {}, notes: [`The address stands on ${page}`, wants] });
+      await plan(api, { name: id, scope: "user", keys, url }, { marks: {}, notes: [`The address stands on ${page}`, wants] });
     },
     addText: async (_, box, api) => {
       const area = box.querySelector("textarea"), { programs } = await change(api, "mcp/servers/text", { text: area.value });
@@ -187,7 +188,7 @@ export const addActs = {
       if (words === null) return api.toast("A quotation mark in the line is not closed. Close it, then go on.", { stay: true });
       const [command = "", ...args] = words;
       try {
-        await plan(api, { name, scope, keys: keys.map((one) => one.trim()), ...(way === "program" ? { command, args, ...(add.askKey && add.marks.noKey && { notAKey: true }) } : { url: add.address.trim() }) }, { unpinned: false, marks: { noKey: add.marks.noKey } });
+        await plan(api, { name, scope, keys: keys.map((one) => one.trim()), ...(way === "program" ? { command, args, ...(add.askKey && add.marks.noKey && { notAKey: true }) } : { url: add.address.trim() }) }, { marks: { noKey: add.marks.noKey } });
       } catch (error) {
         if (error.code === "MCP_KEY_HERE" && api.me) draw(api, { askKey: true });
         throw error;

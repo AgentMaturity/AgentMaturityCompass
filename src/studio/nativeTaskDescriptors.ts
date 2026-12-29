@@ -15,7 +15,7 @@ import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { chatWaySchema } from "./chatWay.js";
-import { isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
+import { chatNotHere, isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { isCopyName } from "../toolhub/copyPlaces.js";
 import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
@@ -84,8 +84,8 @@ export const taskDescriptorSchema = z.object({
   retiringLeaseIds: z.array(runtimeLeaseId).min(1).max(2).optional(),
   // P2-13: the parent task and session a forked task's lineage names; omitted likewise. `toolsDigest`: the parent's list
   // of tools, when the person let the copy begin with the list of today (this record's own `toolsDigest`). `stepsStay`: only
-  // the words went along.
-  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(), stepsStay: z.literal(true).optional() }).strict().optional(),
+  // the words went along. `named`: both chats stay in the list, and the first message after this number names the copy.
+  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(), stepsStay: z.literal(true).optional(), named: revision.optional() }).strict().optional(),
   // Another AI answered this message without a question, because the person allowed it in the settings; omitted likewise.
   tookOver: z.strictObject({ provider: z.enum(STUDIO_TRIAL_PROVIDERS), message: revision }).optional(),
   // The messages (their numbers in the chat) that went out by themselves, without a press; omitted likewise.
@@ -152,9 +152,16 @@ export function recordWentByItself(workspace: string, { taskId, sessionId, agent
 }
 /** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
 export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {
-  return d.principalId === actor.principalId && d.agentId === actor.agentId && d.wordsDeletedAt === undefined &&
+  return d.principalId === actor.principalId && (actor.everyAgent || d.agentId === actor.agentId) && d.wordsDeletedAt === undefined &&
     (!actor.thisComputer || (d.tools === "none" && !d.detached && !d.trial)) &&
     (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"));
+}
+
+/** Why a chat stays shut. Only its own person hears what became of it, or with which of their agents it is. */
+export function notSeen(actor: NativeTaskActor, d: NativeTaskDescriptor): NativeTaskServiceError {
+  if (d.wordsDeletedAt === undefined || d.principalId !== actor.principalId) return chatNotHere(visible({ ...actor, agentId: d.agentId }, d) ? d.agentId : undefined);
+  return new NativeTaskServiceError("TASK_NOT_FOUND", 404, d.settings?.["chat.private"]
+    ? "This chat was private and has ended. Its words are gone. You can begin a new one here." : "You deleted the words of this chat. You can begin a new one here.");
 }
 
 export function nativeTaskId(principalId: string, requestId: string): string {
@@ -174,7 +181,7 @@ export class NativeTaskDescriptors {
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw new NativeTaskServiceError("TASK_STORE_UNTRUSTED", 409, "The native task descriptor directory is not usable."); }
   }
   private path(taskId: string): string {
-    if (!/^[a-f0-9]{64}$/.test(taskId)) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
+    if (!/^[a-f0-9]{64}$/.test(taskId)) throw chatNotHere();
     return join(this.directory, `${taskId}.json`);
   }
   read(taskId: string, known?: string[]): NativeTaskDescriptor | null {

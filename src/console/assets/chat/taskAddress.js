@@ -23,6 +23,9 @@ export function agentName(id, agents) {
   const name = agents?.find(a => a.agentId === id)?.agentName?.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]+/gu, " ").trim();
   return id === "default" && (!name || name === "Default Agent") ? "" : name || id;
 }
+/** The page of this agent with one of its chats, and the name of the agent as the list of all chats knows it. */
+export const itsPage = (agentId, chat) => `./chat?${new URLSearchParams({ agent: agentId, chat })}`;
+export const itsAgent = (id, { agents, whose }) => agentName(id, agents?.length > 0 ? agents : whose);
 /** The agent's name before the name of a chat, unless that begins with it. */
 export function agentLabel(id, agents, chat = "") {
   const name = agentName(id, agents);

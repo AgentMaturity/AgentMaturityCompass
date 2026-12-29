@@ -48,6 +48,8 @@ function writeDiagnosticRun(params: {
     windowEndTs: params.ts,
     status: "VALID" as const,
     trustLabel: "HIGH TRUST",
+    verificationPassed: true, // a passport holds a level only for a run that saw enough
+    evidenceCoverage: 0.9,
     integrityIndex: 0.92,
     correlationRatio: 0.9,
     evidenceTrustCoverage: {

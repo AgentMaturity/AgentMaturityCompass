@@ -123,7 +123,7 @@ function runList(s,tasks) {
     ${mine && s.sessions === null && html`<p>AMC could not list the recorded sessions.</p>`}
     ${mine && s.tasks && html`${tasks.length > 0 && seg("filter",s.only || "all",filters,"Which runs")}
       ${shown.length ? html`<div class="r-list glass">${shown.map(t =>
-        btn(`${t.label} · ${stamp(t.createdAt)} · ${t.state === "running" ? "Working" : t.state}`,
+        btn(html`<span${!t.trial && t.title && html` data-named`}>${t.label}</span> · ${stamp(t.createdAt)} · ${t.state === "running" ? "Working" : t.state}`,
           { act:"run",val:t.taskId,cls:"r-pick" }))}</div>` : html`<p>No matching runs yet.</p>`}`}
     ${!mine && (s.sessions === undefined ? html`<p>Reading the records…</p>` : history(s))}
   </section>`;

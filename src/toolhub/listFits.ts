@@ -37,6 +37,20 @@ export const onlyQuestionsDiffer = (before: ToolsConfig, after: ToolsConfig): bo
       && keeps(was.nativeSandbox?.hiddenNames, is.nativeSandbox?.hiddenNames) && keeps(was.nativeSandbox?.egress?.allowHosts, is.nativeSandbox?.egress?.allowHosts);
   });
 
+/** The earlier list with this fingerprint, or null when AMC kept none, or its bytes are other ones now. */
+function keptBytes(workspace: string, digest: string): Buffer | null {
+  if (!/^[a-f0-9]{64}$/.test(digest)) return null;
+  const bytes = readContained(workspace, copyName(digest), 4 * 1024 * 1024);
+  return sha256Hex(bytes) === digest ? bytes : null;
+}
+const listFrom = (bytes: Buffer): ToolsConfig => toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8")));
+export function keptList(workspace: string, digest: string): ToolsConfig | null {
+  try {
+    const bytes = keptBytes(workspace, digest);
+    return bytes === null ? null : listFrom(bytes);
+  } catch { return null; } // no copy of it
+}
+
 /** Both names are fingerprints, so an answer stays right. Only a yes is kept, because a copy may still come. */
 const fitting = new Set<string>();
 /** Whether the signed list of now counts for a chat that is bound to `pinned`. */
@@ -44,11 +58,10 @@ export function listFits(workspace: string, pinned: string, { signatureValid, co
   if (!signatureValid || config === null || digestSha256 === null) return false;
   if (digestSha256 === pinned) return true;
   try {
-    if (!/^[a-f0-9]{64}$/.test(pinned)) return false;
-    const bytes = readContained(workspace, copyName(pinned), 4 * 1024 * 1024);
-    if (sha256Hex(bytes) !== pinned) return false;
+    const bytes = keptBytes(workspace, pinned);
+    if (bytes === null) return false;
     if (fitting.has(`${pinned}:${digestSha256}`)) return true;
-    if (!onlyQuestionsDiffer(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8"))), config)) return false;
+    if (!onlyQuestionsDiffer(listFrom(bytes), config)) return false;
     fitting.add(`${pinned}:${digestSha256}`);
     return true;
   } catch { return false; } // no copy: the chat stays bound to its own list

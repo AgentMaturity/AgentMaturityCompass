@@ -85,7 +85,9 @@ export interface QueueHead extends Omit<Body, "admission"> {
 type Update = Partial<Pick<Body, "reason" | "sessionId" | "epoch" | "nextTs" | "teardown" | "verifier" | "proof">>;
 type VerdictView = Pick<FileVerdict, "role" | "scope" | "claimed" | "status" | "count"> & { fingerprint: string };
 export type QueueView = Pick<Body, "state" | "attempt" | "reason" | "teardown" | "ts" | "epoch"> &
-  { readonly eventId: string; readonly verdict?: VerdictView };
+  { readonly eventId: string; readonly verdict?: VerdictView;
+    /** A signed plan asked, and no person was there. */
+    readonly plan?: true };
 export function queueView({ state, attempt, reason, teardown, ts, epoch, eventId, verifier, proof, sessionId, unlinked }: QueueHead): QueueView {
   const view = { state, attempt, reason, teardown, ts, epoch, eventId };
   if (unlinked || !verifier || !proof || !sessionId) return view;

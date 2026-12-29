@@ -6,6 +6,8 @@ import { liveAddress, read } from "./server.js";
 const FIRST_LOOK = 1200, LOOK_AGAIN = 4000, HIDDEN = 30000, SOON = 250; // milliseconds between two readings of the chat
 const WRITING = new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]);
 export const writing = (task) => task?.queue ? task.queue.teardown === null : WRITING.has(task?.state);
+/** A plan asked and got its answer. The words for background work speak of checks that nobody chose for a plan. */
+export const planDone = ({ queue }) => queue?.plan === true && queue.state === "NOT_CHECKABLE" && queue.teardown === "sealed";
 
 /**
  * Follows one chat until its answer is complete. The stream carries the words. The chat itself is read at the end, and

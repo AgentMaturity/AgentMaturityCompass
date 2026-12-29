@@ -18,7 +18,7 @@ import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { authenticatedHistory, readNativeTimeline } from "./nativeTaskProjection.js";
-import { isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
+import { chatNotHere, isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskStartRequest,
   type NativeTaskView } from "./nativeTaskTypes.js";
 import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueSource, type QueueState } from "./taskQueueStore.js";
 import { workflowRunner } from "./nativeWorkflow.js";
@@ -431,14 +431,14 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       ["RUNNING", "WAITING_APPROVAL"].includes(head.state) ? "running" : task.state;
     const completion = task.completion?.status === "checks-passed" && head.state !== "VERIFIED"
       ? { status: "not-verified" as const, reason: "missing-record" as const, turn: task.completion.turn } : task.completion;
-    return { ...task, ...(completion ? { completion } : {}), queue: queueView(head), state, canResume: false,
+    return { ...task, ...(completion ? { completion } : {}), queue: { ...queueView(head), ...(planned(head) && { plan: true as const }) }, state, canResume: false,
       error: unattended && task.verification !== "failed" ? null : task.error,
-      resumeBlockedReason: "Studio controls this detached task. Review its queue record before starting new work." };
+      resumeBlockedReason: planned(head) ? "AMC asked this by itself, by your plan." : "Studio controls this detached task. Review its queue record before starting new work." };
   }
   function manual(actor: NativeTaskActor, id: string, allow: boolean | "retirement" = false) {
     const d = descriptors.read(id);
     if (actor.thisComputer && d?.detached)
-      throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
+      throw chatNotHere();
     const after = allow === true || (allow === "retirement" && !d?.sessionId && !!d?.retiringLeaseIds?.length);
     if (d?.detached && d.principalId === actor.principalId && d.agentId === actor.agentId && (!after || !queueTerminal(checked(d).state)))
       throw new NativeTaskServiceError("DETACHED_CONTROL", 409, "Studio controls this detached task. Cancel it or wait for the signed result.");
@@ -475,7 +475,12 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       return shown(await service.release(actor, id, rev, intent));
     },
     async resume(actor, id, rev, byItself) { manual(actor, id); return service.resume(actor, id, rev, byItself); },
-    async fork(actor, id, input) { manual(actor, id); return service.fork(actor, id, input); },
+    async fork(actor, id, input) {
+      // A plan got its answer, so its person goes on in a copy. The chat of the plan stays as it is.
+      const d = descriptors.read(id), ofPlan = !!d?.detached && d.principalId === actor.principalId && planned(checked(d));
+      manual(actor, id, ofPlan && !(input as { readonly replaces?: unknown }).replaces);
+      return service.fork(actor, id, input);
+    },
     async verify(actor, id, rev) { manual(actor, id, true); return shown(await service.verify(actor, id, rev)); },
     archive(actor, id, rev) { manual(actor, id, true); return shown(service.archive(actor, id, rev)); },
     cancel(actor, id, rev) {

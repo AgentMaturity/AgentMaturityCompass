@@ -20,13 +20,13 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { every, everyActs, everyKeys, everyLine, goAgain as askAgain, isEvery, stopEvery } from "./chat/every.js";
 import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
-import { TOO_LONG, address, aiFor, followOpen, learnMore, leave, look, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { TOO_LONG, address, aiFor, followOpen, learnMore, leave, look, lastBegun, now, openChat, opensAfter, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goal, goOnActs, goOnLine, goOnOffer, goOnWithList, isGoal } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { backgroundActs, followBackground, forgetBackground } from "./chat/background.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
-import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
+import { column, columnLook, find, firstWords, listBox, nameAgents, nameOfChat } from "./chat/list.js";
 import { opening, readWaits } from "./chat/opening.js";
 import { setupAi, whySetup } from "./chat/flow.js";
 import { KEY, loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
@@ -45,13 +45,14 @@ import { agent, agentLabel, agentName, sample, chatLocation } from "./chat/taskA
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
-import { CHECKS, observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { CHECKS, observe, loadReviews, projectLink, record, recordActs, rulesAgain } from "./chat/record.js";
 import { NO_REASON, serverWords } from "./chat/fails.js";
 import { pageActs, pageTyped } from "./chat/pages.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
+import { whomItReaches } from "./chat/start.js";
 import { allcommands, allsmall, decide, readRequests } from "./chat/requests.js";
 import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
 import { planEditActs } from "./chat/planEdit.js";
@@ -69,11 +70,10 @@ import { planActs as agentPlanActs } from "./chat/a4/plan.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { findActs, findAgain, findField, startFind } from "./chat/findHere.js";
 import { endLine } from "./chat/aiFacts.js";
-import { isCovered } from "./look/coverRule.js";
 import { asideActs } from "./chat/aside.js";
 import { nameTab } from "./look/notices.js";
 import { forgetThoughts, readThoughts, workActs } from "./chat/workSeen.js";
-import { notice as noticeWish, rememberActs } from "./chat/remember.js";
+import { answered, notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
 import { keepTick, talk } from "./chat/talk.js";
 import { fromAddress } from "./chat/setups.js";
@@ -83,7 +83,7 @@ import { wayMenuActs } from "./chat/ways.js";
 import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
-import { addTerminal, tellFull, terminalEnd, wholeActs } from "./chat/whole.js";
+import { addTerminal, planEnd, tellFull, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as besideActs, hearBeside } from "./chat/beside.js";
 import { hearWindows } from "./chat/windows.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
@@ -143,9 +143,14 @@ async function load() {
   } catch (error) {
     // Without a number in the address nobody asked for this chat, so a new one begins. The list still has it.
     if (error.code === TOO_LONG && open) return { ...state, ...stateFor(state, null), full: params.has("chat") && id };
-    const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE"; // the other chats and a new one stay in reach
-    if (!open?.helperId && !unchecked) throw error;
-    return { ...state, ...stateFor(state, null), notice: unchecked ? error.message : programProblem(error) };
+    // The other chats and a new one stay in reach, also when the address names a chat that has ended.
+    const unchecked = error?.code === "NATIVE_EVIDENCE_UNAVAILABLE";
+    const notHere = error?.status === 404 && !open?.helperId; // it has ended, it is gone, or it belongs to somebody else. The person goes on in a new one
+    const other = notHere && error.data?.detail?.agentId; // an own chat, with another agent than the address names
+    if (other) { location.replace("./chat?" + new URLSearchParams({ agent: other, chat: id })); return new Promise(() => {}); }
+    if (notHere) history.replaceState(history.state, "", chatLocation("new"));
+    if (!open?.helperId && !unchecked && !notHere) throw error;
+    return { ...state, ...stateFor(state, null), notice: unchecked || notHere ? error.message : programProblem(error) };
   }
 }
 
@@ -180,18 +185,18 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
 const firstNote = view => {
-  const setup = setupAi(view), name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, view.chats[0]);
+  const setup = setupAi(view), name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, lastBegun(view));
   return text && html`<p class="small" role="status">${text}${!setup && view.can.start?.damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 };
 
 /** `amc chat` begins with the usual AI of this person, so another one is named. */
-const sameInTerminal = ({ agent, ai, can, chats }) => {
-  const usual = aiFor(can, chats[0]), name = ai?.model && !madeUp(ai) && !(usual && same(ai, usual)) && `${ai.provider}/${ai.model}`;
+const sameInTerminal = (view) => {
+  const { agent, ai, can } = view, usual = aiFor(can, lastBegun(view)), name = ai?.model && !madeUp(ai) && !(usual && same(ai, usual)) && `${ai.provider}/${ai.model}`;
   return cmd(["amc chat", agent !== "default" && `--agent ${agent}`, name && `--ai ${/^[\w./:@+-]+$/.test(name) ? name : `'${name.replaceAll("'", "'\\''")}'`}`].filter(Boolean).join(" "), "The same in the terminal");
 };
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
-  <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
+  <h1>Chat</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
+  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${whomItReaches(view)}${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
   ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
@@ -213,16 +218,16 @@ function recorded(view) {
   const { plain } = serverWords(t, fail);
   return html`${unclean}${NO_REASON.includes(fail.kind) && plain && html`<p class="c-note simple-only">${plain}</p>`}<div class="pro">${shown}</div>`;
 }
-const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
+const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}<span data-named>${titleOf(view)}</span></h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || neededPaper({ ...view, me }) || questionCard(view) || keptNote(view) })}${!view.pending && recorded(view)}</div>
   ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${stands(view)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${stands(view)}${planEnd(view) || (view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && sameInTerminal(view)}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${studyLine(view)}${bar(view)}`)}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && sameInTerminal(view)}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -252,7 +257,7 @@ function mount(main, api) {
   hold();
   paintPictures(main);
   grow(box);
-  box?.addEventListener("keydown", sendOnEnter);
+  for (const it of [box, main.querySelector("#c-after")]) it?.addEventListener("keydown", sendOnEnter);
   box?.addEventListener("keydown", (event) => nextBlank(event, api));
   box?.addEventListener("keydown", (event) => earlier(event, api));
   box?.addEventListener("input", (event) => typed(box, api, event));
@@ -279,7 +284,7 @@ function mount(main, api) {
   noteNews(api);
   reading(api);
   findAgain();
-  const titleView = (state.chat || state.sent) && !isCovered() ? now(state) : null;
+  const titleView = state.chat || state.sent ? now(state) : null;
   nameTab(titleView ? titleOf(titleView) : "Chat", titleView && isPrivate(titleView));
   bringQuestion(state);
   followMade(api);
@@ -287,8 +292,9 @@ function mount(main, api) {
   followDock();
   readWaits();
   twoAgain(state);
-  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0], setupAi(state)));
+  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, lastBegun(state), setupAi(state)));
   if (state.fresh) showQuestion();
+  queueMicrotask(() => { nameAgents(api); });
   if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); });
   queueMicrotask(() => { askAgain(api); }); // the time can have come while an answer was written // one drawing must not start inside another
   goOnWithList(api); // after both: a waiting message of the person goes first, then the next part of a research
@@ -346,9 +352,10 @@ function mount(main, api) {
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
   /** The page can be old: the person comes back to it, or another window changed a chat. */
-  const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).catch(() => undefined); };
+  const again = () => { const before = api.state; if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api, before)).then(() => noteNews(api)).then(() => rulesAgain(api)).catch(() => undefined); };
   document.addEventListener("visibilitychange", again, { signal });
   hearWindows(again, signal, KEY);
+  addEventListener("amc-house-changed", ({ detail }) => { if (detail?.type === "HOUSE_RULES_CHANGED") void rulesAgain(api).catch(() => undefined); }, { signal });
   if (api.state.late) { // AMC was busy when the page asked for the helper chats, so the page asks once more
     const soon = setTimeout(again, 5000);
     signal.addEventListener("abort", () => clearTimeout(soon), { once: true });
@@ -477,6 +484,11 @@ const acts = {
   ...projectActs,
   ...wayActs,
   ...rememberActs,
+  "offer-agent"(index, button, api) {
+    answered(api);
+    api.draw({ fresh: false });
+    return makeActs["agent-make"](index, button, api);
+  },
   ...planActs,
   ...planEditActs,
   ...wayMenuActs, ...everyChatActs, ...neededActs,

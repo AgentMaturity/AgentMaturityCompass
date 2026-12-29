@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { loadNativeImageFiles } from "../attachments/nativeImageFiles.js";
 import { fileTypeForFilename, MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGE_INPUT_BYTES, MAX_NATIVE_IMAGES, MAX_NATIVE_PDF_BYTES, NO_PDF, PDF_MEDIA_TYPE, readsPdf } from "../attachments/nativeImageInput.js";
+import { filesForAi, type FilesForAi } from "../documents/pdfsAtTerminal.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import { isClosedPath } from "../toolhub/closedPaths.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -57,6 +58,12 @@ export function picturesRefusal(paths: readonly string[], sees: boolean, provide
     if (/^This (file|PDF|picture) /.test(why)) return `${why} Nothing was sent.`;
     return `AMC cannot use ${paths.length === 1 ? `this ${pdf ? "PDF" : "picture"}` : `one of these ${pdf ? "files" : "pictures"}`}. It takes PNG, JPEG, GIF and WebP up to ${MAX_NATIVE_IMAGE_BYTES / 1024 / 1024} MB each${pdf ? `, a PDF up to ${MAX_NATIVE_PDF_BYTES / 1024 / 1024} MB,` : ""} and ${MAX_NATIVE_IMAGE_INPUT_BYTES / 1024 / 1024} MB together. Nothing was sent.`;
   }
+}
+
+/** The pictures and PDFs of a question as this AI gets them, with what the person hears about them, or why nothing goes out. */
+export async function picturesFor(paths: readonly string[], sees: boolean, provider: string): Promise<FilesForAi> {
+  const along = await filesForAi(paths, provider, sees);
+  return { ...along, refusal: along.refusal === null ? picturesRefusal(along.files, sees, provider) : `${along.refusal} Nothing was sent.` };
 }
 
 /** A path as a terminal writes it when something is dropped into the window: in quotes, or with a backslash before each blank. */

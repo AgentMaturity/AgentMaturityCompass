@@ -76,7 +76,7 @@ Open **Check output** to read the available result. AMC checks its complete byte
 | Pause this chat | Releases an idle native writer while retaining an eligible session for later continuation. The signed file of the chat keeps that you paused it. Until you send a message or choose **Go on after a break**, nothing goes into it [by itself](#a-chat-that-you-paused). |
 | Go on after a break | Reopens your signed, unsealed session under the same agent and scope, and ends your pause. It never replays an uncertain prompt automatically. |
 | Close and verify | Seals an idle session and checks native evidence. A sealed session cannot resume. |
-| Verify evidence | Checks released/closed evidence without creating a new model turn. Other open ledger writers can prevent complete verification. |
+| Verify evidence | Checks released/closed evidence without creating a new model turn. When newer records came after a check, the chat says so, and this checks again. Other open ledger writers can prevent complete verification. |
 | Close for good | Removes an eligible closed task from the current list while retaining its signed descriptor, request identities and native evidence. Active, uncertain or unsealed tasks cannot be archived. |
 | Open “Put away” | Shows the chats that you put away ([Your chats](CHATS.md)), and below them the closed ones for inspection: archived tasks, stopped starts, and chats that go on in a new one. Archiving does not make a sealed session resumable. |
 | Refresh status | Checks the current state after a disconnected or uncertain request without sending it again. In Pro you can also refresh a confirmed answer. |

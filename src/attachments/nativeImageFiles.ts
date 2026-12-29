@@ -3,8 +3,9 @@ import { basename } from "node:path";
 import { fileTypeForFilename, materializeNativeImages, MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGE_INPUT_BYTES, MAX_NATIVE_IMAGES, MAX_NATIVE_PDF_BYTES,
   NativeImageInputError, NO_PDF, PDF_MEDIA_TYPE, readsPdf, snapshotNativeImages, type NativeImageInput } from "./nativeImageInput.js";
 
-/** Explicit operator paths only; no URL retrieval, symlink following or unbounded read. A PDF goes only to a `provider` whose AIs read one. */
-export function loadNativeImageFiles(paths: readonly string[] = [], provider = ""): readonly NativeImageInput[] {
+/** Explicit operator paths only; no URL retrieval, symlink following or unbounded read. A PDF goes only to a `provider` whose AIs read one,
+ *  or `pdfs` says that AMC itself reads its words. */
+export function loadNativeImageFiles(paths: readonly string[] = [], provider = "", pdfs = readsPdf(provider)): readonly NativeImageInput[] {
   if (!Array.isArray(paths) || paths.length > MAX_NATIVE_IMAGES) throw new NativeImageInputError("Too many native image paths.");
   let total = 0;
   const images = paths.map(path => {
@@ -13,7 +14,7 @@ export function loadNativeImageFiles(paths: readonly string[] = [], provider = "
     }
     const filename = basename(path), mediaType = fileTypeForFilename(filename), pdf = mediaType === PDF_MEDIA_TYPE, thing = pdf ? "PDF" : "picture";
     if (mediaType === null) throw new NativeImageInputError("--image supports explicit .png, .jpg, .jpeg, .gif, .webp or .pdf files only.");
-    if (pdf && !readsPdf(provider)) throw new NativeImageInputError(`${NO_PDF} AMC sent nothing.`);
+    if (pdf && !pdfs) throw new NativeImageInputError(`${NO_PDF} AMC sent nothing.`);
     if (typeof constants.O_NOFOLLOW !== "number") throw new NativeImageInputError("This platform cannot enforce native image no-follow file admission.");
     let fd: number;
     try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }

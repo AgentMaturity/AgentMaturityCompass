@@ -1,5 +1,6 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { keptAwayByHooks } from "../../extensions/keptAway.js";
 import { handoffDraftRun, writeHandoffDraft } from "../../session/handoffDraft.js";
 import { handoffFlags } from "../../session/handoffNote.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
@@ -12,7 +13,7 @@ import { chatCopyFor } from "../nativeChatCopies.js";
 import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { droppedPath } from "../nativeChatFiles.js";
-import { attachMentionedFiles, readBounded } from "../nativeChatInput.js";
+import { attachAllowedFiles, readBounded } from "../nativeChatInput.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { size } from "./context.js";
 import { chatParts, type ChatPart } from "./parts.js";
@@ -57,7 +58,7 @@ function placeOf(workspace: string, path: string): string | null {
 }
 
 /** The person's own short form, or why the AI does not get this file. The name counts and the place that it leads to. What is read here is what goes out. */
-function shortFormAt(workspace: string, name: string): { readonly words: string } | { readonly why: string } {
+async function shortFormAt({ workspace, agentId }: ChatCommandView, name: string): Promise<{ readonly words: string } | { readonly why: string }> {
   const path = resolve(workspace, name), none = { why: `There is no file at ${escapeTerminalControls(path)}.` }, closed = (one: string): boolean => isClosedPath(one.replaceAll("\\", "/"));
   // Looking at a path of another computer can already sign in there.
   try { if (/^[\\/]{2}/.test(name) || !statSync(path).isFile()) return none; } catch { return none; }
@@ -65,6 +66,7 @@ function shortFormAt(workspace: string, name: string): { readonly words: string 
   if (place === null) return { why: "This file lies outside this folder. Copy it into the folder first." };
   const draft = DRAFT.test(place);
   if (!draft && (closed(relative(workspace, path)) || closed(place))) return { why: "This file can hold keys, so AMC does not give it to the AI." };
+  if (!draft && (await keptAwayByHooks(workspace, agentId, [path])).size > 0) return { why: "Your hook keeps this file away from the AI." };
   try {
     const bytes = draft ? readContained(realpathSync(workspace), place, MOST) : readBounded(workspace, path, MOST + 1);
     // A second name of the same file can hide which file it is.
@@ -75,13 +77,13 @@ function shortFormAt(workspace: string, name: string): { readonly words: string 
 }
 
 /** The words of the person's own short form, asked again while there are none. Null when the person stops. */
-async function ownShortForm({ workspace, question, say }: ChatCommandView): Promise<string | null> {
+async function ownShortForm(chat: ChatCommandView): Promise<string | null> {
   for (;;) {
-    const typed = (await question("File with your short form (Enter cancels): "))?.trim();
+    const typed = (await chat.question("File with your short form (Enter cancels): "))?.trim();
     if (!typed) return null;
-    const found = shortFormAt(workspace, droppedPath(typed.replace(/^@/, "")));
+    const found = await shortFormAt(chat, droppedPath(typed.replace(/^@/, "")));
     if ("words" in found) return found.words;
-    say(found.why);
+    chat.say(found.why);
   }
 }
 
@@ -142,10 +144,10 @@ function goOn({ own, say }: ChatCommandView, path: string): void {
 }
 
 /** A short form that the person wrote. The rules for a file behind @ hold here too; AMC's own drafts are the exception. */
-function fromFile(chat: ChatCommandView, sessionId: string, name: string): void {
+async function fromFile(chat: ChatCommandView, sessionId: string, name: string): Promise<void> {
   const { workspace, say, error } = chat, path = resolve(workspace, name);
   if (!DRAFT.test(placeOf(workspace, path) ?? "")) {
-    const { notes, pictures } = attachMentionedFiles(workspace, `@"${name}"`);
+    const { notes, pictures } = await attachAllowedFiles(workspace, workspace, `@"${name}"`, [], undefined, chat.agentId);
     if (pictures.length > 0 || name.endsWith("/")) { error(`A short form is a text file. ${NOTHING}`); return; }
     if (!notes[0]?.startsWith("Attached ")) { error(`${notes[0] ?? `There is no file ${escapeTerminalControls(name)} in this folder.`} ${NOTHING}`); return; }
   }
@@ -205,7 +207,7 @@ export const compact: ChatCommand = {
     const { sessionId } = chat;
     if (sessionId === null || chat.copyWaits) throw new Error("This chat goes on in a copy with your next question. Ask it first.");
     if (words === "parts") await parts(chat, sessionId);
-    else if (/^@("[^"\n]+"|[^\s"]+)$/.test(words)) fromFile(chat, sessionId, words.slice(1).replaceAll("\"", ""));
+    else if (/^@("[^"\n]+"|[^\s"]+)$/.test(words)) await fromFile(chat, sessionId, words.slice(1).replaceAll("\"", ""));
     else await byTheAi(chat, sessionId, words);
   }
 };

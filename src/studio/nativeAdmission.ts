@@ -104,7 +104,7 @@ export function isOwnerPath(pathname: string): boolean {
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try" || pathname === "/api/v1/account/network/devices"
     || pathname === "/api/v1/account/organisation/draft" || pathname === "/api/v1/account/organisation/draft/open"
-    || pathname.startsWith("/api/v1/computer/") || pathname === "/api/v1/policy/signatures";
+    || pathname.startsWith("/api/v1/computer/") || pathname === "/api/v1/policy/signatures" || pathname === "/api/v1/passports/file";
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */
@@ -236,6 +236,8 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/api\/v1\/surfaces(?:\/[a-z0-9]{2,8})?$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live|memory))?))?$/,
+  // The words of a PDF for a message. Whoever may write in the chat may ask for them, and AMC keeps nothing of the file.
+  /^POST \/api\/v1\/native-tasks\/pdf-words$/,
   // Chat actions only. The body and stored task get their own execution checks.
   /^POST \/api\/v1\/native-tasks(?:\/[a-f0-9]{64}\/(?:turn|cancel|release|resume|shorten|go-past|fork|title|archive|verify))?$/,
   // Choose an AI before an account exists. Each handler checks the live person.

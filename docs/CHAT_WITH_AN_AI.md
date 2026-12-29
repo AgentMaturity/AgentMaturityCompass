@@ -46,6 +46,12 @@ The answer stands in a card beside the chat, with a few facts and the next step,
 
 **Ask the AI about this** adds the facts of the card to your next message as a text and writes a question that you can change. Nothing goes out before you send it.
 
+**Test it** on the card of Shield tests the AI of your chat, or the one of your newest chat with this agent. The card names this AI before you press, says where it runs, how many questions it gets and whether that can cost money. The first test has eight questions. The AI gets the instructions of the agent and no tools or files. Without an AI the card offers **Choose an AI**.
+
+**See what was refused** on the cards of Enforce and Watch opens a list with every step that AMC refused in the last seven days. Home counts the same steps since your last visit.
+
+**Save the file** on the card of Passport gives an owner the signed file for somebody else. The page **Passport** also checks a file that somebody gave you. AMC checks it on this computer and keeps no copy. Score and Passport say **No level yet** until AMC has seen enough work.
+
 Without an account you can read the cards. The next steps need one.
 
 ## Find and keep your chats
@@ -63,7 +69,7 @@ amc ask "What is a lease?"    # one answer, then it ends
 amc sessions list             # your chats by name
 ```
 
-The first time you choose an AI from a list. After that `amc` opens the chat with the AI that you used last. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
+The first time you choose an AI from a list. After that `amc` begins with your usual AI, or with the one that your last new chat began with. An AI that you take with `/model` counts for that chat. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
 
 In the chat, type `/` and the commands stand below the line. `/exit` leaves, and so does `exit` alone. `/model` changes the AI.
 
@@ -120,6 +126,7 @@ Type the names you know. On the page, `/` in an empty message opens a list, and 
 | `/mcp` | Your tool programs | The same |
 | `/diff`, `/rewind` | What a chat changed, and the way back | The changed lines, or the files put back |
 | `/compact` | Make this chat shorter | The same |
+| `/translate` | The last answer in another language | Ask for it in your own words |
 | `/clear` | A new chat. The old one is kept | The same. After a chat in a copy of the folder, the new one works in that copy too |
 | `/resume` | Find an earlier chat | Go on with an earlier chat. `/resume zoo` finds it by its name, or by a word that was said |
 | `/rename` | The menu of the chat | `/rename Zoo trip` gives this chat a name. `/rename ""` brings back its first words |

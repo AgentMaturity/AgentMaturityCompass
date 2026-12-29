@@ -3,13 +3,17 @@
  * every check of a run in a script stays in force. It opens the key of the folder, finds the AI and gives the tools.
  */
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
+import { planTools } from "../../a4/planTools.js";
+import { keptAwayByHooks } from "../../extensions/keptAway.js";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
-import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
+import { loadNativeImageFiles } from "../../attachments/nativeImageFiles.js";
+import { filesForAi, type FilesForAi } from "../../documents/pdfsAtTerminal.js";
+import { attachAllowedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
 import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
@@ -26,12 +30,12 @@ import { unlockWithPassphraseFile } from "../../vault/passphraseFile.js";
 import { learnLocalModel } from "../../llm/companyRequest.js";
 import { unlockVault, vaultExists, vaultStatus } from "../../vault/vault.js";
 import { registerAgentCommands } from "../../cli-agent-commands.js";
-import type { AgentLoopCliIo } from "../../cli-agent-options.js";
+import { nativeAdapterFor, type AgentLoopCliIo } from "../../cli-agent-options.js";
 import { fencedText, readHeadlessPrompt, readProcessStdin, RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
 import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskResult } from "./askAnswer.js";
 import { assertWayOut, earlierRecord, findAi, type AskAi } from "./askAi.js";
 import { splitAi } from "../../llm/aiCompanies.js";
-import { askForShape } from "./askShape.js";
+import { askForShape, NO_PICTURES } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
 import { RECORD_DOES_NOT_CHECK_OUT } from "../../session/recordFaults.js";
 import { SessionHistoryRefused } from "../../session/sessionHistoryReader.js";
@@ -98,19 +102,27 @@ export function goToFolder(person: () => boolean): void {
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
-async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[] }> {
-  const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-";
-  const attached = attachMentionedFiles(process.cwd(), fromPipe ? "" : typed, opts.file, undefined, resolveAgentId(process.cwd()));
-  const missing = moved && attached.notes.length > 0 ? [MOVED(process.cwd())] : [];
-  if (attached.refused.length > 0) throw new AskRefusal([...attached.refused, ...missing].join("\n"));
-  for (const note of [...attached.notes, ...missing]) host.error(note);
+async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[]; readonly notes: readonly string[] }> {
+  const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-", home = process.cwd(), agentId = resolveAgentId(home);
+  const attached = await attachAllowedFiles(home, home, fromPipe ? "" : typed, opts.file, undefined, agentId);
+  const away = [...await keptAwayByHooks(home, agentId, (opts.image ?? []).filter(file => existsSync(file)))].map(file => `Not attached: ${plainLine(relative(home, file))}. Your hook keeps this file away from the AI.`);
+  const missing = moved && attached.notes.length + attached.pictures.length > 0 ? [MOVED(home)] : [], refused = [...attached.refused, ...away];
+  if (refused.length > 0) throw new AskRefusal([...refused, ...missing].join("\n"));
   const said: string[] = [];
   const read = await readHeadlessPrompt({ log: host.error, error: line => { said.push(plainLine(line)); }, fail: () => undefined, readStdin: host.readStdin },
     { promptParts: fromPipe ? (typed === "-" ? ["-"] : []) : [attached.prompt] });
   if (read === null || read === "") throw new AskRefusal(read === null && said.length > 0 ? said.join("\n") : NO_QUESTION);
-  for (const note of said) host.error(note); // How much came through the pipe.
   // `/name` at the beginning loads a skill or a command, and only a person who types it decides about that.
-  return { question: fromPipe ? (read.startsWith("/") ? `Text from the pipe:\n${fencedText(read)}` : read) + attached.prompt : read, pictures: attached.pictures };
+  return { question: fromPipe ? (read.startsWith("/") ? `Text from the pipe:\n${fencedText(read)}` : read) + attached.prompt : read, pictures: attached.pictures,
+    notes: [...attached.notes, ...missing, ...said] }; // `said`: how much came through the pipe
+}
+
+/** The pictures and PDFs as this AI gets them. A file that cannot go along is refused before AMC says that it is attached. */
+async function filesForAsk(paths: readonly string[], provider: string): Promise<FilesForAi> {
+  const sees = nativeAdapterFor(provider).capabilities?.features["image-input"] === "supported", along = await filesForAi(paths, provider, sees);
+  if (along.refusal !== null || (along.files.length > 0 && !sees)) throw new AskRefusal(along.refusal ?? NO_PICTURES);
+  try { loadNativeImageFiles(along.files, provider); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
+  return along;
 }
 
 /** The key of the folder: from the environment, from a named file, or from a person at the terminal. `nobody` decides when there is no person. */
@@ -136,8 +148,8 @@ export async function openKey(folder: string, person: boolean, nobody: () => voi
   unlockVault(folder, passphrase);
 }
 
-function toolArgs(folder: string, opts: AskOptions, tools: string): string[] {
-  const wanted = opts.tools ?? (tools === "workspace" ? "read" : "none");
+function toolArgs(folder: string, agentId: string, opts: AskOptions, tools: string): string[] {
+  const wanted = opts.tools ?? (tools === "workspace" && planTools(folder, agentId)?.length !== 0 ? "read" : "none"); // an agent that only advises has no tools
   if (wanted === "none") return ["--tools", "none"];
   if (tools !== "workspace") throw new AskRefusal(NO_TOOL_RULES);
   return ["--tools", "workspace", "--approval-mode", wanted === "read" ? "plan" : "default"];
@@ -190,8 +202,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const shape = opts.shape === undefined ? null : readShape(opts.shape, process.cwd());
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
-    const { question: asked, pictures } = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd(), images = [...(opts.image ?? []), ...pictures];
-    const extra = opts.instructions?.trim() ?? "", question = extra === "" ? asked : asked + WHOLE_CHAT + extra;
+    const { question: asked, pictures, notes } = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd();
     if (!existsSync(join(folder, ".amc"))) {
       if (!person() && opts.setUp !== true) throw new AskRefusal(NEW_FOLDER_ASK);
       // Another assistant could not open this folder afterwards, so it does not get it by setting it up.
@@ -215,7 +226,9 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const address: { readonly baseUrl?: string; readonly credential?: string } = { ...wanted, ...(ai.baseUrl === undefined ? {} : { baseUrl: ai.baseUrl }) };
     assertWayOut(folder, ai);
     host.chosen?.(ai);
-    for (const note of agentRulesNote(folder, agentId)) host.error(note);
+    const { files: images, ...along } = await filesForAsk([...(opts.image ?? []), ...pictures], ai.provider);
+    const extra = opts.instructions?.trim() ?? "", question = [asked, ...along.texts].join("\n\n") + (extra === "" ? "" : WHOLE_CHAT + extra);
+    for (const note of [...notes, ...along.notes, ...agentRulesNote(folder, agentId)]) host.error(note);
     await learnLocalModel(folder, ai.provider, ai.model);
     const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }), noHelpers: "amc ask works without helpers. The AI of amc chat can send them out." };
     assertForOneStart(opts.set, { thinking: false }, which);
@@ -235,7 +248,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     answer.waitsFor(ai.provider);
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(address.baseUrl === undefined ? [] : ["--base-url", address.baseUrl]), ...(address.credential === undefined ? [] : ["--credential", address.credential]),
-      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
+      "--max-tokens", maxTokens, ...toolArgs(folder, agentId, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);

@@ -8,6 +8,7 @@ import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
 import { earlierParts, validateNativeTaskPoll } from "./poll.js";
+import { ofPlan } from "./toolPick.js";
 import { joined } from "./turns.js";
 import { tellWindows } from "./windows.js";
 
@@ -25,7 +26,7 @@ export async function options() {
   useNames(data.start?.ais);
   useAddresses(data.providers);
   const me = getCurrentUser();
-  return { ...data, owner: owner(me) && !me.isAdmin };
+  return ofPlan({ ...data, owner: owner(me) && !me.isAdmin });
 }
 
 function checkSession(data) {
@@ -128,15 +129,22 @@ export async function programAction(task, action, more = {}) {
 
 /* ---- chats ---- */
 
-const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.test(task.taskId)
-  && (!task.userId || task.userId === getCurrentUser()?.userId);
-export const chats = async (archived = false) =>
-  (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
+const mine = task => /^[a-zA-Z0-9_-]{8,128}$/.test(task?.taskId) && (!task.userId || task.userId === getCurrentUser()?.userId);
+const belongs = task => task?.agentId === agent() && mine(task);
+/** Chat without an agent lists the person's chats with their agents too. AMC gives a person no chat of somebody else. */
+const EVERY = agent() === "default" ? "&everyAgent=true" : "";
+let withAgents = []; // as the page saw them last. Each one opens on the page of its agent, so nothing else here works with them.
+export const chatsWithAgents = () => withAgents;
+export const chats = async (archived = false) => {
+  const { tasks } = await apiNativeRequest(`${CHATS}?${AGENT}${EVERY}${archived ? "&includeArchived=true" : ""}`);
+  withAgents = tasks.filter(task => task.agentId !== agent() && mine(task) && !task.trial);
+  return tasks.filter(belongs);
+};
 
 /** How the person sorts the list (marks.js). */
 export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, { signal: AbortSignal.timeout(10000) });
 /** Finds words in what was said (finder.js). They go in the body, so that they stand in no address. */
-export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}`, { words, after });
+export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}${EVERY}`, { words, after });
 export const keepMarks = (changes) => changeChat("/api/v1/chats/marks", { chats: changes });
 /** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
 export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });
@@ -272,6 +280,8 @@ export const toldFor = (id, question) => apiNativeRequest(`/api/v1/told?chat=${i
 const QUESTIONS = "start.questions";
 /** AMC opens this page and gives its words. `most`: how many bytes fit. */
 export const openPage = (address, most) => change(`${CHATS}/open-page`, { address, agentId: agent(), ...(most && { most }) });
+/** What goes along of a PDF for an AI that takes none: { pages, read, text }, or { pages, read, pictures } for a scan. AMC keeps nothing of it. */
+export const pdfWords = (data, pictures) => change(`${CHATS}/pdf-words`, { data, agentId: agent(), ...(pictures && { pictures }) });
 /** Changes one setting that counts for everybody here. Only an owner can: AMC signs its file. `next` gets the value of now. */
 export async function signKept(id, next) {
   const kept = await readApi("/api/v1/policy/settings"), one = kept.settings.find((row) => row.id === id), { seen, problem } = kept.files.find(({ file }) => file === one.file);

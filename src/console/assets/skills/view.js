@@ -57,7 +57,7 @@ function whoStartsThis({ paper: { skill: k, limits }, readOnly }) {
     !!k.onlyWhenAsked, { val: k.name, off: readOnly || ["file", "all"].includes(k.onlyWhenAsked) })}</section>`;
 }
 
-/** In the group "Waiting": a box at each skill that an owner may accept from the list, and why not at the others. */
+/** Where some wait: a box at each skill that an owner may accept from the list, and why not at the others. */
 const tick = (k, ticked) => k.fitsTheList ? html`<label class="q-tick"><input type="checkbox" id="tick-${k.digest}" name="tick" data-tick="${k.digest}" data-name="${k.name}"${ticked.includes(k.digest) && html` checked`}>
   <span class="sr">Tick ${k.name}</span></label>` : html`<span class="q-tick soft">Open this one and read it.</span>`;
 const row = (k, ticked) => html`<li${ticked && html` class="q-pickable"`}>${ticked && tick(k, ticked)}<a class="q-row ${k.state === "refused" && "soft"}" ${k.digest && html`href="${skillLink(k)}"`}>
@@ -66,7 +66,7 @@ const row = (k, ticked) => html`<li${ticked && html` class="q-pickable"`}>${tick
   <span class="chip ${tone(k)}">${labels[k.state]}</span>${k.digest && ico("open", 20)}</a></li>`;
 
 const KINDS = [["all", "All"], ["waiting", "Waiting"], ["ready", "In use"], ["stopped", "Stopped"]];
-export const ticks = n => btn(n ? `Use the ${n === 1 ? "one" : n} I ticked` : "Use the ones I ticked", { act: "q-many", go: n > 0, off: !n });
+export const ticks = n => btn(n ? `Read the ${n === 1 ? "one" : n} I ticked` : "Read the ones I ticked", { act: "q-many", go: n > 0, off: !n });
 /** The list with its tools. A few skills need none. */
 function rows(all, s) {
   const froms = [...new Set(all.map(k => k.from))].sort();
@@ -79,11 +79,11 @@ function rows(all, s) {
 }
 /** What the word and the filters leave. Drawn alone while somebody types. */
 export function shown(s) {
-  const list = among(ordered(s.skills), s), start = (s.group ?? 0) * perPage, ticked = s.kind === "waiting" && !s.readOnly ? s.ticked ?? [] : null;
+  const list = among(ordered(s.skills), s), start = (s.group ?? 0) * perPage, ticked = !s.readOnly && ["all", "waiting"].includes(s.kind ?? "all") && list.some(k => k.fitsTheList) ? s.ticked ?? [] : null;
   if (!list.length) return html`<p class="q-none" role="status">No skill fits. Try another word, or show all.</p>`;
-  return html`${ticked && list.some(k => k.fitsTheList) && html`<div class="q-many"><p>Tick the ones you know. AMC found nothing in them.</p>
+  return html`${ticked && html`<div class="q-many"><p>Tick the ones you want. AMC shows you their texts, and one password is enough.</p>
       ${list.filter(k => k.fitsTheList).length > 1 && btn("Tick all", { act: "q-all" })}<span id="q-ticks">${ticks(ticked.length)}</span></div>`}
-    <ul class="q-rows">${list.slice(start, start + perPage).map(k => row(k, ticked))}</ul>
+    <ul class="q-rows">${list.slice(start, start + perPage).map(k => row(k, ["waiting", "changed"].includes(k.state) ? ticked : null))}</ul>
     ${list.length > perPage && html`<div class="actions">
       ${btn("Previous", { act: "q-group", val: (s.group ?? 0) - 1, off: !start })}
       <span role="status">Showing ${start + 1} to ${Math.min(start + perPage, list.length)} of ${list.length}</span>
@@ -113,7 +113,8 @@ export function listView(s) {
         <small>One that lies on this computer, or that somebody sent you.</small></span>${ico("open")}</a></li>`}
       <li><a class="q-way" href="./bring">${ico("folder")}<span><strong>Bring some from another assistant</strong>
         <small>Each copy waits until you have read it.</small></span>${ico("open")}</a></li></ul></div>
-      <p class="q-why">AMC has no public list of skills. Read the instructions and files before you accept one.</p></section>`;
+      <p class="q-why">AMC has no public list of skills. Read the instructions and files before you accept one.<br><br>
+      A skill of your own is a folder with a file SKILL.md. Put it into <code>~/.amc/skills</code> for all folders, or into <code>.amc/skills</code> for this one. AMC also reads the skills and commands of Claude Code and pi where they are.</p></section>`;
 }
 
 function fileView(file, i, place) {
@@ -191,10 +192,13 @@ export const secret = (act, val, label) => html`<form data-act="${act}" data-val
   <input id="q-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
   <div class="actions"><button type="submit" class="btn go">${label}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
 
-/** Before several are accepted at once: nobody opened these texts, and the person hears that first. */
-export const takeMany = names => html`<h2 tabindex="-1">${names.length === 1 ? "Use this skill" : `Use these ${names.length} skills`}</h2>
-  <p>You did not open these texts. AMC found nothing odd in them, but it cannot see everything.</p>
-  <p class="q-names">${names.join(", ")}</p><p>A skill that changes later waits again.</p>${secret("q-take", "", names.length === 1 ? "Use it" : "Use them")}`;
+/** Before several are accepted at once: every text and file of them, then one password. */
+/** The box carries exactly the versions that it shows, so a tick that changes behind it changes nothing. */
+export const takeMany = papers => html`<h2 tabindex="-1">${papers.length === 1 ? "Read this skill" : `Read these ${papers.length} skills`}</h2>
+  <p>AMC found nothing odd in these texts, but it cannot see everything.</p>
+  <div class="q-texts">${papers.map(({ skill: k, files }) => html`<section><h3>${titleOf(k.name)} <small>${k.from}</small></h3>
+    ${files.map(file => html`${files.length > 1 && html`<p>${file.path}</p>`}${file.found && html`<p>${file.found}</p>`}<pre tabindex="0" aria-label="${k.name}, ${file.path}">${file.text ?? "AMC cannot show this file."}</pre>`)}</section>`)}</div>
+  <p>With your password your AIs may use ${papers.length === 1 ? "it" : "them"}. A skill that changes later waits again.</p>${secret("q-take", JSON.stringify(papers.map(({ skill: { name, digest } }) => ({ name, digest }))), papers.length === 1 ? "Use it" : `Use these ${papers.length}`)}`;
 
 /** Before an AI may start skills by itself: all of them (`name` is empty), or this one. */
 export function letItPick(name, adds) {

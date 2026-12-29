@@ -10,7 +10,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { sayKeptToPlan } from "./cli-session-plan-command.js";
 import { resolveAgentId } from "./fleet/paths.js";
-import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, LOCKED, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
+import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, LOCKED, nameStays, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { faultWords } from "./session/recordFaults.js";
 import { resumeSession } from "./session/sessionResume.js";
@@ -225,6 +225,8 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     }));
   person(session.command("rename <chat> <name>").description("Give one of your chats another name. Name the chat by the letters in front of it in amc sessions list, or by its name. An empty name (\"\") brings back its first words."), (list, row, workspace, name) => {
     say(`The chat is now called: “${renameChat(workspace, list, row, name)}”`);
+    const stays = nameStays(workspace, row);
+    if (stays) say(stays);
   });
   session.command("away [chat]").description("Put a chat away. It leaves the list and does not end.")
     .option("--older-than <days>", "Put away all chats without a message for so many days, for example 90d. Pinned ones stay.")

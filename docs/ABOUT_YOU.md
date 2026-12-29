@@ -44,6 +44,8 @@ Write "Remember that I work in Hamburg." in a chat. Under your question AMC asks
 - "Only in this folder" adds one line to `AGENTS.local.md`, the file for this copy of the folder. An owner sees it, in a chat with a folder. [What this folder tells the AI](FOLDER_INSTRUCTIONS.md) explains the file.
 - "No" keeps nothing. AMC does not ask again for this message.
 
+The question waits for you. It is still there after you load the page again or come back from another page in the same window.
+
 For this, the page looks at the first words of the message that you typed: "Remember that", "Remember:", "From now on", "Merk dir:", "Merk dir, dass", "Ab jetzt" and words like them. It looks at no answer, no file and no message from a helper, no AI decides about it, and nothing goes out for it.
 
 The terminal chat offers it under the answer: `/remember e` keeps the sentence for every chat, and `/remember f` only in this folder. You can also type `/remember I work in Hamburg.`, and AMC asks the same.
@@ -110,7 +112,9 @@ Every new chat begins with the first AI of your order that can answer now: in ev
 amc models first anthropic claude-opus-5-6
 ```
 
-The order is also the menu "Which AI should answer?" in Chat, and it can hold several AIs of one company. Open an AI on Connections to put it there, to take it out, or to give it your own name, such as "Quick one". Its real name always stands below. Only you see your names: no AI gets them, and the record of a chat keeps the real name. Without an order the menu shows the last six AIs that this browser knows.
+The order is also the beginning of the menu "Which AI should answer?" in Chat, and it can hold several AIs of one company. Open an AI on Connections to put it there, to take it out, or to give it your own name, such as "Quick one". Its real name always stands below. Only you see your names: no AI gets them, and the record of a chat keeps the real name. Behind the AIs of your order the menu shows the ones that answered in this browser before, up to six in all.
+
+Another AI that you choose in an open chat, or whose answer you take there, counts for that chat. A new chat begins with your usual AI. Without one it begins with the AI that you chose last for a new chat.
 
 On Connections, "Who does what" keeps an AI for texts, research, code, data or plans. Each one gets a button above the first question of a new chat, and a press on it takes that AI. AMC never guesses the kind of work from your words.
 

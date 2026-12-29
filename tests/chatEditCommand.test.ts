@@ -70,7 +70,7 @@ test("a name with blanks attaches, a folder gives its names, and a picture goes 
   expect(folder.prompt).not.toContain("of mine");
   expect(folder.notes).toEqual(["Attached 1 name in @src/, not the words of the files.", "Not attached: @src is a folder. @src/ gives the AI the names in it."]);
   expect(attachMentionedFiles(join(root, "work"), "@out/ @../src/").notes).toEqual(["Not attached: @out/: AMC does not look into this folder.", "Not attached: @../src/: AMC does not look into this folder."]);
-  expect(attachMentionedFiles(root, "see @work/a.png")).toEqual({ prompt: "see @work/a.png", notes: ["Attached the picture @work/a.png."], refused: [], pictures: [join(root, "work/a.png")] });
+  expect(attachMentionedFiles(root, "see @work/a.png")).toEqual({ prompt: "see @work/a.png", notes: ["Attached the picture @work/a.png."], refused: [], pictures: [join(root, "work/a.png")], files: [join(root, "work/a.png")] });
   expect(attachMentionedFiles(join(root, "src"), "see @../work/a.png").pictures).toEqual([]);
 });
 

@@ -47,11 +47,11 @@ async function turn(task, body) {
 }
 
 /** Another AI goes on, or the same one with other settings: AMC copies the chat for it, and the old chat leaves the list.
- *  `beside`: it stays. It stays too when it keeps the steps. `goes`: how much is copied (turns.js, `along`). */
-const copied = (task, { copy, ai, upTo, beside, tune, web, takeOver, byItself, goes }) => withRoom(() => act(task, "fork", {
+ *  `beside`: it stays. It stays too when it keeps the steps. `again`: the same question goes out again, so the copy keeps the name. `goes`: how much is copied (turns.js, `along`). */
+const copied = (task, { copy, ai, upTo, beside, again, tune, web, takeOver, byItself, goes }) => withRoom(() => act(task, "fork", {
   clientRequestId: copy, ...(goes === "whole" ? { whole: true } : { words: true, ...(upTo !== undefined && { upTo }) }), ...(goes === "written" && { stepsStay: true }),
   provider: ai.provider, ...(ai.model && { model: ai.model }), ...tuned(tune),
-  ...(webMoves(web, task) && { tools: web ? "web" : "none" }), ...(!beside && goes !== "written" && { replaces: true }), ...(takeOver && { takeOver: true }), ...(byItself && { byItself: true })
+  ...(webMoves(web, task) && { tools: web ? "web" : "none" }), ...(!beside && goes !== "written" && { replaces: true }), ...(again && { again: true }), ...(takeOver && { takeOver: true }), ...(byItself && { byItself: true })
 }), task.taskId);
 /** The choices for this chat (tune.js), as AMC takes them. The faster way is no setting: only a new chat gets it, never a copy. */
 export function tuned(tune) {
@@ -87,7 +87,7 @@ export function startOptions({ web = false, search = null, folder, settings = {}
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, search, mcp, setup, takeOver, way, wayBefore, byItself, goes = undefined }, task) {
+export async function deliver({ id, copy, upTo, beside, again, words, ai, folder, settings, tune, web, search, mcp, setup, takeOver, way, wayBefore, byItself, goes = undefined }, task) {
   if (!task) {
     const body = { ...startOptions({ folder, settings, tune, web, search, way, wayBefore, mcp, setup }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
@@ -103,7 +103,7 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder, setti
   now = ours ?? now;
   if (now.lastClientRequestId === id) return now; // it had arrived, only the answer of AMC was lost
   if (!ours && now.revision !== task.revision) throw movedOn();
-  return turn(ours || (upTo === undefined && same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver, byItself, goes }), { clientRequestId: id, ...(way && { way }), ...(wayBefore && { wayBefore }), ...((byItself || takeOver) && { byItself: true }), ...words });
+  return turn(ours || (upTo === undefined && same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, again, tune, web, takeOver, byItself, goes }), { clientRequestId: id, ...(way && { way }), ...(wayBefore && { wayBefore }), ...((byItself || takeOver) && { byItself: true }), ...words });
 }
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));

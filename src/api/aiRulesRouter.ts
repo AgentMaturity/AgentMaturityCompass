@@ -21,6 +21,7 @@ import { keepOwnYes, keptWords } from "../rules/ownYes.js";
 import { ruleSentences, sentenceChange } from "../rules/proposalChange.js";
 import { editSite, siteName } from "../rules/siteRules.js";
 import { limitsUnknown, switchTools } from "../rules/toolSwitch.js";
+import { programYesKind } from "../rules/programYes.js";
 import { changeTried, siteTried, tryCall } from "../rules/tryCall.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import type { SigningRequest } from "../studio/studioPassword.js";
@@ -37,7 +38,7 @@ const checks = z.union([z.strictObject({ keep: z.array(z.strictObject({ command:
 const minutes = z.number().int().min(1).max(10);
 const change = z.union([z.strictObject({ checks }), z.strictObject({ keys: z.boolean() }),
   z.strictObject({ limits: z.union([z.strictObject({ home: z.enum(["closed", "open"]) }), z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ afterWeb: z.strictObject({ asks: z.boolean(), closes: z.boolean() }) }), z.strictObject({ numbers: z.strictObject({ usual: minutes, longest: minutes, programs: z.number().int().min(1).max(4096) }) })]) }), z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
-  z.strictObject({ commands: z.literal(true), ownYes: z.boolean(), ownYesWeb: z.boolean().optional(), looking: z.boolean().optional(), sets: z.array(z.enum(SET_IDS)).max(16).optional() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]), for: z.enum(["commands", "web"]).default("commands") }),
+  z.strictObject({ commands: z.literal(true), ownYes: z.boolean(), ownYesWeb: z.boolean().optional(), looking: z.boolean().optional(), sets: z.array(z.enum(SET_IDS)).max(16).optional() }), z.strictObject({ ownYes: z.enum(["on", "two"]), program: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/) }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]), for: z.enum(["commands", "web"]).default("commands") }),
   z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }), z.strictObject({ pages: z.string().max(4096), ownYesWeb: z.boolean(), search: z.literal(true).optional() }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
   z.strictObject({ site: z.strictObject({ name: z.string().max(4096), on: z.boolean(), for: z.enum(["pages", "search"]) }) }),
@@ -111,6 +112,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "pages" in asked ? await letPagesOpen({ ...input, search: asked.search === true }, asked.pages, asked.ownYesWeb)
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
         : "commands" in asked ? await letCommandsRun(input, [...(asked.ownYes ? ["commands"] as const : []), ...(asked.ownYesWeb ? ["web"] as const : [])], asked.sets, asked.looking ? letLookAround(workspace, true, asked.ownYes) : undefined)
+          : "program" in asked ? await changeOwnYes(input, programYesKind(workspace, asked.program), asked.ownYes === "on")
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.for, asked.ownYes === "on")
             : { signed: true, words: [keptWords(asked.for)], weaker: [], also: [], eventId: keepOwnYes(input, rulesNow(workspace), asked.for) };
       apiSuccess(res, result, result.signed ? 201 : 200);

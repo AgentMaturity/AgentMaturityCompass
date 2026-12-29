@@ -77,7 +77,7 @@ export const pill = (act, name, label, { icon, cls = "", off = "" } = {}) => htm
 
 /** The way to the settings of the chat. It says the level that somebody chose, and carries a dot for another choice.
  *  No aria-label: the open box finds its button again by that (look/boxes.js), and the level changes under it. */
-const tuneButton = ({ tune, level = "", task, servers }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(withoutPrivate(tune)).length > 0 || !task && servers ? " on" : ""}`}" data-act="tune">${ico("sliders", level ? 20 : 22)}<span class="sr">How the AI works in this chat${level && ":"}</span>${level && html`<span>${level}</span>`}</button>`;
+const tuneButton = ({ tune, level = "", task, servers }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(withoutPrivate(tune)).length > 0 || !task && servers ? " on" : ""}`}" data-act="tune">${ico("sliders", level ? 20 : 22)}<span class="sr">How the AI works in this chat${level && ":"}</span>${level ? html`<span>${level}</span>` : html`<span class="c-word"> Tune</span>`}</button>`;
 
 const round = (busy, stopping, blocked) => (busy
   ? html`<button type="button" id="nativeTaskCancel" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`
@@ -98,16 +98,17 @@ export function allowed({ folder, folderCopy, web, mcp }) {
   if (web) return { icon: "globe", name: "The web", says: "the web" };
   if (!mcp?.names.length) return { icon: "chat", name: "Only this chat", says: "only this chat" };
   const name = mcp.names.length === 1 ? nameOfServer(mcp.names[0]) : `${mcp.names.length} tool programs`;
-  return { icon: "connections", name, says: `this chat and ${name}` };
+  return { icon: "connections", name: "No folder", says: `this chat and ${name}` };
 }
 
 /** So many letters have room beside each other under the field. The edges and the mark of a button take the room of six. */
 const LETTERS = 66;
 const crowded = (names) => names.join("").length + 6 * names.length > LETTERS;
-/** Which buttons stand in "More" now, for bar.css: none, what is needed less, or also how hard the AI thinks. */
+/** Which buttons stand in "More" now, for bar.css: none, what is needed less, or also how hard the AI thinks. With room left, the
+ *  sliders have their word beside them. */
 function tight(view, use, who) {
-  const names = [who, view.level ?? "", ...(hasWay(view) ? [wayWords(view)] : [])];
-  return !crowded([...names, use]) ? "" : crowded(names) ? " is-tight is-full" : " is-tight";
+  const names = (tune) => [who, tune, ...(hasWay(view) ? [wayWords(view)] : [])], now = names(view.level ?? "");
+  return crowded([...now, use]) ? crowded(now) ? " is-tight is-full" : " is-tight" : crowded([...names("Tune"), use]) ? "" : " has-room";
 }
 
 /** A plan stands in front of the person and has no answer yet. */

@@ -6,7 +6,6 @@ import type { ActionClass } from "../types.js";
 import { mcpFromLine, mcpFromText, type McpTyped, type McpWanted } from "./mcpAddLine.js";
 import { shownServerText } from "./mcpAddReview.js";
 import { reviewAndAllowMcpServer } from "./mcpAddReviewCli.js";
-import { startingKind } from "./mcpLook.js";
 import { mcpConfigForEveryFolder } from "./mcpReviewSteps.js";
 import { McpScopeError, scopedMcpDirs, writeScopedMcpConfig, type McpScope } from "./mcpScopes.js";
 import { fail, scopeOf } from "./mcpScopesCli.js";
@@ -21,7 +20,7 @@ const collect = (value: string, previous: string[] = []) => [...previous, value]
 interface AddOptions extends McpTyped { from?: string; scope?: string; credentialsHome?: string; force?: boolean; actionClass?: string; tool?: string[];
   yes?: boolean; json?: boolean; pages?: boolean; allowUnpinned?: boolean; allowUnchangedSubset?: boolean }
 
-async function addOne({ id, server, notes }: McpWanted, scope: McpScope, actionClass: ActionClass, opts: AddOptions): Promise<void> {
+async function addOne({ id, server, notes }: McpWanted, scope: McpScope, actionClass: ActionClass | undefined, opts: AddOptions): Promise<void> {
   const workspace = process.cwd(), dirs = scopedMcpDirs(workspace, opts.credentialsHome), typed: NativeMcpConfiguration = { schemaVersion: 1, server };
   const config = scope === "user" ? mcpConfigForEveryFolder(typed, workspace) : typed;
   const review = opts.yes === true || (process.stdin.isTTY === true && opts.json !== true);
@@ -33,7 +32,7 @@ async function addOne({ id, server, notes }: McpWanted, scope: McpScope, actionC
   // When it reviews, nothing is written until the person says yes, so an existing reviewed server keeps working.
   const written = writeScopedMcpConfig(dirs, scope, config, opts.force === true, review);
   if (review) {
-    await reviewAndAllowMcpServer({ workspace, dirs, scope, config, path: written.path, actionClass, only: opts.tool, ...(opts.pages === true ? { pages: true } : {}), yes: opts.yes === true, json: opts.json === true,
+    await reviewAndAllowMcpServer({ workspace, dirs, scope, config, path: written.path, ...(actionClass === undefined ? {} : { actionClass }), only: opts.tool, ...(opts.pages === true ? { pages: true } : {}), yes: opts.yes === true, json: opts.json === true,
       allowUnpinned: opts.allowUnpinned === true, allowUnchangedSubset: opts.allowUnchangedSubset === true, ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }) });
     return;
   }
@@ -77,8 +76,8 @@ export function registerMcpAddCommand(mcp: Command): void {
         if (beside.length > 0) throw new McpScopeError(`${beside.join(" and ")} ${beside.length === 1 ? "does" : "do"} not go with --from, which takes everything from the text. Write the whole line instead: amc mcp add <name> https://… or amc mcp add <name> -- <its start line>, with the options before the --.`);
         const dirs = scopedMcpDirs(process.cwd(), opts.credentialsHome);
         const { wanted, left } = opts.from === undefined ? { wanted: [mcpFromLine(id!, command, opts)], left: [] } : mcpFromText(opts.from, id, opts.force === true ? new Set() : toolNamesTaken(dirs));
-        const actionClass = opts.actionClass ?? startingKind(process.cwd());
-        if (!isActionClass(actionClass)) throw new McpScopeError(`--action-class ${JSON.stringify(actionClass)} is not an action class (READ_ONLY, WRITE_LOW, WRITE_HIGH, ...).`);
+        const { actionClass } = opts;
+        if (actionClass !== undefined && !isActionClass(actionClass)) throw new McpScopeError(`--action-class ${JSON.stringify(actionClass)} is not an action class (READ_ONLY, WRITE_LOW, WRITE_HIGH, ...).`);
         const scope = scopeOf(opts.scope ?? "user");
         if (wanted.length > 1 && (opts.json || opts.tool)) throw new McpScopeError(`There are ${wanted.length} tool programs in this text. ${opts.json ? "--json" : "--tool"} takes one at a time.`);
         for (const { name, why } of left) { console.error(`${shownServerText(name, 80)} was not added. ${why}`); process.exitCode = 1; }

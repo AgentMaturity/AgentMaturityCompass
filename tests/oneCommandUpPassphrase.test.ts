@@ -407,7 +407,7 @@ it.each(["new", "running", "linked", "untrusted"])("up gives the person the addr
     expect(errors.join("")).toContain("AMC could not check some signed settings. Type amc doctor.");
     expect(out.join("")).not.toContain("Latest score");
   } else {
-    expect(out.join("")).toContain("desk has no requests waiting for approval.");
-    expect(out.join("")).toContain("Latest score for desk: not checked yet. To score this folder: amc run");
+    expect(out.join("")).toContain("Nothing from desk waits for your yes.\n");
+    expect(out.join("")).toContain("desk: AMC is not set up in this folder yet. Open a chat here, and AMC sets it up. Open a chat: amc chat\n");
   }
 });

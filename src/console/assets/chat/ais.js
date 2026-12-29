@@ -45,6 +45,9 @@ export const nameOf = (ai) => calledOf(ai) || (company(ai)?.[1] ?? modelOf(ai));
 export const pickName = (ai) => calledOf(ai) || modelOf(ai);
 /** True only when it is known that no word leaves the computer. */
 export const stays = (ai) => madeUp(ai) || ai.provider === SMALL || (onThisComputer(ai) && ai.leaves === false);
+/** AMC hands the words to a program on this computer, and nobody knows of a cloud behind it. "What leaves this computer" says the
+ *  same (src/leaves/leaves.ts). Ollama has a cloud, so an AI of it about which Ollama says nothing does not count. */
+export const staysHere = (ai) => stays(ai) || (onThisComputer(ai) && ai.leaves !== true && ai.provider !== "ollama");
 
 /** What the server says about an AI: does it take pictures, a folder, a key? */
 export const offerOf = (can, ai) => can.providers.find(({ id }) => id === ai?.provider);
@@ -53,6 +56,8 @@ export const PDF = "application/pdf";
 export const sees = (can, ai) => ((ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes) || []).filter((type) => type !== PDF);
 /** Does this AI read a PDF? AMC sends one as it is, so only some companies get it. */
 export const readsPdf = (can, ai) => Boolean(ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes.includes(PDF));
+/** Does AMC take the words out of a PDF for this AI, because it gets none as it is? */
+export const pdfAsWords = (can, ai) => Boolean(can.pdfWords && ai && !ai.helperId && offerOf(can, ai)?.input && !readsPdf(can, ai));
 /** Why a PDF does not go to this AI, with the ones of this workspace that take it. */
 export function noPdf(can, ai) {
   const ready = can.providers.filter(({ refused, credential, id }) => !refused && credential?.configured && readsPdf(can, { provider: id }));
@@ -107,20 +112,23 @@ export function recall() {
 export function forgetProgram(provider) {
   if (Object.hasOwn(PROGRAMS, provider)) store(KEPT, JSON.stringify(recall().filter(ai => ai.provider !== provider)));
 }
+/** An AI that the person took out of the menu. It comes back when they choose it again. */
+export const forgetAi = (ai) => store(KEPT, JSON.stringify(recall().filter((one) => !alike(one, ai))));
 
 export const same = (one, two) => one.provider === two.provider && (madeUp(one) || (one.model ?? null) === (two.model ?? null));
 /** The same AI, whichever of its company's ways it takes. For a person it is one. */
 export const alike = (one, two) => same(one, two) || Boolean(one.model) && one.model === two.model && family(one.provider) === family(two.provider);
 
 /**
- * Puts an AI in front of the others.
+ * Puts an AI in front of the others: a new chat begins with it. One that was chosen for a chat that is open already, or for a plan,
+ * counts there alone (`forNext` false). This browser knows it from then on, behind the first one.
  * @param {{ helperId?: string, provider?: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null }} chosen
  */
-export function remember(chosen) {
+export function remember(chosen, forNext = true) {
   if (isHelper(chosen)) return chosen;
   const { provider, model = null, name = "", leaves = null, pictures = null } = chosen;
-  const ai = { provider, model, name, leaves, pictures };
-  store(KEPT, JSON.stringify([ai, ...recall().filter((one) => !same(one, ai))].slice(0, MOST)));
+  const ai = { provider, model, name, leaves, pictures }, [first] = recall(), others = recall().filter((one) => !same(one, ai));
+  store(KEPT, JSON.stringify((forNext || !first || same(first, ai) ? [ai, ...others] : [first, ai, ...others.slice(1)]).slice(0, MOST)));
   return ai;
 }
 

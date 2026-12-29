@@ -16,6 +16,8 @@ Open **Connections** and choose **Connect an AI**.
 
 A Claude plan works only in Anthropic's own program, Claude Code. AMC can watch Claude Code there. For Claude in AMC you need a key of Anthropic.
 
+An AI on this computer can answer at another address than usual. Press **Type its address** in the same place. An owner signs the address, because it counts for everybody in the folder. In a terminal, choose **Type the address of an AI on this computer** in the first list.
+
 Paste a key only into the field that asks for one, never into a message. In a terminal:
 
 ```sh
@@ -40,7 +42,7 @@ Connect only programs that you trust. A program on this computer runs with your 
 
 ## Bring what you have
 
-Did you use Claude Code or Codex before? Open the menu under your initials and choose **Bring your things**. AMC shows skills, tools and settings that it found and copies what you tick. Nothing changes in the other program.
+Did you use Claude Code or Codex before? Open the menu under your initials and choose **Bring your things**. AMC first names what this folder has already: hooks, helpers, rules, skills and commands. Below it shows skills, tools and settings that it found and copies what you tick. Nothing changes in the other program.
 
 ## Watch an assistant that you already use
 

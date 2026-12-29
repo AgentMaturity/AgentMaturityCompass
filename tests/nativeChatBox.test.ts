@@ -21,7 +21,7 @@ function chat(more: { readonly earlier?: () => string[]; readonly writing?: () =
   const box = createChatBox({ terminal, keys: () => FIRST_KEYS, output, writing: more.writing ?? (() => "message"),
     shown: on => { said.push(on ? "held" : "free"); }, kept: more.kept ?? (() => null), takeBack: () => more.waiting?.pop(), stop: () => { said.push("stop"); }, earlier: more.earlier ?? (() => []),
     search: (questions, signal) => { input.resume(); /* as the list does */ return more.search === undefined ? Promise.resolve(null) : more.search(questions, signal); }, setRaw: on => { if (on) raw += 1; },
-    edit: words => { input.resume(); return Promise.resolve(more.edit === undefined ? { text: null } : more.edit(words)); }, completes: words => tab(words) !== words,
+    edit: words => { input.resume(); return Promise.resolve(more.edit === undefined ? { text: null } : more.edit(words)); }, completes: words => tab(words) !== words, offers: () => [],
     picture: text => text === "/pictures/cat.png" ? { path: text, name: "cat.png" } : null, clipboard: () => "There is no picture in the clipboard.",
     thoughts: () => { said.push("thoughts"); }, steps: () => { said.push("steps"); }, nextWay: () => { said.push("next way"); }, say: line => { said.push(line); } });
   open.push({ terminal, box });

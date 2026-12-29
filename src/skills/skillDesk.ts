@@ -9,7 +9,7 @@ import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan
 import { changedMeanwhile } from "../studio/localOwner.js";
 import { isClosedPath } from "../toolhub/closedPaths.js";
 import { addressesIn, describeAddresses, rememberAddresses, type SkillAddresses } from "./skillAddresses.js";
-import { finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
+import { commandFolderIn, finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
 import { readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
 import { strangeToolWords } from "./claudeToolNames.js";
 import { isReadyPlace } from "./readyTasks.js";
@@ -50,7 +50,7 @@ export interface SkillCard {
   readonly acceptedAt: string | null;
   /** What keeps an AI from starting it by itself: its own file, the switch for all skills, or the one for this skill. */
   readonly onlyWhenAsked: OnlyWhenAsked | null;
-  /** It waits, AMC read it whole and found nothing: an owner may accept it from the list, without opening its text. */
+  /** It waits, AMC read it whole, found nothing and can show every file of it: an owner may accept it together with others. */
   readonly fitsTheList: boolean;
   /** This version was accepted that way. */
   readonly fromList: boolean;
@@ -160,7 +160,7 @@ const oneLine = (text: string): string => text.replace(/\p{Cf}/gu, "").replace(/
 export const foundIn = (findings: string): string => findings.replace(/ \[[^\]]*\]/g, "");
 
 /** What a folder in the path of a copied skill says about the program it was copied from. */
-const PROGRAMS: Readonly<Record<string, string>> = { ".claude": "Claude Code", ".codex": "Codex", ".cursor": "Cursor", ".gemini": "Gemini CLI", ".agents": "the shared folder ~/.agents" };
+const PROGRAMS: Readonly<Record<string, string>> = { ".claude": "Claude Code", ".pi": "pi", ".codex": "Codex", ".cursor": "Cursor", ".gemini": "Gemini CLI", ".agents": "the shared folder ~/.agents" };
 const programOf = (path: string): string => path.split(/[\\/]/).map(part => Object.hasOwn(PROGRAMS, part) ? PROGRAMS[part] : undefined).find(one => one !== undefined) ?? "another folder";
 
 /** What this computer remembers about its skills, read once for a list. */
@@ -218,7 +218,10 @@ class Memory {
       case "plugin": return `The plugin ${name.split(":")[0]}`;
       case "agents-home": return "The shared folder ~/.agents";
       case "claude-home": return "Claude Code's folder";
+      case "pi-home": return "pi's folder";
+      case "amc-dot-home": return "Your folder ~/.amc";
       case "claude-project": return "This project, its .claude folder";
+      case "pi-project": return "This project, its .pi folder";
       default: return place.startsWith(this.home + sep) ? "AMC's own folder" : "This project";
     }
   }
@@ -270,6 +273,9 @@ function whatElse(one: GovernedSkill | HeldSkill, skill: Skill | undefined, stat
   ];
 }
 
+/** Whether a file of it usually holds keys, so that AMC shows no text of it. Then its yes needs a look at that file first. */
+const holdsClosedFile = (skill: Skill | undefined, scan: SkillTreeScan): boolean =>
+  skill !== undefined && scan.files.some(({ path }) => path !== basename(skill.sourcePath) && isClosedPath(path));
 const hintOf = (skill: Skill | undefined): string | null => skill?.argumentHint === undefined ? null : oneLine(skill.argumentHint);
 function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection, winner?: string): SkillEntry {
   const { name, governance: { treeSha256: digest, scope } } = one;
@@ -281,7 +287,7 @@ function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: Sk
     name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why: [why, ...whatElse(one, skill, state, winner)].join(" "),
     start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null, hint: hintOf(skill),
     files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null,
-    fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque } };
+    fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque && !holdsClosedFile(skill, scan) } };
 }
 
 function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillReading): SkillEntry {
@@ -297,8 +303,8 @@ function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillRea
 /** Whether this project has a folder for skills or commands at all. Without one there is nothing to trust the project for. */
 function bringsSkills(workspace: string): boolean {
   try {
-    return workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true }).some(root => [dirname(root), join(dirname(dirname(root)), ".claude")]
-      .some(place => existsSync(join(place, "skills")) || existsSync(join(place, "commands"))));
+    return workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true }).some(root => [dirname(root), ...[".claude", ".pi"].map(one => join(dirname(dirname(root)), one))]
+      .some(place => existsSync(join(place, "skills")) || existsSync(join(place, commandFolderIn(place)))));
   } catch { return true; }
 }
 

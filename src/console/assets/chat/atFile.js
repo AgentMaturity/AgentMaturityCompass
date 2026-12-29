@@ -14,16 +14,17 @@ import { mayUseHelpers } from "./tune.js";
 
 const SHOWN = 50, NO_FOLDER = "This chat has no folder, so the AI cannot read files.";
 const NONE = "No file with this name. AMC leaves out files with keys or passwords, files that .gitignore names, and folders such as node_modules and dist.";
-let names = [], more = false, helpers = [], place = { from: 0, to: 0 }, round = 0, told = false;
+let names = [], more = false, helpers = [], none = "", place = { from: 0, to: 0 }, round = 0, told = false;
 
 /** The words on the sign: a name with a space stands in quotes. */
 const sign = (path) => /\s/.test(path) ? `@"${path}"` : `@${path}`;
 
-/** The kinds of helper that work here. Only an owner gets an answer about them, and only a chat with helpers has a use for them. */
+/** The kinds of helper that work here, or in words why none stands in the list. Only an owner gets an answer about them, and only a chat with helpers has a use for them. */
 async function kindsHere({ state, me }) {
-  if (!owner(me) || !await mayUseHelpers(state)) return [];
-  const { kinds, used } = await apiNativeRequest("/api/v1/helper-kinds");
-  return used ? kinds.filter(({ on, problem }) => on && !problem) : [];
+  if (!await mayUseHelpers(state)) return { why: html`No helper stands here, because the AI may not use helpers in this chat. ${btn("Look at the switch", { act: "tune", quiet: true })}` };
+  if (!owner(me)) return { why: "Only an owner sees the helpers of this folder here." };
+  const { kinds, used } = await apiNativeRequest("/api/v1/helper-kinds"), here = used ? kinds.filter(({ on, problem }) => on && !problem) : [];
+  return { here, why: here.length === 0 && html`This folder has no helpers of its own. ${btn("Make one", { to: "./settings#chat.helpers", quiet: true })}` };
 }
 
 /** The files that fit the small letters, those with them in their own name first. The newest stand first in both parts. */
@@ -54,7 +55,7 @@ export function findFile(box, api) {
     const cut = path.lastIndexOf("/");
     return line("file", path.slice(cut + 1), { act: "at-take", val: path, text: cut > 0 && path.slice(0, cut) });
   })}`;
-  fill(list, theirs.length === 0 ? files : html`<h2 class="menu-head">Your helpers</h2>${theirs.map(({ name, description }) =>
+  fill(list, theirs.length === 0 ? html`${files}${none && !wanted && html`<p class="tiny">${none}</p>`}` : html`<h2 class="menu-head">Your helpers</h2>${theirs.map(({ name, description }) =>
     line("agents", name, { act: "at-helper", val: name, text: description }))}${found.length > 0 && html`<h2 class="menu-head">Files of the folder</h2>${files}`}`);
   api.say(theirs.length === 0 ? words : `${theirs.length === 1 ? "1 helper" : `${theirs.length} helpers`}. ${found.length > 0 ? words : "No file."}`);
 }
@@ -71,7 +72,10 @@ async function openList(api) {
     autocomplete="off" spellcheck="false" autofocus><div id="c-names" class="pop-lines"><p class="tiny">AMC looks through the folder…</p></div>${pages}`);
   let failed = "";
   try {
-    [{ files: names, more }, helpers] = await Promise.all([fileNames(now(api.state).folderCopy), kindsHere(api).catch(() => [])]); // the files stand there without them too
+    let theirKinds; // the files stand there without them too
+    [{ files: names, more }, theirKinds] = await Promise.all([fileNames(now(api.state).folderCopy), kindsHere(api).catch(() => ({}))]);
+    helpers = theirKinds.here ?? [];
+    none = theirKinds.why || "";
   } catch (error) {
     failed = error?.code === "CHAT_PRIVATE" ? "Sign in on this computer to see the files of this folder." : error?.code === "COPY_GONE" ? error.message
       : "AMC could not read the names of the files.";

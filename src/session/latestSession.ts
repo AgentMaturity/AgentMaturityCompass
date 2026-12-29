@@ -52,9 +52,10 @@ function left(head: EvidenceEvent): boolean { try { assertSessionOwnerAvailable(
 /**
  * Every session in the workspace, of EVERY agent, most recently updated first (ties by session id). Never capped here.
  * `agentId` only decides `canResume`; a caller that lists one agent's sessions filters on `agentId` itself.
+ * A question of a test is no chat, so it is left out unless the caller asks for `tests`.
  */
 export function summarizeNativeSessions(workspace: string, agentId: string,
-  history: Pick<SessionEventHistory, "events" | "sessions"> = loadSessionEventHistory({ workspace })): NativeSessionSummary[] {
+  history: Pick<SessionEventHistory, "events" | "sessions"> = loadSessionEventHistory({ workspace }), { tests = false } = {}): NativeSessionSummary[] {
   const grouped = new Map<string, typeof history.events[number][]>();
   for (const event of history.events) {
     const rows = grouped.get(event.session_id) ?? [];
@@ -67,7 +68,8 @@ export function summarizeNativeSessions(workspace: string, agentId: string,
     const opened = rows.find(row => row.event_type === "session/open");
     // Operational audit sessions have no native conversation to select.
     if (!opened || !extractEnvelope(opened.meta_json)) return [];
-    const meta = JSON.parse(opened.meta_json) as { agentId?: unknown; parentSession?: { sessionId?: unknown } };
+    const meta = JSON.parse(opened.meta_json) as { agentId?: unknown; caseExecution?: unknown; parentSession?: { sessionId?: unknown } };
+    if (!tests && meta.caseExecution !== undefined) return [];
     const source = opened.runtime === "amc" ? "native" : "imported";
     const owner = readSessionWriter(head);
     const starts = rows.filter(row => row.event_type === "turn/start").length;

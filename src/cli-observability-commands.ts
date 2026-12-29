@@ -5,6 +5,7 @@
 
 import type { Command } from "commander";
 import chalk from "chalk";
+import { warning } from "./cliFormat.js";
 import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { aggregateClaim, emitClaimResult, runIdClaim } from "./cli/claimOutput.js";
 import { registerOtelPreviewCommand } from "./cli-observability-otel-commands.js";
@@ -120,7 +121,7 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
         for (const a of anomalies) {
           const sev = a.severity === "CRITICAL" ? chalk.red(a.severity) :
                       a.severity === "HIGH" ? chalk.yellow(a.severity) :
-                      a.severity === "WARN" ? chalk.hex("#FFA500")(a.severity) :
+                      a.severity === "WARN" ? warning(a.severity) :
                       chalk.dim(a.severity);
           console.log(`  ${sev}  ${a.type}`);
           console.log(`    ${a.message}`);

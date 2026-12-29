@@ -96,11 +96,11 @@ export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGE
  * `asked`: the old chat asked for commands or a web page while they were closed, and somebody opened them, so the copy gets them.
  * `stepsStay` copies the words of a chat that holds steps or files too, without those.
  * Without `words` or `whole` the new chat only names the old one. The other fields say what to copy, and who goes on.
- * `byItself`: the copy is for a message that nobody pressed for. */
+ * `byItself`: the copy is for a message that nobody pressed for. `again`: the next message is the old question once more, so it does not name the copy. */
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
   upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(),
   tools: z.enum(["none", "web"]).optional(), takeOver: z.literal(true).optional(), byItself: z.literal(true).optional(),
-  replaces: z.literal(true).optional(), whole: z.literal(true).optional(), newTools: z.literal(true).optional(), asked: z.literal(true).optional(), stepsStay: z.literal(true).optional() })
+  replaces: z.literal(true).optional(), whole: z.literal(true).optional(), newTools: z.literal(true).optional(), asked: z.literal(true).optional(), stepsStay: z.literal(true).optional(), again: z.literal(true).optional() })
   .strict().refine(({ clientRequestId: _id, expectedRevision: _revision, byItself: _byItself, words, whole, newTools, asked, replaces, provider, model, maxTokens, settings, ...part }) => {
     if (asked && !(whole && newTools)) return false;
     if (words) return !whole && !newTools;

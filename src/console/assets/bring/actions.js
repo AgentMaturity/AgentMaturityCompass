@@ -26,7 +26,7 @@ async function discover() {
   const list = await get("bring").catch(error => ({ error }));
   if (list.error?.status === 401 || list.error?.status === 403) throw list.error;
   const found = list.found ?? [];
-  return { found, groups: [], about: undefined, skills: undefined, errors: list.error ? [problem(list.error)] : [],
+  return { found, here: list.here, groups: [], about: undefined, skills: undefined, errors: list.error ? [problem(list.error)] : [],
     pending: found.some(p => p.items.length) ? batches(found) : null, first: 0, edit: "", picked: {}, edits: {} };
 }
 export const load = ({ me }) => loadMine(me, "bring", async () => ({ ...await discover(), receipts: earlier(me) }));

@@ -26,7 +26,7 @@ export const promise = (view) => isPrivate(view) && html`<div class="pane c-priv
 /** Closing the window ends nothing, so the page says what is still open. A page that is only read deletes nothing. */
 export function stillOpen({ chats, open, names, busy, readOnly }) {
   const one = !busy && !readOnly && chats.find((task) => isPrivate({ task }) && task.sessionId && !task.archived && !task.continuedBy && task.taskId !== open);
-  return one && html`<div class="c-still" role="status">${ico("lock", 18)}<p>A private chat is still open: <bdi>${nameOfChat(one, names)}</bdi></p>${
+  return one && html`<div class="c-still" role="status">${ico("lock", 18)}<p>A private chat is still open: <bdi data-named>${nameOfChat(one, names)}</bdi></p>${
     btn("End it now", { act: "end-private", val: one.taskId, quiet: true })}</div>`;
 }
 

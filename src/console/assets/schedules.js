@@ -1,5 +1,6 @@
 import { remember, same } from "./chat/ais.js";
 import { options, read } from "./chat/server.js";
+import { readAgents } from "./chat/setup.js";
 import { turnsOf } from "./chat/turns.js";
 import { keyActs } from "./folders/key.js";
 import { start } from "./look/frame.js";
@@ -26,7 +27,9 @@ async function lists() {
 }
 
 const load = ({ me }) => loadMine(me, "schedules", async () => {
-  const data = await lists(), chat = query.get("chat"), agent = query.get("agent") || "default";
+  const listed = await lists(), chat = query.get("chat"), agent = query.get("agent") || "default";
+  const others = [agent, ...listed.plans?.map(({ agentId }) => agentId) ?? []].some(id => id !== "default");
+  const data = { ...listed, ...(others && { agents: await readAgents(me) }) };
   if (!planning) return data;
   const plan = changing && data.plans.find(({ id }) => id === changing), question = chat ? await questionOf(chat, query.get("turn")).catch(() => null) : null;
   if (changing && !plan) return { ...data, result: "This plan is not here any more." };
@@ -103,7 +106,7 @@ const acts = writes({
 acts["p-other"] = async (_, button, api) => openWays(api, { can: await options(), title: "Which AI should answer the plan?", done: async chosen => {
   const { ais } = await get("schedules"), form = api.state.form;
   if (!ais.some(({ id }) => id === chosen.provider)) return fill(document.getElementById("p-problem"), html`This AI answers only while you are here. Choose an AI with a key, or one on this computer.`);
-  const ai = remember(chosen), first = form.ais.length === 0;
+  const ai = remember(chosen, false), first = form.ais.length === 0;
   api.set({ form: { ...form, ais: [ai, ...form.ais.filter(one => !same(one, ai))] } });
   if (first) return api.draw();
   const field = document.getElementById("p-ai");

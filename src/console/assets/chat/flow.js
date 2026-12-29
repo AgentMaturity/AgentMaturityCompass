@@ -5,7 +5,7 @@ import { givenName, note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
-import { COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, recall, same, stays, takeNext } from "./ais.js";
+import { alike, COMPANIES, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, recall, same, stays, takeNext } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
@@ -73,10 +73,10 @@ export function available(can, ai) {
 const fitting = (can, ais, now) => ais.map(ai => forNew(can, ai, now)).filter((ai, index, all) =>
   available(can, ai) && all.findIndex(one => same(one, ai)) === index);
 const mine = (can, now) => fitting(can, ordered(can), now);
-/** The menu: the AIs that the person chose for it, in their order. Without any, the last six that this browser knows. */
+/** The menu: the AIs that the person chose for it, in their order, then the ones that answered in this browser before. Six, or all the own ones. */
 export const inMenu = (can, without, now = without) => {
-  const own = mine(can, now).filter(ai => !without || !same(ai, without));
-  return own.length ? own : usable(can, now).slice(0, 6);
+  const own = mine(can, now), before = usable(can, now).filter(ai => !own.some(one => alike(one, ai)) && !(own.length > 0 && madeUp(ai)));
+  return [...own, ...before].filter(ai => !without || !same(ai, without)).slice(0, Math.max(own.length, 6));
 };
 /** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
 export const usable = (can, now) => fitting(can, [...recall(), ...ordered(can)], now);
@@ -86,8 +86,10 @@ export const setupAi = ({ can, agent, agents }) => {
   const ai = agents?.find(({ agentId }) => agentId === agent)?.setupAi;
   return ai && !can.demo ? forNew(can, known(ai)) : undefined;
 };
-/** The AI that a new chat takes by itself: the one that the Setup of its agent names, the person's usual one, then this browser's
- *  last one, the AI of the newest chat, and a configured one. Made-up answers are always a choice. */
+/** The newest chat that this person began here. A copy can have got another AI meanwhile, and that choice counts for the copy alone. */
+export const lastBegun = ({ chats, agent }) => chats?.find((task) => !task.forkedFrom && !task.queue && !task.trial && (task.agentId ?? agent) === agent);
+/** The AI that a new chat takes by itself: the one that the Setup of its agent names, the person's usual one, then the one that this
+ *  browser chose last for a new chat, the AI of the newest chat, and a configured one. Made-up answers are always a choice. */
 export function aiFor(can, newest, setup) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
   if (setup && available(can, setup)) return setup;
@@ -154,8 +156,8 @@ const RULES_COUNT = "The rules of the folder changed since you chose it. Your ch
  *  Work after leaving is never brought back. The folder, or the copy of it, stays the place also when its rules changed meanwhile,
  *  and tools that the person took away stay away. */
 function begun(state) {
-  const { can, chats } = state, kept = can.demo ? {} : keptChoices();
-  const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0], setupAi(state)), own = !kept.ai || ai && same(ai, kept.ai);
+  const { can } = state, kept = can.demo ? {} : keptChoices();
+  const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, lastBegun(state), setupAi(state)), own = !kept.ai || ai && same(ai, kept.ai);
   const left = kept.settings?.toolNames?.filter((name) => can.scope?.chatTools?.includes(name)), none = left?.length === 0;
   const first = startWith({ can }, ai), old = none || Boolean(kept.folder) && kept.folder !== can.scope?.digest;
   const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
@@ -236,12 +238,13 @@ export async function learnMore(api) {
 
 /** What the person has in hand for the next message of the open chat, as far as it is not what every chat begins with. */
 function inHand(state) {
-  const first = stateFor(state, state.chat), { files, change, tune, ai, way, beforePlan, web } = state;
-  return { typed: field()?.value ?? first.typed, files, change, tune, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
+  const first = stateFor(state, state.chat), { files, change, tune, ai, way, beforePlan, web, declined } = state;
+  return { typed: field()?.value ?? first.typed, files, change, tune, declined, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
 }
 
 /** @param {string} id of the chat, or "new"
- *  @param {boolean} [again] the open chat is read again, and what the person has in hand stays
+ *  @param {boolean | { can: object, start?: object }} [again] the open chat is read again, and what the person has in hand stays.
+ *    With `can` the rules changed: what AMC can do now counts from the moment when the chat is read too. `start`: what a new chat keeps on top
  *  @param {boolean} [instead] this chat takes the place of the open one, and what the person typed until now goes along */
 export async function openChat(api, id, how = "pushState", again = false, instead = false) {
   if (Object.values(api.state.decisions ?? {}).some(item => item.sending)) return api.toast("Wait for AMC to confirm your answer.");
@@ -256,7 +259,9 @@ export async function openChat(api, id, how = "pushState", again = false, instea
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const { open } = api.state, typed = instead && open !== id && (draft(open) || field()?.value);
   if (typed) { keepDraft(id, typed); keepDraft(open, ""); }
-  const next = { ...stateFor(api.state, chat), ...(typed && { typed }), ...(again && inHand(api.state)) };
+  const hand = again && inHand(api.state);
+  if (again.can) api.set({ can: again.can });
+  const next = { ...stateFor(api.state, chat), ...(typed && { typed }), ...hand, ...again.start };
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   if (!again) write(""); // else the frame would carry the words into the next chat

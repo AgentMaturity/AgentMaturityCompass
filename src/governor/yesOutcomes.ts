@@ -162,12 +162,12 @@ export function workingRulesMissing(rules: RulesInForce): ReturnType<typeof miss
     : missingWorkingRules({ policy: rules.governor().policy, tools: rules.tools, toolsDigest: rules.toolsDigest, approvals: rules.approvals, firewall: rules.firewall === "open" });
 }
 
-/** What happens to each kind. With `only` it is about calls of this one tool in a chat, for which the own yes may be enough. */
-export function kindOutcomes(rules: RulesInForce, classes: readonly ActionClass[] = ACTION_CLASSES, only?: string): KindOutcome[] {
+/** What happens to each kind. With `only` it is about calls of this one tool in a chat, for which the own yes may be enough. `program`: it is enough for a tool of a tool program (rules/programYes.ts). */
+export function kindOutcomes(rules: RulesInForce, classes: readonly ActionClass[] = ACTION_CLASSES, only?: string, program = false): KindOutcome[] {
   const switched = new Set(workingRulesMissing(rules)?.kinds ?? []), left = agentNumbers(rules.workspace, rules.agentId, rules.own);
   const ownYesFor = (tool: string): boolean => { const kind = OWN_YES_TOOLS.get(tool); return kind !== undefined && rules.approvals?.approvalPolicy.actionClasses[kind]?.ownYesFor?.includes(tool) === true
     && rules.tools?.tools.allowedTools.find(({ name }) => name === tool)?.context?.kind !== "mcp" && (tool !== "bash" || commandsFenced(rules.workspace, rules.tools)); };
-  const alone = only !== undefined && ownYesFor(only);
+  const alone = program || (only !== undefined && ownYesFor(only));
   const outOfReach = (tool: string): string | null => toolRefusal(rules.own, rules.workspace, tool);
   return actionPolicyOutcomes(rules.workspace, rules.agentId, classes, { state: rules.policyState, inputs: rules.governor }).map((row) => {
     const { actionClass } = row;

@@ -15,8 +15,10 @@ import { everyLine } from "./every.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { listOf, stepsOf } from "./plan.js";
+import { rawId } from "./server.js";
 import { RESTS, setupProblem } from "./setup.js";
 import { stopWords } from "./stopAt.js";
+import { chatLocation } from "./taskAddress.js";
 import { over } from "./turns.js";
 
 const OFTEN = [3, 5, 10, 20], USUAL = 5;
@@ -185,18 +187,18 @@ async function checksHere({ task, settings, setup, folderCopy }) {
   return { names: checks.map(({ title }) => title), problem, unwatched: watch.length === 0 };
 }
 
-const needsCheck = (problem, me) => html`<h2 tabindex="-1">A goal needs a check</h2>
+const needsCheck = (problem, me, rules) => html`<h2 tabindex="-1">A goal needs a check</h2>
   <p>A check is a command, for example npm test. AMC runs it after each answer that changed files. When it passes, the goal is reached.</p>
   <p>${problem}${!owner(me) && " An owner can change that."}</p>
-  <div class="actions">${btn(owner(me) ? "Find checks for this project" : "See the checks", { to: "./ai-rules#checks", go: true })}${btn("Not now", { act: "amc-shut" })}</div>`;
+  <div class="actions">${btn(owner(me) ? "Find checks for this project" : "See the checks", { to: rules, go: true })}${btn("Not now", { act: "amc-shut" })}</div>`;
 
 /** Before anything goes out: what measures the goal, what ends it, and how many rounds at most. One press starts it.
  *  `unwatched`: no owner named files that AMC compares for the checks, so `touched` says nothing here. */
-const howMany = (names, goal, task, unwatched, me) => html`<h2 tabindex="-1">Work until the checks pass</h2>
+const howMany = (names, goal, task, unwatched, me, rules) => html`<h2 tabindex="-1">Work until the checks pass</h2>
   ${goal && html`<p><strong>${goal.length > 200 ? `${goal.slice(0, 200)}…` : goal}</strong></p>`}
   ${task && touched(task) && html`<p>In the last answer, the AI changed files that the checks use. AMC takes them as they are now, so look at them before you start.</p>`}
   <p>After each answer that changed files, AMC runs the checks of this folder${names.length > 0 && html`: ${names.join(", ")}`}. ${goal ? "The goal is reached" : "The work is done"} when they pass. What the AI says about it does not count.</p>
-  ${unwatched && html`<p>An AI can make a check pass by changing the test. AMC does not watch for that in this folder yet.${owner(me) && html` <a class="link" href="./ai-rules#checks">Let AMC watch the test files</a>`}</p>`}
+  ${unwatched && html`<p>An AI can make a check pass by changing the test. AMC does not watch for that in this folder yet.${owner(me) && html` <a class="link" href="${rules}">Let AMC watch the test files</a>`}</p>`}
   <p>Each round costs a question to the AI, and your limits for a chat hold over all rounds. What needs your yes still needs it. It stops when an answer changes no file and when the AI needs you. Keep this page open.</p>
   <p id="c-rounds">How many rounds at most?</p>
   <div class="actions" role="group" aria-labelledby="c-rounds">${OFTEN.map((many) => btn(`${many} rounds`, { act: "goal-start", val: JSON.stringify([many, goal]), go: many === USUAL }))}${btn("Not now", { act: "amc-shut", quiet: true })}</div>`;
@@ -204,7 +206,8 @@ const howMany = (names, goal, task, unwatched, me) => html`<h2 tabindex="-1">Wor
 /** Opens the box, or says what is missing first. `goal`: the words of the person, or "" after a check that failed. */
 async function offerGoal(api, goal) {
   const { open } = api.state, view = now(api.state), { names, problem, unwatched } = await checksHere(view);
-  if (api.state.open === open) api.show(problem ? needsCheck(problem, api.me) : howMany(names, goal, view.task, unwatched, api.me), { label: problem ? "A goal needs a check" : "Work until the checks pass", look: "ask" });
+  const rules = `./ai-rules${chatLocation(rawId(open))}#checks`; // that page leads back to this chat, where the goal still stands in the field
+  if (api.state.open === open) api.show(problem ? needsCheck(problem, api.me, rules) : howMany(names, goal, view.task, unwatched, api.me, rules), { label: problem ? "A goal needs a check" : "Work until the checks pass", look: "ask" });
 }
 
 const goalIn = (typed) => clean(typed).replace(/^\/goal/, "").trim();
@@ -239,7 +242,8 @@ export const goOnActs = {
   goal(_, __, api) {
     const why = noGoal(now(api.state));
     if (why) return refuse(api, why);
-    write("/goal "); api.set({ typed: "/goal " }); keepDraft(api.state.open, "/goal "); field()?.focus();
+    const words = "/goal the checks pass"; // an example, and the first letter of the person takes its place
+    write(words); api.set({ typed: words }); keepDraft(api.state.open, words); field()?.focus(); field()?.setSelectionRange("/goal ".length, words.length);
     return undefined;
   },
   "goal-start": (chosen, _, api) => begin(api, ...JSON.parse(chosen)),

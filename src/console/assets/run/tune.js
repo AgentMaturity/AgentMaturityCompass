@@ -1,5 +1,3 @@
-import { apiPost } from "../api.js";
-import { stillHere } from "../self/reads.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { ico } from "../look/icons.js";
@@ -10,7 +8,7 @@ import { read } from "../home/read.js";
 import { tab, update } from "./agent.js";
 import { allowed, choices, evidence, trialActs } from "./trials.js";
 import { verdict, taskRows } from "./facts.js";
-import { enc, get, role, problem, projectPath, field, submit } from "./common.js";
+import { enc, get, role, projectPath, field, submit } from "./common.js";
 
 export const title = "Tests";
 const look = status => status === "passed" ? "on" : ["failed","did-not-pass"].includes(status) ? "no" : "unknown";
@@ -104,9 +102,6 @@ function pro(s) {
     ${btn("Changes AMC tried",{to:"./evolve?agent="+enc(s.id)})}</section>`;
 }
 
-const mayAttack = s => !s.writing && !s.previews && role(s,"OWNER","OPERATOR") && s.kill?.active === false &&
-  s.kill.unverifiable === 0 && s.freeze?.active === false && s.inventory?.agents?.some(a => a.agentId === s.id && a.registered);
-
 async function attacks(id) {
   const query = "?agentId=" + enc(id);
   const rows = await get("/assurance/runs"+query).catch(() => null);
@@ -142,8 +137,7 @@ export function view(s) {
         ${s.attack?.unchecked && html`<p>AMC has not checked the saved reports in this list.</p>`}
         ${s.attack?.runs?.map(r => html`<p>${stamp(r.generatedTs ?? r.ts)} · ${r.status}</p>`)}
         ${!s.attack && "AMC could not read the attack tests."}
-        ${!a.watched && mayAttack(s) && btn("Start an attack test",{act:"askAttack"})}
-        ${btn("Workspace attack tests",{to:"./assurance?agent="+enc(s.id)})}`}${pro(s)}`;
+        ${btn("Start an attack test",{to:"./assurance?agent="+enc(s.id)})}`}${pro(s)}`;
   });
 }
 
@@ -182,24 +176,6 @@ export const acts = { ...trialActs,
     const history = await get("/experiments/history"+q).catch(() => null);
     const attack = await attacks(api.state.id);
     update(api,{extras:true,history:history?.agentId === api.state.id ? history : null,attack});
-  },
-  askAttack(_,__,api) {
-    if (!mayAttack(api.state)) return;
-    api.ask("Test " + api.state.id + "?", "AMC runs all the attack tests and signs a report. This can take a while.",
-      html`${btn("Run all attack tests",{act:"attack"})}${btn("Cancel",{act:"amc-shut"})}`);
-  },
-  async attack(_,__,api) {
-    if (!mayAttack(api.state) || !await stillHere(api)) return;
-    const id = api.state.id;
-    api.shut();
-    api.draw({writing:true,message:"Running attack tests…"});
-    let message;
-    try {
-      const result = await apiPost("/assurance/run",{scope:"agent",id,pack:"all"});
-      if (!result?.run?.runId) throw new Error();
-      message = "Attack tests ended. Read the result below.";
-    } catch(e) { message = problem(e); }
-    if (api.me) api.draw({writing:false,message,attack:await attacks(id)});
   },
   compare(v,_,api) {
     const run = api.state.history.rows[Number(v)].latestRun;

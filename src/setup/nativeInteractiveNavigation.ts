@@ -35,6 +35,8 @@ export interface NativeChatRow {
   readonly ai: { readonly provider: string; readonly model: string } | null;
   /** Where that AI was asked, by the same record. */
   readonly address?: string | undefined;
+  /** When it began as a new chat, and with which AI. A copy tells that of the chat it comes from, unless no AI answered there. */
+  readonly begun?: { readonly at: number; readonly ai?: NativeChatRow["ai"]; readonly address?: string | undefined } | undefined;
   /** A newer chat of this list holds all of it, because the person took another AI there or another level of thinking. */
   readonly goneOn?: true;
 }
@@ -45,7 +47,7 @@ export interface NativeChatRow {
  */
 export function listChats(workspace: string, agentId: string): NativeChatRow[] {
   const history = loadSessionEventHistory({ workspace }), mine = chatsOf(history.events, agentId), named = seesEveryChat(workspace);
-  const names = new Map<string, string>(), ais = new Map<string, Pick<NativeChatRow, "ai" | "address">>(), own = new Map<string, EvidenceEvent[]>();
+  const names = new Map<string, string>(), ais = new Map<string, Pick<NativeChatRow, "ai" | "address">>(), firsts = new Map(ais), own = new Map<string, EvidenceEvent[]>();
   for (const row of history.events) {
     if (!mine.has(row.session_id)) continue;
     const rows = own.get(row.session_id);
@@ -53,6 +55,7 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
     if (row.event_type === "request/header") {
       const asked = parseRequestHeaderMeta(row.meta_json);
       if (asked !== null) ais.set(row.session_id, { ai: { provider: asked.providerId, model: asked.model }, address: asked.physicalRoute?.baseUrl });
+      if (!firsts.has(row.session_id) && asked !== null) firsts.set(row.session_id, ais.get(row.session_id)!);
     }
     if (names.has(row.session_id)) continue;
     const words = sentWords(workspace, row);
@@ -67,7 +70,13 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
     const { parentSession: from } = JSON.parse(open.meta_json) as { readonly parentSession?: { readonly sessionId: string; readonly forkTurn?: number } };
     return shown.some(chat => chat.sessionId === from?.sessionId && chat.turns === from.forkTurn) ? [from!.sessionId] : [];
   }));
-  return shown.map(chat => ({ chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: null, ...ais.get(chat.sessionId), ...(held.has(chat.sessionId) ? { goneOn: true as const } : {}) }));
+  const begun = (id: string): NativeChatRow["begun"] => {
+    const open = own.get(id)?.find(row => row.event_type === "session/open");
+    if (open === undefined) return undefined;
+    const { parentSession: from } = JSON.parse(open.meta_json) as { readonly parentSession?: { readonly sessionId: string } };
+    return from !== undefined && own.has(from.sessionId) && firsts.get(from.sessionId)?.ai?.provider !== "stub" ? begun(from.sessionId) : { at: open.ts, ...firsts.get(id) };
+  };
+  return shown.map(chat => ({ begun: begun(chat.sessionId), chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: null, ...ais.get(chat.sessionId), ...(held.has(chat.sessionId) ? { goneOn: true as const } : {}) }));
 }
 
 /** The same chats with the names that `amc sessions list` and the page show: what the person called them, else their first words. */

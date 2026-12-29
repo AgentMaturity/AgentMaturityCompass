@@ -1,5 +1,8 @@
+import { basename } from "node:path";
 import chalk from "chalk";
 import { wantedSites } from "../rules/commandSites.js";
+import { notGiven } from "../rules/fenceLimits.js";
+import { namesWithValue } from "../sandbox/commandNames.js";
 import { reachedList } from "../sandbox/egress/reachedList.js";
 import { siteOrGroup } from "../sandbox/egress/siteSets.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -11,6 +14,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { commandEnd, type CommandEnd } from "../tools/commandEnd.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { EvidenceEvent } from "../types.js";
+import { refusedWords } from "./refusedWords.js";
 
 const OUTCOMES = new Set(["OK", "ERROR", "DENIED", "CANCELLED", "TOOL_OUTCOME_UNKNOWN"]);
 const MAX_RESULTS = 12;
@@ -59,15 +63,21 @@ export function callArguments(workspace: string, event: EvidenceEvent | undefine
 export function callTarget(workspace: string, event: EvidenceEvent | undefined, max = 60): string {
   const args = callArguments(workspace, event);
   const key = typeof args.pattern === "string" ? "pattern" : TARGET_KEYS.find(name => typeof args[name] === "string");
-  return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, max);
+  if (key === undefined) return "";
+  // A file outside the workspace is named with its folder, because many folders hold a file of the same name.
+  const said = String(args[key]), folder = typeof args.folder === "string" ? basename(args.folder) : "";
+  const target = folder && key === "file" ? `${folder}/${said}` : folder && key === "search" ? `${said} in ${folder}` : said;
+  return short(redactSecrets(target, type => `[REDACTED:${type}]`).redacted, max);
 }
 
+/** What the end of a command means, and the names in the command and its output that have a value where AMC runs. */
+interface FailedCommand { readonly end: CommandEnd | null; readonly names: readonly string[] }
 // An open chat is read again and again, and what a recorded end means does not change.
-const meanings = new Map<string, CommandEnd | null>();
+const meanings = new Map<string, FailedCommand>();
 const MAX_MEANINGS = 1_000;
 
-/** Takes the checked rows of a chat in their order. At the result of a command that ended with another number than 0 it says what that means, or null. */
-export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandEnd | null {
+/** Takes the checked rows of a chat in their order, and gives something at the result of a command that ended with another number than 0. */
+function failedCommands(workspace: string): (row: EvidenceEvent) => FailedCommand | null {
   const calls = new Map<unknown, EvidenceEvent>();
   return row => {
     if (row.event_type !== "tool/call" && row.event_type !== "tool/result") return null;
@@ -77,12 +87,27 @@ export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandE
     if (call === undefined || meta.outcome !== "ERROR" || typeof meta.exitCode !== "number" || meta.exitCode === 0) return null;
     const known = meanings.get(row.event_hash);
     if (known !== undefined) return known;
-    const read = readText(workspace, row), end = "text" in read ? commandEnd({ args: callArguments(workspace, call), exitCode: meta.exitCode, output: read.text }) : null;
-    meanings.set(row.event_hash, end);
+    const read = readText(workspace, row), args = callArguments(workspace, call);
+    if ("problem" in read) return null;
+    const failed = { end: commandEnd({ args, exitCode: meta.exitCode, output: read.text }), names: namesWithValue(`${String(args.command)}\n${read.text}`) };
+    meanings.set(row.event_hash, failed);
     if (meanings.size > MAX_MEANINGS) meanings.delete(meanings.keys().next().value!);
-    return end;
+    return failed;
   };
 }
+/** Takes the checked rows of a chat in their order. At the result of a command that ended with another number than 0 it says what that means, or null. */
+export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandEnd | null {
+  const failed = failedCommands(workspace);
+  return row => failed(row)?.end ?? null;
+}
+/** The same for the names in a failed command that have a value where AMC runs, while commands do not get it. Never a value. */
+export function valuesMissed(workspace: string): (row: EvidenceEvent) => readonly string[] {
+  const failed = failedCommands(workspace);
+  return row => notGiven(workspace, failed(row)?.names ?? []);
+}
+/** One line for each of these names, for a person at a terminal. */
+const missedLines = (names: readonly string[]): string[] =>
+  names.map(name => `${name} has a value here, but commands do not get it. An owner changes that in the chat: /rules value ${name}`);
 
 /** First non-empty line of a result, and how many more lines it had. */
 function firstLine(text: string): string {
@@ -101,6 +126,13 @@ function closedSites(workspace: string, sessionId: string, turn: readonly Eviden
     chalk.dim(`To let commands reach ${names.length === 1 ? "it" : "them"}, an owner types: /rules reach ${escapeTerminalControls([...new Set(names.map(siteOrGroup))].join(" "))}`)];
 }
 
+/** A command of this turn wanted to start a server, which is switched off here. A command could print these words itself, and they give no right. */
+function closedServers(workspace: string, turn: readonly EvidenceEvent[], toolOf: (id: string) => string | undefined): string[] {
+  const wanted = turn.some(row => row.event_type === "tool/result" && ["bash", "job_output"].includes(toolOf(String((JSON.parse(row.meta_json) as { toolCallId?: unknown }).toolCallId)) ?? "")
+    && /(?:^|\n|\\n)amc: commands start no servers here\./.test(payloadText(workspace, row) ?? ""));
+  return wanted ? ["A command wanted to start a server, and commands start no servers here.", chalk.dim("To let commands start servers, an owner types this in another terminal in this folder: amc sandbox servers on")] : [];
+}
+
 /**
  * One line per tool call of the session's latest turn: what was called, on what, and its recorded result or failure.
  * `shown` names the calls that the person saw already, while the AI worked. Read-only: the reader takes no writer. A tool outcome never establishes task completion.
@@ -113,7 +145,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
     for (const event of events) if (event.event_type === "turn/start") turn = extractEnvelope(event.meta_json)?.turn ?? null;
     if (turn === null) return [];
     const current = events.filter(event => extractEnvelope(event.meta_json)?.turn === turn);
-    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>(), ends = commandEnds(workspace), ended = new Map<string, CommandEnd>();
+    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>(), ends = commandEnds(workspace), missed = valuesMissed(workspace), ended = new Map<string, CommandEnd>();
     for (const event of current) {
       const end = ends(event);
       if (end !== null) ended.set(event.id, end);
@@ -139,14 +171,16 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       if (outcome === "OK" && simulated.has(String(meta.toolCallId))) return `  ${chalk.yellow("○")} ${head} · simulated, not run: ${short(simulatedReason(text), 240)}`;
       if (outcome === "OK") return `  ${chalk.green("✓")} ${head} · ${exit}${firstLine(text)}${spill}`;
       // A refusal is shown whole (UX-03): its reason, a hook's own words included, is what a person acts on.
-      if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}${
-        /^\[amc\] guard denied: daily tool budget exhausted for /.test(text) ? ". amc budgets status shows the numbers for a day. An owner can change them." : ""}`;
+      if (outcome === "DENIED") {
+        const said = redactSecrets(text, (type) => `[REDACTED:${type}]`).redacted;
+        return `  ${chalk.red("✗")} ${head} · denied: ${short(refusedWords(said) ?? said.replace(/^\[amc\] /, ""), 2000)}`;
+      }
       const end = ended.get(event.id);
       if (end !== undefined) return end.fine ? `  ${chalk.green("✓")} ${head} · ${end.words}${spill}` : `  ${chalk.red("✗")} ${head} · failed: exit ${String(meta.exitCode)}, and ${end.words}`;
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
       return `  ${chalk.red("✗")} ${head} · ${word}: ${exit}${firstLine(text)}${spill}`;
     });
-    lines.push(...closedSites(workspace, sessionId, current));
+    lines.push(...closedSites(workspace, sessionId, current), ...closedServers(workspace, current, id => calls.get(id)?.name), ...missedLines([...new Set(current.flatMap(missed))]));
     if (results.length > MAX_RESULTS) lines.unshift(chalk.dim(`  (${results.length - MAX_RESULTS} earlier tool calls in this turn not shown; /inspect lists them)`));
     return lines;
   } catch (error) {

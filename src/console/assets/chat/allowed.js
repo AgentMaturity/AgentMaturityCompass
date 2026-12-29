@@ -62,7 +62,8 @@ export async function letSmall(api) {
   try {
     await apiNativeRequest(PATH, { method: "POST", body: { sessionId: api.state.chat.task.sessionId }, nativeCsrfToken: getCurrentUser()?.nativeCsrfToken });
     loadAllowed(api, true);
-  } catch (error) { api.toast(error.message, { stay: true }); }
+    return true;
+  } catch (error) { api.toast(error.message, { stay: true }); return false; }
 }
 
 /** "Ask as usual" in the menu of the message box, while small changes or commands run. */

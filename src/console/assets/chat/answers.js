@@ -1,6 +1,7 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
 import { chosen } from "../choices.js";
+import { mustUncover } from "../look/coverRule.js";
 import { day as date } from "../look/dates.js";
 import { controls, recordMenu } from "./record.js";
 import { onWeb, withWork } from "./setup.js";
@@ -13,6 +14,7 @@ import { ask, filesOf, newNumber } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
+import { awaitDrawing } from "./made.js";
 import { isAway, isPinned, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
 import { canUnread } from "./news.js";
@@ -55,6 +57,7 @@ function drawIt(_, button, api) {
   if (readOnly || over(task)) return api.toast("You can only read this chat, so the AI draws nothing in it.");
   if (busy) return api.toast("The AI is still writing. Press “Draw it” again after the answer.");
   const begins = button.closest(".w-code").querySelector('[data-act="amc-copy"]').dataset.val.replace(/["“”`\s]+/g, " ").trim().slice(0, 80);
+  awaitDrawing(api);
   return wish(api, `Draw this diagram as one complete SVG in an svg block. Its text begins with “${begins}”.`);
 }
 
@@ -88,6 +91,7 @@ function more(index, button, api) {
     ${brief && line("agents", "Let an agent do this", { act: "agent-make", val: index, text: "What you wrote becomes its job" })}
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
+    ${view.turns[index].say && line("save", "Save as a Word file", { act: "save-word", val: index, text: "To go on writing in Word or Pages" })}
     ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
     ${could && line("chat", "Start a new chat from here", { act: "branch", val: index, text: all ? "This one stays as it is" : "It gets the words up to here, with the text of attached files. Steps and pictures stay in this one" })}`);
 }
@@ -101,10 +105,11 @@ function page(index, _, api) {
   const turn = turnAt(api, index), { say, at } = turn;
   const day = at && date(at);
   api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${api.state.ai?.helperId ? html`<bdi class="c-plain">${say}</bdi>` : answerText(turn)}
-    <p class="c-from-chat">${ico("file", 16)}<span>${nameNow(api)}${day && `, ${day}`}</span></p></article>
-    <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${
-      btn("Copy the text", { act: "copy", val: index, icon: "copy" })}${
-      btn("Save as a file", { act: "save", val: index, icon: "save" })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
+    <p class="c-from-chat">${ico("file", 16)}<span><span data-named>${nameNow(api)}</span>${day && `, ${day}`}</span></p></article>
+    <div class="actions">${btn("Print", { act: "print", go: true })}${
+      btn("Copy the text", { act: "copy", val: index })}${
+      say && btn("Save as a Word file", { act: "save-word", val: index })}${
+      btn("Save as a file", { act: "save", val: index })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
   { label: "The answer as a page", look: "c-sheet" });
 }
 
@@ -241,11 +246,11 @@ function chatMenu(_, button, api) {
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
         : withWork(task) || api.state.work ? html`${recordMenu(now(api.state))}${canDelete(api.state) && !task.queue && task.sessionId && out("forget")}`
-          : html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
+          : html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right", true);
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">
-  <label for="c-new-name">Name</label><input id="c-new-name" autofocus maxlength="80" autocomplete="off" value="${nameNow(api)}">
+  <label for="c-new-name">Name</label><input id="c-new-name" data-named autofocus maxlength="80" autocomplete="off" value="${nameNow(api)}">
   <div class="actions">${btn("Keep this name", { act: "rename", go: true })}</div></form>
   <button type="button" class="icon-btn pop-x" data-act="amc-shut" aria-label="Close">${
     ico("close")}</button>`, { label: "Another name for this chat", look: "ask" });
@@ -263,6 +268,7 @@ const whyNot = (error) => (error?.code?.startsWith("NATIVE_DELETE_") ? error.mes
 export const NO_MARKS = { away: null, pinned: null, seen: null, back: null };
 
 async function gone(way, _, api) {
+  if (mustUncover()) return; // the question can name other chats, and nobody could say yes to it now
   const { title, button } = GONE[way];
   const { taskId } = api.state.chat.task;
   const days = chosen("list.words-go-after"), goes = way === "archive" && Number(days) > 0 && api.state.sorted && !api.state.sorted.here;

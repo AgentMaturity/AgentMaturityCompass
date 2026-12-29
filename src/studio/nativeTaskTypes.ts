@@ -38,11 +38,18 @@ export class NativeTaskServiceError extends Error {
     super(message); this.name = "NativeTaskServiceError"; this.code = code.startsWith("NATIVE_") ? code : `NATIVE_${code}`;
   }
 }
+/** One answer for a chat of another person, a deleted one and a number that no chat has. It never says which of them it is.
+ *  `agentId`: the chat is the person's own, with another agent than the address names. The answer names that agent, so that the page can go there. */
+export const chatNotHere = (agentId?: string): NativeTaskServiceError => agentId === undefined ? new NativeTaskServiceError("TASK_NOT_FOUND", 404,
+  "Nothing here for your account. Chats belong to the person who began them, and deleted ones are gone.")
+  : new NativeTaskServiceError("TASK_NOT_FOUND", 404, "This chat is yours, with another of your agents.", { agentId });
 /** The runtime's steering answer, or "pending": sent, and not read by the agent within Studio's answer window. */
 export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending"; readonly turn: null; readonly reason: string };
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
 export interface NativeTaskActor { readonly thisComputer?: true; readonly plan?: import("./nativePlanChat.js").PersonalPlan; readonly principalId: string; readonly agentId: string;
-  readonly pageChat?: true; readonly demo: boolean }
+  readonly pageChat?: true; readonly demo: boolean;
+  /** Only for the list of a person's chats and the search in it: their chats with every agent. Each one opens under its own agent. */
+  readonly everyAgent?: true }
 export interface NativeTaskStart {
   readonly detached?: true;
   readonly clientRequestId: string;
@@ -131,6 +138,8 @@ export interface NativeTaskToolScope {
   readonly smallChanges?: true; readonly noSmallChanges?: string;
   /** Every tool that a new chat of the page has here. A chat with fewer tools names the ones that it keeps (`toolNames`). */
   readonly chatTools?: readonly string[];
+  /** The finished Setup of this agent names the tools of its chats (src/a4/planTools.ts). `tools` above stays the list of the folder, for the next plan. */
+  readonly planned?: { readonly tools: readonly string[]; readonly message: string };
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;
@@ -180,6 +189,8 @@ export interface NativeTaskEvent {
   readonly allowed?: AllowedStep;
   /** On the result of a command that ended with another number than 0, when AMC knows what that means. The status stays "failed". */
   readonly ended?: import("../tools/commandEnd.js").CommandEnd;
+  /** On the result of a failed command: names in it that have a value where AMC runs, while commands do not get it. Never the value. */
+  readonly missed?: readonly string[];
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */

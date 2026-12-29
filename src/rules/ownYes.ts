@@ -1,7 +1,7 @@
 /**
- * "My own yes is enough", for an owner who works alone: to run a command behind the fence of this computer, and to open web
- * pages with AMC's own tools. The signed rule of the kind names the tools and keeps its number (rules/callRule.ts). When a second person who may say yes joins,
- * AMC asks whether it should be two again, until an owner answers.
+ * "My own yes is enough", for an owner who works alone: to run a command behind the fence of this computer, to open web
+ * pages with AMC's own tools, and to use the tools of one tool program (./programYes.ts). The signed rule of the kind names the tools and keeps its number (rules/callRule.ts). When a second person who may say yes joins,
+ * AMC asks whether it should be two again, until an owner answers. For a tool program it is two again at once.
  */
 import YAML from "yaml";
 import { approvalPolicyPath, captureApprovalPolicyPublication, createFirstApprovalPolicySync } from "../approvals/approvalPolicyEngine.js";
@@ -26,16 +26,29 @@ import { ListRefusal } from "./listRefusal.js";
 
 const TWO_PEOPLE = "Two people work here, so two have to say yes.";
 const WHO_IS_HERE = "AMC cannot say who works here, so two people have to say yes.";
+/** As many names as the rule takes (approvals/approvalPolicySchema.ts). */
+const MOST_NAMES = 16;
 /** What an own yes can be enough for. Every sentence names this and nothing else. */
-export type OwnYesKind = "commands" | "web";
+export type OwnYesKind = "commands" | "web" | ProgramYesKind;
+/** One tool program, as the person allowed it: `mcp:<its name>:<the fingerprint of that yes>`. The rule holds these words as they are. */
+export type ProgramYesKind = `mcp:${string}`;
+interface About { readonly actionClass: ActionClass; readonly first: string; readonly does: string; readonly what: string; readonly started: string; readonly changed: string; readonly kept: string }
 const KINDS = {
   commands: { actionClass: "WRITE_HIGH", first: "bash", does: "run a command", what: "a command", started: "OWN_YES_FOR_COMMANDS_STARTED", changed: "OWN_YES_FOR_COMMANDS_CHANGED", kept: "OWN_YES_FOR_COMMANDS_KEPT" },
   web: { actionClass: "NETWORK_EXTERNAL", first: "web_fetch", does: "open a web page or search the web", what: "a web page or a search", started: "OWN_YES_FOR_WEB_PAGES_STARTED", changed: "OWN_YES_FOR_WEB_PAGES_CHANGED", kept: "OWN_YES_FOR_WEB_PAGES_KEPT" }
-} as const satisfies Readonly<Record<OwnYesKind, { actionClass: ActionClass; [word: string]: string }>>;
-const OWN_YES_KINDS = Object.keys(KINDS) as OwnYesKind[];
-const toolsOf = (kind: OwnYesKind): string[] => [...OWN_YES_TOOLS].filter(([, actionClass]) => actionClass === KINDS[kind].actionClass).map(([name]) => name);
-const ruleOf = (policy: ApprovalPolicy | null, kind: OwnYesKind): ApprovalClassPolicy | undefined => policy?.approvalPolicy.actionClasses[KINDS[kind].actionClass];
-const callOf = (kind: OwnYesKind) => ({ toolName: KINDS[kind].first, actionClass: KINDS[kind].actionClass });
+} as const satisfies Readonly<Record<Exclude<OwnYesKind, ProgramYesKind>, About>>;
+const OWN_YES_KINDS = Object.keys(KINDS) as (keyof typeof KINDS)[];
+const isProgram = (kind: OwnYesKind): kind is ProgramYesKind => kind.startsWith("mcp:");
+/** Everything up to the fingerprint, so that a new yes to a program takes the place of the one before. */
+const programOf = (kind: ProgramYesKind): string => kind.slice(0, kind.lastIndexOf(":") + 1);
+const about = (kind: OwnYesKind): About => {
+  if (!isProgram(kind)) return KINDS[kind];
+  const id = kind.split(":")[1]!;
+  return { actionClass: "WRITE_HIGH", first: `mcp_${id}_${"0".repeat(16)}`, does: `use a tool of ${id}`, what: `a tool of ${id}`, started: "OWN_YES_FOR_TOOL_PROGRAMS_STARTED", changed: "OWN_YES_FOR_TOOL_PROGRAMS_CHANGED", kept: "OWN_YES_FOR_TOOL_PROGRAMS_KEPT" };
+};
+const toolsOf = (kind: OwnYesKind): string[] => isProgram(kind) ? [kind] : [...OWN_YES_TOOLS].filter(([, actionClass]) => actionClass === KINDS[kind].actionClass).map(([name]) => name);
+const ruleOf = (policy: ApprovalPolicy | null, kind: OwnYesKind): ApprovalClassPolicy | undefined => policy?.approvalPolicy.actionClasses[about(kind).actionClass];
+const callOf = (kind: OwnYesKind) => ({ toolName: about(kind).first, actionClass: about(kind).actionClass });
 
 const alone = (rule: Pick<ApprovalClassPolicy, "requiredApprovals" | "requireDistinctUsers">): boolean => rule.requiredApprovals <= 1 && !rule.requireDistinctUsers;
 export const ownYesOn = (policy: ApprovalPolicy | null, kind: OwnYesKind): boolean => toolsOf(kind).some((name) => ruleOf(policy, kind)?.ownYesFor?.includes(name) === true);
@@ -43,9 +56,9 @@ export const ownYesOn = (policy: ApprovalPolicy | null, kind: OwnYesKind): boole
 export const oneIsEnough = (policy: ApprovalPolicy | null, kind: OwnYesKind): boolean => { const rule = ruleOf(policy, kind); return rule !== undefined && alone(rule); };
 
 const withNames = (policy: ApprovalPolicy, on: boolean, kinds: readonly OwnYesKind[]): ApprovalPolicy => kinds.reduce((now, kind) => {
-  const { ownYesFor, ...rule } = ruleOf(now, kind)!, tools = toolsOf(kind), others = (ownYesFor ?? []).filter((name) => !tools.includes(name));
+  const { ownYesFor, ...rule } = ruleOf(now, kind)!, tools = toolsOf(kind), others = (ownYesFor ?? []).filter((name) => isProgram(kind) ? !name.startsWith(programOf(kind)) : !tools.includes(name));
   const names = on ? [...others, ...tools] : others;
-  return { approvalPolicy: { ...now.approvalPolicy, actionClasses: { ...now.approvalPolicy.actionClasses, [KINDS[kind].actionClass]: { ...rule, ...(names.length > 0 ? { ownYesFor: names } : {}) } } } };
+  return { approvalPolicy: { ...now.approvalPolicy, actionClasses: { ...now.approvalPolicy.actionClasses, [about(kind).actionClass]: { ...rule, ...(names.length > 0 ? { ownYesFor: names } : {}) } } } };
 }, policy);
 export const withoutOwnYes = (policy: ApprovalPolicy, kinds: readonly OwnYesKind[]): ApprovalPolicy => withNames(policy, false, kinds);
 
@@ -63,8 +76,13 @@ function rolesHere({ people, workspace }: RulesInForce, terminal: boolean): read
 
 /** Why the own yes cannot count here, or null. `fenced` says whether commands run in the fence, now or after the change that comes with it. `terminal`: the person signs at the terminal of this computer. */
 export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boolean, terminal = false): string | null {
-  const { approvals, organisation, workspace } = rules, { actionClass, does, what } = KINDS[kind], call = callOf(kind);
+  const { approvals, organisation, workspace } = rules, { actionClass, does, what } = about(kind), call = callOf(kind);
   if (approvals === null || ruleOf(approvals, kind) === undefined) return "AMC could not check the rules about who has to say yes. Look at them in House rules first.";
+  if (isProgram(kind)) {
+    if (!ordinaryWorkspace(workspace)) return "This folder is for regulated work, so two people have to say yes.";
+    if (organisation.state !== "none") return `Your organisation has rules here, so its number of people stays for ${what}.`;
+    if (withNames(approvals, true, [kind]).approvalPolicy.actionClasses[actionClass]!.ownYesFor!.length > MOST_NAMES) return "Your own yes is enough for as many tool programs as AMC can keep. Ask two people again for one of them first.";
+  }
   if (kind === "commands" && !fenced) return "Commands need a fence here, so that your own yes can be enough.";
   const roles = rolesHere(rules, terminal), then = approvalRuleForCall(withNames(approvals, true, [kind]), call);
   if (typeof roles === "string") return roles;
@@ -87,7 +105,7 @@ export function namedOwnerRefusal(workspace: string, rules: RulesInForce = rules
 }
 
 /** Whether this list has a tool of the kind that asks for the own yes. */
-const inUse = ({ tools }: ToolsConfig, kind: OwnYesKind): boolean => tools.allowedTools.some(({ name, context, nativeSandbox }) =>
+const inUse = ({ tools }: ToolsConfig, kind: keyof typeof KINDS): boolean => tools.allowedTools.some(({ name, context, nativeSandbox }) =>
   context?.kind !== "mcp" && toolsOf(kind).includes(name) && (kind !== "commands" || (nativeSandbox !== undefined && nativeSandbox.remote === undefined)));
 /**
  * An own yes from before, when its tool comes back into the list. For commands it always ends: the owner signs it again,
@@ -98,7 +116,7 @@ export function ownYesReturns(rules: RulesInForce, before: ToolsConfig, after: T
   const ends = back.filter((kind) => kind === "commands" || (ownYesRefusal(rules, kind, true) !== null && ownYesRefusal(rules, kind, true, true) !== null));
   return { ends, stays: back.filter((kind) => !ends.includes(kind)) };
 }
-export const staysWords = (kind: OwnYesKind): string => `Your own yes from before is enough to ${KINDS[kind].does} in a chat.`;
+export const staysWords = (kind: OwnYesKind): string => `Your own yes from before is enough to ${about(kind).does} in a chat.`;
 
 /** For what AMC asks an owner if it should be two people again: a second one may say yes now, and nobody has answered since. */
 export const asksForTwoAgain = (rules: RulesInForce): OwnYesKind[] => OWN_YES_KINDS.filter((kind) => {
@@ -117,14 +135,15 @@ export function previewOwnYes({ rules, kinds, on, fenced, terminal }: Asked): Ow
   if (kinds.every((kind) => ownYesOn(policy, kind) === on)) throw new ListRefusal("NOTHING_TO_CHANGE", "There is nothing to change. The rules say this already.");
   for (const kind of on ? kinds : []) { const refusal = ownYesRefusal(rules, kind, fenced, terminal); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); }
   const people = (kind: OwnYesKind): string => { const { requiredApprovals: needed } = ruleOf(policy, kind)!; return needed === 2 ? "two" : String(needed); };
-  const words = kinds.map((kind) => on ? `Your own yes is enough to ${KINDS[kind].does} in a chat. A question waits 15 minutes.` : `To ${KINDS[kind].does}, an agent needs a yes from ${people(kind)} different people again.`);
-  const weaker = on ? kinds.map((kind) => `One yes is enough for ${KINDS[kind].what}, and it may be yours. Until now ${people(kind)} people had to say yes.`) : [];
+  const words = kinds.map((kind) => on ? `Your own yes is enough to ${about(kind).does} in a chat. A question waits 15 minutes.${isProgram(kind) ? " AMC still asks before each call. Two people have to say yes again when its tools change and you allow the new ones, or when a second person joins." : ""}`
+    : `To ${about(kind).does}, an agent needs a yes from ${people(kind)} different people again.`);
+  const weaker = on ? kinds.map((kind) => `One yes is enough for ${about(kind).what}, and it may be yours. Until now ${people(kind)} people had to say yes.`) : [];
   return { digest: sha256Hex(canonicalize({ before: policy, then: withNames(policy!, on, kinds), words, weaker })), words, weaker };
 }
 
 export interface OwnYesChange { readonly workspace: string; readonly ownerId: string; readonly checkOwner: () => void }
 /** What stays when an owner keeps the own yes. */
-export const keptWords = (kind: OwnYesKind): string => `Your own yes stays enough to ${KINDS[kind].does}.`;
+export const keptWords = (kind: OwnYesKind): string => `Your own yes stays enough to ${about(kind).does}.`;
 
 /** Signs what `seen` said. `again` reads the rules once more, so nothing that changed in between is signed over. */
 export async function signOwnYes({ workspace, ownerId, checkOwner }: OwnYesChange, seen: OwnYesPreview, again: () => Asked): Promise<string> {
@@ -139,14 +158,14 @@ export async function signOwnYes({ workspace, ownerId, checkOwner }: OwnYesChang
   if (bytes === null || rules.approvals === null || previewOwnYes(again()).digest !== seen.digest) throw changed;
   const document = YAML.parseDocument(bytes.toString("utf8")), then = withNames(rules.approvals, on, kinds);
   for (const kind of kinds) {
-    const place = ["approvalPolicy", "actionClasses", KINDS[kind].actionClass, "ownYesFor"], names = ruleOf(then, kind)!.ownYesFor;
+    const place = ["approvalPolicy", "actionClasses", about(kind).actionClass, "ownYesFor"], names = ruleOf(then, kind)!.ownYesFor;
     if (names === undefined) document.deleteIn(place); else document.setIn(place, names);
   }
   const next = Buffer.from(document.toString());
   if (canonicalize(approvalPolicySchema.parse(YAML.parse(next.toString("utf8")))) !== canonicalize(then)) throw changed;
   const prepared = await captureApprovalPolicyPublication(workspace, next, { previous, beforePublish }).prepare();
   prepared.assertCurrent();
-  const write = (row: "started" | "changed"): string => kinds.map((kind, at) => appendOpsAuditEvent({ workspace, auditType: KINDS[kind][row], severity: "HIGH",
+  const write = (row: "started" | "changed"): string => kinds.map((kind, at) => appendOpsAuditEvent({ workspace, auditType: about(kind)[row], severity: "HIGH",
     payload: { ownerUserId: ownerId, on, words: [seen.words[at]!], weaker: on ? [seen.weaker[at]!] : [], previousDigest: sha256Hex(bytes), digest: sha256Hex(next) } }).eventId)[0]!;
   write("started");
   try {
@@ -163,7 +182,7 @@ export function keepOwnYes({ workspace, ownerId, checkOwner }: OwnYesChange, rul
   checkOwner();
   assertOwnerMode(workspace, "policy approval edit");
   if (!asksForTwoAgain(rules).includes(kind)) throw new ListRefusal("NOTHING_TO_CHANGE", "There is nothing to change. The rules say this already.");
-  const { eventId } = appendOpsAuditEvent({ workspace, auditType: KINDS[kind].kept, severity: "HIGH", payload: { ownerUserId: ownerId, people: rules.people?.length ?? null } });
+  const { eventId } = appendOpsAuditEvent({ workspace, auditType: about(kind).kept, severity: "HIGH", payload: { ownerUserId: ownerId, people: rules.people?.length ?? null } });
   houseChanged(workspace, "HOUSE_RULES_CHANGED");
   return eventId;
 }

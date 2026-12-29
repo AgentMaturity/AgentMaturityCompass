@@ -13,7 +13,7 @@
 }
 
 .c-pop .pop-in {
-  max-height: min(620px, 100dvh / var(--z) - 90px);
+  max-height: min(740px, 100dvh / var(--z) - 90px);
 }
 
 /* On that side of its button where more room is, and never higher than this room: a long list scrolls in a low window. */

@@ -33,11 +33,13 @@ export function permission(s, pointer, agent) {
   const multi = facts.required > 1;
   const needs = facts.signed || request.esignRequirement?.decisions?.includes("DENY");
   const allowed = choices(s, facts);
-  const reason = multi ? `This needs ${facts.required} people.` : needs ? "This needs a signature and your password."
+  // Nobody else could answer a person who works here alone, so the no stands here.
+  const onlyNo = multi && s.lonely === true && allowed.includes("no");
+  const reason = multi && !onlyNo ? `This needs ${facts.required} people.` : needs ? "This needs a signature and your password."
     : request.reasonRequired || s.q?.needsReason ? "This needs a written reason."
     : request.passwordRequired || s.q?.needsPassword ? "Enter your password in Approvals."
-    : facts.warning || (!allowed.includes("yes") || !allowed.includes("no") ? "Open Approvals to review this request." : "");
-  return { facts, reason };
+    : onlyNo ? "" : facts.warning || (!allowed.includes("yes") || !allowed.includes("no") ? "Open Approvals to review this request." : "");
+  return { facts, reason, onlyNo };
 }
 
 const link = (agent, id) => html`<a class="c-act" href="./approvals?agent=${encodeURIComponent(agent)}&amp;approval=${encodeURIComponent(id)}"
@@ -79,13 +81,17 @@ export function waitingLine(task, decisions, stale) {
 const deciders = q => Array.isArray(q?.canDecide) ? q.canDecide.length : q?.canDecide;
 /** The part of the rules in which the own yes of an owner stands, for each tool that it can count for. */
 const OWN_YES = { bash: "commands", web_fetch: "sites", web_search: "sites" };
-/** Nobody can say yes, and the own yes of this owner could be enough ("sign": only a signature on its page changes that), or is
- *  enough since then ("ask": a question keeps the number of people that it began with). Where work is regulated AMC offers no chat
- *  that asks before everything (chatWay.ts), and it never advises one person in place of two there. */
-async function ownYesWay({ me, q, record: { request } }, can) {
-  const part = OWN_YES[request.toolName];
-  if (!part || !can?.scope?.ways?.includes("ask-all") || !owner(me) || !q?.askedBy?.you || deciders(q) !== 0) return false;
-  const { on, refusal } = (await readApi(PATH))[part]?.ownYes ?? {};
+/** The owner asked this, and nobody here can say yes to it. Where work is regulated AMC offers no chat that asks before everything
+ *  (chatWay.ts), and it never advises one person in place of two there. */
+const lonely = ({ me, q }, can) => Boolean(can?.scope?.ways?.includes("ask-all") && owner(me) && q?.askedBy?.you && deciders(q) === 0);
+/** The own yes of this owner could be enough ("sign": only a signature on its page changes that), or is enough since then ("ask": a
+ *  question keeps the number of people that it began with). For a tool program the paper opens at the question, and the answer names it. */
+async function ownYesWay(screen, task) {
+  const { toolName } = screen.record.request, part = OWN_YES[toolName], program = programOfTool(task, toolName);
+  if (!screen.lonely || (!part && !program)) return false;
+  const rules = await readApi(PATH);
+  if (program) return rules.programs?.some(({ id, on, refusal }) => id === program && !on && refusal === null) && { program };
+  const { on, refusal } = rules[part]?.ownYes ?? {};
   return refusal === null && (on ? "ask" : "sign");
 }
 
@@ -106,6 +112,7 @@ function afterYes({ record: r, q, me, alone }, facts, ended) {
   const why = other ? "Two other people must say yes" : "Too few people here can say yes";
   if (!owner(me)) return html`${context}<p>${why}. Ask an owner to invite someone or review the approval rule.</p>`;
   if (alone === "ask") return html`${context}<p>Your own yes is enough here now. AMC asked this before that, so stop this answer and ask again.</p>`;
+  if (alone?.program) return html`${context}<p>You work here alone, so your own yes can be enough for the tools of ${alone.program}. Read what that means and sign it, or say no.</p>`;
   if (alone) return html`${context}<p>You work here alone, so your own yes can be enough. On the page What an AI may do, press “Make my own yes enough”. After that, stop this answer and ask again.</p>
     <div class="actions"><a class="btn" href="./ai-rules" target="_blank" rel="noopener">What an AI may do</a><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a></div>`;
   // House rules keep two people once a rule asks for two, so no button here may offer less.
@@ -125,7 +132,7 @@ function commandsForm(id, binding, small) {
   return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="commands" data-request="${id}" data-binding="${binding}">
     <p id="c-commands-${id}" tabindex="-1">From now on the AI runs commands in this folder without asking you, until this chat ends, 8 hours at most.
       AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. ${small && RUNS_ITS_OWN}</p>
-    <p>A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read.
+    <p>A command that deletes, moves or sends still asks, also as one of several in a line. So do commands in the background, places outside this folder, and what AMC cannot read.
       A text from the web or from another program ends this sooner.</p>
     <div class="actions"><button type="submit" class="btn">Let commands run</button><button type="button" class="btn quiet" data-act="allcommands" data-val="${id}">Go back</button></div></form>`;
 }
@@ -149,13 +156,13 @@ export const allsmall = opens("small", "allsmall", "c-weaker-"), allcommands = o
 
 function card(task, p, slot, allowed, goesOn) {
   const id = p.approvalRequestId, s = slot?.screen, r = s?.record;
-  const { facts, reason } = s ? permission(s, p, task.agentId) : {};
+  const { facts, reason, onlyNo } = s ? permission(s, p, task.agentId) : {};
   const now = Date.now() + (s?.offset || 0), ended = deadline(p, task.runtimeStopsAt) <= now;
   const call = facts && namedCall(r.call), program = programOfTool(task, p.toolName);
   // Work that goes on after the person left has nobody who sees what runs without a question.
-  const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
-  const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
-  const commands = forChat && !goesOn && r.chatCommands === true, smallHere = smallRuns({ task, allowed }), commandsHere = commandsRun({ task, allowed });
+  const inChat = !task.queue && !slot?.onceOnly, forChat = r?.chatYes === true && inChat;
+  const small = inChat && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
+  const commands = inChat && !goesOn && r?.chatCommands === true, smallHere = smallRuns({ task, allowed }), commandsHere = commandsRun({ task, allowed });
   const why = slot?.error || (ended ? "Time is up, so this step did not run. “Ask me again” at the step asks once more." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call, task)}</strong>
@@ -170,6 +177,9 @@ function card(task, p, slot, allowed, goesOn) {
       : commands && slot.saying === "commands" ? commandsForm(id, r.requestBindingDigestSha256, smallHere)
       : slot.saying === "yes" ? html`<div class="c-vote glass">${remarkForm(id, r.requestBindingDigestSha256, slot)}</div>`
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
+      : onlyNo ? html`<div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}<div class="actions">${s.alone?.program && !task.queue && html`<button type="button" class="btn" data-act="own-yes" data-val="${id}">My own yes is enough…</button>`}<button
+          type="button" class="btn" data-act="decide" data-val="no" data-request="${id}" data-binding="${r.requestBindingDigestSha256}" aria-describedby="c-means-${id}">No</button></div>
+          <div class="actions">${noButton(id)}</div><p class="small" id="c-means-${id}">After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>`
       : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, ${program ? html`the AI uses ${toolOfProgram(task, p.toolName)}` : "this same command in this folder runs"} without a question until this chat ends, 8 hours at most.
           ${program && html`What the AI asks there goes to ${program}.`} A text from the web ${program && "or from another program "}can end this sooner.</p>`}
         ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${smallAsks(commandsHere)} ${commandsHere && RUNS_ITS_OWN}</p>`}
@@ -248,10 +258,10 @@ export function readRequests(api) {
     if (old?.revision === task.revision && (old.sending || old.result || old.key === JSON.stringify(p))) continue;
     const slot = { id, taskId: task.taskId, revision: task.revision, key: JSON.stringify(p) };
     api.set({ decisions: { ...api.state.decisions, [id]: slot } });
-    void loadScreen(api.me, { screen: "call", id }).then(screen => {
-      const { facts } = permission(screen, p, task.agentId);
+    void loadScreen(api.me, { screen: "call", id }).then(read => {
+      const screen = { ...read, lonely: read.record !== undefined && lonely(read, api.state.can) }, { facts } = permission(screen, p, task.agentId);
       update(api, slot, facts ? { screen } : { error: changed });
-      if (facts) void Promise.all([readEarlier(screen.record), ownYesWay(screen, api.state.can).catch(() => false)]).then(([earlier, alone]) => {
+      if (facts) void Promise.all([readEarlier(screen.record), ownYesWay(screen, task).catch(() => false)]).then(([earlier, alone]) => {
         const now = api.state.decisions?.[id];
         if ((earlier || alone) && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier, alone } });
       });
@@ -265,7 +275,8 @@ export async function decide(step, button, api) {
   const p = task?.approvals?.find(a => a.approvalRequestId === id);
   if (!p || deadline(p, task.runtimeStopsAt) <= Date.now() + (slot?.screen?.offset || 0) || !slot?.screen || !current(api, slot) || slot.sending || slot.result || slot.error || task.trial
     || api.state.stale || task.approvalError || !button.isConnected || !["yes", "no"].includes(step)
-    || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason || mustUncover()) return;
+    || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason
+    || (step === "yes" && permission(slot.screen, p, task.agentId).onlyNo) || mustUncover()) return;
   // Keep Approvals' transient form and queue updates separate from the conversation and the person's draft.
   const wanted = step === "yes" && button.dataset.lasts, { chatYes, chatCommands, smallChanges } = slot.screen.record;
   const lasts = (wanted === "chat" && chatYes === true) || (wanted === "small-changes" && smallChanges) || (wanted === "commands" && chatCommands === true) ? wanted : "";

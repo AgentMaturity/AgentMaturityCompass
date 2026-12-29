@@ -9,6 +9,7 @@ import { back, lede } from "../look/parts/facts.js";
 import { pairsOf, rowsOf } from "./lines.js";
 import { filesView } from "./files.js";
 import { firstLine, openButtons } from "./open.js";
+import { SERVER } from "./pullRequest.js";
 import { placeOf } from "./remarks.js";
 import { copyPart } from "./takeOver.js";
 
@@ -91,19 +92,27 @@ const quoted = (path) => `'${path.replaceAll("'", "'\\''")}'`;
 /** For an owner in a terminal: the same files, back to the same point. */
 const command = ({ back, files, folderCopy }) => `amc session rewind ${back.session} --to-turn ${back.toTurn}${files.map(({ path }) => ` --file ${quoted(folderCopy ? `.agents/copies/${folderCopy}/${path}` : path)}`).join("")}`;
 
-/** What goes to a server comes after the commit, when no change is open any more. */
-const onward = html`<span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span><span class="pro">${btn("Send my branch…", { act: "h-pr", val: "send" })}</span>`;
+/** What goes to a server comes after the commit, when no change is open any more. In Simple it stands behind one quiet line. */
+const toServer = [btn("Prepare a pull request…", { act: "h-pr" }), btn("Send my branch…", { act: "h-pr", val: "send" })];
+const onward = toServer.map((one) => html`<span class="pro">${one}</span>`);
+const quietOnward = html`<details class="simple-only soft"><summary>Send your work to GitHub or GitLab</summary>
+  <p class="h-hint">Commit your files first. “Send my branch” puts your commits there. “Prepare a pull request” asks others to look at them.</p><div class="h-all">${toServer}</div></details>`;
+/** What became of the commit, and what went where. */
+const madeNote = ({ commit, record, sent }) => html`<p class="h-note" data-result role="status">${record !== undefined && `${commit ? `Commit ${commit.slice(0, 10)}` : "The commit"} is made. `}${sent
+  ? html`Your branch <strong><bdi>${sent.branch}</bdi></strong> went to ${SERVER[sent.host]}, to <strong><bdi>${sent.owner}/${sent.repository}</bdi></strong>. Its latest commit there is ${sent.commit.slice(0, 10)}.`
+  : "Nothing was sent anywhere."}${record === null && " AMC could not write the last row of its record about it."}</p>`;
 
 /** What to do with these files. The review is a normal question: `/review` with the number of the answer, or with the word git.
  *  Who may put files back sees that button too. Everybody else reads whom to ask. */
 function doing({ scope, data, owner, done }) {
-  if (!data?.files.length) return data && !data.working && !data.folderCopy && owner && (data.git || scope === "git") ? html`<div class="h-all">${onward}</div>` : "";
+  if (!data?.files.length) return data && !data.working && !data.folderCopy && owner && (data.git || scope === "git") ? html`<div class="h-all">${onward}</div>${quietOnward}` : "";
   const canGoBack = scope !== "git" && data.back && !data.copyGone, left = data.files.filter(({ back: since }) => !since), since = Math.max(...data.files.map((file) => file.back ?? 0));
   return html`${done && canGoBack && html`<p class="h-note" data-result role="status">${done.back.length > 0 && html`${done.back.length === 1 ? "This file is" : "These files are"} back: ${done.back.join(", ")}. The message field of your chat holds a sentence that tells the AI. `}${
     done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
     <div class="h-all">${!left.length ? isBack(since) : html`${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
       canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : left.length < data.files.length ? "Put the rest back" : "Put all back", { act: "h-back", val: "" })}`}${
       !data.working && !data.copyGone && owner && html`${!data.folderCopy && html`<span class="${data.hasChecks ? "" : "pro"}">${btn("Run my checks", { act: "h-checks" })}</span>`}${left.length > 0 && html`<span class="${data.git ? "" : "pro"}">${btn("Commit these files…", { act: "h-commit" })}</span>${!data.folderCopy && onward}`}`}</div>
+    ${!data.working && !data.copyGone && owner && data.git && !data.folderCopy && quietOnward}
     ${!data.working && left.length > 0 && html`<p class="soft h-hint">“Let an AI review this” sends these changes to the AI of this chat as your next question.</p>`}
     ${left.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
     ${canGoBack && !owner && left.length > 0 && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command in the folder of this chat.</p><div class="cmd"><code>${command(data)}</code><button type="button" class="icon-btn"
@@ -127,7 +136,7 @@ function changesPart(state) {
       ${data?.files.length > 0 && html`<div class="pro h-side">${seg("h-side", side ? "two" : "one", [["one", "One column"], ["two", "Two columns"]], "How to show it")}</div>`}</div>
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
-    ${made && html`<p class="h-note" data-result role="status">${made.commit ? `Commit ${made.commit.slice(0, 10)}` : "The commit"} is made. Nothing was sent anywhere.${made.record === null && " AMC could not write the last row of its record about it."}</p>`}
+    ${made && madeNote(made)}
     <div id="h-gone"></div>
     ${copyPart(state)}
     ${data && others(data)}

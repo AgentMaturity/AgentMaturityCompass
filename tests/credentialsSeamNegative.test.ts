@@ -68,7 +68,8 @@ function typecheckProbe(code: string): readonly string[] {
 
 const REF_IMPORT = `import { credentialRef, type CredentialRef } from "../src/credentials/index.js";`;
 
-describe("the brand makes a raw string unusable as a reference", () => {
+// Each probe type-checks the credentials module and its imports, taking 36 to 40 seconds even in isolation.
+describe("the brand makes a raw string unusable as a reference", { timeout: 90_000 }, () => {
   // Positive control. Without it a broken probe harness — a wrong path, a
   // missing lib — would report errors for every snippet and the negative cases
   // below would pass while proving nothing.

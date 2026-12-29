@@ -24,7 +24,8 @@ const which = asked.pick({ agentId: true });
 const made = z.strictObject({ agentId: asked.shape.agentId, name: z.string().min(1).max(40).optional() });
 const remove = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, password: z.string().min(1).max(1_024) });
 const removal = remove.extend({ removeMark: z.string().regex(/^[a-f0-9]{64}$/).optional() });
-const take = remove.extend({ mark: z.string().regex(/^[a-f0-9]{64}$/) });
+/** `leave`: files of the list that stay in the copy. */
+const take = remove.extend({ mark: z.string().regex(/^[a-f0-9]{64}$/), leave: z.array(z.string().min(1).max(4_096)).max(300).optional() });
 
 /** The copy that this chat works in, while its AI does not work. */
 function placeOf(workspace: string, chat: NativeTaskDescriptor, nothing: string): CopyPlace {
@@ -77,7 +78,7 @@ export async function handleCopiesRoute(pathname: string, method: string, req: I
     }
     if (pathname === "/api/v1/copies/take-over" && method === "POST") {
       const input = await ownerInput(req, context, take, NOT_TAKEN);
-      await decided(input, "taking over the work of a copy", NOT_TAKEN, (place, yes) => takeOver(place, input.mark, ownerOf(context), yes));
+      await decided(input, "taking over the work of a copy", NOT_TAKEN, (place, yes) => takeOver(place, input.mark, ownerOf(context), yes, input.leave));
       return true;
     }
     if (pathname === "/api/v1/copies/remove" && method === "POST") {

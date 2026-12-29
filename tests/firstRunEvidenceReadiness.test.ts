@@ -162,7 +162,7 @@ describe("diagnostic evidence readiness", () => {
     expect(html).toContain('amc<span class="cursor">_</span> / report');
     expect(html).toContain("Evidence Readiness:</strong> INSUFFICIENT_EVIDENCE");
     expect(html).toContain("Claim Eligible:</strong> NO");
-    expect(html).toContain("/5 weighted");
+    expect(html).toContain("No level yet");
     expect(html).not.toContain("% weighted");
 
     const onboarding = JSON.parse(readFileSync(join(dir, ".amc", "onboarding", "state.json"), "utf8")) as {

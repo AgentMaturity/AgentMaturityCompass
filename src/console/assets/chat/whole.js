@@ -2,12 +2,13 @@
 // the folder changed.
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
-import { newNumber } from "./ask.js";
-import { draft, field, keepDraft } from "./bar.js";
+import { ask, newNumber } from "./ask.js";
+import { draft, field, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { pinAlong } from "./marks.js";
 import { act, canForget, canMove, chats, goOnHere, terminalChats } from "./server.js";
 import { agent } from "./taskAddress.js";
+import { planned } from "./toolPick.js";
 import { over, stepsStay, wordsOnly } from "./turns.js";
 
 const tries = new Map(); // the number of a request whose answer got lost, by the number of the chat: a second press makes no second copy
@@ -69,8 +70,9 @@ export async function copyWhole(api, send, { task, replaces = false, next: words
 export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true }),
   { next: "A new chat from here. The old one stays as it is." });
 
-/** The signed list of tools is another one than when this chat began. It cannot go on, but its copy takes the list of today. */
-const otherRules = (task, { demo, scope }) => task.tools === "workspace" && !demo && scope.ready && task.toolsDigest !== scope.digest;
+/** The signed list of tools is another one than when this chat began, or the Setup of its agent names fewer. It cannot go on, but its copy takes the list of today. */
+const otherRules = (task, can) => task.tools === "workspace" && !can.demo && can.scope.ready && (task.toolsDigest !== can.scope.digest
+  || planned(can) && Boolean(task.toolNames?.some((name) => !can.scope.chatTools?.includes(name))));
 const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && Boolean(task?.sessionId) && turns.length > 0
   && canMove(task) && !over(task) && otherRules(task, can);
 
@@ -93,9 +95,10 @@ export const canCopy = ({ task, readOnly }) => Boolean(task) && !readOnly && can
 const inCopy = (view) => `It can go on in a copy with ${stepsStay(view) ? "your questions and the finished answers. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list.`;
 
 /** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
-export const newRules = (view) => !openNow(view) && rulesChanged(view) && html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
-  ${inCopy(view)} It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
-  <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`;
+const whatChanged = ({ task, can }) => task.toolsDigest === can.scope.digest ? "The tools of this agent" : "The rules for this folder";
+export const newRules = (view) => !openNow(view) && rulesChanged(view) && (view.fail?.kind === "newRules" ? html`<p class="c-goes" id="roleGateNote">${whatChanged(view)} changed. Above stands how this chat goes on.</p>` : html`<p class="c-goes" id="roleGateNote">${whatChanged(view)} changed since this chat began.
+  ${inCopy(view)}</p>
+  <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`);
 
 const LATER = "amc.long.";
 const later = ({ task: { taskId }, longLeft }) => { try { return longLeft === taskId || localStorage.getItem(LATER + taskId) !== null; } catch { return false; } };
@@ -128,11 +131,40 @@ export const terminalEnd = ({ task, turns, changing }) => html`<div class="pane 
     stepsStay({ task, turns }) && " with your questions and the finished answers. The steps stay there"}. The one in the terminal stays as it is.</p><div class="actions">${btn("Copy the command for the terminal", { act: "amc-copy", icon: "copy",
     val: `amc session open ${task.taskId}${agent() === "default" ? "" : ` --agent ${agent()}`}` })}${btn("Go on here", { act: "go-on-here", go: true, icon: "chat", off: changing })}</div></div>`;
 
+/** Nobody writes into the chat that a plan made, so the words of the person begin a new one that has its answer. */
+export const planEnd = (view) => view.task?.queue?.plan && !view.busy && !view.stale && !view.readOnly && canMove(view.task) && view.turns.some(({ n }) => n !== null)
+  && html`<form class="pane c-over" data-act="after-plan"><p>AMC asked this by itself, by your plan. What you write here begins a new chat that has this answer.</p>
+    <label class="sr" for="c-after">Your message</label><textarea id="c-after" name="words" rows="2" required placeholder="Ask about this answer">${view.afterPlan ?? ""}</textarea>
+    <div class="actions"><button type="submit" class="btn go"${view.changing && html` disabled`}>Send</button>${btn("New chat", { act: "new" })}</div></form>`;
+
 export const wholeActs = {
+  async "after-plan"(_, form, api) {
+    const words = form.elements.words.value.trim(), { task } = api.state.chat;
+    if (!words) return;
+    api.set({ afterPlan: words }); // they stand there again when AMC could not make the new chat
+    const line = await copyWhole(api, (clientRequestId) => act(task, "fork", { clientRequestId, whole: true, ...(otherRules(task, api.state.can) && { newTools: true }) }),
+      { next: "A new chat with the answer of your plan. The old one stays as it is." });
+    if (!line) return;
+    const copy = api.state.open;
+    api.set({ afterPlan: "" });
+    if (await ask(api, words, []) === false && api.state.open === copy) { write(words); keepDraft(copy, words); }
+  },
   "go-on-here": (_, __, api) => copyWhole(api, (clientRequestId) => goOnHere(api.state.chat.task.taskId, clientRequestId),
     { replaces: true, next: "From here the chat goes on on this page." }),
-  "new-rules": (_, __, api) => rulesChanged(now(api.state)) && copyWhole(api, (clientRequestId) =>
-    act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." }),
+  /** A question that AMC refused because of the new rules goes out in the copy, with what the person chose for it. What they typed since then stays in the field. */
+  async "new-rules"(_, __, api) {
+    if (!rulesChanged(now(api.state))) return;
+    const { sent, fail, way, beforePlan, tune, web } = api.state, held = fail && sent && !sent.there && sent, rest = field()?.value ?? "";
+    const line = await copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." });
+    // What a set-up, or the person, left out for this chat alone stays out (hadAll in src/studio/nativeTaskTools.ts).
+    const { can, chat } = api.state, fewer = line && can.scope.chatTools?.some((name) => !chat.task.toolNames?.includes(name));
+    if (fewer) api.draw({ next: html`${line} This chat keeps fewer tools than a new one has.` });
+    if (!line || !held) return;
+    const copy = api.state.open, type = (words) => { write(words); keepDraft(copy, words); api.set({ typed: words }); };
+    type(rest);
+    api.set({ way, beforePlan, tune, web });
+    if (await ask(api, held.text, held.files) === false && api.state.open === copy) type([held.text, rest].filter(Boolean).join("\n\n"));
+  },
   "copy-long": (_, __, api) => copyWhole(api, (clientRequestId) =>
     act(api.state.chat.task, "fork", { clientRequestId, whole: true, replaces: true }), { replaces: true, next: "From here the chat goes on in this copy." }),
   /** Also a chat that is not open here, with the revision that AMC has now. */

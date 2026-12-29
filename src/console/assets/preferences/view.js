@@ -9,7 +9,7 @@ import { NEVER } from "./never.js";
 import { firstView } from "./first.js";
 import { over, overView } from "./over.js";
 import { dataOf, linesOf, partsFor } from "./parts.js";
-import { backButton, row, rowsOf } from "./rows.js";
+import { backButton, nameOf, row, rowsOf } from "./rows.js";
 import { SUGGEST } from "./suggest.js";
 
 const look = (theme, name) => html`<div class="y-look" data-theme="${theme}" aria-hidden="true">
@@ -35,16 +35,17 @@ const groupsOf = (s) => {
   const used = new Set([...rowsOf(s), ...partsFor(s)].map(({ group }) => group));
   return s.view.groups.filter(({ id }) => used.has(id));
 };
-/** The address names a group, or one setting of it. */
+/** The address names a group, or one thing in it: a setting, or a part such as "devices". */
 export function placeAt(s, hash) {
-  const asked = hash.slice(1), groups = groupsOf(s);
-  const one = rowsOf(s).find(({ id }) => id === asked);
-  return { part: one?.group ?? groups.find(({ id }) => id === asked)?.id ?? groups[0].id, one: one?.id ?? "", first: asked === "start" };
+  const asked = hash.slice(1), groups = groupsOf(s), group = groups.find(({ id }) => id === asked);
+  const one = group ? undefined : [...rowsOf(s), ...partsFor(s)].find(({ id }) => id === asked);
+  return { part: one?.group ?? group?.id ?? groups[0].id, one: one?.id ?? "", first: asked === "start" };
 }
 
 const list = (rows) => rows.length > 0 && html`<ul class="s-rows">${rows.map((one) => row(one))}</ul>`;
-const lines = (all) => all.length > 0 && html`<ul class="y-lines">${all.map(({ title, text, control, result, pro }) =>
-  html`<li${pro && html` class="pro"`}><h3>${title}</h3>${result ? html`<p data-result>${trustFirst(result)}</p>` : html`<p>${text}</p>`}${control}</li>`)}</ul>`;
+/** `id`: the part whose lines these are. Its first line is where the address leads. */
+const lines = (all, id) => all.length > 0 && html`<ul class="y-lines">${all.map(({ title, text, control, result, pro }, at) =>
+  html`<li${pro && html` class="pro"`}${id && at === 0 && html` id="${nameOf(id)}-row" tabindex="-1"`}><h3>${title}</h3>${result ? html`<p data-result>${trustFirst(result)}</p>` : html`<p>${text}</p>`}${control}</li>`)}</ul>`;
 
 /* What the search reads: the name, the help, the choices, and what other programs call it. */
 const rowWords = (one) => ({ ...one, name: one.title, text: one.help, words: `${one.find ?? ""} ${one.id.replaceAll(/[.-]/g, " ")} ${one.control.kind === "choice" ? Object.values(one.control.values).join(" ") : ""}` });
@@ -99,7 +100,7 @@ export function partView(s) {
   if (now.typed || now.mine) return found(s, now);
   const { part } = s.at, group = s.view.groups.find(({ id }) => id === part);
   const hidden = [...now.hits, ...now.parts.flatMap((one) => linesOf(s, one))].filter((one) => one.pro).length;
-  const drawn = (one) => html`${lines(linesOf(s, one))}${one.more?.(dataOf(s, one), s)}`;
+  const drawn = (one) => html`${lines(linesOf(s, one), one.id)}${one.more?.(dataOf(s, one), s)}`;
   return html`<h2 id="set-head" tabindex="-1">${group.title}</h2><p class="s-about">${group.about}</p>
     ${part === "look" && preview(s)}${now.parts.filter(({ first }) => first).map(drawn)}${list(now.hits.filter(({ id }) => id !== "look.theme"))}${shared(s, now.hits)}
     ${hidden > 0 && html`<p class="simple-only s-hidden">${hidden === 1 ? "One more setting is" : `${hidden} more settings are`} shown with Pro. ${btn("Show Pro", { act: "amc-detail", val: "pro", quiet: true })}</p>`}

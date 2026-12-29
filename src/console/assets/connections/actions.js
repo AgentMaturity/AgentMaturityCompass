@@ -1,16 +1,17 @@
 import { apiGet, apiNativeRequest } from "../api.js";
-import { forgetProgram, keepNext, known, modelOf, remember, same, useNames } from "../chat/ais.js";
+import { forgetAi, forgetProgram, keepNext, known, modelOf, recall, remember, same, useNames } from "../chat/ais.js";
 import { keys, modelsOf, plan } from "../chat/server.js";
 import { openWays, wayActs } from "../look/parts/ways.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ais, family, hooks, pick, when } from "./facts.js";
 import { canChoose, editable, exact, jobs } from "./ai.js";
-import { moreActs } from "./aiMore.js";
+import { cameByItself, moreActs } from "./aiMore.js";
 import { changeActs } from "./change.js";
 import { healthOf } from "./data.js";
 import { placeActs } from "./places.js";
 import { addActs } from "./serverAdd.js";
+import { manyActs } from "./serverMany.js";
 import { serverActs } from "./servers.js";
 import { passActs } from "./passes.js";
 import { askActs } from "./program.js";
@@ -61,7 +62,7 @@ async function go(api,ai) {
   if (api.me) { remember(ai); keepNext(ai); location.assign("./chat?chat=new"); }
 }
 
-const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, done:ai => go(api,ai) });
+const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, ...(way === "place" && { provider:current(api).provider }), done:ai => go(api,ai) });
 
 async function model(id,_,api) {
   const c = pick(ais(api.state),id);
@@ -117,7 +118,12 @@ async function copySetup(text,button,api) {
 
 /** Puts an AI into the menu of the chat, behind the others, or takes it out. */
 async function inMenu(id,_,api) {
-  const c = pick(ais(api.state),id), was = api.state.about.order;
+  const c = pick(ais(api.state),id), was = api.state.about.order, before = cameByItself(api.state, c);
+  if (c.rank || before) { forgetAi(c); api.set({ remembered:recall() }); }
+  if (before) {
+    history.replaceState(null,"","./integrations?view=ais");
+    return api.draw({ view:"ais", open:null, models:null, result:`${c.ai} is out of your chat menu.` });
+  }
   if (!c.rank && was.length >= 40) return api.toast("Your menu holds 40 AIs. Take one out first.");
   const is = c.rank ? was.filter(a => !same(a,c)) : [...was,exact(c)];
   await choices(api,{ order:{ was,is } }, c.rank ? `${c.ai} is out of your chat menu.` : `${c.ai} is in your chat menu, in place ${is.length}.`);
@@ -134,7 +140,7 @@ async function nameIt(id,form,api) {
 }
 
 export const acts = {
-  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...placeActs, ...passActs, ...askActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
+  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...manyActs, ...placeActs, ...passActs, ...askActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;

@@ -2,6 +2,7 @@ import { constants, closeSync, fchmodSync, fstatSync, fsyncSync, ftruncateSync, 
 import { basename, dirname, join, resolve } from "node:path";
 import { provePasswordOwner, type AuthenticatorPrompt } from "../auth/ownerProof.js";
 import { authenticateUser, createPasswordSession, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
+import { ownPasswordHere } from "../auth/firstPassword.js";
 import type { UserRole } from "../auth/roles.js";
 
 export const NATIVE_APPROVAL_PASSWORD_BYTES = 4096;
@@ -74,6 +75,7 @@ async function checkLocalPerson(workspace: string, username: string, readPasswor
   if (!ok || user === null || user.status !== "ACTIVE") {
     return fail("LOGIN_REFUSED", "Login refused. An existing ACTIVE local user with a valid signed users configuration and the correct password is required.");
   }
+  if (user.passwordFrom !== undefined) fail("OWN_PASSWORD_FIRST", ownPasswordHere(user));
   let ownerGeneration: string | undefined;
   try { ownerGeneration = await provePasswordOwner(workspace, user, readCode); }
   catch { fail("OWNER_CHECK", "Link your authenticator in Studio and enter a current code. Without a terminal use --authenticator-file."); }

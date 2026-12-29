@@ -108,6 +108,18 @@ function personHere(workspace: string, signedIn?: string): { readonly person: st
 /** Whether this signed-in person may see the chats of the terminal. Their record does not say who wrote them, so only somebody alone here may. */
 export const seesTerminalChats = (workspace: string, signedIn: string): boolean => personHere(workspace, signedIn).seesTerminal;
 
+/**
+ * The name that a chat of the terminal has for this signed-in person. While no account has the name of the computer account, the
+ * terminal keeps the names under this computer. Somebody alone here gave those too.
+ */
+export function terminalName(workspace: string, signedIn: string, options: ChatRowOptions = {}): (sessionId: string) => string | undefined {
+  const own = chatMarks(signedIn, options).marks, here = personHere(workspace, signedIn).alone ? chatMarks(THIS_COMPUTER, options).marks : {};
+  return sessionId => own[sessionId]?.name ?? here[sessionId]?.name;
+}
+/** What to say behind a new name that the page does not show, or "". */
+export const nameStays = (workspace: string, row: ChatRow): string => row.begun === "browser" || personHere(workspace, THIS_COMPUTER).alone ? ""
+  : "With several accounts in this folder, a chat of the terminal and its name stand only in the terminal.";
+
 /** The helpers of other chats: a chat's record names each one that it started. */
 function helpers(history: Stored): ReadonlySet<string> {
   return new Set(history.events.flatMap(row => {
@@ -184,6 +196,7 @@ function chatsIn(workspace: string, agentId: string, history: Stored, options: C
   const here = personHere(workspace, options.signedIn), notes = here.note ? [here.note] : [];
   const sorted = here.person === null ? null : chatMarks(here.person, options), marks: Readonly<Record<string, ChatMark | undefined>> = sorted?.marks ?? {};
   if (sorted?.problem) notes.push(sorted.problem);
+  const given = options.signedIn === undefined ? (id: string): string | undefined => marks[id]?.name : terminalName(workspace, options.signedIn, options);
   const put = (number: string, messages: number): boolean => messages <= (marks[number]?.away ?? -1);
 
   const project = (number: string): Pick<ChatRow, "project"> => marks[number]?.project === undefined ? {} : { project: marks[number].project };
@@ -209,7 +222,7 @@ function chatsIn(workspace: string, agentId: string, history: Stored, options: C
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.
   const terminal = [...sessions.values()].filter(session => session.source === "native" && session.agentId === agentId
     && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId) && !deleted.has(session.sessionId) && !moved.has(session.sessionId)
-    && (later.has(session.sessionId) || !besideAnother(session) || marks[session.sessionId]?.name !== undefined));
+    && (later.has(session.sessionId) || !besideAnother(session) || given(session.sessionId) !== undefined));
   const shown = here.seesTerminal && (kept !== null || here.alone) ? terminal : [];
   if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(options.signedIn === undefined ? OWNER_ONLY : SEVERAL);
   const goal = goals(history), rows = new Map<string, EvidenceEvent[]>([...shown.map(session => session.sessionId), ...goal.values()].map(id => [id, []]));
@@ -226,7 +239,7 @@ function chatsIn(workspace: string, agentId: string, history: Stored, options: C
     const round = goal.get(session.sessionId), asked = header && parseRequestHeaderMeta(header.meta_json);
     const earlier = round === undefined ? before(session.sessionId) : [], words = [...earlier].reverse().map(firstOf).find(({ eventId }) => eventId !== null) ?? firstOf(round ?? session.sessionId);
     const named = round === undefined || words.eventId === null ? words.title : `Goal: ${words.title}`;
-    return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : [session.sessionId, ...earlier].map(id => marks[id]?.name).find(name => name !== undefined) ?? named, begun: "terminal",
+    return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : [session.sessionId, ...earlier].map(given).find(name => name !== undefined) ?? named, begun: "terminal",
       ai: asked ? { provider: asked.providerId, model: asked.model } : null, at: session.updatedAt, messages: session.turns, state: stateOf(session),
       waits: session.state === "sealed" ? undefined : sessionWaits(workspace, own), away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;
   })].sort((a, b) => b.at - a.at || a.number.localeCompare(b.number));
