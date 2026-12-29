@@ -147,3 +147,40 @@ test("a wrong current password that a person typed names the way back; a file, a
   revokeUser({ workspace, username: "member" });
   await expect(change("member", { username: "member", currentPassword: "member-pass-123", typed: true })).rejects.toThrow("Prove a current session");
 });
+
+test("the first owner and accounts added at the terminal start with their own passwords", async () => {
+  const workspace = workspaceWithOwner();
+  const { userAddCliAsync } = await import("../src/auth/authCli.js");
+  await userAddCliAsync({ workspace, username: "bea", password: NEW, roles: ["OPERATOR"] });
+  expect(user(workspace, "owner")).not.toHaveProperty("passwordFrom");
+  expect(user(workspace, "bea")).not.toHaveProperty("passwordFrom");
+  expect(authenticateUser({ workspace, username: "bea", password: NEW }).ok).toBe(true);
+});
+
+test("an owner with a given password chooses their own before changing another account", async () => {
+  const workspace = workspaceWithOwner(), owner = user(workspace, "owner");
+  const { fixtureLogin } = await import("./helpers/ownerFactor.js");
+  const username = "second";
+  await addUserAsync({ workspace, username, roles: ["OWNER"], password: NEW },
+    { actor: { kind: "session", userId: owner.userId, username: owner.username } });
+  const code = fixtureLogin(workspace, username).oneTimeCode!;
+  const before = usersFiles(workspace);
+  const proof = { username, currentPassword: NEW, readCode: async () => code };
+  await expect(userPasswordCliAsync({ workspace, username: "owner", password: NEW }, proof))
+    .rejects.toThrow("Choose a password of your own first. owner knows this one, so it does not count as yours.");
+  expect(usersFiles(workspace)).toEqual(before);
+});
+
+test("the password command clears a reset only when the person chooses a different password", async () => {
+  const workspace = workspaceWithOwner(), username = "reader";
+  addUser({ workspace, username, password: OLD, roles: ["VIEWER"] });
+  const owner = createSession({ workspace, user: user(workspace, "owner") });
+  await userPasswordCliAsync({ workspace, username, password: NEW }, owner);
+  expect(user(workspace, username).passwordFrom).toBe("owner");
+  const change = (password: string) => userPasswordCliAsync({ workspace, username, password }, { username, currentPassword: NEW });
+  await expect(change(NEW)).rejects.toThrow("owner knows this password. Choose another one.");
+  expect(user(workspace, username).passwordFrom).toBe("owner");
+  await change("a-new-choice-today");
+  expect(user(workspace, username)).not.toHaveProperty("passwordFrom");
+  expect(authenticateUser({ workspace, username, password: "a-new-choice-today" }).ok).toBe(true);
+});

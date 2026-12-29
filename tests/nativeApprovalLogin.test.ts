@@ -211,3 +211,48 @@ describe("approval login CLI and explicit password input", () => {
     expect(requested).toBe(1);
   });
 });
+
+it("approvals login sends a reviewer with a given password to choose their own", async () => {
+  const { workspace, user, tokenFile } = fixture();
+  const { setUserPasswordAsync } = await import("../src/auth/authApi.js");
+  const owner = listVerifiedUsers(workspace).users.find(row => row.username === "administrator")!;
+  const given = "a-given-password-today";
+  await setUserPasswordAsync({ workspace, username: user.username, password: given },
+    { actor: { kind: "session", username: owner.username, userId: owner.userId } });
+  const before = sessionRecords(workspace);
+  await expect(loginNativeApprovals({ workspace, username: user.username, tokenFile }, async () => given)).rejects.toMatchObject({
+    code: "OWN_PASSWORD_FIRST",
+    message: "Choose a password of your own first. administrator knows this one, so it does not count as yours. Sign in on the page of AMC, or type: amc user password reviewer"
+  });
+  expect(existsSync(tokenFile)).toBe(false);
+  expect(sessionRecords(workspace)).toEqual(before);
+});
+
+it("a session file asks for an own password before the reviewer may use it", async () => {
+  const { workspace, user, tokenFile } = fixture();
+  const { createPasswordSession, setUserPasswordAsync } = await import("../src/auth/authApi.js");
+  const admin = listVerifiedUsers(workspace).users.find(row => row.username === "administrator")!;
+  const changed = await setUserPasswordAsync({ workspace, username: user.username, password: "a-new-password-from-someone" },
+    { actor: { kind: "session", username: admin.username, userId: admin.userId } });
+  const { token } = await createPasswordSession({ workspace, user: changed });
+  writeFileSync(tokenFile, token, { mode: 0o600 });
+  expect(() => readNativeApprovalActor(workspace, tokenFile)).toThrow("Choose a password of your own first. administrator knows this one");
+});
+
+it("a request for audit records needs a private sign-in file from an auditor", async () => {
+  const { workspace, tokenFile, user } = fixture();
+  const { auditRequestCreateCliAsync } = await import("../src/audit/auditCli.js");
+  const ask = (sessionTokenFile?: string, requester?: string) =>
+    auditRequestCreateCliAsync({ workspace, sessionTokenFile, requester, scope: "workspace", items: "policy" });
+  await expect(ask()).rejects.toThrow("audit request create requires --session-token-file");
+  writeFileSync(tokenFile, "", { mode: 0o600 });
+  await expect(ask(tokenFile)).rejects.toThrow("file is empty or exceeds its size limit");
+  writeFileSync(tokenFile, "no active sign-in");
+  await expect(ask(tokenFile)).rejects.toThrow("An active tracked workspace login is required");
+  const file = join(workspace, "signed.session");
+  await loginNativeApprovals({ workspace, username: user.username, tokenFile: file }, async () => password);
+  await expect(ask(file, "administrator")).rejects.toThrow("--requester does not match the signed-in user");
+  for (const who of [user.username, user.userId, undefined]) {
+    await expect(ask(file, who)).rejects.toThrow("audit request create requires the AUDITOR role");
+  }
+});
