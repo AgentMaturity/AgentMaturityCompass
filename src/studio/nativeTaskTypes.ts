@@ -131,6 +131,8 @@ export interface NativeTaskToolScope {
   readonly smallChanges?: true; readonly noSmallChanges?: string;
   /** Every tool that a new chat of the page has here. A chat with fewer tools names the ones that it keeps (`toolNames`). */
   readonly chatTools?: readonly string[];
+  /** The finished Setup of this agent names the tools of its chats (src/a4/planTools.ts). `tools` above stays the list of the folder, for the next plan. */
+  readonly planned?: { readonly tools: readonly string[]; readonly message: string };
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;

@@ -1,3 +1,4 @@
+import { planTools } from "../a4/planTools.js";
 import { readAgentRules, refusalOf, questionOf } from "../governor/agentRules.js";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { compiledApprovalClasses, compiledPolicyDenial } from "../tools/guards/compiledPolicyGuard.js";
@@ -55,6 +56,7 @@ export function webRefusal(workspace: string, agentId: string, name: "web_search
     if (managedFloorDenial(floor, { name, definition: null, declaredClass: actionClass, requestedMode: "EXECUTE" })
       || managedApprovalRequirement(floor, name, null, actionClass)) return `Your organisation keeps ${what} off.`;
     if (actionPolicyState(workspace) === "untrusted") return unchecked;
+    if (planTools(workspace, agentId)?.includes(name) === false) return `The Setup of this agent does not name ${what}. Its chats do without it.`;
     if (ordinaryWorkspace(workspace)) return null;
     const plan = loadActiveCompiledPolicy(workspace);
     const planned = plan && (compiledApprovalClasses(plan).has(actionClass) || compiledPolicyDenial(plan, workspace, {
