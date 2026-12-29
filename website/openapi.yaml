@@ -16094,7 +16094,7 @@ paths:
           description: "AGENT_RESPONDER_UNAVAILABLE: nobody has chosen an AI for this agent yet, so there is nothing to
             test. Choose one in a chat, or name it in ai."
         "423":
-          description: Unlock the vault to sign a result.
+          description: The keys of the folder are locked. Open them to sign a result.
       servers:
         - url: http://localhost:3212
           description: Local AMC Studio instance

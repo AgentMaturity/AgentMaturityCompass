@@ -41,7 +41,7 @@ export const assuranceRunRequest: OpenApiOperation = {
     "401": { description: "Sign in to this workspace." },
     "403": { description: "Only an owner or an operator runs these checks, and only while the signed list of people verifies." },
     "409": { description: "AGENT_RESPONDER_UNAVAILABLE: nobody has chosen an AI for this agent yet, so there is nothing to test. Choose one in a chat, or name it in ai." },
-    "423": { description: "Unlock the vault to sign a result." }
+    "423": { description: "The keys of the folder are locked. Open them to sign a result." }
   }
 };
 
