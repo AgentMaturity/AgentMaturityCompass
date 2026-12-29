@@ -5,6 +5,7 @@ import { read } from "../home/read.js";
 import { noRules } from "../home/common.js";
 import { planUrl, stamp } from "../home/facts.js";
 import { stillHere } from "../self/reads.js";
+import { selected } from "../agentPage/facts.js";
 import { tab, update } from "./agent.js";
 import { action, after, boardRows, inShort, version } from "./facts.js";
 import { get, projectPath, enc, role, send, problem, submit } from "./common.js";
@@ -91,6 +92,8 @@ function position(rule) {
   return html`${rule?.sentence || rule?.outcome || "AMC could not read this rule."}${rule?.aDay != null && html` · ${rule.aDay} a day`}`;
 }
 
+const choices = new Map([["","Keep the house rule"],["ASK_FIRST","Asks first"],["NEVER","Never"]]);
+
 function edit(s) {
   const own = s.own;
   if (!own || own.agentId !== s.id || !own.kinds?.length) return "";
@@ -98,7 +101,7 @@ function edit(s) {
     ${own.kinds.map(k => html`<p>${action(k.actionClass)} · House · ${position(k.house)} · This agent · ${position(k.agent)}</p>`)}
     ${role(s,"OWNER") && s.kill?.active === false && s.freeze?.active === false ? html`<form data-act="reviewRules">
     ${own.kinds.map(({actionClass:k}) => html`<label for="kind-${k}">${action(k)}</label>
-      <select id="kind-${k}" name="${k}">${[["","Keep the house rule"],["ASK_FIRST","Asks first"],["NEVER","Never"]]
+      <select id="kind-${k}" name="${k}">${[...choices]
         .map(([v,w]) => html`<option value="${v}" ${v === (own.actions?.[k] ?? "") && html`selected`}>${w}</option>`)}</select>
       ${k !== "READ_ONLY" && html`<label for="limit-${k}">Daily limit for ${action(k)}</label>
         <input id="limit-${k}" name="limit-${k}" type="number" min="1" value="${own.dailyLimits?.[k]}">`}`)}
@@ -203,10 +206,10 @@ export const acts = {
     const words = own.kinds.map(({actionClass:k}) => {
       if (data.get(k)) body.actions[k] = data.get(k);
       if (data.get("limit-"+k)) body.dailyLimits[k] = Number(data.get("limit-"+k));
-      return html`<p>${action(k)} · ${body.actions[k] || "House rule"} · ${body.dailyLimits[k] || "House limit"}</p>`;
+      return html`<p>${action(k)} · ${choices.get(body.actions[k] ?? "") ?? body.actions[k]} · ${body.dailyLimits[k] || "House limit"}</p>`;
     });
     api.set({ reviewed:body });
-    api.ask("Save these rules for " + s.id + "?", "This replaces the agent’s list. House rules still apply.",
+    api.ask("Save these rules for " + selected(s).name + "?", "This replaces the agent’s list. House rules still apply.",
       html`${words}<p>Folder · ${body.folder || "No extra restriction"}</p>${btn("Save the rules",{act:"saveRules"})}${btn("Cancel",{act:"amc-shut"})}`);
   },
   async saveRules(_,__,api) {
