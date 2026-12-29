@@ -6,7 +6,7 @@ import { bringPlaces, findPrograms } from "../importers/bringFinder.js";
 import { planBring, type PlannedThing } from "../importers/bringPlan.js";
 import { PROGRAM_IDS, type ProgramId } from "../importers/bringTypes.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
-import { agentMarker } from "../vault/operatorContext.js";
+import { agentMarker, askBeforeSigning } from "../vault/operatorContext.js";
 import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
 import { McpScopeError } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
@@ -16,23 +16,24 @@ import { fail } from "./mcpScopesCli.js";
  * your things" uses the same plan and the same copy. A copy starts nothing, and is off until a person allowed its tools.
  */
 interface BringOptions { from?: string; yes?: boolean; json?: boolean }
-interface Listed { readonly from: ProgramId; readonly program: string; readonly thing: PlannedThing }
+export interface Listed { readonly from: ProgramId; readonly program: string; readonly thing: PlannedThing }
 const NOTHING = "Nothing was copied.";
 const shown = (text: string): string => shownServerText(text, 4_096);
 
-async function record(workspace: string, auditType: string, payload: Record<string, unknown>): Promise<void> {
+export async function recordBrought(workspace: string, auditType: string, payload: Record<string, unknown>): Promise<void> {
   try { await writeStudioAuditEventAsync({ workspace, auditType, severity: "MEDIUM", payload: { by: "terminal", ...payload } }); }
   catch { throw new McpScopeError(`AMC could not write its record, so it stopped here (is the vault unlocked? amc vault unlock). ${NOTHING}`); }
 }
 const yes = async (message: string): Promise<boolean> => (await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", default: false, message }])).go;
 
 /** All tool programs that a copy could bring, in the order of the page. Codex is asked only by a person, or by a script that names it. */
-async function list(workspace: string, from: ProgramId | undefined, asking: boolean): Promise<{ readonly all: readonly Listed[]; readonly notes: readonly string[] }> {
+export async function programsToBring(workspace: string, from: ProgramId | undefined, asking: boolean): Promise<{ readonly all: readonly Listed[]; readonly notes: readonly string[] }> {
   const places = bringPlaces(workspace), wanted = ({ id }: { readonly id: ProgramId }): boolean => from === undefined || id === from;
   if (asking && findPrograms(places).some(one => wanted(one) && one.asks !== null)) {
     if (process.stdin.isTTY === true) console.error(CODEX_ASKS);
     if (process.stdin.isTTY !== true || await yes("Ask Codex for its list?")) {
-      await record(workspace, "BRING_ASKED", { from: "codex" });
+      await askBeforeSigning(workspace, "mcp bring", NOTHING);
+      await recordBrought(workspace, "BRING_ASKED", { from: "codex" });
       // Without its list the other programs still come, except when somebody asked for Codex alone.
       try { await askCodex(places.codex, workspace); } catch (error) { if (from === "codex") throw error; console.error((error as Error).message); }
     }
@@ -64,7 +65,7 @@ export function registerMcpBringCommand(mcp: Command): void {
         const workspace = process.cwd(), from = PROGRAM_IDS.find(id => id === opts.from), person = process.stdin.isTTY === true && opts.json !== true && opts.yes !== true;
         if (opts.from !== undefined && from === undefined) throw new McpScopeError("--from takes claude-code, codex or folder.");
         if (agentMarker() !== null) throw new McpScopeError(`An AI agent started this command. Type it yourself, in your own terminal. ${NOTHING}`);
-        const { all, notes } = await list(workspace, from, person || (opts.yes === true && from === "codex")), known = (name: string) => all.filter(one => one.thing.item.name === name);
+        const { all, notes } = await programsToBring(workspace, from, person || (opts.yes === true && from === "codex")), known = (name: string) => all.filter(one => one.thing.item.name === name);
         const unknown = names.filter(name => known(name).length === 0);
         if (unknown.length > 0) throw new McpScopeError(`There is no ${unknown.map(name => shownServerText(name, 80)).join(", ")} to copy. See what is there: amc mcp bring`);
         const listed = names.length === 0 ? all : all.filter(one => names.includes(one.thing.item.name)), coming = listed.filter(one => one.thing.shown.comes);
@@ -76,11 +77,12 @@ export function registerMcpBringCommand(mcp: Command): void {
           chosen = (await inquirer.prompt<{ chosen: Listed[] }>([{ type: "checkbox", name: "chosen", message: "Which ones? The space bar ticks one, Enter goes on.",
             choices: coming.map(one => ({ name: `${shown(one.thing.item.name)} (${one.program})`, value: one, checked: names.length > 0 })) }])).chosen;
         }
+        if (chosen.length > 0) await askBeforeSigning(workspace, "mcp bring", NOTHING);
         const copied: { name: string; id: string; keys: string[] }[] = [], left: { name: string; why: string }[] = [];
         for (const id of PROGRAM_IDS) {
           const things = chosen.filter(one => one.from === id).map(one => one.thing);
           if (things.length === 0) continue;
-          const done = await bringThings(workspace, id, things, (auditType, payload) => record(workspace, auditType, payload));
+          const done = await bringThings(workspace, id, things, (auditType, payload) => recordBrought(workspace, auditType, payload));
           left.push(...done.left);
           for (const one of done.added) copied.push({ name: one.name, id: one.rel.slice("mcp/".length, -".json".length), keys: things.find(thing => thing.item.name === one.name)!.shown.needsKey.map(key => key.saveAs) });
         }

@@ -73,7 +73,7 @@ const GOVERNANCE_PREFIXES = [
   "watch profiler-start", "compliance init", "compliance regulatory-check", "budgets sign", "guardrails enable", "guardrails disable", "guardrails profile",
   "account", "user", "trust", "rules", "sandbox sites", "sandbox servers", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
   "connect hooks remove", "native-extension hooks trust", "native-extension hooks untrust", "lease issue", "gateway", "ticket issue", "workorder", "notary sign",
-  "mcp add", "mcp bring", "mcp sign", "mcp review", "mcp on", "mcp remove", "mcp test", "mcp login", "mcp logout", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
+  "mcp add", "mcp bring", "bring", "mcp sign", "mcp review", "mcp on", "mcp remove", "mcp test", "mcp login", "mcp logout", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
 ];
 
 /** D4: the owner-only commands plus the signing prefixes; an entry's command part is the text before any ` --`. */
@@ -87,10 +87,13 @@ export function isGovernancePath(path: string): boolean {
 
 /** Governance paths that sign nothing (reads, checks, `down`): they run without the question (skeptic SK-6). */
 const READS = new Set(["sandbox sites", "sandbox servers", "rules folders", "rules show", "rules try", "rules propose", "vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
-  "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "trust status", "identity verify",
+  "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "trust status", "trust workspace", "identity verify",
   "identity workload-trust show", "identity workload-trust verify", "policy controls", "policy simulate", "policy test", "policy pack list",
   "policy pack describe", "policy pack diff", "policy scope list", "policy action verify", "policy action logic show", "policy approval verify",
   "workorder list", "workorder show", "workorder verify", "integrations source observe", "pass list"]);
+
+/** Governance paths that first look what is there. They ask when something will be signed (askBeforeSigning), so a look needs no keys. */
+const LATER = new Set(["bring", "mcp bring", "rules bring"]);
 
 /** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
 const ACCOUNT_DECLINED = "AMC left your account unchanged. Type amc account again. Then answer y to continue.";
@@ -106,9 +109,9 @@ const answerYes = (path: string): string => `AMC signed nothing, because you ans
  * prompt instead. Without a terminal on stdin the question cannot be asked; that counts as N. The question goes to stderr,
  * so it reaches the operator when stdout is piped and never lands in a command's output.
  */
-export async function confirmRememberedUnlock(workspace: string, path: string): Promise<void> {
+export async function confirmRememberedUnlock(workspace: string, path: string, now = false): Promise<void> {
   const location = rememberedUnlockLocation(workspace);
-  if (location === null || !isGovernancePath(path) || READS.has(path) || OWN_FACTOR.has(path)) return;
+  if (location === null || !isGovernancePath(path) || READS.has(path) || OWN_FACTOR.has(path) || (LATER.has(path) && !now)) return;
   const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
   const confirmed = process.stdin.isTTY === true && (await ask<{ sign: boolean }>([{
     type: "confirm", name: "sign", default: false,
@@ -129,7 +132,7 @@ const OWN_FACTOR = new Set(["trust pin-monitor", "skills by-itself", "skills plu
 /** The signing prefixes (not every owner-only path: init, vault and keys commands collect their own passphrase). */
 function signsWithVault(path: string): boolean {
   return GOVERNANCE_PREFIXES.some((entry) => path === entry || path.startsWith(`${entry} `)) && !READS.has(path) && !path.startsWith("keys")
-    && !OWN_FACTOR.has(path);
+    && !OWN_FACTOR.has(path) && !LATER.has(path);
 }
 
 /**
@@ -181,6 +184,13 @@ export async function unlockBeforeQuestions(workspace: string, path: string, unc
   throw new Error(`${unchanged} ${saidNo ? answerYes(path) : `AMC signs it with the keys of this folder, and they are locked. Type amc ${path} again when you have the vault passphrase.`}`);
 }
 
+/** The question for the keys at the moment when one of those commands (LATER) has something to sign. Once, and a no ends the command. */
+export async function askBeforeSigning(workspace: string, path: string, unchanged: string): Promise<void> {
+  if (!agreed && LATER.has(path)) await confirmRememberedUnlock(workspace, path, true);
+  if (!saidNo) agreed = true;
+  await unlockBeforeQuestions(workspace, path, unchanged);
+}
+
 /** Nothing was signed, or the words of the records are locked, so a command that checks them first went no further. */
 const stoppedAtTheLock = (error: unknown): boolean => isVaultLockedError(error) || (error instanceof Error && error.message.includes("payload authentication failed"));
 
@@ -188,7 +198,7 @@ function causes(error: unknown, depth = 0): unknown[] {
   return error instanceof Error && depth < 8 ? [error, ...causes(error.cause, depth + 1)] : [];
 }
 
-let asked = false, saidNo = false;
+let asked = false, saidNo = false, agreed = false;
 
 async function askForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv, needed = false): Promise<void> {
   if ((env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;

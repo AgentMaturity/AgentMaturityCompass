@@ -306,6 +306,37 @@ loosens its policy from another tool's settings; deny rules are printed so you c
 Each session's [harness record](HARNESS_RECORD.md) names the skills it was offered (name, tier, source and
 digests), so `amc harness diff` shows when a skill was added, changed or reviewed between two sessions.
 
+### Everything at once: `amc bring`
+
+`amc bring` shows what this folder and your home folder have from Claude Code, Codex and pi. Each kind has one line: how
+many there are, how they stand, and the command that goes on.
+
+```text
+$ amc bring
+From other tools, in this folder and in your home folder. The files there stay as they are.
+
+Skills and commands: 4 wait for your yes, 1 of Codex can be copied.
+  amc bring skills
+Tool programs: 2 can come along.
+  amc mcp bring
+Helpers (your own agents): 1 can come along.
+  amc bring helpers
+Hooks: 3 of Claude Code do not run in AMC.
+  Type amc up, open the page Hooks and press "Take over hooks".
+? Go through them now? Each step asks you before it changes anything. (Y/n)
+```
+
+- The list only reads. With a pipe, in a script and for an AI the command ends there.
+- At a terminal AMC offers to go through all of it. Each step is the command of its line, with its own questions and its own
+  yes.
+- `amc bring skills` copies the skills and commands that only Codex reads, and then goes through all that wait.
+  `amc bring helpers` shows each agent of yours from Claude Code with its words, its tools and what stays behind. It saves
+  the ones that get a y.
+- In a folder that you do not trust yet, the first line says so, and the files of that folder stay closed. After your yes
+  the list starts anew.
+- Rules that forbid, instruction files, old chats and settings of the other programs have a line too. For the values that
+  Claude Code sets for its commands (`env` in its settings) AMC names them and copies no value.
+
 ### Bringing things over in the browser
 
 In Studio the owner who signed in can copy more than skills from Claude Code and Codex on the same computer. AMC looks

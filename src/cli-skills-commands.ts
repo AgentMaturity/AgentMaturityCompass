@@ -36,7 +36,7 @@ import { confirmOperatorFactor, interactiveOperator, operatorRefusalText } from 
  * by `review`, to the person at the terminal, with control characters escaped. Without a name `review` goes through all
  * that wait, and one passphrase at the end covers the ones with a yes.
  */
-const catalogHere = (): GovernedSkillCatalog => governedSkillCatalog(workspaceSkillRoots(process.cwd(), resolveAmcHome()));
+export const catalogHere = (workspace = process.cwd()): GovernedSkillCatalog => governedSkillCatalog(workspaceSkillRoots(workspace, resolveAmcHome()));
 const clean = (text: string): string => escapeTerminalControls(text);
 
 /**
@@ -98,7 +98,7 @@ const summary = (entry: GovernedSkill | HeldSkill): Record<string, unknown> => (
   ...("state" in entry ? { state: entry.state, reason: entry.reason } : { state: "loads" }), ...entry.governance });
 
 const NOTHING_WAITS = "No skill waits for you.";
-const waits = (one: GovernedSkill | HeldSkill): one is HeldSkill => "state" in one && (one.state === "unreviewed" || one.state === "quarantined" || one.state === "changed-this-session");
+export const waits = (one: GovernedSkill | HeldSkill): one is HeldSkill => "state" in one && (one.state === "unreviewed" || one.state === "quarantined" || one.state === "changed-this-session");
 /** Where a person puts a skill of their own. The page Skills and docs/START_HERE.md name the same two places. */
 const YOUR_OWN = "A skill of your own is a folder with a file SKILL.md. Put it into ~/.amc/skills for all folders, or into .amc/skills for this one.";
 

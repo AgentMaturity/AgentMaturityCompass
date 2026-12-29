@@ -64,6 +64,19 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   return { lines: items.map(({ kind, name }) => `${LABEL[kind]} ${name}`), complete, items, digest: sha256Hex(canonicalize({ complete, items, texts })) };
 }
 
+/** What a yes to the folder does by itself: an item of another kind waits for a yes of its own. */
+const countsAtOnce = ({ kind }: FolderItem): boolean => kind !== "hooks" && kind !== "server";
+export function countsWithTrust(workspace: string): readonly string[] {
+  const { items, lines } = folderGatedContent(workspace);
+  return lines.filter((_, at) => countsAtOnce(items[at]!));
+}
+/** The paper before that yes. */
+export function trustPaper(workspace: string): readonly string[] {
+  const lines = countsWithTrust(workspace);
+  return ["This happens when you trust this folder:", ...(lines.length === 0 ? ["- It has no file for an AI at its top. One that comes later counts too."] : [`- An AI that works here gets these from the next question on: ${lines.slice(0, SHOWN).join(", ")}${lines.length > SHOWN ? ` and ${lines.length - SHOWN} more` : ""}.`]),
+    "- Files with instructions in the folders below count too, when the AI works there.", "- New skills, hooks and tool programs still wait for a yes of their own."];
+}
+
 export interface FolderTrustQuestion {
   /** The line typed after the prompt, or null at the end of input (codingAdoption's terminal reader). */
   readonly line: (prompt: string) => Promise<string | null>;

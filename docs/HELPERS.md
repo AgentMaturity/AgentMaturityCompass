@@ -108,7 +108,7 @@ New folders have these lines from the start. In a folder with an older list that
 
 An owner opens **Settings**, **Helpers and schedules**, **Kinds of helper** and presses **From Claude Code**. AMC then looks into `.claude/agents` of the folder and of the person who runs AMC. Before that press it reads none of these files.
 
-You see each helper as AMC would save it: its words, its tools and what stays behind. **Save all** saves them together. To change one before you save it, press **Change it first**. The files in Claude Code stay as they are.
+You see each helper as AMC would save it: its words, its tools and what stays behind. **Save all** saves them together. To change one before you save it, press **Change it first**. The files in Claude Code stay as they are. In the terminal the same is `amc bring helpers`.
 
 | In Claude Code | In AMC |
 | --- | --- |

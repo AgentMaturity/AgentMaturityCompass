@@ -7,6 +7,7 @@ import { registerSkillsCommands } from "./cli-skills-commands.js";
 import { registerHarnessCommands } from "./cli-harness-commands.js";
 import { registerFoldersCommand } from "./cli-folders-command.js";
 import { registerRulesCommands } from "./cli-rules-commands.js";
+import { registerBringCommand } from "./cli-bring-command.js";
 
 /**
  * `amc trust workspace` (SH-SANDBOX-07): the operator's consent record for a workspace's signed configuration.
@@ -22,6 +23,7 @@ export function registerSandboxCommands(program: Command): void {
   registerHarnessCommands(program); // HP-35
   registerRulesCommands(program); // HL-03
   registerFoldersCommand(program);
+  registerBringCommand(program);
   const trust = program.commands.find(command => command.name() === "trust");
   if (trust === undefined) throw new Error("amc trust workspace needs the trust command group registered first");
   trust.command("workspace")
