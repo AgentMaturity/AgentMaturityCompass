@@ -6,22 +6,23 @@
  */
 import { randomBytes } from "node:crypto";
 import { getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalRuleForAction } from "../approvals/approvalPolicyEngine.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { peopleWho, rulesInForce } from "../governor/yesOutcomes.js";
 import { KEY_HERE, toolId, toolNamesTaken } from "../importers/bringMcp.js";
 import { loadNativeMcpConfiguration, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { StepRefusal } from "../studio/localOwner.js";
+import { ordinaryWorkspace } from "../studio/regulatedWorkspace.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ActionClass } from "../types.js";
 import { mcpEntriesIn, planned } from "./mcpAddLine.js";
 import { changesSinceYes } from "./mcpWords.js";
-import { earlierYes, hasHiddenCharacters, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, pagesBefore, pagesOf, pagesWarning, savedStart, shownServerText, withPages, type McpAddSelection, type McpToolSays } from "./mcpAddReview.js";
+import { earlierYes, hasHiddenCharacters, KIND_WORDS, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, pagesBefore, pagesOf, pagesWarning, savedStart, shownServerText, withPages, type McpAddSelection, type McpKindHere, type McpToolSays } from "./mcpAddReview.js";
 import { mcpFullPlaces } from "./mcpExecutablePin.js";
 import { mcpConfigForEveryFolder, prepareMcpYes, sameMcpReview, standingMcpYes, type McpReviewTarget, type McpToolsRead, type McpYes } from "./mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "./mcpScopes.js";
-import { nativeMcpToolName } from "./nativeMcpClient.js";
+import { nativeMcpToolName, type NativeMcpCatalogTool } from "./nativeMcpClient.js";
 
 const MINUTES = 10, MOST = 20;
 export interface McpLook {
@@ -132,27 +133,32 @@ export async function planShown({ target, keys, again }: McpLook) {
 /* ---- what the person reads, and the yes ---- */
 
 const PAGE_KINDS = ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"] as const;
-export interface McpKindHere { readonly kind: ActionClass; readonly then: "runs" | "asks" | "tried-out"; readonly people: number }
-/** What a call of each kind meets in this folder, from the function that every call goes through, and how many people have to say yes. */
+/** What a call of each kind meets in this folder, from the function that every call goes through, and how many people have to say yes. A folder where nothing was asked yet counts by the rules that the first question writes. */
 export function mcpKindsHere(workspace: string, kinds: readonly ActionClass[]): McpKindHere[] {
   const modeOf = actionPolicyMode(workspace);
-  let policy: ReturnType<typeof loadVerifiedApprovalPolicy>["policy"] = null;
-  try { ({ policy } = loadVerifiedApprovalPolicy(workspace)); } catch { /* A number that is not signed is not shown. */ }
+  let policy: ReturnType<typeof rulesInForce>["approvals"] = null;
+  try { policy = rulesInForce(workspace).approvals; } catch { /* A number that is not signed is not shown. */ }
   return kinds.map(kind => {
     const runs = (approved: boolean) => modeOf({ name: "mcp", agentId: "default", actionClass: kind, requestedMode: "EXECUTE", approved }) === "EXECUTE";
     return { kind, then: runs(false) ? "runs" : runs(true) ? "asks" : "tried-out", people: policy ? approvalRuleForAction(policy, kind).requiredApprovals : 1 };
   });
 }
 
+/** Whether fewer people work here than the careful kind asks, under rules of their own. In regulated work and under an organisation's rules nothing begins lighter. */
+export function tooFewHere(workspace: string): boolean {
+  const rules = rulesInForce(workspace), rule = rules.approvals === null ? null : approvalRuleForAction(rules.approvals, MCP_ADD_DEFAULT_CLASS);
+  const here = rule === null ? null : peopleWho(rules, rule);
+  return here !== null && here < rule!.requiredApprovals && rules.organisation.state === "none" && ordinaryWorkspace(workspace);
+}
 /**
  * How AMC treats a tool until the person chooses something else: the careful kind, which wants two people in most folders. Where
  * fewer people may say yes, nobody could ever use such a tool, so it begins with the kind that asks one person before each call.
- * What the program says about itself never chooses.
+ * What the program says about itself never makes a kind lighter: a tool that can delete things begins with the careful one.
  */
-export function startingKind(workspace: string): ActionClass {
-  const rules = rulesInForce(workspace), [careful, small] = mcpKindsHere(workspace, [MCP_ADD_DEFAULT_CLASS, "WRITE_LOW"]);
-  const here = rules.approvals === null ? null : peopleWho(rules, approvalRuleForAction(rules.approvals, MCP_ADD_DEFAULT_CLASS));
-  return here !== null && here < careful!.people && small!.people < careful!.people && small!.then === "asks" ? "WRITE_LOW" : MCP_ADD_DEFAULT_CLASS;
+export function startingKind(workspace: string): (tool: Pick<NativeMcpCatalogTool, "annotations">) => ActionClass {
+  const [careful, small] = mcpKindsHere(workspace, [MCP_ADD_DEFAULT_CLASS, "WRITE_LOW"]);
+  const begins = small!.people < careful!.people && small!.then === "asks" && tooFewHere(workspace) ? "WRITE_LOW" : MCP_ADD_DEFAULT_CLASS;
+  return (tool) => lighterThanSaid(mcpToolSays(tool), begins) ? MCP_ADD_DEFAULT_CLASS : begins;
 }
 
 /** Saved for one person, and nothing changed: other tools would take away the yes of the other folders. */
@@ -166,19 +172,18 @@ export function toolsShown(look: McpLook) {
   const tools = catalog.tools.filter(tool => tool.resourceOperation === undefined).map(tool => {
     const { words, args } = mcpToolWarnings(tool), grant = grants.find(one => one.name === tool.name);
     return { name: shownServerText(tool.name, 128), says: mcpToolSays(tool), words: shownServerText(tool.description, 600), warning: plain(words), argsWarning: plain(args),
-      canAllow: !hasHiddenCharacters(tool.name), allowed: pin !== undefined && grant !== undefined, isNew: pin !== undefined && !before.has(tool.name), kind: grant?.actionClass ?? begins, ...(changed.has(tool.name) ? { changed: changed.get(tool.name) } : {}) };
+      canAllow: !hasHiddenCharacters(tool.name), allowed: pin !== undefined && grant !== undefined, isNew: pin !== undefined && !before.has(tool.name), kind: grant?.actionClass ?? begins(tool), ...(changed.has(tool.name) ? { changed: changed.get(tool.name) } : {}) };
   });
   const chosen = new Set(tools.map(({ kind }) => kind)), all = mcpKindsHere(look.target.workspace, [...new Set<ActionClass>([...PAGE_KINDS, ...chosen])]), says = catalog.instructions?.text;
   // A kind that never calls the program helps nobody while another one asks. Where no kind calls it, a person can still try it out.
   const kinds = all.some(({ then }) => then !== "tried-out") ? all.filter(({ kind, then }) => then !== "tried-out" || chosen.has(kind)) : all;
-  return { seen: catalog.digest, tools, kinds, fixed: standingOf(look) !== undefined, already: look.again?.allowed === true && standingOf(look) !== undefined,
+  return { seen: catalog.digest, tools, kinds, ...(tooFewHere(look.target.workspace) ? { alone: true } : {}), fixed: standingOf(look) !== undefined, already: look.again?.allowed === true && standingOf(look) !== undefined,
     ...(pin !== undefined && !changes ? { sameTools: true } : {}), ...(changes ? { changes: { gone: changes.removed.map(name => shownServerText(name, 128)), notes: changes.notes } } : {}),
     ...(look.target.config.server.sampling === true ? { asksAi: true } : {}), ...(pagesOf(catalog) > 0 ? { pages: { count: pagesOf(catalog), names: catalog.resources.slice(0, 5).map(({ name }) => shownServerText(name, 80)), allowed: pagesBefore(look.target.scope, look.again), warning: plain(pagesWarning(catalog)) } } : {}), ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
 }
 
 export interface McpTick { readonly name: string; readonly kind: ActionClass; readonly sure?: boolean | undefined }
-const TREAT = { READ_ONLY: "reading", WRITE_LOW: "a small change" } as Readonly<Partial<Record<ActionClass, string>>>;
-const lighterWords = (says: McpToolSays, kind: ActionClass): string => `This tool says that it ${says === "deletes" ? "can delete" : "changes"} things. I treat it as ${TREAT[kind] ?? "less"} all the same.`;
+const lighterWords = (says: McpToolSays, kind: ActionClass): string => `This tool says that it ${says === "deletes" ? "can delete" : "changes"} things. I treat it as ${KIND_WORDS[kind]} all the same.`;
 
 /** The yes to exactly these tools. Everything that is wrong with it is said before anything is written. */
 /** `pages`: the tick for reading its pages. Left out, it stays as it was. */

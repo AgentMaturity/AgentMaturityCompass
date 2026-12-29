@@ -6,7 +6,6 @@ import { reviewAndAllowMcpServer, signInAtTerminal } from "./mcpAddReviewCli.js"
 import { registerMcpBringCommand } from "./mcpBringCli.js";
 import { MCP_NOT_RECORDED, mcpServiceOf, signInMcpByName, switchMcpEverywhereByName, switchMcpOffByName, switchMcpOnByName } from "./mcpByName.js";
 import { checkMcpServer, type McpCheck } from "./mcpCheck.js";
-import { startingKind } from "./mcpLook.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
 import { planMcpSignOut } from "./mcpSignOut.js";
@@ -40,7 +39,7 @@ export function registerMcpDailyCommands(mcp: Command): void {
         }
         if (config.server.transport !== "streamable-http" && opts.json !== true) console.error("This program runs with your rights. It can read files outside this folder and use the network.");
         await reviewAndAllowMcpServer({ workspace, dirs, scope, path, config, only: otherTools || !pin ? opts.tool : undefined, ...(opts.pages === true ? { pages: true } : {}),
-          actionClass: opts.actionClass ?? startingKind(workspace), ...(opts.actionClass === undefined ? { kinds: grants } : {}), yes: opts.yes === true, json: opts.json === true,
+          ...(opts.actionClass === undefined ? { kinds: grants } : { actionClass: opts.actionClass }), yes: opts.yes === true, json: opts.json === true,
           // Who said yes to a package runner once has read what that means. The warning stands there each time.
           allowUnpinned: opts.allowUnpinned === true || pin?.launch?.kind === "acknowledged-unpinned", allowUnchangedSubset: pin?.allowUnchangedSubset === true,
           ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { ...saved, allowed: here === "allowed", asSaved, here } });

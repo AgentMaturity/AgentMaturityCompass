@@ -35,7 +35,7 @@ function row(add, tool, i) {
 }
 
 export function toolsScreen(add, mcp) {
-  const { tools, kinds, fixed, already, pages, instructions, changes, sameTools, asksAi } = add.seen, staysOff = mcp?.servers.some(({ scope, id, use }) => use === "unknown" || (use === "nowhere" && `${scope}:${id}` === add.full)), chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
+  const { tools, kinds, fixed, already, pages, instructions, changes, sameTools, asksAi, alone } = add.seen, staysOff = mcp?.servers.some(({ scope, id, use }) => use === "unknown" || (use === "nowhere" && `${scope}:${id}` === add.full)), chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
   const open = tools.filter(({ canAllow }) => canAllow).length, used = new Set(tools.map((tool, i) => kindOf(add, tool, i)));
   const home = `./integrations?view=servers${add.saved ? `&name=${encodeURIComponent(add.full)}` : ""}`;
   return html`<a class="l-back" href="${home}">${ico("back")} ${add.saved ? add.id : "Tool programs"}</a>
@@ -51,7 +51,8 @@ export function toolsScreen(add, mcp) {
       ${pages && html`<p>${box("pages", add.marks.pages ?? pages.allowed, `The AI may read the pages that this program offers (${pages.count}).`, fixed)}</p>
         <p>${pages.names.length > 0 && `Such as ${pages.names.join(", ")}. `}In a chat you can take a page into your message.${fixed && !pages.allowed ? " You did not allow them." : ""}</p>
         ${pages.warning && html`<p><b>Careful with the names of its pages.</b> AMC found: ${pages.warning}</p>`}`}
-      ${kinds.some(({ kind, people, then }) => used.has(kind) && then === "asks" && people > 1) && html`<p>Some of these need a yes from more than one person in this folder. An owner can change that in the <a href="./house-rules">house rules</a>.</p>`}
+      ${alone ? kinds.some(({ people, then }) => then === "asks" && people > 1) && html`<p>“Asks two people” means here: you work alone, so such a call waits for a second yes that nobody can give. At the first call AMC offers you a paper, and with it your own yes is enough.</p>`
+        : kinds.some(({ kind, people, then }) => used.has(kind) && then === "asks" && people > 1) && html`<p>Some of these need a yes from more than one person in this folder. An owner can change that in the <a href="./house-rules">house rules</a>.</p>`}
       ${asksAi && html`<p>This program may also ask your AI in a terminal chat. AMC shows you each request first.</p>`}
       ${!already && (tools.length > 0 || pages) && html`<p>${staysOff ? `${add.id} stays off after your yes, and its page says why.` : `After your yes, each new chat in this folder starts ${add.id}. You can switch it off on its page.`} Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.</p>`}
       <div class="actions">${already || tools.length === 0 && !pages ? btn("See your tool programs", { to: home, go: true }) : html`<button type="submit" class="btn go">${fixed ? "Allow them here too" : "Allow these tools"}</button>
