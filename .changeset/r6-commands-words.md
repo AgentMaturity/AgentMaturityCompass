@@ -8,6 +8,6 @@
 
 **AMC says what to do next.** The terminal says in words which rule or hook stopped a step. When a command fails and prints the name of a value that commands do not get, such as `DATABASE_URL`, or cannot start a server, the chat names the setting and leads there.
 
-**Files that a hook keeps away** stay away from every tool that opens files, and from a file that you name with `@` or with `amc ask --file`. AMC tells you which one it left out.
+**Files that a hook keeps away** stay away from every tool that opens files, and from a file that you name with `@`, or in `amc ask` with `--file` or `--image`. AMC tells you which one it left out.
 
 **Goals in the terminal.** When rules let the checks run without a question, `/goal` runs them once before the AI begins. If they pass already, you can name another check. At the end AMC says when the AI changed nothing. After an answer whose helpers could only read, no check runs.
