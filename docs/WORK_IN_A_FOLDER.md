@@ -23,6 +23,8 @@ In the browser, press **Way of working** below the box.
 
 In the terminal chat, `/mode` changes the way.
 
+Under a plan, **Do it** begins the work, and the AI still asks before each change. **Do it, and all small changes** lets it change files by itself in this chat. In a folder with more than one owner, an owner allows small changes first.
+
 When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends. **Always, in this folder** makes a rule for it, and **Yes, and tell it …** gives the AI a sentence with your yes. In the terminal chat, the line under the question names every key that works, and `?` explains each one. [More about approvals](APPROVALS.md).
 
 ## Commands
@@ -67,14 +69,16 @@ In the terminal chat, type `f` at the question. With `/add-dir ../api` you open 
 | See and stop a command in the background | The line under the last answer, such as **1 command runs in the background** | The AI lists and stops them when you ask |
 | Run your tests | **Run my checks** on that page. In a folder without checks, **Pro** shows it, and AMC looks for some | `/checks` |
 | Commit | **Commit these files…** | `/commit` |
-| Prepare a pull request | **Prepare a pull request…**, with **Pro** on | `/pr` |
-| Send your branch to GitHub or GitLab | **Send my branch…**, with **Pro** on | `/pr send` |
+| Prepare a pull request | **Prepare a pull request…** on that page | `/pr` |
+| Send your branch to GitHub or GitLab | **Send my branch…** on that page | `/pr send` |
+
+In Simple, the last two stand behind the line **Send your work to GitHub or GitLab**. Press it to open them.
 
 In the terminal chat you can also go on from an earlier answer. `/fork 3` starts a copy of the chat that ends after answer 3, and your files stay as they are. The first chat stays as it is, and `/fork cancel` goes back to it.
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did.
 
-AMC sends your branch when an owner presses that button. You read the server, the owner, the repository and the branch first. Then you give your password, or type `send` in the terminal. An AI cannot start this. [How AMC sends a branch](AGENT_LOOP_CONTINUITY.md#send-your-branch).
+AMC sends your branch when an owner presses that button. You read the server, the owner, the repository and the branch first. Then you give your password, or type `send` in the terminal. After that the page names the server, the repository, the branch and its latest commit. An AI cannot start this. [How AMC sends a branch](AGENT_LOOP_CONTINUITY.md#send-your-branch).
 
 ## Work in a copy of the folder
 
@@ -91,7 +95,7 @@ On the page, the last three steps need the password of an owner.
 
 The copy starts from the last commit, on a Git branch of its own such as `amc/new-prices`. Your open changes stay in your folder. In a copy the AI reads, searches and changes files, and it asks you as usual. **Small changes without a question** counts there too. It runs no commands, tool programs or helpers there. Your checks and a pull request need a chat of the folder itself. On the page you can choose a [set-up](HELPERS.md#save-a-set-up-under-a-name) for such a chat. A set-up without files takes the chat out of the copy, and AMC says so.
 
-Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. What your folder holds already, with the same words, is no change for it. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
+Taking over puts the changes into your folder as open changes. You look at them and commit them as you like. When there are several files, the page shows a tick at each one. Take the tick away, and the file stays in the copy. AMC offers it again the next time. What your folder holds already, with the same words, is no change for it. When your folder changed in the same places, AMC changes nothing and names the files. A file that usually holds keys, such as `.env`, stays in the copy.
 
 AMC removes a copy only when every change in it is in a commit, or you took it over into your folder, or your folder holds the same words. Before you say yes, AMC names the files that your folder holds with other words by now. A file that Git leaves out, or that usually holds keys, keeps the copy until you move or delete it. The branch stays, and `git merge amc/new-prices` still brings its work in. You can read the chat afterwards, and it does not go on. A folder holds 20 copies at most. The copies lie in `.agents/copies`, and Git leaves that place out.
 

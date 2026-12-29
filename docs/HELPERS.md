@@ -8,7 +8,9 @@ A helper is another AI that the AI of your chat sends out. Other programs call i
 2. Press the button with the sliders in the message bar.
 3. Switch on **May use helpers**. **Use for all new chats** keeps the choice.
 
-Then ask as usual, for example: "Send a helper through each part of this folder and tell me what is still open." The AI decides when it sends one out. The chat shows it as a step, **Asked a helper**, with the answer of the helper.
+Then ask as usual, for example: "Send a helper through each part of this folder and tell me what is still open." The AI decides when it sends one out. The chat shows it as a step: **Asks a helper** while it works, then **Asked a helper** with its answer.
+
+When you ask for a helper and the chat may not use one, a line under the answer says so. A button beside it leads to the switch.
 
 Usually helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. The [tool programs](NATIVE_MCP.md#on-and-off-in-a-folder) of the chat stay with the chat: a helper does not get them. A helper cannot send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra. The tokens and the cost that a chat shows are its own, and it says so when it had helpers. `amc usage` counts them too.
 
@@ -135,7 +137,9 @@ An owner opens **Settings**, **Helpers and schedules**, **Open Schedules**. **Pl
 
 Pro also sets the longest answer, the steps for one answer that reads files, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
 
-There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too.
+There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too. In a chat with one of your agents, the plan asks that agent and names it.
+
+The first plan of a folder needs three steps. The page **Schedules** shows them in order: confirm the key of the folder, copy one file to a safe place, choose the times. Your question waits there meanwhile, and the form opens by itself.
 
 ### A plan that reads files
 
@@ -149,7 +153,9 @@ The plan counts for the tools that this folder has when you sign. If an owner ch
 
 ### The list
 
-Each plan shows its next time and its answers. **Open the chat** leads to the answer. It is a chat like any other and stays as long.
+Each plan shows its next time and its answers. **Open the chat** leads to the answer. The chat says "AMC asked this by itself, by your plan.", and the list of chats marks it with **Your plan**. It stays as long as any other chat.
+
+To go on from an answer, write below it. AMC begins a new chat with the question and the answer. The chat of the plan stays as it is. In the new chat AMC asks you before a step, as in every chat.
 
 - **Pause** stops it until you press **Go on** and type your password. If a time passed meanwhile, it then asks once.
 - **Start now** asks at once. That counts as one of the times.
@@ -290,6 +296,8 @@ Pro also sets how long the notes of this agent last. Notes are the lessons that 
 ## Work towards a goal in a chat
 
 Open a chat on the page **Chat** and choose **A folder** under **What it may use**. Type `/goal` and what should be true at the end, for example `/goal all tests pass`. A box names the checks of this folder and asks how many rounds are allowed: 3, 5, 10 or 20. Your press starts the first round.
+
+You can also type `/` and choose **Work until the checks pass**. An example then stands in the field, and what you type takes its place. When the folder has no check yet, **Find checks for this project** leads to the place for them. **Back to the chat** leads back, and your goal still stands in the field.
 
 AMC sends your goal to the AI. After each answer that changed files, AMC itself runs the checks. When one fails, AMC sends the next message for you, and the message says so. The goal is reached only when the checks passed. What the AI says about it does not count. A check can use files that the AI changed, so read **What changed** before you rely on the work.
 

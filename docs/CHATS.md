@@ -41,7 +41,7 @@ The list shows the chats with your own agents too. The name of the agent stands 
 
 You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. **Mark all as read** beside it takes every dot away at once. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
 
-When you come back after your computer slept, or after the page was out of sight, AMC looks once at all chats and says in one line what you missed, for example "While you were away: 1 answer is ready. 1 chat waits for you." The Mac app sends its notices for that time too, if you have them on.
+When you come back after your computer slept, or after the page was out of sight, AMC looks once at all chats and says in one line what you missed, for example "While you were away: 1 answer is ready. 1 chat waits for you." What a plan or one of your agents answered counts too. The Mac app sends its notices for that time too, if you have them on.
 
 ## See where the work stands
 
@@ -61,11 +61,13 @@ Hold Cmd on a Mac, or Ctrl elsewhere, and press a chat in the list: it opens in 
 
 ## Tidy many chats
 
-Press **Tidy** above the list. Every chat gets a box to tick. **Tick what is older than 30 days** ticks the chats that nobody used for that long, without the pinned ones. A line below the list says how many you ticked, and what you can do with them:
+Press **Tidy** above the list. Every chat gets a box to tick, with its name beside it. **Tick what is older than 30 days** ticks the chats that nobody used for that long, without the pinned ones. A line below the list says how many you ticked, and what you can do with them:
 
 - **Put away** takes them out of the list. The next message brings each one back.
 - **Close for good** ends them, after a question. This makes room when you have 2,000 chats. The message that says so has the button **Choose chats to close**: it ticks the oldest chats that you put away.
 - **Delete the words** deletes them as [below](#delete-a-chat), after a question with the number.
+
+When you close or delete more than one, the question lists their names.
 
 AMC takes one chat after the other and says how far it is. You can stop in between, also by closing the box: what is done stays done, the rest stays as it was. A chat that AMC has to keep does not stop the others. At the end AMC names it, with the reason. After deleting it also names the chats of your list that can still hold the same words, because one was copied from the other, or says that there is one that you cannot tick.
 
@@ -79,6 +81,7 @@ A chat can go on in a copy that has everything: your words, your pictures, the a
 
 - On the page: open the menu of the chat and choose **New chat from here**.
 - When you change how the AI works in this chat, your next question goes on in a copy.
+- When you change an earlier question, a new chat opens beside the old one. The changed question is its name. A name that you gave stays.
 - When you allow commands, a web page or another folder that the AI asked for, the chat goes on by itself in a copy. The copy takes its place in the list.
 - A chat can get too long for AMC to open. From half of that length on, a line above the box says so and offers **Go on in a copy**. The copy has all that was said, and its record is much shorter. A chat that is full already offers the same when you open it.
 - When an owner changed which tools an AI may use in this folder, a chat that began before cannot go on. **Go on under the new rules** stands in its message bar at once, also when the change was made in another window or in the terminal. The copy takes the place of the old chat in the list and has the tools of a new chat. When a set-up or you left a tool out for the old chat, it stays out, and the chat says so. In a regulated folder the copy keeps the tools that the old chat had. A message that AMC did not send because of the new rules keeps its words and goes out in the copy. The signed record of the copy names both lists of tools.
@@ -139,7 +142,7 @@ To delete the words of one chat, AMC moves the records up to its last one into t
 
 Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
 
-Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
+Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. When you open the address of a private chat that has ended, AMC says that its words are gone. Only you read that. Everybody else reads that the chat was not found. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
 The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. A private chat with GPT has no summary of the thinking. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. The terminal copies no private chat: `amc chat`, `/resume`, `amc session open` and `amc ask --from` say so and copy nothing.
 
@@ -164,7 +167,7 @@ A search looks for about three seconds. When there are more chats, press **Go on
 
 ## Chats of the terminal on the page
 
-The list on the page also shows the chats that you began in the terminal, with **Terminal** in the second line. They come a moment after the others, because AMC reads and checks the whole record for them. Press one to read it, with its steps.
+The list on the page also shows the chats that you began in the terminal, with **Terminal** in the second line. They come a moment after the others, because AMC reads and checks the whole record for them. A name that you gave in the terminal stands here too. Press one to read it, with its steps.
 
 **Go on here** copies the chat into a new chat of the page, for the same AI. Steps and pictures go along as in every [copy](#copy-a-whole-chat). The one in the terminal stays as it is and leaves the list, and the pin goes along. **Copy the command for the terminal** gives you `amc session open` with the number, to go on there.
 
@@ -174,7 +177,7 @@ AMC copies nothing, and says why, when the chat is still open in a terminal, whe
 
 When you delete the words of the copy, the chat of the terminal comes back into the list: it holds the same words. Delete it with `amc session delete`.
 
-In a workspace with several accounts the page shows no chats of the terminal, also not to an owner. Their record does not say who wrote them. An account that was switched off counts too. Without an account they stand only in the terminal too.
+In a workspace with several accounts the page shows no chats of the terminal, also not to an owner. Their record does not say who wrote them. When you give such a chat a name, the terminal says that it stands only there. An account that was switched off counts too. Without an account they stand only in the terminal too.
 
 ## Your chats in the terminal
 

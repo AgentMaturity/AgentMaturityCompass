@@ -44,6 +44,8 @@ Write "Remember that I work in Hamburg." in a chat. Under your question AMC asks
 - "Only in this folder" adds one line to `AGENTS.local.md`, the file for this copy of the folder. An owner sees it, in a chat with a folder. [What this folder tells the AI](FOLDER_INSTRUCTIONS.md) explains the file.
 - "No" keeps nothing. AMC does not ask again for this message.
 
+The question waits for you. It is still there after you load the page again or come back from another page in the same window.
+
 For this, the page looks at the first words of the message that you typed: "Remember that", "Remember:", "From now on", "Merk dir:", "Merk dir, dass", "Ab jetzt" and words like them. It looks at no answer, no file and no message from a helper, no AI decides about it, and nothing goes out for it.
 
 In the terminal chat, type `/remember I work in Hamburg.` and AMC asks the same.

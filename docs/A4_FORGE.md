@@ -17,7 +17,7 @@ AMC keeps a signed project history. Each approval names the exact version someon
 
 On **Home**, choose **Give an agent a job**. You can also open **Agents** and choose **New agent**. An owner or operator can write the job or open the list of ideas beside the suggestions.
 
-To start from Chat, open the menu of the chat and choose **Make an agent from this chat**, or open **More** under an answer and choose **Let an agent do this**. AMC puts what you wrote into the job. Change it, give the agent a name and choose **Make the plan**. No AI gets these words. Notes about folders and skills give no access.
+To start from Chat, open the menu of the chat and choose **Make an agent from this chat**, or open **More** under an answer and choose **Let an agent do this**. When you write that you want an agent, **Make an agent from this** stands under the answer. AMC puts what you wrote into the job. Change it, give the agent a name and choose **Make the plan**. No AI gets these words. Notes about folders and skills give no access.
 
 The plan opens beside the chat with the job, what the agent may use, its rules and its tests. Answer the short questions there, or choose **I do not know yet**. When all is said, choose **Write the plan**. **Open the plan** shows the whole page. To see a plan again while it is being made, choose it in Chat under **Which AI should answer?**, in the group **Your agents**.
 
