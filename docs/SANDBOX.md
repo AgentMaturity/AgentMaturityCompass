@@ -406,9 +406,9 @@ No other name of your environment reaches a command unless an owner adds it.
 
 ### A value that your tests need
 
-Many projects need a value such as `DATABASE_URL`, and the usual `.env` is closed for the commands of an AI. An owner names it:
+Many projects need a value such as `DATABASE_URL`, and the usual `.env` is closed for the commands of an AI. When a command fails and it or its output names a value that AMC has and commands do not get, the chat says so. An owner names it:
 
-- on the page **What an AI may do**, with Pro on, in the row **Run commands** under **Values for commands**, or
+- on the page **What an AI may do**, with Pro on, in the row **Run commands** under **Values for commands** (the line in the chat leads there too), or
 - in the terminal chat: `/rules value DATABASE_URL`. `/rules remove DATABASE_URL` takes it away again.
 
 The signed list holds the name and never the value: `environmentNames: [DATABASE_URL]` in `nativeSandbox`. It needs `version: 4`.

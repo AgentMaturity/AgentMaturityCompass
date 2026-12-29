@@ -3,7 +3,7 @@
  * The list holds names and never a value. A command gets the value that stands where AMC runs, and AMC takes it out of what
  * the command prints (nativeSandboxPolicy.ts). No record, report or page holds it.
  */
-import { isAiKeyName, opensPasswordStore } from "../utils/providerKeys.js";
+import { NON_INTERACTIVE_ENV, isAiKeyName, opensPasswordStore } from "../utils/providerKeys.js";
 
 /** What AMC sets for each command itself, and names that choose the code, the settings, the keys or the way out of every program. */
 const EVERY_PROGRAM = new RegExp(`^(?:${["PATH", "HOME", "TMPDIR", "LANG", "PAGER", "IFS", "ENV", "PS4", "SHELLOPTS", "BASHOPTS", "BASH_ENV", "ZDOTDIR", "GCONV_PATH", "NODE_OPTIONS", "PYTHONSTARTUP", "PYTHONHOME",
@@ -39,3 +39,13 @@ export const valuesForChat = (names: readonly string[] | undefined, env: NodeJS.
   const values = commandValues(names, env);
   return Object.keys(values).length === 0 ? {} : { [FOR_CHAT]: JSON.stringify(values) };
 };
+
+/** What a shell sets for itself, and what AMC sets for each command. */
+const SET_ANYWAY: ReadonlySet<string> = new Set(["_", "PWD", "OLDPWD", "SHLVL", ...Object.keys(NON_INTERACTIVE_ENV)]);
+/** The places where a program or a shell reads its environment: `$NAME`, `process.env.NAME`, `os.environ["NAME"]`, `getenv("NAME")`. */
+const READ_THERE = /(?:\$\{?|\benv\.|\benv(?:iron)?\[["'`]|\bgetenv\(["']|\benviron\.get\(["'])(\w+)/g;
+/** The names in this text that have a value here and that an owner may let commands have. A word without "_", such as PORT, counts only where something reads it. Never a value. */
+export function namesWithValue(text: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const words = new Set(text.match(/\w+/g)), read = new Set([...text.matchAll(READ_THERE)].map(([, name]) => name));
+  return Object.keys(env).filter((name) => env[name] && (name.includes("_") ? words : read).has(name) && !SET_ANYWAY.has(name) && nameRefusal(name) === null).sort();
+}

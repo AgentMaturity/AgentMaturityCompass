@@ -180,6 +180,8 @@ export interface NativeTaskEvent {
   readonly allowed?: AllowedStep;
   /** On the result of a command that ended with another number than 0, when AMC knows what that means. The status stays "failed". */
   readonly ended?: import("../tools/commandEnd.js").CommandEnd;
+  /** On the result of a failed command: names in it that have a value where AMC runs, while commands do not get it. Never the value. */
+  readonly missed?: readonly string[];
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */

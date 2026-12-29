@@ -1,5 +1,7 @@
 import chalk from "chalk";
 import { wantedSites } from "../rules/commandSites.js";
+import { notGiven } from "../rules/fenceLimits.js";
+import { namesWithValue } from "../sandbox/commandNames.js";
 import { reachedList } from "../sandbox/egress/reachedList.js";
 import { siteOrGroup } from "../sandbox/egress/siteSets.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -63,12 +65,14 @@ export function callTarget(workspace: string, event: EvidenceEvent | undefined, 
   return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, max);
 }
 
+/** What the end of a command means, and the names in the command and its output that have a value where AMC runs. */
+interface FailedCommand { readonly end: CommandEnd | null; readonly names: readonly string[] }
 // An open chat is read again and again, and what a recorded end means does not change.
-const meanings = new Map<string, CommandEnd | null>();
+const meanings = new Map<string, FailedCommand>();
 const MAX_MEANINGS = 1_000;
 
-/** Takes the checked rows of a chat in their order. At the result of a command that ended with another number than 0 it says what that means, or null. */
-export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandEnd | null {
+/** Takes the checked rows of a chat in their order, and gives something at the result of a command that ended with another number than 0. */
+function failedCommands(workspace: string): (row: EvidenceEvent) => FailedCommand | null {
   const calls = new Map<unknown, EvidenceEvent>();
   return row => {
     if (row.event_type !== "tool/call" && row.event_type !== "tool/result") return null;
@@ -78,12 +82,27 @@ export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandE
     if (call === undefined || meta.outcome !== "ERROR" || typeof meta.exitCode !== "number" || meta.exitCode === 0) return null;
     const known = meanings.get(row.event_hash);
     if (known !== undefined) return known;
-    const read = readText(workspace, row), end = "text" in read ? commandEnd({ args: callArguments(workspace, call), exitCode: meta.exitCode, output: read.text }) : null;
-    meanings.set(row.event_hash, end);
+    const read = readText(workspace, row), args = callArguments(workspace, call);
+    if ("problem" in read) return null;
+    const failed = { end: commandEnd({ args, exitCode: meta.exitCode, output: read.text }), names: namesWithValue(`${String(args.command)}\n${read.text}`) };
+    meanings.set(row.event_hash, failed);
     if (meanings.size > MAX_MEANINGS) meanings.delete(meanings.keys().next().value!);
-    return end;
+    return failed;
   };
 }
+/** Takes the checked rows of a chat in their order. At the result of a command that ended with another number than 0 it says what that means, or null. */
+export function commandEnds(workspace: string): (row: EvidenceEvent) => CommandEnd | null {
+  const failed = failedCommands(workspace);
+  return row => failed(row)?.end ?? null;
+}
+/** The same for the names in a failed command that have a value where AMC runs, while commands do not get it. Never a value. */
+export function valuesMissed(workspace: string): (row: EvidenceEvent) => readonly string[] {
+  const failed = failedCommands(workspace);
+  return row => notGiven(workspace, failed(row)?.names ?? []);
+}
+/** One line for each of these names, for a person at a terminal. */
+export const missedLines = (names: readonly string[]): string[] =>
+  names.map(name => `${name} has a value here, but commands do not get it. An owner changes that in the chat: /rules value ${name}`);
 
 /** First non-empty line of a result, and how many more lines it had. */
 function firstLine(text: string): string {
@@ -114,7 +133,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
     for (const event of events) if (event.event_type === "turn/start") turn = extractEnvelope(event.meta_json)?.turn ?? null;
     if (turn === null) return [];
     const current = events.filter(event => extractEnvelope(event.meta_json)?.turn === turn);
-    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>(), ends = commandEnds(workspace), ended = new Map<string, CommandEnd>();
+    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>(), ends = commandEnds(workspace), missed = valuesMissed(workspace), ended = new Map<string, CommandEnd>();
     for (const event of current) {
       const end = ends(event);
       if (end !== null) ended.set(event.id, end);
@@ -149,7 +168,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
       return `  ${chalk.red("✗")} ${head} · ${word}: ${exit}${firstLine(text)}${spill}`;
     });
-    lines.push(...closedSites(workspace, sessionId, current));
+    lines.push(...closedSites(workspace, sessionId, current), ...missedLines([...new Set(current.flatMap(missed))]));
     if (results.length > MAX_RESULTS) lines.unshift(chalk.dim(`  (${results.length - MAX_RESULTS} earlier tool calls in this turn not shown; /inspect lists them)`));
     return lines;
   } catch (error) {
