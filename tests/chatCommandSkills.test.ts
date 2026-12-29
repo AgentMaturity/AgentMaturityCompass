@@ -74,3 +74,16 @@ test("/hooks says that a hook waits, what it does and when a change counts", asy
   expect(said).toContain("Until somebody does, AMC refuses every action of an AI in this folder.");
   expect([said.includes(HOOKS_COUNT), problems]).toEqual([true, []]);
 }, 60_000);
+
+test("help lists ready skills and counts waiting and changed skills", async () => {
+  const desk = await import("../src/skills/skillDesk.js");
+  const original = desk.listSkills(at.project);
+  const skills = ["waiting", "changed", "refused", "refused", "ready"].map(state => ({ ...original.skills[0], state, start: state === "ready" ? "/read" : null }));
+  const list = vi.spyOn(desk, "listSkills").mockReturnValue({ ...original, skills } as ReturnType<typeof desk.listSkills>);
+  try {
+    const { said, questions } = await chat("/help");
+    expect(said).toContain("Your skills: /read");
+    expect(said).toContain("Skills: 2 wait for you. /skills waiting shows them.");
+    expect(questions).toEqual([]);
+  } finally { list.mockRestore(); }
+});
