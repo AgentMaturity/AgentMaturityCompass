@@ -74,6 +74,22 @@ export function abilitiesOf(provider: string, model: string): ModelAbilities | n
 export const CUT_THE_ANSWER: readonly string[] = ["ollama", "lmstudio", "llamacpp"];
 /** AMC's own words and tools take about 3,000 tokens, so a chat needs at least this much. In less, AMC would shorten it after every answer. */
 export const ROOM_FOR_A_CHAT = 8192;
+/** Upper bound of ai.memory-size, also for a cached answer from a model server. */
+export const MAX_LOCAL_WINDOW = 10_000_000;
+export interface OllamaWindow {
+  readonly model?: string | undefined;
+  readonly contextWindow?: string | undefined;
+  readonly compaction?: { readonly contextWindowTokens?: number | null | undefined } | undefined;
+}
+
+/** The size that this chat began with, else the one that the server reports: an older chat without a size forgets its beginning in silence otherwise. */
+export function ollamaWindow(options: OllamaWindow): number {
+  const chosen = options.contextWindow ?? options.compaction?.contextWindowTokens;
+  if (chosen !== undefined && chosen !== null) return Number(chosen);
+  const reads = abilitiesOf("ollama", options.model ?? "")?.reads ?? 0;
+  return reads <= MAX_LOCAL_WINDOW ? reads : 0;
+}
+
 const MORE_ROOM: Readonly<Record<string, string>> = {
   ollama: "Choose a model that can hold more.",
   lmstudio: "In LM Studio, load the model again with a context length of 16384 or more.",
