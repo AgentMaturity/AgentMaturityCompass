@@ -145,5 +145,6 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
   // `--fork-from` begins like a new chat with the words of the old one.
   if (options.session === undefined && options.asBegun !== true) return { options, saved: null, copy: false, words: null };
   const opening = settings?.provider === undefined ? { options, saved: settings, copy: false, words: null } : withNamedAi(options, settings, settings.provider, workspace, sessionId);
-  return opening.copy || options.session === undefined || settings === null ? { ...opening, saved: kept(opening.saved) } : { ...opening, words: `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
+  const words = opening.copy || options.session === undefined || settings === null ? opening.words : `Continuing ${nameOf(workspace, sessionId)} with its original settings.`;
+  return { ...opening, saved: kept(opening.saved), words };
 }
