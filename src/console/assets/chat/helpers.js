@@ -48,8 +48,13 @@ const content = canStop => last.list?.length ? html`<details class="c-work"${las
 export const helpers = ({ task, readOnly }, turn) => task && !task.helperId && !task.terminal && sentHelpers(turn) && html`<div id="c-helpers">${
   last.of === keyOf(task) && content(!readOnly)}</div>`;
 
-/** What people write when they want a helper. In a text about programs, "a helper function" is something else. */
-const WANTS = /\b(?:use|ask|start|send|give|get|call|have|let|with)\b[^.?!\n]{0,30}\b(?:helpers?|sub-?agents?)\b(?! (?:function|method|class|module|file|script|library|component|type|text))/i;
+/** What people write when they want a helper of the AI: a request to use one, or the word of programmers. Helpers of a summer party are
+ *  something else, and so is "a helper function". */
+const NO_CODE = /(?! (?:function|method|class|module|file|script|library|component|type|text))/, MANY = "(?:(?:an?|one|two|three|four|five|some|several|your|\\d+) )?";
+const WANTS = new RegExp([
+  `(?:^|[.?!:;,\\n]\\s*|\\b(?:please|and|then|you|you to) )(?:use|start|send(?: out)?|ask|let|work with) ${MANY}(?:new )?helpers?\\b${NO_CODE.source}`,
+  `\\b(?:use|start|send|ask|let|with|by)\\b[^.?!\\n]{0,30}\\bsub-?agents?\\b${NO_CODE.source}`
+].join("|"), "i");
 /** Under an answer to such words, when no helper worked because the AI may use none in this chat. */
 export const noHelper = ({ task, readOnly }, turn) => turn.say && task && !readOnly && !task.helperId && !task.terminal && !task.trial && !task.queue && !sentHelpers(turn)
   && task.settings?.["chat.helpers"] !== true && WANTS.test(turn.you) && html`<p class="c-note">${ico("agents", 18)}<span>No helper worked on this. ${task.tools === "workspace"

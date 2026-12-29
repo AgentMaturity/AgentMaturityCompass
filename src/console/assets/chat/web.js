@@ -30,8 +30,13 @@ export function changeWeb(api, web) {
     html`${btn("Use the web", { act: "web-on" })}${btn("Not now", { act: "amc-shut", quiet: true })}`);
 }
 
-/** What people write when something shall be looked up. AMC reads the words of the question for this line, and no AI gets anything for it. */
-const LOOK_UP = /\b(?:look (?:(?:it|this|that|them) )?up|google|search (?:the )?(?:web|internet)|(?:search|look|check|find|read)\b[^.?!\n]{0,60}\b(?:online|(?:on|in) the (?:web|internet))|(?:latest|today's) news)\b|\b(?:such|schau|sieh|recherchier|google)[a-zäöü]*\b[^.?!\n]{0,60}\b(?:im (?:web|netz|internet)|online)\b/i;
+/** What people write when something shall be looked up. AMC reads the words of the question for this line, and no AI gets anything for it.
+ *  "Google" is also a name ("a Google Doc"), and "online" a word before others ("our online shop"): neither asks for a search. */
+const LOOK_UP = new RegExp([
+  /\b(?:look (?:it|this|that|them) up|look up(?! (?:to|at)\b)|google (?:it|this|that|them|whether|if|what|who|when|where|how)|(?:search|look|check) online)\b/,
+  /\b(?:search (?:the )?(?:web|internet)|(?:search|look|check|find|read)\b[^.?!\n]{0,60}\b(?:on|in) the (?:web|internet)|the latest news|today's news)\b/,
+  /\b(?:search|look|check|find|such|schau|sieh|recherchier|google)[a-zäöü]*\b[^.?!\n]{0,60}\b(?:im (?:web|netz|internet)\b|online(?=\s*(?:[,.;:?!)]|$)))/
+].map(({ source }) => source).join("|"), "i");
 /** Steps that stay in the folder. Any other one can have reached a web page. */
 const HERE = /^(?:fs\.\w+|ls|glob|grep|todo|plan|plan_exit|skill\.load|amc_look|ask_user|folder_read)$/;
 /** Under an answer to such a question, when the AI did not search. */
