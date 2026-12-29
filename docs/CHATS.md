@@ -200,7 +200,7 @@ In place of the letters you can type the name, or words from it. When two chats 
 
 A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
 
-`amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer broke off. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it.
+`amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it.
 
 AMC shows you the browser chats of the account that has the same name as your account on this computer. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
 

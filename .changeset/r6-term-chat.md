@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-`amc chat --continue` opens your newest chat, also when its window was closed in the middle of an answer. AMC then says that this answer broke off, and your next question goes on. While another window has the chat open, you can take a copy of it, or the chat before it. A copy names the chat that it comes from, so `/rewind` and `/fork` lead you to earlier answers too.
+`amc chat --continue` opens your newest chat, also when its window was closed in the middle of an answer. AMC then says that this answer is not complete, and your next question goes on. While another window has the chat open, you can take a copy of it, or the chat before it. A copy names the chat that it comes from, so `/rewind` and `/fork` lead you to earlier answers too.
 
 The terminal chat shows the commands that fit while you type `/`. The arrow keys choose one, Tab takes it, Enter sends it, and Esc closes the list. `exit` and `quit` alone leave the chat. The line in which you write names the way of working, for example `you (plan)>`.
 
