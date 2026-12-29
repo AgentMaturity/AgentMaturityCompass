@@ -15,7 +15,7 @@ import { chatCopyFor } from "../nativeChatCopies.js";
 import { assertMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { droppedPath } from "../nativeChatFiles.js";
-import { attachMentionedFiles, readBounded } from "../nativeChatInput.js";
+import { attachAllowedFiles, readBounded } from "../nativeChatInput.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { size } from "./context.js";
 
@@ -149,10 +149,10 @@ function goOn({ own, say }: ChatCommandView, path: string): void {
 }
 
 /** A short form that the person wrote. The rules for a file behind @ hold here too; AMC's own drafts are the exception. */
-function fromFile(chat: ChatCommandView, sessionId: string, name: string): void {
+async function fromFile(chat: ChatCommandView, sessionId: string, name: string): Promise<void> {
   const { workspace, say, error } = chat, path = resolve(workspace, name);
   if (!DRAFT.test(placeOf(workspace, path) ?? "")) {
-    const { notes, pictures } = attachMentionedFiles(workspace, `@"${name}"`);
+    const { notes, pictures } = await attachAllowedFiles(workspace, workspace, `@"${name}"`, [], undefined, chat.agentId);
     if (pictures.length > 0 || name.endsWith("/")) { error(`A short form is a text file. ${NOTHING}`); return; }
     if (!notes[0]?.startsWith("Attached ")) { error(`${notes[0] ?? `There is no file ${escapeTerminalControls(name)} in this folder.`} ${NOTHING}`); return; }
   }
@@ -212,7 +212,7 @@ export const compact: ChatCommand = {
     const { sessionId } = chat;
     if (sessionId === null || chat.copyWaits) throw new Error("This chat goes on in a copy with your next question. Ask it first.");
     if (words === "parts") await parts(chat, sessionId);
-    else if (/^@("[^"\n]+"|[^\s"]+)$/.test(words)) fromFile(chat, sessionId, words.slice(1).replaceAll("\"", ""));
+    else if (/^@("[^"\n]+"|[^\s"]+)$/.test(words)) await fromFile(chat, sessionId, words.slice(1).replaceAll("\"", ""));
     else await byTheAi(chat, sessionId, words);
   }
 };
