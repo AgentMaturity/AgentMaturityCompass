@@ -5,17 +5,27 @@ import { btn, cmd } from "../look/kit.js";
 import { back, facts, group, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { known } from "../chat/ais.js";
+import { agentName } from "../chat/taskAddress.js";
 import { allView } from "./all.js";
 import { aiName, costWords, dayWords, every, filesWords, HOURS, KINDS, WEEKDAYS, whenWords } from "./facts.js";
 
 const STATES = { on: "On", paused: "Paused", asking: "Asking now", over: "Finished", failed: "Stopped", look: "Look at it" };
+/** Before the first plan of a folder: what is needed, in order. The question of the person waits on the same page. */
+const firstSteps = ({ form: { fields } }) => html`${lede("One step before the first plan.", "You take it once.", "Nobody is there when a plan asks. So AMC checks the record of each answer with a key that you confirmed.")}
+  <section class="pane p-off"><ol class="p-steps"><li><strong>Confirm the key of this folder.</strong> It takes your password.${keyOffer({ go: true })}</li>
+    <li><strong>Copy one file to a safe place.</strong> AMC shows where it is. You need it again in a year.</li>
+    <li><strong>Choose the times and sign.</strong> The form opens here by itself.</li></ol></section>
+  ${fields.question && html`<section class="p-know"><h2>Your question waits here</h2><p>${fields.question}</p></section>`}`;
+/** The agent that a plan asks, where it is not AMC's own. */
+const asks = (s, id) => id !== "default" && agentName(id, s.agents);
+
 const RESULTS = { asking: "It answers now", answered: "Answered", stopped: "Stopped", failed: "No answer" };
 const write = "./schedules?new=1";
 
+const KEY = / In a terminal in this folder, type amc trust pin-monitor\.$/; // the end of the sentence in src/studio/planAdmission.ts
 /** A reason of AMC, and its command as something to copy when it names one. The page does the step itself where it can. */
 function reason(words) {
-  const step = / In a terminal in this folder, type amc trust pin-monitor\.$/; // the end of the sentence in src/studio/planAdmission.ts
-  if (step.test(words)) return html`<p class="p-why">${words.replace(step, "")}</p>${keyOffer({ go: true })}`;
+  if (KEY.test(words)) return html`<p class="p-why">${words.replace(KEY, "")}</p>${keyOffer({ go: true })}`;
   const [, command] = /type (amc [a-z -]+)\.$/.exec(words) ?? [];
   return html`<p class="p-why">${words}</p>${command && cmd(command, null)}`;
 }
@@ -49,7 +59,7 @@ function bounds({ runs, when, times, until, timeZone, state }) {
 function card(s, plan) {
   const { id, state, runs } = plan, named = words => html`${words}<span class="sr">: ${plan.question.slice(0, 80)}</span>`, free = !s.readOnly && !s.off, ai = known(plan);
   return html`<li class="pane p-plan" id="plan-${id}"><div class="p-top"><h2>${plan.question}</h2><span class="p-state" data-state="${state}">${STATES[state]}</span></div>
-    <p class="p-when"><strong>${whenWords(plan)}</strong> <span>${aiName(ai)}</span></p>
+    <p class="p-when"><strong>${whenWords(plan)}</strong> <span>${[asks(s, plan.agentId), aiName(ai)].filter(Boolean).join(" · ")}</span></p>
     ${plan.why ? !s.off && reason(plan.why) : html`<p>${told(plan)}</p>`}
     <p class="soft">${bounds(plan)}${plan.reads && " It may read the files of this folder."}</p>
     ${runs?.length > 0 && html`<ul class="p-runs">${runs.slice(0, 3).map(runRow(plan))}</ul>
@@ -95,12 +105,14 @@ export function formView(s) {
   const shut = closed(s);
   if (shut) return shut;
   const { files } = s, { fields: f, ais } = s.form, here = back(s.form.from ?? "./schedules", s.form.from ? "Back to the chat" : "Schedules");
+  if (!s.readOnly && s.off && KEY.test(s.off)) return html`${here}${firstSteps(s)}`;
   if (s.readOnly || s.off) return html`${here}${lede("Schedules", "No plan can be signed here now.")}${s.off ? reason(s.off) : notice(s)}`;
   if (ais.length === 0) return html`${here}${lede("First choose an AI.", "It has to answer while nobody is here.", "That works with a key of a company, or with an AI that runs on this computer.")}
     <div class="actions" data-lamp>${btn("Choose an AI", { act: "p-other", go: true })}</div><p id="p-problem" role="alert"></p>`;
   return html`${here}${lede(f.id ? "Change this plan." : "Plan a question.", "AMC asks it at the times you choose.")}
     <form class="pane p-form" data-act="p-save" data-lamp autocomplete="off">
       ${s.form.missing && html`<p>AMC could not open that question. Write it here.</p>`}
+      ${asks(s, f.agentId) && html`<p>This plan asks your agent <strong>${asks(s, f.agentId)}</strong>.</p>`}
       ${field("p-question", "What should AMC ask?", html`<textarea id="p-question" name="question" rows="4" required aria-describedby="p-question-help" placeholder="For example: Give me three ideas for a quick lunch.">${f.question}</textarea>`,
         "The AI sees these words and not your other chats. It opens files only when you allow it here.")}
       ${field("p-ai", "Which AI answers?", html`<select id="p-ai" name="ai" aria-describedby="p-cost">${aiOptions(ais)}</select>`)}

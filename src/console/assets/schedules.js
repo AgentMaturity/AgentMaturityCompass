@@ -1,5 +1,6 @@
 import { remember, same } from "./chat/ais.js";
 import { options, read } from "./chat/server.js";
+import { readAgents } from "./chat/setup.js";
 import { turnsOf } from "./chat/turns.js";
 import { keyActs } from "./folders/key.js";
 import { start } from "./look/frame.js";
@@ -26,7 +27,9 @@ async function lists() {
 }
 
 const load = ({ me }) => loadMine(me, "schedules", async () => {
-  const data = await lists(), chat = query.get("chat"), agent = query.get("agent") || "default";
+  const listed = await lists(), chat = query.get("chat"), agent = query.get("agent") || "default";
+  const others = [agent, ...listed.plans?.map(({ agentId }) => agentId) ?? []].some(id => id !== "default");
+  const data = { ...listed, ...(others && { agents: await readAgents(me) }) };
   if (!planning) return data;
   const plan = changing && data.plans.find(({ id }) => id === changing), question = chat ? await questionOf(chat, query.get("turn")).catch(() => null) : null;
   if (changing && !plan) return { ...data, result: "This plan is not here any more." };
