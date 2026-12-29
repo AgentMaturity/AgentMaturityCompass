@@ -63,6 +63,9 @@ test("only a local service may use HTTP and each key belongs to one destination"
   expect(() => searchOrigin("example.org")).toThrow(/address/);
   expect(() => searchOrigin("http://example.org")).toThrow(/https/);
   const parse = (addresses: Record<string, string>) => parseAis(Buffer.from(JSON.stringify({ ais: { version: 1, addresses } })));
+  // A name or a password in an address is refused, typed or in the file, and the answer repeats neither.
+  for (const refused of [() => checkedAddress("openai", "https://user@example.org"), () => parse({ openai: "https://user@example.org " + key })])
+    expect(refused).toThrow(/^Leave out names, passwords, question marks and # signs\. A key has a place of its own\.$/);
   expect(() => parse({ openai: baseUrl })).toThrow(/Name the key/);
   expect(() => parse({ openai: baseUrl + " OPENAI_API_KEY" })).toThrow(/FIRM/);
   expect(() => parse({ openai: baseUrl + " " + key, anthropic: "https://other.org " + key })).toThrow(/belongs/);
