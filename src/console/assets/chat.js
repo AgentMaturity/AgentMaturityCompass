@@ -52,6 +52,7 @@ import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
+import { whomItReaches } from "./chat/start.js";
 import { allcommands, allsmall, decide, readRequests } from "./chat/requests.js";
 import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
 import { planEditActs } from "./chat/planEdit.js";
@@ -191,7 +192,7 @@ const sameInTerminal = ({ agent, ai, can, chats }) => {
 };
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
+  ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${whomItReaches(view)}${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${firstNote(view)}${kinds(view)}${keepMyWork(me)}
   ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
