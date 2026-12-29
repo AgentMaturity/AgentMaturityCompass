@@ -59,6 +59,12 @@ describe("over HTTP", () => {
     await refused("/federation/import", { path: "../elsewhere.amcfed" });
     expect(existsSync(join(f.workspace, "one.amcplug"))).toBe(false);
   });
+  test("a file that is not in the folder is a 400 that says so, without a full path", async () => {
+    for (const [path, body] of [["/passport/verify", { file: "gone.amcpass" }], ["/federation/import", { path: "gone.amcfed" }], ["/benchmarks/ingest", { path: "gone.amcbench" }]] as const) {
+      const answer = await f.post(path, body);
+      expect([answer.status, JSON.parse(answer.text)], path).toEqual([400, { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" }]);
+    }
+  });
   test("nothing is written outside the workspace, or over AMC's own records and keys", async () => {
     const before = readdirSync(f.scratch);
     const policy = readFileSync(join(f.workspace, ".amc", "tools.yaml"), "utf8");
