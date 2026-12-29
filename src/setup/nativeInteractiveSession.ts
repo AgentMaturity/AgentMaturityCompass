@@ -64,7 +64,7 @@ import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
 import { createChatDisplay, isSetupLine, RECORD_BROKEN, RUN_LIMIT } from "./nativeChatDisplay.js";
-import { lastSteps, lastThoughts, thoughtLines } from "./nativeChatSteps.js";
+import { createStepsKey, lastThoughts, thoughtLines } from "./nativeChatSteps.js";
 import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
@@ -166,13 +166,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const extras = chatExtras({ workspace: cwd, files: () => filesAt(), helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
     question: prompt => question(prompt), names: () => { try { return [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]; } catch { return []; } } });
   const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100, completer: extras.complete });
-  let asksMessage = false, stopping = false;
+  let asksMessage = false, stopping = false; const stepsKey = createStepsKey();
   let talk: ChatSteering | null = null;
   const waiting = createChatWaiting();
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
   const clipboard = createChatClipboard(), box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
-    completes: extras.completes, picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); }, steps: () => { chatDisplay.aside(() => { lastSteps(cwd, (child === null ? null : chatDisplay.record()) ?? chatId()).forEach(line => { plainIo.log(line); }); }); },
+    completes: extras.completes, picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); }, steps: () => { chatDisplay.aside(() => { stepsKey(cwd, (child === null ? null : chatDisplay.record()) ?? chatId()).forEach(line => { plainIo.log(line); }); }); },
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
     writing: () => !asks.waits() ? "between" : asksMessage ? "message" : null,

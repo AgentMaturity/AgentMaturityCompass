@@ -263,28 +263,40 @@ export function watchedChange(workspace: string, sessionId: string): string | nu
 }
 
 /** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. A check of the folder that failed is what /show opens first. `most`: only so many lines of each step (the key for the steps). */
-export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all", most?: number): string[] {
+export const openSteps = (workspace: string, sessionId: string, which: number | "last" | "all", most?: number): string[] => stepsOf(workspace, sessionId, which, most).lines;
+
+/** `turn`: the answer that these steps belong to. */
+function stepsOf(workspace: string, sessionId: string, which: number | "last" | "all", most?: number): { readonly turn?: number | null | undefined; readonly lines: string[] } {
   const reader = createStepReader(workspace), events = loadSessionEventHistory({ workspace, sessionId }).events.map(event => evidenceWithOpenedMetadata(workspace, event));
   const turnOf = (event: EvidenceEvent) => extractEnvelope(event.meta_json)?.turn, turns = events.filter(event => event.event_type === "turn/start").map(turnOf);
   // The screen names /show 4 behind a step, and an answer without steps can stand below it by now.
   const from = [...events].reverse().find(event => (event.event_type === "tool/result" || checksEnd(event)) && turns.includes(turnOf(event))), last = from === undefined ? undefined : turnOf(from);
   const rows = events.filter(event => last !== undefined && turnOf(event) === last), done = rows.flatMap(event => { const step = reader.read(event, true); return step?.kind === "ended" ? [step] : []; });
   const checks = checkSteps(workspace, rows, Math.max(0, ...done.map(step => step.at)), reader.saidNo), steps = [...done, ...checks];
-  if (steps.length === 0) return ["No answer of this chat had steps yet."];
+  if (steps.length === 0) return { lines: ["No answer of this chat had steps yet."] };
   const answer = last === turns.at(-1) ? "The last answer" : "That answer";
   const wanted = which === "all" ? steps : which === "last" ? [checks.find(check => check.ending === "failed") ?? steps.at(-1)!] : steps.filter(step => step.at === which);
-  if (wanted.length === 0) return [`${answer} had ${steps.length} step${steps.length === 1 ? "" : "s"}. Type a number from 1 to ${steps.length}.`];
+  if (wanted.length === 0) return { lines: [`${answer} had ${steps.length} step${steps.length === 1 ? "" : "s"}. Type a number from 1 to ${steps.length}.`] };
   const squashed = (lines: readonly string[]) => lines.join(" ").replace(/\s+/g, " ");
   // A check without a word has its reason in its line.
   const more = (step: EndedStep) => step.tool === "check" ? step.lines.length === 0 : (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said);
   const title = last === turns.at(-1) ? "Steps of the last answer:" : "The last answer has no steps. An earlier one has these:";
-  return [...(most === undefined ? [] : [title]), ...wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: more(step) ? step.said : "" }).trimStart()}`,
+  return { turn: last, lines: [...(most === undefined ? [] : [title]), ...wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: more(step) ? step.said : "" }).trimStart()}`,
     ...(most === undefined ? step.lines : step.lines.slice(0, most).map(line => cut(line, MAX_LINE))).map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`),
-    ...(most === undefined || step.lines.length <= most ? [] : [`    ${chalk.dim(`${step.lines.length - most} more line${step.lines.length - most === 1 ? "" : "s"}: /show ${step.at}`)}`])])];
+    ...(most === undefined || step.lines.length <= most ? [] : [`    ${chalk.dim(`${step.lines.length - most} more line${step.lines.length - most === 1 ? "" : "s"}: /show ${step.at}`)}`])])] };
 }
 
-/** What the key for the steps shows, also while the AI writes. */
-export function lastSteps(workspace: string, sessionId: string | null): readonly string[] {
-  if (sessionId === null) return ["There is no answer yet. Ask something first."];
-  try { return openSteps(workspace, sessionId, "all", 20); } catch { return ["AMC could not check the record of this chat, so it shows no steps."]; }
+export const NO_ANSWER = "There is no answer yet. Ask something first.";
+/** What the key for the steps shows, also while the AI writes. Pressed again for the same answer it shows what is new since. */
+export function createStepsKey(): (workspace: string, sessionId: string | null) => readonly string[] {
+  let before: readonly string[] = [], answer = "";
+  return (workspace, sessionId) => {
+    if (sessionId === null) return [NO_ANSWER];
+    try {
+      const { turn, lines } = stepsOf(workspace, sessionId, "all", 20), again = turn !== undefined && answer === `${sessionId} ${turn}`;
+      const from = again ? lines.findIndex((line, at) => line !== before[at]) : 0;
+      [before, answer] = [lines, `${sessionId} ${turn}`];
+      return from === -1 ? ["The steps stand above. /show all writes them again."] : lines.slice(from);
+    } catch { return ["AMC could not check the record of this chat, so it shows no steps."]; }
+  };
 }
