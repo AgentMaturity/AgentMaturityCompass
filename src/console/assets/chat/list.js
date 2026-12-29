@@ -64,7 +64,7 @@ function about(task, state) {
   const resting = task.archived || planDone(task) || !task.queue && ["idle", "released"].includes(task.state), plan = task.queue?.plan && writing(task);
   const time = when(task.updatedAt), status = resting ? time : withWork(task) && !plan ? taskStateLabel(task) + " · " + time : writing(task) ? asksAgain(current && chat ? chat.task : task) ? "asks again soon" : "is writing" : time;
   const who = [ofAgent(task, state) && itsAgent(task.agentId, state), task.queue?.plan && "Your plan", task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
-  return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
+  return { wait, lines: html`<strong data-named>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
 }
 function entry(task, state, more = "", below = 0) {
   const { wait, lines } = about(task, state), marks = html` class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`}`;

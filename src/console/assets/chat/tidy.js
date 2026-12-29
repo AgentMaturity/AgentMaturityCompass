@@ -17,7 +17,7 @@ const ROOM = 20; // chats that are ticked for a person who has no room for anoth
 const count = (number) => (number === 1 ? "1 chat" : `${number} chats`);
 const NAMED = 8; // as many names as a question holds without a long way to its buttons
 /** Which chats a press reaches, by their names. */
-const names = (chats, state) => html`${chats.slice(0, NAMED).map((task) => html`<span class="c-kept"><strong>${nameOfChat(task, state.names)}</strong></span>`)}${chats.length > NAMED && html`<span class="c-kept">and ${count(chats.length - NAMED)} more</span>`}`;
+const names = (chats, state) => html`${chats.slice(0, NAMED).map((task) => html`<span class="c-kept"><strong data-named>${nameOfChat(task, state.names)}</strong></span>`)}${chats.length > NAMED && html`<span class="c-kept">and ${count(chats.length - NAMED)} more</span>`}`;
 
 /** The chats that can get a tick: those of the list, or the ones under "Put away". */
 export const tidyable = (state) => (state.archived ? state.chats.filter((task) => !task.continuedBy && (task.archived || isAway(task, state))) : shown(state));
