@@ -17,7 +17,7 @@ export const runStep = async (what, agent, step) => RUNS[what].file ? { saved: `
 export const may = (me, run) => me?.isAdmin === true || RUNS[run].who.some((role) => me?.roles?.includes(role));
 export const whoMay = (run) => RUNS[run].who.length > 1 ? "An owner or an operator can do this" : "An owner can do this";
 
-export const failed = (error, what) => (what === "shield" && error.status === 409) || (what === "passport-file" && [404, 503].includes(error.status)) ? error.message
+export const failed = (error, what) => (what === "shield" && error.status === 409) || (what === "passport-file" && [403, 404, 503].includes(error.status)) ? error.message
   : error.status === 403 ? "Your current sign-in cannot do this. Ask an owner."
   : error.status === 423 ? "AMC’s key store is locked. Unlock it on the computer where AMC runs, with “amc vault unlock”, then try again."
     : error.status === 429 ? "AMC is busy. Try again in a moment."

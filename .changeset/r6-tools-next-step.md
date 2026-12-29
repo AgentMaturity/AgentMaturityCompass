@@ -9,7 +9,7 @@ Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport and A4 stand besid
 - **Refused steps.** Home, Enforce and Watch count them in the same way, and each number opens the list of these steps.
 - **Evidence.** The page says why the end of the chain is open. **Check again** repeats the check, for everybody who may read the records. The search goes through all records of today.
 - **Compliance.** Each point says in one sentence what is missing and who can bring it.
-- **Passport.** An owner saves the signed file with **Save the file**. The page also checks a file that somebody gave you, and keeps no copy. Score, Passport and the reports say "No level yet" until AMC has seen enough work.
+- **Passport.** An owner saves the signed file with **Save the file**, at the computer where AMC runs. The page also checks a file that somebody gave you, and keeps no copy. Score, Passport and the reports say "No level yet" until AMC has seen enough work.
 - **Assurance and Passport** begin with one question and its answer. What your role cannot do is grey, and the page says who can.
 - **In the terminal.** `amc run`, `amc status`, `amc up` and `amc run --score-only` use the sentences of the cards and name the next step. The safety reports of `amc shield` have the green, yellow and red of your own terminal.
 

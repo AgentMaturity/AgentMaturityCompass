@@ -186,7 +186,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   if (matchesPrefix(pathname, "/api/v1/chats") || matchesPrefix(pathname, "/api/v1/program-chats") || matchesPrefix(pathname, "/api/v1/changes") || matchesPrefix(pathname, "/api/v1/copies") || matchesPrefix(pathname, "/api/v1/folders")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    if (pathname === "/api/v1/passports/file" || pathname === "/api/v1/mcp/servers" || matchesPrefix(pathname, "/api/v1/account/network") || pathname.startsWith("/api/v1/vault/secret/")) {
+    if (pathname === "/api/v1/mcp/servers" || matchesPrefix(pathname, "/api/v1/account/network") || pathname.startsWith("/api/v1/vault/secret/")) {
       return { access: "owner", roles: [...OWNER_ROLES] };
     }
     if (["/api/v1/leaves/went", "/api/v1/signing-keys", "/api/v1/days-summary"].includes(pathname)) return { access: "attest", roles: [...ATTESTER_ROLES] };

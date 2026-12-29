@@ -88,7 +88,7 @@ amc passport export-latest --scope agent --id <agentId> --out ./agent-latest.amc
 amc keys revoke --passport ./agent.amcpass --reason "<why>"
 ```
 
-On the page **Passport** and on its card beside a chat, an owner saves the newest file with **Save the file**. The route is `GET /api/v1/passports/file?agentId=<agentId>`. **Check one that I got** checks a file from somebody else in the browser, and AMC keeps no copy.
+On the page **Passport** and on its card beside a chat, an owner saves the newest file with **Save the file**, at the computer where AMC runs. The route is `GET /api/v1/passports/file?agentId=<agentId>`. **Check one that I got** checks a file from somebody else in the browser, and AMC keeps no copy.
 
 Every passport export (the CLI, the console and the API) also writes `<file>.sigstore.json` beside the passport: a DSSE-signed in-toto statement in a key-based Sigstore bundle whose subject is the sha256 of the whole `.amcpass` file (docs/STANDALONE_VERIFIER.md, "Export statements").
 

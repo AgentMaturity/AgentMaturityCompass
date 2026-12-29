@@ -66,7 +66,7 @@ export async function handlePassportRoute(
     return true;
   }
 
-  // GET /api/v1/passports/file — the newest passport of an agent as the signed file for somebody else. Only an owner hands it out.
+  // GET /api/v1/passports/file — the newest passport of an agent as the signed file for somebody else. Only an owner at this computer hands it out (isOwnerPath).
   if (pathname === "/api/v1/passports/file" && method === "GET") {
     // As every way under /passport/ (studioServer.ts).
     if (!passportReadinessGate(workspace).ok) {
