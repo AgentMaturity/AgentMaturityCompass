@@ -18,8 +18,9 @@ export const LOOKING_PROGRAMS: readonly string[] = ["cat", "cmp", "cut", "diff",
 /** Whether this is such a program, with options that AMC knows. It changes and sends nothing, whatever its other words say. */
 export const readsOnly = ([program = "", ...rest]: readonly string[]): boolean => LOOKING_PROGRAMS.includes(basename(program)) && localProgram(program, rest);
 
-/** The commands of a line that AMC read whole. A command that another one starts (`env ls`) makes the reading longer than the line. */
-export const wholeLine = ({ unread, commands, plan }: ShellCommandReading): readonly JudgedCommand[] => unread === null && commands.length === plan.segments.length ? commands : [];
+/** The commands of a line that AMC read whole. A command that another one starts (`env ls`) makes the reading longer than the line, and the end of a block (`fi`, `done`) makes it shorter. */
+export const wholeLine = ({ unread, commands, plan }: ShellCommandReading): readonly JudgedCommand[] =>
+  unread === null && commands.length === plan.segments.length && !plan.segments.some(({ binary }) => binary === "fi" || binary === "done") ? commands : [];
 
 /** The words that may name a file: all but the options, and every one after `--`. */
 const names = (words: readonly string[]): readonly string[] => { const end = words.indexOf("--"); return words.filter((word, at) => (end !== -1 && at > end) || !word.startsWith("-")); };

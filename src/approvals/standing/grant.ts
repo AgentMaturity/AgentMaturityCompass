@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { AFTER_YES } from "../../enforce/ownChatInput.js";
-import { readShellCommand } from "../../enforce/shellCommandJudge.js";
+import { readChatCommand, readShellCommand } from "../../enforce/shellCommandJudge.js";
 import { secretKinds } from "../../evidence/secretKinds.js";
 import { publishSignedRecord } from "../../governor/boundRecords.js";
 import { nativeShellReadiness } from "../../sandbox/nativeShellGate.js";
@@ -21,7 +21,7 @@ import { canonicalize } from "../../utils/json.js";
 import { loadApprovalRequestRecord } from "../approvalChainStore.js";
 import { decideApprovalForIntent } from "../approvalEngine.js";
 import { GIT_ABOVE, gitBeginsAbove } from "../../rules/commandSites.js";
-import { alwaysAsks, deletesOrSends, keepsQuestion } from "../../rules/commandQuestions.js";
+import { alwaysAsks, chatKeepsQuestion, deletesOrSends } from "../../rules/commandQuestions.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
@@ -43,7 +43,6 @@ export interface AskedStep {
 export const EACH_TIME = "This needs more than one yes, so AMC asks each time.";
 const NO_SUCH_STEP = "A step like this can have no yes for the whole chat, so AMC asks each time.";
 const NOT_WHOLE = "AMC cannot show this step whole, so it asks each time.";
-const SEVERAL = "This is more than one command, so AMC asks each time.";
 const HOLDS_A_KEY = "Something in this step looks like a key, so AMC asks each time.";
 export const UNREAD = "AMC cannot read this command whole, so it asks each time.";
 export const SENDS = "This deletes, moves or sends. AMC asks each time.";
@@ -97,11 +96,11 @@ function toolRefusal(workspace: string, request: ApprovalRequestRecord, asked: A
 }
 
 /** Why AMC asks each time before this command, whoever says yes, in words for the person. Null: one yes can cover it for a whole chat, or for a goal. */
-export function commandAsksEachTime(workspace: string, call: ReportedCall): string | null {
+export function commandAsksEachTime(workspace: string, call: ReportedCall, read = readShellCommand): string | null {
   const step = shellStep(call);
   if (step === null) return NO_SUCH_STEP;
   if (alwaysAsks(workspace, step)) return RULE;
-  const reading = readShellCommand(step.command);
+  const reading = read(step.command);
   if (reading.unread !== null || !describeReportedCall(workspace, call)?.complete) return UNREAD;
   if (reading.commands.some(({ words }) => deletesOrSends(words))) return SENDS;
   if (gitBeginsAbove(workspace, step.command)) return GIT_ABOVE;
@@ -109,14 +108,14 @@ export function commandAsksEachTime(workspace: string, call: ReportedCall): stri
 }
 
 /** Why this step gets no yes for the whole chat, in words for the person, or null when it can have one. */
-export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean): string | null {
+export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean, read = readShellCommand): string | null {
   const command = shellStep(asked.call) !== null;
   if (!command && reviewedProgram(workspace, request.toolName) === null) return NO_SUCH_STEP;
   if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
     || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
   if (!asked.mayStand) return RULE;
   if (!command) return toolRefusal(workspace, request, asked);
-  return commandAsksEachTime(workspace, asked.call) ?? (stepFingerprint(workspace, request, asked) === null ? UNREAD : null);
+  return commandAsksEachTime(workspace, asked.call, read) ?? (stepFingerprint(workspace, request, asked) === null ? UNREAD : null);
 }
 
 /** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */
@@ -130,16 +129,12 @@ export function smallChangesRefusal(workspace: string, request: ApprovalRequestR
   return allows || smallChangesPermission(workspace) !== null || ownsAlone(workspace, giver) ? null : ASK_OWNER;
 }
 
-/** The same for the commands of the whole chat: first this command, then the folder, the person and the chat (commands.ts). */
+/** The same for the commands of the whole chat: first this line, with each command in it, then the folder, the person and the chat (commands.ts). A yes is given and matched by this one judgement. */
 export function commandsRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, giver: SmallChangesGiver): string | null {
   const step = shellStep(asked.call);
   if (step === null) return NO_SUCH_STEP;
-  const each = chatYesRefusal(workspace, request, asked, giver.authentication === "terminal");
-  if (each !== null) return each;
-  const kept = keepsQuestion(step.command);
-  // The words of keepsQuestion also say how to write a signed rule, which helps nobody here.
-  if (kept !== null) return readShellCommand(step.command).plan.segments.length > 1 ? SEVERAL : kept.slice(0, kept.indexOf(".") + 1);
-  return holdsAKey(asked.call) ? HOLDS_A_KEY : commandsHereRefusal(workspace, request, asked.sessionId, giver);
+  return chatYesRefusal(workspace, request, asked, giver.authentication === "terminal", readChatCommand) ?? chatKeepsQuestion(workspace, step)
+    ?? (holdsAKey(asked.call) ? HOLDS_A_KEY : commandsHereRefusal(workspace, request, asked.sessionId, giver));
 }
 
 /** Why a yes of this kind does not cover this step, or null. */

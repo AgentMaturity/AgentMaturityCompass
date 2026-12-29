@@ -118,7 +118,8 @@ You work alone in a folder, and an agent runs one command after another. At the 
 **When AMC still asks.** The question says why it comes.
 
 - A command that deletes, moves or sends, such as `rm`, `mv` or `git push`.
-- Several commands in one line, such as `npm test && npm run build`, and a command that starts another one.
+- A line with several commands, when one of them would ask alone. `npm test && npm run build` and `npm test | tail -5` run. `npm test && git push` asks. One `cd` into a folder of this folder is fine, any other step elsewhere asks.
+- A command that starts another one, such as `env` or `xargs`. `sh check.sh` counts like `./check.sh`: with `sh`, `bash` or `zsh`, a file in this folder and plain words after it. With an option it asks.
 - A command that names a place outside this folder, one that AMC cannot read whole, and one with something in it that looks like a key.
 - A command for which a rule says **Always asks**. What a rule refuses stays refused.
 - A command that runs on in the background.

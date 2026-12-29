@@ -82,7 +82,7 @@ const CHECK_YES_MEANS = "AMC runs this same check after each round or answer wit
 const SMALL_MEANS = "the agent changes files without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
 /** The second question before commands run without one. */
 export const COMMANDS_ASK = "Commands without a question for this chat?";
-export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";
+export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks, also as one of several in a line. So do commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";
 const ALLOWED: Readonly<Record<Covers, string>> = { step: "Allowed", "small-changes": "Small changes are allowed", commands: "Commands are allowed" };
 /** Where the person changes the name of their commits again. The words are the title of the setting. */
 const NAME_LATER = "You change it in Settings, under “Your name in commits of an AI”. To take it back, type in another terminal window: amc settings reset code.chat-name.";
@@ -232,8 +232,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const account = cliInitiator();
     // Where an owner allowed it for the folder, or where nobody else could: a folder with one owner.
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) === null ? step : null;
-    const commands = check || forChat === null || commandsRefusal(workspace, item.request, forChat, { userId: account, authentication: "terminal" }) !== null ? null : forChat;
-    const once = small === null && forChat === null;
+    const commands = check || step === null || commandsRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) !== null ? null : step;
+    const once = small === null && forChat === null && commands === null;
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
     const asked = step === null || event.helper !== undefined ? null : shellStep(step.call), shut = asked === null || !canOpenSites(workspace) ? null : closedSetFor(workspace, asked.command);
     if (shut !== null) say(`This command needs the web sites for ${shut.title}. They are closed, so it would fail. Type w to open them.`);

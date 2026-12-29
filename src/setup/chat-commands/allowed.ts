@@ -32,6 +32,7 @@ export const allowed: ChatCommand = {
       log(escapeTerminalControls(`${at + 1}. ${record.covers !== "step" ? WIDE[record.covers] : toolCovered(workspace, record) ?? step?.command ?? "A command that AMC cannot show"}`));
       say(`   ${escapeTerminalControls(record.givenBy.username)} allowed it at ${clock(Date.parse(record.from))}. It ends with the chat, or at ${clock(Date.parse(record.until))}.`);
     });
+    if (steps.some(({ record }) => record.covers === "commands")) say("A command that deletes, moves or sends still asks, also as one of several in a line.");
     say("/allowed end 1 asks again before the first one.");
   }
 };
