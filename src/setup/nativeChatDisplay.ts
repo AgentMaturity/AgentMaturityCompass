@@ -67,8 +67,8 @@ const BROKEN_FIRST = "Session start refused. AMC_EVIDENCE_INTEGRITY: ", BROKEN_S
 /** Whether a program says with this text that the record does not check out. Another cause has a step of its own in it. */
 export const saysRecordBroken = (text: string): boolean => text.startsWith(BROKEN_FIRST) && text.includes(BROKEN_STEP);
 export const isSetupLine = (line: string): boolean => { const text = stripVTControlCharacters(line).trimEnd(); return SETUP.some(pattern => pattern.test(text)); };
-const WAITS = "Waiting for the AI";
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const WAITS = "Waiting for the AI";
 
 /** Streams one reply: plain prose word by word (wrapped), Markdown block lines (headings, lists, code) once complete. */
 class LiveMarkdown {
