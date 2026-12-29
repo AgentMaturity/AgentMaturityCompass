@@ -71,8 +71,10 @@ describe("provider HTTP classification", () => {
     expect(httpFailureCode(404, detail)).toBe("HTTP_404");
   });
 
-  it("does not read a model error on a status other than 404", () => {
-    expect(httpFailureCode(400, JSON.stringify({ error: { code: "model_not_found", message: "x" } }))).toBe(LLM_FAILURE_CODE.INVALID_REQUEST);
+  it("recognizes a missing model on 400 and keeps other client errors outside 400 and 404 distinct", () => {
+    const detail = body({ error: { code: "model_not_found", message: "x" } });
+    expect(httpFailureCode(400, detail)).toBe(LLM_FAILURE_CODE.MODEL_UNAVAILABLE);
+    expect(httpFailureCode(422, detail)).toBe("HTTP_422");
   });
 
   it("checks quota wording BEFORE the 429 status", () => {
