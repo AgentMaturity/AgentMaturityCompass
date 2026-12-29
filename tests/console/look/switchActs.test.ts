@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { startSwitch, switchActs } from "../../../src/console/assets/make/switchBox.js";
+import { changeList, startSwitch, switchActs } from "../../../src/console/assets/make/switchBox.js";
 
 const { read, send, show, shut } = vi.hoisted(() => ({ read: vi.fn(), send: vi.fn(), show: vi.fn(), shut: vi.fn() }));
 vi.mock("../../../src/console/assets/api.js", () => ({ apiNativeRequest: read }));
@@ -7,12 +7,19 @@ vi.mock("../../../src/console/assets/a4Send.js", () => ({ send, uuid: () => cryp
 vi.mock("../../../src/console/assets/look/boxes.js", () => ({ show, shut, bookmark: () => undefined }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-test("one confirmation compares the paper, signs the matching settings and pins the new head and list", async () => {
+/** A tab of a browser with an open box. It keeps the answers until the tab closes. */
+function tab() {
   const session = new Map<string, string>(), reload = vi.fn();
-  vi.stubGlobal("sessionStorage", { getItem: (key: string) => session.get(key), setItem: (key: string, data: string) => session.set(key, data),
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, data: string) => session.set(key, data),
     removeItem: (key: string) => session.delete(key) });
-  const panel = { isConnected: true, parentElement: {}, querySelectorAll: () => [] };
+  const panel: { isConnected: boolean; parentElement: object; querySelectorAll: () => []; oninput?: (event: object) => void } =
+    { isConnected: true, parentElement: {}, querySelectorAll: () => [] };
   vi.stubGlobal("document", { querySelector: (key: string) => key.startsWith("#pop") ? panel : { click: reload } });
+  return { session, reload, panel };
+}
+
+test("one confirmation compares the paper, signs the matching settings and pins the new head and list", async () => {
+  const { session, reload } = tab();
   const gates = { completion: { gateId: "gate" } }, project = { projectId: "agent", revisionNo: 3, headSeq: 9, destinationRegistry: "missing" };
   const ctx = { me: { userId: "alice" }, project, readiness: { gates }, stageRevision: { spec: { profile: { jurisdictions: { value: ["US"] } } } } };
   const registrySha256 = "a".repeat(64), reviewDigest = "b".repeat(64);
@@ -43,4 +50,28 @@ test("one confirmation compares the paper, signs the matching settings and pins 
   expect(shut).toHaveBeenCalledOnce();
   expect(reload).toHaveBeenCalledOnce();
   expect(session.size).toBe(0);
+});
+
+test("answers about an AI come back while it stands at the address they were given for, and not after a move", () => {
+  const { panel } = tab(), ai = { provider: "openai", name: "OpenAI", onThisComputer: false };
+  const opened = (address?: string) => {
+    const moved = address !== undefined, addressBefore = "api.openai.com";
+    changeList({ state: { me: { userId: "alice" }, allowedAis: { canChange: true, place: "US", registrySha256: "a".repeat(64),
+      ais: [{ ...ai, place: "US", basisKind: null, ...(moved && { addressChange: "OpenAI has a different address." }) }],
+      choices: [{ ...ai, ...(moved && { address, addressBefore }) }] } } }, vi.fn());
+    return String(show.mock.calls.at(-1)![0]);
+  };
+  const answer = (reference: string) => {
+    switchActs["switch-pick"]("openai:where:another", undefined);
+    panel.oninput!({ target: { dataset: { switchField: "openai:reference" }, value: reference } });
+  };
+  opened();
+  answer("Contract A");
+  expect(opened()).toContain('value="Contract A"');
+  expect(opened("one.example.org")).not.toContain("Contract A");
+  answer("Contract B");
+  expect(opened("one.example.org")).toContain('value="Contract B"');
+  const next = opened("two.example.org/bonn");
+  expect(next).toContain("OpenAI at two.example.org/bonn instead of api.openai.com");
+  expect(next).not.toContain("Contract");
 });
