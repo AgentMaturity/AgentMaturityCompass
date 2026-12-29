@@ -264,7 +264,7 @@ test.each([true, false])("the checks page links back only with a chat address (%
 
 test("More folders says when a chat can read there and what commands can reach", () => {
   const rows = [{ ...rules.rows[0], id: "read" }], folders = { open: [{ agent: "default", path: "/notes" }] };
-  const words = "New chats and “Go on under the new rules” let agents read here without giving commands access.";
+  const words = "A folder counts for new chats, or after “Go on under the new rules”. Commands do not reach it.";
   const page = draw({ rules: { ...rules, rows, folders: { open: [] } } });
   expect(page).toContain(words);
   const viewer = draw({ me: me("VIEWER"), rules: { ...rules, rows, folders } });
@@ -285,4 +285,12 @@ test("a link from chat opens Values for commands in Simple", () => {
       expect(page()).toContain('<details class="i-which pro" id="which-names">');
     }
   } finally { vi.unstubAllGlobals(); }
+});
+
+test("More folders shows the owner which agent may read each folder", () => {
+  const rows = [{ ...rules.rows[0], id: "read" }], folders = { open: [{ agent: "desk", path: "/notes" }] };
+  const page = draw({ agents: [{ id: "default" }, { id: "desk" }], rules: { ...rules, rows, folders } });
+  expect(page).toContain("For the agent desk. Only for reading.");
+  expect(page).toContain('aria-label="Close: /notes, for the agent desk"');
+  expect(page).toContain('<option value="desk">desk</option>');
 });
