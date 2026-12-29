@@ -328,7 +328,7 @@ function reviewed(workspace: string, set: RulesSet): Switch & { readonly ends: n
   return { ...planned, seen, ends, digest: sha256Hex(canonicalize({ digest: planned.digest, ends })) };
 }
 
-/** Whether House rules can go back to the rules before its last switch. Any other change of a rule file ends that way. */
+/** Whether an owner can go back to the rules before the last switch. Any other change of a rule file ends that way. */
 export function canGoBack(workspace: string): boolean {
   try { return plan(workspace, "previous").writes.size > 0; } catch { return false; }
 }

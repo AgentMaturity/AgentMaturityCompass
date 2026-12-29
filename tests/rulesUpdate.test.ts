@@ -23,7 +23,7 @@ import { initToolsConfig, signToolsConfig } from "../src/toolhub/toolhubValidato
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
-import { listText, PASSWORD } from "./helpers/aiRules.js";
+import { listText, PASSWORD, press } from "./helpers/aiRules.js";
 
 const prompt = vi.hoisted(() => vi.fn());
 vi.mock("inquirer", async importOriginal => {
@@ -110,6 +110,8 @@ test("the terminal asks a question with no as its default in each direction", as
   expect(policy()).toBe(before);
   expect(await cli("update")).toContain("working rules");
   expect([policy() === before, process.exitCode], "signed").toEqual([false, undefined]);
+  expect((await press(dir, { names: ["grep"], on: false })).data?.also, "before another change of the list")
+    .toContain("An owner can still go back to the rules before the working rules. After this change that way back is gone.");
   expect(await cli("update", "--back")).toContain("earlier rules");
   expect(policy()).toBe(before);
   expect(prompt).toHaveBeenCalledTimes(3);
