@@ -93,12 +93,12 @@ function firstLine(text: string): string {
   return `${short(lines[0]!, 100)}${lines.length > 1 ? chalk.dim(` (+${lines.length - 1} more line${lines.length === 2 ? "" : "s"})`) : ""}`;
 }
 
-/** A command of this turn wanted a web site that is closed: which one, from the signed rows, and what the owner types to open it. */
+/** A command of this turn wanted a web site that is closed: which one, from the signed rows, and what the owner types here to open it. */
 function closedSites(workspace: string, sessionId: string, turn: readonly EvidenceEvent[]): string[] {
   const stopped = turn.some(({ event_type: type, meta_json: meta }) => { if (type !== "audit") return false; const about = JSON.parse(meta) as Record<string, unknown>; return about.auditType === "NATIVE_SHELL_EGRESS" && about.decision === "deny"; });
   const names = stopped ? wantedSites(workspace, reachedList(workspace, { sessionId }).sites) : [];
   return names.length === 0 ? [] : [`A command could not reach ${escapeTerminalControls(names.join(", "))}.`,
-    chalk.dim(`To let commands reach it, an owner types this in another terminal in this folder: amc sandbox sites add ${escapeTerminalControls([...new Set(names.map(siteOrGroup))].join(" "))}`)];
+    chalk.dim(`To let commands reach ${names.length === 1 ? "it" : "them"}, an owner types: /rules reach ${escapeTerminalControls([...new Set(names.map(siteOrGroup))].join(" "))}`)];
 }
 
 /**
