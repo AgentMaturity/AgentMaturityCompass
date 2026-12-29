@@ -722,9 +722,19 @@ framework through a scaffold, connect instructions and a trace import.
   paths are gateway-only previews (P1-54). An unsupported path or plan item stays listed with its
   key, and the stage completes only after an owner acknowledges it out of scope with a reason.
 - **Choose the least access.** Start with **Give advice only** for a writing task. To work with files, choose
-  **Use tools with approval** and select the tools you need. For example, pick **Read files** to check a document.
+  **Use tools, and ask before a change** and select the tools you need. For example, pick **Read files** to check a document.
   A file digest check needs `fs.read`. A command check needs `bash`. A missing tool never gets added just to run a check.
-  Review the names on the native plan before approving it. Each tool call still needs the signed approval quorum.
+  Review the names on the native plan before approving it. Reading runs without a question, and a change asks. The rules
+  of the folder can ask more often.
+- **The plan is the limit.** Once Setup was carried out, a run of this agent gets the tools that its plan names, as far as
+  the signed list of the folder has them too. This counts for a chat and its copy, a plan by the clock, `amc chat --agent`,
+  `amc ask`, a chat in an editor and the helpers that the agent sends. An agent with **Give advice only** gets no tool: the
+  folder, the web and tool programs stay closed for it. AMC reads the limit from the signed plan when a run begins, and
+  starts nothing when that plan does not check out. A new plan can name more tools. They count as soon as the new Setup
+  is carried out.
+- **Where the plan is no limit.** It does not reach a program that works outside AMC, such as an agent that AMC only
+  watches. An agent whose Setup was never carried out, or whose older plan names no tools, has the list of the folder. A
+  chat with another agent follows the plan of that agent. An answer that is running keeps the tools it began with.
 - **What stays fixed.** Native Assemble records the chosen names and signed policy digest in the graph, saved preset and
   task. The task keeps this limit on resume and fork. To start a background job, explicitly select both
   `job_start` and `bash`. To review another agent’s requests, select

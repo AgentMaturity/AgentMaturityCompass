@@ -68,7 +68,7 @@ export function answerWords(row, ctx = {}) {
   return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? row.value.join(", ") || "none" : answerText([row], row.questionId);
 }
 export const answerOf = (ctx, id) => list(ctx.answers).find((row) => row.questionId === id)?.value;
-const UNWRITTEN = ["asked", "understood", "explained"];
+export const UNWRITTEN = ["asked", "understood", "explained"];
 /** May the only person here say yes to their own plan? The server counts a job as strict until its plan is written, because it does not
  *  know the risk before. Until then the answers of the person say it, also when they make an earlier plan strict. For an agent that AMC
  *  knew before (agentKnown), its earlier risk counts too, and only the written plan says who approves it. */
@@ -229,7 +229,7 @@ export function boxText(ctx, move) {
   return "";
 }
 const costs = ({ stageRevision }) => (onThisComputer({ provider: stageRevision?.spec?.session?.provider }) ? "." : ", and an AI company can charge for it.");
-const withTools = ({ stageRevision }) => (stageRevision?.spec?.session?.tools === "none" ? " It only gives advice and uses no tool." : " It asks before it uses a tool. The question stands in Approvals.");
+const withTools = ({ stageRevision }) => (stageRevision?.spec?.session?.tools === "none" ? " It only gives advice and uses no tool." : " It reads without a question, and asks before it changes something. The question stands in Approvals.");
 const CARRY = {
   aspire: "AMC writes the job down as the plan says. Nothing runs, and nothing goes live.",
   assemble: "This starts the AI that the plan names",

@@ -4,6 +4,7 @@ import { planDecision, planStep } from "../a4PlanStep.js";
 import { startSwitch, switchActs } from "./switchBox.js";
 import { aiPaper } from "./switchView.js";
 import { onYourOwn, others, safetyWords } from "../a4Plain.js";
+import { ASKS, toolsInWords } from "../a4Choices.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { chatWith } from "../home/facts.js";
 import { html } from "../look/html.js";
@@ -16,7 +17,7 @@ import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.j
 import { originOf } from "./chatBrief.js";
 import { backTo, briefAddress, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
-import { CHAINS, KNOWN, QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, outOfDate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
+import { CHAINS, KNOWN, QUARTERS, UNWRITTEN, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, outOfDate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
 import { pic } from "./pics.js";
 import { partAddress, partOf, ruleRow } from "./partQuestions.js";
 import { dressRelease } from "./release.js";
@@ -60,11 +61,12 @@ const rows = (ctx) => html`<dl class="m-rows">${list(ctx.answers).map(answer => 
 })}</dl>`;
 
 const WRITES = {
-  assemble: ({ stageRevision, answers }) => {
-    if (!stageRevision) return "";
+  assemble: ({ stageRevision, answers, project }) => {
+    // New answers keep the run of the plan before, until AMC writes the new plan.
+    if (!stageRevision || project.stage === "assemble" && UNWRITTEN.includes(project.step)) return "";
     const run = stageRevision.spec?.session;
     if (!run) return ["", undefined, "native"].includes(answerOf({ answers }, "path")) ? "" : "The agent is built outside AMC. The steps for that stand under Everything else.";
-    return `It uses ${named(run.provider)}${run.model ? `, model ${run.model}` : ""}. ${run.tools === "none" ? "It only gives advice and uses no tool." : `It may use these tools: ${list(run.toolNames).join(", ") || "not named"}. It asks before each use.`}`;
+    return `It uses ${named(run.provider)}${run.model ? `, model ${run.model}` : ""}. ${run.tools === "none" ? "It only gives advice and uses no tool." : `It may ${toolsInWords(run.toolNames)}. ${ASKS}`}`;
   },
   adapt: ({ readiness }) => {
     const [count] = codesOf(readiness, "plan_compiled").filter((code) => code.startsWith("REQUIREMENTS:")).map((code) => Number(code.slice(13)));
@@ -169,9 +171,9 @@ function editPart(ctx, go = false) {
 /** The end of Setup. What only other people can add stands below, quieter. */
 function setUp(ctx, move) {
   const chat = chatWith(ctx.project.agentId), rules = ctx.project.gateRules, last = others(rules, ["adapt", "activate"]), here = others(rules, ["assemble"]);
-  const alone = ctx.readiness?.selfApprovalAllowed === true, may = ctx.allowed?.review?.allowed === true;
-  return html`${question("Give it something to do", "You ask in Chat, and AMC records what it answers and does.", "",
-    html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
+  const alone = ctx.readiness?.selfApprovalAllowed === true, may = ctx.allowed?.review?.allowed === true, advice = ctx.stageRevision?.spec?.session?.tools === "none";
+  return html`${question("Give it something to do", advice ? "You ask in Chat, and AMC records what it answers. It gives advice only, so a chat with it opens no folder." : "You ask in Chat, and AMC records what it answers and does.", "",
+    html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${!advice && btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
     ${!alone && html`<p class="tiny">It stays set up as it is. A change of this plan needs a yes from somebody else.</p>`}
     <h3>What comes after that</h3>
     <p class="tiny">Rules finds the laws and limits that count for its work. Go live lets it work without you, on a server.

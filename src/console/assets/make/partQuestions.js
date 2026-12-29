@@ -1,6 +1,7 @@
 // Questions for the three later parts. Only a confirmed paper contributes values to a write.
-import { choiceLabel, labelFor, missingToolMessage, toolLimits, validToolAnswer } from "../a4Choices.js";
+import { choiceLabel, labelFor, missingToolMessage, toolLimits, toolWords, validToolAnswer } from "../a4Choices.js";
 import { companyOf, madeUp, modelOf, nameOf, ordered, PROGRAMS, recall } from "../chat/ais.js";
+import { html } from "../look/html.js";
 import { aiWords } from "./needs.js";
 
 export const STAGES = { setup: "assemble", rules: "adapt", live: "activate" };
@@ -50,10 +51,10 @@ function setup({ job = {}, values, options, scope, providers, start }) {
     free("capabilities", "The work", "What must it be able to do?", "Name the work, not the program. For example: draft a reply.", work, values),
     question("autonomy", "What it may do", "May it act, or does it only answer?", "Choose how much it may do on its own.", [
       choice("advise", "It only answers", "It reads what you give it and writes an answer. It uses no tool."),
-      choice("act_with_approval", "It may act, and asks first", "It may use the tools you choose. Each use needs a yes.")
+      choice("act_with_approval", "It may act, and asks first", "It may use the tools you choose. It reads without a question, and asks before it changes something.")
     ], { keys: ["autonomy", act ? "path" : "tools"] }),
-    ...(act ? [question("tools", "Tools", "Which tools may it use?", "Choose only what it needs. AMC asks before each use.",
-      tools.map(t => choice(t.name, choiceLabel("tools", t.name, true), toolLimits(t, actions[t.actionClass]))), { many: true })] : []),
+    ...(act ? [question("tools", "Tools", "Which tools may it use?", "Choose only what it needs. A chat with this agent gets no other tool.",
+      tools.map(t => choice(t.name, choiceLabel("tools", t.name, true), html`${toolWords(t)}<span class="pro"> ${toolLimits(t, actions[t.actionClass])}</span>`)), { many: true })] : []),
     question("providers", "Its AI", "Which AI does the work?", "Choose one AI for this agent.", aiChoices({ providers, start }), { initial: inChat({ providers, start })[0]?.value }),
     ...(!act ? [question("path", "Who runs it", "Who runs it?", "Choose where the work happens.",
       paths.map(p => choice(p, p === "native" ? "AMC, on this computer" : labelFor(p))), { initial: "native" })] : [])
