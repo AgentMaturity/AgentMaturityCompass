@@ -212,3 +212,36 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
       await page.locator("#q-word").waitFor({ state: "hidden" });
     }));
 }
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+  mineBrowser("The password covers the skills in the reading box even when a tick changes behind it", async ({ page, console: base }) => {
+    const skills = ["birds", "boats", "cars"].map(name => ({ name, state: "waiting", from: "This project", about: `About ${name}.`,
+      digest: createHash("sha256").update(name).digest("hex"), start: null, files: 2, why: "Review it.", fitsTheList: true, fromList: false }));
+    const list = { skills, notes: [], byItself: { tool: "listed", onlyWhenAsked: false, told: 0, leftOut: [] } };
+    await page.route("**/api/v1/skills", route => route.fulfill({ json: { ok: true, data: list } }));
+    await page.route("**/api/v1/skills/*?*", route => {
+      const url = new URL(route.request().url()), skill = skills.find(one => url.pathname.endsWith("/" + one.name))!;
+      expect(url.searchParams.get("digest")).toBe(skill.digest);
+      const files = ["SKILL.md", "notes.md"].map(path => ({ path, text: `${skill.name} in ${path}`, found: "" }));
+      return route.fulfill({ json: { ok: true, data: { skill, files } } });
+    });
+    const sent: unknown[] = [];
+    await page.route("**/api/v1/skills/decisions", route => {
+      const { skills: chosen, shown } = route.request().postDataJSON() as { skills: unknown; shown: boolean };
+      sent.push({ chosen, shown });
+      return route.fulfill({ json: { ok: true, data: { ...list, accepted: ["birds", "boats"], left: [] } } });
+    });
+    await page.goto(base + "/skills");
+    for (const name of ["birds", "boats"]) await page.getByRole("checkbox", { name: "Tick " + name }).check();
+    await page.getByRole("button", { name: "Read the 2 I ticked" }).click();
+    for (const name of ["birds", "boats"]) for (const path of ["SKILL.md", "notes.md"]) await page.getByText(`${name} in ${path}`, { exact: true }).waitFor();
+    await page.locator('[data-tick][data-name="cars"]').evaluate((tick: HTMLInputElement) => {
+      tick.checked = true;
+      tick.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.locator("#q-word").fill(randomUUID());
+    await page.locator("#q-word").press("Enter");
+    await page.getByText("2 skills are ready.").waitFor();
+    expect(sent).toEqual([{ shown: true, chosen: skills.slice(0, 2).map(({ name, digest }) => ({ name, digest })) }]);
+  });
+}
