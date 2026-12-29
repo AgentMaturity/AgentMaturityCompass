@@ -127,4 +127,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("tidying many chats", 
       await picture(page, "tidy-room-390-light");
     }, { chats, at: "?chat=new", options: { viewport: { width: 390, height: 844 }, colorScheme: "light" } });
   });
+
+  test("deleting asks about the selected names and each name has room", () => withChat(browser, async ({ page }) => {
+    const selected = ["Table of stock orders", "Holiday opening hours"];
+    await press(page, "Tidy");
+    for (const title of selected) {
+      await tick(page, title);
+      expect((await list(page).getByText(title, { exact: true }).first().boundingBox())?.width).toBeGreaterThan(0);
+    }
+    await press(page, "Delete the words");
+    const rows = box(page).locator(".c-kept strong[data-named]");
+    await expect.poll(() => rows.allInnerTexts()).toEqual(expect.arrayContaining(selected));
+    expect(await rows.count()).toBe(2);
+    for (const row of await rows.all()) expect((await row.boundingBox())?.width).toBeGreaterThan(0);
+  }));
 });

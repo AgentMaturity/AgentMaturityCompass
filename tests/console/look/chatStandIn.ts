@@ -140,6 +140,7 @@ export class ChatStandIn {
   /** What an AI that sees pictures may get. Left out: the numbers of a small message. */
   input?: Json;
   web: Record<string, { available: boolean; message: string; cost?: string }> = {};
+  providerModels: Record<string, { id: string }[]> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
   startTakes = 20;
   /** "FIRST": the person at this computer before there is an account. */
@@ -373,10 +374,10 @@ export class ChatStandIn {
     }
     if (path === "/api/v1/chats/search") {
       if (this.marks === null) { refuse(403, "CHAT_PRIVATE"); return true; }
-      const { words, after } = body as { words: string; after?: string }, all = this.#list(true), seen = all.findIndex(({ taskId }) => taskId === after) + 1;
-      const looked = all.slice(seen, seen + this.searchedAtOnce), hits = looked.flatMap(({ taskId, title, updatedAt }) => {
+      const { words, after } = body as { words: string; after?: string }, all = this.#list(true, url, true), seen = all.findIndex(({ taskId }) => taskId === after) + 1;
+      const looked = all.slice(seen, seen + this.searchedAtOnce), hits = looked.flatMap(({ taskId, title, updatedAt, agentId }) => {
         const line = JSON.stringify(this.chats.get(String(taskId))).includes(words) && `…and here stands ${words} in the middle of a line…`;
-        return line ? [{ number: taskId, name: title, at: updatedAt, line }] : [];
+        return line ? [{ number: taskId, name: title, at: updatedAt, agentId, line }] : [];
       });
       done(200, { hits, after: seen + looked.length < all.length ? looked.at(-1)!.taskId : null, unread: 0 });
       return true;
@@ -398,7 +399,7 @@ export class ChatStandIn {
       else if (path.includes("/connections/")) { const [status, value] = (path.endsWith("/keys") ? answerKeys : answerPlan)(this.keys, body as Json & { action: string }, this.role); give(status, value); }
       else if (path.endsWith("/options")) done(200, this.#options());
       else if (path.endsWith("/native-tasks/files")) done(200, { files: this.files, more: this.moreFiles });
-      else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true") });
+      else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true", url) });
       else if (method === "POST" && this.role === "VIEWER") give(403, { error: "requires role: OPERATOR|OWNER" });
       else if (!task) await this.#start(body, done, refuse);
       else if (!chat || chat.gone) refuse(404, "NATIVE_TASK_NOT_FOUND");
@@ -410,8 +411,9 @@ export class ChatStandIn {
     return true;
   }
 
-  #list(archived: boolean): Json[] {
-    const all = [...this.chats.values()].filter(({ view, gone }) => !gone && (archived || !view.archived) && !view.continuedBy);
+  #list(archived: boolean, url: URL, search = false): Json[] {
+    const agent = url.searchParams.get("agentId") ?? this.agent, every = url.searchParams.get("everyAgent") === "true";
+    const all = [...this.chats.values()].filter(({ view, gone }) => !gone && (view.agentId === agent || every && (!search || !view.trial)) && (archived || !view.archived) && !view.continuedBy);
     return all.sort((a, b) => b.view.createdAt - a.view.createdAt).map((chat) => this.#shown(chat));
   }
 
@@ -420,6 +422,7 @@ export class ChatStandIn {
       maxTextBytes: 262_144, maxFileBytes: 655_360, maxSerializedPartsBytes: 10_485_248, maxPromptFrameBytes: 12_582_912, modelSupport: "not-probed" };
     const provider = (name: string) => ({
       id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
+      ...(this.providerModels[name] && { models: this.providerModels[name] }),
       credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(keyCompany(name)), source: null }
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
