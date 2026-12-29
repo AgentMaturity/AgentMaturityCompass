@@ -13,3 +13,5 @@ A goal ends with its window: the round and the goal get a signed end, and the li
 `amc session show` asks for the passphrase once when the words of a chat are locked. A script gets one line that says what opens them.
 
 A chat of the page that may use only some tools has the same tools when it goes on in the terminal.
+
+The size that you typed for a model of Ollama counts also when AMC never shortens a chat.

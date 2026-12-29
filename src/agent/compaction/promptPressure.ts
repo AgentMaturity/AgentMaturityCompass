@@ -96,12 +96,14 @@ export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefi
 }
 
 /** Explicit CLI fields take precedence over exact signed preset fields. The driver supplies catalog defaults later. */
-export function compactionFromFlags(flags: { readonly contextWindow?: string | undefined; readonly compactThreshold?: string | undefined; readonly keepRecentSteps?: string | undefined;
+export function compactionFromFlags(flags: { readonly provider?: string | undefined; readonly contextWindow?: string | undefined; readonly compactThreshold?: string | undefined; readonly keepRecentSteps?: string | undefined;
   readonly autoSummary?: boolean | undefined; readonly autoCompact?: boolean | undefined }, preset?: Partial<CompactionConfig>,
   route?: Selection): Partial<CompactionConfig> | undefined {
   if (preset !== undefined) resolveCompactionConfig(preset);
   if (flags.autoCompact === false) {
-    if (flags.contextWindow !== undefined || flags.compactThreshold !== undefined || flags.keepRecentSteps !== undefined || flags.autoSummary === false) {
+    // Ollama gets the size with every request, also when AMC shortens nothing.
+    const sizeAlone = (route?.providerId ?? flags.provider) === "ollama";
+    if ((flags.contextWindow !== undefined && !sizeAlone) || flags.compactThreshold !== undefined || flags.keepRecentSteps !== undefined || flags.autoSummary === false) {
       throw new Error("--no-auto-compact turns automatic compaction off; --context-window, --compact-threshold, --keep-recent-steps and --no-auto-summary cannot be combined with it.");
     }
     return { contextWindowTokens: null }; // the explicit opt-out wins over reviewed route defaults and signed preset fields
