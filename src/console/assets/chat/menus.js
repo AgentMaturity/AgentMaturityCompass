@@ -26,7 +26,7 @@ import { costOf, factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, inKB, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
 import { setupLines, takeSetup } from "./setups.js";
-import { startWith } from "./start.js";
+import { choseFolder, startWith } from "./start.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
 import { along, startsOver } from "./turns.js";
@@ -251,12 +251,13 @@ function may(_, button, api) {
   const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai, view);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view, true) : "", locked = Boolean(why || view.pending || view.waits);
+  const takes = Boolean(chat) && !folder && !view.work && ready; // it began without the folder
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
-    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: Boolean(chat) || locked || !ready,
-      text: ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
+    ${line("folder", "A folder", { act: takes ? "new-access" : "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: !takes && (Boolean(chat) || locked) || !ready,
+      text: takes ? "A chat keeps what it began with. Press here to take your words into a new chat with the folder." : ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
     ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
       text: view.task?.copyGone ? `The copy ${view.folderCopy} is gone, so this chat cannot go on.` : view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
     ${programsLine(view)}
@@ -264,9 +265,10 @@ function may(_, button, api) {
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }
 
-/** Keep the unsent words when the person starts over to change access. */
-async function newAccess(_, __, api) {
-  const { open, ai } = api.state, value = field()?.value;
+/** Keep the unsent words when the person starts over to change access. "folder": the new chat has the folder, and with an empty field the last question goes along. */
+async function newAccess(what, __, api) {
+  const { open, ai, chat } = api.state, typed = field()?.value, asked = what === "folder" && !typed && chat && now(api.state).turns.length > 0 ? question(api) : null;
+  const value = typed || asked?.text, files = asked ? asked.files : api.state.files;
   api.shut();
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
@@ -277,6 +279,8 @@ async function newAccess(_, __, api) {
     write(value);
     keepDraft("new", value);
   }
+  if (files.length > 0) api.draw({ files });
+  if (what === "folder") return use(what, null, api);
   field()?.focus();
 }
 
@@ -286,6 +290,7 @@ export function use(what, _, api, copy) {
   api.shut();
   if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
   if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
+  if (!copy) choseFolder(Boolean(folder));
   const plain = { without: false, notice: "" }; // what stood there was about the place before
   if (Boolean(folder) === Boolean(view.folder) && web === view.web && copy === view.folderCopy) return void api.set({ web, ...plain }); // chosen now, not only usual
   const setup = folder && api.state.setup?.tools === "workspace" ? api.state.setup : null; // it says that it works with files, not where
