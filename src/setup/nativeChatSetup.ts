@@ -29,6 +29,8 @@ export interface ChatSetupDeps {
   readonly openaiWay?: (options: NativeFirstUseOptions, model: string) => Promise<ReturnType<typeof newChatWay>>;
   /** A list of what can answer now (starterAi.ts), of one company when the person named it. `type`: ask for the names instead. */
   readonly choose?: (options: NativeFirstUseOptions) => Promise<{ readonly provider: string; readonly model?: string; readonly baseUrl?: string } | "type" | null>;
+  /** The company or program of the person's usual AI, when it has this model. Null: AMC asks for the company. */
+  readonly whose?: (options: NativeFirstUseOptions, model: string) => Promise<string | null>;
 }
 export interface UsualAi { readonly provider: string; readonly model: string; readonly name: string; readonly refused?: boolean }
 
@@ -86,7 +88,9 @@ export interface ChatSetup {
 }
 
 /** Provider, model and credential for chat, or null when the operator cancelled a question. A flag wins over the usual AI. */
-export async function resolveChatSetup(options: NativeFirstUseOptions & { readonly session?: string; readonly forkFrom?: string }, deps: ChatSetupDeps): Promise<ChatSetup | null> {
+export async function resolveChatSetup(typed: NativeFirstUseOptions & { readonly session?: string; readonly forkFrom?: string }, deps: ChatSetupDeps): Promise<ChatSetup | null> {
+  // "claude" and "LM Studio" are names too, not only the short ones that AMC writes down.
+  const options = typed.provider === undefined ? typed : { ...typed, provider: companyNamed(typed.provider) ?? typed.provider };
   // An old chat goes on with an AI that somebody names, never with another one by itself.
   if ([options.provider, options.model, options.baseUrl, options.credential, options.session, options.forkFrom].every(flag => flag === undefined)) {
     const usual = await usualSetup(options, deps);
@@ -101,6 +105,7 @@ export async function resolveChatSetup(options: NativeFirstUseOptions & { readon
       if (chosen.baseUrl !== undefined) place = { baseUrl: chosen.baseUrl };
     }
   }
+  if (provider === undefined && model?.trim()) provider = await deps.whose?.(options, model.trim()) ?? undefined;
   if (provider === undefined) {
     const keyed = providerWithKeyInEnv(deps.env);
     deps.log(`AMC can ask these: ${chatAiNames()}. Type stub for made-up answers.${keyed === null ? " Enter alone leaves." : ""}`);

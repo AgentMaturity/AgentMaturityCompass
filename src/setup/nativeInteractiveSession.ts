@@ -36,7 +36,7 @@ import { chatCopyFor, copyEnd, copyFlags, nothingWasSent, recordBroken, recordGo
 import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
-import { mode } from "./chat-commands/mode.js";
+import { inputSign, mode } from "./chat-commands/mode.js";
 import { hasAnswer } from "./chat-commands/copy.js";
 import { aiName, companyName } from "../you/aboutYouCompanies.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
@@ -735,7 +735,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else if (read.kind === "message" && (sent.pictures.length + named.pictures.length > 0 || named.prompt !== message.typed)) wait(message, "A file or a picture goes along with a question of its own.");
       else talk.say(message);
     };
-    nextWay = () => { turning = turning.then(() => runNativeInteractiveCommand({ workspace: cwd, command: mode.name, sessionId }, () => mode.run("next", commandView))).then(() => {}, refuse); };
+    nextWay = () => { turning = turning.then(() => runNativeInteractiveCommand({ workspace: cwd, command: mode.name, sessionId }, () => mode.run("next", commandView))).then(() => { if (asksMessage) above(() => { terminal.setPrompt(inputSign(commandView)); }); }, refuse); };
     terminal.on("line", between);
     // Back from Ctrl+Z: the shell took the keys and the codes for pasting.
     terminal.on("SIGCONT", () => { terminal.resume(); box.listen(); });
@@ -762,7 +762,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (comes !== null) say(chalk.dim(comes));
       try { const { key, start } = programFor(runArgs(), runDisplay()); nextRun.prepare(key, () => start(true)); } catch { /* the question says why */ }
       asksMessage = true;
-      const asked = question("you> ", bell.signal);
+      const asked = question(inputSign(commandView), bell.signal);
       if (!box.open(returned)) for (const line of notSent(returned.map(words => firstWords(plainMessage(words))))) io.log(line);
       returned = [];
       const line = await asked;

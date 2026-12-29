@@ -5,5 +5,8 @@ export const exit: ChatCommand = {
   also: ["quit"],
   group: "chat",
   description: "Leave. The chat is kept",
-  run: async (_, { own }) => { own.leave(); }
+  run: async (words, { own, say }) => {
+    if (/^(?:exit|quit)$/i.test(words)) say(`“${words}” alone leaves the chat. To send this word to the AI, write it in a sentence.`);
+    own.leave();
+  }
 };

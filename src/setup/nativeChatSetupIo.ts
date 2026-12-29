@@ -6,13 +6,17 @@ import { keepNamedKey } from "../llm/companyKeys.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
-import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
-import { usualBase } from "../llm/workspaceAis.js";
+import { AI_COMPANIES } from "../llm/aiCompanies.js";
+import { placedKey } from "../llm/companyRequest.js";
+import { myAis } from "../llm/myAis.js";
+import { STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
+import { placeOf, usualBase } from "../llm/workspaceAis.js";
 import { chatStartOf } from "../studio/chatStart.js";
 import { goesAroundProxy } from "../studio/firmProxy.js";
-import { aiName } from "../you/aboutYouCompanies.js";
+import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { inspectNativeFirstUse, renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
+import { listChats } from "./nativeInteractiveNavigation.js";
 import { workspaceModelFamilies, type ChatSetupDeps, type UsualAi } from "./nativeChatSetup.js";
 import { chooseAi, rowPicker } from "./starterAi.js";
 import { plainLines } from "./terminalChoices.js";
@@ -68,25 +72,44 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
       try {
         if (goesAroundProxy(workspace, process.env)) return "type"; // the names can be typed
         store = find();
-        const closed = store.locked?.message;
+        const closed = store.locked?.message, keepKey = async (ref: string): Promise<boolean> => {
+          if (closed !== undefined) { log(closed); return false; }
+          const value = (await askSecret(ref))?.trim();
+          if (!value) return false;
+          await storeCredential({ ref, value, options });
+          await store?.close();
+          store = find(); // it read the keys when it was opened
+          return true;
+        };
+        // A company shows its AIs only to somebody with a key.
+        const company = options.baseUrl === undefined && closed === undefined ? AI_COMPANIES.find(({ id }) => id === options.provider) : undefined, keyName = company === undefined ? null : placeOf(workspace, company.id)?.keyName ?? null;
+        if (company !== undefined && keyName !== null && placedKey(workspace, company.id, (name) => store?.resolve(credentialRef(name)) ?? null) === null) {
+          log(`AMC has no key for ${aiName(company.id)} yet. You get one at ${company.keyPage}. Paste it here. AMC does not show it and keeps it on this computer. Enter alone stops.`);
+          if (!await keepKey(keyName)) return null;
+        }
         const chosen = await chooseAi({
           closed, workspace, agentId: resolveAgentId(workspace, options.agentId), log, ask, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),
-          credentials: { resolve: (name) => store?.resolve(name) ?? null },
-          keepKey: async (ref) => {
-            if (closed !== undefined) { log(closed); return false; }
-            const value = (await askSecret(ref))?.trim();
-            if (!value) return false;
-            await storeCredential({ ref, value, options });
-            await store?.close();
-            store = find(); // it read the keys when it was opened
-            return true;
-          }
+          credentials: { resolve: (name) => store?.resolve(name) ?? null }, keepKey
         }, options.provider, options.baseUrl);
         if (chosen !== null && chosen !== "type" && chosen.baseUrl !== undefined && chosen.baseUrl !== usualBase(chosen.provider))
           log(`To keep this address for the folder, type once: ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "models", "address", chosen.provider, chosen.baseUrl, "--yes"] })}`);
         return chosen;
       } catch { return "type"; } // the questions for the names say what is wrong with this folder or this file
       finally { await store?.close(); }
+    },
+    whose: async ({ workspace, agentId, credentialsHome: home, credentialsFile: file }, model) => {
+      if (goesAroundProxy(workspace, process.env)) return null;
+      const order = await usualAis(workspace, agentId), last = order.length > 0 ? null : listChats(workspace, resolveAgentId(workspace, agentId)).find(({ ai }) => ai !== null)?.ai ?? null;
+      const companies = new Set((last === null ? order : [last]).map(({ provider }) => mainAi(provider))), refused = await refusedHere(workspace, [...companies]);
+      const store = openStore({ projectDir: workspace, home, file, allowLocked: true });
+      try {
+        for (const company of companies) {
+          const only = [...AI_COMPANIES.map(({ id }) => id), ...STUDIO_LOCAL_PROVIDERS].find(id => id === company && !refused.has(id));
+          if (only !== undefined && (await myAis({ workspace, credentials: store, only })).some(({ models }) => models.some(({ id }) => id === model))) return only;
+        }
+        return null;
+      } catch { return null; } // AMC asks for the company then
+      finally { await store.close(); }
     },
     openaiWay: async ({ workspace, agentId }, model) => (await import("../studio/chatNext.js")).openaiWays(workspace, agentId)(model)
   };

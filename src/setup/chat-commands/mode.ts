@@ -59,6 +59,12 @@ function wayNow(view: ChatCommandView): Way["word"] | undefined {
   return view.own.plan.on ? "plan" : smallNow(view) ? "small" : MODES.find(one => one.mode !== null && one.mode === view.own.asking.mode)?.word;
 }
 
+/** What stands before the words that the person types. It says when the AI only plans, and when small changes run without a question. */
+export const inputSign = (view: ChatCommandView): string => {
+  const way = view.tools === "workspace" ? wayNow(view) : undefined;
+  return way === "plan" ? "you (plan)> " : way === "small" ? "you (small changes run)> " : "you> ";
+};
+
 /** Changes the way. Gives back why it stays as it is, "" when the person knows already, or null when the new one counts. `agree` hears whether the steps would stay behind in a copy. */
 async function take(way: Way, view: ChatCommandView, agree: (stepsStay: boolean) => Promise<boolean>): Promise<string | null> {
   const { workspace, sessionId, change, own, say } = view;

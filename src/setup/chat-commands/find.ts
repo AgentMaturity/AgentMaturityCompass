@@ -16,6 +16,8 @@ export type TypedLine =
 export function readLine(line: string, commands: readonly ChatCommand[]): TypedLine {
   const text = line.trim();
   if (text === "?" || text === "/") return readLine("/help", commands);
+  // As in other programs. The command says how these words go to the AI.
+  if (/^(?:exit|quit)$/i.test(text)) return { kind: "command", name: "exit", words: text, command: commands.find(one => one.name === "exit") };
   if (!text.startsWith("/") || /^\/\S*\//.test(text)) return { kind: "message" };
   const typed = COMMAND.exec(text);
   if (typed === null) return { kind: "refused", why: unknownCommand(/^\/(\S*)/.exec(text)![1]!, commands.map(one => one.name)) };
