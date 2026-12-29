@@ -314,7 +314,7 @@ In a new directory, default doctor exits zero when the CLI is healthy and tells 
 
 ## Upgrading
 
-Back up first: a signed `amc backup create` bundle, copied off the machine, before any new version touches the workspace. From 1.1.1, read [docs/releases/2.0.0.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/releases/2.0.0.md), "Migration from 1.1.1", and [docs/MIGRATION_RUNBOOK.md](MIGRATION_RUNBOOK.md) first.
+Back up first. The new AMC can [make a signed copy](BACKUPS.md#before-you-update) with `amc backup create` before it changes the workspace. Check the copy and keep it off the machine. From 1.1.1, read [Migration from 1.1.1](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/releases/2.0.0.md#migration-from-111) and the [migration runbook](MIGRATION_RUNBOOK.md) first.
 
 Is there a newer version? In the browser, an owner opens **Settings**, **This computer** and presses **Look for a newer version**. In a terminal, type `amc update`. AMC then asks one address, `https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest`. It sends nothing about your computer, never offers an older version and installs nothing. It shows the command that fits the way AMC came to your computer.
 

@@ -2,10 +2,10 @@
 
 Use this checklist after 2.0.0 is published. AMC 1.1.1 is the previous published version; 1.2.0 was not published. For the full set of breaking changes, see the [release notes and per-changeset migration reference](../releases/2.0.0.md#migration-from-111).
 
-## 1. Preserve a rollback copy with AMC 1.1.1
+## 1. Preserve a rollback copy
 
 1. Stop workspace writers and record `amc --version` and `amc verify all --json` with the old CLI. Keep the verification output as a baseline, not as proof that 2.0.0 trusts the same evidence.
-2. Create a signed backup with `amc backup create --out <file.amcbackup>` while still on 1.1.1. Supply the backup passphrase through `AMC_BACKUP_PASSPHRASE_FILE`. Keep the backup, its passphrase and an independently recorded auditor public key outside the workspace. Verify that you can restore the backup to a separate directory before touching the live workspace.
+2. Run `amc backup create --out ../before-update.amcbackup` in the workspace with AMC 1.1.1 or the new AMC. The new AMC can [make and check the signed copy](../BACKUPS.md#before-you-update) without updating the older folder. Supply the backup passphrase through `AMC_BACKUP_PASSPHRASE_FILE`. Keep the backup, its passphrase and an independently recorded auditor public key outside the workspace. Verify that you can restore the backup to a separate directory before updating the live workspace.
 3. Record the trusted monitor public key fingerprint outside the workspace (for vault-backed signing, `shasum -a 256 .amc/keys/monitor_ed25519.pub` or `sha256sum .amc/keys/monitor_ed25519.pub`). Preserve any separate deployment state and control checkpoints following the [reference backup procedure](../deploy/reference/BACKUP_RESTORE.md).
 
 **Do not run `amc verify --repair` on 1.1.1.** It can delete evidence. Opening the ledger and unlocking the vault with 2.0.0 changes on-disk formats; reinstalling 1.1.1 does not undo those changes.

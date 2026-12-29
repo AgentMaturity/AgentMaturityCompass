@@ -11,8 +11,11 @@ Keep a private, offline copy of the entire stopped folder, including hidden file
 Keep your existing AMC home, checkpoints, trusted public keys and passwords available separately.
 Never reset the computer's record of the latest evidence to make a copy pass.
 
-When AMC warns that the earlier version cannot open the updated folder, choose **Back**, run the displayed backup command with the earlier AMC in that folder, then return and choose **Go on**.
-Services, containers, scripts without a terminal, CI and `--yes` print the warning and command to standard error and continue, so make the copy before starting them.
+When AMC warns that the earlier version cannot open the updated folder, choose **Back**.
+Run the displayed command in that folder. The new AMC can [make and check the signed copy](BACKUPS.md#before-you-update) without updating the folder.
+Save it under a new name outside the folder. Check the copy before returning to choose **Go on**.
+Services, containers, scripts without a terminal, CI and `--yes` print the warning and continue.
+Make the copy before starting them.
 
 AMC updates the ledger on its first writable open. The session index keeps original events, times and signatures.
 Plan time and disk space for it. Updating key history also changes what the earlier program can read.
@@ -49,6 +52,8 @@ An old role key can still verify a historical record. To extend the index, AMC r
 for artifact signing.
 
 ## 1) Check and copy with the earlier program
+
+These steps use the earlier AMC for its checks. If you already installed the new AMC, follow [Before you update](BACKUPS.md#before-you-update) first.
 
 Run these commands from the original workspace in one terminal. Use a private, unused sibling directory
 on a protected volume. Keep a second copy off the machine. Unlock the vault and supply the backup password

@@ -3,6 +3,7 @@
 AMC supports signed, encrypted, offline-verifiable workspace backups.
 
 ## Commands
+- `amc backup preview [--workspace <source>]`
 - `amc backup create [--workspace <source>] [--out <file.amcbackup>]`
 - `amc backup list`, `amc backup try <name>` and `amc backup open <name> [--to <folder>]` for the copies on this computer
 - `amc backup verify <file.amcbackup> [--pubkey <path>] [--checkpoint-workspace <original-path>]`
@@ -17,6 +18,24 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
   - verifies encrypted payload hash
   - verifies decrypted file hashes
 - For encrypted copies, AMC first reads the file named by `AMC_BACKUP_PASSPHRASE_FILE`. If no path is set, it reads `AMC_BACKUP_PASSPHRASE`. It trims surrounding whitespace. When neither is set, AMC asks a person at a terminal. A script is never asked and gets an error. Use the same password to make, check and restore the copy.
+
+## Before you update
+
+Stop work in the older folder. If AMC asks about the update, press **Enter** for **Back**. Run the command it shows in that folder. The new AMC can make the copy without updating the folder. Run `amc backup preview` first to see which files AMC will copy.
+
+This example saves the copy beside the older folder. Use the file name from the notice if it differs. Replace `../auditor.pub` with the auditor public key you recorded separately.
+
+```sh
+amc backup preview
+amc backup create --out ../before-update.amcbackup
+amc backup verify ../before-update.amcbackup --pubkey ../auditor.pub --checkpoint-workspace "$PWD"
+```
+
+Keep the passphrase for the folder's keys and the password for the copy. A script can name separate private files in `AMC_VAULT_PASSPHRASE_FILE` and `AMC_BACKUP_PASSPHRASE_FILE`. Keep both files outside the workspace.
+
+The copy keeps every record in its earlier format. AMC adds no entry to the older folder. The signed copy itself is the record. If copying fails, the folder stays unchanged. Check the message and try again with a new file outside the folder.
+
+Check the copy before choosing **Go on**. Use a separate, current workspace to run `amc backup restore` or `amc backup open`. Both keep the earlier records in their original format. A verified restore of those records gives you an **offline copy** and exits 2. Keep it offline. Use `open` for reading the files. The new AMC still asks before updating those records in a terminal. See [Scheduled recovery copies](#scheduled-recovery-copies) for the checks on the original path and the saved checkpoints.
 
 ## Make a copy on the settings page
 
@@ -68,7 +87,7 @@ With **Pro**, three more lines say how the records lie on the disk.
 
 `amc backup create` asks for a password twice, puts the copy into the folder `AMC copies` under a new name and reads it back. `amc backup list` shows the copies there. `amc backup try <name>` opens one and compares every file. All three work in the folder of your workspace.
 
-With `--out` the copy goes to any place that you name. Then AMC does not read it back. `amc backup verify` checks a copy more strictly than `try`: it also wants a signing key that you name, and it refuses a copy that is older than the rules now.
+With `--out` you choose where to save the copy and AMC does not read it back. For an older folder, choose a new file outside that folder. Use `amc backup verify` to check it against a trusted signing key. This check also refuses a copy that predates the current rules.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 
@@ -88,7 +107,7 @@ Before using `--force`, stop Studio and every program with this workspace open. 
 
 AMC also compares signed SQLite and JSONL session records, including sessions with no events. It checks that the unsigned practice ledger is offline. If a directory to be replaced contains another workspace, the restore stops. Choose a new folder and recover each workspace separately. Let setup finish before you restore a workspace. During a restore, AMC also stops new workspace setup and recovery inside that folder. Try again after the restore finishes.
 
-In the recovered folder, the signed `BACKUP_RESTORED` record describes the checks on the staged files. The operator workspace records the final result in `BACKUP_RESTORE_RESULT` and links it to the staged event. Save the printed event hash. If that last record fails or AMC reports leftover staging files, keep the folder offline. Protect the staging folder named in the warning. Save the report with both the recovered path and the location of the previous copy.
+In a recovered folder with the current record format, `BACKUP_RESTORED` describes the checks on the staged files. The operator workspace records the final result in `BACKUP_RESTORE_RESULT`. It links that result to the signed restore record when there is one. Save the printed event hash. If that last record fails or AMC reports leftover staging files, keep the folder offline. Protect the staging folder named in the warning. Save the report with both the recovered path and the location of the previous copy.
 
 The local engineering targets for a team workspace are at most one hour of data loss and one hour to restore. Use a private encrypted off-host volume with immutable snapshots, separate credentials and a dedicated checkpoint store. Create the empty marker `.amc-backup-volume` on the mounted volume. Supply the paths named in `scripts/scheduled-backup.sh` in the source repository through the scheduler's protected environment. Keep the vault secret, backup password and original public-key pin separate from the volume.
 
@@ -131,5 +150,5 @@ A workspace pinned to the Postgres session store (see [EVIDENCE_STORAGE.md](EVID
 - `amc backup create --workspace <dir>` accepts a link. When the link and the real path give the workspace two different names, the backup uses the one the workspace's keys were made for.
 
 ## Transparency
-- `BACKUP_CREATED` and `BACKUP_RESTORED` entries are appended to the transparency log.
+- For the current record format, AMC adds `BACKUP_CREATED` and `BACKUP_RESTORED` entries to the transparency log. [Before an update](#before-you-update), the signed copy itself is the record.
 - Merkle root history updates alongside transparency appends.

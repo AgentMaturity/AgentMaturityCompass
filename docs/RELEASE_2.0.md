@@ -4,7 +4,7 @@ This is a source build. The published release is still 1.1.1.
 
 ## Before you update
 
-- **Make a copy first.** Stop work. Set `AMC_BACKUP_PASSPHRASE_FILE` to a private file with your backup passphrase. Run `amc backup create --workspace . --out ../before-amc-2.amcbackup` in the workspace with your current AMC. Keep the copy and the passphrase somewhere safe. Try the update on a copy. An earlier AMC cannot open the updated workspace. Even one new chat makes the whole chat list unreadable to it.
+- **Make a copy first.** Stop work in the folder. If AMC asks about the update, choose **Back** and run the command it shows. You can also run `amc backup create --out ../before-update.amcbackup` in that folder. The new AMC can make this signed copy too, before it changes anything. [Check the copy](BACKUPS.md#before-you-update) and keep both passwords safe. Try the update on a separate copy. An earlier AMC cannot open the updated workspace. Even one new chat makes the whole chat list unreadable to it.
 - **Every owner and every company administrator who signs in with a password must pair an authenticator.** Have the app ready at the next sign-in. Keep the recovery codes apart from the computer. Other people keep signing in with their password. A sole owner can use a saved code at the terminal with `amc user password <name> --spare-code`.
 - **HTTP requests can name files only inside the workspace.** Copy inputs there first. Read returned paths from that folder. A path outside it gets HTTP 400.
 - **Web search works with Claude and OpenAI keys.** Choose **The web** in Chat where the rules allow it. The AI company can charge for searches. A ChatGPT plan is a separate way to chat.
