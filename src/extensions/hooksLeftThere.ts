@@ -9,7 +9,8 @@ import { isCopyOf, lookForHooks, type FoundHook } from "./hookImport.js";
 export function hooksLeftThere(workspace: string): { readonly left: readonly FoundHook[]; readonly taken: number } {
   const { finds: { hooks }, takes } = lookForHooks(workspace);
   if (hooks.length === 0) return { left: [], taken: 0 };
-  const { files, mine } = readHooksHere(workspace), copies = [...files, ...mine.files];
+  // A copy for all folders counts where the hooks of the person run. In another folder it does nothing, so the hook is still to be taken over there.
+  const { files, mine } = readHooksHere(workspace), copies = [...files, ...(mine.here && mine.leftOut === null ? mine.files : [])];
   const taken = (id: string): boolean => {
     const hook = takes.get(id);
     return hook !== undefined && copies.some(({ text }) => isCopyOf(hook, text ?? "")) && hook.copies.every(({ text }) => copies.some(({ sha256 }) => sha256 === sha256Hex(text)));
