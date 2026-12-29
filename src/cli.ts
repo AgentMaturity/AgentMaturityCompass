@@ -5539,8 +5539,9 @@ program
           }, claim), null, 2));
           return;
         }
-        // First the sentence of the card Score. What follows is for scripts and for whoever looks into it.
-        console.log(`${(await (await import("./surfaces/surfaceCards.js")).surfaceCard("score", { workspace, agentId, sees: "all" })).says}\n`);
+        // First the sentence of the card Score. What follows is for scripts and for whoever looks into it. Without the keys to measure again changes nothing.
+        console.log(`${state.vault.noSign ? "AMC measured but could not sign the result, because the keys of this folder are locked. Without that it shows no level. At a terminal AMC asks for the keys. For a script, set AMC_VAULT_PASSPHRASE_FILE."
+          : (await (await import("./surfaces/surfaceCards.js")).surfaceCard("score", { workspace, agentId, sees: "all" })).says}\n`);
         if (context.incomplete) console.log(chalk.yellow(context.incompleteReason));
         console.log(success(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
         if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);

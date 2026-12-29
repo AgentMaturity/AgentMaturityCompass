@@ -4,6 +4,7 @@
 
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
+import { fold } from "../cliFormat.js";
 import { referenceCeilingLine } from "./gradeReach.js";
 import { GRADE_MINIMUM } from "./grades.js";
 import type { SurfaceCard } from "../surfaces/card.js";
@@ -84,7 +85,7 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
 
     const dotsFill = dots(`  ${mod.icon} ${mod.name} `, 32);
     lines.push(`  ${mod.icon} ${WHITE}${mod.name}${RESET} ${dotsFill} ${gradeLabel}`);
-    if (card) { lines.push(`    ${card.says}`, ""); continue; }
+    if (card) { lines.push(fold(card.says, "    "), ""); continue; }
     lines.push(`    ${DIM}${mod.summary}${RESET}`);
 
     // Show issues (max 2 per module)
