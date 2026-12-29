@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "no
 import { join } from "node:path";
 import { manyActs, manyStart, manyTools } from "../src/console/assets/connections/serverMany.js";
 import * as pageCalls from "../src/console/assets/mine/common.js";
+import { readWorkspaceAgentDefinitions } from "../src/agent/agentDefinitions.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { Command } from "commander";
 import inquirer from "inquirer";
@@ -344,6 +345,8 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   for (const place of [".amc", ".agents", ".claude"]) putFiles(folder, { [`${place}/skills/later-${place.slice(1)}/SKILL.md`]: `---\nname: later-${place.slice(1)}\ndescription: Came later.\n---\nWrite a note.\n` });
   const { skills, held } = catalogHere(folder), later = (list: readonly { readonly name: string }[]): string[] => list.map(({ name }) => name).filter(name => name.startsWith("later")).sort();
   expect([later(skills), later(held)], "what the words before the yes said").toEqual([["later-agents", "later-amc"], ["later-claude"]]);
+  for (const place of [".amc", ".agents", ".claude"]) putFiles(folder, { [`${place}/agents/helper-${place.slice(1)}.md`]: `---\nname: helper-${place.slice(1)}\ndescription: Came later.\n---\nRead the notes.\n` });
+  expect([...readWorkspaceAgentDefinitions(folder).definitions.keys()], "later helpers count in .amc only").toEqual(["helper-amc"]);
   expect(await speak()).not.toContain("This happens when");
   expect(ask).toHaveBeenCalledTimes(2);
 });

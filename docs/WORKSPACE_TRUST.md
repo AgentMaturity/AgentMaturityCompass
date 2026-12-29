@@ -118,7 +118,8 @@ commands, programs in `.amc/hooks.json`, kinds of helper, tool programs and a `.
   list that was shown: when a name, or the text of an instruction file, a skill, the hooks file, a kind of helper or a server file changed
   in the meantime, AMC asks to look again. Afterwards the yes covers later changes too, as `amc trust workspace` does. The next answer reads the
   instructions of the folder, also in a chat that is open. The rest counts in new chats. Skills and commands in `.amc`
-  and `.agents`, and helpers in `.amc`, count without another yes. That holds for later ones too. Skills and commands in
+  and `.agents`, and helpers in `.amc`, count without another yes. That holds for later ones too. A skill or command that
+  is new or different in the middle of a chat waits for a review. Skills and commands in
   `.claude` and `.pi` still wait for a review of their own. Programs in `.amc/hooks.json` too: until a person accepted them
   (`amc native-extension hooks inspect` shows them and the next command), a chat in a trusted folder refuses each message
   and says why.
