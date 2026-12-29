@@ -8,13 +8,14 @@ import { withChatSettings } from "./nativeChatInput.js";
 import { chatBegun, nameOf } from "./nativeChatOpening.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./nativeChatVault.js";
+import { companyNamed } from "./nativeFirstUseGuide.js";
 import { rowPicker } from "./starterAi.js";
 import { plainLines } from "./terminalChoices.js";
 
 /** A copy goes on as its chat was begun, except for what the person typed. */
 function inACopy<T extends Partial<NativeChatOptions>>(workspace: string, typed: T, sessionId: string): T {
   const copy = { ...typed, forkFrom: sessionId }, { settings } = chatBegun(workspace, sessionId);
-  return settings === null || (typed.provider !== undefined && typed.provider !== settings.provider) ? copy
+  return settings === null || (typed.provider !== undefined && (companyNamed(typed.provider) ?? typed.provider) !== settings.provider) ? copy
     : withChatSettings({ ...copy, tools: typed.tools ?? settings.tools }, settings);
 }
 

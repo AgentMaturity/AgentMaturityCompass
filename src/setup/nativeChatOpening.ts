@@ -10,6 +10,7 @@ import { isPrivate } from "../studio/nativeTaskPrivate.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { loadChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
+import { companyNamed } from "./nativeFirstUseGuide.js";
 import { namedChats } from "./nativeInteractiveNavigation.js";
 
 export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
@@ -91,6 +92,6 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
   if (!browser) return options.session === undefined ? { options, saved: null, copy: false, words: null }
     : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
   // What was chosen for the AI of one company says nothing about another's.
-  const same = options.provider === undefined || options.provider === settings!.provider;
+  const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings!.provider;
   return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, helpers: settings!.helpers, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };
 }
