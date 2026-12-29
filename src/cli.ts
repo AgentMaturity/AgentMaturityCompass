@@ -18927,7 +18927,7 @@ program
     for (const cell of heatmap.cells) {
       const color = cell.heatColor === "green" ? chalk.green
         : cell.heatColor === "yellow" ? chalk.yellow
-        : cell.heatColor === "orange" ? chalk.hex("#FFA500")
+        : cell.heatColor === "orange" ? warning
         : chalk.red;
       console.log(color(`  ${cell.questionId.padEnd(12)} L${cell.finalLevel} ${(cell.confidence * 100).toFixed(0).padStart(3)}% ${cell.flagCount > 0 ? `(${cell.flagCount} flags)` : ""}`));
     }
