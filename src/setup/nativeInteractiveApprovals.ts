@@ -122,7 +122,7 @@ export function describeAsk(workspace: string, item: ApprovalInboxItem, call: Re
     ...(again === null ? [] : [ownSentence(again)]),
     ...(no === null ? [] : [ownSentence(`${no.by === cliInitiator() ? "You" : oneLineText(no.by, 80)} said no to this same step at ${clock(no.at)}.`)]),
     ownSentence(`Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
-      `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`)
+      `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${clock(request.expiresTs)}. Request ${request.approvalRequestId}.`)
   ];
 }
 function loadPending(workspace: string, event: Raised): ApprovalInboxItem {
