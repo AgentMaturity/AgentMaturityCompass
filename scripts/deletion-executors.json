@@ -1000,6 +1000,15 @@
       "reason": "The STALE_CACHE fix performs each unlink inside a fresh withDeletionGate callback using the trusted runDoctorFix workspace and a sessionless caches target. Both local catches rethrow DeletionDenied so executeFixRule reports a FAILED action. Dry-run returns before invoking the fix. The two broken-symlink unlink routes remain blocked pending implementation."
     },
     {
+      "siteId": "src/documents/pdfWords.ts:rmSync:526067f4c584025b:1",
+      "path": "src/documents/pdfWords.ts",
+      "line": 122,
+      "call": "rmSync",
+      "source": "} finally { rmSync(folder, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "read made this private temporary folder itself with mkdtemp a moment before. It holds only AMC's own copy of the PDF that a person handed over, for the program that reads its words; no answer and no record. The file of the person stays."
+    },
+    {
       "siteId": "src/enforce/actionEvidenceLogic.ts:unlinkSync:93a6cdaefeafdf4e:1",
       "path": "src/enforce/actionEvidenceLogic.ts",
       "line": 181,
