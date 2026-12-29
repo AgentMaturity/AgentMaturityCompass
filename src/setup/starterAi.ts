@@ -127,7 +127,7 @@ async function newKey(ask: StarterAsk, without: readonly AiCompanyId[]): Promise
   return await ask.keepKey(placeOf(ask.workspace, taken.id)!.keyName!) ? ofCompany(taken.id, ask) : null;
 }
 
-/** `at`: it was asked at another address than the one that counts now. `folder`: where the person used that address, as in {@link Found}. */
+/** `at`: it was asked at another address than the usual one, and no owner named one for this folder. `folder`: where the person used that address, as in {@link Found}. */
 interface LastAi { readonly ai: { readonly provider: string; readonly model: string }; readonly at?: string; readonly folder?: string }
 
 /** The AI that the last new chat here began with, when it is a real one and the rules allow it. Another AI that a person took in a chat counts for that chat. */
@@ -137,15 +137,15 @@ function lastAi({ workspace, agentId }: StarterAsk, refused: ReadonlySet<string>
       .filter(({ ai }) => ai !== null).sort((one, other) => other.at - one.at)[0];
     if (last === undefined || last.ai === null || last.ai.provider === "stub" || refused.has(last.ai.provider)) return null;
     const now = last.address === undefined ? null : placeOf(workspace, last.ai.provider);
-    return last.address === undefined || (now !== null && hostOf(now) === hostOf({ baseUrl: last.address })) ? { ai: last.ai } : { ai: last.ai, at: last.address };
+    return last.address === undefined || now?.own === true || (now !== null && hostOf(now) === hostOf({ baseUrl: last.address })) ? { ai: last.ai } : { ai: last.ai, at: last.address };
   } catch { return null; }
 }
 
-/** The AI at the address on this computer that the person used last in another folder. An address that counts in this folder comes before it. */
+/** The AI at the address on this computer that the person used last in another folder. An address that an owner named for this folder comes before it. */
 function lastElsewhere({ workspace }: StarterAsk, local: readonly Local[]): LastAi | null {
   try {
     const [used] = addressesOf(terminalPerson(workspace));
-    return used === undefined || !local.includes(used.provider) || placeOf(workspace, used.provider)?.baseUrl !== usualBase(used.provider) ? null
+    return used === undefined || !local.includes(used.provider) || placeOf(workspace, used.provider)?.own !== false ? null
       : { ai: { provider: used.provider, model: used.model }, at: used.baseUrl, folder: used.folder === basename(workspace) ? "" : escapeTerminalControls(used.folder) };
   } catch { return null; }
 }
@@ -205,7 +205,8 @@ export async function chooseAi(ask: StarterAsk, company?: string, address?: stri
   if (!asks && mine && last.at === undefined && allowed.some(({ id }) => id === last.ai.provider && hasKey(id))) return last.ai;
   sayClosed();
   const quiet = there === null || (last?.at === undefined ? usual : there).some(({ provider }) => provider === last?.ai.provider) ? undefined : local.find(id => id === last?.ai.provider);
-  if (last !== null && quiet !== undefined) ask.log(`${escapeTerminalControls(last.ai.model)} answered in your last chat${last.folder === undefined ? " here" : last.folder === "" ? "" : ` in the folder ${last.folder}`}, but not now. Start ${aiName(quiet)}${last.at === undefined ? "" : ` at ${hostOf({ baseUrl: last.at })}`} and try again, or choose another AI.`);
+  const own = quiet === undefined ? null : placeOf(ask.workspace, quiet), at = last?.at ?? (own?.own === true ? own.baseUrl : undefined);
+  if (last !== null && quiet !== undefined) ask.log(`${escapeTerminalControls(last.ai.model)} answered in your last chat${last.folder === undefined ? " here" : last.folder === "" ? "" : ` in the folder ${last.folder}`}, but not now. Start ${aiName(quiet)}${at === undefined ? "" : ` at ${hostOf({ baseUrl: at })}`} and try again, or choose another AI.`);
   else if (here.length === 0) ask.log("AMC finds no AI on this computer now. Ollama and LM Studio are free programs that run one here.");
   for (;;) {
     const keyed = allowed.filter(({ id }) => hasKey(id)), keyless = allowed.filter(({ id }) => !hasKey(id)).map(({ id }) => id);
