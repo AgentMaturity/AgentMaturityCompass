@@ -1100,7 +1100,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   url: string;
   close: () => Promise<void>;
 }> {
-  const { options, active: bootstrapAuthority } = studioAdminAuthority(input);
+  const { options, active: bootstrapAuthority, listener } = studioAdminAuthority(input);
   if (!options.routerSecret) assertStandaloneWorkspace(options.workspace);
   beforeServiceUpdate(options.workspace);
   const recoveryHead = catalogRecoveryHead(options.workspace, options.host, options.routerSecret !== undefined);
@@ -1395,10 +1395,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const nonce = req.headers["x-amc-challenge"];
-        const active = typeof nonce === "string" && /^[a-f0-9]{48}$/.test(nonce) ? bootstrapAuthority() : null;
-        if (active && typeof nonce === "string" && req.socket.localPort && !options.routerSecret && !options.trustedProxyHops &&
+        const secret = typeof nonce === "string" && /^[a-f0-9]{48}$/.test(nonce) ? listener() : null;
+        if (secret && typeof nonce === "string" && req.socket.localPort && !options.routerSecret && !options.trustedProxyHops &&
             !options.trustedProxyCidrs?.length && (options.host === "127.0.0.1" || (options.host === "0.0.0.0" && fromThisComputer(req, req.socket.localPort)))) {
-          res.setHeader("x-amc-listener", listenerProof(active.token, nonce, process.pid, req.socket.localPort));
+          res.setHeader("x-amc-listener", listenerProof(secret, nonce, process.pid, req.socket.localPort));
           if (takesLinks()) res.setHeader("x-amc-links", "1");
         }
         json(res, 200, buildHealthPayload(options.workspace));

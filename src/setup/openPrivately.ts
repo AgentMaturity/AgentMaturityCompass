@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { request } from "node:http";
-import { processRunning, readAdminToken, readStudioState } from "../studio/studioState.js";
+import { listenerSecret } from "../studio/adminToken.js";
+import { processRunning, readStudioState } from "../studio/studioState.js";
 import { secretEquals } from "../utils/secretEquals.js";
 
 /** The terminal never sends a token to an unverified listener. Bind the reply to its actual port and pid. */
@@ -19,7 +20,9 @@ export async function verifiedStudio(workspace: string): Promise<{ base: string;
         state.localDemoDigest || state.catalogRecovery || !ANSWERS_HERE.includes(state.host) ||
         !Number.isInteger(state.apiPort) || state.apiPort <= 0 || state.apiPort > 65535) return null;
     const port = state.apiPort, nonce = randomBytes(24).toString("hex");
-    const expected = listenerProof(readAdminToken(workspace), nonce, state.pid, port);
+    const secret = listenerSecret(workspace);
+    if (!secret) return null;
+    const expected = listenerProof(secret, nonce, state.pid, port);
     const answer = await new Promise<{ links: boolean } | null>(done => {
       const probe = request({ host:"127.0.0.1", port, path:"/healthz", agent:false,
         signal: AbortSignal.timeout(5000), headers: {"x-amc-challenge":nonce} }, res => {
