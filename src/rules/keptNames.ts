@@ -31,7 +31,7 @@ export const LOOKS = "commands that only look";
 export const LOOKING: readonly string[] = ["ls", "ls -la", "pwd", "git status", "git status --short", "git log --oneline -20", "git branch"];
 /** Whether a command that ran by this rule only looked. A line of several commands names the rule of each one, with commas. */
 export const onlyLookedBy = (rule: unknown): boolean => typeof rule === "string" && rule.split(", ").every((one) => one === LOOKS || LOOKING.includes(one));
-/** Git starts programs that the settings of a Git folder name, also of one inside this folder. A line that ran without a question gets these settings, which win over each file, so that it only looks. */
+/** Git starts programs that the settings of a Git folder name, also of one inside this folder. A line that ran without a question gets these settings, which win over each file, so that it only looks. A filter can have any name, so Git also leaves out the settings in the home folder that all commands share. */
 const QUIET = [["core.fsmonitor", "false"], ["core.hooksPath", "/dev/null"], ["diff.ignoreSubmodules", "all"], ["log.showSignature", "false"], ["format.pretty", "medium"]] as const;
-const QUIET_GIT: Readonly<Record<string, string>> = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_CONFIG_COUNT: String(QUIET.length), ...Object.fromEntries(QUIET.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])) };
+const QUIET_GIT: Readonly<Record<string, string>> = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_CONFIG_COUNT: String(QUIET.length), ...Object.fromEntries(QUIET.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])) };
 export const gitForLooking = (rule: string | undefined): Readonly<Record<string, string>> => onlyLookedBy(rule) ? QUIET_GIT : {};

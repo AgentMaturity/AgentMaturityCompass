@@ -3,6 +3,7 @@ import * as operator from "../src/vault/operatorContext.js";
 import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import * as terminal from "../src/rules/rulesCli.js";
 import { VAULT_LOCKED_MESSAGE } from "../src/vault/vaultLockedError.js";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { LOOKING } from "../src/rules/keptNames.js";
@@ -138,11 +139,27 @@ test("looking around is one press, and commands that come back ask again", async
   expect(weaker.join(" ")).toContain("Commands that only look run without asking you");
   expect([line(dir)!.questions, (await view(dir)).commands!.rules!.looking]).toEqual([{ looking: true }, []]);
   for (const command of ["ls src", "cat README.md", "git status"]) expect(answer(dir, command), command).toBe("free");
-  for (const command of ["cat .env", "cat ../notes.txt", "git log --oneline -5"]) expect(answer(dir, command), command).toBe("asks");
+  for (const command of ["cat .env", "cat ../notes.txt", "git log -p -5"]) expect(answer(dir, command), command).toBe("asks");
   await sign(dir, rule("always", "npm start"));
   await sign(dir, { names: ["bash"], on: false });
   await sign(dir, { commands: true, ownYes: false });
   expect(line(dir)!.questions).toEqual({ always: ["npm start"] });
+}, 60_000);
+
+test("one more word than looking needs brings the question back", async () => {
+  const dir = await alone();
+  await sign(dir, { looking: true });
+  execFileSync("git", ["init", "-q"], { cwd: dir, env: { PATH: process.env["PATH"], GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+  mkdirSync(join(dir, "src"), { recursive: true });
+  for (const command of ["git log -5", "git log --oneline -5", "git show --stat", "git diff --stat", "git diff --name-only --cached", "find src -name x", "sed -n 1,20p README.md", "git log -5 && git status"]) {
+    expect(answer(dir, command), command).toBe("free");
+  }
+  for (const command of ["GIT_DIR=/x git log -5", "env GIT_DIR=/x git log -5", "git log -5 | sh", "git log -5 > a", "git log -p -5", "git log -5 --format=%G?", "git log -5 --show-signature", "git log -5 --output=a", "git log -5 main",
+    "git diff", "git show", "git diff --stat --ext-diff", "git diff --stat --output=a", "git diff --stat HEAD~1", "git show --stat main:.env", "git -c core.pager=x log -5", "git -C src log -5", "git --git-dir=x log -5", "./git log -5",
+    "find . -name x -exec rm {} \\;", "find . -name x -delete", "find . -name x -fprint a", "find ../ -name x", "find ~ -name x", "find -L src -name x", "find src -newer x",
+    "sed -n '1,20p;w out' README.md", "sed -n '1,20w out' README.md", "sed -i s/a/b/ README.md", "sed -n 1,20p .env", "sed -n 1,20p ../notes.txt", "sed 1,20p README.md", "sed -n -f x README.md", "sed -n '1e date' README.md", "cd src && sed -n 1,20p a", "$(git log -5)"]) {
+    expect(answer(dir, command), command).toBe("asks");
+  }
 }, 60_000);
 
 test("the list needs version 4 and plain commands, and only for the tool of commands", () => {
