@@ -200,3 +200,25 @@ describe("Governor routes over a real workspace", () => {
     expect((await call("GET", "/api/v1/mode", undefined, workspace)).json!.data).toEqual({ mode: "agent" });
   });
 });
+
+import * as setupTools from "../src/a4/planTools.js";
+
+it.each([{ planned: null }, { planned: [] }, { planned: ["fs.read"] }])("the outcomes route reports the planned tools $planned", async ({ planned }) => {
+  const read = vi.spyOn(setupTools, "planTools").mockReturnValue(planned);
+  try {
+    const { status, json } = await call("GET", "/api/v1/governor/outcomes?agentId=default");
+    expect(status).toBe(200);
+    expect(json!.data.planned).toEqual(planned);
+    expect(read).toHaveBeenCalledWith(shared, "default");
+  } finally { read.mockRestore(); }
+});
+
+it("the outcomes route explains a plan that cannot be checked", async () => {
+  const reason = "AMC could not check the plan of this agent, so it gets no tools now.";
+  const read = vi.spyOn(setupTools, "planTools").mockImplementation(() => { throw new Error(reason + " Private record details."); });
+  try {
+    const { status, json } = await call("GET", "/api/v1/governor/outcomes");
+    expect(status).toBe(500);
+    expect(json!.error).toBe(reason);
+  } finally { read.mockRestore(); }
+});

@@ -37,6 +37,8 @@ function toolsOf(setup: string): readonly string[] | null {
   return said("autonomy") !== "act_with_approval" ? [] : Array.isArray(tools) && tools.length > 0 ? tools.map(String) : null;
 }
 
+export const PLAN_UNCHECKED = "AMC could not check the plan of this agent, so it gets no tools now.";
+
 /** Null: no Setup of this agent was ever carried out, so the signed list of the folder counts alone. A Setup that was refused at its sign-off still limits. */
 export function planTools(workspace: string, agentId: string): readonly string[] | null {
   if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return null;
@@ -60,7 +62,7 @@ export function planTools(workspace: string, agentId: string): readonly string[]
     })();
   } catch (error) {
     const how = /^a4p_[0-9a-f]{32}$/.test(read) ? ` In a terminal, amc a4 verify ${read} says what is wrong.` : ""; // the command needs the number of the plan
-    throw new Error(`AMC could not check the plan of this agent, so it gets no tools now.${how}`, { cause: error });
+    throw new Error(PLAN_UNCHECKED + how, { cause: error });
   } finally { ledger.close(); }
 }
 
