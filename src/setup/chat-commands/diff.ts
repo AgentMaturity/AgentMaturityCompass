@@ -1,11 +1,18 @@
 import { copyOfChat } from "../../cli/copyOption.js";
 import { assertOwnerMode } from "../../mode/mode.js";
+import { loadSessionEventHistory } from "../../session/sessionEventHistory.js";
 import { sessionChanges } from "../../session/sessionRewindChanges.js";
 import { allFiles, changesView } from "../../session/sessionRewindChangesView.js";
 import { nameInChat } from "../../toolhub/copyPlaces.js";
 import { baseOf } from "../../toolhub/folderCopy.js";
 import { openGitChanges } from "../../toolhub/gitChanges.js";
 import type { ChatCommand } from "./command.js";
+
+/** A goal has a record of its own, so what its rounds changed stands in no answer of this chat. */
+function goalSince(workspace: string, sessionId: string): boolean {
+  const { events } = loadSessionEventHistory({ workspace }), last = events.filter(row => row.session_id === sessionId && row.event_type === "turn/seal").at(-1)?.ts ?? 0;
+  return events.some(row => row.event_type === "agent_delegation_started" && row.ts > last && row.meta_json.includes('"goal-round"'));
+}
 
 export const diff: ChatCommand = {
   name: "diff",
@@ -27,5 +34,6 @@ export const diff: ChatCommand = {
     const changes = sessionChanges(chat.workspace, chat.sessionId, words === "chat" ? {} : { answer: words === "" ? "last" : Number(words) }), copy = copyOfChat(chat.workspace, chat.sessionId);
     const files = changes.files.map((file) => ({ ...file, path: nameInChat(copy, file.path) }));
     for (const line of changesView({ ...changes, files }, "/diff git", "/diff chat")) chat.log(line);
+    if (goalSince(chat.workspace, chat.sessionId)) chat.say("A goal ran here after the last answer. What its rounds changed is not in this list. /diff git shows all open changes of a Git folder.");
   }
 };
