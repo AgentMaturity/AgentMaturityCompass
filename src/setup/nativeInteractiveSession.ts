@@ -66,7 +66,7 @@ import { createChatDisplay, isSetupLine, RECORD_BROKEN, RUN_LIMIT } from "./nati
 import { createStepsKey, lastThoughts, thoughtLines } from "./nativeChatSteps.js";
 import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
-import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
+import { atTerminal, chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { createChatEvery } from "./nativeChatEvery.js"; import { chatOffers } from "./nativeChatOffers.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
@@ -530,7 +530,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         get asking() { return { mode: route.approvalMode, refusal: explicitApproval.tools !== undefined || explicitApproval.risk !== undefined ? "This chat was started with --approve-tools, so what asks first stays as it is. Start a new chat to change it."
           : profile.presetId !== null ? "This chat follows a signed preset, so what asks first stays as it is. Start a new chat to change it." : null }; },
         write: async words => { if (process.env.TERM === "dumb") throw new Error("This terminal cannot put the words back into the box, so AMC opens no editor here."); returned = [await box.write(words)]; },
-        leave: () => { leaving = true; } } };
+        hand: words => box.choose(() => atTerminal(words, entry, cwd)), leave: () => { leaving = true; } } };
     const asksHere = () => route.approvalClass !== undefined || route.modeGated, offers = chatOffers({ folder: () => route.tools === "workspace" && folderCopy() === undefined, helpers: () => helped(), aboutMe: () => told.aboutMe });
     const runDisplay = (): ChatProgramDisplay => ({ interactiveApprovals: asksHere(), askUser: route.tools === "workspace", stream: true });
     const runArgs = (extra: readonly string[] = []): string[] => ["agent-loop", "run", ...withHelpers(routeArgs(route.argsWith(stopsThisMonth(cwd, route, forkFrom === null ? sessionId : null))), route.options.helpers), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),

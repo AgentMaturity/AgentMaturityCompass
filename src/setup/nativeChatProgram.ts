@@ -27,6 +27,13 @@ export interface ChatProgramPlace { readonly workspace: string; readonly entry: 
   /** What the program has to know of what its AI is told about the person (./nativeChatDefaults.ts). */
   readonly about: ReturnType<typeof chatAboutYouEnv> }
 
+/** Another command of AMC gets the terminal of the chat, as if the person had typed it. The chat waits meanwhile and takes no key. */
+export async function atTerminal(words: readonly string[], entry: string, workspace: string): Promise<void> {
+  const { attached } = await import("./frontDoor.js");
+  process.stdin.setRawMode(false);
+  attached(process.execPath, [...quietly(), ...process.execArgv, resolve(entry), ...words], workspace, process.env);
+}
+
 /** For a program that needs a saved key: the key of a store that another folder locked. The program has no terminal, so it may not look for it itself. */
 function storeKeyFor(args: readonly string[]): string | null {
   if (args[0] !== "models" && !args.includes("--credential") && !args.includes("--mcp-config")) return null;
