@@ -25,7 +25,7 @@ export interface EarlierRecord { readonly id: string; readonly ai: AskAi | null 
 /** What `--ai` takes back: "ollama/llama3.2". */
 export const aiAsTyped = ({ provider, model }: AskAi): string => model === null ? provider : `${provider}/${model}`;
 /** What a person reads: "Claude (claude-opus-4-5)". */
-export const aiInWords = ({ provider, model }: AskAi): string => model === null || provider === "stub" ? aiName(provider) : `${aiName(provider)} (${model})`;
+export const aiInWords = ({ provider, model }: AskAi): string => oneLineText(model === null || provider === "stub" ? aiName(provider) : `${aiName(provider)} (${model})`);
 
 /** A helper's own record belongs to the chat that started it. */
 function mayGoOn(history: SessionEventHistory, id: string): boolean {
