@@ -177,3 +177,27 @@ test("Draw it identifies a long diagram by its first eighty characters", async (
   await acts["draw-it"]("", button, api);
   expect(vi.mocked(ask).mock.calls[0]?.[1]).toBe("Draw this diagram as one complete SVG in an svg block. Its text begins with “graph A B C " + "x".repeat(68) + "”.");
 });
+
+test.each(["reach", "pages", "ownYes"])("the signature stands even when the question has ended (%s)", async kind => {
+  vi.stubGlobal("FormData", class { getAll() { return []; } });
+  const api = page();
+  vi.mocked(apiNativeRequest).mockResolvedValue({ words: [], weaker: [], also: [] });
+  api.set({ decisions: { step: { screen: { alone: { program: "notes" } } } } });
+  if (kind === "pages") await look({ pages: true }, "", api);
+  else {
+    await everyChatActs[kind === "reach" ? "rule-sites" : "own-yes"]("step", {}, api);
+    expect(String(api.show.mock.calls[0])).toContain("may ask");
+  }
+  api.set({ decisions: {} });
+  await everyChatActs.sign("", {}, api);
+  expect(api.toast).toHaveBeenCalledWith("AMC signed the change. It may ask you about this step again.");
+});
+
+test("a change of rules clears the folder names from the list and previous search", async () => {
+  const { rulesAgain } = await import("../../../src/console/assets/chat/record.js");
+  const api = page(), can = { scope: { digest: "next", ready: true } };
+  api.set({ can: { scope: { digest: "first", ready: true } }, readFolders: { first: "Garden" }, said: { hits: [{ readFolder: "Garden" }] } });
+  vi.mocked(options).mockResolvedValue(can);
+  await rulesAgain(api);
+  expect(openChat).toHaveBeenCalledWith(api, "first", "replaceState", { can, start: { readFolders: null, said: null } });
+});
