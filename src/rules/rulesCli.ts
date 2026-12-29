@@ -71,8 +71,8 @@ export function personRefusal(workspace: string): string | null {
 /** Above the points of a change that a person has not signed yet, because "Switched on" alone sounds as if it had happened. */
 export const WHEN_SIGNED = "This happens when you sign:";
 
-/** Shows what changes and asks for each point that is less strict. The last question is the signature. Null: the person said no. */
-export async function signChange(workspace: string, change: Pick<ListChangeInput, "edit" | "tried" | "from">, say: (line: string) => void, ask: AskPerson): Promise<ListSigned | null> {
+/** Shows what changes and asks for each point that is less strict. The last question is the signature. Null: the person said no. `open`: opens the keys for it, once there is something to sign. */
+export async function signChange(workspace: string, change: Pick<ListChangeInput, "edit" | "tried" | "from">, say: (line: string) => void, ask: AskPerson, open?: () => Promise<void>): Promise<ListSigned | null> {
   const input: ListChangeInput = { ...change, workspace, ownerId: THIS_COMPUTER, checkOwner: () => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); } };
   const seen = await changeList(input);
   for (const text of [WHEN_SIGNED, ...seen.words, ...seen.also]) say(text);
@@ -83,6 +83,7 @@ export async function signChange(workspace: string, change: Pick<ListChangeInput
     if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} An owner does that on the page What an AI may do. ${NOT_SIGNED}`);
   };
   checkOwner();
+  await open?.();
   const points = seen.weaker.map((point) => `Less strict: ${point} `);
   for (const point of points.slice(0, -1)) if (!await ask(`${point}Allow this?`)) return null;
   if (!await ask(`${points.at(-1) ?? ""}Sign this change?`)) return null;

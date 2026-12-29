@@ -153,3 +153,13 @@ test.each([-1, 0, 1, 2])("rules allow asks once per change and signs only after 
     expect(rules.save.mock.calls[1]![0]).toMatchObject({ approve: "reviewed", confirmed: weaker });
   }
 });
+
+test("the keys are opened after the change is shown, and never for one that cannot be signed", async () => {
+  const order: string[] = [], say = (line: string): void => { order.push(line); }, open = async (): Promise<void> => { order.push("keys"); };
+  const change = changeFor(at.project, { list: "skip", text: "git fetch" });
+  rules.save.mockImplementationOnce(() => { throw new Error("Commands are off in this folder."); });
+  await expect(signChange(at.project, change, say, async () => true, open)).rejects.toThrow("Commands are off in this folder.");
+  expect(order).toEqual([]);
+  expect(await signChange(at.project, change, say, async () => { order.push("question"); return false; }, open)).toBeNull();
+  expect(order.slice(-3)).toEqual(["Check first", "keys", "question"]);
+});
