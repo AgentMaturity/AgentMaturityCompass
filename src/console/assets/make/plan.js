@@ -50,7 +50,7 @@ function marked(ctx, at, words, { live, ok, now }) {
 }
 const works = (ctx, look) => {
   const [risk, strict, land] = marks(ctx), high = isStrict(answerOf(ctx, "riskTier"));
-  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${!high ? "so a person who is alone here may approve this part"
+  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${!high ? mayAlone(ctx) || ctx.agentKnown ? "so a person who is alone here may approve this part" : "so one yes from another person is enough for this part"
     : mayAlone(ctx) || ctx.agentKnown ? "but you practise alone here, so you may approve it" : "so nobody approves their own plan"}${ctx.agentKnown && ", unless the agent had a higher risk before"}. It works in ${marked(ctx, 2, land, look)}.`;
 };
 /** Setup, Rules and Go live: every answer of the quarter, in the words of its question. */

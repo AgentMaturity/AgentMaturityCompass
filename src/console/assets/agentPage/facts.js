@@ -49,9 +49,9 @@ function stands({ next, inbox, project: { stage, step } }, readiness) {
   if (gate === "QUORUM_MET") return end ? "The work is signed off." : "The plan is agreed.";
   const who = (alone, others) => (!readiness ? "" : readiness.selfApprovalAllowed ? ` ${alone}` : ` ${others}`);
   return { asked: "The questions are answered.", understood: "AMC understood you.", explained: "AMC understood you.",
-    proposed: `The plan is ready.${who("You may approve it yourself.", "Somebody else reads it.")}`, direction_approved: "The plan is agreed.",
+    proposed: `The plan is ready.${who("You may approve it yourself.", "Nobody has been asked yet.")}`, direction_approved: "The plan is agreed.",
     built: { assemble: "Read what the AI wrote, then close the run.", activate: "The pack is ready. Someone starts it on your server." }[stage] ?? "AMC has written it.",
-    reviewed: `The work is checked.${who("You may sign it off yourself.", "Other people sign it off.")}`, completion_approved: "The live key is made." }[step] ?? "";
+    reviewed: `The work is checked.${who("You may sign it off yourself.", "Nobody has been asked to sign it off yet.")}`, completion_approved: "The live key is made." }[step] ?? "";
 }
 
 /** [the step, a sentence, the button, where it leads, and what the server calls the step: for Pro]. */
