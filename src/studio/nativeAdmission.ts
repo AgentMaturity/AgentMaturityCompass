@@ -238,8 +238,6 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live|memory))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.
   /^POST \/api\/v1\/native-tasks(?:\/[a-f0-9]{64}\/(?:turn|cancel|release|resume|shorten|go-past|fork|title|archive|verify))?$/,
-  // The words of a PDF for a message. A person who may write in the chat may ask for them, and AMC keeps nothing of the file.
-  /^POST \/api\/v1\/native-tasks\/pdf-words$/,
   // Choose an AI before an account exists. Each handler checks the live person.
   /^POST \/api\/v1\/a4\/connections\/(?:keys|local-models|chatgpt)$/
 ];
