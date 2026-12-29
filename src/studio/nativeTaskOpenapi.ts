@@ -39,6 +39,7 @@ const prompt = words(CHAT_MAX_TEXT_BYTES, "The words of the message. A detached 
 const object = (properties: Record<string, unknown>, required = Object.keys(properties), optional: readonly string[] = []) =>
   ({ type: "object", additionalProperties: false, required: required.filter(key => !optional.includes(key)), properties });
 const ENDED = object({ words: string, fine: bool });
+const readFolder = { ...string, description: "The name of another folder the agent read, while it is still open to this agent." };
 const envelope = (data: Record<string, unknown>) => object({ ok: { type: "boolean", const: true }, data });
 const json = (description: string, schema: Record<string, unknown>) =>
   ({ description, content: { "application/json": { schema } } });
@@ -391,7 +392,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       answered: { type: ["string", "null"], description: "The model that the provider says it answered with. Null: it gave no name." },
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
       file: { ...string, description: "The file that this step names, as a path from the workspace." },
-      readFolder: { ...string, description: "The name of another folder the agent read, while it is still open to this agent." },
+      readFolder,
       refused: { ...object({ by: { type: "string", enum: ["person", "nobody", "rule"] }, words: string, again: string }, ["by"]), description: "On the result of a step that AMC did not let run: a person said no, with the words when there are some, nobody answered, or a rule stopped it. again: the message that asks the AI to send the step once more; it is no yes." },
       allowed: { ...object({ by: string, since: integer }, ["by", "since"]), description: "On the result of a step that ran without a question: who said yes for the whole chat, and when." },
       ended: { ...ENDED, description: "On the result of a command that ended with another number than 0, when AMC knows what that means: words for a person. fine: the command did what it can do here, for example a search that found nothing. The status stays failed." },
@@ -459,7 +460,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       thoughts: { ...object({ text: string, cut: bool, gone: bool }), description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more." } }, undefined, ["cost", "thoughts"])),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
     ChatHelper: { ...object({ id: string, name: string, task: string, state: { type: "string", enum: ["working", "done", "stopped", "failed"] }, note: string, startedAt: integer,
-      endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string, ended: ENDED }, ["text", "status"]), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 },
+      endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string, ended: ENDED, readFolder }, ["text", "status"]), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 },
       thinks: { type: "string", description: "How hard it thinks, in the words of the setting. Left out when the AI decides." }, unchecked: string },
       ["id", "name", "task", "state", "startedAt", "endedAt", "lastStep", "tokens"]), description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so nothing from it is shown." },
     ChatBackgroundStop: object({ command: { type: "string", maxLength: 256, description: "The id from the list." } }),
