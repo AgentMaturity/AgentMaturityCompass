@@ -22,7 +22,7 @@ const question = (id: string, prompt: string, kind: A4Question["kind"], required
 /** Aspire answers Assemble carries (Understand records them `source: "carried"`); they are changed only at Aspire. */
 export const CARRIED = ["riskTier", "stations"] as const;
 export const AUTONOMY = ["advise", "act_with_approval"] as const;
-export { NATIVE_PROVIDERS, parseProvider };
+export { parseProvider };
 /** A validation check id as Studio's native task start takes it (src/studio/nativeTaskValidation.ts). */
 const CHECK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
