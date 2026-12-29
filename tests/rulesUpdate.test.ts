@@ -1,6 +1,8 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import Database from "better-sqlite3";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
@@ -13,6 +15,9 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import { rules } from "../src/setup/chat-commands/rules.js";
 import { startingToolsConfig } from "../src/setup/startingRules.js";
+import { beforeCommandUpdate, withCommandUpdates } from "../src/setup/updateNotice.js";
+import { updateMark, updateMessage } from "../src/setup/updateProbe.js";
+import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -120,6 +125,38 @@ test.each([true, false])("the chat asks after the preview with the original fire
   expect((await chat(() => "y", "update", tools)).at(-1)).toMatch(/working rules.*\/exit.*amc chat/);
   expect(governorOutcomes(dir).canSwitchOn).toBe(false);
   expect(await chat(() => "yes")).toEqual(["This folder already has the working rules."]);
+});
+
+/** The records as an earlier AMC left them, in a file that this process has not seen. */
+function earlierRecords(): () => number {
+  closeAllSqlitePools();
+  const file = join(dir, ".amc/evidence.sqlite"), kept = join(dir, "kept.sqlite");
+  const db = new Database(file);
+  try { db.pragma("journal_mode = DELETE"); db.exec("DROP INDEX idx_events_session_rowid; DELETE FROM schema_migrations WHERE version=21"); } finally { db.close(); }
+  renameSync(file, kept); copyFileSync(kept, file); rmSync(kept);
+  rmSync(join(dir, updateMark));
+  return () => { const seen = new Database(file, { readonly: true }); try { return seen.prepare("SELECT MAX(version) FROM schema_migrations").pluck().get() as number; } finally { seen.close(); } };
+}
+test("an earlier folder shows the review as it stands, and asks about its records only once the owner signs", async () => {
+  enable();
+  const version = earlierRecords(), before = policy(), told: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((text) => { told.push(String(text)); return true; });
+  const typed = (...answers: string[]): Promise<string> => {
+    vi.spyOn(process, "stdin", "get").mockReturnValue(Object.assign(Readable.from(answers), { isTTY: true }) as unknown as typeof process.stdin);
+    told.length = 0;
+    return withCommandUpdates(async () => { await beforeCommandUpdate("rules update", new Command()); return await cli("update"); });
+  };
+  for (const name of ["CI", "AMC_CONTAINER", "KUBERNETES_SERVICE_HOST"]) vi.stubEnv(name, undefined);
+  prompt.mockResolvedValueOnce({ yes: false }).mockResolvedValue({ yes: true });
+  expect(await typed()).toBe("Nothing changed.");
+  expect(told.join("")).toContain("not only ./workspace/.");
+  expect(told.join("")).not.toContain(updateMessage);
+  expect(await typed("\n"), "the owner goes back at the question about the records").toBe("Nothing changed.");
+  expect(told.join("").indexOf(updateMessage)).toBeGreaterThan(told.join("").indexOf("not only ./workspace/."));
+  expect([version(), policy()]).toEqual([20, before]);
+  expect(await typed("y\n")).toContain("AMC signed the working rules.");
+  expect(version()).toBe(21);
+  expect(policy()).not.toBe(before);
 });
 
 test("an owner sees that a hand-written list stays, and reads again after a change", async () => {

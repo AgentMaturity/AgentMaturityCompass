@@ -146,12 +146,26 @@ export async function beforeCommandUpdate(path: string, command: Command): Promi
   if (opts.demo || opts.readOnly || opts.example === true || (!path && !opts.yes) || opts.dryRun || opts.status ||
     (!opts.apply && !opts.signConfig && !opts.relabelLegacy && !opts.approve && !opts.liveProbes &&
     (/(^| )(status|show|list|verify|health|healthcheck|ping|doctor|inspect|describe|diff|print|help|search|history|view|read|explain|check|info|get|tail|logs|version|providers|models|compare|guide|preview|validate|verify-[a-z-]+)$/.test(path)
-      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|inventory scan|passport card|vault (history review|unlock))$/.test(path)))) {
+      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|inventory scan|passport card|rules (folders|propose|try)|vault (history review|unlock))$/.test(path)
+      || (path === "rules update" && opts.yes === undefined) // it shows the change first and signs later (updateBeforeSigning)
+      || (path === "models address" && command.args.length < 2 && !opts.remove && !opts.reset && !opts.test)))) {
     const scope = commands.getStore();
     if (scope) scope.reading = true;
     return;
   }
+  if (!await agreesToUpdate(path, opts)) process.exit(0);
+}
 
+/** A command that only looked until now is about to sign, so an earlier folder asks about its update here. True: that folder kept its keys closed at the start. */
+export async function updateBeforeSigning(workspace: string, path: string): Promise<boolean> {
+  const earlier = readsEarlierWorkspace(workspace), scope = commands.getStore();
+  if (scope) scope.reading = false;
+  if (earlier && !await agreesToUpdate(path, {})) throw new Error("Nothing changed.");
+  return earlier;
+}
+
+/** Says what the update does and how to make a copy first. False: the person went back. */
+async function agreesToUpdate(path: string, opts: { readonly workspace?: unknown; readonly yes?: unknown }): Promise<boolean> {
   const service = /^(studio start|bootstrap)$/.test(path);
   const explicit = service || /^(backup restore|_studio-daemon|connect hooks )/.test(path);
   const workspace = resolve(explicit && typeof opts.workspace === "string" ? opts.workspace :
@@ -161,14 +175,15 @@ export async function beforeCommandUpdate(path: string, command: Command): Promi
   const asks = process.stdin.isTTY && !opts.yes && !process.env.CI && !container && path !== "_studio-daemon";
   const review = asks && commands.getStore();
   const { notice } = review ? commandProbe(review, workspace, chats) : probeUpdate(workspace, chats);
-  if (!notice) return;
+  if (!notice) return true;
   const previous = process.env.AMC_UPDATE_REVIEW;
   if (previous && previous !== notice.digest && path !== "_studio-daemon") throw new Error(changed);
   if (previous !== notice.digest) {
     tell(notice.command);
-    if (asks && !(await ask())) process.exit(0);
+    if (asks && !(await ask())) return false;
   }
   withWriterAdmission(workspace, () => recheck(workspace, chats, notice.digest));
+  return true;
 }
 
 // Services can start without the CLI. Never read service stdin or mix the notice with machine output.

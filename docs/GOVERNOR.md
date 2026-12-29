@@ -42,7 +42,7 @@ A new workspace starts with signed rules under which a person's yes makes a call
 
 An earlier folder may have no tools, or it may only try out file changes. Run `amc rules show` to see what counts. Run `amc rules update` or type `/rules update` in a terminal chat to review the changes. An owner can sign with `y`. Enter means no. Use `amc rules update --back` to review the way back before signing. In a shared or regulated folder, an owner uses **Review working rules** on the agent's **Rules** page.
 
-Without a terminal, `amc rules update --json` shows the review and changes nothing. Read `words` before giving a script the matching `digest`. Run `amc rules update --yes <digest>` to sign exactly that review with the owner's keys. To go back, include `--back` in both commands. If the review changes, start again.
+Without a terminal, `amc rules update --json` shows the review and changes nothing. Read `words` before giving a script the matching `digest`. Run `amc rules update --yes <digest>` to sign exactly that review with the owner's keys. In an earlier folder, this also updates the records, and the earlier AMC cannot open them any more. To go back, include `--back` in both commands. If the review changes, start again.
 
 An owner signed in to Studio can also use `POST /api/v1/policy/working-rules`.
 
