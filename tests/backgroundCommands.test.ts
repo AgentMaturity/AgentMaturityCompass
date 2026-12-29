@@ -138,3 +138,32 @@ describe.skipIf(!shellFence().available().ok)("a command in the background", () 
     expect(background[0]?.output).not.toContain("eight123");
   });
 });
+
+it.each([true, false])("a background command shows its final notices only when it starts (refused %s)", async refused => {
+  const { composeNativeBackground } = await import("../src/agent/nativeBackground.js");
+  const { ToolPipeline } = await import("../src/tools/toolPipeline.js");
+  const { ToolRegistry, defineTool } = await import("../src/tools/toolRegistry.js");
+  const registry = new ToolRegistry(), pipeline = new ToolPipeline({ workspace, registry, authorizeClasses: new Set() });
+  const sessionId = "background-notices";
+  const owner = composeNativeBackground({ workspace, pipeline: () => pipeline, sessionId: () => sessionId, confinedShell: () => true });
+  const notice = "amc: commands start no servers here.";
+  registry.define(defineTool({ name: "bash", actionClass: "WRITE_HIGH", description: "Report a stopped server",
+    parameters: { type: "object", properties: { command: { type: "string" } } },
+    body: async execution => {
+      owner.outputShell(execution, "starting\n");
+      return { ok: false, output: "starting\n" + notice + "\namc: command ended.\n", exitCode: 1 };
+    } }));
+  for (const tool of owner.tools) registry.define(tool);
+  const execute = pipeline.execute.bind(pipeline);
+  if (refused) vi.spyOn(pipeline, "execute").mockImplementationOnce(execute)
+    .mockResolvedValueOnce({ denied: { reason: "a person said no" }, ok: false, output: "a person said no", effect: "not_applied" } as Awaited<ReturnType<typeof pipeline.execute>>);
+  try {
+    const result = await pipeline.execute({ name: "job_start", arguments: { command: "serve" }, agentId: "default", requestedMode: "EXECUTE", callId: "start",
+      ownerStep: { sessionId, turn: 1, step: 1, callId: "start" } });
+    expect(result.ok, result.output).toBe(true);
+    await vi.waitFor(() => expect(owner.person.list()[0]?.state).toBe("ended"));
+    const [job] = owner.person.list();
+    expect(job?.ended).toBe("failed");
+    expect(job?.output).toBe(refused ? "" : "starting\n\n" + notice + "\namc: command ended.\n");
+  } finally { await owner.shutdown(); }
+});
