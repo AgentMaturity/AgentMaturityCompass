@@ -164,6 +164,17 @@ describe("an owner switches the working rules on, and back", () => {
     expect(await reach(dir), "with the firewall on it reaches these places already").toEqual([]);
   }, 240_000);
 
+  it("says that secret files are closed only when every tool for files keeps away from them, also a search without names of its own", async () => {
+    const dir = earlier(), { tools } = startingToolsConfig(), closed = "Files that usually hold secrets are closed.";
+    const rows = tools.allowedTools.map((tool) => tool.name === "grep" ? { ...tool, deny: undefined } : tool);
+    for (const [names, says] of [[["grep"], false], [["grep", "fs.write"], false], [["grep", "fs.read"], true], [["fs.read"], true]] as const) {
+      toolsStore.initToolsConfig(dir, { tools: { ...tools, allowedTools: rows.filter((tool) => (names as readonly string[]).includes(tool.name)) } });
+      const words = await reach(dir);
+      expect(words[0], names.join()).toContain("every file of this folder without a question");
+      expect(words.includes(closed), names.join()).toBe(says);
+    }
+  }, 240_000);
+
   it("keeps a list of tools that somebody wrote, and every value that is stricter", async () => {
     const dir = earlier(), policy = defaultActionPolicy();
     writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });

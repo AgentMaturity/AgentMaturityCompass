@@ -159,6 +159,12 @@ function placesOf({ firewall, tools }: RulesInForce, names: readonly string[]): 
   return found.includes(WHOLE) ? [WHOLE] : [...new Set(found)];
 }
 
+/** Whether no tool for files opens the ones that usually hold secrets. A text search without names of its own keeps to those of fs.read. */
+function secretsKept(list: ToolsConfig): boolean {
+  const files = fileTools(list), has = (tools: readonly ToolDefinition[], name: string): boolean => tools.some((tool) => tool.name === name);
+  return files.every(secretsClosed) && (!has(list.tools.allowedTools, "grep") || has(files, "grep") || has(files, "fs.read"));
+}
+
 /** Where the AI reaches further than until now: from where to where, and whether AMC still asks. */
 function widerReach(now: RulesInForce, then: RulesInForce, after: readonly KindOutcome[]): string[] {
   const named = (places: readonly string[]): string => places[0] === WHOLE ? "every file of this folder" : places.map((glob) => glob.replace(/\/\*\*$/, "/")).join(", ");
@@ -172,7 +178,7 @@ function widerReach(now: RulesInForce, then: RulesInForce, after: readonly KindO
     lines.set(line, [...lines.get(line) ?? [], verb]);
   }
   const words = [...lines].map(([line, verbs]) => line.replace("%", verbs.join(" and ")));
-  return words.length === 0 || !fileTools(then.tools!).every(secretsClosed) ? words : [...words, "Files that usually hold secrets are closed."];
+  return words.length === 0 || !secretsKept(then.tools!) ? words : [...words, "Files that usually hold secrets are closed."];
 }
 
 /** Everything that changes, for the owner to read before signing. `opened`: the firewall of an earlier switch stays. */
