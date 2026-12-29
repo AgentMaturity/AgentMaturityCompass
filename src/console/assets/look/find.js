@@ -12,14 +12,18 @@ import { SURFACES } from "../chat/surfaces/words.js";
 const MOST = 8, OF_A_KIND = 3; // so many chats or settings that the pages keep some room
 const wordsOf = (text) => String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** They say nothing about what somebody looks for: "test my agent". */
-const LITTLE = new Set(["a", "an", "the", "my", "it", "to", "of", "for", "how", "what", "where", "do", "does", "i", "is", "are", "can"]);
+const LITTLE = new Set(["a", "an", "the", "my", "it", "to", "of", "for", "how", "what", "where", "when", "why", "which", "do", "does", "i", "is", "are", "can", "this", "me", "you", "and", "or", "with", "will", "get", "want", "there"]);
 
-/** The pages that have every typed word at the start of one of their own words. First what somebody calls exactly this, then a match in the name. */
+const subject = (text) => { const all = wordsOf(text), some = all.filter((word) => !LITTLE.has(word)); return some.length > 0 ? some : all; };
+
+/** The pages that have every typed word at the start of one of their own words. First what somebody calls exactly this, with or
+ *  without the little words, then a match in the name. */
 export function search(typed, pages, limit = MOST) {
-  const all = wordsOf(typed), some = all.filter((word) => !LITTLE.has(word)), wanted = some.length > 0 ? some : all;
+  const wanted = subject(typed), whole = wanted.join(" ");
   const has = (text) => { const own = wordsOf(text); return wanted.every((word) => own.some((mine) => mine.startsWith(word))); };
-  const hits = pages.filter((page) => isCalled(page.also, typed) || has(`${page.name} ${page.text ?? ""} ${page.words ?? ""} ${page.also ?? ""}`));
-  const rank = (page) => isCalled(page.also, typed) ? 0 : has(page.name) ? 1 : 2;
+  const called = ({ also }) => isCalled(also, typed) || (whole !== "" && String(also ?? "").split(" ").some((name) => subject(name).join(" ") === whole));
+  const hits = pages.filter((page) => called(page) || has(`${page.name} ${page.text ?? ""} ${page.words ?? ""} ${page.also ?? ""}`));
+  const rank = (page) => called(page) ? 0 : has(page.name) ? 1 : 2;
   return [0, 1, 2].flatMap((at) => hits.filter((page) => rank(page) === at)).slice(0, limit);
 }
 
@@ -32,7 +36,7 @@ function row({ to, act, val, id, name, text, icon, keys }) {
 const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><p aria-hidden="true">${title}</p>${pages.map(row)}</div>`;
 
 /** `typing`: the person wants to write at once. Without it a phone keeps its keyboard down and shows the whole list. */
-export function openFind({ me, typing = true } = {}) {
+export function openFind({ me, state, typing = true } = {}) {
   const doing = actions(me), [places, ...others] = sections(), own = surfaces();
   const all = typing ? [places, ["Do", doing], ["AMC beside the chat", own], ...others] : [places, ...others];
   const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], industries: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
@@ -55,11 +59,11 @@ export function openFind({ me, typing = true } = {}) {
     if (!field.isConnected) return;
     kinds[kind] = rows;
     if (field.value.trim()) refresh();
-  });
+  }, state);
 }
 
 /** What can be done comes first, then chats and agents, settings, pages. A match in the name counts more than any other one. */
-function hitsOf(typed, { doing, pages, ...lists }) {
+function hitsOf(typed, { doing, pages, industries, ...lists }) {
   const few = Object.values(lists).flatMap((rows) => search(typed, rows, OF_A_KIND));
   return search(typed, [...doing, ...few, ...pages.filter(({ to }) => !doing.some((one) => one.to === to))]);
 }
@@ -72,7 +76,8 @@ let tell = 0;
 /** Draws what fits the typed words, marks the first hit, and says how many there are when the person stops typing. */
 function list(field, all, kinds, me) {
   const typed = field.value.trim();
-  const named = typed ? hitsOf(typed, kinds) : kinds.pages, hits = typed ? [...named, ...lookInside(me, typed)] : named;
+  // An example of an industry has words of everyday work, so it stands last.
+  const hits = typed ? [...hitsOf(typed, kinds), ...lookInside(me, typed), ...search(typed, kinds.industries, OF_A_KIND)] : kinds.pages;
   const [found, none] = [document.getElementById("found"), document.querySelector(".found-none")];
   const marked = "steered" in field.dataset ? field.getAttribute("aria-activedescendant") : null; // more rows came meanwhile
   fill(found, html`${typed ? hits.map(row) : all.map(group)}`);

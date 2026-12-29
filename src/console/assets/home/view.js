@@ -108,11 +108,11 @@ function headline(s, d) {
 }
 
 function money(u) {
-  if (u?.known !== true || !u.window || ![u.day, u.company, u.model].every(Array.isArray)) return html`<div class="h-cost"><h3>AI this month</h3><p>${u === undefined ? "Reading costs…" : u?.reason || "Cost is not known."}</p></div>`;
-  if (u.total?.requests === 0) return html`<div class="h-cost"><h3>AI this month</h3>${emptyMonth()}
+  if (u?.known !== true || !u.window || ![u.day, u.company, u.model].every(Array.isArray)) return html`<div class="h-cost" id="cost"><h3>AI this month</h3><p>${u === undefined ? "Reading costs…" : u?.reason || "Cost is not known."}</p></div>`;
+  if (u.total?.requests === 0) return html`<div class="h-cost" id="cost"><h3>AI this month</h3>${emptyMonth()}
     <p>Nothing asked yet this month.</p><a href="./integrations">See what each AI costs</a></div>`;
   const top = Math.max(...u.day.map(b => b.usd ?? 0), 0.01);
-  return html`<div class="h-cost"><h3>AI this month</h3><p class="h-big num">${cost(u.total)}</p>
+  return html`<div class="h-cost" id="cost"><h3>AI this month</h3><p class="h-big num">${cost(u.total)}</p>
     ${u.day.some(b => b.usd > 0) && html`<span class="bars" aria-hidden="true">${u.day.map(b => html`<i style="--v:${(b.usd ?? 0) / top}"></i>`)}</span>`}
     <p class="small soft">Estimate through ${stamp(Date.parse(u.window.until))}. ${u.note}</p>
     <details id="prices"><summary>See what each AI costs</summary>${[...u.company, ...u.model, ...u.day].map(b => html`<p>${b.key} · ${cost(b)}</p>`)}

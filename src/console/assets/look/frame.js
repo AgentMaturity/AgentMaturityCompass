@@ -352,7 +352,7 @@ const frameActs = (api, frame, begin) => ({
     : api.ask("Use AMC for real", html`Type <code>amc</code> in a terminal.`,
       btn("Copy command", { act: "amc-copy", val: "amc", icon: "copy" })),
   ...coverActs,
-  "amc-find": () => openFind({ me: api.me }),
+  "amc-find": () => openFind({ me: api.me, state: api.state }),
   "amc-keys": () => openKeys(),
   ...noticeActs,
   ...newerActs,

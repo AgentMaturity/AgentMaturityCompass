@@ -40,9 +40,17 @@ async function openWords() {
     <div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`, { label: "Words in AMC", look: "news" });
 }
 
+/** The same words as on the page where one signs in (loginView.js). */
+async function openForgot() {
+  const { loginForgot } = await import("../loginView.js");
+  show(html`<h2 tabindex="-1">Forgot your password?</h2>${loginForgot(location.pathname.startsWith("/w/"))}
+    <div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`, { label: "Forgot your password?", look: "news" });
+}
+
 export const helpActs = {
   "amc-help": (_, __, api) => openHelp(api.me),
   "help-how": openHow,
+  "help-forgot": openForgot,
   "help-words": openWords,
   // Without an answer the box still says what is new. It only does not know which version runs here.
   "help-news": async () => openNews(await apiGet("/api/v1/health").then(({ version }) => version, () => undefined))

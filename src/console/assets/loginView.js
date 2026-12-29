@@ -25,7 +25,7 @@ const HOST_HINT = html`<ol>
 // on the computer that keeps the workspace.
 const SPARE = html`<code>amc user password &lt;you&gt; --spare-code</code>`;
 /** @param {import("./look/html.js").Html} [line] the command of the second way, with a button where the page can copy it */
-export const forgotHelp = (line = SPARE) => html`<p><strong>Ask an owner of this workspace.</strong> They open People and roles, press New password beside your name and tell
+const forgotHelp = (line = SPARE) => html`<p><strong>Ask an owner of this workspace.</strong> They open People and roles, press New password beside your name and tell
           you the new one. If you are an owner whose
           phone and codes are gone too, they make a new account for you under another name and switch the old one off.</p>
         <p><strong>You are an owner and have a spare code.</strong> That is one of the eight recovery codes you saved when you linked your phone.
@@ -36,7 +36,7 @@ export const forgotHelp = (line = SPARE) => html`<p><strong>Ask an owner of this
           <li>Copy this line, paste it there and press Enter: ${line}</li>
           <li>AMC needs the vault passphrase. It uses the saved one after your yes, or asks for it. A passphrase that AMC made
             itself stands in that folder, in the file <code>.amc/local-vault-passphrase</code>.</li>
-          <li>Type one of your codes, then a new password. After that, sign in here.</li>
+          <li>Type one of your codes, then a new password. After that, sign in.</li>
         </ol>
         <p><strong>Neither.</strong> While the vault still opens on that computer, make a new owner there: run
           <code>amc user add --username &lt;new name&gt; --role OWNER</code>, then <code>amc user protect &lt;new name&gt;</code>, and sign in with
@@ -45,9 +45,12 @@ export const forgotHelp = (line = SPARE) => html`<p><strong>Ask an owner of this
         <p class="muted">You use the Mac app? It made your password and keeps it in Keychain Access, under <code>amc-console</code>. If the terminal
           does not know <code>amc</code>, write <code>cd ~/"Library/Application Support/Agent Maturity Compass/workspace" &amp;&amp;
           ../runtime/node_modules/.bin/amc</code> in its place. After a new password, change the one in Keychain Access too.</p>`;
-const HOST_FORGOT = html`<p>AMC cannot change the password of a shared-host login. Ask the host administrator for a new login. The steps are above.</p>`;
+const HOST_FORGOT = html`<p>AMC cannot change the password of a shared-host login. Ask the host administrator for a new login. The steps stand on the page where you sign in, under “No account yet?”.</p>`;
 const NO_ACCOUNT = "No console account exists yet in this workspace. In the terminal where you ran amc up, run "
   + "amc user init --username <you> (asks for a password), then sign in here.";
+
+/** The ways back for somebody who forgot the password. @param {boolean} [hostMode] @param {import("./look/html.js").Html} [line] see forgotHelp */
+export const loginForgot = (hostMode, line) => hostMode ? HOST_FORGOT : forgotHelp(line);
 
 /** The same advice in the standalone and embedded forms.
  * @param {boolean} [hostMode] @param {import("./look/html.js").Html} [line] see forgotHelp @returns {import("./look/html.js").Html} */
@@ -58,7 +61,7 @@ export function loginHelp(hostMode, line) {
       </details>
       <details class="auth-help" id="loginForgot">
         <summary>Forgot your password?</summary>
-        ${hostMode ? HOST_FORGOT : forgotHelp(line)}
+        ${loginForgot(hostMode, line)}
       </details>`;
 }
 

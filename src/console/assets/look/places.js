@@ -28,7 +28,7 @@ export function sections() {
   for (const [page, name, group, text, words, old] of toolboxPages) {
     const href = page === "score" ? "./score.html" : `./${page}`;
     const link = today.get(href) ?? { href, label: old, desc: text, section: experimentalPages.has(page) ? LAST : group };
-    today.set(href, { ...link, words: `${name} ${old} ${words} ${text}` });
+    today.set(href, { ...link, label: old, words: `${name} ${link.label} ${words} ${text}` });
   }
   const places = PLACES.map((place) => {
     const { label = "", desc = "", words = "" } = today.get(place.to) ?? {};
