@@ -44,21 +44,24 @@ export function issue(error) {
 export const locked = "AMC cannot check its own settings, so it changes nothing. Run amc doctor on the computer where AMC runs.";
 
 // Keep names and permissions tied to the person who opened the page.
-export function onReturn(api, refresh, types = []) {
+export function onReturn(api, refresh, types = [], poll) {
   if (api.state.signedOut) return;
-  let hidden, generation = 0, active = true;
+  let hidden, generation = 0, active = true, reading = 0;
   const check = async event => {
-    const live = event.type === "amc-house-changed";
+    const live = event?.type === "amc-house-changed";
+    let quick = false;
     if (live) {
       if (!types.includes(event.detail?.type)) return;
     } else {
       if (document.hidden) { hidden = Date.now(); return; }
-      if (!hidden || Date.now() - hidden < 300000) return;
+      quick = !hidden || Date.now() - hidden < 300000;
+      // A vote check must not take the place of a full refresh already under way.
+      if (quick && (!poll || reading)) return;
       hidden = 0;
     }
     const version = ++generation;
     const safe = () => {
-      if (!active || version !== generation || api.state.signedOut) return false;
+      if (!active || version !== generation || api.state.signedOut || (quick && document.hidden)) return false;
       if (api.state.saving || api.state.busy || document.querySelector("dialog[open], .y-drawer, main :is(input,textarea,select,[contenteditable]):focus")) {
         if (live && !justSaved()) api.toast("This changed. Look again.", { stay: true });
         return false;
@@ -66,12 +69,18 @@ export function onReturn(api, refresh, types = []) {
       return true;
     };
     if (!safe()) return;
+    reading++;
+    try { await read(safe, quick); }
+    finally { reading--; }
+  };
+  const read = async (safe, quick) => {
     let me;
     try {
       me = await apiGet("/auth/me");
     } catch (error) {
       if (!safe()) return;
       if (error.status === 401) return api.draw({ signedOut: true });
+      if (quick) return; // Keep the last answer until the next check.
       api.toast(stale(api.state.at), { stay: true });
       return api.draw({ readOnly: true, problem: "Open the page again before making changes." });
     }
@@ -81,13 +90,16 @@ export function onReturn(api, refresh, types = []) {
       if (me) api.toast("The account changed. Open this page again.", { stay: true });
       return;
     }
+    if (quick) return poll(safe);
     if (types.length) showOwnerNotices(me, seen => apiPost("/users/notices/read", { seen }));
     await refresh(me, safe);
   };
+  const timer = poll ? setInterval(() => { if (!document.hidden) void check(); }, 30_000) : null;
   document.addEventListener("visibilitychange", check);
   if (types.length) window.addEventListener("amc-house-changed", check);
   return () => {
     active = false;
+    clearInterval(timer);
     document.removeEventListener("visibilitychange", check);
     window.removeEventListener("amc-house-changed", check);
   };

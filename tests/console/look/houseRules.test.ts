@@ -1,6 +1,7 @@
 import { test, expect } from "vitest";
 import { change } from "../../../src/console/assets/houseRules/facts.js";
 import { data, ok, screen, press } from "./selfBrowser.js";
+import { BUSY_MAC, startBrowser, withLook, type Answers } from "./standIn.js";
 
 const daily = { maxLlmRequests: 500, maxLlmTokens: 5000000, maxCostUsd: null, maxToolExecutes: { WRITE_LOW: 50, WRITE_HIGH: 5 } };
 const budgets = { version: 1, perAgent: { default: { daily, perMinute: { maxLlmRequests: 60, maxLlmTokens: 200000 } } } };
@@ -8,7 +9,7 @@ test("changing the questions limit preserves the token limit", () => {
   expect(change({ budgets }, "asks", 250).budgets.perAgent.default.daily.maxLlmTokens).toBe(5000000);
 });
 
-screen("house-rules", ".y-pill", () => {
+function houseRules(): Partial<Answers> {
   let config = { budgets }, digest = "a".repeat(64), edits = 0;
   const ruleDigest = "b".repeat(64);
   let allowed = true;
@@ -47,7 +48,9 @@ screen("house-rules", ".y-pill", () => {
       { changed: true, path: "/private/budgets.yaml", beforeSha: "a", afterSha: "b" }], targetDiff: [] } });
     return false;
   } };
-}, async ({ page }) => {
+}
+
+screen("house-rules", ".y-pill", houseRules, async ({ page }) => {
   await page.locator('[data-val="asks"]').first().click();
   const [request] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/budgets/apply")), press(page, "1,000")]);
   expect(request.postDataJSON().config.budgets.perAgent.default.daily.maxLlmRequests).toBe(1000);
@@ -85,4 +88,56 @@ screen("house-rules", ".y-pill", () => {
 }, async page => {
   await page.locator('[data-val="asks"]').first().click();
   await page.getByRole("heading", { name: "How often may one agent ask an AI in one day?" }).waitFor();
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("House rules shows each vote and lets the owner use the new AI list without reloading", { timeout: BUSY_MAC }, async () => {
+  const browser = await startBrowser();
+  try {
+    await withLook(browser, async ({ page, console: base, answers }) => {
+      const other = answers.instead, approvalRequestId = "apprreq_" + "a".repeat(32);
+      const ai = { id: "a4-ai-lmstudio", provider: "lmstudio", name: "LM Studio", onThisComputer: true, place: "US", basisKind: null };
+      let yes = 0, navigations = 0;
+      const writes: string[] = [];
+      answers.instead = (path, method) => {
+        if (path !== "/api/v1/policy/allowed-ais") return other?.(path, method) ?? false;
+        if (method !== "GET") writes.push(method);
+        return data({ state: "ready", place: "US", registrySha256: "f".repeat(64), needsYes: true, canChange: true, ais: [],
+          choices: [{ ...ai, project: false, allowed: false }], vocabulary: ["US"], practice: false, deviceModel: null,
+          waiting: { approvalRequestId, askedBy: "owner", status: yes === 2 ? "QUORUM_MET" : "PENDING", yes, needed: 2,
+            ais: [ai], added: [ai.provider], removed: [] } });
+      };
+      page.on("request", request => { if (request.isNavigationRequest()) navigations++; });
+      await page.clock.install();
+      await page.goto(base + "/house-rules#allowed-ais");
+      const list = page.locator("#allowed-ais");
+      const votes = (count: number) => list.getByText(`owner asked to allow LM Studio. ${count} of 2 people said yes.`, { exact: true });
+      const use = list.getByRole("button", { name: "Use the new list", exact: true });
+      await votes(0).waitFor();
+      expect(await use.count()).toBe(0);
+      yes = 1;
+      await page.clock.fastForward(30_000);
+      await votes(1).waitFor();
+      expect(await use.count()).toBe(0);
+
+      await page.locator('.y-pill[data-val="asks"]').click();
+      await page.locator("#dailyNumber").fill("750");
+      await page.locator('[data-act="editRule"]').click();
+      const minutes = page.getByRole("dialog").locator("#minutes");
+      await minutes.fill("45");
+      await page.clock.fastForward(30_000);
+      expect(await minutes.inputValue()).toBe("45");
+      await press(page, "Cancel");
+      expect(await page.locator("#dailyNumber").inputValue()).toBe("750");
+      await page.locator("#drawer").getByRole("button", { name: "Close" }).click();
+
+      yes = 2;
+      await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await votes(2).waitFor();
+      await use.waitFor();
+      expect(await use.isEnabled()).toBe(true);
+      expect(await use.getAttribute("data-val")).toBe(approvalRequestId);
+      expect(navigations).toBe(1);
+      expect(writes).toEqual([]);
+    }, {}, houseRules());
+  } finally { await browser.close(); }
 });
