@@ -356,11 +356,14 @@ describe("AMC signs only what the owner saw", () => {
     const dir = earlier();
     writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
     switchOn(dir, ["test.send"]);
+    const before = await press(dir, { set: "working" });
+    expect(before.data!.openRequestsThatEnd).toBe(0);
     let ends = 0;
     const asked = await agentCall({ workspace: dir, tool: "test.send", args: { text: "old question" }, answerWith: async () => {
       const { data } = await press(dir, { set: "working" });
       ends = data!.openRequestsThatEnd;
       expect(data!.words.at(-1)).toBe("One open question ends, because it was asked under the old rules. The agent has to ask again.");
+      expect(refused(await press(dir, { set: "working", approve: before.data!.digest }))).toEqual(CHANGED);
       expect((await press(dir, { set: "working", approve: data!.digest })).status).toBe(201);
     }, voters: [OWNER_ONE, OWNER_TWO] });
     expect([ends, asked.outcome, sentMessages(dir)]).toEqual([1, "DENIED", []]);

@@ -300,6 +300,7 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "rules never",
     "rules only",
     "rules remove",
+    "rules update",
     "sandbox servers add",
     "sandbox servers off",
     "sandbox servers on",

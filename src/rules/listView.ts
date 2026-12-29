@@ -1,5 +1,6 @@
 /** What an AI may do in this folder: the signed list of tools and what really happens to a call, in rows for the page. */
 import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
+import { workingNotice } from "./workingNotice.js";
 import { WHAT } from "../governor/workingRules.js";
 import { closedNames, type ClosedNames } from "./closedNames.js";
 import { OWN_YES_TOOLS } from "./callRule.js";
@@ -30,6 +31,7 @@ interface ToolRow {
   readonly details: readonly string[];
 }
 export interface RulesView {
+  readonly earlier?: string;
   /** Why nothing can be changed here, or null. */
   readonly problem: string | null;
   readonly digest: string | null;
@@ -85,7 +87,8 @@ const isServerTool = (tool: ToolDefinition): boolean => tool.context?.kind === "
 export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
   if (list === null) return { problem: listNotTrusted(workspace), digest: null, rows: [], tools: [], programs: [], commands: null, closed: null, folders: null, sites: null, reach: null, servers: null, checks: null, limits: null, privateChats };
-  const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
+  const outcomes = kindOutcomes(rules), { earlier: notice } = workingNotice(rules, outcomes);
+  const kinds = new Map(outcomes.map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
   const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier);
   /** What happens to a call of this tool. */
   const now = (tool: ToolDefinition): string => {
@@ -101,7 +104,7 @@ export function rulesView(workspace: string): RulesView {
   const had = byName(list), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
   const change = (names: readonly string[], on: boolean): RowAction => problem === null && names.length > 0 ? { names, on } : null;
   const letRun = (label: string): RowAction => problem === null && commands.refusal === null ? { commands: true, label } : null;
-  return { problem, digest: rules.toolsDigest, privateChats, programs: programYesViews(rules, list), commands, closed: closedView(list), folders: foldersView(workspace, list), sites: { ...sitesView(list), ownYes: ownYesView(rules, "web") }, reach: commandSitesView(workspace, list), servers: commandServersView(list), checks: myChecksView(list), limits: fenceLimitsView(list),
+  return { problem, digest: rules.toolsDigest, privateChats, ...(notice && { earlier: notice }), programs: programYesViews(rules, list), commands, closed: closedView(list), folders: foldersView(workspace, list), sites: { ...sitesView(list), ownYes: ownYesView(rules, "web") }, reach: commandSitesView(workspace, list), servers: commandServersView(list), checks: myChecksView(list), limits: fenceLimitsView(list),
     rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)).map((row): RuleRow => row.id !== "commands" || commands.state === "on" ? row
       : commands.state === "off" ? { ...row, sentence: commands.refusal === null ? row.sentence : `${row.sentence} ${commands.refusal}`, action: letRun("Let agents run commands") }
         : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],

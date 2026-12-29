@@ -367,6 +367,7 @@
       "rules remove",
       "rules show",
       "rules try",
+      "rules update",
       "run",
       "runtime",
       "runtime cancel",

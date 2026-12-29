@@ -170,6 +170,7 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
       ...(set === "working" && added.includes("amc_look") ? ["New in the list: an AI may look at what AMC knows about its agent, in numbers. It changes nothing there."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
+  if (set === "working" && now.toolsDigest === then.toolsDigest) words.push("The list of tools stays as it is. AMC keeps the limits on which files each tool can use.");
   if (typeof set === "object" && set.forReal && !forReal(ruleOf(now, set.kind))) words.push(...otherServices(now, set.kind));
   words.push(...ACTION_CLASSES.flatMap((kind) => noteWords(kind, now, then)));
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");
@@ -281,7 +282,13 @@ export function questionsThatEnd(workspace: string, filesWritten: number): numbe
 export const endWords = (ends: number): string[] => ends === 0 ? [] : [ends === 1
   ? "One open question ends, because it was asked under the old rules. The agent has to ask again."
   : `${ends} open questions end, because they were asked under the old rules. The agents have to ask again.`];
-const wordsOf = ({ seen }: Switch, ends: number): string[] => [...seen.words, ...endWords(ends)];
+/** The count is part of what the owner reviews. A different count needs a fresh yes too. */
+function reviewed(workspace: string, set: RulesSet): Switch & { readonly ends: number } {
+  const planned = plan(workspace, set), ends = questionsThatEnd(workspace, planned.writes.size);
+  if (ends === 0) return { ...planned, ends };
+  const seen = { ...planned.seen, words: [...planned.seen.words, ...endWords(ends)] };
+  return { ...planned, seen, ends, digest: sha256Hex(canonicalize({ digest: planned.digest, ends })) };
+}
 
 /** Whether House rules can go back to the rules before its last switch. Any other change of a rule file ends that way. */
 export function canGoBack(workspace: string): boolean {
@@ -294,20 +301,20 @@ export async function switchRules(input: { readonly workspace: string; readonly 
   const allowed = (): void => { input.checkOwner(); assertOwnerMode(workspace, "policy action init"); };
   allowed();
   if (approve === undefined) {
-    const planned = plan(workspace, set), ends = questionsThatEnd(workspace, planned.writes.size);
-    return { signed: false, set, digest: planned.digest, ...planned.seen, openRequestsThatEnd: ends, words: wordsOf(planned, ends) };
+    const planned = reviewed(workspace, set);
+    return { signed: false, set, digest: planned.digest, ...planned.seen, openRequestsThatEnd: planned.ends };
   }
   if (process.env.AMC_NO_SIGN === "1") throw new RulesConflict("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   return withControlFileLockAsync({ root: join(workspace, ".amc"), name: "working-rules", operation: async () => {
-    const planned = asSeen(workspace, set, approve), ends = questionsThatEnd(workspace, planned.writes.size);
+    const planned = asSeen(workspace, set, approve);
     const eventId = await publish(workspace, ownerId, set, planned, allowed);
-    return { signed: true, set, digest: planned.digest, eventId, words: wordsOf(planned, ends) };
+    return { signed: true, set, digest: planned.digest, eventId, words: planned.seen.words };
   } });
 }
 
 function asSeen(workspace: string, set: RulesSet, approve: string): Switch {
   let planned: Switch;
-  try { planned = plan(workspace, set); }
+  try { planned = reviewed(workspace, set); }
   catch (error) { throw error instanceof RulesConflict && error.code !== "RULES_NOT_TRUSTED" ? changed(error) : error; }
   if (planned.digest !== approve) throw changed();
   return planned;

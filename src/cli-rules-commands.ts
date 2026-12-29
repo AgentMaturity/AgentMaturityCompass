@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Command } from "commander";
 import inquirer from "inquirer";
+import { RulesConflict } from "./governor/workingRules.js";
 import { LEGEND, NOT_TRUSTED_LINE, notReadLine } from "./rules/ruleCoverage.js";
 import { PROPOSE_CAP, proposeRuleEntries, type RulesProposal } from "./rules/ruleProposal.js";
 import { cut, redacted, shownSpan } from "./rules/ruleControls.js";
@@ -11,7 +12,7 @@ import { editFolders } from "./rules/openFolders.js";
 import { broughtChange, rulesAt } from "./rules/ruleImport.js";
 import { rulesView } from "./rules/listView.js";
 import { askBeforeSigning } from "./vault/operatorContext.js";
-import { changeFor, type AskPerson, NOT_SIGNED, personRefusal, RULE_WORDS, showLines, signChange, tryLines, type RuleChange } from "./rules/rulesCli.js";
+import { changeFor, type AskPerson, NOT_SIGNED, personRefusal, RULE_WORDS, showLines, signChange, tryLines, updateRules, type RuleChange } from "./rules/rulesCli.js";
 import { tryCall } from "./rules/tryCall.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -68,7 +69,7 @@ async function answer(options: Json, work: (workspace: string) => string | Promi
     console.log(escapeTerminalControls(await work(workspace)));
   } catch (error) {
     const message = isVaultLockedError(error) ? VAULT_LOCKED_MESSAGE : toErrorMessage(error);
-    if (options.json) console.log(json({ ok: false, code: error instanceof ListRefusal ? error.code : "RULES_FAILED", message }));
+    if (options.json) console.log(json({ ok: false, code: error instanceof ListRefusal || error instanceof RulesConflict ? error.code : "RULES_FAILED", message }));
     else console.error(escapeTerminalControls(message));
     process.exitCode = 1;
   }
@@ -77,13 +78,15 @@ async function answer(options: Json, work: (workspace: string) => string | Promi
 const BROUGHT = { never: "Never runs", always: "Always asks", closed: "Closes" } as const;
 /** The words go to stderr, so that --json stays alone on stdout. */
 const say = (text: string): void => { process.stderr.write(`${escapeTerminalControls(text)}\n`); };
+const ask: AskPerson = async (message) => {
+  const prompt = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
+  return (await prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", default: false, message: escapeTerminalControls(message) }])).yes === true;
+};
 
 /** One change: what it does, then the questions, then the signature. `path`: the command, which needs the keys only when there is something to sign. Null: the person chose nothing. */
 export const signInTerminal = (options: Json, path: string, asked: (workspace: string, ask: AskPerson) => Promise<Parameters<typeof signChange>[1] | null>): Promise<void> => answer(options, async (workspace) => {
   const refusal = personRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
-  const prompt = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
-  const ask: AskPerson = async (message) => (await prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", default: false, message: escapeTerminalControls(message) }])).yes === true;
   const chosen = await asked(workspace, ask), signed = chosen === null ? null : await signChange(workspace, chosen, say, ask, () => askBeforeSigning(workspace, path, NOT_SIGNED));
   if (signed === null) { process.exitCode = 1; return options.json ? json({ ok: false, code: "NOT_SIGNED", message: NOT_SIGNED }) : NOT_SIGNED; }
   return options.json ? json({ ok: true, ...signed }) : "AMC signed the change. See the rules: amc rules show";
@@ -95,6 +98,14 @@ function registerRuleChanges(rules: Command): void {
   const words = (name: string, says: string): Command => rules.command(`${name} <command...>`).description(says).option("--json", "JSON output").allowUnknownOption();
   rules.command("show").description("Show what an AI may do in this folder").option("--json", "JSON output")
     .action((options: Json) => answer(options, (workspace) => options.json ? json(rulesView(workspace)) : showLines(workspace).join("\n")));
+  rules.command("update").description("Review and sign the working rules for this folder")
+    .option("--back", "review and restore the earlier rules").option("--yes <digest>", "sign exactly the change you reviewed").option("--json", "JSON output")
+    .action((options: Json & { back?: boolean; yes?: string }) => answer(options, async workspace => {
+      const { message, change } = await updateRules(workspace, { ...options, say, ...(process.stdin.isTTY && { ask }),
+        open: () => askBeforeSigning(workspace, "rules update", NOT_SIGNED) });
+      if (message === NOT_SIGNED) process.exitCode = 1;
+      return options.json ? json({ ok: message !== NOT_SIGNED, message, ...change }) : message;
+    }));
   words("try", "Ask whether a command, a file or a web address would run. Nothing starts")
     .action((text: string[], options: Json) => answer(options, (workspace) => options.json ? json(tryCall(workspace, { text: text.join(" "), agentId: process.env.AMC_AGENT_ID }))
       : tryLines(workspace, text.join(" "), process.env.AMC_AGENT_ID).join("\n")));

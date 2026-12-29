@@ -31,7 +31,8 @@ const answer = { ...text, enum: ["never", "asks", "free", "open"] };
 export function aiRulesOperations(): Paths {
   return protectedEndpoints("Workspace policy", [
     { method: "GET", path: "/policy/ai-rules", summary: "Read what an AI may do in this folder",
-      description: "Six rows in plain words, and one line for each tool with its limits. Every signed-in person may read it.", data: view,
+      description: "Six rows in plain words, and one line for each tool with its limits. Every signed-in person may read it.",
+      data: { ...view, properties: { ...view.properties, earlier: { ...text, description: "What the AI may do under the earlier rules when an owner can review working rules." } } },
       responses: { "409": { description: "AMC could not read the rules. Run amc verify all to see what is wrong." } } },
     { method: "GET", path: "/policy/ai-rules/earlier", summary: "Read who changed what an AI may do, and when",
       description: "The newest 50 changes of the signed list, the newest first, and the list before them. why says why an owner cannot put a list back, or is null. For owners and auditors.",

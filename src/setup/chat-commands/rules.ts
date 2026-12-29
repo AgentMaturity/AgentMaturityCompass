@@ -2,7 +2,7 @@ import { aboutSites, editCommandSites, pickedSites } from "../../rules/commandSi
 import { aboutNames, editFenceLimits } from "../../rules/fenceLimits.js";
 import { ListRefusal } from "../../rules/listRefusal.js";
 import { rulesView } from "../../rules/listView.js";
-import { changeFor, NOT_SIGNED, personRefusal, RULE_WORDS, shellLine, showLines, signChange, tryLines, type AskPerson } from "../../rules/rulesCli.js";
+import { changeFor, NOT_SIGNED, personRefusal, RULE_WORDS, shellLine, showLines, signChange, tryLines, updateRules, type AskPerson } from "../../rules/rulesCli.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { isVaultLockedError, VAULT_LOCKED_MESSAGE } from "../../vault/vaultLockedError.js";
 import type { ChatCommand } from "./command.js";
@@ -41,31 +41,37 @@ export const rules: ChatCommand = {
   name: "rules",
   also: ["permissions", "sandbox"], // the name that people from Claude Code and Codex type
   group: "tools",
-  words: "[never …]",
+  words: "[update …]",
   description: "Show or change what an AI may do here",
   changes: true,
   async run(words, { workspace, agentId, switches, own, question, say: speak, log: print }) {
     const say = (line: string): void => speak(escapeTerminalControls(line)), log = (line: string): void => print(escapeTerminalControls(line));
     const [first = ""] = words.split(/\s+/), text = words.slice(first.length).trim().replace(/^(["'])([^"']*)\1$/, "$2").trim(); // quotes as in a shell
     if (first === "try" && text !== "") { for (const line of tryLines(workspace, text, agentId)) say(line); return; }
-    if (!Object.hasOwn(CHANGES, first)) {
+    if (first !== "update" && !Object.hasOwn(CHANGES, first)) {
       const seen = rulesView(workspace), values = seen.limits?.names ?? [], elsewhere = words === "" ? helpersOnlyElsewhere(seen, switches()) : null;
-      if (words === "") for (const line of [...showLines(workspace), ...(values.length === 0 ? [] : [`Commands get: ${values.map(({ name, set }) => set ? name : `${name} (no value here)`).join(", ")}`]), ""])
+      if (words === "") for (const line of [...showLines(workspace, seen), ...(values.length === 0 ? [] : [`Commands get: ${values.map(({ name, set }) => set ? name : `${name} (no value here)`).join(", ")}`]), ""])
         say(elsewhere !== null && line.endsWith(elsewhere) ? line.slice(0, -elsewhere.length) + ALONE : line);
       say(TRY); say("To change a rule here, type one of these:");
       for (const line of HOW) log(line);
       if (elsewhere !== null) { log(""); say(WITH_HELPERS); }
       return;
     }
-    const word = first as Word, refusal = personRefusal(workspace);
-    if (text === "") { say(`Write it behind the word, for example /rules ${word} ${CHANGES[word][0]}.`); return; }
-    if (refusal !== null) { say(refusal); if (word !== "reach" && word !== "value") log(shellLine(word, text)); return; }
     const ask: AskPerson = async (message) => {
       const end = message.lastIndexOf(". ") + 1; // the point stands before the question
       if (end > 0) say(message.slice(0, end));
       return /^y(?:es)?$/i.test((await question(`${message.slice(end).trim()} (y/N) `))?.trim() ?? "");
     };
     try {
+      if (first === "update") {
+        if (text !== "" && text !== "--back") { say("Type /rules update to review the working rules, or /rules update --back to go back."); return; }
+        const { message } = await updateRules(workspace, { inChat: true, back: text === "--back", say, ...(process.stdin.isTTY && { ask }), open: own.openVault });
+        say(message);
+        return;
+      }
+      const word = first as Word, refusal = personRefusal(workspace);
+      if (text === "") { say(`Write it behind the word, for example /rules ${word} ${CHANGES[word][0]}.`); return; }
+      if (refusal !== null) { say(refusal); if (word !== "reach" && word !== "value") log(shellLine(word, text)); return; }
       own.openVault();
       say(await signChange(workspace, changeOf(workspace, word, text), say, ask) === null ? NOT_SIGNED : "AMC signed the change. This chat follows it from your next question on.");
     } catch (error) {
