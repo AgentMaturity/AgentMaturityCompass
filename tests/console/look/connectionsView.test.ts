@@ -380,3 +380,25 @@ test("Web search on Connections links to the search settings in AIs", () => {
   expect(html).toMatch(/href="\.\/integrations\?view=ais#web-search"[^>]*>[\s\S]*?Web search/);
   expect(String(view({ ...first, connect: true, view: "ais", keys: { ...first.keys, search: { address: "", company: null, problem: null, words: "" } } }))).toContain('id="web-search"');
 });
+
+test("Connections still offers the first AI when a program is already watched", () => {
+  const health = { codex: { ...full.health.codex, status: "installed", installation: { state: "installed" } } };
+  const page = String(view({ ...full, keys: first.keys, can: first.can, connect: true, health }));
+  expect(page).toContain("Connect your first AI.");
+  expect(page).toContain("Programs that work by themselves");
+});
+
+test.each([
+  { where: "none", words: "No AI here can look things up yet.", next: "Paste a key" },
+  { where: "chat", words: "Claude can look things up in a chat without a folder. No other AI here can yet.", next: "Use Claude" },
+  { where: "folder", words: "Every AI here can look things up on the web, also while it works in a folder.", next: "Stop using it" }
+])("Connections explains who searches the web with access in $where", ({ where, words, next }) => {
+  const providers = [{ id: "anthropic", web: { available: where !== "none" } }];
+  const keys = where === "none" ? first.keys : one.keys;
+  const search = where === "folder" ? { address: "https://api.anthropic.com", company: "anthropic", problem: null, words: "Claude searches here." }
+    : { address: "", company: null, problem: null, words: "" };
+  const page = String(view({ ...first, view: "ais", can: { providers }, keys: { ...keys, search } }));
+  const section = page.split('id="web-search"')[1]!.split("</section>")[0]!;
+  expect(section).toContain(words);
+  expect(section).toContain(next);
+});
