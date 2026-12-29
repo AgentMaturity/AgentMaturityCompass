@@ -59,7 +59,10 @@ describe("live words from the runtime", () => {
   it("go to a client that asked for them, before the answer's reply, each piece signed first", async () => {
     const { sessionId, signed, frames } = await answer({ liveText: "amc-live-text-v1" });
     const headerEventId = expect.any(String) as string;
-    expect(live(frames).map(frame => frame.params)).toEqual([{ sessionId, headerEventId, text: "Two words." }, { sessionId, headerEventId, end: { truncated: false } }]);
+    expect(live(frames).map(frame => frame.params)).toEqual([
+      { sessionId, headerEventId, text: "Sample only. No AI model ran.\n\nTwo words." },
+      { sessionId, headerEventId, end: { truncated: false } }
+    ]);
     expect(signed).toBe(1);
     expect(frames.findIndex(frame => frame.id === 3)).toBeGreaterThan(frames.lastIndexOf(live(frames).at(-1)!));
   }, 60_000);
