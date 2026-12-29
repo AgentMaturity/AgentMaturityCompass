@@ -3,7 +3,7 @@ import { toolName } from "../../rules/ruleWords.js";
 import { many, quietWeek, seeRefused, type Answer, type Look } from "./look.js";
 
 export function readWatch(look: Look): Answer {
-  const { agentId, sees } = look, week = look.week(), waiting = look.waiting(agentId), see = { label: "See what it did", page: `./agent-runs?agent=${encodeURIComponent(agentId)}`, command: "sessions" };
+  const { agentId, sees } = look, week = look.week(), waiting = look.waiting(agentId), see = { label: "See what it did", page: `./agent-runs?agent=${encodeURIComponent(agentId)}`, command: `sessions list --chats --agent ${agentId}` };
   const decide = { label: "Answer its question", page: "./approvals", command: "approvals" };
   if (week === null) return { state: "empty", brief: "Nothing yet", says: "There is no record in this folder that AMC can read yet. It begins with the first chat.", facts: [], steps: [{ label: "Open a chat", page: "./chat?chat=new", command: "chat" }], at: null };
   const { chats, steps, changes, commands, pages, refused, last, working } = week.get(agentId) ?? quietWeek();
