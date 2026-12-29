@@ -304,6 +304,17 @@ describe("@file attachments and saved chat settings", () => {
     expect(attachMentionedFiles(workspace, "hello @alice").prompt).toBe("hello @alice");
   });
 
+  it("offers to open the folder of a file only where AMC opens it", () => {
+    const beside = realpathSync(mkdtempSync(join(tmpdir(), "amc-beside-"))), above = `${workspace}-outside.txt`, inside = join(beside, "notes.md");
+    try {
+      writeFileSync(inside, "beside\n"); writeFileSync(above, "above\n");
+      expect(attachMentionedFiles(workspace, "read", [inside, above]).refused).toEqual([
+        `Not attached: ${inside} lies outside this folder. To let the AI read in one more folder, type /add-dir and the folder in a chat.`,
+        `Not attached: ${above} lies outside this folder.` // The folder that holds this one stays closed.
+      ]);
+    } finally { rmSync(beside, { recursive: true, force: true }); rmSync(above, { force: true }); }
+  });
+
   it("keeps settings in the AMC home, restores only harmless choices and lets a flag on the command line win", () => {
     const home = join(workspace, "amc-home");
     const sensitive = { baseUrl: "https://elsewhere.invalid", credential: "c", credentialsFile: "/x/creds.yaml", credentialsHome: "/x",

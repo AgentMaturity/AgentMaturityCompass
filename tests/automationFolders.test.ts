@@ -100,6 +100,20 @@ test("ask checks files against the chosen workspace", async () => {
   expect(here.ai.sent).toEqual([]);
 });
 
+test("ask names a file by its whole path when the person did", async () => {
+  const outside = join(process.env.AMC_HOME!, "outside.txt"), inside = join(process.cwd(), "notes.txt");
+  writeFileSync(outside, "outside");
+  writeFileSync(inside, "part level");
+  const refused = await run("ask", "--file", outside, "Describe");
+  expect(refused.errors).toContain(`Not attached: ${outside} lies outside this folder`);
+  process.chdir(join(here.folder, "part two"));
+  const answer = await run("ask", `Describe @"${inside}" and @"${outside}"`);
+  expect(answer.errors).toContain(`Attached @${inside} (1 line).`);
+  expect(answer.errors).toContain(`Not attached: @${outside} lies outside this folder`);
+  expect(answer.errors).not.toContain("../");
+  expect(here.ai.sent[0]!.messages.map(one => one.content).join("\n")).toContain("part level");
+});
+
 test("ask points to --file for names with a quote", async () => {
   const answer = await run("ask", 'Read @my"notes.txt');
   expect(answer.errors).toContain("Name the file with --file");

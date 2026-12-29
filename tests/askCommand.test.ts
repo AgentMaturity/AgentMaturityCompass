@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -302,14 +302,46 @@ describe("amc ask in a new folder", () => {
     expect(existsSync(join(here.folder, ".amc"))).toBe(true);
   }, 60_000);
 
-  it("goes from the home folder to AMC's own folder there", async () => {
+  /** A home folder with one folder of the person in it, and the person is there. */
+  const atHome = (): string => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-ask-home-")));
     homes.push(home); mkdirSync(join(home, "Documents"));
     vi.stubEnv("HOME", home); vi.stubEnv("AMC_HOME", undefined); vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
     process.chdir(home); here.person(true);
+    return home;
+  };
+
+  it("goes from the home folder to AMC's own folder there", async () => {
+    const home = atHome();
     expect((await here.ask("Hello")).code).toBe(0);
     expect(realpathSync(process.cwd())).toBe(join(home, "AMC"));
     expect(existsSync(join(home, ".amc", "amc.config.yaml"))).toBe(false);
+  }, 60_000);
+
+  it.each([["--file", "hours.txt"], ["--file", "Documents/hours.txt:1-2"], ["@", "hours.txt"], ["@", "Documents/"]])("says at home which words take a file along, and they do (%s %s)", async (how, name) => {
+    const home = atHome(), folder = name === "Documents/", ask = (typed: string) => how === "@" ? here.ask(`What is in @${typed}`) : here.ask("What is in it?", { file: [typed] });
+    const at = folder ? "Documents" : name.replace(/:.*/, "");
+    if (folder) writeFileSync(join(home, at, "hours.txt"), ""); else writeFileSync(join(home, at), "Mon 8\nTue 7\n");
+    const told = await ask(name), words = /not in your home folder itself\. Put (\S+) there and type (\S+) instead\.$/m.exec(told.errors);
+    expect(told.errors).toContain("AMC works in ~/AMC here, not in your home folder itself.");
+    expect(told.code).toBe(how === "@" ? 0 : 1);
+    expect(words?.[1], told.errors).toBe(name);
+    process.chdir(home); // The person does what the words say.
+    renameSync(join(home, at), join(home, "AMC", at.split("/").at(-1)!));
+    const done = await ask(words![2]!);
+    expect(done.code, done.errors).toBe(0);
+    expect(here.ai.sent.at(-1)!.messages.map(one => one.content).join("\n")).toContain(folder ? "hours.txt" : "Tue 7");
+    expect(done.errors).toContain("Attached ");
+    expect(done.errors).not.toMatch(/Not attached|home folder/);
+  }, 60_000);
+
+  it.each([".env", "Documents"])("offers no other place for %s, which goes along from nowhere", async name => {
+    const home = atHome();
+    writeFileSync(join(home, ".env"), "KEY=1\n");
+    const { errors, code } = await here.ask("Read", { file: [name] });
+    expect(errors).toContain("Not attached: ");
+    expect(errors).not.toContain("Put ");
+    expect(code).toBe(1);
   }, 60_000);
 });
 
