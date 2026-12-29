@@ -215,7 +215,7 @@ export interface ComposedTurnOptions {
     readonly reconcileAdapters?: ReadonlyMap<string, ReconcileAdapter>;
   };
   /** Open a NEW session whose open row names this parent's verified final row. */
-  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string; readonly words?: ForkWords };
+  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string; readonly words?: ForkWords; readonly forkTurn?: "finished" };
   /**
    * Leave the session unsealed at exit so another process can resume it. The
    * turn is still sealed; only the session-level seal is deferred. Default
@@ -469,8 +469,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     ({ service: session, report: resumed, closedTools } = resumeSession({ workspace: options.workspace, sessionId: options.sessionId, ...options.resume, ...identity, legacyCompositionDigest: (skills) => compositionDigestOf(options, profile, skills) }));
   } else if (options.forkFrom !== undefined) {
     refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
-    const { parentSessionId, claimant, inheritConversation, handoffNote, words } = options.forkFrom;
-    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, words, ai: { provider: options.route.providerId, model: options.route.model }, leaseToken: options.leaseToken, ...identity }));
+    const { parentSessionId, claimant, inheritConversation, handoffNote, words, forkTurn } = options.forkFrom;
+    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, words, forkTurn, ai: { provider: options.route.providerId, model: options.route.model }, leaseToken: options.leaseToken, ...identity }));
   } else {
     session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity, ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken) });
   }

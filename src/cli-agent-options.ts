@@ -157,7 +157,7 @@ export interface RunOptions extends CommandLimitOptions, FineFlags {
   steer?: string;
   session?: string;
   forkFrom?: string;
-  forkWords?: boolean; leaveSteps?: boolean;
+  forkWords?: boolean; leaveSteps?: boolean; forkFinished?: boolean;
   keepOpen?: boolean;
   /** P2-12: claim a lapsed remote or unresponsive writer of `--session`; the reason is recorded in the claim row. */
   takeoverExpiredWriter?: string;
@@ -771,10 +771,9 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
 }
 
 /**
- * Ctrl-C is the operator's stop button and SIGTERM a parent stop: each produces the same signed cancellation
- * `--cancel-after` does, not a killed process whose turn a later recovery has to close as `interrupted`.
- * A chat in the terminal also sees the steps of the answer from here on.
- * @returns the disposer that removes both listeners and shows the last steps.
+ * Ctrl-C is the operator's stop button, a closed window or a chat that is gone stops the same way, and SIGTERM is a parent stop: each
+ * produces the same signed cancellation `--cancel-after` does, not a killed process whose turn a later recovery has to close as `interrupted`.
+ * A chat in the terminal also sees the steps of the answer from here on. @returns the disposer that removes the listeners and shows the last steps.
  */
 export function armTurnSignals(handle: ComposedTurnHandle, io: AgentLoopCliIo): () => void {
   // The chat says this itself. Here it would stand in the middle of the answer that it shows.
@@ -790,7 +789,8 @@ export function armTurnSignals(handle: ComposedTurnHandle, io: AgentLoopCliIo): 
     handle.cancel({ kind: "parent" }, { by: "signal:SIGTERM" });
     void handle.shutdown();
   };
-  process.on("SIGINT", onSigint);
-  process.on("SIGTERM", onSigterm);
-  return () => { process.removeListener("SIGINT", onSigint); process.removeListener("SIGTERM", onSigterm); stopSteps(); };
+  const alone = (by: string) => (): void => { for (const out of [process.stdout, process.stderr]) out.on("error", () => {}); handle.cancel({ kind: "user" }, { by }); }; // nobody reads on, and the end still has to be recorded
+  const listeners = [["SIGINT", onSigint], ["SIGTERM", onSigterm], ["SIGHUP", alone("signal:SIGHUP")], ...(chat ? [["disconnect", alone("chat:gone")] as const] : [])] as const;
+  for (const [event, act] of listeners) process.on(event, act);
+  return () => { for (const [event, act] of listeners) process.removeListener(event, act); stopSteps(); };
 }

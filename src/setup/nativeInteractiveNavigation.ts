@@ -1,11 +1,12 @@
 import { besideAnother, listChats as personChats } from "../session/chatRows.js";
 import { resolveLatestSession, summarizeNativeSessions, type NativeSessionSummary } from "../session/latestSession.js";
+import { lastFinishedTurn, selectForkPrefix } from "../session/forkConversation.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import { FORK_TOKEN_COUNTS_AUDIT } from "../session/sessionTokenCounts.js";
 import { foldSurfaceEntries } from "../session/surfaceProjection.js";
+import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import { sessionWaits } from "../studio/handedOver.js";
 import { firstWordsOf, UNREADABLE } from "../studio/nativeTaskNames.js";
 import type { EvidenceEvent } from "../types.js";
@@ -22,12 +23,8 @@ export type NativeInteractiveSessionSummary = NativeSessionSummary & { readonly 
 export const WAITS = { plan: "has a plan for you", question: "asks you something" } as const;
 
 /** Every recorded session, newest first, without the one-line records that say yes to a tool program or switch it (src/mcp/nativeMcpAudit.ts). The selector itself lives in src/session/latestSession.ts. */
-export function listNativeInteractiveSessions(workspace: string, agentId: string, history = loadSessionEventHistory({ workspace })): NativeInteractiveSessionSummary[] {
-  const heads = new Map(history.events.map(row => [row.session_id, row]));
-  // A chat whose program is gone is open nowhere any more.
-  return summarizeNativeSessions(workspace, agentId, history).filter(row => row.agentId !== "mcp-pin").map(chat => chat.state === "active" && !answers(heads.get(chat.sessionId)!) ? { ...chat, state: "interrupted" } : chat);
-}
-function answers(head: EvidenceEvent): boolean { try { assertSessionOwnerAvailable(head); return false; } catch { return true; } }
+export const listNativeInteractiveSessions = (workspace: string, agentId: string, history = loadSessionEventHistory({ workspace })): NativeInteractiveSessionSummary[] =>
+  summarizeNativeSessions(workspace, agentId, history).filter(row => row.agentId !== "mcp-pin");
 
 /** An earlier chat as a person knows it. */
 export interface NativeChatRow {
@@ -85,8 +82,8 @@ export function namedChats(workspace: string, agentId: string): NativeChatRow[] 
 /** The name of the chat that `amc chat --continue` takes, empty when AMC cannot show them, null when there is no such chat. */
 export function lastChatName(workspace: string, agentId: string): string | null {
   try {
-    const latest = resolveLatestSession({ workspace, agentId });
-    return latest.ok ? namedChats(workspace, agentId).find(row => row.chat.sessionId === latest.session.sessionId)?.name ?? "" : null;
+    const latest = resolveLatestSession({ workspace, agentId, brokenOff: true }), id = latest.newerOpen ?? (latest.ok ? latest.session.sessionId : null);
+    return id === null ? null : namedChats(workspace, agentId).find(row => row.chat.sessionId === id)?.name ?? "";
   } catch { return null; } // A folder without a record, or with one that AMC cannot check: the chat itself says why.
 }
 
@@ -107,16 +104,24 @@ export function renderChatRow({ chat, name, ai }: NativeChatRow, now = Date.now(
     ...(chat.state === "active" ? ["open in another window"] : chat.state === "sealed" ? ["closed"] : chat.state === "interrupted" ? ["broke off"] : [])].join(" · "));
 }
 
-/** The last question of a chat, after some hours with where the work stands, and the last answer to it, for the screen. Empty when AMC cannot read or show them. */
-export function lastWords(workspace: string, sessionId: string, columns: number | null): string[] {
-  if (!seesEveryChat(workspace)) return [];
-  const events = loadSessionEventHistory({ workspace, sessionId }).events, byId = new Map(events.map(event => [event.id, event]));
-  const question = events.map((row: EvidenceEvent) => sentWords(workspace, row)).filter(words => words !== null).at(-1) ?? null;
-  const said = foldSurfaceEntries(events).filter(entry => entry.role === "assistant" && entry.part.kind === "text").at(-1);
-  const row = said === undefined ? undefined : byId.get(said.sourceEventId), words = row === undefined ? null : readEventPayload(workspace, row);
+const BROKE_OFF = "The last answer of this chat broke off. AMC puts its record in order with your next question.";
+const STILL_WRITTEN = "The answer to this question is still being written in another window.";
+const NOT_IN_COPY = "This copy ends here. The question after it has no whole answer, so it is not in the copy.";
+const STOPPED = "This answer was stopped before its end.";
+
+/** The last question of a chat, after some hours with where the work stands, and the answer to it, for the screen. Where that answer broke off a sentence says so. `copy`: the last question that a copy takes along. The words stay out when AMC cannot read or show them. */
+export function lastWords(workspace: string, sessionId: string, columns: number | null, copy: boolean): string[] {
+  const history = loadSessionEventHistory({ workspace, sessionId }), all = history.events, end = lastFinishedTurn(all), events = copy && end !== undefined ? selectForkPrefix(all, end).rows : all;
+  const ended = events.filter(row => row.event_type === "turn/end").at(-1), stopped = ended !== undefined && readTurnEndMeta(ended.meta_json)?.reason === "cancelled";
+  const noEnd = end !== undefined ? wrapLine(copy ? NOT_IN_COPY : summarizeNativeSessions(workspace, "", history)[0]?.state === "active" ? STILL_WRITTEN : BROKE_OFF, columns) : stopped ? [STOPPED] : [];
+  if (!seesEveryChat(workspace)) return noEnd;
+  let asked = events.length - 1, question: string | null = null;
+  while (asked >= 0 && (question = sentWords(workspace, events[asked]!)) === null) asked -= 1;
+  const said = foldSurfaceEntries(events).filter(entry => entry.role === "assistant" && entry.part.kind === "text").at(-1), at = events.findIndex(event => event.id === said?.sourceEventId);
+  const words = at < asked || at < 0 ? null : readEventPayload(workspace, events[at]!); // an older answer is none to this question
   const answer = words?.status === "ok" && sha256Hex(words.bytes) === said!.part.sha256 ? words.bytes.toString("utf8") : null;
   const stands = whereItStands(workspace, sessionId);
-  return [...(question === null ? [] : wrapLine(stands?.away ? stands.line : `You asked: ${oneLineText(question, 300)}`, columns)), ...(answer === null ? [] : renderMarkdown(answer, columns))];
+  return [...(question === null ? [] : wrapLine(stands?.away ? stands.line : `You asked: ${oneLineText(question, 300)}`, columns)), ...(answer === null ? [] : renderMarkdown(answer, columns)), ...noEnd];
 }
 
 export function renderNativeInteractiveSession(row: NativeInteractiveSessionSummary): string {
@@ -132,7 +137,6 @@ export function assertNativeInteractiveSelection(workspace: string, agentId: str
   if (current.source !== "native") throw new Error("This chat was made by another program. AMC can show it with /inspect, but not go on with it.");
   if (current.agentId !== agentId) throw new Error(`This chat belongs to the agent ${current.agentId ?? "unknown"}. Start amc chat with --agent to go on with it.`);
   if (current.state === "active") throw new Error("This chat is open in another window. Close it there, or make a copy here with /fork.");
-  if (current.state === "interrupted") throw new Error(`The last answer of this chat broke off. This command repairs it and goes on: amc agent-loop chat --session ${current.sessionId}`);
-  if (!current.canResume) throw new Error("This chat is closed for good. A copy can go on: use /fork.");
+  if (!current.canResume && current.state !== "interrupted") throw new Error("This chat is closed for good. A copy can go on: use /fork.");
   return current;
 }

@@ -44,7 +44,7 @@ import { fallbackRoutesFor } from "./cli/agentFallbackRoutes.js";
 import { echoToolSeam } from "./agent/echoTool.js";
 import { MAX_ACTIVE_CHILDREN_HELP, NO_DELEGATE_STOP_HELP, VALIDATION_REPAIR_HELP, VERIFY_ON_STOP_OFF_HELP, WEB_SEARCH_SEARXNG_HELP, resolveBreadthRun, withBreadthRunOptions } from "./cli/agentLoopBreadthOptions.js";
 import { leaseFileToken, withLeaseFileOption } from "./cli/agentLoopLeaseFile.js";
-import { answerDespiteCleanup, continuedSession, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
+import { answerDespiteCleanup, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
 import { agentToolset, toolsetConfinementNotice, type AgentToolset } from "./agent/agentToolset.js";
 import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
@@ -156,7 +156,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const agentId = selectedAgentOption(command);
       if (opts.continue) {
         if (opts.session !== undefined || opts.forkFrom !== undefined) { io.error(chalk.red("--continue chooses the session itself; it cannot be combined with --session or --fork-from.")); io.fail(); return; }
-        try { const session = continuedSession(io, { workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) }); if (session === null) return; opts = { ...opts, session }; }
+        try { const goes = await (await import("./setup/nativeChatContinue.js")).chatToContinue(io, opts, { workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) }); if (goes === null) return; opts = goes; }
         catch (error) { if ((await import("./setup/nativeChatCopies.js")).recordBroken(io, error)) return; throw error; }
       }
       await runNativeInteractiveSession({ ...opts, agentId, workspace: process.cwd(), question: question.join(" ") }, io);
@@ -662,7 +662,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         try { outcome = await runner.runComposedTurn({
           sessionId: turnSessionId,
           ...(opts.session === undefined ? {} : { resume: { claimant, ...(opts.takeoverExpiredWriter === undefined ? {} : { takeover: { reason: opts.takeoverExpiredWriter } }) } }),
-          ...(opts.forkFrom !== undefined ? { forkFrom: { parentSessionId: opts.forkFrom, claimant, ...(opts.forkWords ? { words: opts.leaveSteps ? { stepsStay: true as const } : {} } : {}) } } : continuity.handoff === null ? {} : { forkFrom: { parentSessionId: continuity.handoff.parentSessionId, claimant, inheritConversation: false as const, handoffNote: continuity.handoff.note } }), // HL-22
+          ...(opts.forkFrom !== undefined ? { forkFrom: { parentSessionId: opts.forkFrom, claimant, ...(opts.forkWords ? { words: opts.leaveSteps ? { stepsStay: true as const } : {} } : {}), ...(opts.forkFinished ? { forkTurn: "finished" as const } : {}) } } : continuity.handoff === null ? {} : { forkFrom: { parentSessionId: continuity.handoff.parentSessionId, claimant, inheritConversation: false as const, handoffNote: continuity.handoff.note } }), // HL-22
           ...(opts.keepOpen ? { keepOpen: true } : {}),
           ...(continuity.planMode ? { planMode: { withheldTools: workspaceToolset?.planModeWithheld ?? [] } } : {}),
           ...(continuity.runLimits === undefined ? {} : { runLimits: continuity.runLimits }),

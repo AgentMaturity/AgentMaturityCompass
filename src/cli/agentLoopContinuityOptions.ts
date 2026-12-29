@@ -30,7 +30,7 @@ export interface ContinuityOptions extends RunOptions {
   readonly plan?: boolean;
   readonly stop?: readonly string[];
   readonly interactiveSteer?: boolean;
-  readonly forkWords?: boolean; readonly leaveSteps?: boolean;
+  readonly forkWords?: boolean; readonly leaveSteps?: boolean; readonly forkFinished?: boolean;
   readonly continueFrom?: string;
   readonly note?: string;
   readonly onlyTools?: string;
@@ -55,6 +55,7 @@ export function withContinuityRunOptions(command: Command): Command {
     .option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
     .option("--fork-words", "with --fork-from: copy only the words of the chat, which every AI can read; refused when it used tools or files")
     .option("--leave-steps", "with --fork-words: copy the words of a chat that used tools, files or pictures too; those stay in the old chat")
+    .option("--fork-finished", "with --fork-from: copy up to the last finished answer, also while a newer one is being written or after it broke off")
     .option("--copy <name>", COPY_HELP)
     .option("--interactive-steer", "accept steer, queue and withdraw frames from the AMC parent over dedicated Node IPC; each is answered with its signed inbox receipt");
 }
@@ -90,8 +91,7 @@ export interface ContinuityRun {
 }
 
 /** Resolve `--continue` to a session id, or report why none can be continued; null after a reported refusal. */
-export function continuedSession(io: AgentLoopCliIo, context: { readonly workspace: string; readonly agentId: string }): string | null {
-  const latest = resolveLatestSession(context);
+export function continuedSession(io: AgentLoopCliIo, context: { readonly workspace: string; readonly agentId: string }, latest = resolveLatestSession(context)): string | null {
   if (latest.newerInBrowser !== undefined) io.error(escapeTerminalControls(newerInBrowserText(latest.newerInBrowser)));
   if (latest.ok) return latest.session.sessionId;
   // Session and agent ids come from the ledger (imported sessions included): escaped like the chat picker's rows.
@@ -122,6 +122,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   try { handoff = handoffFlags(opts, context.workspace); } catch (error) { return refuse(error instanceof Error ? error.message : String(error)); }
   if (opts.continue && (opts.session !== undefined || opts.forkFrom !== undefined)) return refuse("--continue chooses the session itself; it cannot be combined with --session or --fork-from.");
   if (opts.forkWords && opts.forkFrom === undefined) return refuse("--fork-words needs --fork-from <id>, the chat whose words are copied.");
+  if (opts.forkFinished && opts.forkFrom === undefined) return refuse("--fork-finished needs --fork-from <id>, the chat that is copied.");
   if (opts.leaveSteps && !opts.forkWords) return refuse("--leave-steps needs --fork-words: without it all of the chat is copied.");
   if (opts.plan && ((context.wantsDelegation && opts.delegateScope?.trim() !== "READ_ONLY") || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --goal-rounds, or with --delegate unless --delegate-scope is READ_ONLY: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");

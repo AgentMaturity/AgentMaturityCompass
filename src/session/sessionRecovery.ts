@@ -57,7 +57,7 @@ export interface RecoverSessionParams {
   readonly sessionId: string;
   readonly claimant: RecoveryClaimant;
   readonly staleAfterMs?: number; // liveness gate; default 60_000
-  /** Studio observed this exact local writer exit. Only its own age wait may be skipped. */
+  /** The caller observed that this exact local writer is gone (its exit, or no process with its id). Only its own age wait may be skipped. */
   readonly observedExit?: { readonly token: string; readonly pid: number; readonly hostId: string };
   readonly force?: boolean; // bypass only the age wait; never a live-owner check
   readonly close?: boolean; // also append session/close and seal the row

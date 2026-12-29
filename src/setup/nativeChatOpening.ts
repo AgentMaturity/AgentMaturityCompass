@@ -76,7 +76,7 @@ export interface ChatOpening {
 const typedAsking = ({ approvalMode, approveTools, preset, tools }: NativeChatOptions): boolean => [approvalMode, approveTools, preset].some(given => given !== undefined) || tools === "none";
 
 /** The name in quotes, else the number, which nobody has to know. */
-function nameOf(workspace: string, sessionId: string): string {
+export function nameOf(workspace: string, sessionId: string): string {
   try {
     const name = namedChats(workspace, resolveAgentId(workspace)).find(({ chat }) => chat.sessionId === sessionId)?.name;
     return name ? `“${escapeTerminalControls(name)}”` : `chat ${sessionId}`;

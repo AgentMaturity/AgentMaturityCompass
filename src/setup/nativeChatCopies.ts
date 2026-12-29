@@ -1,7 +1,7 @@
 /** A chat goes on with another AI in a copy of it. This says beforehand which copy works, and afterwards whether a refused one was sent anywhere. */
 import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { answerWriters } from "../session/answerWriters.js";
-import { prepareForkConversation, selectForkPrefix } from "../session/forkConversation.js";
+import { lastFinishedTurn, prepareForkConversation, selectForkPrefix } from "../session/forkConversation.js";
 import { prepareForkWords, type ForkWords } from "../session/forkWords.js";
 import { RECORD_BROKEN_FIRST, RECORD_DOES_NOT_CHECK_OUT } from "../session/recordFaults.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -18,11 +18,17 @@ import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js
 /** `words`: what was written, which every AI can read. `whole`: every part as it is, with the steps of the tools. `written`: the words of a chat whose steps and pictures stay behind. The text of an attached file is a part of the words. */
 export type ChatCopy = "words" | "whole" | "written";
 
-/** The flags with which the program of an answer makes this copy. */
-export const copyFlags = (copy: ChatCopy): readonly string[] => copy === "whole" ? [] : copy === "words" ? ["--fork-words"] : ["--fork-words", "--leave-steps"];
+/** The flags with which the program of an answer makes this copy. An answer that another window still waits for stays out. */
+export const copyFlags = (copy: ChatCopy): readonly string[] => ["--fork-finished", ...(copy === "whole" ? [] : copy === "words" ? ["--fork-words"] : ["--fork-words", "--leave-steps"])];
 
 /** The same for the plan of such a copy: the words that go along, null for every part. */
 export const copyWords = (copy: ChatCopy): ForkWords | null => copy === "whole" ? null : copy === "words" ? {} : { stepsStay: true };
+
+/** Whether an answer of this chat is finished. Without one there is nothing to copy. */
+export function holdsAnswer(workspace: string, sessionId: string): boolean {
+  try { return loadSessionEventHistory({ workspace, sessionId }).events.some(row => row.event_type === "turn/seal"); }
+  catch { return true; } // The program that copies says what is wrong with the record.
+}
 
 /** The reason in the way of a copy, null when it works. What is wrong with the record itself is for the program that copies to say. */
 function inTheWay(prepare: () => unknown): string | null {
@@ -35,6 +41,9 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   let rows: readonly EvidenceEvent[];
   try { rows = loadSessionEventHistory({ workspace, sessionId }).events.map(row => evidenceWithOpenedMetadata(workspace, row)).filter(row => extractEnvelope(row.meta_json) !== null); }
   catch { return "whole"; } // The program that copies says what is wrong with the record.
+  const end = lastFinishedTurn(rows);
+  if (end === 0) throw new Error(`No answer of this chat is finished yet, so there is nothing to copy. Nothing was changed. ${instead}`);
+  if (end !== undefined) rows = selectForkPrefix(rows, end).rows;
   if (next.tools === "none" && inTheWay(() => prepareForkWords(workspace, rows, {})) === null) return "words";
   const others = (): boolean => [...answerWriters(rows).values()].some(writer => writer.provider !== next.provider);
   const why = inTheWay(() => prepareForkConversation(workspace, selectForkPrefix(rows).rows, next)) !== null ? "AMC cannot copy this chat yet. A part of it cannot go along: for example sound, a picture that this AI did not answer, or a step that only its own AI can read."

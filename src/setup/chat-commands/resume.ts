@@ -1,4 +1,5 @@
 import { searchChats, type SaidHits } from "../../studio/nativeTaskSearch.js";
+import { holdsAnswer } from "../nativeChatCopies.js";
 import { hasWords, seesEveryChat } from "../nativeChatHistory.js";
 import { namedChats, renderChatRow, renderNativeInteractiveSession, type NativeChatRow } from "../nativeInteractiveNavigation.js";
 import { isPrivateChat, PRIVATE_COPY } from "../nativeChatOpening.js";
@@ -51,6 +52,7 @@ export const resume: ChatCommand = {
     if (sessionId === chat.sessionId && !chat.copyWaits) { say("You are in this chat already."); return; }
     if (isPrivateChat(workspace, sessionId)) { say(PRIVATE_COPY); return; }
     const copy = state === "active" || state === "sealed";
+    if (copy && !holdsAnswer(workspace, sessionId)) { say(state === "active" ? "This chat is open in another window, and its first answer is not finished. So there is nothing to copy yet." : "This chat has no finished answer, so there is nothing to copy."); return; }
     if (copy) {
       say(state === "active" ? "This chat is open in another window. Close it there, or go on in a copy of it here." : "This chat is closed for good. A copy of it can go on.");
       if ((await question("Make a copy? Type y (Enter cancels): "))?.trim().toLowerCase() !== "y") { say("Nothing was changed."); return; }

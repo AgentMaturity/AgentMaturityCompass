@@ -52,7 +52,7 @@ import type { InterruptedCallOutcome } from "./resumeRules.js";
 import { assertSessionJournalCurrent, markSessionJournal } from "./writerFence.js";
 import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "./sessionTypes.js";
 import { openHistoryReader, SessionHistoryRefused } from "./sessionHistoryReader.js";
-import { selectForkPrefix, prepareForkConversation, copyForkConversation } from "./forkConversation.js";
+import { lastFinishedTurn, selectForkPrefix, prepareForkConversation, copyForkConversation } from "./forkConversation.js";
 import { prepareForkWords, type ForkWords } from "./forkWords.js";
 import { answerWriters } from "./answerWriters.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
@@ -118,8 +118,8 @@ export interface ForkSessionParams extends OpenIdentity {
   readonly leaseToken?: string;
   readonly workspace: string;
   readonly parentSessionId: string;
-  /** Inclusive sealed parent turn; omit to snapshot its latest complete conversation. */
-  readonly forkTurn?: number;
+  /** Inclusive sealed parent turn, or the last finished one while a newer answer has no end; omit to snapshot its latest complete conversation. */
+  readonly forkTurn?: number | "finished";
   /** Explicit legacy operation: record lineage without inheriting model context. */
   readonly inheritConversation?: boolean;
   /** Copy only the words, as text that every AI can read, instead of the exact conversation (./forkWords.ts). */
@@ -309,8 +309,11 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     // 2. A crash after a side effect: recovery (its own writer, released when
     //    it returns) closes the turn synthetically and records what is unknown.
     //    Nothing is re-executed.
+    // An open turn whose writer is active and may be replaced without a takeover: its process on this computer was just seen to be gone.
+    const gone = takeover === null ? readSessionWriter(rows[rows.length - 1]!) : null;
     recovery = recoverSession({ workspace: params.workspace, sessionId: params.sessionId, claimant: params.claimant, staleAfterMs,
-      ...(params.store ? { store: params.store } : {}), ...(takeover === null ? {} : { takeover: { reason: takeover.reason } }) });
+      ...(params.store ? { store: params.store } : {}), ...(takeover === null ? {} : { takeover: { reason: takeover.reason } }),
+      ...(gone?.state === "active" ? { observedExit: gone } : {}) });
     if (recovery.verdict !== "RECOVERED") {
       throw new SessionResumeRefused("UNRECOVERED", `crash recovery ended ${recovery.verdict}${recovery.reason ? `: ${recovery.reason}` : ""}`);
     }
@@ -412,14 +415,16 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         }
         // HP-06: a fork of a rewound parent continues from the rewind's turn and cites it (./sessionRewindEvidence.ts).
         const { words } = params;
-        const rewind = params.inheritConversation === false || params.forkTurn !== undefined || words?.upTo !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
-        const copied = words === undefined ? null : prepareForkWords(workspace, rewind === null ? all : selectForkPrefix(all, rewind.toTurn).rows, words);
+        const rewind = params.inheritConversation === false || typeof params.forkTurn === "number" || words?.upTo !== undefined ? null : rewindForFork(params.workspace, params.parentSessionId, all);
+        const finished = params.forkTurn === "finished" ? lastFinishedTurn(all) : params.forkTurn, upTo = rewind?.toTurn ?? finished;
+        if (params.forkTurn === "finished" && finished === 0) throw new SessionResumeRefused("UNRECOVERED", "no answer of this chat is finished yet, so there is nothing to copy");
+        const copied = words === undefined ? null : prepareForkWords(workspace, upTo === undefined ? all : selectForkPrefix(all, upTo).rows, words);
         // An answer that is still being written is not finished. One whose process is gone will never be, so it stays out.
         if (copied?.openTurn) {
           try { assertSessionOwnerAvailable(all.at(-1)!); }
           catch (error) { throw error instanceof SessionWriterRefused ? new SessionResumeRefused("LIVE_WRITER", error.message) : error; }
         }
-        const selected = copied ?? (params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, rewind?.toTurn ?? params.forkTurn));
+        const selected = copied ?? (params.inheritConversation === false ? { rows: all, forkTurn: undefined } : selectForkPrefix(all, upTo));
         // HL-23: a summary step left half done (a crash, or an evidence or contract failure that aborted it) stays unsettled
         // after `amc session recover`; resume settles it.
         if (params.inheritConversation !== false && copied === null && hasUnsettledCompaction(selected.rows)) throw new SessionResumeRefused("UNRECOVERED",

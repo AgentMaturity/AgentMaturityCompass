@@ -40,6 +40,13 @@ export function assertForkTurns(rows: readonly EvidenceEvent[]): void {
   }
 }
 
+/** Where a copy ends that leaves out an answer without an end: at the last finished one, 0 when none is. Undefined when the newest answer is finished, so the copy takes all of the chat. */
+export function lastFinishedTurn(rows: readonly EvidenceEvent[]): number | undefined {
+  const last = (type: string): number => Math.max(0, ...rows.filter(row => row.event_type === type).map(row => extractEnvelope(row.meta_json)?.turn ?? 0));
+  const begun = last("turn/start"), finished = last("turn/seal");
+  return begun === finished ? undefined : finished;
+}
+
 export function selectForkPrefix(rows: readonly EvidenceEvent[], forkTurn?: number): { rows: readonly EvidenceEvent[]; forkTurn: number } {
   if (forkTurn !== undefined && (!Number.isSafeInteger(forkTurn) || forkTurn < 0)) {
     historyRefuse("INVALID_INPUT", "Fork turn must be a nonnegative safe integer.");

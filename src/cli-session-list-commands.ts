@@ -14,6 +14,7 @@ import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, NoChatList,
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { faultWords } from "./session/recordFaults.js";
 import { resumeSession } from "./session/sessionResume.js";
+import { holdsAnswer } from "./setup/nativeChatCopies.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
 import { isPrivateChat, PRIVATE_COPY } from "./setup/nativeChatOpening.js";
 import { WAITS } from "./setup/nativeInteractiveNavigation.js";
@@ -35,7 +36,7 @@ const startAmc: StartAmc = async args => (await import("./setup/frontDoor.js")).
 /** Asks a person at this terminal. Nobody else can say yes, so there is no option that answers. */
 export type AskPerson = (question: string) => Promise<string>;
 const askPerson: AskPerson = async question => {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("AMC asks before it deletes. Type this command yourself in a terminal.");
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("AMC asks you first. Type this command yourself in a terminal.");
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try { return await prompt.question(question); } finally { prompt.close(); }
 };
@@ -45,7 +46,7 @@ function when(at: number): string {
   const day = new Date(at), year = day.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" as const };
   return day.toLocaleString("en-GB", { day: "numeric", month: "short", ...year, hour: "2-digit", minute: "2-digit" });
 }
-const STATES: Readonly<Record<ChatRow["state"], string | null>> = { open: null, busy: "open in another window", stopped: "its last answer did not end", closed: "closed for good" };
+const STATES: Readonly<Record<ChatRow["state"], string | null>> = { open: null, busy: "open in another window", stopped: "its last answer broke off", closed: "closed for good" };
 function rowLine(row: ChatRow, number: string): string {
   const ai = row.ai && [row.ai.provider, row.ai.model].filter(Boolean).join(" ");
   return oneLineText([`${number}  ${row.name}`, when(row.at), row.messages === 1 ? "1 message" : `${row.messages} messages`, ai,
@@ -109,7 +110,7 @@ function noCopy(workspace: string, list: ChatList, row: ChatRow): string | null 
 }
 
 /** What `amc chat` needs to go on, or a reason in words. */
-function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args: readonly string[]; readonly note?: string } | string {
+function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args: readonly string[]; readonly note?: string; /** The person says yes to a copy first. */ readonly asks?: true } | string {
   const ai = row.ai === null || isPersonOnlyProvider(row.ai.provider as NativeTaskProvider) ? [] : ["--provider", row.ai.provider, ...(row.ai.model === null ? [] : ["--model", row.ai.model])];
   if (row.sessionId !== null && isPrivateChat(workspace, row.sessionId)) return PRIVATE_COPY;
   if (row.begun === "browser" && row.state === "busy") return "An answer is being written in this chat. Wait for its end, then try again.";
@@ -120,7 +121,8 @@ function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args:
       ? "This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is."
       : "This chat is closed for good. Going on makes a copy of it here. The old chat stays as it is." };
   }
-  if (row.state === "busy") return "This chat is open in another window. Close it there first.";
+  if (row.state === "busy" && !holdsAnswer(workspace, row.sessionId!)) return "This chat is open in another window, and its first answer is not finished. So there is nothing to copy yet.";
+  if (row.state === "busy") return { args: ["--fork-from", row.sessionId!, ...ai], note: "This chat is open in another window. Close it there, or go on in a copy of it here.", asks: true };
   return { args: ["--session", row.sessionId!, ...(loadChatSettings(workspace, row.sessionId!) === null ? ai : [])] };
 }
 
@@ -210,6 +212,7 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
       if (typeof next === "string") throw new Error(next);
       say(row.name);
       if (next.note !== undefined) say(next.note);
+      if (next.asks && (await ask("Make a copy? Type y (Enter cancels): ")).trim().toLowerCase() !== "y") return say("No chat was opened.");
       process.exitCode = await start(["chat", "--agent", list.agentId, ...next.args, ...question]);
     }));
   person(session.command("rename <chat> <name>").description("Give one of your chats another name. Name the chat by the letters in front of it in amc sessions list, or by its name. An empty name (\"\") brings back its first words."), (list, row, workspace, name) => {

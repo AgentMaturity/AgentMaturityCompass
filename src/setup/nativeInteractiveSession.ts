@@ -373,9 +373,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
     let confinementShown = false, endShown = "";
     /** The last question and answer of an old chat, so its answers are not repeated with the next one. */
-    const showEnd = (id: string): void => {
+    const showEnd = (id: string, asCopy: boolean): void => {
       let lines: string[];
-      try { lines = lastWords(cwd, id, process.stdout.columns ?? null); }
+      try { lines = lastWords(cwd, id, process.stdout.columns ?? null, asCopy); }
       catch { io.error("AMC could not read the last words of this chat."); return; }
       lines.forEach(io.log);
       if (lines.length > 0) endShown = id;
@@ -388,12 +388,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     factLines(facts(), pro).forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     route.mcp.says.forEach(say);
     if (opening.words !== null) say(opening.words);
-    else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
+    else if (forkFrom !== null) say("This chat goes on here in a copy. The old chat stays as it is.");
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
     let withoutRules = agentRulesNote(cwd, guide.agentId);
     [...withoutRules, ...startNotes(cwd, route.tools, told, options.credentialsHome)].forEach(say);
     const old = options.session ?? options.forkFrom;
-    if (old !== undefined) showEnd(old);
+    if (old !== undefined) showEnd(old, forkFrom !== null);
     keyLines(pro, process.env.TERM === "dumb" ? null : inWords(keysFor("line", readChatKeys(cwd)))).forEach(line => { say(chalk.dim(line)); });
     interface Place { readonly route: ChatRoute; readonly typed: NativeChatOptions; readonly sessionId: string | null; readonly selectedHistory: NativeInteractiveSessionSummary | null; readonly previousSummary: NativeChatChildSummary | null; readonly planMode: boolean; readonly forkFrom: string | null; readonly forkCopy: typeof forkCopy; readonly told: ChatTold }
     const here = (): Place => ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told });
@@ -444,7 +444,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (planMode) say(planned ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
       route.mcp.says.forEach(say);
       if (!told.aboutMe) say(NOT_ABOUT_ME);
-      showEnd(chat.sessionId);
+      showEnd(chat.sessionId, its !== null);
     };
     const goOnWith = async (next: ChatAiChange, agree?: (stepsStay: boolean) => Promise<boolean>): Promise<boolean> => {
       const was = here(), id = sessionId ?? forkFrom, provider = next.provider ?? route.provider, other = provider !== route.provider;
