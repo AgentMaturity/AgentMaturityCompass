@@ -83,9 +83,9 @@ export class SkillSessionGuard {
   takeRows(): Row[] { return this.pending.splice(0); }
   /** Put rows back that could not be written yet. */
   requeue(rows: readonly Row[]): void { this.pending.unshift(...rows); }
-  /** The watched roots, for the file-tool write marks: a `commands` root marks the file, any other the skill folder. */
+  /** The watched roots, for the file-tool write marks: a `commands` root (`prompts` in a folder of pi) marks the file, any other the skill folder. */
   watchedRoots(): { readonly root: string; readonly unit: "folder" | "file" }[] {
-    return this.roots.map(root => ({ root, unit: /[\\/]commands$/i.test(root) ? "file" as const : "folder" as const }));
+    return this.roots.map(root => ({ root, unit: /[\\/](?:commands|prompts)$/i.test(root) ? "file" as const : "folder" as const }));
   }
   baselineRow(): Row {
     return { schemaVersion: "2026-11-24", auditType: "NATIVE_SKILL_BASELINE", sessionId: this.opts.sessionId ?? null, resumed: this.resumed, entries: this.baseline };

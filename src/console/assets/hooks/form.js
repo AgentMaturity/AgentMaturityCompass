@@ -1,7 +1,7 @@
 // A new hook: two ready ones, and with Pro one of your own. The page sends the choices; AMC makes the files, shows them, and writes them after the password.
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
-import { back, lede } from "../look/parts/facts.js";
+import { back, lede, trustFirst } from "../look/parts/facts.js";
 import { change, get, loadMine, notice, unavailable, writes } from "../mine/common.js";
 import { takePassword } from "../skills/actions.js";
 import { secret } from "../skills/view.js";
@@ -45,7 +45,7 @@ const ownForm = ({ typed }) => html`<section class="pro"><h2>One of your own</h2
 function where({ start, typed }) {
   const open = [["", "Only in this folder", start.not], ["1", "In all my folders", start.notEverywhere]], shut = open.find(([, , not]) => not);
   return html`<div class="k-where">${field("n-where", "Where does it count?", picks("n-where", "where", open.filter(([, , not]) => !not), typed.everywhere ? "1" : ""),
-    shut ? `“${shut[1]}” is not open now. ${shut[2]}` : "Hooks for all folders stand in AMC's own folder. No project brings them along or changes them.")}</div>`;
+    shut ? html`“${shut[1]}” is not open now. ${trustFirst(shut[2])}` : "Hooks for all folders stand in AMC's own folder. No project brings them along or changes them.")}</div>`;
 }
 
 /** Exactly what will stand there, before the password. */
@@ -92,6 +92,7 @@ export const newHookActs = {
       const typed = { ...api.state.typed, ...Object.fromEntries(new FormData(control)), ids: new FormData(control).getAll("ids") }, form = formOf(kind, typed), empty = missing(form);
       const place = document.getElementById("n-where");
       if (place) typed.everywhere = place.value === "1";
+      else if (kind === "import") typed.everywhere = control.dataset.where === "all";
       if (empty) { api.toast(empty, { stay: true }); return; }
       const shown = await change(api, "hooks/form", { form, ...everywhere(typed) });
       api.draw({ typed, form, shown });

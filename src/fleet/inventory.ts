@@ -245,18 +245,6 @@ function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<
   }));
 }
 
-/** What the record says about one Setup, in its order: it was carried out (with its answers), or its sign-off was given, refused or sent back with changes to make. */
-type SetupEvent = { kind: "STEP" | "GATE_CONSUMED" | "GATE_DECIDED" | "CHANGES_REQUESTED"; setup: string | null };
-/** The answers of the last Setup that was carried out after its plan got a yes, and that nobody refused or sent back at its sign-off. */
-function finishedSetup(events: readonly SetupEvent[]): string | null {
-  let before: string | null = null, last: string | null = null, refused = false;
-  for (const { kind, setup } of events) {
-    if (kind === "STEP") [before, last, refused] = [refused ? before : last, setup, false];
-    else refused = kind !== "GATE_CONSUMED";
-  }
-  return refused ? before : last;
-}
-
 /**
  * Who is still being made, which AI its finished Setup names, and nothing else about the plan: only its members, owners and auditors may read that.
  * The answers of a draft stay in the plan: until a newer Setup is finished, the last finished one counts. Whoever may chat with the agent has to
@@ -264,20 +252,15 @@ function finishedSetup(events: readonly SetupEvent[]): string | null {
  */
 async function fromPlans(workspace: string): Promise<Pick<InventoryFacts, "making" | "setupAis">> {
   try {
-    const { parseProvider } = await import("../a4/spec/providerAnswer.js");
+    const [{ parseProvider }, { finishedSetup, setupEvents }] = await Promise.all([import("../a4/spec/providerAnswer.js"), import("../a4/planTools.js")]);
     const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
     try {
       const rows = ledger.db.prepare("SELECT project_id, agent_id, deployed_release_id FROM a4_projects WHERE stage <> 'retired'")
         .all() as Array<{ project_id: string; agent_id: string; deployed_release_id: string | null }>;
-      const events = ledger.db.prepare(`SELECT t.kind, r.spec_json AS setup FROM a4_transitions t
-        LEFT JOIN a4_revisions r ON t.kind = 'STEP' AND r.project_id = t.project_id AND r.revision_no = t.revision_no
-        LEFT JOIN a4_gates g ON t.kind <> 'STEP' AND g.gate_id = json_extract(t.body_json, '$.gateId')
-        WHERE t.project_id = ? AND t.stage = 'assemble' AND (t.kind = 'STEP' AND json_extract(t.body_json, '$.to') = 'built' OR g.gate = 'completion'
-          AND (t.kind IN ('GATE_CONSUMED', 'CHANGES_REQUESTED') OR t.kind = 'GATE_DECIDED' AND json_extract(t.body_json, '$.decision') = 'DENY')) ORDER BY t.seq`);
       return { making: new Set(rows.filter((row) => row.deployed_release_id === null).map((row) => row.agent_id)),
         setupAis: new Map(rows.flatMap((row) => {
           try {
-            const { answers = [] } = JSON.parse(finishedSetup(events.all(row.project_id) as SetupEvent[]) ?? "{}") as { answers?: Array<{ questionId: string; value: unknown }> };
+            const { answers = [] } = JSON.parse(finishedSetup(setupEvents(ledger.db, row.project_id)) ?? "{}") as { answers?: Array<{ questionId: string; value: unknown }> };
             const ai = parseProvider(answers.find(({ questionId }) => questionId === "providers")?.value);
             return ai?.model ? [[row.agent_id, { provider: ai.provider, model: ai.model }] as const] : [];
           } catch { return []; } // one plan that AMC cannot read names no AI, and the others still do

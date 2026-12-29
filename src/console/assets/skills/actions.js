@@ -66,11 +66,6 @@ export const skillActs = {
     if (fit.length === mostAtOnce) api.say(`AMC takes at most ${mostAtOnce} at once.`);
     document.querySelector("#q-ticks button").focus();
   },
-  "q-many": (_, b, api) => {
-    const chosen = tickedSkills(api.state);
-    if (chosen.length > mostAtOnce) return api.toast(`Take at most ${mostAtOnce} at once.`);
-    api.show(takeMany(chosen.map(k => k.name)), { label: "Confirm your decision", look: "ask" });
-  },
   "q-pick": (_, b, api) => askToPick(api, ""),
   "q-group": (value, _, api) => {
     api.draw({ group: Number(value) });
@@ -89,10 +84,16 @@ export const skillActs = {
     confirmSkill(api, "accept", api.state.paper.skill.name);
   },
   ...writes({ "q-again": async (_, b, api) => api.draw({ ...await get("skills"), group: 0, ticked: [], result: "This is how it is now." }),
-  "q-take": async (_, form, api) => {
-    const password = takePassword(form), chosen = tickedSkills(api.state);
-    if (!password || !chosen.length) return;
-    const { accepted, left, ...list } = await change(api, "skills/decisions", { skills: chosen.map(({ name, digest }) => ({ name, digest })), password });
+  "q-many": async (_, b, api) => {
+    const chosen = tickedSkills(api.state);
+    if (chosen.length > mostAtOnce) return api.toast(`Take at most ${mostAtOnce} at once.`);
+    const papers = await Promise.all(chosen.map(({ name, digest }) => get(detailPath(name, digest))));
+    api.show(takeMany(papers), { label: "Read them, then decide", look: "ask" });
+  },
+  "q-take": async (read, form, api) => {
+    const password = takePassword(form);
+    if (!password) return;
+    const { accepted, left, ...list } = await change(api, "skills/decisions", { skills: JSON.parse(read), shown: true, password });
     api.shut();
     api.draw({ ...list, group: 0, ticked: [], kind: left.length ? "waiting" : "all",
       result: [accepted.length === 1 ? `${accepted[0]} is ready.` : accepted.length ? `${accepted.length} skills are ready.` : "", ...left.map(one => one.why)].filter(Boolean).join(" ") });

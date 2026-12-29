@@ -13,7 +13,7 @@ import { THIS_COMPUTER } from "./you/personalFile.js";
 const MOST_FILES = 5_000, MOST_FILE_BYTES = 200 * 1024 * 1024, AT_ONCE = 20;
 
 /** The files of a folder that can hold chats, newest first. A link is never followed. */
-function filesIn(path: string): readonly string[] {
+export function filesIn(path: string): readonly string[] {
   const found: { readonly path: string; readonly at: number }[] = [];
   const look = (here: string, deep: number): void => {
     const stat = lstatSync(here);

@@ -1,5 +1,6 @@
 import { provePasswordOwner, type AuthenticatorPrompt } from "./ownerProof.js";
-import { authenticateUser, createPasswordSession, revokeSessionByToken, verifyTrackedSessionToken } from "./authApi.js";
+import { activeUserRecord, authenticateUser, createPasswordSession, revokeSessionByToken, verifyTrackedSessionToken } from "./authApi.js";
+import { OWN_PASSWORD_NEEDED, ownPasswordHere } from "./firstPassword.js";
 import { recoveryWords } from "./passwordRecoveryWords.js";
 
 /** `typed`: a person typed this password a moment ago. A wrong one then gets the way back instead of the short refusal for programs. */
@@ -22,7 +23,13 @@ export async function withPasswordSession<T>(
   };
   const token = "token" in proof ? proof.token : await signIn(proof);
   const proven = () => {
-    const { ok, payload, authSource } = verifyTrackedSessionToken({ workspace, token, acceptScope: "user_password" });
+    const { ok, payload, authSource, error } = verifyTrackedSessionToken({ workspace, token, acceptScope: "user_password" });
+    // With a password that somebody else made, a person may do one thing: choose an own one.
+    const { username, userId } = payload ?? {};
+    if (error === OWN_PASSWORD_NEEDED && username && userId) {
+      if (!ownerOnly && username === target) return { userId, username };
+      throw new Error(ownPasswordHere(activeUserRecord(workspace, userId) ?? { username }));
+    }
     if (!ok || !payload || authSource !== "LOCAL_USER" ||
         (!payload.roles.includes("OWNER") && (ownerOnly || payload.username !== target))) throw new Error(help);
     return { userId: payload.userId, username: payload.username };

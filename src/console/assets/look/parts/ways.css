@@ -60,6 +60,12 @@
   color: var(--ink-2);
 }
 
+/* What the key is for, when a page asks for one. */
+.u-note {
+  margin: 10px 12px 14px;
+  color: var(--ink-2);
+}
+
 .u-way {
   display: flex;
   align-items: center;
@@ -201,6 +207,10 @@
   color: var(--ink-2);
 }
 
+.u-lock .u-get {
+  margin-top: 10px;
+}
+
 .u-lock p strong,
 .u-lock .u-bad {
   color: var(--ink);
@@ -276,25 +286,6 @@
   background: var(--sunk);
   color: var(--ink);
   font: 500 17px/24px var(--font);
-}
-
-/* The arrow of the system stands too close to a round edge, so the page draws its own. */
-.u-pick {
-  position: relative;
-}
-
-.u-pick select {
-  padding-right: 48px;
-  -webkit-appearance: none;
-  appearance: none;
-  text-overflow: ellipsis;
-}
-
-.u-pick .ico {
-  position: absolute;
-  top: calc(50% - 10px);
-  right: 16px;
-  pointer-events: none;
 }
 
 /* The dots of a hidden key are drawn by the system, large enough to be counted. */

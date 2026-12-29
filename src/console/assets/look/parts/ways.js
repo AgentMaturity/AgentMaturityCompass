@@ -6,10 +6,10 @@
 // frame empties the box when it closes. waysView.js draws the sheet.
 import { refused } from "./aiRules.js";
 import { PLAN, PROGRAMS, SMALL, known, offerOf } from "../../chat/ais.js";
-import { keys, modelsOf, plan } from "../../chat/server.js";
+import { keys, modelsOf, options, plan, signKept } from "../../chat/server.js";
 import { bookmark } from "../boxes.js";
 import { fill } from "../html.js";
-import { NOTHING, draw, keyDoes, keyWords, usualOf } from "./waysView.js";
+import { NOTHING, USUAL, draw, keyDoes, keyWords, usualOf } from "./waysView.js";
 
 const PLAN_WAITS = 400, LOOK_EVERY = 2000; // milliseconds
 const DOTS = 18; // as many signs of a key as the drawing has room for
@@ -88,28 +88,30 @@ async function readKeys() {
  *   can: what AMC offers now (`options`). waiting: words that a person wants to send. way: "key" or "chatgpt", when it is
  *   known already which one is needed. done: gets { provider, model, name, leaves, pictures } as soon as an AI can answer
  */
-export async function openWays(api, { can, helpers, waiting = "", way = "", provider = "", title = "Which AI should answer?", done }) {
+export async function openWays(api, { can, helpers, waiting = "", way = "", provider = "", title = "Which AI should answer?", note = "", done }) {
   const facts = api.me && !api.me.thisComputer && !api.me.roles.includes("OWNER")
     ? { mine: false, companies: [], locked: "" } : await readKeys(), late = new Promise((wake) => setTimeout(wake, PLAN_WAITS));
   const signIn = facts.mine && plan("status").then(({ state }) => state, () => null); // an AMC without it has no such row
   // What runs here stands in the list as soon as it opens, or not at all: a list that moves is pressed in the wrong place.
   const near = provider || way ? [] : programsHere(can).then(found => found.filter(({ models }) => models?.length), () => []);
   const [state, found = []] = await Promise.all([Promise.race([signIn, late]), Promise.race([near, late])]);
-  sheet = { ...facts, can, helpers, waiting, title, done, plan: state, found, step: "", limit: 10, days: 30 };
+  // Only an owner signs an address, because it counts for everybody here. The person without an account is told what is missing.
+  const may = api.me?.thisComputer ? "account" : facts.mine && api.me?.roles.includes("OWNER") ? "sign" : "";
+  sheet = { ...facts, may, can, helpers, waiting, title, note, done, plan: state, found, step: "", limit: 10, days: 30 };
   document.getElementById("pop").addEventListener("close", closed);
-  if (provider) return choose(api, provider);
-  if (way && facts.mine) await open(api, way); else show(api);
+  if (provider && way !== "place") return choose(api, provider);
+  if (way && facts.mine) await open(api, way, provider); else show(api);
   if (state === undefined) void signIn.then((plan) => {
     if (!plan || sheet?.done !== done || !isOpen()) return; // an AMC without the plan, or a sheet that is closed
     if (sheet.step) sheet = { ...sheet, plan }; else change(api, { plan });
   });
 }
 
-/** One way, opened from the list. */
-function open(api, way) {
+/** One way, opened from the list. The field for an address begins with the program that the person looks at. */
+function open(api, way, which = sheet.pick) {
   if (way === "local") return look(api);
   if (way === PLAN && sheet.plan === "connected") return choose(api, PLAN);
-  return show(api, { step: way, way, whose: "", state: "" }, Boolean(way));
+  return show(api, { step: way, way, whose: "", state: "", ...(way === "place" && which && { which }) }, Boolean(way));
 }
 
 /** An AI can answer: the sheet closes, and the page goes on with it. */
@@ -202,9 +204,10 @@ function programsHere(can) {
     .sort((one, two) => rank(one) - rank(two)));
 }
 
-/** The first one found stands in the middle. */
-function look(api) {
-  return ask(programsHere(sheet.can), ([first, second, ...rest]) => {
+/** The first one found stands in the middle, or the one whose address the person has just typed. */
+function look(api, wanted = "") {
+  return ask(programsHere(sheet.can), (programs) => {
+    const first = programs.find(({ id }) => id === wanted) ?? programs[0], [second, ...rest] = programs.filter((one) => one !== first);
     return show(api, { step: "local", way: "local", programs: [second, first, ...rest].filter(Boolean), ...picked(first) }, true);
   }, (words) => api.toast(words, { stay: true }));
 }
@@ -227,6 +230,28 @@ function useLocal(_, __, api) {
 /** The usual AI of a program that the list named: one press, and the words that wait go out. */
 function useFound(provider, _, api) {
   return use(api, provider, usualOf(sheet.found.find(({ id }) => id === provider)));
+}
+
+/* ---- one of these programs at another address ---- */
+
+/** As people copy it from their program: without http://, with "localhost", with /v1 at the end. */
+const written = (typed) => typed.trim().replace(/^(?![a-z]+:\/\/)/i, "http://").replace(/^http:\/\/localhost(?=[:/]|$)/i, "http://127.0.0.1")
+  .replace(/\/+$/, "").replace(/\/v1$/, "");
+const isHere = ({ protocol, hostname }) => protocol === "http:" && /^(?:127(?:\.\d{1,3}){3}|\[::1\])$/.test(hostname);
+
+/** Signs where AMC asks this program (an empty address: at the usual place again), then looks there. */
+const askThere = (api, provider, address) => ask(signKept("ai.addresses", ({ [provider]: _, ...others }) => (address ? { ...others, [provider]: address } : others))
+  .then(options), (can) => { sheet = { ...sheet, can }; return look(api, provider); }, (words) => show(api, { step: "place", which: provider, typed: address, said: words }));
+
+function usePlace(_, __, api) {
+  const box = document.getElementById("u-at"), which = document.getElementById("u-which").value, typed = box.value.trim(), address = written(typed);
+  if (!box.reportValidity()) return undefined;
+  const no = (said, far = false) => show(api, { step: "place", which, typed, said, far });
+  if (!URL.canParse(address) || /\s/.test(address)) return no("This is not a whole address. Write it like http://127.0.0.1:1234.");
+  if (!isHere(new URL(address))) return no("This address is on another computer, so your words would leave this one. AMC asks such a server only over https:// and with a key of its own.", true);
+  // AMC looks at the usual address anyway, so there is something to sign only when another one counts now.
+  const usual = new URL(address).host === USUAL[which];
+  return usual && !offerOf(sheet.can, { provider: which })?.address ? look(api, which) : askThere(api, which, usual ? "" : address);
 }
 
 /* ---- a yes on the page of a company ---- */
@@ -297,6 +322,8 @@ export const wayActs = {
   "way-pick": (id, _, api) => change(api, picked(sheet.programs.find((program) => program.id === id))),
   "way-local": useLocal,
   "way-found": useFound,
+  "way-place": usePlace,
+  "way-usual": (provider, _, api) => askThere(api, provider, ""),
   "way-limit": (usd, _, api) => change(api, { limit: Number(usd) }),
   "way-days": (days, _, api) => change(api, { days: Number(days) }),
   "way-go": begin

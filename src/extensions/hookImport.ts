@@ -9,7 +9,9 @@ import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { commandsIn, type LineCommand, type LineWord } from "./hookLine.js";
+import { resolveHookProgram } from "./nativeCommandHookArgv.js";
 import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
+import { startForAllFolders } from "./personHooks.js";
 
 /**
  * The hooks that a person has in Claude Code or Codex, and what each would do in AMC (docs/NATIVE_HOOKS.md). This file reads
@@ -31,6 +33,8 @@ export interface FoundHook {
   readonly notes: readonly string[];
   /** It starts a program out of this folder: the ready hook for changed files may do the same work. */
   readonly ready: boolean;
+  /** It stands in the home folder, takes no file from this folder, and starts only programs that stand where no AI works. So it can count in all folders of the person. */
+  readonly everywhere: boolean;
 }
 export interface ImportFinds { readonly hooks: readonly FoundHook[]; readonly closed: readonly { readonly place: string; readonly why: string }[] }
 
@@ -89,7 +93,7 @@ function interpreterOf(text: string, workspace: string): string {
   return rest === "" ? program : `${program} ${rest}`;
 }
 
-interface Swap extends Copy { readonly start: number; readonly end: number; readonly by: string }
+interface Swap extends Copy { readonly start: number; readonly end: number; readonly by: string; readonly here: boolean }
 function swapFor(command: LineCommand, workspace: string): Swap | null {
   const [first, ...rest] = command as [LineWord, ...LineWord[]], { value } = first;
   if (value === null || value === "") throw new Unfit(UNCLEAR);
@@ -104,7 +108,7 @@ function swapFor(command: LineCommand, workspace: string): Swap | null {
     const at = resolve(workspace, script.value), text = textAt(at);
     if (text === null) throw new Unfit(LOST);
     checkScript(at, text);
-    return { start: script.start, end: script.end, by: "", name: basename(at), text };
+    return { start: script.start, end: script.end, by: "", name: basename(at), text, here: inside(workspace, at) };
   }
   if (!byPath) return null;
   const text = textAt(place);
@@ -113,7 +117,15 @@ function swapFor(command: LineCommand, workspace: string): Swap | null {
     return null; // a program of this computer: it stays where it stands
   }
   checkScript(place, text);
-  return { start: first.start, end: first.end, by: `${interpreterOf(text, workspace)} `, name: basename(place), text };
+  return { start: first.start, end: first.end, by: `${interpreterOf(text, workspace)} `, name: basename(place), text, here: inside(workspace, place) };
+}
+
+/** Can a hook for all folders start this first word of a command? A word that no program has belongs to the shell itself. */
+function startsAnywhere(workspace: string, word: string | null): boolean {
+  if (word === null || (word.includes("/") && !isAbsolute(word))) return false;
+  if (typeof startForAllFolders(workspace, word) === "object") return true;
+  if (isAbsolute(word)) return false;
+  try { resolveHookProgram(word, workspace); return false; } catch { return true; }
 }
 
 /** The tools in AMC's names. A list with other signs is a pattern there, and AMC has none. */
@@ -155,7 +167,7 @@ const eventIn = (name: string): NativeCommandHookEvent | undefined => NATIVE_COM
 /** With `args` no shell reads the line there, and only the folder is filled in. */
 const quoted = (word: string): string => `"${word.replace(/[\\"`]|\$(?!\{CLAUDE_PROJECT_DIR\})/g, "\\$&")}"`;
 /** What becomes of one hook. It throws an Unfit. */
-function translated(workspace: string, home: string, codex: boolean, name: string, matcher: string, hook: Json): Omit<TakenHook, "found"> & { readonly notes: readonly string[] } {
+function translated(workspace: string, home: string, codex: boolean, name: string, matcher: string, hook: Json): Omit<TakenHook, "found"> & { readonly notes: readonly string[]; readonly everywhere: boolean } {
   const event = eventIn(name);
   if (hook.type !== "command" || typeof hook.command !== "string" || hook.async === true || hook.asyncRewake === true) throw new Unfit(ONE_PROGRAM);
   if (event === undefined) throw new Unfit(`AMC has no such moment: ${cleanLabel(name)}.`);
@@ -166,7 +178,7 @@ function translated(workspace: string, home: string, codex: boolean, name: strin
   if (ours.includes("mcp_")) notes.push("Tools of a server have other names in AMC. A script that compares the name does not know them.");
   if (keyLineOf(line) !== null) throw new Unfit("Its line looks as if it holds a key or a password. AMC does not copy it.");
   if (/node_modules/.test(line)) throw new Unfit(FOLDER, true);
-  const commands = commandsIn(line, { CLAUDE_PROJECT_DIR: workspace, HOME: home });
+  const folders = { CLAUDE_PROJECT_DIR: workspace, HOME: home }, commands = commandsIn(line, folders);
   if (commands === null || commands.length === 0) throw new Unfit(UNCLEAR);
   const swaps = commands.flatMap(command => swapFor(command, workspace) ?? []).sort((a, b) => a.start - b.start), all = [line, ...swaps.map(one => one.text)].join("\n");
   if (/transcript_path/.test(all)) throw new Unfit("It reads the words of the chat from a file (transcript_path). AMC has no such file.");
@@ -177,8 +189,9 @@ function translated(workspace: string, home: string, codex: boolean, name: strin
   if (swaps.some(one => /\b(?:npx|npm|pnpm|yarn|bunx|prettier|eslint)\b|node_modules/.test(one.text))) notes.push("Its script names npm, npx, Prettier or a program like them. If it starts one from this folder, an AI could change that program. Read the script before you say yes.");
   const wished = typeof hook.timeout === "number" ? hook.timeout : 60, most = NATIVE_COMMAND_HOOK_LIMITS.maxTimeoutMs / 1000;
   if (wished > most) notes.push(`It gets ${most} seconds. There it had ${Math.round(wished)}.`);
-  return { event, matcher: ours, seconds: Math.min(most, Math.max(1, Math.round(wished))), notes, copies: swaps.map(({ name: file, text }) => ({ name: file, text })),
-    line: names => swaps.reduceRight((now, one, at) => `${now.slice(0, one.start)}${one.by}"$AMC_HOOKS/${names[at]!}"${now.slice(one.end)}`, line) };
+  const copied = (names: readonly string[]): string => swaps.reduceRight((now, one, at) => `${now.slice(0, one.start)}${one.by}"$AMC_HOOKS/${names[at]!}"${now.slice(one.end)}`, line);
+  const everywhere = !swaps.some(one => one.here) && commandsIn(copied(swaps.map(one => one.name)), folders)?.every(([first]) => startsAnywhere(workspace, first!.value)) === true;
+  return { event, matcher: ours, seconds: Math.min(most, Math.max(1, Math.round(wished))), notes, everywhere, copies: swaps.map(({ name: file, text }) => ({ name: file, text })), line: copied };
 }
 
 interface Source { readonly program: FoundHook["program"]; readonly place: string; readonly root: string; readonly rel: string }
@@ -208,13 +221,13 @@ export function lookForHooks(folder: string, places: BringPlaces = bringPlaces()
       for (const [at, hook] of (isObject(group) && Array.isArray(group.hooks) ? group.hooks as unknown[] : []).entries()) {
         if (!isObject(hook) || hooks.length >= 100) continue;
         const line = typeof hook.command === "string" ? hook.command : cleanLabel(String(hook.url ?? hook.prompt ?? hook.type ?? ""));
-        const about = { id: sha256Hex(JSON.stringify([place, event, number, at, matcher, hook])).slice(0, 16), program, place, event: cleanLabel(event), tools: cleanLabel(matcher), line: keyLineOf(line) === null ? line.slice(0, 2_000) : null };
+        const about = { id: sha256Hex(JSON.stringify([place, event, number, at, matcher, hook])).slice(0, 16), program, place, event: cleanLabel(event), tools: cleanLabel(matcher), line: keyLineOf(line) === null ? line.slice(0, 2_000) : null }, ofHome = place.startsWith("~/");
         try {
-          const { notes, ...take } = translated(workspace, homedir(), program === "Codex", event, matcher, hook), found: FoundHook = { ...about, verdict: notes.length === 0 ? "fits" : "changed", notes, ready: false };
+          const { notes, everywhere, ...take } = translated(workspace, homedir(), program === "Codex", event, matcher, hook), found: FoundHook = { ...about, verdict: notes.length === 0 ? "fits" : "changed", notes, ready: false, everywhere: ofHome && everywhere };
           hooks.push(found); takes.set(found.id, { ...take, found });
         } catch (error) {
           if (!(error instanceof Unfit)) throw error;
-          hooks.push({ ...about, verdict: "no", notes: [error.message], ready: error.ready });
+          hooks.push({ ...about, verdict: "no", notes: [error.message], ready: error.ready, everywhere: ofHome });
         }
       }
     }
@@ -224,12 +237,19 @@ export function lookForHooks(folder: string, places: BringPlaces = bringPlaces()
   return { finds: { hooks, closed }, takes };
 }
 
+const from = ({ found }: TakenHook): string => `# From ${found.program}, ${found.place}, ${found.event}.`;
+/** Is this script of AMC a copy of that line, as it stands over there now? The names that its files got do not matter. */
+export function isCopyOf(hook: TakenHook, text: string): boolean {
+  let at = 0;
+  return text.startsWith(from(hook)) && hook.line(hook.copies.map(() => "\0")).split("\0").every(part => { at = text.indexOf(part, at) + part.length; return at >= part.length; });
+}
+
 /** The line in a small script of its own. A hook starts in an empty folder, and the line expects the one of the project. */
-export function lineScript({ found, line }: TakenHook, names: readonly string[]): string {
-  return `# From ${found.program}, ${found.place}, ${found.event}. AMC copied it. The hook there stays as it is.
+export function lineScript(hook: TakenHook, names: readonly string[]): string {
+  return `${from(hook)} AMC copied it. The hook there stays as it is.
 AMC_HOOKS=$(dirname "$0"); export AMC_HOOKS
 CLAUDE_PROJECT_DIR=$AMC_WORKSPACE; export CLAUDE_PROJECT_DIR
 cd "$AMC_WORKSPACE" || exit 2
-${line(names)}
+${hook.line(names)}
 `;
 }

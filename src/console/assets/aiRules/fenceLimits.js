@@ -32,7 +32,8 @@ export function commandLimits(s, one, may) {
 export function commandNames(s, one, may) {
   const { limits, commands } = s.rules, names = limits?.names;
   if (one.id !== "commands" || commands?.state !== "on" || !names) return "";
-  return html`<details class="i-which pro" id="which-names"${s.which === "names" && html` open`}><summary>Values for commands</summary>
+  const led = location.hash === "#names"; // a chat leads here, also without Pro
+  return html`<details class="i-which${led ? "" : " pro"}" id="which-names"${(s.which === "names" || led) && html` open`}><summary>Values for commands</summary>
     <p>Some programs need a value from the environment, such as DATABASE_URL for a test. A command gets no such value unless an owner names it here. The rules hold only the name.</p>
     ${names.length > 0 && html`<ul class="i-list">${names.map(({ name, set }) => html`<li><span><code>${name}</code> ${set ? "has a value here" : "has no value here"}</span>${may && html`<button type="button" class="btn quiet" data-act="switch" data-val="${JSON.stringify({ limits: { name, on: false } })}" aria-label="Take away: ${name}">Take away</button>`}</li>`)}</ul>`}
     ${names.some(({ set }) => !set) && html`<p>AMC looks where it was started. Set the value there, then start AMC again.</p>`}

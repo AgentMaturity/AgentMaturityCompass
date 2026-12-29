@@ -19,7 +19,7 @@ import { copyWhole, openNow, wanted } from "./whole.js";
 
 const WORDS = {
   command: { label: "The AI needs a command", off: "The AI wants to run a command. Commands are off in this folder.", on: "The AI wants to run a command. Commands are on in this folder now.",
-    open: "Let agents run commands here…", go: "Go on with commands", still: "AMC still asks you before each command.", next: "Commands are on. The chat goes on here.", said: "Go on: you can run commands now.", no: "Go on without commands." },
+    open: "Let agents run commands here…", go: "Go on with commands", still: "AMC still asks you before each command, unless you let it look around.", next: "Commands are on. The chat goes on here.", said: "Go on: you can run commands now.", no: "Go on without commands." },
   page: { label: "The AI needs a web page", off: "The AI wants to open a web page. Its site is closed in this folder.", on: "The AI wants to open a web page. Its site is open in this folder now.",
     open: "Open this site here…", go: "Go on with the page", still: "AMC still asks you before each page and shows its whole address.", next: "The site is open. The chat goes on here.", said: "Go on: you can open this page now.", no: "Go on without this page." },
   folder: { label: "The AI needs a folder", off: "The AI wants to read files in a folder outside this one. That folder is closed.", on: "The AI wants to read files in a folder outside this one. That folder is open now.",

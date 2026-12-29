@@ -1,6 +1,8 @@
 // What a new chat begins with: the person's own usual choice (Settings, Chat). It only presses the buttons of the message
 // box beforehand, so a person can take each of them back, and a rule of the folder still says no.
 import { chosen } from "../choices.js";
+import { html } from "../look/html.js";
+import { localStudio } from "../self/facts.js";
 import { offerOf } from "./ais.js";
 import { notReady } from "./menus.js";
 
@@ -14,3 +16,7 @@ export function startWith({ can }, ai) {
   if (can.scope?.ready && ai && offerOf(can, ai)?.tools !== false) return { ...start, folder: can.scope.digest, work: true };
   return { ...start, without: true, ...((ai || !can.scope?.ready) && { notice: `This chat begins without your folder. ${notReady({ can, ai })}` }) };
 }
+
+/** Until the first chat: where AMC runs, and whom the words reach. */
+export const whomItReaches = ({ chats, work }) => chats.length === 0 && !work && html`<p class="c-whom">${
+  localStudio(location) && "AMC runs on this computer. "}Your words go only to the AI that you choose. <a class="link" href="./leaves">What leaves this computer</a></p>`;

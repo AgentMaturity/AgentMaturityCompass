@@ -208,9 +208,14 @@ export function parseLayoutEntry(dirName: string, sourcePath: string, raw: strin
     ...(fields.get("disable-model-invocation") === "true" ? { disableModelInvocation: true as const } : {}) };
 }
 
+/** pi keeps its command files in `prompts`, and its own folder at home is `~/.pi/agent`. */
+const PI_PLACE = /[\\/]\.pi(?:[\\/]agent)?$/i;
+export const commandFolderIn = (parent: string): "commands" | "prompts" => PI_PLACE.test(parent) ? "prompts" : "commands";
+
 /** Where a layer's command files live: the `commands` directory beside its `skills` directory. */
 function commandsRootFor(skillRoot: string): string {
-  return join(dirname(resolve(skillRoot)), "commands");
+  const parent = dirname(resolve(skillRoot));
+  return join(parent, commandFolderIn(parent));
 }
 
 interface Candidate { readonly name: string; readonly rel: string; readonly sourcePath: string; readonly kind: Skill["kind"]; readonly directory?: string }

@@ -39,7 +39,7 @@ export function workSnapshot(workspace: string): Snapshot {
   const { history, unreadable } = loadListableSessionHistory(workspace);
   const runs = new Map<string, Run>();
   const watched = new Set<string>();
-  for (const session of summarizeNativeSessions(workspace, "", history)) {
+  for (const session of summarizeNativeSessions(workspace, "", history, { tests: true })) {
     if (session.source !== "native" || !session.agentId) continue;
     runs.set(session.sessionId, { agentId: session.agentId, startedTs: session.updatedAt, updatedTs: session.updatedAt,
       sealed: session.state === "sealed", turnOpen: false, writer: null, trial: false });

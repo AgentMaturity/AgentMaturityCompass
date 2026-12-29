@@ -1,12 +1,13 @@
 import { FINE_NAMES } from "../llm/fineValues.js";
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { joinStops } from "../agent/runLimits.js";
 import { fileTypeForFilename, nativeImageMediaType, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
 import { isOffice, OFFICE_MOST_BYTES, officeWords } from "../attachments/officeFile.js";
 import { askedLines, takeLines } from "../cli/ask/fileLines.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { keptAwayByHooks } from "../extensions/keptAway.js";
 import { chatServersSchema, type ChatServers } from "../mcp/mcpForChat.js";
 import { canonicalImportRefusal, OUTSIDE, refusedPathDetail } from "../prompt/context/instructionImports.js";
 import { attachedText } from "../documents/pdfsAtTerminal.js";
@@ -28,6 +29,8 @@ export interface AttachedPrompt {
   readonly refused: readonly string[];
   /** The pictures and PDFs among them, by their whole path. They go along as they are, not as text. */
   readonly pictures: readonly string[];
+  /** Everything that goes along, by its whole path. */
+  readonly files: readonly string[];
 }
 
 /**
@@ -38,9 +41,10 @@ export interface AttachedPrompt {
  * along under the same rules.
  * `others`: words that name something else, such as a page of a tool program (nativeChatExtras.ts).
  * `agentId`: words also go along from a folder beside this one in which an owner lets this agent read.
+ * `away`: files that a hook keeps away from the AI, by their whole path.
  */
-export function attachMentionedFiles(workspace: string, text: string, named: readonly string[] = [], others: ReadonlySet<string> = new Set(), agentId?: string): AttachedPrompt {
-  const blocks: string[] = [];
+export function attachMentionedFiles(workspace: string, text: string, named: readonly string[] = [], others: ReadonlySet<string> = new Set(), agentId?: string, away: ReadonlySet<string> = new Set()): AttachedPrompt {
+  const blocks: string[] = [], files: string[] = [];
   const notes: string[] = [], refused: string[] = [], pictures: string[] = [];
   const attach = (title: string, content: string): void => { blocks.push(attachedText(title, content)); };
   const seen = new Set<string>();
@@ -54,6 +58,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     // Looking at such a name can already make a computer sign in elsewhere.
     if (/^[\\/]{2}/.test(written)) { leaveOut(`Not attached: ${shown} can lie on another computer.`); continue; }
     const lines = askedLines(workspace, written), path = resolve(workspace, lines?.file ?? written), beside = agentId === undefined ? null : openFolderAround(workspace, agentId, path), root = beside?.root ?? workspace;
+    if (away.has(path)) { leaveOut(`Not attached: ${shown}. Your hook keeps this file away from the AI.`); continue; }
     let size: number;
     const read = (bytes: number): Buffer | null => {
       try {
@@ -72,6 +77,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
         if (!written.endsWith("/")) { leaveOut(`Not attached: ${shown} is a folder${asked || lines !== null ? "; name a file." : `. ${shown}/ gives the AI the names in it.`}`); continue; }
         const found = namesIn(root, relative(resolve(root), beside?.real ?? path), MAX_NAMES, beside?.allows);
         if (found === null) { leaveOut(`Not attached: ${shown}: AMC does not look into this folder.`); continue; }
+        files.push(path);
         attach(`names in ${written}`, found.names.length === 0 ? "(no names)" : found.names.join("\n") + (found.more ? "\n(and more)" : ""));
         notes.push(`Attached ${found.more ? "the first " : ""}${found.names.length} name${found.names.length === 1 ? "" : "s"} in ${shown}, not the words of the files.`);
         continue;
@@ -85,7 +91,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     const type = fileTypeForFilename(path);
     if (beside !== null && (type !== null || fileTypeForFilename(beside.real) !== null)) { leaveOut(`Not attached: ${shown} lies in a folder beside this one, and from there only words go along. Copy it into this folder.`); continue; }
     if (lines === null && type !== null) {
-      pictures.push(path);
+      pictures.push(path); files.push(path);
       // What goes along of a PDF depends on the AI, so src/documents/pdfsAtTerminal.ts says it.
       if (type !== PDF_MEDIA_TYPE) notes.push(`Attached the picture ${shown}.`);
       continue;
@@ -115,12 +121,18 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     if (bytes === null) continue;
     if (bytes.includes(0)) { leaveOut(`Not attached: ${shown} is not a text file.`); continue; }
     const content = bytes.toString("utf8");
-    total += size;
+    total += size; files.push(path);
     attach(part?.name ?? written, content);
     const count = content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
     notes.push(`Attached ${office ? "the words of " : ""}${shown} (${count} line${count === 1 ? "" : "s"}).`);
   }
-  return { prompt: blocks.length === 0 ? text : `${text}\n\n${blocks.join("\n\n")}`, notes, refused, pictures };
+  return { prompt: blocks.length === 0 ? text : `${text}\n\n${blocks.join("\n\n")}`, notes, refused, pictures, files };
+}
+
+/** The same, once the hooks of `home` were asked, the folder of the chat. A file that one of them keeps away from the AI does not go along. */
+export async function attachAllowedFiles(home: string, workspace: string, text: string, named?: readonly string[], others?: ReadonlySet<string>, agentId = ""): Promise<AttachedPrompt> {
+  const all = attachMentionedFiles(workspace, text, named, others, agentId), away = await keptAwayByHooks(home, agentId, all.files);
+  return away.size === 0 ? all : attachMentionedFiles(workspace, text, named, others, agentId, away);
 }
 
 /** Reads the file that was checked and no other: what is open has to be the file that stands at its real place in the folder. */
@@ -148,10 +160,13 @@ const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "onlyTools", "maxSt
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string; readonly servers?: ChatServers };
 
+const chatSessions = (amcHome: string): string => join(amcHome, "chat-sessions");
+/** Did a chat of the terminal get an answer on this computer before? */
+export const chattedBefore = (amcHome = resolveAmcHome()): boolean => existsSync(chatSessions(amcHome));
 function settingsDir(workspace: string, amcHome: string): string {
   let real: string;
   try { real = realpathSync(workspace); } catch { real = resolve(workspace); }
-  return join(amcHome, "chat-sessions", createHash("sha256").update(real).digest("hex").slice(0, 32));
+  return join(chatSessions(amcHome), createHash("sha256").update(real).digest("hex").slice(0, 32));
 }
 
 function settingsPath(workspace: string, sessionId: string, amcHome: string): string | null {

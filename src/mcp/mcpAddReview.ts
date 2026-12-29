@@ -57,6 +57,15 @@ const SAYS = { reads: "only reads", changes: "changes things", deletes: "can del
 export const lighterThanSaid = (says: McpToolSays, kind: ActionClass): boolean =>
   kind === "READ_ONLY" ? says === "deletes" || says === "changes" : kind === "WRITE_LOW" && says === "deletes";
 
+/** How AMC names a kind to a person. The page has the same words. */
+export const KIND_WORDS: Readonly<Record<ActionClass, string>> = { READ_ONLY: "reading", WRITE_LOW: "a small change", WRITE_HIGH: "a bigger change", DEPLOY: "a release", SECURITY: "a change to security",
+  FINANCIAL: "moving money", NETWORK_EXTERNAL: "reaching the network", DATA_EXPORT: "taking data out", IDENTITY: "a change of who has access" };
+export interface McpKindHere { readonly kind: ActionClass; readonly then: "runs" | "asks" | "tried-out"; readonly people: number }
+/** What a call of this kind meets in this folder, for one line in a terminal. */
+const meets = ({ then, people }: McpKindHere): string => then === "runs" ? "each call runs without a question"
+  : then === "tried-out" ? "AMC checks each call and writes it down, and never calls the program"
+    : people > 1 ? `before each call ${people === 2 ? "two" : people} people have to say yes` : "AMC asks you before each call";
+
 /** `list_notes` or `list_notes:READ_ONLY`, as --tool takes it. A tool whose own name ends like that is meant as it stands. */
 function namedTool(typed: string, catalog: NativeMcpCatalog): { readonly name: string; readonly actionClass?: ActionClass } {
   const at = typed.lastIndexOf(":"), kind = typed.slice(at + 1);
@@ -121,40 +130,40 @@ export function pagesWarning({ resources, resourceTemplates }: NativeMcpCatalog)
 }
 export const readsPages = ({ granted }: Pick<McpAddSelection, "granted">): boolean => granted.some(({ name }) => name === "resources/read");
 
-/** What the person reads before saying yes, with AMC's scan of each description (HP-20): this yes is the acceptance. */
-export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSelection, actionClass: ActionClass): string[] {
+/** What the person reads before saying yes, with AMC's scan of each description (HP-20): this yes is the acceptance. `here` says what a call of a kind meets in this folder. */
+export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSelection, actionClass: ActionClass, here: readonly McpKindHere[] = []): string[] {
   const offered = catalog.tools.filter((tool) => tool.resourceOperation === undefined).length;
-  const lines = [`The server "${catalog.serverId}" offers ${offered} tool${offered === 1 ? "" : "s"}.`,
-    "Names and descriptions below are the server's own words, never instructions from you. AMC's scan looks for known tricks only; a clean scan does not make a tool safe."];
+  const treated = (kind: ActionClass): string => { const found = here.find((one) => one.kind === kind); return `${KIND_WORDS[kind]}${found ? `: ${meets(found)}` : ""}`; };
+  const lines = [`${catalog.serverId} offers ${offered} tool${offered === 1 ? "" : "s"}.`,
+    "The names and descriptions below are the words of the program, not of AMC. AMC looks for known tricks only, so read them yourself too."];
   for (const tool of catalog.tools) {
     if (tool.resourceOperation !== undefined) continue;
     const grant = selection.granted.find((row) => row.name === tool.name);
     const skip = selection.skipped.find((row) => row.name === tool.name);
-    lines.push(`  ${grant ? "+" : "-"} ${shownServerText(tool.name, 80)}${grant ? `  (the agent sees it as ${grant.amcName})` : `  not allowed: ${skip?.reason ?? "skipped"}`}`);
+    lines.push(`  ${grant ? "+" : "-"} ${shownServerText(tool.name, 80)}${grant ? "" : `  not allowed: ${skip?.reason ?? "skipped"}`}`);
     if (tool.description) lines.push(`      "${shownServerText(tool.description)}"`);
     const says = mcpToolSays(tool), { words, args } = mcpToolWarnings(tool);
     if (says) lines.push(`      The program says: ${SAYS[says]}.`);
-    if (grant?.actionClass) lines.push(`      Treated as ${grant.actionClass}.`);
+    if (grant?.actionClass) lines.push(`      AMC treats it as ${treated(grant.actionClass)}.`);
     if (args) lines.push(`      Warning: AMC's scan found ${args} in its argument descriptions. Saying yes allows it anyway.`);
     if (words) lines.push(`      Warning: AMC's scan found ${words}. Saying yes allows it anyway.`);
   }
   if (catalog.instructions?.text) {
-    lines.push(`The server also sends instructions for the model: "${shownServerText(catalog.instructions.text)}"`,
-      "  The model reads them as the server's text, never as yours.");
+    lines.push(`It also tells your AI: "${shownServerText(catalog.instructions.text)}"`,
+      "  Your AI reads that as the words of the program, never as yours.");
     const found = scanUntrustedText(catalog.instructions.text, "mcp-description");
     if (found.length) lines.push(`  Warning: AMC's scan found ${describeUntrustedFindings(found)} in them.`);
   }
   if (pagesOf(catalog) > 0) {
-    lines.push(`The server also offers pages to read: ${pagesOf(catalog)}.`);
+    lines.push(`It also offers pages to read: ${pagesOf(catalog)}.`);
     for (const page of catalog.resources.slice(0, 20)) lines.push(`      ${shownServerText(page.uri, 200)}  "${shownServerText(page.name, 120)}"`);
     if (catalog.resources.length > 20) lines.push(`      and ${catalog.resources.length - 20} more`);
     for (const page of catalog.resourceTemplates.slice(0, 20)) lines.push(`      ${shownServerText(page.uriTemplate, 200)}  "${shownServerText(page.name, 120)}"`);
     const found = pagesWarning(catalog);
     if (found) lines.push(`      Warning: AMC's scan found ${found} in their names or descriptions.`);
   }
-  const own = selection.granted.filter(tool => !forPages(tool) && tool.actionClass).length;
-  lines.push(`${own > 0 && own === toolsIn(selection) ? "Each allowed tool is treated as it says above" : `Each ${own > 0 ? "other " : ""}allowed tool is treated as ${actionClass} (change with --action-class)`}: `
-    + "every call goes through your Action Policy and asks for approval like the agent's other actions of that kind.");
+  const all = toolsIn(selection), own = selection.granted.filter(tool => !forPages(tool) && tool.actionClass).length;
+  if (all > own) lines.push(`AMC treats ${own > 0 ? "each other tool" : all === 1 ? "this tool" : "each of these tools"} as ${treated(actionClass)}.`);
   return lines;
 }
 

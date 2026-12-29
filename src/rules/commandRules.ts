@@ -6,7 +6,7 @@ import { askRefusal, keepsQuestion, nobodyAsked } from "./commandQuestions.js";
 import { closedNames, editClosedNames } from "./closedNames.js";
 import { commandsKeepNames, isName, LOOKING, LOOKS, openForCommands } from "./keptNames.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
-import { LOOKING_PROGRAMS } from "./onlyLooks.js";
+import { LOOKING_LINES, LOOKING_PROGRAMS } from "./onlyLooks.js";
 import { proposedDenyPattern } from "./ruleProposal.js";
 import { byName, patternWords } from "./ruleWords.js";
 
@@ -45,7 +45,7 @@ export function commandRulesView(workspace: string, list: ToolsConfig): CommandR
   return { never: plain, byHand: all.filter(({ entry, words }) => entry === words).map(({ entry }) => entry), always, skip, asks, looking: asks === null && !looks ? LOOK_LIKE : [], starts, exact,
     notes: [...(plain.some(({ words }) => [...starts, ...exact, ...always, ...skip].includes(words)) ? ["A command that stands in both lists does not run. Never wins."] : []),
       ...(skip.some((one) => always.includes(one)) ? ["A command that stands under Always asks and under Runs without a question asks."] : []),
-      ...(looks ? [`Commands that only look: ${[...LOOKING_PROGRAMS, ...LOOKING.filter((one) => one.startsWith("git "))].join(", ")}. AMC asks when it cannot place one word of such a line.`] : []),
+      ...(looks ? [`Commands that only look: ${[...LOOKING_PROGRAMS, ...LOOKING.filter((one) => one.startsWith("git ")), ...LOOKING_LINES].join(", ")}. AMC asks when it cannot place one word of such a line.`] : []),
       ...(looks && !byName(list).has("fs.read") ? ["Read files is off, so AMC asks before a command that shows what stands in a file."] : []),
       ...(nobodyAsked(workspace) ? ["Nobody has to say yes to a command here, so Always asks changes nothing."] : []),
       ...(byName(list).has("terminal_open") ? ["These rules do not hold in an open terminal."] : [])] };

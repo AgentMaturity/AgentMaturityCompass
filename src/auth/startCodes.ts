@@ -29,11 +29,11 @@ function linkDigest(person: UserRecord, code: string): string {
   return sha256Hex(person.namedTs === undefined ? code : JSON.stringify([person.namedTs, person.passwordChangedTs, code]));
 }
 
-/** With a second account in the workspace the terminal cannot tell who sits there, so everybody signs in. */
+/** With a second account in the workspace the terminal cannot tell who sits there, so everybody signs in. So does a person whose password somebody else made: the page then asks for an own one. */
 export function startPerson(workspace: string, purpose: Purpose): UserRecord | undefined {
   const users = listUsers(workspace), active = users.filter(user => user.status === "ACTIVE");
   return firstPerson(users) ?? (purpose === "chat" && active.length === 1
-    ? active.find(user => user.namedTs !== undefined && user.roles.includes("OWNER")) : undefined);
+    ? active.find(user => user.namedTs !== undefined && user.passwordFrom === undefined && user.roles.includes("OWNER")) : undefined);
 }
 
 /** What opens an account carries the signature of this workspace: a file that another program writes opens nothing. */

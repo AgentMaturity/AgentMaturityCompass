@@ -784,6 +784,13 @@
   text-align: center;
 }
 
+.c-whom {
+  margin-top: -14px;
+  color: var(--ink-2);
+  font-size: 16px;
+  text-align: center;
+}
+
 .c-role {
   display: grid;
   justify-items: center;

@@ -10,6 +10,8 @@ import { givenName } from "../look/noted.js";
 import { ask } from "./ask.js";
 import { now } from "./flow.js";
 import { agent, chatLocation } from "./taskAddress.js";
+import { serverClosed } from "./workFacts.js";
+import { noServers } from "./workView.js";
 
 const LOOK_AGAIN = 3000, HIDDEN_AGAIN = 30_000; // milliseconds
 /** What the press sends. The words stand in the chat. The AI has the list of its commands and reads what they printed itself. */
@@ -44,7 +46,7 @@ function one(it, at, canStop) {
   return html`<li><p><code><bdi>${command}</bdi></code></p><p class="soft">${stateOf(it)} · ${minutes(it)}</p>
     <div class="actions"><button type="button" class="c-act" id="c-bg-open-${at}" data-act="background-open" data-val="${id}" aria-expanded="${String(shown)}">${shown ? "Hide what it printed" : "Show what it printed"}<span class="sr"> ${command}</span></button>
     ${canStop && state === "runs" && html`<button type="button" class="c-act" id="c-bg-stop-${at}" data-act="background-stop" data-val="${id}">Stop<span class="sr"> ${command}</span></button>`}</div>
-    ${shown && html`${cut && html`<p class="soft">This is the end of it. There was more.</p>`}<pre tabindex="0" aria-label="What the command printed">${output || (state === "ended" ? "Nothing to show." : "Nothing yet.")}</pre>`}</li>`;
+    ${shown && html`${cut && html`<p class="soft">This is the end of it. There was more.</p>`}<pre tabindex="0" aria-label="What the command printed">${output || (state === "ended" ? "Nothing to show." : "Nothing yet.")}</pre>`}${serverClosed(output) && noServers}</li>`;
 }
 /** What a person reads when they come back to a chat whose place another chat took. */
 const lost = (names) => names?.length > 0 && html`<p class="c-note">${ico("stopped", 18)}<span>AMC ended this chat for another one. ${names.length === 1 ? "Its command" : "Its commands"} ${

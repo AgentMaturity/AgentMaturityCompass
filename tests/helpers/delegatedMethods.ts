@@ -59,6 +59,7 @@ export function delegatedMethods(): Map<string, string[]> {
     ["/api/v1/surfaces", "src/api/surfacesRouter.ts", 'if (method !== "GET" || !agentIdSchema.safeParse(agentId).success || (view !== null && view !== "counts")', "GET"],
     ["/api/v1/surfaces/{}", "src/api/surfacesRouter.ts", 'if (method !== "GET" || !agentIdSchema.safeParse(agentId).success || (view !== null && view !== "counts")', "GET"],
     ["/auth/unlock", "src/auth/lock.ts", 'if (req.method !== "POST" || !LOCK_ROUTES.includes(pathname)) return false;', "POST"],
+    ["/auth/own-password", "src/auth/lock.ts", 'if (req.method !== "POST" || !LOCK_ROUTES.includes(pathname)) return false;', "POST"],
     ["/api/v1/leaves", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"], ["/api/v1/leaves/went", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"],
     ["/api/v1/setting-changes", "src/api/settingChangesRouter.ts", ' || method !== "GET") return false;', "GET"], ["/api/v1/signing-keys", "src/api/signingKeysRouter.ts", ' || method !== "GET") return false;', "GET"],
     ["/api/v1/days-summary", "src/api/evidenceSummaryRouter.ts", ' || method !== "GET") return false;', "GET"]] as const) {

@@ -35,6 +35,14 @@ export function startWords(kind, mac) {
   return { title: "Starting AMC", line: "Checking AMC on this computer" };
 }
 
+/** What a link leads to, said before the sign-in, or null. It says the kind only: AMC does not know yet who asks.
+ *  @returns {{ title: string, line: string } | null} */
+export function waitsBehind(next) {
+  const [page, query] = String(next ?? "").split("?"), id = (name) => new URLSearchParams(query).get(name);
+  if (page === "chat" && id("chat") && id("chat") !== "new") return { title: "Sign in to open this chat.", line: "It opens for the person who began it." };
+  return page === "approvals" && id("approval") ? { title: "Sign in to see this question.", line: "It opens for the people who may answer it." } : null;
+}
+
 /** @returns {import("../html.js").Html} */
 export function startView(kind, mac) {
   const { title, line } = startWords(kind, mac);

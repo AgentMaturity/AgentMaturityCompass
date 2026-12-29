@@ -155,7 +155,7 @@ describe("session audit for the console", () => {
     const rawArguments = JSON.stringify({ path: ".agents/copies/garden/menu", content: "tea" });
     const shown = approvalCallFor(workspace, request(rawArguments), "PENDING");
     expect(shown).toMatchObject({ approveHere: true, adjusted: 'This chat works in "garden", a copy of this folder. Your own files stay as they are.' });
-    expect("lines" in shown && shown.lines.join("\n")).toContain(".agents/copies/garden/menu");
+    expect("lines" in shown && shown.lines.join("\n")).toContain("New file: menu, in the copy garden");
     expect(askedStep(workspace, request(rawArguments))).toMatchObject({ sessionId, call: { toolName, rawArguments } });
     const recorded = askedCalls(workspace);
     expect(recorded(request(rawArguments))).toMatchObject({ sessionId, call: { toolName, rawArguments }, outcome: null, endedTs: null });

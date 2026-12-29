@@ -172,6 +172,50 @@ dialog::backdrop {
   }
 }
 
+@media (max-height: 940px) and (pointer: fine) {
+  .menu :is(.pop-in, .pop-lines) > :is(a, button, .menu-who) {
+    min-height: 40px;
+    padding-block: 3px;
+  }
+
+  .menu-row {
+    padding-block: 2px;
+  }
+}
+
+/* A menu with more than has room fades at its lower edge until a person has scrolled to the end. */
+@supports (animation-timeline: scroll()) {
+  .menu .pop-in {
+    scroll-padding-block: 12px 52px;
+  }
+
+  .menu .pop-in::after {
+    content: "";
+    position: sticky;
+    bottom: -10px;
+    display: block;
+    grid-column: 1 / -1;
+    height: 48px;
+    margin: -48px -10px 0;
+    background: linear-gradient(transparent, var(--solid) 88%);
+    opacity: 0;
+    pointer-events: none;
+    animation: menu-more linear;
+    animation-timeline: scroll();
+  }
+}
+
+@keyframes menu-more {
+  0%,
+  80% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (min-width: 861px) {
   .menu::backdrop {
     background: none;

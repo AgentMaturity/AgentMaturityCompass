@@ -4,7 +4,9 @@ import { homedir } from "node:os";
 import { commandValues, nameRefusal } from "../sandbox/commandNames.js";
 import { USUAL_TIMES } from "../sandbox/fenceFields.js";
 import { DEFAULT_MAX_PROCESSES } from "../sandbox/processCap.js";
+import { TOOL_HOME_NAMES } from "../sandbox/toolHomes.js";
 import { within } from "../sandbox/writeGrant.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { editFence, type Fence } from "./fenceEdit.js";
 import { ListRefusal, type ListChangeInput, type ListEdit } from "./listChange.js";
@@ -31,6 +33,13 @@ export function fenceLimitsView(list: ToolsConfig, platform = process.platform):
   return { home: !here || platform !== "darwin" ? null : fence.homeReading === "closed" ? "closed" : "open", numbers: here ? numbersOf(fence) : null,
     afterWeb: here ? { asks: fence.afterWeb !== "usual", closes: fence.sitesAfterWeb === "closed" } : null,
     names: here ? (fence.environmentNames ?? []).map((name) => ({ name, set: Object.hasOwn(values, name) })) : null, keys: list.tools.contentGuard?.secrets === "refuse" ? "refused" : "open" };
+}
+
+/** Of these names, the ones that commands of this folder do not get. None where they run without a fence of this computer. */
+export function notGiven(workspace: string, names: readonly string[]): readonly string[] {
+  if (names.length === 0) return [];
+  const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace), given = signatureValid && config !== null ? fenceLimitsView(config).names : null;
+  return given === null ? [] : names.filter((name) => !TOOL_HOME_NAMES.includes(name) && !given.some((one) => one.name === name));
 }
 
 export type FenceLimitEdit = { readonly home: "closed" | "open" } | { readonly name: string; readonly on: boolean } | { readonly afterWeb: { readonly asks: boolean; readonly closes: boolean } } | { readonly numbers: { readonly usual: number; readonly longest: number; readonly programs: number } };

@@ -130,7 +130,7 @@ function importSkills(source: string, write: boolean): ConfigImportReport["skill
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, 256) : [];
 
 /** Read Claude Code settings files and say what each would mean; never apply any of it. */
-function readSettings(source: string): { settings: ConfigImportReport["settings"]; deny: string[] } {
+export function readSettings(source: string): { settings: ConfigImportReport["settings"]; deny: string[] } {
   const settings: { file: string; finding: string }[] = [], deny: string[] = [];
   for (const file of ["settings.json", "settings.local.json"]) {
     let bytes: Buffer | null;

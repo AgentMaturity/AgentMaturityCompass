@@ -118,7 +118,8 @@ You work alone in a folder, and an agent runs one command after another. At the 
 **When AMC still asks.** The question says why it comes.
 
 - A command that deletes, moves or sends, such as `rm`, `mv` or `git push`.
-- Several commands in one line, such as `npm test && npm run build`, and a command that starts another one.
+- A line with several commands, when one of them would ask alone. `npm test && npm run build` and `npm test | tail -5` run. `npm test && git push` asks. One `cd` into a folder of this folder is fine, any other step elsewhere asks.
+- A command that starts another one, such as `env` or `xargs`. `sh check.sh` counts like `./check.sh`: with `sh`, `bash` or `zsh`, a file in this folder and plain words after it. With an option it asks.
 - A command that names a place outside this folder, one that AMC cannot read whole, and one with something in it that looks like a key.
 - A command for which a rule says **Always asks**. What a rule refuses stays refused.
 - A command that runs on in the background.
@@ -134,7 +135,11 @@ Every command still gets its own signed question and its own signed answer. Prog
 
 ### When a yes for the chat ends early
 
-A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command, for small changes or for all commands, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text. A yes for one tool of a tool program goes on after an answer of that same program. An answer of another program ends it.
+**The rules changed.** Every yes for a chat ends when the rules of the folder change, also through a rule that you sign yourself. The next question says "The rules of this folder changed, so AMC asks again."
+
+**The chat goes on in a copy.** `/fork`, `/rewind`, `/compact`, another AI and another level of thinking make a copy of the chat. The yes stays with the first chat. The first question in the copy says "The new chat asks again."
+
+**The chat read a text from outside.** A web page, the answer of another program or a file from another folder can hold orders for the AI, and AMC cannot tell. So a yes for the whole chat, for one command, for small changes or for all commands, stops counting when the chat reads such a text after it. The next time AMC asks and says why. A yes that you give then counts until the next such text. A yes for one tool of a tool program goes on after an answer of that same program. An answer of another program ends it.
 
 A command that reaches a web site counts as such a text too. So a command that loads something from the web asks each time.
 
@@ -168,7 +173,7 @@ You see the yeses that you gave and those in your own chats. Owners see all of t
 
 ### See what earlier answers say
 
-When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
+When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." It names up to four accounts that allowed it, for example "ravi.kumar allowed it twice", and it says when a yes came from the terminal of this computer. The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
 
 - **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete, move or send, that AMC cannot read whole or that hold a key are left out. **Always, in this folder** beside a command makes the signed rule for it. AMC shows it to you before you sign.
 - **How answers were given** under **Decided**, in **Pro**, counts your answers, how many were a no and how many came within 5 seconds. Owners and auditors also read the counts of other people, sorted by name.

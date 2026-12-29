@@ -10,16 +10,17 @@ import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { extractSpillRef } from "../session/spill/spillTypes.js";
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { decisionTypes, strengthOf } from "./recordStrength.js";
 import { changesInWords, ownerOf, settingNote } from "./settingNote.js";
-import { accountEvent, agentActivity, kindOf, name, object, recordType, sentenceFor, subjectOf, whoOf, type Fields } from "./recordWords.js";
+import { accountEvent, agentActivity, kindOf, name, object, recordType, refusedStep, sentenceFor, subjectOf, whoOf, type Fields } from "./recordWords.js";
 
 const number = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe());
 export const recordQuery = z.object({
   since: number.optional(), until: number.optional(), agentId: z.string().min(1).max(200).optional(),
-  kind: z.enum(["chat", "decision", "action", "change", "other"]).optional(),
+  kind: z.enum(["chat", "decision", "action", "change", "other", "refused"]).optional(),
   q: z.string().trim().max(200).optional(), limit: number.pipe(z.number().min(1).max(200)).default(50),
   cursor: z.string().max(180).optional()
 }).strict().refine(q => q.since === undefined || q.until === undefined || q.since <= q.until);
@@ -259,6 +260,20 @@ export function listRecords(reader: RecordReader, query: Query): RecordsPage {
   const bounds = (query.since !== undefined ? " AND ts>=@since" : "") + (query.until !== undefined ? " AND ts<=@until" : "");
   const scan = db.prepare(`SELECT ${columns} FROM evidence_events WHERE rowid<=@top${bounds}
       ORDER BY rowid DESC LIMIT ${windowSize}`);
+  const begun = db.prepare(`SELECT ${columns} FROM evidence_events WHERE session_id=? AND event_type='session/open' LIMIT 1`), sessions = new Map<string, "chat" | "test" | "none">();
+  /** The same steps that the numbers of refusals count: a test is none of them. */
+  const wasRefused = (row: Summary): boolean => {
+    const type = typeOf(row), meta = eventMeta(row);
+    if (!refusedStep(type, meta, false) || excludeFromLiveTraffic(row, meta)) return false;
+    let session = sessions.get(row.session_id);
+    if (session === undefined) {
+      const first = begun.get(row.session_id) as Summary | undefined, open = first && opened(reader.workspace, first);
+      session = open === undefined ? "none" : excludeFromLiveTraffic(open, eventMeta(open)) ? "test" : "chat";
+      sessions.set(row.session_id, session);
+    }
+    return session !== "test" && refusedStep(type, meta, session === "chat");
+  };
+  const fits = (row: Summary): boolean => !query.kind || (query.kind === "refused" ? wasRefused(row) : kindOf(typeOf(row), eventMeta(row)) === query.kind);
   const rows: Summary[] = [];
   let single = !query.agentId && !query.q && resume === top;
   let matches = 0;
@@ -266,7 +281,7 @@ export function listRecords(reader: RecordReader, query: Query): RecordsPage {
     const row = opened(reader.workspace, item as Summary);
     rows.push(row);
     if (act(row)) single = false;
-    if (single && (!query.kind || kindOf(typeOf(row), eventMeta(row)) === query.kind)) {
+    if (single && fits(row)) {
       if (++matches > limit) break;
     }
   }
@@ -282,9 +297,10 @@ export function listRecords(reader: RecordReader, query: Query): RecordsPage {
     if (position > resume) continue;
     // A refusal stands for its whole act. Without one, the first row does.
     const row = group.find(item => typeOf(item).endsWith("_DENIED")) ?? group[0]!;
-    if (query.kind && kindOf(typeOf(row), eventMeta(row)) !== query.kind) continue;
+    const refused = group.some(wasRefused);
+    if (query.kind === "refused" ? !refused : !fits(row)) continue;
     const also = group.filter(item => item !== row).map(item => item.id);
-    const record = reader.describe(row, also);
+    const told = reader.describe(row, also), record = refused && told.type === "tool/call" ? { ...told, sentence: `${told.sentence} It was refused.` } : told;
     if (query.agentId && record.agentId !== query.agentId) continue;
     if (needle && ![record.sentence, record.who, record.agentName, record.agentId, record.id, ...also,
       ...(time ? [new Date(row.ts).toString().slice(0, 24), new Date(row.ts).toJSON()] : [])].some(field => field?.toLowerCase().includes(needle))) continue;

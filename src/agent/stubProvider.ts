@@ -83,6 +83,8 @@ export interface StubProviderOptions {
   readonly thinkMs?: number;
   /** A reviewed, tool-free Studio example. Keep the brief out of the sample response. */
   readonly studioSample?: boolean;
+  /** Where a person reads the answers of a chat: they say that no AI ran and what to do for a real one. Without it a program reads them. */
+  readonly reader?: "terminal" | "page" | undefined;
 }
 
 /** Wait, resolving early on abort so the dispatch can settle as aborted. */
@@ -138,7 +140,7 @@ export function stubProviderTransport(options: StubProviderOptions = {}): HttpTr
     }
     return {
       status: 200,
-      headers: { "content-type": "application/json", ...(options.studioSample ? { "x-amc-studio-sample": "1" } : {}) },
+      headers: { "content-type": "application/json", ...(options.studioSample ? { "x-amc-studio-sample": "1" } : {}), ...(options.reader === undefined ? {} : { "x-amc-reader": options.reader }) },
       body: bodyFromChunks([request.body.toString("utf8")])
     };
   };
@@ -271,7 +273,7 @@ function sampleEcho(asked: string): string {
   return notice;
 }
 
-function* stubChunks(request: EchoedRequest, studioSample: boolean): Generator<StreamChunk> {
+function* stubChunks(request: EchoedRequest, studioSample: boolean, reader: string | undefined): Generator<StreamChunk> {
   const asked = lastUserText(request);
   const directed = directedCall(request);
   const tool = directed === null && !hasToolResult(request) ? request.tools.find(candidate => takesText(candidate, asked)) : undefined;
@@ -287,8 +289,8 @@ function* stubChunks(request: EchoedRequest, studioSample: boolean): Generator<S
   }
   const unasked = request.tools.length > 0 && tool === undefined && !hasToolResult(request);
   const scripted = studioSample && !request.tools.length ? sampleEcho(asked) : scriptedReply(asked);
-  const prepared = `These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: ${asked}`;
-  const text = scripted ?? (!request.tools.length ? prepared : `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`);
+  const prepared = `These words are prepared. No AI read yours.\n\n${reader === "terminal" ? "Type /model to choose an AI" : "Connect an AI"}, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: ${asked}`;
+  const text = scripted ?? (!request.tools.length || reader !== undefined ? prepared : `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`);
   yield { type: "block-start", index: 0, blockKind: "text" };
   yield { type: "text-delta", index: 0, text };
   yield { type: "block-end", index: 0, block: { kind: "text", text } };
@@ -312,7 +314,7 @@ export const stubProviderAdapter: LlmAdapter = {
   }),
   decode: async function* decode(response: HttpResponse): AsyncIterable<StreamChunk> {
     const bodyText = await readBodyText(response.body);
-    for (const chunk of stubChunks(readEchoedRequest(bodyText), response.headers["x-amc-studio-sample"] === "1")) yield chunk;
+    for (const chunk of stubChunks(readEchoedRequest(bodyText), response.headers["x-amc-studio-sample"] === "1", response.headers["x-amc-reader"])) yield chunk;
   }
 };
 

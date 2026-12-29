@@ -1,6 +1,6 @@
 /** Watch: the last seven days of one agent in numbers. The last step is only for who may see everything. */
 import { toolName } from "../../rules/ruleWords.js";
-import { many, quietWeek, type Answer, type Look } from "./look.js";
+import { many, quietWeek, seeRefused, type Answer, type Look } from "./look.js";
 
 export function readWatch(look: Look): Answer {
   const { agentId, sees } = look, week = look.week(), waiting = look.waiting(agentId), see = { label: "See what it did", page: `./agent-runs?agent=${encodeURIComponent(agentId)}`, command: "sessions" };
@@ -11,8 +11,8 @@ export function readWatch(look: Look): Answer {
   const did = [...(changes > 0 ? [many(changes, "change to files", "changes to files")] : []), ...(commands > 0 ? [many(commands, "command")] : []), ...(pages > 0 ? [many(pages, "web page")] : [])].join(", ");
   return { state: waiting > 0 ? "look" : "good", brief: waiting > 0 ? `${many(waiting, "question")} for you` : working ? "Works now" : many(chats, "chat"), at: null,
     says: `${working ? "It works now. " : ""}In the last 7 days it worked in ${many(chats, "chat")} and took ${many(steps, "step")}.${waiting > 0 ? ` ${waiting === 1 ? "One question waits" : `${waiting} questions wait`} for a person.` : ""}`,
-    facts: [{ label: "Chats", value: `${chats}` }, { label: "Steps", value: `${steps}` }, ...(did === "" ? [] : [{ label: "Among them", value: did }]), { label: "Refused by AMC", value: `${refused}` },
+    facts: [{ label: "Chats", value: `${chats}` }, { label: "Steps", value: `${steps}` }, ...(did === "" ? [] : [{ label: "Among them", value: did }]), { label: "Refused", value: `${refused}` },
       ...(waiting > 0 ? [{ label: "Waits for a person", value: `${waiting}` }] : []),
       ...(sees === "all" && last !== null ? [{ label: "Last step", value: `${toolName(last.tool)}, ${new Date(last.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` }] : [])],
-    steps: waiting > 0 ? [decide, see] : [see] };
+    steps: [...(waiting > 0 ? [decide] : []), see, ...(refused > 0 ? [seeRefused(look)] : [])] };
 }

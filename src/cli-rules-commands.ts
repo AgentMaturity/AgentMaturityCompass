@@ -10,6 +10,7 @@ import { resolveAgentId } from "./fleet/paths.js";
 import { editFolders } from "./rules/openFolders.js";
 import { broughtChange, rulesAt } from "./rules/ruleImport.js";
 import { rulesView } from "./rules/listView.js";
+import { askBeforeSigning } from "./vault/operatorContext.js";
 import { changeFor, type AskPerson, NOT_SIGNED, personRefusal, RULE_WORDS, showLines, signChange, tryLines, type RuleChange } from "./rules/rulesCli.js";
 import { tryCall } from "./rules/tryCall.js";
 import { toErrorMessage } from "./utils/errors.js";
@@ -115,6 +116,7 @@ function registerRuleChanges(rules: Command): void {
         }
       }
       if (picked.length === 0) return null;
+      await askBeforeSigning(workspace, "rules bring", NOT_SIGNED);
       return broughtChange(workspace, brought, picked);
     }));
   const folders = rules.command("folders").description("Show which folders outside this one an agent may read").option("--json", "JSON output")
@@ -129,7 +131,7 @@ function registerRuleChanges(rules: Command): void {
     .action((path: string, options: { agent?: string }) => signInTerminal({}, async (workspace) => ({ edit: editFolders(workspace, { path: resolve(path), agent: resolveAgentId(workspace, options.agent), on: name === "add" }) })));
   folder("add", "Let an agent read one more folder. It changes nothing there");
   folder("remove", "Close this folder for the agent again");
-  words("remove", "Take the rules for this command away").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
+  words("remove", "Take the rules for this command away, or the check that runs it").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
 }
 
 /** HL-03: `amc rules propose [dir]`. Prints an entry to review and sign; never writes, signs or applies anything. */

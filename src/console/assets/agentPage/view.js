@@ -9,6 +9,7 @@ import { workLink } from "../home/routes.js";
 import { lanes } from "../home/view.js";
 import { answeredBy, endWarning } from "../chat/aiFacts.js";
 import { plainCode } from "../plainError.js";
+import { ASKS, toolsInWords } from "../a4Choices.js";
 import { answer, nextStep, runButton, scoreUrl, selected } from "./facts.js";
 import { ownKeys } from "./keys.js";
 import { aiWords } from "../make/needs.js";
@@ -63,13 +64,16 @@ function whole(a) {
 function rules(a, s) {
   const labels = { runs: "On its own", "asks a person": "Asks first", blocked: "Blocked now", "dry run": "Only simulated" };
   const hidden = a.stopped || !s.kill || s.kill.active || !a.freeze || a.freeze.active;
+  // The tools that its finished Setup names. Then only the kinds of steps count that one of them takes.
+  const own = s.rules?.planned, outcomes = own ? s.rules.outcomes.filter(r => r.tools.some(tool => own.includes(tool))) : s.rules?.outcomes;
+  const ofSetup = own && html`<p>${own.length ? `Its Setup gives it these tools and no other: ${toolsInWords(own)}. ${ASKS}` : "Its Setup gives it no tools. It gives advice only."}</p>`;
   return html`<div class="a-may"><h2>What it may do</h2>
     ${hidden ? html`<p>Check the stops before reading the rules.</p>` :
       !s.rules ? html`<p>${s.rules === null ? "AMC could not read the rules." : "Reading the rules…"}</p>` :
       s.rules.policy === "untrusted" ? html`<p>AMC cannot check the signed rules.</p>` :
       s.rules.policy === "not configured" ? html`<p>No signed action rules. Tool limits and approvals still apply.</p>` :
-      html`<dl>${Object.entries(labels).map(([key, label]) => {
-        const rows = s.rules.outcomes.filter(r => r.outcome === key);
+      html`${ofSetup}<dl>${Object.entries(labels).map(([key, label]) => {
+        const rows = outcomes.filter(r => r.outcome === key);
         return rows.length > 0 && html`<div><dt>${label}</dt><dd>${rows.map(r => html`<span>${plainCode(r.actionClass)}</span>`)}</dd></div>`;
       })}</dl>`}
     ${btn("Open the rules", { to: workLink("agent-rules", a.agentId) })}</div>`;

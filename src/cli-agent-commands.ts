@@ -718,7 +718,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(piRoute === undefined ? {} : { encoders: piRoute.encoders }),
           ...(workspaceToolset === null ? {} : { parentShell: workspaceToolset.readiness.shell }), ...commandLimitsOf(opts), ...lease,
           ...(providerId === STUB_PROVIDER_ID
-            ? { transport: stubProviderTransport({ failFirst, thinkMs, retryAfterSeconds: 1 }) }
+            ? { transport: stubProviderTransport({ failFirst, thinkMs, retryAfterSeconds: 1, reader: opts.interactiveSteer === true ? "terminal" : undefined }) }
             : {}),
           ...(toolSeam === null && !extensionTurn.hooks ? {} : { tools: { ...(toolSeam ?? EMPTY_TOOL_SEAM), ...(toolSeam?.extensionHooks ? {} : { extensionHooks: extensionTurn.hooks }) } }),
           ...(bindToolSession === undefined ? {} : { bindToolSession }), ...(mcpSampling === undefined ? {} : { mcpSampling }),

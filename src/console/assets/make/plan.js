@@ -4,6 +4,7 @@ import { planDecision, planStep } from "../a4PlanStep.js";
 import { startSwitch, switchActs } from "./switchBox.js";
 import { aiPaper } from "./switchView.js";
 import { onYourOwn, others, safetyWords } from "../a4Plain.js";
+import { ASKS, inRow, toolsInWords } from "../a4Choices.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { chatWith } from "../home/facts.js";
 import { html } from "../look/html.js";
@@ -14,9 +15,9 @@ import { slip } from "../people/forms.js";
 import { chatRole } from "../self/facts.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
 import { originOf } from "./chatBrief.js";
-import { backTo, briefAddress, lead } from "./briefView.js";
+import { backTo, briefAddress, lead, sayWhy } from "./briefView.js";
 import { listed, named } from "./needs.js";
-import { KNOWN, QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, outOfDate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
+import { CHAINS, KNOWN, QUARTERS, UNWRITTEN, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, outOfDate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
 import { pic } from "./pics.js";
 import { partAddress, partOf, ruleRow } from "./partQuestions.js";
 import { dressRelease } from "./release.js";
@@ -34,14 +35,21 @@ const MARK = html`<svg class="m-logo" viewBox="0 0 24 24" width="26" height="26"
 const says = (who, title, text) => html`<section class="m-says"><span class="m-who">${who ? face(who, 32) : MARK}</span><div><h3>${title}</h3><p dir="auto">${text}</p></div></section>`;
 const part = (label, value) => value && html`<i>${label}</i> ${value.replace(/[.\s]+$/, "")}. `;
 const small = (value) => (value ? value[0].toLowerCase() + value.slice(1) : "");
+/** A name keeps its capital, "My team" does not. */
+const whom = (value) => (/^(only|my|our|the|an?|people|every|everybody|all|each|some|any|no)\b/i.test(value) ? small(value) : value);
+/** Several answers as the end of one sentence: "it names the file it comes from and it says what it does not know". */
+const joined = (values, last = "and") => {
+  const all = values.map((value) => value.trim().replace(/[.\s]+$/, "")).filter(Boolean);
+  return all.length > 1 && all.some((value) => value.includes(` ${last} `)) ? `${all.slice(0, -1).join(", ")}, ${last} ${all.at(-1)}` : listed(all, last);
+};
 
 /** Everything the person confirms with the next press stands here, also what an older page or a command wrote. */
 function said(ctx) {
-  const { answers: a, rules } = answersFromPlan(list(ctx.answers)), older = !String(answerOf(ctx, "constraints")).includes("It may read "), more = (id) => list([answerOf(ctx, id)].flat()).filter((value) => value && value !== a.job).join(", ");
-  return html`${part("Its job:", a.job)}${part("The problem:", more("problem"))}${part("Its goals:", more("goals"))}${part("Today:", more("currentWorkflow"))}${
-    part("Its field:", fieldOf(ctx).join(", "))}${!older && part("It may read", a.read[0] === NOTHING ? "nothing yet" : a.read.join(", "))}${
-    part("Its answers go to", small(a.readers.split("\n").join(", ")))}${part("It must never", a.never.map(small).join(", "))}${
-    part("It must respect:", (older ? a.read : rules).join(", "))}${part("An answer is good when", small(a.good.split("\n").join(", ")))}`;
+  const { answers: a, rules } = answersFromPlan(list(ctx.answers)), older = !String(answerOf(ctx, "constraints")).includes("It may read "), more = (id) => list([answerOf(ctx, id)].flat()).filter((value) => value && value !== a.job), all = (id) => inRow(more(id));
+  return html`${part("Its job:", a.job)}${part("The problem:", all("problem"))}${part("Its goals:", all("goals"))}${part("Today:", all("currentWorkflow"))}${
+    part("Its field:", joined(fieldOf(ctx)))}${!older && part("It may read", a.read[0] === NOTHING ? "nothing yet" : joined(a.read))}${
+    part("Its answers go to", joined(a.readers.split("\n").map(whom)))}${part("It must never", joined(a.never.map(small), "or"))}${
+    part("It must respect:", inRow(older ? a.read : rules))}${part("An answer is good when", joined(a.good.split("\n").map(small)))}`;
 }
 function marked(ctx, at, words, { live, ok, now }) {
   const cls = `m-hot${ok[at] ? " m-ok" : ""}${words.gap && !ok[at] ? " m-gap" : ""}`;
@@ -50,7 +58,7 @@ function marked(ctx, at, words, { live, ok, now }) {
 }
 const works = (ctx, look) => {
   const [risk, strict, land] = marks(ctx), high = isStrict(answerOf(ctx, "riskTier"));
-  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${!high ? "so a person who is alone here may approve this part"
+  return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${!high ? mayAlone(ctx) || ctx.agentKnown ? "so a person who is alone here may approve this part" : "so one yes from another person is enough for this part"
     : mayAlone(ctx) || ctx.agentKnown ? "but you practise alone here, so you may approve it" : "so nobody approves their own plan"}${ctx.agentKnown && ", unless the agent had a higher risk before"}. It works in ${marked(ctx, 2, land, look)}.`;
 };
 /** Setup, Rules and Go live: every answer of the quarter, in the words of its question. */
@@ -60,11 +68,12 @@ const rows = (ctx) => html`<dl class="m-rows">${list(ctx.answers).map(answer => 
 })}</dl>`;
 
 const WRITES = {
-  assemble: ({ stageRevision, answers }) => {
-    if (!stageRevision) return "";
+  assemble: ({ stageRevision, answers, project }) => {
+    // New answers keep the run of the plan before, until AMC writes the new plan.
+    if (!stageRevision || project.stage === "assemble" && UNWRITTEN.includes(project.step)) return "";
     const run = stageRevision.spec?.session;
     if (!run) return ["", undefined, "native"].includes(answerOf({ answers }, "path")) ? "" : "The agent is built outside AMC. The steps for that stand under Everything else.";
-    return `It uses ${named(run.provider)}${run.model ? `, model ${run.model}` : ""}. ${run.tools === "none" ? "It only gives advice and uses no tool." : `It may use these tools: ${list(run.toolNames).join(", ") || "not named"}. It asks before each use.`}`;
+    return `It uses ${named(run.provider)}${run.model ? `, model ${run.model}` : ""}. ${run.tools === "none" ? "It only gives advice and uses no tool." : `It may ${toolsInWords(run.toolNames)}. ${ASKS}`}`;
   },
   adapt: ({ readiness }) => {
     const [count] = codesOf(readiness, "plan_compiled").filter((code) => code.startsWith("REQUIREMENTS:")).map((code) => Number(code.slice(13)));
@@ -126,10 +135,10 @@ function check(ctx, state) {
   if (at === 1) return isStrict(risk) && !alone && !ctx.agentKnown ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
     : question("Who approves?", alone ? `You are the only person here, so you may approve this plan yourself. The record shows that. ${onYourOwn(ctx.project.gateRules)}`
       : ctx.agentKnown ? KNOWN : "Somebody else in this workspace reads each part and decides.", "", right(1));
-  if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
+  if (places.length && !state.change) return question(`Does it work in ${listed(places.map(placeName))}?`, "The place decides which laws count.", "", right(2));
   const known = list(ctx.options?.catalogTerms?.jurisdictions);
   return question("Where does it work?", "AMC does not know this. The place decides which laws count.", html`${pills("m-land", known.map((id) => [id, bare(placeName(id))]), state.lands ?? places)}
-    <p class="tiny">AMC has law texts for these places only. For any other place it checks none.</p>`,
+    <p class="tiny">AMC has law texts for these places only. For any other place it checks none.</p>${sayWhy(state)}`,
   html`${btn("Save the place", { act: "m-saveland", go: true })}${btn("I do not know yet", { act: "m-noland", quiet: true })}`);
 }
 function rulesOf(ctx) {
@@ -166,16 +175,19 @@ function editPart(ctx, go = false) {
       allowed?.[stage === project.stage ? "ask" : "reopen"]?.allowed !== true) return "";
   return btn("Change my answers", { to, go, quiet: !go });
 }
-/** The end of Setup for a person who works alone. What only other people can add stands below, quieter. */
+/** The end of Setup. What only other people can add stands below, quieter. */
 function setUp(ctx, move) {
   const chat = chatWith(ctx.project.agentId), rules = ctx.project.gateRules, last = others(rules, ["adapt", "activate"]), here = others(rules, ["assemble"]);
-  return html`${question("Give it something to do", "You ask in Chat, and AMC records what it answers and does.", "",
-    html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
+  const alone = ctx.readiness?.selfApprovalAllowed === true, may = ctx.allowed?.review?.allowed === true, advice = ctx.stageRevision?.spec?.session?.tools === "none";
+  return html`${question("Give it something to do", advice ? "You ask in Chat, and AMC records what it answers. It gives advice only, so a chat with it opens no folder." : "You ask in Chat, and AMC records what it answers and does.", "",
+    html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${!advice && btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
+    ${!alone && html`<p class="tiny">It stays set up as it is. A change of this plan needs a yes from somebody else.</p>`}
     <h3>What comes after that</h3>
     <p class="tiny">Rules finds the laws and limits that count for its work. Go live lets it work without you, on a server.
       ${last.replace(/^./, (first) => first.toUpperCase())} other people have to say yes to both, and before that ${last !== here && `${here} `}to the sign-off of Setup.</p>
-    ${move.people ? html`<details class="m-fold" data-a4-open="invite"><summary>Invite someone</summary><div>
-      <p>With somebody else here, you can no longer say yes to your own plans. That stays so.</p>${slot("invite")}</div></details>`
+    ${!alone ? html`<div class="actions">${may && html`<button type="button" class="btn" data-a4-chain="${CHAINS.review.join(" ")}"><span>Ask for the sign-off</span></button>`}${btn("Open People", { to: "./users", quiet: true })}</div>`
+      : move.people ? html`<details class="m-fold" data-a4-open="invite"><summary>Invite someone</summary><div>
+      <p>With somebody else here, you can no longer say yes to your own plans. This agent stays set up. A change of its plan then needs their yes.</p>${slot("invite")}</div></details>`
       : html`<div class="actions">${btn("Invite someone", { to: "./users", quiet: true })}</div>`}`;
 }
 /** Everything that is not one of the three checks: what the next step is, who decides, and the press. */
@@ -325,7 +337,7 @@ function historyOf(ctx) {
 /** Pro: every answer with the name of the engine, and the command that shows the same. */
 const FROM = { user: "A person", inferred: "AMC", carried: "An earlier part" };
 const proPart = (ctx) => html`<section class="pro m-pro"><h2>All answers of this part</h2><div class="m-table"><table><thead><tr><th scope="col">Question</th><th scope="col">Name in the file</th><th scope="col">Answer</th><th scope="col">From</th></tr></thead>
-  <tbody>${list(ctx.answers).map((row) => html`<tr><td>${QUESTION_LABELS[row.questionId]?.[0] ?? row.questionId}</td><td><code>${row.questionId}</code></td><td dir="auto">${answerWords(row)}</td><td>${FROM[row.source] ?? row.source}</td></tr>`)}</tbody></table></div>
+  <tbody>${list(ctx.answers).map((row) => html`<tr><td>${QUESTION_LABELS[row.questionId]?.[0] ?? row.questionId}</td><td><code>${row.questionId}</code></td><td dir="auto">${row.questionId === "tools" ? list(row.value).join(", ") : answerWords(row)}</td><td>${FROM[row.source] ?? row.source}</td></tr>`)}</tbody></table></div>
   ${cmd(`amc a4 show ${ctx.project.projectId}`, "This plan, its votes and its open request")}</section>`;
 
 /** HTML of the first part of the page, for a4Start.renderStartHere. `pieces` are finished strings of a4.js. */
@@ -335,7 +347,7 @@ export function dress(ctx, pieces) {
 }
 /** Draws the first part again from the last answers of the server, after a press that sends nothing. */
 function again(patch = {}) {
-  checks = { ...checks, ...patch };
+  checks = { ...checks, hint: "", ...patch };
   const top = document.querySelector(".m-top");
   if (!top || !last) return;
   const active = document.activeElement?.dataset?.act;
@@ -405,9 +417,9 @@ export const planActs = {
     const chosen = checks.lands ?? list(answerOf(last.ctx, "markets"));
     again({ lands: chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id] });
   },
-  "m-saveland"(_value, _button, api) {
+  "m-saveland"() {
     const chosen = checks.lands ?? list(answerOf(last.ctx, "markets"));
-    if (!chosen.length) return api.toast("Choose a place first.");
+    if (!chosen.length) return again({ hint: "Choose a place first." });
     checks = { ...checks, seen: tick(2, placesOf(chosen)), later: false, at: null, change: false, lands: undefined };
     send({ answers: landAnswers(last.ctx, chosen) });
   },
