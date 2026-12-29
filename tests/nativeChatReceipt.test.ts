@@ -87,3 +87,17 @@ test.each([undefined, "garden"])("the receipt and closing words locate files for
   }
   expect(receiptOf(root, "work", true)).not.toContain("/export");
 });
+
+test.each([["allow", "yes"], ["deny", "no"]] as const)("the receipt names just the answer the person gave, %s", (said, word) => {
+  const line = work(session => answer(session, "a", said));
+  expect(line?.split(" · ")).toContain(`a person said ${word} once`);
+});
+
+test("the receipt says when an answer did not reach the AI", () => {
+  const line = work(session => {
+    session.recordApproval({ phase: "request", approvalId: "a", toolCallId: "a", question: "Run it?" });
+    session.recordApproval({ phase: "answer", approvalId: "a", answer: "unavailable", answeredBy: "approvals-engine", approvalRequestId: "a", reason: null });
+  });
+  expect(line).toContain("the AI got no answer to 1 question");
+  expect(line).not.toContain("a person said");
+});

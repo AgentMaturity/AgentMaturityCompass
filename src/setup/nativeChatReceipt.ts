@@ -19,7 +19,7 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
 /** This many names of files stand in the receipt. */
 const NAMES = 5;
 const count = (many: number, one: string): string => `${many} ${one}${many === 1 ? "" : "s"}`;
-const times = (many: number): string => many === 0 ? "never" : many === 1 ? "once" : `${many} times`;
+const times = (many: number): string => many === 1 ? "once" : `${many} times`;
 
 const metaOf = (event: EvidenceEvent): Record<string, unknown> => { try { return JSON.parse(event.meta_json) as Record<string, unknown>; } catch { return {}; } };
 
@@ -83,6 +83,7 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
   }
   if (steps + yes + no + unanswered + notAsked === 0) return null;
   const hosts = askedHosts(events), left = fileWords(files, true);
+  const answers = [yes && `yes ${times(yes)}`, no && `no ${times(no)}`].filter(Boolean).join(" and ");
   return [...(left.length > 0 ? left : [`no file changed${otherStepsIn(events) > 0 ? NOT_COUNTED : ""}`]),
     ...(copy === undefined || left.length === 0 ? [] : [`all of it in ${copy}, a copy of the folder`]),
     ...(unread === 0 ? [] : [`AMC could not read what ${count(unread, "step")} changed`]),
@@ -91,9 +92,9 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     ...(helpers === 0 ? [] : [`a helper worked ${times(helpers)}, with a record of its own`]),
     ...(others === 0 ? [] : [`${count(others, "other step")}`]),
     ...(simulated === 0 ? [] : [`${count(simulated, "step")} only simulated`]),
-    ...(yes + no > 0 ? [`a person said yes ${times(yes)} and no ${times(no)}`] : unanswered + onChatYes + notAsked === 0 ? [helpers === 0 ? "nobody was asked for a yes" : "the chat itself asked nobody for a yes"] : []),
+    ...(answers ? [`a person said ${answers}`] : unanswered + onChatYes + notAsked === 0 ? [helpers === 0 ? "nobody was asked for a yes" : "the chat itself asked nobody for a yes"] : []),
     ...(onChatYes === 0 ? [] : [`${count(onChatYes, "step")} ran on a yes for the whole chat`]),
-    ...(unanswered === 0 ? [] : [`${count(unanswered, "question")} got no answer`]),
+    ...(unanswered === 0 ? [] : [`the AI got no answer to ${count(unanswered, "question")}`]),
     ...(notAsked === 0 ? [] : [`AMC did not do ${count(notAsked, "step")} that needed a yes, and asked nobody`]),
     ...(refused === 0 ? [] : [`AMC refused ${count(refused, "step")}`]),
     ...(failed === 0 ? [] : [`${count(failed, "step")} failed`]),
