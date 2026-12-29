@@ -14,7 +14,7 @@ import { ChatStandIn } from "./chatStandIn.js";
  */
 export interface Answers {
   /** Who is signed in. null: nobody. */
-  me: { userId: string; username: string; roles: string[]; thisComputer?: boolean; account?: boolean } | null;
+  me: { userId: string; username: string; roles: string[]; thisComputer?: boolean; account?: boolean; folder?: string } | null;
   /** Keep the real browser connection open when testing connection limits. */
   liveStops?: boolean;
   /** How many approvals wait for this person. */
