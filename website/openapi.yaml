@@ -5469,6 +5469,9 @@ components:
           description: Reviewing the working rules offers a new list of file paths.
           enum:
             - true
+        stricter:
+          type: string
+          description: What the AI may do with files where the signed rules are strict on purpose. AMC offers no review there.
         start:
           type: object
           additionalProperties: false
@@ -36840,6 +36843,12 @@ paths:
                               type: string
                             reviewedBy:
                               type: string
+                            address:
+                              type: string
+                              description: "The server, with its port and path. Absent: the usual address, and it did not change."
+                            addressBefore:
+                              type: string
+                              description: "After a change of the address: the one that the signed list names."
                           required:
                             - id
                             - name
@@ -36881,6 +36890,12 @@ paths:
                                   type: string
                                 reviewedBy:
                                   type: string
+                                address:
+                                  type: string
+                                  description: "The server, with its port and path. Absent: the usual address, and it did not change."
+                                addressBefore:
+                                  type: string
+                                  description: "After a change of the address: the one that the signed list names."
                               required:
                                 - id
                                 - name
@@ -36955,6 +36970,12 @@ paths:
                               type: boolean
                             project:
                               type: boolean
+                            address:
+                              type: string
+                              description: "The server, with its port and path. Absent: the usual address, and it did not change."
+                            addressBefore:
+                              type: string
+                              description: "After a change of the address: the one that the signed list names."
                           required:
                             - provider
                             - name
@@ -38302,7 +38323,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
@@ -38402,7 +38424,8 @@ paths:
                             type: integer
                           summary:
                             type: string
-                            description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                            description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                              also says whether the records check out.
                           beforeUpdate:
                             type: boolean
                         required:
@@ -38465,7 +38488,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
@@ -38507,7 +38531,8 @@ paths:
         - OWNER
       security:
         - amcSessionCookie: []
-      description: The copy stays as it is. COPY_TIMEOUT means the check ran out of time.
+      description: The copy stays as it is. COPY_TIMEOUT means the check ran out of time. COPY_FAILED means that AMC
+        could not read the file just now.
       parameters:
         - name: x-amc-native-intent
           in: header
@@ -38567,7 +38592,8 @@ paths:
                         type: integer
                       summary:
                         type: string
-                        description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                        description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                          also says whether the records check out.
                       current:
                         type: boolean
                         description: False when the copy is older than the rules and holds that count now. AMC then takes it out for
@@ -38710,7 +38736,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
@@ -38847,7 +38874,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
