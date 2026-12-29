@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CLI Reference — AMC Documentation</title>
-  <meta name="description" content="Complete CLI reference for Agent Maturity Compass — all commands organized by namespace with examples, flags, and environment variables.">
+  <meta name="description" content="Chat, run an assessment or review working rules with AMC commands. Includes examples, options and environment variables.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0a0a'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='%234AEF79' font-size='18' font-weight='bold'%3Ea%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="shared.css?v=20260710c">
   <style>
@@ -93,11 +93,11 @@
     <div class="content">
 
 <h1 id="overview">CLI Reference</h1>
-      <p class="subtitle">Complete reference for all <strong>amc</strong> commands — organized by namespace with examples, flags, and environment variables.</p>
+      <p class="subtitle">Common <strong>amc</strong> commands with examples. Use <code>amc commands</code> for the full list.</p>
 
       <div class="callout callout-green">
         <strong>By the numbers</strong>
-        The AMC CLI currently registers 1,639 command paths. Every command supports <code>--help</code> for inline documentation.
+        The AMC CLI currently registers 1,641 command paths. Every command supports <code>--help</code> for inline documentation.
       </div>
 
       <!-- Common workflow commands -->
@@ -107,8 +107,14 @@
       <table>
         <thead><tr><th>Command</th><th>What it does</th><th>Example</th></tr></thead>
         <tbody>
-          <tr><td><code>amc</code></td><td>Detect setup and run the full maturity score</td><td><code>amc</code></td></tr>
-          <tr><td><code>amc setup --demo</code></td><td>Create demo data and run the same full-score path</td><td><code>amc setup --demo &amp;&amp; amc</code></td></tr>
+          <tr><td><code>amc</code></td><td>Chat in the terminal. Type <code>/</code> to see commands.</td><td><code>amc</code></td></tr>
+          <tr><td><code>amc menu</code></td><td>Choose a job in this folder</td><td><code>amc menu</code></td></tr>
+          <tr><td><code>amc chat</code></td><td>Open a chat or continue your last one</td><td><code>amc chat --continue</code></td></tr>
+          <tr><td><code>amc bring</code></td><td>Review what to copy from Claude Code, Codex or pi</td><td><code>amc bring helpers</code></td></tr>
+          <tr><td><code>amc rules show</code></td><td>Read the rules of this folder</td><td><code>amc rules show</code></td></tr>
+          <tr><td><code>amc rules update</code></td><td>Review working rules before an owner signs them</td><td><code>amc rules update</code></td></tr>
+          <tr><td><code>amc backup preview</code></td><td>See which files a copy will include</td><td><code>amc backup preview</code></td></tr>
+          <tr><td><code>amc setup --demo</code></td><td>Set up an example folder for practice</td><td><code>amc setup --demo</code></td></tr>
           <tr><td><code>amc doctor</code></td><td>Check runtime and workspace health</td><td><code>amc doctor</code></td></tr>
           <tr><td><code>amc fix</code></td><td>Score, explain the gaps, and write guardrails into your agent's config</td><td><code>amc fix --target-level L4</code></td></tr>
           <tr><td><code>amc guide --go</code></td><td>Auto-detect framework and apply guardrails</td><td><code>amc guide --go</code></td></tr>
@@ -257,7 +263,7 @@
         <table>
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>amc quickscore</code></td><td>Optional rapid pulse check; use <code>amc</code> for the full score</td></tr>
+            <tr><td><code>amc quickscore</code></td><td>Answer a questionnaire. Use <code>amc run</code> for the full assessment.</td></tr>
             <tr><td><code>amc quickscore --rapid</code></td><td>Run the lightweight pulse-check mode explicitly</td></tr>
             <tr><td><code>amc quickscore --json</code></td><td>Machine-readable JSON output</td></tr>
             <tr><td><code>amc compliance report --framework EU_AI_ACT</code></td><td>Generate EU AI Act mapping from evidence</td></tr>
