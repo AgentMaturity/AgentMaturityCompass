@@ -318,8 +318,8 @@ describe("amc ask in a new folder", () => {
     expect(existsSync(join(home, ".amc", "amc.config.yaml"))).toBe(false);
   }, 60_000);
 
-  it.each([["--file", "hours.txt"], ["--file", "Documents/hours.txt:1-2"], ["--file", "my hours.txt"], ["--file", "hours(1).txt"], ["@", "hours.txt"], ["@", "Documents/"], ["@", "my hours.txt:2"]])("says at home which words take a file along, and they do (%s %s)", async (how, name) => {
-    const home = atHome(), folder = name === "Documents/", quoted = (word: string) => /[ (]/.test(word) ? `"${word}"` : word, bare = (word: string) => word.replaceAll('"', "");
+  it.each([["--file", "hours.txt"], ["--file", "Documents/hours.txt:1-2"], ["--file", "my hours.txt"], ["--file", "hours(1).txt"], ["--file", "{old,new}.txt"], ["@", "hours.txt"], ["@", "Documents/"], ["@", "my hours.txt:2"]])("says at home which words take a file along, and they do (%s %s)", async (how, name) => {
+    const home = atHome(), folder = name === "Documents/", quoted = (word: string) => /[ ({]/.test(word) ? `"${word}"` : word, bare = (word: string) => word.replaceAll('"', "");
     // A shell takes the quotes of --file away. In a question they stay.
     const ask = (typed: string) => how === "@" ? here.ask(`What is in @${typed}`) : here.ask("What is in it?", { file: [bare(typed)] });
     const at = folder ? "Documents" : name.replace(/:.*/, "");
@@ -335,6 +335,19 @@ describe("amc ask in a new folder", () => {
     expect(here.ai.sent.at(-1)!.messages.map(one => one.content).join("\n")).toContain(folder ? "hours.txt" : "Tue 7");
     expect(done.errors).toContain("Attached ");
     expect(done.errors).not.toMatch(/Not attached|home folder/);
+  }, 60_000);
+
+  // A terminal runs or replaces these signs between double quotes too.
+  it.each(["hours$(id).txt", "hours`id`.txt", "hours!.txt"])("never puts the name %s into words to copy", async name => {
+    const home = atHome();
+    writeFileSync(join(home, name), "Tue 7\n");
+    const told = await here.ask("What is in it?", { file: [name] });
+    expect(told.errors).toMatch(/not in your home folder itself\. Put the file there and type its name with AMC\/ in front\.$/m);
+    process.chdir(home);
+    renameSync(join(home, name), join(home, "AMC", name));
+    const done = await here.ask("What is in it?", { file: [`AMC/${name}`] });
+    expect(done.code, done.errors).toBe(0);
+    expect(here.ai.sent.at(-1)!.messages.map(one => one.content).join("\n")).toContain("Tue 7");
   }, 60_000);
 
   it.each([".env", "Documents"])("offers no other place for %s, which goes along from nowhere", async name => {
