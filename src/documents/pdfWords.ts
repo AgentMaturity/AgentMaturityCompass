@@ -105,12 +105,15 @@ function ended(late: boolean, lost: number): void {
   if (lost > 0) throw new PdfProblem("This PDF is much larger inside than it looks. AMC stopped reading it.");
 }
 
-let before: Promise<unknown> = Promise.resolve();
+let before: Promise<unknown> = Promise.resolve(), waiting = 0;
+const MOST_WAITING = 20;
 /** Gives the bytes to a reader in a folder of their own, one file after the other, and takes the folder away again. */
 async function read(bytes: Buffer, reader: Reader, signal?: AbortSignal): Promise<Record<string, unknown>> {
   if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new PdfProblem("This file is not a PDF.");
   if (bytes.length > MAX_NATIVE_PDF_BYTES) throw new PdfProblem(`This PDF is larger than ${MAX_NATIVE_PDF_BYTES / 1024 / 1024} MB.`);
   if (!detonateAttachment("file.pdf", bytes.toString("latin1"), bytes).safe) throw new PdfProblem("This PDF holds a program or the words of a script, so AMC does not read it.");
+  if (waiting >= MOST_WAITING) throw new PdfProblem("AMC still reads other PDFs. Try again in a moment.");
+  waiting += 1;
   const run = before.then(async () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), "amc-pdf-"))); // 0700
     try {
@@ -120,7 +123,7 @@ async function read(bytes: Buffer, reader: Reader, signal?: AbortSignal): Promis
     } catch (error) {
       throw error instanceof PdfProblem ? error : new PdfProblem(UNREADABLE);
     } finally { rmSync(folder, { recursive: true, force: true }); }
-  });
+  }).finally(() => { waiting -= 1; });
   before = run.catch(() => undefined);
   const said = await run ?? {};
   if (said["locked"] === true) throw new PdfProblem(LOCKED);

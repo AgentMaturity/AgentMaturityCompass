@@ -1002,7 +1002,7 @@
     {
       "siteId": "src/documents/pdfWords.ts:rmSync:526067f4c584025b:1",
       "path": "src/documents/pdfWords.ts",
-      "line": 122,
+      "line": 125,
       "call": "rmSync",
       "source": "} finally { rmSync(folder, { recursive: true, force: true }); }",
       "status": "non-data-exempt",
