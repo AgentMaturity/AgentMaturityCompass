@@ -25,7 +25,7 @@ export function whyNoAnswer(summary: NativeChatChildSummary, turn: number | unde
   if (ended === RECORDS_BUSY || ended === BUSY_AT_START) return busyWords(ended);
   const row = Array.isArray(summary.diagnostics) ? (summary.diagnostics as unknown[]).filter(one => field(one, "turn") === turn && (ended === null || field(field(one, "guidance"), "code") === ended)).at(-1) : undefined;
   if (row === undefined) return null;
-  const named = field(row, "guidance"), { code, summary: what, nextAction } = nativeFailureGuidance(field(named, "code"), field(named, "httpStatus"));
+  const named = field(row, "guidance"), { code, summary: what, nextAction } = nativeFailureGuidance(field(named, "code"), field(named, "httpStatus"), field(named, "summary"));
   if (code === "UNKNOWN" || code === "METADATA_UNAVAILABLE") return null;
   const cause = field(row, "budgetCause"), origin = field(row, "origin"), away = programAwayWords(row), unknown = unknownAiWords(row);
   if (away !== null) return away;
