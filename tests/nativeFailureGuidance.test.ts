@@ -99,4 +99,17 @@ describe("native failure guidance and recorded projection", () => {
     expect(renderNativeRunDiagnostics({})).toContain("unavailable");
     expect(renderNativeRunDiagnostics([null])).toContain("unavailable");
   });
+  it.each([["MODEL_UNAVAILABLE", 400], ["HTTP_404", 404]] as const)("names the AI from the matching request for %s", (code, status) => {
+    const result = projectNativeRunDiagnostics([header("h"), failure("h", { failure: { code, status, message: secret } })], sid);
+    expect(result).toMatchObject([{
+      guidance: { code, httpStatus: status }, asked: { provider: "openai", model: "fixture-model" }
+    }]);
+    expect(JSON.stringify(result)).not.toContain("synthetic-secret");
+  });
+  it("leaves out the AI name when the failure belongs to a different request", () => {
+    const other = failure("h", { requestDigest: "different", failure: { code: "MODEL_UNAVAILABLE", status: 400, message: secret } });
+    const result = projectNativeRunDiagnostics([header("h"), other], sid);
+    expect(result).toMatchObject([{ guidance: { code: "METADATA_UNAVAILABLE" } }]);
+    expect(result[0]).not.toHaveProperty("asked");
+  });
 });
