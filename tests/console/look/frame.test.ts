@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Browser } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { bookmark } from "../../../src/console/assets/look/boxes.js";
 import { BUSY_MAC, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
@@ -38,9 +38,10 @@ start({
     log.push("render " + state.count);
     return html\`<h1>Probe</h1><p id="count">\${state.count}</p>\${state.told && html\`<p data-result>\${state.told}</p>\`}
       \${state.alert && html\`<p data-result role="alert">\${state.alert}</p>\`}
+      \${state.kept && html\`<p data-result>Kept: <bdi data-named>\${state.kept}</bdi></p>\`}
       \${state.picks && html\`<select id="pick"><option>A</option><option\${state.picks === "other" && html\` selected\`}>B</option>
         \${state.picks !== "fewer" && html\`<option>C</option>\`}</select>
-        <select id="place">\${(state.places ?? []).map((name, at) => html\`<option value="\${at}">\${name}</option>\`)}</select>
+        <select id="place">\${(state.places ?? []).map((name, at) => html\`<option value="\${at}" data-named>\${name}</option>\`)}</select>
         <select id="saved" data-setting="saved"><option>A</option><option>B</option></select>\`}
       <input id="name"><textarea id="long" rows="4"></textarea><details id="part"><summary>A part</summary>Its words</details>
       \${btn("One more", { act: "more", val: "a" })}\${btn("One more", { act: "more", val: "b" })}
@@ -72,6 +73,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     }, {}, { files, instead: (path) => path === "/console/probe-data" && { status: 200, body: {} }, ...first });
   const log = ({ page: at }: Look) => at.evaluate(() => (window as unknown as { log: string[] }).log);
   const button = (look: Look, name: string) => look.page.getByRole("button", { name, exact: true });
+  /** The page again, while its names are covered. */
+  const covered = async (at: Page) => {
+    await at.evaluate(() => { localStorage.setItem("amc-cover", String(Date.now() + 3_600_000)); });
+    await at.reload();
+    await at.locator("#count").waitFor();
+  };
 
   test("the demo has one strip across redraws and one terminal step", () => probe(async look => {
     const strip = look.page.locator("#roleGateNote");
@@ -161,14 +168,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     await choice.selectOption("C");
     await draw("other");
     expect(await choice.inputValue()).toBe("B");
-    // Where the values are places in a list, a place can name something else after a change.
-    const named = () => at.locator("#place").evaluate((field: HTMLSelectElement) => field.selectedOptions[0]!.label);
-    await draw("all", ["One", "Two", "Three"]);
+  }));
+
+  // Where the values are places in a list, a place can name something else after a change.
+  test.each(["shown", "covered"])("a choice in a list of places stays only while the place names the same, with names %s", (names) => probe(async ({ page: at }) => {
+    await (names === "covered" ? covered(at) : at.locator("#count").waitFor());
+    const draw = (places: string[]) => at.evaluate((change) => (window as unknown as { api: { draw: (patch: object) => void } }).api.draw({ picks: "all", places: change }), places);
+    await draw(["One", "Two", "Three"]);
     await at.locator("#place").selectOption("2");
-    await draw("all", ["One", "Two", "Three"]);
-    expect(await named()).toBe("Three");
-    await draw("all", ["One", "Two", "Four"]);
-    expect(await named()).toBe("One");
+    await draw(["One", "Two", "Three"]);
+    expect(await at.locator("#place").inputValue()).toBe("2");
+    await draw(["One", "Two", "Four"]);
+    expect(await at.locator("#place").inputValue()).toBe("0");
   }));
 
   test("one part can change alone: the field in which a person writes stays the same field", () => probe(async (look) => {
@@ -191,6 +202,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     await told({ count: 5 });
     await look.page.waitForTimeout(200);
     expect(await look.page.locator("#live").innerText()).toBe("");
+  }));
+
+  test("a result with a covered name is read aloud as it stands on the page, and once", () => probe(async ({ page: at }) => {
+    await covered(at);
+    const draw = (patch: object) => at.evaluate((change) => (window as unknown as { api: { draw: (patch: object) => void } }).api.draw(change), patch);
+    await draw({ kept: "Westfield" });
+    await expect.poll(() => at.locator("#live").textContent()).toBe("Kept: [name]");
+    await at.evaluate(() => { document.getElementById("live")!.textContent = ""; });
+    await draw({ count: 5 });
+    await at.waitForTimeout(200);
+    expect(await at.locator("#live").textContent()).toBe("");
+    await draw({ kept: "Eastfield" }); // another result that reads the same while its name is covered
+    await expect.poll(() => at.locator("#live").textContent()).toBe("Kept: [name]");
   }));
 
   test("a live result is not repeated in the shared voice", () => probe(async (look) => {

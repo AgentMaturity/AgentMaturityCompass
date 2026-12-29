@@ -64,6 +64,8 @@ function look(records) {
   watcher.takeRecords(); // these are the changes made here
 }
 let watcher;
+/** Covers at once what has just come into the page, for whoever reads it before the browser paints it. */
+export const coverNow = () => { if (on) look(watcher.takeRecords()); };
 
 /** The words of an element as they are without the cover. A search in a list looks in them. */
 export function trueWords(element) {

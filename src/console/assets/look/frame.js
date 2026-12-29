@@ -40,8 +40,8 @@ import { helpActs } from "./help.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
 import { btn, face, shownAs } from "./kit.js";
-import { coverActs, coverPerson, startCover } from "./cover.js";
-import { COVERED, hide } from "./coverRule.js";
+import { coverActs, coverNow, coverPerson, startCover, trueWords } from "./cover.js";
+import { COVERED } from "./coverRule.js";
 import { markFind, openKeys, pressed, run } from "./keys.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
@@ -262,16 +262,17 @@ function redraw(page, content) {
   const typed = typedWords(page);
   const choices = [...page.querySelectorAll("select[id]")].filter(keepChoice);
   const opened = [...page.querySelectorAll("details[id][open]")].map(({ id }) => id);
-  const told = page.querySelector("[data-result]")?.textContent;
+  const before = page.querySelector("[data-result]"), told = before && trueWords(before);
   const at = scrollY;
   fill(page, content);
+  coverNow(); // the voice below says what stands on the page
   page.classList.toggle("arrives", first);
   typed.forEach(putBack);
   choices.forEach(putBackChoice);
   for (const id of opened) document.getElementById(id)?.setAttribute("open", "");
   scrollTo(0, at);
   const result = page.querySelector("[data-result]");
-  if (result && result.textContent !== told && hide(result.textContent) !== told) { // "told" may stand there covered
+  if (result && trueWords(result) !== told) {
     // A live result already has its own voice, including alerts and status messages.
     if (!result.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) say(result.dataset.say ?? result.innerText);
     result.scrollIntoView({ block: "nearest" });
@@ -289,7 +290,7 @@ function putBackChoice(before) {
   const field = document.getElementById(before.id);
   if (!keepChoice(field) || field.value !== first?.value) return; // The page chose something else.
   // Some lists use the position as the value, so check what it names too.
-  if ([...field.options].some(option => option.value === picked.value && option.label === picked.label && !option.matches(":disabled"))) field.value = picked.value;
+  if ([...field.options].some(option => option.value === picked.value && trueWords(option) === trueWords(picked) && !option.matches(":disabled"))) field.value = picked.value;
 }
 
 function typedWords(page) {
