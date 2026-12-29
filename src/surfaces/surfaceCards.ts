@@ -28,6 +28,8 @@ export interface SurfaceQuestion {
   readonly sees: "all" | "counts";
   /** Who looks, as `browserPerson` or `terminalPerson` says it. Only for what this person set for themselves. Never for an AI. */
   readonly person?: string | null;
+  /** The AI of the chat beside which the card stands. Shield tests this one. */
+  readonly chatAi?: { readonly provider: string; readonly model: string };
 }
 
 const PAGES: Readonly<Record<Surface, (agent: string) => string>> = {

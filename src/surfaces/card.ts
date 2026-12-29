@@ -31,6 +31,8 @@ export interface SurfaceStep {
   readonly page?: string;
   /** AMC can do this from the chat, and the answer is the same card with new facts. */
   readonly run?: "score" | "shield" | "comply" | "passport";
+  /** Shield: the AI that this step asks. The facts of the card say who gets the questions, and whether that can cost money. */
+  readonly ai?: { readonly provider: string; readonly model: string };
 }
 
 export interface SurfaceCard {

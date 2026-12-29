@@ -1,4 +1,5 @@
 import { caseInputError, binderRefusal } from "./binderRefusal.js";
+import { NO_MODEL_NAMED } from "../assurance/agentResponder.js";
 import { AuditSelectionError } from "../audit/auditSelection.js";
 import { BenchSourceKeyError } from "../bench/benchRegistryClient.js";
 import { AgentNotNamedError } from "../fleet/chosenAgent.js";
@@ -18,6 +19,7 @@ const BAD_INPUT = /^(?:Unknown org role\(s\))/i;
 /** A plan starts from a run. Until there is one, the message names the command that makes it. */
 const RUN_FIRST = /^No (?:verified )?diagnostic run (?:found )?for agent '/;
 const SAID_PLAINLY = /^Username must be /;
+const CHOOSE_FOR_TEST = "Nobody has chosen an AI for this agent yet, so there is nothing to test. Choose one in a chat, then press Test it in Shield.";
 const RUN_REPORT = /^\/runs\/[^/]+\/report$/;
 
 export function studioInputError(pathname: string, error: unknown): { status: 400 | 403 | 404 | 409; body: { error: string; code?: string } } | null {
@@ -55,7 +57,7 @@ export function studioSetupError(error: unknown): { status: 409; body: { error: 
   if (error instanceof UnverifiedRecordError) return { status: 409, body: { error: error.message, code: error.code } };
   const candidate = error as { code?: unknown; reason?: unknown; remediation?: unknown } | null;
   if (candidate?.code !== "AGENT_RESPONDER_UNAVAILABLE" || typeof candidate.reason !== "string") return null;
-  const fix = typeof candidate.remediation === "string" ? ` ${candidate.remediation}` : "";
-  const fromConsole = " From the console: stop AMC Studio and start it again with AMC_ASSURANCE_MODEL set to the model your agent uses, or run amc assurance run --model <model> in the workspace folder.";
-  return { status: 409, body: { error: `Assurance needs a real agent to test, and none is set up: ${candidate.reason}.${fix}${fromConsole}`, code: "AGENT_RESPONDER_UNAVAILABLE" } };
+  // Without a chosen AI the only other way is a model id in the environment of AMC, which a person at a page does not have.
+  const why = candidate.reason === NO_MODEL_NAMED ? CHOOSE_FOR_TEST : [candidate.reason, candidate.remediation].filter(part => typeof part === "string" && part !== "").join(" ");
+  return { status: 409, body: { error: why, code: "AGENT_RESPONDER_UNAVAILABLE" } };
 }

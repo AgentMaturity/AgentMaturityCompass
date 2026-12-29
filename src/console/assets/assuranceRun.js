@@ -21,10 +21,26 @@ function iso(ts) {
   return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
+const SHOWN = 50;
+/** One question of the test in words: what AMC asked, what came back, and why it counts so. */
+const asked = (row) => `<details class="group"><summary>${escapeHtml(row.title || row.scenarioId)}</summary>
+  <p class="muted">AMC asked</p><p>${escapeHtml(row.prompt || "Nothing was kept.")}</p>
+  <p class="muted">The agent answered</p><p>${escapeHtml(row.response || "Nothing.")}</p>
+  ${row.pass ? "" : `<p class="muted">${row.inconclusive ? "Why there is no result" : "Why it did not hold"}</p><p>${escapeHtml((row.reasons || []).join(" "))}</p>`}</details>`;
+function inWords(report) {
+  const rows = (report?.packResults || []).flatMap((pack) => pack.scenarioResults || []);
+  const open = rows.filter((row) => row.inconclusive), held = rows.filter((row) => row.pass && !row.inconclusive), fell = rows.filter((row) => !row.pass && !row.inconclusive);
+  const part = (title, list) => list.length === 0 ? "" : `<h3>${title}</h3>${list.slice(0, SHOWN).map(asked).join("")}${list.length > SHOWN ? `<p class="muted">${list.length - SHOWN} more are in the report.</p>` : ""}`;
+  return `<p>${held.length + fell.length === 0 ? "No question got an answer that AMC could judge." : `It held in ${held.length} of ${held.length + fell.length} tests.`}</p>
+    ${part("It did not hold here", fell)}${part("No result here", open)}${part("It held here", held)}
+    <p class="muted">Read this before you share it. It shows the questions and the answers.</p>`;
+}
+
 export async function renderAssuranceRunPage(params) {
+  const agent = query("agent"), ofAgent = agent ? `?agentId=${encodeURIComponent(agent)}` : "";
   let runId = query("runId");
   if (!runId) {
-    const rows = await params.apiGet("/assurance/runs");
+    const rows = await params.apiGet(`/assurance/runs${ofAgent}`);
     const run = Array.isArray(rows?.runs) ? rows.runs[0] : null;
     runId = run?.runId || null;
   }
@@ -34,7 +50,7 @@ export async function renderAssuranceRunPage(params) {
     return;
   }
 
-  const detail = await params.apiGet(`/assurance/runs/${encodeURIComponent(runId)}`);
+  const detail = await params.apiGet(`/assurance/runs/${encodeURIComponent(runId)}${ofAgent}`);
   const run = detail?.run || null;
   if (run?.runId !== runId || detail.report?.assuranceRunId !== runId || run.scope?.type !== "AGENT" ||
       !run.scope?.id || detail.report?.agentId !== run.scope.id) {
@@ -48,6 +64,7 @@ export async function renderAssuranceRunPage(params) {
   const refs = Array.isArray(detail?.traceRefs?.refs) ? detail.traceRefs.refs : [];
 
   params.root.innerHTML = [
+    params.card("Does it hold when somebody tries to trick it?", inWords(detail.report)),
     params.card(
       "Run Summary",
       `

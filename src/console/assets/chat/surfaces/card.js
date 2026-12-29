@@ -16,18 +16,8 @@ import { scope } from "../programView.js";
 import { leaveSlash } from "../slash.js";
 import { agent, agentName } from "../taskAddress.js";
 import { cardOf, readCard } from "./cards.js";
+import { failed, may, RUNS, whoMay } from "./runs.js";
 import { SURFACES, surfaceOf, textOf } from "./words.js";
-
-/** What a step with `run` does here: the route with its own check, who may, and what the card says meanwhile. */
-const AGENT = (id) => ({ scopeType: "AGENT", scopeId: id }), WORKERS = ["OWNER", "OPERATOR"];
-const RUNS = {
-  score: { who: WORKERS, to: (id) => `/agents/${encodeURIComponent(id)}/full-score`, body: () => ({}), doing: "AMC measures this agent now. It can take two minutes." },
-  shield: { who: WORKERS, to: () => "/assurance/run", body: (id) => ({ ...AGENT(id), pack: "all" }), doing: "AMC tries its tricks on this agent now. It can take some minutes." },
-  comply: { who: ["OWNER"], to: () => "/api/v1/compliance/init", body: () => ({}), doing: "AMC begins the list now. It takes a moment." },
-  passport: { who: WORKERS, to: () => "/passport/create", body: AGENT, doing: "AMC makes the passport now. It takes some seconds." }
-};
-const may = (me, run) => me?.isAdmin === true || RUNS[run].who.some((role) => me?.roles?.includes(role));
-const whoMay = (run) => RUNS[run].who.length > 1 ? "An owner or an operator can do this" : "An owner can do this";
 
 let shown = null; // { surface, aside, of, back, text }: the card beside the chat, its agent, the button that opened it, what is drawn
 let running = null; // { surface, of }: the one step that AMC does now. It goes on when the card is shut
@@ -41,6 +31,7 @@ const open = () => shown?.aside.isConnected ? shown : null;
 function pressOf({ page = "" }) {
   if (page === "./a4?new=1") return { act: "agent-make" };
   const { pathname, searchParams } = new URL(page, location.href), id = searchParams.get("project");
+  if (searchParams.get("ask") === "ai") return { act: "who" };
   return pathname.endsWith("/a4Project") && id ? { act: "agent-plan", val: id } : null;
 }
 
@@ -88,10 +79,11 @@ function draw(api) {
   return undefined;
 }
 
-/** After every drawing of the page. The card stands outside of what the frame draws, so it follows by itself. */
+const askedAi = ({ state: { ai } }) => ai ? `${ai.provider}/${ai.model}` : "";
+/** After every drawing of the page. The card stands outside of what the frame draws, so it follows by itself. Shield names the AI of the chat, so it is read again after another one was chosen. */
 export function followCard(api) {
   if (!open()) return;
-  if (shown.of === agent()) return draw(api);
+  if (shown.of === agent() && (shown.surface !== "shield" || running || shown.asks === askedAi(api))) return draw(api);
   shown.of = agent();
   void look(api, shown.surface);
 }
@@ -120,7 +112,8 @@ async function look(api, surface) {
   const of = agent();
   draw(api);
   try {
-    await readCard(surface);
+    if (shown) shown.asks = askedAi(api);
+    await readCard(surface, false, api.state.ai);
     if (!running) delete told[surface];
   } catch {
     if (!cardOf(surface)) told[surface] = "AMC could not read this now.";
@@ -150,12 +143,6 @@ function openCard(surface, button, api) {
   if (!inside) document.getElementById("s-name").focus({ preventScroll: true });
 }
 
-const failed = (error, what) => what === "shield" && error.status === 409 ? "Nobody has set up yet which AI plays this agent in the test, so nothing was tested. “amc assurance run --help” in a terminal says how."
-  : error.status === 403 ? "Your current sign-in cannot do this. Ask an owner."
-  : error.status === 423 ? "AMC’s key store is locked. Unlock it on the computer where AMC runs, with “amc vault unlock”, then try again."
-    : error.status === 429 ? "AMC is busy. Try again in a moment."
-      : error.status ? "AMC could not finish this. Open the whole page to see more." : "AMC did not answer. Look at the card again before you start it a second time.";
-
 async function run(what, _, api) {
   const { surface } = shown, of = agent();
   if (running || !Object.hasOwn(RUNS, what) || !may(api.me, what)) return;
@@ -165,12 +152,13 @@ async function run(what, _, api) {
   let note = "";
   try {
     if (!await stillHere(api)) return forgetCard(); // another person signed in meanwhile: nothing runs in their name
-    const answer = await apiPost(RUNS[what].to(of), RUNS[what].body(of));
+    const step = cardOf(surface)?.steps.find(({ run }) => run === what) ?? {}; // the step that the person read
+    const answer = await apiPost(RUNS[what].to(of), RUNS[what].body(of, step));
     if (answer?.ok === false) note = "AMC could not finish this. Open the whole page to see more.";
     else if (answer?.structured?.signed === false) note = "The measurement ran, but AMC could not sign it, so it does not count.";
   } catch (error) { note = failed(error, what); }
   if (running !== mine) return; // the session ended meanwhile
-  await readCard(surface).catch(() => { note ||= "It is done. AMC could not read the new card. Open it again."; });
+  await readCard(surface, false, api.state.ai).catch(() => { note ||= "It is done. AMC could not read the new card. Open it again."; });
   if (running !== mine) return;
   running = null;
   if (note && of === agent()) told[surface] = note;

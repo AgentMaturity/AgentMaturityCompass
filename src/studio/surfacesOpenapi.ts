@@ -9,11 +9,13 @@ const card = full({
   brief: { ...text, description: "At most four words for a list." }, says: { ...text, description: "The answer in one or two sentences." },
   facts: { ...list(full({ label: text, value: text })), maxItems: 6 },
   steps: { ...list(object({ label: text, command: { ...text, description: "What a person types after amc." }, page: { ...text, description: "The page of the console that does it." },
-    run: { ...text, enum: ["score", "shield", "comply", "passport"], description: "AMC can do it from the chat. Afterwards read the card again." } }, ["label"])), maxItems: 3 },
+    run: { ...text, enum: ["score", "shield", "comply", "passport"], description: "AMC can do it from the chat. Afterwards read the card again." },
+    ai: { ...full({ provider: text, model: text }), description: "Only the test of Shield: the AI that gets the questions. Send it along as the ai of POST /assurance/run." } }, ["label"])), maxItems: 3 },
   page: { ...text, description: "The page of the console with everything about it." },
   at: { type: ["integer", "null"], description: "When it was measured, in milliseconds. Null: nothing was measured." }
 });
-const query = { agentId: { ...text, default: "default" }, view: { ...text, enum: ["counts"], description: "Ask for the numbers that can go to an AI." } }, responses = { "400": { description: "AMC did not understand the request." }, "404": { description: "The workspace has no agent with this name." } };
+const query = { agentId: { ...text, default: "default" }, view: { ...text, enum: ["counts"], description: "Ask for the numbers that can go to an AI." },
+  ai: { ...text, maxLength: 300, description: "The AI of the open chat as company/name. Shield says then that it tests this one." } }, responses = { "400": { description: "AMC did not understand the request." }, "404": { description: "The workspace has no agent with this name." } };
 const about = "Reading measures nothing and changes nothing. An owner and an auditor see everything on a card. Everybody else gets counts.";
 
 export const surfacesOperations = (): Paths => protectedEndpoints("Products", [

@@ -213,6 +213,30 @@ main:has(> .s-pane) .s-dock {
   gap: 8px;
 }
 
+/* The same card as the first screen of an older page (chat/surfaces/first.js). */
+.page .s-first > * {
+  margin-top: 0;
+}
+
+.page .s-first > .s-says {
+  margin: 6px 0 22px;
+}
+
+.page .s-first .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.page .s-first .actions > * {
+  margin: 0;
+}
+
+.page .s-first > .s-note:not(:empty) {
+  margin-top: 16px;
+}
+
 .s-note,
 .s-doing {
   color: var(--ink-2);

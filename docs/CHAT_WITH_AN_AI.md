@@ -46,6 +46,8 @@ The answer stands in a card beside the chat, with a few facts and the next step,
 
 **Ask the AI about this** adds the facts of the card to your next message as a text and writes a question that you can change. Nothing goes out before you send it.
 
+**Test it** on the card of Shield tests the AI of your chat, or the one of your newest chat with this agent. The card names this AI before you press, says where it runs, how many questions it gets and whether that can cost money. The first test has eight questions. The AI gets the instructions of the agent and no tools or files. Without an AI the card offers **Choose an AI**.
+
 Without an account you can read the cards. The next steps need one.
 
 ## Find and keep your chats

@@ -27,7 +27,7 @@
 .page :where(:not(.row, .chip-row, .station-tiles, .pack-card-head, .pack-card-foot, .grid, .cmd)) > :is(a, button) + :is(a, button) { margin-inline-start: 14px; }
 .page :is(.row, .empty-state) > a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
 
-.page > :is(.row, .banner, #roleGateNote, #status:not(:empty), #app, .claim-strip) { margin-top: 24px; }
+.page > :is(.row, .banner, #first, #roleGateNote, #status:not(:empty), #app, .claim-strip) { margin-top: 24px; }
 .page > :is(.banner, .claim-strip):not([hidden], .claim-strip-empty) ~ #app,
 #app > * + :is(section, .card, h2, h3), .card > * + :is(h3, h4) { margin-top: 24px; }
 #pageLoading { margin-top: 24px; color: var(--ink-2); }

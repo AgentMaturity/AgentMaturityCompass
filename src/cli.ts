@@ -11159,6 +11159,8 @@ withExecutedAssuranceOptions(assurance
         return;
       }
 
+      const chosen = await (await import("./assurance/testCommand.js")).aiForCommand({ workspace: process.cwd(), agentId: target.data.id ?? target.data.scopeId ?? "default" }, opts, demoPackIds ?? executedSelection.packIds);
+      if (chosen === null) { process.exitCode = 2; return; }
       const noSign = !opts.sign;
       if (noSign) {
         process.env.AMC_NO_SIGN = "1";
@@ -11180,16 +11182,16 @@ withExecutedAssuranceOptions(assurance
           window: target.data.windowDays === undefined ? opts.window : `${target.data.windowDays}d`,
           outputMarkdownPath: opts.out ? resolve(process.cwd(), opts.out) : undefined,
           noSign,
-          model: opts.model, attempts: opts.attempts ?? (demoPackIds ? 1 : undefined)
+          ...chosen, model: opts.model, attempts: opts.attempts ?? (demoPackIds ? 1 : undefined)
         });
       } catch (error) {
         if (noSign) delete process.env.AMC_NO_SIGN;
         // Fail closed: without a real agent to scan, emitting a score would
         // fabricate a result. Explain how to provide a target instead.
         if (error instanceof AgentResponderUnavailableError) {
-          console.error(chalk.red("Assurance scan aborted — no agent under test was reachable."));
-          console.error(chalk.gray(`Reason: ${error.reason}`));
-          console.error(chalk.cyan(`Fix: ${error.remediation}`));
+          console.error(chalk.red("AMC did not test this agent."));
+          console.error(error.reason);
+          console.error(error.remediation);
           process.exitCode = 2;
           return;
         }
@@ -11213,6 +11215,8 @@ withExecutedAssuranceOptions(assurance
         return;
       }
 
+      const inWords = (await import("./surfaces/read/shield.js")).heldInWords(report);
+      if (inWords !== null) console.log(inWords);
       console.log(chalk.green(`Assurance run complete: ${report.assuranceRunId}`));
       printClaimResult(claim, {});
       console.log(`Status: ${report.status}`);

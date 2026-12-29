@@ -3796,7 +3796,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const authority = captureReportSigningAuthority(options.workspace, signingAuthority(["OWNER", "OPERATOR"]));
         const out = await assuranceRunForApi({
           workspace: options.workspace, scopeType: "AGENT", scopeId: request.scopeId ?? request.id,
-          pack: request.pack, windowDays: request.windowDays
+          pack: request.pack, windowDays: request.windowDays, ai: request.ai, person: auth.userId ?? null
         }, { beforePublish() { authority(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (!requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; });
         if (out === null) return;
         writeStudioAuditEvent({

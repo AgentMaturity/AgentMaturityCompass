@@ -3,6 +3,8 @@ import { askInline, recordRows } from "./pageKit.js";
 import { renderFindingCard } from "./components/findingCard.js";
 import { renderScoreGauge } from "./components/scoreGauge.js";
 import { renderWaiverBanner } from "./components/waiverBanner.js";
+import { firstScreen } from "./chat/surfaces/first.js";
+import { cmd } from "./look/kit.js";
 
 function escapeHtml(value) {
   return String(value)
@@ -45,8 +47,11 @@ function renderConfirmationScopeRows(scopes) {
 }
 
 export async function renderAssurancePage(params) {
+  const chosen = new URLSearchParams(window.location.search).get("agent") || "default", ofAgent = `?agentId=${encodeURIComponent(chosen)}`;
+  const card = await firstScreen(document.getElementById("first"), "shield", chosen, { after: () => renderAssurancePage(params) });
+  const ai = card?.steps.find((step) => step.ai)?.ai;
   const policy = await params.apiGet("/assurance/policy");
-  const runsResponse = await params.apiGet("/assurance/runs");
+  const runsResponse = await params.apiGet(`/assurance/runs${ofAgent}`);
   const certLatest = await params.apiGet("/assurance/cert/latest");
   const waiverStatus = await params.apiGet("/assurance/waiver/status").catch(() => ({ active: null }));
   const status = await params.apiGet("/status").catch(() => null);
@@ -59,7 +64,7 @@ export async function renderAssurancePage(params) {
   const agentId = runsResponse?.agentId;
   const latestRun = runs[0] || null;
   const latestRunDetail = latestRun
-    ? await params.apiGet(`/assurance/runs/${encodeURIComponent(latestRun.runId)}`).catch(() => null)
+    ? await params.apiGet(`/assurance/runs/${encodeURIComponent(latestRun.runId)}${ofAgent}`).catch(() => null)
     : null;
   const findings = Array.isArray(latestRunDetail?.findings?.findings) ? latestRunDetail.findings.findings : [];
   const topFindings = findings.slice(0, 8);
@@ -113,16 +118,17 @@ export async function renderAssurancePage(params) {
         <div><div class="muted">Checked at</div><div class="tile-value">${escapeHtml(iso(latestRun?.generatedTs))}</div></div>
         <div><div class="muted">Certificate for this run</div><div class="tile-value"><code>${escapeHtml(certSummary?.certId || "-")}</code></div></div>
         <div><div class="muted">Certificate result</div><div class="tile-value">${escapeHtml(certSummary?.status || "No verified match")}</div></div>
-      </div>` : '<p class="empty-state">Check this agent to see the test date and certificate here.</p>'}
+      </div>` : '<p class="empty-state">After the first test its date and its certificate stand here.</p>'}
       <div class="row wrap">
-        <button id="assuranceRunNow" data-roles="OWNER,OPERATOR" class="btn go" ${agentId ? "" : "disabled"}>Check this agent</button>
         <button id="assuranceIssueCert" class="secondary" data-roles="OWNER,OPERATOR" ${measured ? "" : "disabled"}>Issue certificate</button>
         <button id="assuranceRequestWaiver" class="secondary" data-roles="OWNER">Ask for an exception</button>
       </div>
       <div class="row wrap">
-        <a href="./assuranceRun${latestRun ? `?runId=${encodeURIComponent(latestRun.runId)}` : ""}">See what happened</a>
+        <a href="./assuranceRun?agent=${encodeURIComponent(chosen)}${latestRun ? `&runId=${encodeURIComponent(latestRun.runId)}` : ""}">See what happened</a>
         <a href="./assuranceCert">Open workspace certificate</a>
       </div>
+      ${ai ? `<details class="group"><summary>Test everything</summary><p>AMC knows well over a thousand questions more. With an AI on this computer they can take hours, and with a company they cost money. So this test runs in a terminal:</p>
+        ${cmd(`amc assurance run --agent ${chosen} --all --ai ${ai.provider}/${ai.model}`, null)}</details>` : ""}
       <p class="muted">Reports can contain requests and replies. Use test data and review the report before sharing.</p>
       ${recordRows({
         policySignature: policy?.signature,
@@ -159,18 +165,9 @@ export async function renderAssurancePage(params) {
     params.card("Main findings", findingsHtml)
   ].join("");
 
-  document.getElementById("assuranceRunNow")?.addEventListener("click", async () => {
-    if (!agentId) return;
-    await params.apiPost("/assurance/run", {
-      scope: "agent", id: agentId,
-      pack: "all"
-    });
-    await renderAssurancePage(params);
-  });
-
   document.getElementById("assuranceIssueCert")?.addEventListener("click", async (event) => {
     if (!measured || !latestRun?.runId) {
-      event.currentTarget.insertAdjacentHTML("afterend", `<p class="action-error status-bad" role="alert" data-feedback="1">No test result is ready for a certificate. Choose Check this agent first.</p>`);
+      event.currentTarget.insertAdjacentHTML("afterend", `<p class="action-error status-bad" role="alert" data-feedback="1">No test result is ready for a certificate. Press Test it first.</p>`);
       return;
     }
     await params.apiPost("/assurance/cert/issue", {

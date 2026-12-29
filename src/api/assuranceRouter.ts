@@ -519,7 +519,7 @@ export async function handleAssuranceRoute(
       const body = await bodyJsonSchema(req, assuranceRunBodySchema);
       const out = await assuranceRunForApi({
         workspace, scopeType: "AGENT", scopeId: body.scopeId ?? body.id,
-        pack: body.pack, windowDays: body.windowDays
+        pack: body.pack, windowDays: body.windowDays, ai: body.ai
       }, { synchronousSeal: true });
       apiSuccess(res, out);
     } catch (err) {
