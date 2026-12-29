@@ -199,4 +199,23 @@ describe("Governor routes over a real workspace", () => {
     expect((await call("PUT", "/api/v1/mode", { mode: "agent" }, workspace)).json!.data).toEqual({ mode: "agent" });
     expect((await call("GET", "/api/v1/mode", undefined, workspace)).json!.data).toEqual({ mode: "agent" });
   });
+
+  it("outcomes keeps an ordinary read error separate from the result of checking a plan", async () => {
+    const plans = await import("../src/a4/planTools.js");
+    const rules = await import("../src/governor/yesOutcomes.js");
+    const fromPlan = vi.spyOn(plans, "planTools").mockImplementationOnce(() => { throw new Error("Cannot open storage"); });
+    const fromRules = vi.spyOn(rules, "governorOutcomes");
+    try {
+      const url = "/api/v1/governor/outcomes?agentId=default";
+      const first = await call("GET", url);
+      fromRules.mockImplementationOnce(() => { throw new Error("Cannot read policy", { cause: new Error("Storage") }); });
+      const second = await call("GET", url);
+      for (const reply of [first, second]) {
+        expect(reply.status).toBe(500);
+        expect(reply.json).not.toHaveProperty("code");
+        expect(reply.json).not.toHaveProperty("data");
+        expect(reply.body).not.toMatch(/Cannot open storage|Cannot read policy/);
+      }
+    } finally { fromPlan.mockRestore(); fromRules.mockRestore(); }
+  });
 });
