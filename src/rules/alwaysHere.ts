@@ -98,10 +98,10 @@ export async function signNeed(workspace: string, need: Needed, say: Say, confir
   if (choose === undefined || Object.keys(need).length > 0) return await shownAndSigned(change, say, confirm, () => true, need.goal !== undefined);
   const more = openNeed(workspace, { looking: true }), both = await more({}).catch((error: unknown) => { if (error instanceof ListRefusal) return null; throw error; });
   if (both === null) return await shownAndSigned(change, say, confirm, () => true);
-  const alone = await change({});
-  for (const line of paper(alone)) say(line);
-  // What looking around makes less strict beside that: a point that begins as one above goes on where that one ends.
-  for (const point of both.weaker.filter((one) => !alone.weaker.includes(one))) say(`With l you sign this too: ${point.slice(alone.weaker.find((one) => point.startsWith(one))?.length ?? 0).trim()}`);
+  const alone = await change({}), lines = paper(alone);
+  // Every line of the second paper that the first one does not have. One that begins as a line above goes on where that one ends.
+  const added = paper(both).filter((line) => !lines.includes(line)).map((line) => line.slice(lines.find((one) => line.startsWith(one))?.length ?? 0).trim());
+  for (const line of [...lines, "With l you sign this too:", ...added]) say(line);
   const key = await choose("Sign this for this folder? y signs it, l lets the AI look around too, Enter signs nothing: ");
   if (!["y", "yes", "l"].includes(key)) return false;
   const [signs, seen] = key === "l" ? [more, both] : [change, alone];
