@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
 import { afterEach, beforeEach, test, expect, vi } from "vitest";
 import { askHost, openKey, runAsk } from "../src/cli/ask/askRun.js";
 import { inspectNativeFirstUse, missingCredentialGuidance } from "../src/setup/nativeFirstUseGuide.js";
 import type { AgentLoopCliIo } from "../src/cli-agent-options.js";
+import { imageInput } from "./fixtures/nativeAcpImageRuntime.js";
 const io = vi.hoisted(() => ({
   vault: vi.fn(),
   unlock: vi.fn(),
@@ -98,7 +99,7 @@ let root: string;
 const host = { write: vi.fn(), exit: vi.fn(), readStdin: vi.fn(), setUp: vi.fn(), error: vi.fn() };
 const code = process.exitCode;
 beforeEach(() => {
-  root = mkdtempSync(join(process.env.AMC_HOME!, "ask-"));
+  root = realpathSync(mkdtempSync(join(process.env.AMC_HOME!, "ask-")));
   mkdirSync(join(root, ".amc"));
   vi.resetAllMocks();
   vi.spyOn(process, "cwd").mockReturnValue(root);
@@ -106,7 +107,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
   io.operator.mockReturnValue({ ok: false });
   io.vault.mockReturnValue({ unlocked: true });
-  io.find.mockResolvedValue({ provider: "local", model: "model" });
+  io.find.mockResolvedValue({ provider: "anthropic", model: "model" });
   io.input.mockResolvedValue("why");
 });
 afterEach(() => {
@@ -153,6 +154,7 @@ test("a script cannot approve a tool or silently open an unanchored folder", asy
   expect(io.find).not.toHaveBeenCalled();
 });
 test("a slash in piped text stays data and a shape produces one JSON value", async () => {
+  writeFileSync(join(root, "diagram.png"), imageInput().bytes);
   io.input.mockResolvedValue("/example");
   io.shape.mockResolvedValue({ value: { ok: true }, problem: null, result: { exitCode: 0, record: null } });
   await runAsk(["-"], { tell: true, shape: "object", image: ["diagram.png"], instructions: "brief" }, host);
@@ -222,4 +224,39 @@ test("the first-use guide explains a refused agent key without suggesting a new 
     "shop",
     expect.objectContaining({ credentialRef: "AGENT_KEY", baseUrl: "https://firm.example" })
   );
+});
+
+test("amc ask --image names a picture kept away by a hook before any request", async () => {
+  const runtime = await import("../src/extensions/nativeHookRuntime.js");
+  const guard = vi.fn(() => "Keep this file away.");
+  vi.spyOn(runtime, "workspaceNativeHooks").mockReturnValue({
+    active: true, handles: event => event === "PreToolUse", reports: () => [], observe: async () => [], prepare: async () => {}, guard
+  });
+  const image = join(root, "chart.png");
+  writeFileSync(image, imageInput().bytes);
+  await runAsk(["describe"], { image: [image], shape: "object" }, host);
+  expect(guard).toHaveBeenCalledWith(expect.objectContaining({ name: "fs.read", arguments: { path: "chart.png" } }));
+  expect(host.error).toHaveBeenCalledWith(expect.stringContaining("Not attached: chart.png. Your hook keeps this file away from the AI."));
+  expect(io.shape).not.toHaveBeenCalled();
+  expect(host.write).not.toHaveBeenCalled();
+});
+
+test("a script gets one refusal for a missing picture, with no folder name", async () => {
+  await runAsk(["describe"], { image: ["diagram.png"], json: true }, host);
+  expect(host.write).toHaveBeenCalledOnce();
+  const line = String(host.write.mock.calls[0]![0]);
+  expect(JSON.parse(line)).toMatchObject({ answer: null, record: null, exitCode: 1, refusal: 'There is no picture "diagram.png". Nothing was sent.' });
+  expect(line).not.toContain(root);
+  expect(io.loop).not.toHaveBeenCalled();
+});
+
+test("a question with a picture stays here when the chosen AI takes text alone", async () => {
+  io.find.mockResolvedValue({ provider: "stub", model: "stub" });
+  writeFileSync(join(root, "diagram.png"), imageInput().bytes);
+  await runAsk(["describe"], { image: ["diagram.png"], events: true }, host);
+  expect(host.write).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(host.write.mock.calls[0]![0]))).toMatchObject({
+    type: "error", exitCode: 1, sessionId: null, message: "This AI cannot look at pictures through AMC. Choose another one with --ai."
+  });
+  expect(io.loop).not.toHaveBeenCalled();
 });

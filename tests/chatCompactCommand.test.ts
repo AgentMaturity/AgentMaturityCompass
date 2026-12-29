@@ -307,3 +307,26 @@ test.each([
   expect(result).toMatchObject({ code: 1, error: message });
   expect(inspectSessionCompaction(at.project, "old").headEventHash).toBe(before.headEventHash);
 });
+
+test.each(["@file", "parts"])("/compact %s asks the guard before using a short form", async mode => {
+  const runtime = await import("../src/extensions/nativeHookRuntime.js");
+  const guard = vi.fn(() => "Keep this file away.");
+  const hooks = vi.spyOn(runtime, "workspaceNativeHooks").mockReturnValue({
+    active: true, handles: event => event === "PreToolUse", reports: () => [], observe: async () => [], prepare: async () => {}, guard
+  });
+  try {
+    seed({ result: "x".repeat(40_000) });
+    writeFileSync(file("private-note.md"), "This sentence stays here.");
+    const compacted = vi.fn();
+    amcPrints(args => {
+      if (args.includes("--origins")) compacted();
+      return args.includes("--list") ? JSON.stringify({ ok: true, headEventHash: "head", entries: [{ originEventId: "one" }] }) : undefined;
+    });
+    const result = mode === "parts" ? await chat("old", "/compact parts", "1", "private-note.md", "") : await chat("old", "/compact @private-note.md");
+    expect(guard).toHaveBeenCalledWith(expect.objectContaining({ name: "fs.read", arguments: { path: "private-note.md" } }));
+    expect(result.problems.join(" ") + result.said).toContain("Your hook keeps this file away from the AI.");
+    expect(result.said).not.toContain("This sentence stays here.");
+    expect(result.runs).toEqual([]);
+    expect(compacted).not.toHaveBeenCalled();
+  } finally { hooks.mockRestore(); }
+});
