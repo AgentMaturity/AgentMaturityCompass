@@ -2,6 +2,7 @@
 import { nativeFailureGuidance, renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { aiWords, recordedAiFailure, type AiCode } from "../llm/aiFailures.js";
+import { programAwayWords } from "../llm/programAway.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 
 /** Where the usual words name a page of the browser, the terminal has a command. */
@@ -25,7 +26,8 @@ export function whyNoAnswer(summary: NativeChatChildSummary, turn: number | unde
   if (row === undefined) return null;
   const named = field(row, "guidance"), { code, summary: what, nextAction } = nativeFailureGuidance(field(named, "code"), field(named, "httpStatus"));
   if (code === "UNKNOWN" || code === "METADATA_UNAVAILABLE") return null;
-  const cause = field(row, "budgetCause"), origin = field(row, "origin");
+  const cause = field(row, "budgetCause"), origin = field(row, "origin"), away = programAwayWords(row);
+  if (away !== null) return away;
   if (typeof origin === "string" && URL.canParse(origin)) return `AMC got no whole answer from ${new URL(origin).origin}. When this AI runs on this computer, start its program. Otherwise look at your connection, and ask again.`;
   const known = field(row, "keyProgram") === true ? "KEY_PROGRAM" : field(row, "summaryRefused") === true ? "SUMMARY_REFUSED" : recordedAiFailure(false, code, typeof cause === "string" ? cause : "");
   if (known !== null) return HERE[known] ?? aiWords({ code: known }, false);

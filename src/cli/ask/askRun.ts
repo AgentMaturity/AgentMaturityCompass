@@ -232,6 +232,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       host.exit(end.exitCode);
       return;
     }
+    answer.waitsFor(ai.provider);
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(address.baseUrl === undefined ? [] : ["--base-url", address.baseUrl]), ...(address.credential === undefined ? [] : ["--credential", address.credential]),
       "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),

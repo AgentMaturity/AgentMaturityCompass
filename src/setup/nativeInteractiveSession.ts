@@ -84,7 +84,7 @@ import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { escapeExceptColour } from "../utils/terminalEscape.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
-import { isLoopbackHttp } from "../llm/loopbackHttp.js";
+import { isLoopbackHttp } from "../llm/loopbackHttp.js"; import { programHere } from "../llm/programAway.js";
 export type { NativeChatOptions };
 
 /** What a line of the person brings along beside its words. */
@@ -105,10 +105,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   }
   const plain = plainLines(options.workspace);
   /** What the person allowed for a chat that has no record yet. It is written down as soon as the program names the chat, before the AI asks for its first step. */
-  let smallAhead: ((sessionId: string) => Promise<void>) | null = null;
+  let smallAhead: ((sessionId: string) => Promise<void>) | null = null, loads = (): string | null => null;
   const chatDisplay = createChatDisplay({ named: id => { const give = smallAhead; smallAhead = null; if (give !== null) void give(id); },
     write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
-    columns: () => process.stdout.columns ?? null, spinner: !plain });
+    columns: () => process.stdout.columns ?? null, spinner: !plain, loads: () => loads() });
   const plainIo = io;
   // What AMC says stands above the message box, once there is one. The name of a file or of a program can stand in it, so a control character shows and does nothing.
   let above = (write: () => void) => { write(); };
@@ -345,7 +345,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
     for (const note of route.notes) wrapLine(note, process.stdout.columns ?? null).forEach(part => { io.log(part); });
-    mcpNow = () => route.mcp; helped = () => options.delegate === true || route.options.helpers !== undefined;
+    mcpNow = () => route.mcp; loads = () => programHere(route.provider); helped = () => options.delegate === true || route.options.helpers !== undefined;
     // A chat is bound to the programs that it began with.
     if (route.mcp.copy && sessionId !== null) { forkFrom = sessionId; sessionId = null; }
     const planRefusal = () => chatPlanRefusal({ tools: route.tools, delegate: options.delegate === true && options.delegateScope !== "READ_ONLY", validating: validation !== undefined });

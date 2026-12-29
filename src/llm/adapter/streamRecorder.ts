@@ -88,6 +88,8 @@ export interface SettledStream {
   readonly outcomeEventId: string;
   /** Null on the success path. */
   readonly failure: LlmFailure | null;
+  /** The connection never opened (the code, for example ECONNREFUSED), as in the row. */
+  readonly connectFailed?: string;
 }
 
 /** What the settlement observer is told: the assembly, the rows written for it, and whether the request failed. */
@@ -260,7 +262,7 @@ export class StreamRecorder {
 
     const ref: SessionEventRef = this.init.session.recordRequestOutcome(params);
     this.settlementObserver?.({ assembly, outcomeEventId: ref.eventId, failed: failed !== null, blocks });
-    return { assembly, outcomeEventId: ref.eventId, failure: failed?.failure ?? null };
+    return { assembly, outcomeEventId: ref.eventId, failure: failed?.failure ?? null, ...(failed?.connectFailed === undefined ? {} : { connectFailed: failed.connectFailed }) };
   }
 
   /** Provider facts, with any resolved credential value removed first. */

@@ -1,6 +1,7 @@
 import { STORE_RECOVERY } from "../session/acceptHeadCommand.js";
 import { DataFlowRefused } from "../dataflow/purposePolicy.js";
 import { recordedAiFailure } from "../llm/aiFailures.js";
+import { nobodyListens } from "../llm/programAway.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
@@ -59,6 +60,8 @@ export interface NativeRunDiagnostic {
   readonly guidance: NativeFailureGuidance;
   /** For TRANSPORT, TIMEOUT and a proxy or a certificate that did not open the way: the provider address the request went to (from the signed header's route), when recorded. */
   readonly origin?: string;
+  /** For TRANSPORT: nothing listens at this address of this computer, so the program with this provider's AIs does not run. */
+  readonly programAway?: string;
   /** For AMC_NATIVE_BUDGET_REFUSED: AMC's own refusal text, which names the limit and the next step. */
   readonly budgetCause?: string;
   /** For MISSING_CREDENTIAL: this key comes from the person's password program, and it gave none. */
@@ -170,7 +173,7 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     const known = valid ? recordedAiFailure(false, code, String(own(failure, "message"))) : null;
     rows.push({ eventId: event.id, source: "request-failure", turn, step,
       guidance: nativeFailureGuidance(valid ? code : "METADATA_UNAVAILABLE", valid ? own(failure, "status") : undefined),
-      ...(origin === null ? {} : { origin }), ...(budgetCause === null ? {} : { budgetCause }),
+      ...(origin === null ? {} : { origin, ...(nobodyListens(origin, own(meta, "connectFailed")) ? { programAway: header!.providerId } : {}) }), ...(budgetCause === null ? {} : { budgetCause }),
       ...(known === "KEY_PROGRAM" ? { keyProgram: true as const } : {}), ...(known === "SUMMARY_REFUSED" ? { summaryRefused: true as const } : {}), ...(residency === null ? {} : { residency }) });
     if (turn !== null) failureTurns.add(turn);
   }

@@ -4,13 +4,14 @@
  */
 import { stripVTControlCharacters } from "node:util";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { LOADS_AFTER_MS, programAwayWords, programHere } from "../../llm/programAway.js";
 import { STUB_PROVIDER_ID } from "../../agent/stubProvider.js";
 import { renderNativeVerifyHint } from "../../setup/nativeFirstUseGuide.js";
 import { aiAsTyped, aiInWords, type AskAi } from "./askAi.js";
 import { ENDED, NO_ANSWER_BY_AI, NOTHING_CHANGED, PROBLEMS } from "./askWords.js";
 
 /** Then no AI had an answer to finish. */
-const NOTHING_SENT = /\b(?:AMC|it) sen(?:t|ds) nothing\b/;
+const NOTHING_SENT = /\b(?:(?:AMC|it) sen(?:t|ds) nothing|nothing was sent)\b/;
 
 /** The two outputs of the command. Only the answer goes to `write`. */
 export interface AskOutput {
@@ -46,8 +47,8 @@ export function recordLines(ai: AskAi, record: string): string {
 interface RunLine {
   readonly type?: unknown; readonly sessionId?: unknown; readonly text?: unknown; readonly truncated?: unknown; readonly mismatch?: unknown; readonly notice?: unknown;
   readonly message?: unknown; readonly summary?: unknown; readonly exitCode?: unknown; readonly usage?: unknown;
-  readonly endings?: readonly { readonly reason?: unknown }[];
-  readonly code?: unknown;
+  readonly endings?: readonly { readonly reason?: unknown }[]; readonly diagnostics?: unknown;
+  readonly code?: unknown; readonly attempt?: unknown; readonly decision?: unknown;
   readonly update?: { readonly sessionUpdate?: unknown; readonly content?: { readonly text?: unknown } | readonly { readonly content?: { readonly text?: unknown } }[] };
 }
 /** How a tool's result begins its reason when AMC only played the step through (src/tools/guards/actionPolicyGuard.ts). */
@@ -63,15 +64,24 @@ export class AskAnswer {
   private problem: string | null = null;
   private refusal: string | null = null;
   private playedThrough = false;
+  private slow: NodeJS.Timeout | undefined;
   constructor(private readonly out: AskOutput) {}
 
   get started(): boolean { return this.record !== null; }
   /** The reason when the run ended without a result, empty when it gave none. */
   get refused(): string | null { return this.last === null ? this.refusal ?? "" : null; }
 
+  /** Somebody who reads along hears once what AMC waits for, when an AI on this computer still loads. */
+  waitsFor(provider: string): void {
+    const program = programHere(provider);
+    if (this.out.live && program !== null) this.slow = setTimeout(() => { this.out.error(`Waiting for the AI. ${program} may still be loading it.`); }, LOADS_AFTER_MS).unref();
+  }
+
   line(raw: string): void {
     const line = JSON.parse(raw) as RunLine;
+    if (["retry", "text_delta", "update", "error", "result"].includes(line.type as string)) clearTimeout(this.slow);
     if (line.type === "system") this.record = text(line.sessionId);
+    else if (line.type === "retry" && line.decision === "retry" && this.out.live) this.out.error(`The AI gave no answer. AMC asks again, try ${Number(line.attempt) + 1}.`);
     else if (line.type === "text_delta") this.show(text(line.text) ?? "");
     else if (line.type === "text_end") {
       this.cut ||= line.truncated === true;
@@ -80,7 +90,7 @@ export class AskAnswer {
     } else if (line.type === "update") this.update(line);
     else if (line.type === "error" && text(line.message) !== null) this.refusal = text(line.message);
     else if (line.type === "error") this.problem = PROBLEMS[text(line.code) ?? ""] ?? text(line.summary);
-    else if (line.type === "result") this.last = line;
+    else if (line.type === "result") { this.last = line; this.problem = programAwayWords(Array.isArray(line.diagnostics) ? line.diagnostics.at(-1) : undefined) ?? this.problem; }
   }
 
   private show(words: string): void {

@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
 import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
+import { LOADS_AFTER_MS } from "../llm/programAway.js";
 import { endMarkdown, inline, lastBreak, renderMarkdownLine, wrapLine, type MarkdownState } from "../utils/terminalMarkdown.js";
 import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { waitingReason, waitingWords } from "../studio/nativeTaskWaiting.js";
@@ -66,6 +67,7 @@ const BROKEN_FIRST = "Session start refused. AMC_EVIDENCE_INTEGRITY: ", BROKEN_S
 /** Whether a program says with this text that the record does not check out. Another cause has a step of its own in it. */
 export const saysRecordBroken = (text: string): boolean => text.startsWith(BROKEN_FIRST) && text.includes(BROKEN_STEP);
 export const isSetupLine = (line: string): boolean => { const text = stripVTControlCharacters(line).trimEnd(); return SETUP.some(pattern => pattern.test(text)); };
+const WAITS = "Waiting for the AI";
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /** Streams one reply: plain prose word by word (wrapped), Markdown block lines (headings, lists, code) once complete. */
@@ -138,6 +140,8 @@ export function createChatDisplay(options: {
   readonly columns: () => number | null;
   /** The program said which record it writes. */
   readonly named?: (sessionId: string) => void;
+  /** The program on this computer that has to load the AI first, null when a company runs it. */
+  readonly loads?: () => string | null;
   /** A terminal that can redraw one line (not TERM=dumb). */
   readonly spinner: boolean;
 }): ChatDisplay {
@@ -162,7 +166,10 @@ export function createChatDisplay(options: {
   // The thoughts of this answer. Hidden ones wait here, for the person can ask for them while the AI works.
   let showThoughts = false, unseen: readonly string[] = [], thinksSince: number | null = null, thoughtMs = 0, answered = false;
   // It has to stay one line, or the next drawing would leave the first half behind.
-  const short = () => { const room = Math.max(12, (options.columns() ?? 200) - 24); return label.length <= room ? label : `${label.slice(0, room - 1)}…`; };
+  const short = () => {
+    const loads = label === WAITS && Date.now() - started > LOADS_AFTER_MS ? options.loads?.() ?? null : null, now = loads === null ? label : `${WAITS}. ${loads} may still be loading it`;
+    const room = Math.max(12, (options.columns() ?? 200) - 24); return now.length <= room ? now : `${now.slice(0, room - 1)}…`;
+  };
   const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[turn++ % SPINNER.length])} ${short()} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Esc stops`)}`); };
   const clear = () => {
     if (timer === null) return;
@@ -217,7 +224,7 @@ export function createChatDisplay(options: {
     if (text.trim() === "" || LIVE_CLOSED.test(text)) return;
     if (/^turn \d+ started$/.test(text)) { busy("Working"); return; }
     const step = /^step (\d+\.\d+) → model$/.exec(text.trim());
-    if (step) { busy("Waiting for the AI"); return; }
+    if (step) { busy(WAITS); return; }
     // The chat says the reason in its own words when the answer ended.
     const tried = /^ {2}step \S+ attempt (\d+) failed; (not )?retrying(?:.* \((\S+), (\S+)\))?/.exec(text);
     if (tried && options.spinner) { if (tried[2] === undefined) busy(`${waitingWords(waitingReason(tried[4]), tried[3] ?? "the AI")} AMC asks again, try ${Number(tried[1]) + 1}`); return; }

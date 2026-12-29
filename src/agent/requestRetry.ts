@@ -56,7 +56,8 @@ import { DataFlowRefused } from "../dataflow/purposePolicy.js";
 import type { SettledStream } from "../llm/adapter/streamRecorder.js";
 import { isLlmError, LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import type { LlmFailure } from "../llm/llmFailure.js";
-import { isRetryableFailure } from "../llm/retryPolicy.js";
+import { nobodyListens } from "../llm/programAway.js";
+import { DEFAULT_MAX_RETRIES, isRetryableFailure } from "../llm/retryPolicy.js";
 import type { ResolvedRetryPolicy } from "../llm/retryPolicy.js";
 import type { ToolSchema } from "../llm/request/requestSpec.js";
 import type { SessionService } from "../session/sessionService.js";
@@ -162,6 +163,16 @@ export function decideRetry(
     delaySource: wait.source,
     attemptsRemaining: remaining === null ? null : remaining - 1
   };
+}
+
+/** How often AMC asks an AI on this computer when nothing listens at its address. A program that a person starts now takes longer than any try. */
+const TRIES_WITHOUT_PROGRAM = 3;
+
+/** The end of the tries for a program that does not run. A number of tries that somebody chose counts as it stands. */
+function programAway(policy: ResolvedRetryPolicy, address: string, settled: SettledStream, attempt: number): RetryVerdict | null {
+  if (attempt < TRIES_WITHOUT_PROGRAM || policy.mode !== "normal" || policy.maxRetries !== DEFAULT_MAX_RETRIES || !nobodyListens(address, settled.connectFailed)) return null;
+  return { decision: "give-up", reason: `no program listens at this address of this computer after ${attempt} attempts`, delayMs: null, delaySource: null,
+    attemptsRemaining: policy.maxRetries - (attempt - 1) };
 }
 
 /**
@@ -337,7 +348,7 @@ async function dispatchOnRoute(
       // A silent Studio chat gets one more attempt. Keep every other failure on its own pinned policy.
       const retry = call.route.studioChat && error.failure.code === "TIMEOUT" && policy.mode === "normal"
         ? { ...policy, maxRetries: 1 } : policy;
-      const verdict = decideRetry(retry, error.failure, attempt - waits, init.retry.random);
+      const verdict = programAway(policy, call.route.baseUrl, settled, attempt - waits) ?? decideRetry(retry, error.failure, attempt - waits, init.retry.random);
       // Recorded BEFORE the wait: if the process dies during a backoff, the log
       // still says a retry was decided rather than showing an unexplained gap.
       init.session.recordLoopEvent({
