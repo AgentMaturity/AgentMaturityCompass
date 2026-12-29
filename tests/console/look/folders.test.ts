@@ -20,7 +20,7 @@ test("the note counts what the folder brings in words, and names are text", () =
   const box = String(trustView(card, { mayDecide: true, me: OWNER }));
   expect(box).toContain("&lt;b&gt;");
   expect(box.indexOf("AGENTS.md"), "the list stands before the password").toBeLessThan(box.indexOf("Your password"));
-  expect(box.match(/An AI can use it without another yes\./g), "each skill of the folder works from the yes on").toHaveLength(2);
+  expect(box.match(/It works in new chats from then on\./g), "each skill of the folder works from the yes on").toHaveLength(2);
   expect(box).toContain("New instructions, skills, commands and helpers count then too.");
 });
 

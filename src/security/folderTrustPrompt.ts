@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { checkpointRootInWorkspace } from "../catalog/compiler/activate.js";
 import { keysetAnchoring } from "../keys/keyset.js";
 import { broughtAis } from "../llm/workspaceAis.js";
+import { managedExtensionRefusal } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
 import { ruleFiles } from "../prompt/context/ruleFiles.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
@@ -67,19 +69,21 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
 
 const READ_BY_AN_AI: ReadonlySet<FolderItem["kind"]> = new Set(["instructions", "skill", "command", "helper"]);
 /** What a yes to the folder does by itself, a sentence for each: what an AI reads, and what AMC takes for itself. Hooks and tool programs wait for a yes of their own. */
-export function countsWithTrust(workspace: string): readonly string[] {
-  const { items, lines } = folderGatedContent(workspace), read = lines.filter((_, at) => READ_BY_AN_AI.has(items[at]!.kind)), hosts = items.filter(({ kind }) => kind === "address").map(({ name }) => name);
+export function countsWithTrust(workspace: string, { items, lines }: Pick<ReturnType<typeof folderGatedContent>, "items" | "lines"> = folderGatedContent(workspace)): readonly string[] {
+  const read = lines.filter((_, at) => READ_BY_AN_AI.has(items[at]!.kind)), hosts = items.filter(({ kind }) => kind === "address").map(({ name }) => name);
   return [
     ...(read.length === 0 ? [] : [`An AI that works here gets these from the next question on: ${read.slice(0, SHOWN).join(", ")}${read.length > SHOWN ? ` and ${read.length - SHOWN} more` : ""}.`]),
     ...(items.some(({ kind }) => kind === "keys") ? ["AMC may use the keys for AI companies that stand in its file .env."] : []),
     ...(hosts.length === 0 ? [] : [`Questions for AIs, or web searches, go to: ${hosts.join(", ")}.`])];
 }
-/** The paper before that yes. */
+/** The paper before that yes. Which skills wait is decided in src/skills/skillTiers.ts, and what stops a chat in src/extensions/nativeCommandHooks.ts. */
 export function trustPaper(workspace: string): readonly string[] {
-  const counts = countsWithTrust(workspace);
+  const content = folderGatedContent(workspace), counts = countsWithTrust(workspace, content);
   return ["This happens when you trust this folder:", ...(counts.length === 0 ? ["- It has no file for an AI at its top. One that comes later counts too."] : counts.map(line => `- ${line}`)),
-    "- Files with instructions in the folders below count too, when the AI works there.", "- Skills and commands that come later into .amc or .agents count too, and so do helpers in .amc.",
-    "- New hooks and tool programs still wait for a yes of their own."];
+    "- Files with instructions in the folders below count too, when the AI works there.",
+    managedExtensionRefusal(loadManagedState(), "unreviewedSkills") === null ? "- Its own skills and commands, in .amc and .agents, count at once, also ones that come later." : "- The rules of this organisation let AMC use signed skills only.",
+    "- Hooks, tool programs and skills from other programs still wait for a yes of their own. So does a skill that comes or changes while a chat is open.",
+    ...(content.items.some(({ kind }) => kind === "hooks") ? ["- This folder has hooks. No chat answers here until you read and accept them."] : [])];
 }
 
 /** Why AMC can write nothing into the records of this folder, said before the first question. Null: it can. */

@@ -333,7 +333,7 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   const no = await speak();
   expect(no).toContain("instruction file AGENTS.md");
   expect(no).toContain("AMC may use the keys for AI companies that stand in its file .env.");
-  expect(no).toContain("- Skills and commands that come later into .amc or .agents count too, and so do helpers in .amc.\n- New hooks and tool programs still wait for a yes of their own.");
+  expect(no).toContain("- Its own skills and commands, in .amc and .agents, count at once, also ones that come later.\n- Hooks, tool programs and skills from other programs still wait for a yes of their own. So does a skill that comes or changes while a chat is open.");
   expect(no).toContain("Nothing was changed.");
   noKeyIn(no);
   expect(folderContentVerdict(folder).loaded).toBe(false);
