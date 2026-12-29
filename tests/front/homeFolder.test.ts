@@ -77,8 +77,10 @@ test("the folder of the example is known again, and a real workspace comes first
 });
 
 
-async function terminalFolder(command: string, folder: string, yes = false, args: string[] = []) {
-  const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue({ there: yes });
+async function terminalFolder(command: string, folder: string, yes: boolean | "cancel" = false, args: string[] = []) {
+  const prompt = vi.spyOn(inquirer, "prompt");
+  if (yes === "cancel") prompt.mockRejectedValue(new Error("Ctrl+C"));
+  else prompt.mockResolvedValue({ there: yes });
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const streams = [process.stdin, process.stdout].map(stream => ({ stream, tty: Object.getOwnPropertyDescriptor(stream, "isTTY") }));
   const argv = process.argv;
@@ -139,6 +141,22 @@ function nested() {
   return { parent, child };
 }
 
+test.each([
+  ["ask", 3], ["review", 1], ["pass make", 1], ["pass list", 1], ["pass end", 1],
+  ["chat", 0], ["menu", 0], ["up", 0]
+] as const)("%s returns its stop code on Ctrl+C at the folder choice", async (command, code) => {
+  const { child } = nested();
+  io.operator.mockReturnValue({ ok: true });
+  io.ask.mockReturnValue(io.prompt.mockRejectedValue(new Error("Ctrl+C")));
+  const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("stopped"); });
+  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  await expect(terminalFolder(command, child, "cancel")).rejects.toThrow("stopped");
+  expect(exit).toHaveBeenCalledExactlyOnceWith(code);
+  expect(code === 0 ? output : errors).toHaveBeenCalledExactlyOnceWith("Nothing was started.\n");
+  expect(code === 0 ? errors : output).not.toHaveBeenCalled();
+});
+
 test.each(["ask", "pass make", "pass list", "pass end", "review"])("%s offers the parent through the error stream and respects either answer", async command => {
   const { parent, child } = nested();
   io.operator.mockReturnValue({ ok: true });
@@ -146,7 +164,7 @@ test.each(["ask", "pass make", "pass list", "pass end", "review"])("%s offers th
   io.prompt.mockResolvedValueOnce({ there: true }).mockResolvedValueOnce({ there: false });
   await expect(workFolder(command, child)).resolves.toBe(parent);
   expect(io.ask).toHaveBeenCalledExactlyOnceWith({ input: process.stdin, output: process.stderr });
-  expect(io.prompt).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ type: "confirm", message: expect.stringContaining("project, has AMC already.") })]);
+  expect(io.prompt).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ type: "confirm", message: "The folder above, project, has AMC already. Work there?" })]);
   await expect(workFolder(command, child)).resolves.toBeNull();
   expect(existsSync(join(child, ".amc"))).toBe(false);
 });

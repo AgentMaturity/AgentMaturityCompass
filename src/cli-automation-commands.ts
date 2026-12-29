@@ -1,4 +1,5 @@
 /** Commands for work without a person in front of it: one question from a script, a review of a change, AMC inside an editor, and passes for programs. */
+import { resolve } from "node:path";
 import { Option, type Command } from "commander";
 import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
@@ -15,7 +16,7 @@ export function withShortForm(argv: readonly string[]): string[] {
   return [...argv.slice(0, 2), ...asAmcCalls(argv.slice(2))];
 }
 
-function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
+function registerAsk(program: Command, setUp: AskHost["setUp"], typedIn: string): void {
   program.command("ask")
     .description("Ask one question and get only the answer.")
     .argument("[question...]", "your question; text from a pipe goes along with it")
@@ -43,8 +44,9 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .action(async (words: string[], opts: AskOptions & { readonly also?: string }) => {
       if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { askHost, runAsk } = await import("./cli/ask/askRun.js");
-      if (opts.also !== undefined) return (await import("./cli/ask/askBoth.js")).askBoth(words, { ...opts, also: opts.also }, askHost(setUp));
-      await runAsk(words, opts, askHost(setUp));
+      const host = askHost(setUp, typedIn);
+      if (opts.also !== undefined) return (await import("./cli/ask/askBoth.js")).askBoth(words, { ...opts, also: opts.also }, host);
+      await runAsk(words, opts, host);
     });
 }
 
@@ -80,13 +82,13 @@ function registerEditor(program: Command): void {
     });
 }
 
-function registerReview(program: Command, setUp: AskHost["setUp"]): void {
+function registerReview(program: Command, setUp: AskHost["setUp"], typedIn: string): void {
   program.command("review")
     .description("Let an AI look for mistakes in the changes of this folder.")
     .argument("[names...]", "only these folders or files; - takes a change from a pipe")
     .option("--ai <company/model>", "the AI to ask, for example ollama/llama3.2")
     .option("--against <branch>", "everything since this branch left the other one, for example main")
-    .option("--diff <file>", "a file that git diff wrote, instead of the changes of this folder")
+    .option("--diff <file>", "a file that git diff wrote, instead of the changes of this folder", name => resolve(typedIn, name))
     .option("--json", "print one JSON object for a program")
     .addOption(more("--base-url <address>", "the address of your own AI server"))
     .addOption(more("--credential <name>", "the name of the key to use, never the key"))
@@ -94,7 +96,11 @@ function registerReview(program: Command, setUp: AskHost["setUp"]): void {
     .action(async (names: string[], opts: ReviewOptions) => {
       if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { reviewHost, runReview } = await import("./review/reviewCommand.js");
-      await runReview(names, opts, reviewHost(setUp));
+      const folder = process.cwd();
+      if (folder === typedIn || (names.length === 1 && names[0] === "-")) return runReview(names, opts, reviewHost(setUp));
+      const { fileAsTyped } = await import("./cli/automationFiles.js");
+      const paths = names.length === 0 && opts.diff === undefined ? ["."] : names;
+      await runReview(paths.map(name => fileAsTyped(typedIn, folder, name)), opts, reviewHost(setUp));
     });
 }
 
@@ -120,12 +126,13 @@ function registerPass(program: Command): void {
 }
 
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
-  const typed = process.argv.slice(2);
+  // Bind every name to this folder before the person chooses where AMC works.
+  const typedIn = process.cwd(), typed = process.argv.slice(2);
   process.argv = withShortForm(process.argv);
   if (showsListAlone(typed)) program.hook("postAction", () => { if (!process.exitCode) console.log(`\nMore: amc ${typed[0]} --help`); });
   if (opensChat(process.argv.slice(2))) process.argv = [...process.argv, "chat"];
-  registerAsk(program, setUp);
-  registerReview(program, setUp);
+  registerAsk(program, setUp, typedIn);
+  registerReview(program, setUp, typedIn);
   registerEditor(program);
   registerPass(program);
 }

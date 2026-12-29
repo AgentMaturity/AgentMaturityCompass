@@ -72,8 +72,10 @@ export async function workFolder(command: string, cwd = process.cwd()): Promise<
   try {
     const { default: inquirer } = await import("inquirer");
     const ask = automation ? inquirer.createPromptModule({ input: process.stdin, output: process.stderr }) : inquirer.prompt;
-    const files = asksAi ? " AMC would look for files there." : "";
-    const { there } = await ask<{ there: boolean }>([{ type: "confirm", name: "there", default: true, message: `${note}${files} Work there?` }]);
+    const { there } = await ask<{ there: boolean }>([{ type: "confirm", name: "there", default: true, message: `${note} Work there?` }]);
     return there ? above : null;
-  } catch { (automation ? process.stderr : process.stdout).write("Nothing was started.\n"); return process.exit(0); } // Ctrl+C
+  } catch { // Ctrl+C
+    (automation ? process.stderr : process.stdout).write("Nothing was started.\n");
+    return process.exit(command === "ask" ? 3 : automation ? 1 : 0);
+  }
 }
