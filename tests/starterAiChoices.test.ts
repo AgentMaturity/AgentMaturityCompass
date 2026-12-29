@@ -16,22 +16,25 @@ const io = vi.hoisted(() => ({
   key: vi.fn(),
   refused: vi.fn()
 }));
-vi.mock("inquirer", () => ({ default: { prompt: io.prompt } }));
-vi.mock("../src/cli-credentials-commands.js", () => ({ openStore: io.open, readSecretFromStdinOrPrompt: io.secret }));
+vi.mock("inquirer", async importOriginal => {
+  const real = await importOriginal<typeof import("inquirer")>();
+  return { ...real, default: { ...real.default, prompt: io.prompt } };
+});
+vi.mock("../src/cli-credentials-commands.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/cli-credentials-commands.js")>(), openStore: io.open, readSecretFromStdinOrPrompt: io.secret }));
 vi.mock("../src/credentials/credentialRef.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/credentials/credentialRef.js")>(), credentialRef: (s: string) => s }));
-vi.mock("../src/llm/companyKeys.js", () => ({ keepNamedKey: io.keep }));
+vi.mock("../src/llm/companyKeys.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/companyKeys.js")>(), keepNamedKey: io.keep }));
 vi.mock("../src/llm/companyRequest.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/companyRequest.js")>(), placedKey: io.key }));
-vi.mock("../src/llm/aiCompanies.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiCompanies.js")>(), AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "key page" }] }));
+vi.mock("../src/llm/aiCompanies.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/aiCompanies.js")>(), AI_COMPANIES: [{ id: "cloud", name: "Cloud", ais: "Cloud", keyPage: "https://models.example.org/keys" }] }));
 vi.mock("../src/llm/workspaceAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/workspaceAis.js")>(), placeOf: () => ({ keyName: "CLOUD_KEY", baseUrl: "http://127.0.0.1:11434" }) }));
-vi.mock("../src/llm/myAis.js", () => ({ myAis: io.list }));
+vi.mock("../src/llm/myAis.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/myAis.js")>(), myAis: io.list }));
 vi.mock("../src/llm/studioProviders.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/studioProviders.js")>(), STUDIO_LOCAL_PROVIDERS: ["ollama"], STUDIO_TRIAL_PROVIDERS: ["ollama", "cloud"] }));
-vi.mock("../src/llm/nativeRouteDefaults.js", () => ({ nativeRouteDefaults: () => undefined }));
+vi.mock("../src/llm/nativeRouteDefaults.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/llm/nativeRouteDefaults.js")>(), nativeRouteDefaults: () => undefined }));
 vi.mock("../src/setup/nativeFirstUseGuide.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/setup/nativeFirstUseGuide.js")>(), inspectNativeFirstUse: vi.fn() }));
-vi.mock("../src/setup/nativeChatSetup.js", () => ({ workspaceModelFamilies: vi.fn() }));
-vi.mock("../src/setup/terminalChoices.js", () => ({ plainLines: () => true }));
-vi.mock("../src/setup/nativeInteractiveNavigation.js", () => ({ listChats: io.last }));
-vi.mock("../src/studio/chatStart.js", () => ({ chatStartOf: io.usual }));
-vi.mock("../src/studio/chatNext.js", () => ({
+vi.mock("../src/setup/nativeChatSetup.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/setup/nativeChatSetup.js")>(), workspaceModelFamilies: vi.fn() }));
+vi.mock("../src/setup/terminalChoices.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/setup/terminalChoices.js")>(), plainLines: () => true }));
+vi.mock("../src/setup/nativeInteractiveNavigation.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/setup/nativeInteractiveNavigation.js")>(), listChats: io.last }));
+vi.mock("../src/studio/chatStart.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/studio/chatStart.js")>(), chatStartOf: io.usual }));
+vi.mock("../src/studio/chatNext.js", async importOriginal => ({ ...await importOriginal<typeof import("../src/studio/chatNext.js")>(),
   forNewChat: () => (ai: unknown) => ai,
   refusedChatRoutes: io.refused,
   openaiWays: () => () => "direct"
@@ -86,7 +89,7 @@ test("the first screen suggests a unique local model and never silently picks a 
 });
 
 test("model selection honors the last available AI and removes forbidden routes before offering choices", async () => {
-  io.last.mockReturnValue([{ ai: null }, { ai: local }]);
+  io.last.mockReturnValue([{ chat: { sessionId: "empty" }, ai: null }, { chat: { sessionId: "previous" }, ai: local }]);
   expect(await chooseAi(chooser())).toEqual(local);
   io.refused.mockResolvedValue(new Set(["ollama", "cloud"]));
   const ask = chooser("99", "1");
@@ -149,7 +152,11 @@ test("the chat lists usual then recent models once and uses a separate command b
       amc
     } as unknown as ChatCommandView;
   io.usual.mockReturnValue({ ais: [local] });
-  io.last.mockReturnValue([{ ai: local }, { ai: null }, { ai: { provider: "absent", model: "gone" } }]);
+  io.last.mockReturnValue([
+    { chat: { sessionId: "here" }, ai: local },
+    { chat: { sessionId: "empty" }, ai: null },
+    { chat: { sessionId: "elsewhere" }, ai: { provider: "absent", model: "gone" } }
+  ]);
   expect((await aiList(view)).ais).toEqual([local, { provider: "ollama", model: "paid" }]);
   expect(io.close).toHaveBeenCalledOnce();
   io.proxy.mockReturnValue(true);
@@ -183,14 +190,42 @@ test("a typed company address leaves model entry to the person", async () => {
 
 test("an AI at the previous local address comes first for the person to choose", async () => {
   const address = "http://127.0.0.1:51234";
-  io.last.mockReturnValue([{ ai: local, address }]);
+  io.last.mockReturnValue([{ chat: { sessionId: "previous" }, ai: local, address }]);
   expect(await chooseAi(chooser("1"))).toEqual({ ...local, baseUrl: address });
 });
 
 test("a silent previous address is named beside the available choices", async () => {
-  io.last.mockReturnValue([{ ai: local, address: "http://127.0.0.1:51234" }]);
+  io.last.mockReturnValue([{ chat: { sessionId: "previous" }, ai: local, address: "http://127.0.0.1:51234" }]);
   io.list.mockResolvedValueOnce([]);
   const ask = chooser("2");
   expect(await chooseAi(ask)).toEqual(local);
   expect(ask.log).toHaveBeenCalledWith(expect.stringContaining("Start ollama at 127.0.0.1:51234"));
+});
+
+test("after the company refuses the key, Enter stops before the model list", async () => {
+  const { CompanyKeyRefused } = await import("../src/llm/companyKeys.js");
+  const lines: string[] = [], deps = chatSetupDeps({ log: line => lines.push(line) });
+  io.secret.mockResolvedValueOnce("sample").mockResolvedValueOnce("");
+  io.keep.mockRejectedValueOnce(new CompanyKeyRefused(422, "A4_KEY_REFUSED", "Cloud did not accept this key."));
+  expect(await deps.choose!({ workspace, provider: "cloud" })).toBeNull();
+  expect(lines).toContain("Cloud did not accept this key.");
+  expect(lines.join(" ")).not.toContain("sample");
+  expect(io.secret).toHaveBeenCalledTimes(2);
+  expect(io.keep).toHaveBeenCalledOnce();
+  expect(io.list).not.toHaveBeenCalled();
+  expect(io.close).toHaveBeenCalledTimes(2);
+});
+
+test("a model name uses the newest named chat and leaves an unnamed one out", async () => {
+  io.last.mockReturnValue([
+    { chat: { sessionId: "private" }, name: null, ai: { provider: "cloud", model: "local" } },
+    { chat: { sessionId: "listed" }, name: "Garden", ai: local },
+    { chat: { sessionId: "earlier" }, name: "Books", ai: { provider: "cloud", model: "local" } }
+  ]);
+  const deps = chatSetupDeps({ log: vi.fn() });
+  expect(await deps.whose!({ workspace }, "local")).toBe("ollama");
+  expect(io.list).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ only: "ollama" }));
+  io.proxy.mockReturnValue(true);
+  expect(await deps.whose!({ workspace }, "local")).toBeNull();
+  expect(io.list).toHaveBeenCalledOnce();
 });
