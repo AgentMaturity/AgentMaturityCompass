@@ -7,7 +7,7 @@ import { pictureActs } from "./chat/newPicture.js";
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { forNew, madeUp, offerOf, ordered, same } from "./chat/ais.js";
+import { forNew, known, madeUp, offerOf, ordered, recall, same } from "./chat/ais.js";
 import { renew } from "./look/parts/aiRules.js";
 import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
@@ -186,7 +186,8 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
 const firstNote = view => {
-  const setup = setupAi(view), usual = setup ?? (!view.can.start?.damaged && forNew(view.can, ordered(view.can)[0]));
+  const setup = setupAi(view), last = lastBegun(view); // without an order, the AI that this browser chose last, or that of the newest chat
+  const usual = setup ?? (!view.can.start?.damaged && forNew(view.can, ordered(view.can)[0] ?? recall()[0] ?? (last && known(last))));
   const moved = usual && offerOf(view.can, usual)?.addressChange;
   if (moved) return html`<p class="small" role="status">${renew(moved)}</p>`;
   const name = agentName(view.agent, view.agents), text = whyNot(view.can, view.ai, setup, name) || whySetup(view.can, view.ai, setup, name, lastBegun(view));

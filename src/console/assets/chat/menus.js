@@ -1,7 +1,7 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
 import { isPdf, readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
-import { unavailable, refused } from "../look/parts/aiRules.js";
+import { unavailable, whyRefused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { needle } from "../look/icons.js";
 import { btn, line } from "../look/kit.js";
@@ -111,7 +111,8 @@ async function who(_, button, api) {
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
 async function models(provider, _, api) {
-  if (offerOf(api.state.can, { provider })?.refused) return api.toast(refused);
+  const rule = offerOf(api.state.can, { provider });
+  if (rule?.refused) return api.toast(whyRefused(rule));
   const title = `Which AI of ${houseOf(provider)}?`, head = html`<h2 class="menu-head" tabindex="-1">${title}</h2>`;
   const look = { label: title, look: "menu c-pop c-right" };
   offered = [];
@@ -161,7 +162,8 @@ export function leavesNow({ turns }, ai) {
  * before, and is asked when the chat never went to a company until now.
  */
 export async function take(api, ai) {
-  if (offerOf(api.state.can, ai)?.refused) return api.toast(refused);
+  const rule = offerOf(api.state.can, ai);
+  if (rule?.refused) return api.toast(whyRefused(rule));
   const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
   const access = webAccess(view.can, ai);
   if (view.web && (task ? !access.available || access.service && !same(ai, was) : fail && !access.available)) {

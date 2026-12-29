@@ -31,7 +31,7 @@ While names are covered nobody can answer a question or change anything, because
 
 ## Which AIs may answer
 
-When a signed list limits which AIs may answer, it applies to Chat, `amc ask` and `amc review`. An owner can include [an AI at its own address](NATIVE_PROVIDERS.md#an-ai-at-its-own-address). If it moves to a different host, Chat offers **Open House rules**. Check the new destination in **Connections** first.
+When a signed list limits which AIs may answer, it applies to Chat, `amc ask` and `amc review`. An owner can include [an AI at its own address](NATIVE_PROVIDERS.md#an-ai-at-its-own-address). If it moves to a different host, Chat and **Connections** offer **Open House rules**. Check the new destination in **Connections** first.
 
 **For a team plan.** After sign-off, the box on the plan asks **Switch these rules on?** Choose **Answer three questions**, then check the place and each AI on the paper before you ask the others. The list of AIs counts for every chat and agent as soon as you save it.
 
