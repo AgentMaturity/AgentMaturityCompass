@@ -10,6 +10,10 @@ import { copyPassword, inspectable, newCopyPassword, nobodyToAsk } from "./cli/c
 import { copyFolder, listCopies, newPlace, readBack } from "./ops/backup/copyDesk.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
+import { keysetDeclared } from "./keys/keyset.js";
+import { previewBackup } from "./ops/backup/beforeUpdate.js";
+import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
+import { vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { vaultExists } from "./vault/vault.js";
 
 const out = (line: string): void => { console.log(escapeTerminalControls(line)); };
@@ -80,14 +84,29 @@ async function open(file: string, opts: { to?: string; pubkey?: string }): Promi
   } catch (error) { wrong(inspectable(error)); }
 }
 
+/** The shared CLI hook must not open a version 1 vault just to read or copy it. */
+export function readsBackupSource(path: string, workspace: string): boolean {
+  return path === "backup preview" || path === "backup verify" || (path === "backup create" && !keysetDeclared(workspace));
+}
+
 /** Without --out the copy goes into the folder of the settings page, under a new name, and AMC reads it back. */
 async function create(opts: { workspace?: string; out?: string }): Promise<void> {
   const workspace = resolve(opts.workspace ?? process.cwd());
   if (!vaultExists(workspace)) return wrong(`AMC is not set up in ${workspace}. Go to the folder of your workspace, or name it with --workspace <folder>.`);
-  if (!await opensKey(workspace)) return;
+  let vaultPhrase: string | undefined;
+  if (keysetDeclared(workspace)) {
+    if (!await opensKey(workspace)) return;
+  } else {
+    // A saved passphrase must not open a signing key without its owner's confirmation.
+    vaultPhrase = vaultPassphraseFromEnv() ?? await chatVaultPassphrase(workspace, {
+      ...defaultChatVaultDeps("AMC signs this copy"), remembered: () => null, local: () => null
+    }) ?? undefined;
+    if (!vaultPhrase) return wrong(LOCKED);
+  }
   const passphrase = await newCopyPassword();
   const { createBackupAsync } = await import("./ops/backup/backupEngine.js");
-  const made = await createBackupAsync({ workspace, outFile: opts.out ?? newPlace(workspace), passphrase }, { retryInputDrift: true });
+  const made = await createBackupAsync({ workspace, outFile: opts.out ?? newPlace(workspace), passphrase }, { retryInputDrift: true, vaultPhrase });
+  if (made.beforeUpdate) out("AMC kept the folder unchanged. The signed copy itself is the record.");
   console.log(chalk.green(`Backup created: ${made.outFile}`));
   console.log(`backupId=${made.backupId}`);
   if (opts.out === undefined) say(readBack(workspace, made.outFile, passphrase));
@@ -107,10 +126,20 @@ async function tryOne(file: string): Promise<void> {
 }
 
 export function registerCopyCommands(backup: Command): void {
+  backup.command("preview").description("List the files selected for a copy without changing the folder")
+    .option("--workspace <dir>", "the workspace to copy")
+    .action((opts: { workspace?: string }) => {
+      const files = previewBackup(resolve(opts.workspace ?? process.cwd()));
+      out(`AMC would copy ${files.length} files.`);
+      for (const file of files) out(file);
+    });
   backup.command("create").description("Create signed encrypted backup bundle")
     .option("--workspace <dir>", "the workspace to copy; without it, the folder you are in")
     .option("--out <file>", "where the copy goes; without it, a new name in the folder AMC copies in your home folder")
-    .action(create);
+    .action(async (opts: { workspace?: string; out?: string }) => {
+      try { await create(opts); }
+      catch (error) { wrong(inspectable(error) + " Check the folder and passwords, then try again with a new file outside this folder."); }
+    });
   backup.command("try").description("See whether a copy of this workspace opens and is whole").argument("<file>", "a name from amc backup list, or a path to a copy").action(tryOne);
   backup.command("list").description("List the copies of this workspace on this computer").option("--json", "print JSON", false).action(list);
   backup.command("open").description("Take the files out of a copy into a new folder, to read them")

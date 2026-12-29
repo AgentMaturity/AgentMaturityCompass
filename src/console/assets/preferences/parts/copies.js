@@ -40,7 +40,7 @@ async function make(_, field, api) {
   try {
     const { made, ...list } = await apiNativeRequest(PATH, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { password } });
     const last = await apiGet("/ops/backup/status").catch(() => null);
-    note(api, "copies", { ...list, last, made: `The copy is ready. AMC read all ${made.files.toLocaleString("en-GB")} files in it back. It is ${made.file} in the folder “AMC copies” in your home folder. Put a second one on another computer.` });
+    note(api, "copies", { ...list, last, made: `The copy is ready. AMC read all ${made.files.toLocaleString("en-GB")} files in it back. It is ${made.file} in the folder “AMC copies” in your home folder. Put a second one on another computer.${made.beforeUpdate ? " AMC kept the folder unchanged. The signed copy itself is the record." : ""}` });
   } catch (error) {
     note(api, "copies", { made: "" });
     throw error;

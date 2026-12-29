@@ -72,7 +72,7 @@ export function withoutSqliteSidecars(files: string[]): string[] {
 }
 
 /** A consistent snapshot of every SQLite database among `files` (workspace-relative), keyed by relative path. */
-export function snapshotSqliteFiles(workspace: string, files: string[], tempDir: () => string): Map<string, SQLiteSnapshot> {
+export function snapshotSqliteFiles(workspace: string, files: string[], tempDir: () => string, privateSource?: (name: string) => string): Map<string, SQLiteSnapshot> {
   const snapshots = new Map<string, SQLiteSnapshot>();
   for (const [index, rel] of files.entries()) {
     const source = join(workspace, rel);
@@ -81,7 +81,7 @@ export function snapshotSqliteFiles(workspace: string, files: string[], tempDir:
     if (!opened) continue;
     const expected = identity(opened);
     const dest = join(tempDir(), `snapshot-${index}.sqlite`);
-    const db = openSelected(source, expected);
+    const db = privateSource ? new Database(privateSource(rel), { readonly: true, fileMustExist: true }) : openSelected(source, expected);
     try {
       db.pragma("busy_timeout = 5000");
       db.prepare("VACUUM INTO ?").run(dest);

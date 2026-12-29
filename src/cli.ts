@@ -257,7 +257,7 @@ import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js"
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
 import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
-import { placeOf, registerCopyCommands } from "./cli-copy-commands.js";
+import { placeOf, readsBackupSource, registerCopyCommands } from "./cli-copy-commands.js";
 import { copyPassword } from "./cli/copyPassword.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
@@ -2179,7 +2179,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     process.exit(1);
   }
   const explicit = /^connect hooks (install|remove|status|health)$/.test(path) ? actionCommand.opts<{workspace?: string}>().workspace : undefined;
-  const commandRoot = explicit ?? process.cwd();
+  const commandRoot = explicit ?? (/^backup (create|preview)$/.test(path) ? resolve(actionCommand.opts<{ workspace?: string }>().workspace ?? process.cwd()) : process.cwd());
   if (explicit !== undefined) {
     const { liveWorkspace } = await import("./adapters/watchChange.js");
     await liveWorkspace(explicit);
@@ -2199,7 +2199,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
       process.stdout.write("AMC set up this folder (.amc/).\n");
     }
   }
-  if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
+  if (readsBackupSource(path, commandRoot) || (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined)) return;
   if (path === "residency-policy" && (actionCommand.opts<{ list: boolean }>().list || !actionCommand.opts<{ region?: string }>().region)) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
     || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
@@ -2209,7 +2209,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // LIVE-VAULT-01: the unlock is for an interactive operator only, and a governance command then confirms it.
   if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(commandRoot); await confirmRememberedUnlock(commandRoot, path); }
   // A signing command asks an interactive operator for the passphrase rather than refusing (agents and pipes keep the refusal).
-  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { mayAsk = { workspace: commandRoot, path }; await askToUnlockForSigning(commandRoot, path); }
+  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { mayAsk = { workspace: commandRoot, path }; await askToUnlockForSigning(commandRoot, path, process.env, options); }
   await signaturesFor(path, commandRoot); // before a command reads all records, all cores work out the signatures; the check itself runs as always
 });
 installClaimLabelHooks(program);

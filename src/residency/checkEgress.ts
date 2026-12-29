@@ -37,8 +37,8 @@ export class EgressBlocked extends Error {
 /** A preflight refusal from checkEgress: a residency block or an active kill. Either means nothing was sent. */
 export const isEgressRefusal = (error: unknown): error is EgressBlocked | KillSwitchDenied =>
   error instanceof EgressBlocked || error instanceof KillSwitchDenied;
-// Only a local held catalog comparison can construct this marker. It neither requests
-// a session nor attempts a write. No externally supplied egress option can set it.
+// Local read-only checks neither request a session nor attempt a write.
+// No externally supplied egress option can set this marker.
 const heldComparison = Symbol("held catalog comparison");
 let auditingBlock = false;
 /**
@@ -259,6 +259,13 @@ export async function residencyFetch(workspace: string | undefined, channel: Egr
 export function assertStorageAdmission(workspace: string): Accepted {
   if (typeof workspace !== "string" || !workspace.trim()) return block({ workspace, channel: "storage", url: "" }, "registry_unverifiable", "workspace_scope_required");
   const input: CheckEgressInput = { workspace: resolve(workspace), channel: "storage", url: "" };
+  return storageDecision(input, context(input, false));
+}
+
+/** A preview or copy of an earlier folder must not open its ledger to record a refusal. */
+export function checkStorageForCopy(workspace: string): Accepted {
+  if (typeof workspace !== "string" || !workspace.trim()) return assertStorageAdmission(workspace);
+  const input = { workspace: resolve(workspace), channel: "storage" as const, url: "", [heldComparison]: true };
   return storageDecision(input, context(input, false));
 }
 

@@ -2,7 +2,7 @@ import { copyFileSync, lstatSync, readdirSync, readFileSync, realpathSync } from
 import { dirname, isAbsolute, join } from "node:path";
 import { signingKeyId } from "../../keys/algorithmPolicy.js";
 import { getSigningPublicKeyPem } from "../../keys/signingKeys.js";
-import { assertStorageAdmission } from "../../residency/checkEgress.js";
+import { assertStorageAdmission, checkStorageForCopy } from "../../residency/checkEgress.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
@@ -144,10 +144,11 @@ function manifestSources(workspace: string, files: readonly string[]): string[] 
   return [...roots].sort();
 }
 
-export function captureManifestSources(workspace: string, files: readonly string[]): NonNullable<BackupManifest["sourceWorkspaces"]> {
+export function captureManifestSources(workspace: string, files: readonly string[], beforeUpdate = false): NonNullable<BackupManifest["sourceWorkspaces"]> {
   return manifestSources(realpathSync(workspace), files).map(path => {
     if (realpathSync(path) !== path) throw new Error("backup workspace source aliases another path");
-    assertStorageAdmission(path);
+    if (beforeUpdate) checkStorageForCopy(path);
+    else assertStorageAdmission(path);
     const ledgerKeyId = signingKeyId(getSigningPublicKeyPem(path, "ledger-row"));
     if (!ledgerKeyId) throw new Error("backup workspace has no identifiable ledger key");
     return { path, ledgerKeyId };
@@ -156,9 +157,9 @@ export function captureManifestSources(workspace: string, files: readonly string
 
 /** Keep live WAL appends, but never silently accept a different database, ledger key or authority. */
 export function checkBackupSources(workspace: string, files: readonly string[], snapshots: ReturnType<typeof snapshotSqliteFiles>,
-    expected: NonNullable<BackupManifest["sourceWorkspaces"]>) {
+    expected: NonNullable<BackupManifest["sourceWorkspaces"]>, beforeUpdate = false) {
   checkSqliteSources(workspace, snapshots);
-  if (canonicalize(expected) !== canonicalize(captureManifestSources(workspace, files))) {
+  if (canonicalize(expected) !== canonicalize(captureManifestSources(workspace, files, beforeUpdate))) {
     throw new Error("backup inputs changed while preparing. Check the source workspaces.");
   }
 }

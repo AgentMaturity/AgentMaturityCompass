@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { DeletionDenied } from "../../residency/deletionGate.js";
 import { StepRefusal } from "../../studio/localOwner.js";
+import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { isVaultLockedError } from "../../vault/vaultLockedError.js";
 import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
@@ -81,6 +82,9 @@ async function alone<T>(work: () => T | Promise<T>): Promise<T> {
 
 /** A new name in the folder for copies, which it makes when there is none. */
 export function newPlace(workspace: string, planned = false): string {
+  if (isWithin(realpathSync(workspace), physicalPathWithMissingSuffix(copyFolder()))) {
+    throw new StepRefusal(409, "COPY_INSIDE", "Choose a place outside this folder with amc backup create --out ../before-update.amcbackup.");
+  }
   mkdirSync(copyFolder(), { recursive: true, mode: 0o700 });
   const place = join(realpathSync(copyFolder()), `${nameStart(workspace)}${stamp(new Date())}${planned ? PLANNED : ".amcbackup"}`);
   if (statSync(place, { throwIfNoEntry: false })) throw new StepRefusal(409, "COPY_THERE", `There is a copy of this second already. ${NOTHING}`);
@@ -93,20 +97,20 @@ export function assertCopyPassword(password: string, nothing: string): string {
 }
 
 /** Makes a locked copy with a new name and opens it again. The password goes into the lock of the file and nowhere else. */
-export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number }> {
+export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number; readonly beforeUpdate?: boolean }> {
   const passphrase = assertCopyPassword(password, NOTHING);
   return alone(async () => {
-    let place: string;
+    let place: string, made: Awaited<ReturnType<typeof createBackupAsync>>;
     try {
       place = newPlace(workspace, planned);
-      await createBackupAsync({ workspace, outFile: place, passphrase }, { retryInputDrift: true });
+      made = await createBackupAsync({ workspace, outFile: place, passphrase }, { retryInputDrift: true });
     } catch (error) { throw refusal(error); }
     const file = basename(place), back = readBack(workspace, place, passphrase);
     if (!back.whole) {
       renameSync(place, `${place}.broken`); // Off the list, so nobody and no plan counts on it.
       throw new StepRefusal(409, "COPY_UNREADABLE", `AMC made a copy and could not read it back. It is called ${file}.broken now. Look at the disk and make another one.`);
     }
-    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, planned };
+    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, planned, ...(made.beforeUpdate ? { beforeUpdate: true } : {}) };
   });
 }
 
