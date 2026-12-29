@@ -101,7 +101,7 @@ export function valuesMissed(workspace: string): (row: EvidenceEvent) => readonl
   return row => notGiven(workspace, failed(row)?.names ?? []);
 }
 /** One line for each of these names, for a person at a terminal. */
-export const missedLines = (names: readonly string[]): string[] =>
+const missedLines = (names: readonly string[]): string[] =>
   names.map(name => `${name} has a value here, but commands do not get it. An owner changes that in the chat: /rules value ${name}`);
 
 /** First non-empty line of a result, and how many more lines it had. */
