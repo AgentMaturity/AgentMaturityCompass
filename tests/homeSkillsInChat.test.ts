@@ -17,7 +17,15 @@ import { publicTaskHttpFixture, type PublicTaskFixture } from "./helpers/publicT
 
 const CHATS = "/api/v1/native-tasks";
 let fixture: PublicTaskFixture;
-beforeAll(async () => { clearAgentMarkersForTest(); fixture = await publicTaskHttpFixture(); }, 180_000);
+beforeAll(async () => {
+  clearAgentMarkersForTest();
+  // Studio and its chat process need the same real home, even when the temporary directory is under /var.
+  const home = realpathSync(process.env.HOME!);
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  vi.stubEnv("AMC_CLAUDE_HOME", join(home, ".claude"));
+  fixture = await publicTaskHttpFixture();
+}, 180_000);
 afterAll(async () => { await fixture?.close(); vi.unstubAllEnvs(); if (fixture) rmSync(fixture.root, { recursive: true, force: true }); });
 
 const passwordOf = (identity: string): string => fixture.identities[identity]!.password;
