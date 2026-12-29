@@ -6,6 +6,7 @@ import YAML from "yaml";
 import { handleComplianceRoute } from "../src/api/complianceRouter.js";
 import { defaultApprovalPolicy, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { addUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
+import { createFreezeIncident } from "../src/drift/freezeEngine.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import * as policyStore from "../src/governor/actionPolicyStore.js";
 import { saveAgentRules } from "../src/governor/agentRulesSave.js";
@@ -96,8 +97,9 @@ describe("an owner switches the working rules on, and back", () => {
       `Saving or changing a file (fs.write, fs.edit). Until now: ${off} From now on: It asks first. One person says yes, then it runs.`,
       `Sending, deleting or running a command. Until now: ${off} From now on: ${data!.kinds[2]!.then}`,
       "Sending, deleting or running a command no longer needs a ticket from an owner.",
-      "AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed."
+      "AMC replaces the list of tools with its newest one, because nobody had changed the old one."
         + " No longer offered: apply_patch, bash, git.status, git.commit, git.push, http.fetch, process.spawn. New: todo, plan, plan_exit, ask_user, amc_look, skill.load, delegate.",
+      "The AI may then read and search every file of this folder without a question.", "The AI may then change every file of this folder after a yes.", "Files that usually hold secrets are closed.",
       "An AI may then start a skill by itself, among those that a person accepted.",
       "AMC refuses to write what looks like a key into a file.",
       "New in the list: the to-do list of the AI, its plan and its questions. They change no file.",
@@ -125,6 +127,41 @@ describe("an owner switches the working rules on, and back", () => {
     expect(refused(await press(dir, { set: "previous" }))).toEqual(NO_EARLIER);
     await sign(dir, "working");
     expect(yesRuns(dir), "and on again").toEqual(["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"]);
+  }, 240_000);
+
+  const REACH = /then (?:lets the AI )?(?:read|search|change)|hold secrets/, reach = async (dir: string, set: "working" | "previous" = "working") => (await press(dir, { set })).data!.words.filter((line) => REACH.test(line));
+  it("says from where to where the AI reaches further, and whether AMC asks, before the owner signs it", async () => {
+    const dir = earlier();
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    writeFileSync(join(dir, "diary.txt"), "private\n");
+    const read = async () => await agentCall({ workspace: dir, tool: "fs.read", args: { path: "diary.txt" }, voters: [OWNER_ONE] });
+    expect((await read()).content).toContain("not in allowlist");
+    const { data } = await press(dir, { set: "working" });
+    expect(data!.kinds.map((row) => row.actionClass), "reading was free before and stays free, so no line of a kind says it").not.toContain("READ_ONLY");
+    expect(await reach(dir)).toEqual(["The AI may then read and search every file of this folder without a question, not only ./workspace/.",
+      "The AI may then change every file of this folder after a yes, not only ./workspace/output/.", "Files that usually hold secrets are closed."]);
+    await sign(dir, "working");
+    expect(await read()).toMatchObject({ asked: [], content: expect.stringContaining("private") as unknown });
+    expect(await reach(dir, "previous"), "the way back reaches less far").toEqual([]);
+  }, 240_000);
+
+  it("names the wider reach too while work is stopped, and when a yes runs no change here", async () => {
+    const stopped = earlier(), tried = earlier(), policy = defaultActionPolicy();
+    for (const dir of [stopped, tried]) writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    createFreezeIncident({ workspace: stopped, agentId: "default", ruleId: "test-stop", previousRunId: "first", currentRunId: "second",
+      deltas: { overallDrop: 1, integrityDrop: 0, correlationDrop: 0, maxLayerDrop: 0 }, actionClasses: ["READ_ONLY", "WRITE_LOW"], reason: "test" });
+    initActionPolicy(tried, { ...policy, actions: policy.actions.map((rule) => rule.actionClass === "WRITE_LOW" ? { ...rule, allowExecute: false } : rule) });
+    const change = "The list of tools then lets the AI change every file of this folder, not only ./workspace/output/.", closed = "Files that usually hold secrets are closed.";
+    expect(await reach(stopped)).toEqual(["The list of tools then lets the AI read and search every file of this folder, not only ./workspace/.", change, closed]);
+    expect(await reach(tried)).toEqual(["The AI may then read and search every file of this folder without a question, not only ./workspace/.", change, closed]);
+  }, 240_000);
+
+  it("names the places of a list that somebody wrote, once its tools begin to work, and claims no closed file", async () => {
+    const dir = earlier(), { tools } = defaultToolsConfig(), only = (name: string, place: string) => ({ ...tools.allowedTools.find((tool) => tool.name === name)!, allow: { paths: [place] } });
+    toolsStore.initToolsConfig(dir, { tools: { ...tools, allowedTools: [only("fs.read", "./**"), only("grep", "./reports/**"), only("fs.edit", "./drafts/*.md")] } });
+    expect(await reach(dir)).toEqual(["The AI may then read every file of this folder without a question.", "The AI may then search ./reports/ without a question.", "The AI may then change ./drafts/*.md after a yes."]);
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    expect(await reach(dir), "with the firewall on it reaches these places already").toEqual([]);
   }, 240_000);
 
   it("keeps a list of tools that somebody wrote, and every value that is stricter", async () => {
@@ -178,7 +215,7 @@ describe("an owner switches the working rules on, and back", () => {
     const { data } = await press(dir, { set: "working" });
     expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["grep", "todo", "plan", "plan_exit", "ask_user", "amc_look", "skill.load", "delegate"], []]);
     expect(data!.words).toEqual(["AMC adds to the list of tools: grep, todo, plan, plan_exit, ask_user, amc_look, skill.load, delegate. Nobody had changed the list.",
-      "The AI may then search the text of your files without a question. Files that usually hold keys stay closed.",
+      "The AI may then search every file of this folder without a question.", "Files that usually hold secrets are closed.",
       "An AI may then start a skill by itself, among those that a person accepted.",
       "AMC refuses to write what looks like a key into a file.",
       "New in the list: the to-do list of the AI, its plan and its questions. They change no file.",

@@ -40,7 +40,7 @@ export function secretsClosed(tool: ToolDefinition): boolean {
 const siteWords = (name: string, sites: string): string | null => name === "web_fetch" ? `Agents may open pages on: ${sites}.` : name === "web_search" ? `Agents may search with: ${sites}.` : null;
 const CARRIES = "An address can carry words out of this folder.";
 
-const wholeFolder = (paths: readonly string[]): boolean => paths.some((path) => /^(?:\.\/)?\*\*$/.test(path));
+export const wholeFolder = (paths: readonly string[]): boolean => paths.some((path) => /^(?:\.\/)?\*\*$/.test(path));
 
 type Fence = NonNullable<ToolDefinition["nativeSandbox"]>;
 const remoteWords = ({ backend }: NonNullable<Fence["remote"]>): string => backend === "container" ? "They run in a container and not behind the fence of this computer." : `They do not run behind the fence of this computer. ${backend} runs them.`;

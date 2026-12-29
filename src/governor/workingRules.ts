@@ -15,10 +15,12 @@ import { ControlFileLockError, withControlFileLock, withControlFileLockAsync } f
 import { assertOwnerMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
+import { fileTools } from "../rules/keptNames.js";
+import { secretsClosed, wholeFolder } from "../rules/ruleWords.js";
 import { writeRuntimeFirewallPolicyForHandler } from "../runtime/firewallPolicyAsync.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { rulesCopyPath } from "../toolhub/listFits.js";
-import { toolsConfigSchema, type ToolsConfig } from "../toolhub/toolsSchema.js";
+import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { prepareToolsConfigPair, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ActionClass, EvidenceEvent } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -33,7 +35,7 @@ import { readAgentRules } from "./agentRules.js";
 import { readGovernorInputs } from "./governorCli.js";
 import type { ControlNote } from "./controlNote.js";
 import { newestSignedRow } from "./newestSignedRow.js";
-import { kindOutcomes, organisationRefuses, ORGANISATION_REFUSES, rulesInForce, workingRulesMissing, type RulesInForce } from "./yesOutcomes.js";
+import { kindOutcomes, organisationRefuses, ORGANISATION_REFUSES, rulesInForce, workingRulesMissing, type KindOutcome, type RulesInForce } from "./yesOutcomes.js";
 
 /** What an owner chooses for one kind by itself, with the note that says why. Only a kind that AMC has a switch for. */
 interface KindWish extends Pick<ControlNote, "why" | "reviewBy"> { readonly kind: "NETWORK_EXTERNAL"; readonly forReal: boolean }
@@ -143,11 +145,41 @@ function stricterList(now: ToolsConfig | null, then: ToolsConfig | null, added: 
     ...(added.includes("job_start") ? ["The AI may ask to start a command that goes on in the background, such as a server."] : [])];
 }
 
+const REACH: readonly (readonly [verb: string, kind: ActionClass, tools: readonly string[]])[] = [
+  ["read", "READ_ONLY", ["fs.read"]], ["search", "READ_ONLY", ["grep"]], ["change", "WRITE_LOW", ["fs.write", "fs.edit", "apply_patch"]]];
+const WHOLE = "";
+/** Where these tools work. A line without places means the whole folder, and a text search keeps to the places of fs.read too. */
+function placesOf({ firewall, tools }: RulesInForce, names: readonly string[]): readonly string[] {
+  const lines = firewall === "open" ? tools?.tools.allowedTools ?? [] : [];
+  const places = (line: ToolDefinition | undefined): readonly string[] => { const paths = line?.allow?.paths ?? []; return paths.length === 0 || wholeFolder(paths) ? [WHOLE] : paths; };
+  const found = lines.filter(({ name }) => names.includes(name)).flatMap((line) => {
+    const own = places(line);
+    return line.name === "grep" && own[0] === WHOLE ? places(lines.find(({ name }) => name === "fs.read")) : own;
+  });
+  return found.includes(WHOLE) ? [WHOLE] : [...new Set(found)];
+}
+
+/** Where the AI reaches further than until now: from where to where, and whether AMC still asks. */
+function widerReach(now: RulesInForce, then: RulesInForce, after: readonly KindOutcome[]): string[] {
+  const named = (places: readonly string[]): string => places[0] === WHOLE ? "every file of this folder" : places.map((glob) => glob.replace(/\/\*\*$/, "/")).join(", ");
+  const lines = new Map<string, readonly string[]>();
+  for (const [verb, kind, tools] of REACH) {
+    const was = placesOf(now, tools), next = placesOf(then, tools), row = after.find(({ actionClass }) => actionClass === kind)!;
+    if (was[0] === WHOLE || next.every((place) => was.includes(place))) continue;
+    // Work can be stopped, or a kind only tried out. The list opens the files all the same, so the owner reads it then too.
+    const asks = row.afterYes !== "runs" || !tools.some((tool) => row.tools.includes(tool)) ? "" : row.outcome === "runs" ? " without a question" : row.peopleNeeded === 0 ? "" : " after a yes";
+    const line = `${asks === "" ? "The list of tools then lets the AI" : "The AI may then"} % ${named(next)}${asks}${was.length > 0 ? `, not only ${named(was)}` : ""}.`;
+    lines.set(line, [...lines.get(line) ?? [], verb]);
+  }
+  const words = [...lines].map(([line, verbs]) => line.replace("%", verbs.join(" and ")));
+  return words.length === 0 || !fileTools(then.tools!).every(secretsClosed) ? words : [...words, "Files that usually hold secrets are closed."];
+}
+
 /** Everything that changes, for the owner to read before signing. `opened`: the firewall of an earlier switch stays. */
 function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: boolean): Pick<RulesPreview, "kinds" | "added" | "removed" | "words"> {
-  const before = kindOutcomes(now), old = offered(now), next = offered(then);
+  const before = kindOutcomes(now), after = kindOutcomes(then), old = offered(now), next = offered(then);
   const added = next.filter((name) => !old.includes(name)), removed = old.filter((name) => !next.includes(name));
-  const kinds = kindOutcomes(then).flatMap(({ actionClass, sentence, tools }, index): KindChange[] => {
+  const kinds = after.flatMap(({ actionClass, sentence, tools }, index): KindChange[] => {
     const was = before[index]!;
     return ruleChanges(now, then, actionClass) || (tools.length > 0 && was.sentence !== sentence)
       ? [{ actionClass, now: was.sentence, then: sentence, tools }] : [];
@@ -162,15 +194,15 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
   if (now.toolsDigest !== then.toolsDigest) {
     words.push(set === "previous" ? `The earlier list of tools comes back.${added.length > 0 ? ` Offered again: ${added.join(", ")}.` : ""}`
       : removed.length === 0 ? `AMC adds to the list of tools: ${added.join(", ")}. Nobody had changed the list.`
-        : `AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed. No longer offered: ${removed.join(", ")}.${added.length > 0 ? ` New: ${added.join(", ")}.` : ""}`,
-      ...(set === "working" && added.includes("grep") ? ["The AI may then search the text of your files without a question. Files that usually hold keys stay closed."] : []),
+        : `AMC replaces the list of tools with its newest one, because nobody had changed the old one. No longer offered: ${removed.join(", ")}.${added.length > 0 ? ` New: ${added.join(", ")}.` : ""}`,
+      ...(set === "working" ? widerReach(now, then, after) : []),
       ...(set === "working" && added.includes("skill.load") ? ["An AI may then start a skill by itself, among those that a person accepted."] : []),
       ...(set === "working" ? stricterList(now.tools, then.tools, added) : []),
       ...(set === "working" && added.includes("todo") ? ["New in the list: the to-do list of the AI, its plan and its questions. They change no file."] : []),
       ...(set === "working" && added.includes("amc_look") ? ["New in the list: an AI may look at what AMC knows about its agent, in numbers. It changes nothing there."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
-  if (set === "working" && now.toolsDigest === then.toolsDigest) words.push("The list of tools stays as it is. AMC keeps the limits on which files each tool can use.");
+  if (set === "working" && now.toolsDigest === then.toolsDigest) words.push("The list of tools stays as it is. AMC keeps the limits on which files each tool can use.", ...widerReach(now, then, after));
   if (typeof set === "object" && set.forReal && !forReal(ruleOf(now, set.kind))) words.push(...otherServices(now, set.kind));
   words.push(...ACTION_CLASSES.flatMap((kind) => noteWords(kind, now, then)));
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");
