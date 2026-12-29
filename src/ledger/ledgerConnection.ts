@@ -1,4 +1,4 @@
-import { withUpdateNotice } from "../setup/updateNotice.js";
+import { earlierCommandStore, readsEarlierWorkspace, withUpdateNotice } from "../setup/updateNotice.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import Database from "better-sqlite3";
 import { existsSync } from "node:fs";
@@ -10,7 +10,7 @@ import { containedExists } from "../utils/containedFs.js";
 import { ensureDir } from "../utils/fs.js";
 import { ledgerFullFsync, ledgerSynchronousMode } from "./ledgerDurability.js";
 import { reconcileLegacyMigrationState, runMigrations } from "./ledgerSchema.js";
-import { assertStorageAdmission } from "../residency/checkEgress.js";
+import { assertStorageAdmission, checkStorageForCopy } from "../residency/checkEgress.js";
 import { pinProtectedLedger } from "./encryption/protectedProfile.js";
 
 function ledgerPoolSize(): number {
@@ -51,6 +51,12 @@ function configureWriter(db: Database.Database, workspace: string): void {
 const noRecord = (workspace: string, dbPath: string): Error =>
   new Error(`This folder has no record: ${relative(workspace, dbPath)} is not there. If somebody moved it, put it back and try again.`);
 
+/** Direct history checks use the same records as the command, including committed rows still in its log. */
+export function openEvidenceReader(workspace: string, timeout = 5000): Database.Database {
+  return readsEarlierWorkspace(workspace) ? earlierCommandStore(workspace, false)
+    : new Database(join(workspace, ".amc/evidence.sqlite"), { readonly: true, fileMustExist: true, timeout });
+}
+
 export function openLedgerConnection(
   workspace: string,
   options: LedgerOpenOptions & { unsignedSignatures: boolean }
@@ -68,6 +74,18 @@ export function openLedgerConnection(
     if (options.store !== undefined || selected || options.unsignedSignatures) throw new Error("Expected an existing signed ledger");
     if (!containedExists(workspace, ".amc/evidence.sqlite")) throw noRecord(workspace, dbPath);
     for (const suffix of ["-wal", "-shm", "-journal"]) containedExists(workspace, ".amc/evidence.sqlite" + suffix);
+  }
+  if (!selected && readsEarlierWorkspace(workspace)) {
+    if (!options.readonly) {
+      assertNoRestore(workspace);
+      checkStorageForCopy(workspace);
+    }
+    const db = earlierCommandStore(workspace, !!options.existingOnly || !!options.store);
+    try {
+      // A4 checks the configured durability of every connection, including readers.
+      db.pragma(`synchronous = ${ledgerSynchronousMode()}`);
+      return { db, lease: null };
+    } catch (error) { db.close(); throw error; }
   }
   if (options.readonly) {
     // Public-only exports must never initialize a vault, replace trust anchors,

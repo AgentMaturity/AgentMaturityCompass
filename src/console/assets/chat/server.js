@@ -96,14 +96,15 @@ export const unreadHelpers = error => error?.code === "HISTORY_UNAVAILABLE" ? pr
 const TERMINAL = "/api/v1/chats/terminal";
 /** The number of a terminal chat is the number of its session. A chat of the browser has a longer one. */
 const isOfTerminal = id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
-let ofTerminal = []; // as the page saw them last: AMC reads the whole record for this list, so the page asks once
+let ofTerminal = []; // AMC reads the whole record for this list, so the page asks once per set of rules
 /** `terminal` says how it stands there: open, busy, stopped or closed. */
 const terminalTask = ({ number, name, ai, at, messages, state }) => ({ taskId: number, terminal: state, title: name, provider: ai?.provider ?? "",
   model: ai?.model ?? null, state: "terminal", revision: messages, updatedAt: at, tools: "none", history: { status: "authenticated" }, agentId: agent() });
-export async function terminalChats() {
+export async function terminalChats(current) {
   const { chats: rows, notes, readFolders } = await apiNativeRequest(`${TERMINAL}?${AGENT}`);
-  ofTerminal = rows.map(terminalTask);
-  return { tasks: ofTerminal, notes, readFolders };
+  const tasks = rows.map(terminalTask);
+  if (current()) ofTerminal = tasks;
+  return { tasks, notes, readFolders };
 }
 async function readTerminal(id) {
   const { chat, events, droppedEvents, memory } = await apiNativeRequest(`${TERMINAL}/${id}?${AGENT}`);

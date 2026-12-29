@@ -607,10 +607,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal from de
     }, value);
     for (const endpoint of ["members", "presence"]) {
       await page.goto("about:blank");
+      // Keep interception active while Studio starts the three storage reads.
+      let answered = false;
       await page.route("**/" + endpoint, async route => {
+        if (answered) return route.continue();
+        answered = true;
         await hidden(true);
         await route.fulfill({ status: 403, json: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage review on " + endpoint } });
-      }, { times: 1 });
+      });
       const refused = page.waitForResponse(reply => reply.url().endsWith("/" + endpoint) && reply.status() === 403);
       await page.goto(url);
       await refused;
@@ -621,7 +625,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage refusal from de
       await hidden(false);
       await check(hold).toBeVisible();
       await check(page.locator("#app")).toContainText("Storage review on " + endpoint);
+      await check(page.locator("#a4HoldIntegrity")).toBeVisible();
     }
+  });
+}, 120_000);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a storage hold explains a late integrity check and keeps project actions closed", async () => {
+  const { studioProject } = await import("./studioProject.js");
+  await studioProject(await Journey.start(), "conversation", async (page, check) => {
+    const url = page.url();
+    await page.goto("about:blank");
+    let release!: () => void;
+    const waiting = new Promise<void>(done => { release = done; });
+    await page.route("**/members", route => route.fulfill({
+      status: 403, json: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." }
+    }));
+    await page.route("**/verify", async route => { await waiting; await route.abort(); });
+    try {
+      const requested = page.waitForRequest("**/verify");
+      await page.goto(url);
+      await requested;
+      const actions = page.locator("[data-a4-action]");
+      await check(actions).toHaveCount(0);
+      await check(page.locator("#app")).toContainText("Studio could not load the storage details.", { timeout: 15_000 });
+      await check(page.locator("#a4StorageHold")).toBeVisible();
+      await check(page.locator("#app")).not.toHaveAttribute("aria-busy", "true");
+      await check(actions).toHaveCount(0);
+    } finally { release(); }
   });
 }, 120_000);
 

@@ -5,6 +5,7 @@ import { chosen } from "../choices.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { field } from "./bar.js";
+import { takeRules } from "./flow.js";
 import { readFirst } from "./menus.js";
 import { openPage, options, signKept } from "./server.js";
 import { inKB } from "./setup.js";
@@ -101,7 +102,8 @@ export const pageActs = {
   async pageSwitchYes(address, _, api) {
     api.shut();
     await signKept(SWITCH, () => true);
-    api.draw({ can: await options() });
+    takeRules(api, await options());
+    api.draw({});
     if (api.state.can.pages.available) read(api, address, address);
   }
 };

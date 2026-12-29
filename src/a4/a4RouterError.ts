@@ -6,6 +6,7 @@ import type { ServerResponse } from "node:http";
 import { ZodError } from "zod";
 import { apiError, isRequestBodyError } from "../api/apiHelpers.js";
 import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
+import { commandUpdateFailure } from "../setup/updateNotice.js";
 import { A4BlobError } from "./a4Blobs.js";
 import { A4TransitionPublicationError } from "./a4TransitionSigning.js";
 import { A4StoreError } from "./a4Store.js";
@@ -57,5 +58,7 @@ export function sendA4Error(res: ServerResponse, error: unknown, projectId: stri
   if (typeof tagged.status === "number" && typeof tagged.code === "string") return send(tagged.status, tagged.code, text);
   if (/blocked in agent mode/.test(text)) return send(403, "AGENT_MODE", text);
   if (/vault locked/i.test(text)) return send(423, "A4_VAULT_LOCKED", "Unlock the vault to record this.");
+  const update = commandUpdateFailure(error);
+  if (update) return send(409, "UPDATE_REQUIRED", update);
   send(500, "A4_INTERNAL", "The A4 request could not be completed; reload the project before retrying.");
 }

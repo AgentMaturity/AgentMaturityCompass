@@ -8,10 +8,11 @@ import type { SessionService } from "../session/sessionService.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
 import { sha256Hex } from "../utils/hash.js";
 import { acceptUnknownOption, budgetForAgent, evaluateBudgetStatus, loadVerifiedBudgetsConfig, requestTokenCeiling } from "./budgets.js";
-import { budgetSessionAgent, LOCAL_STUB_USD_EXPOSURE, NATIVE_BUDGET_RESERVATION, projectBudgetUsage, readBudgetEvents } from "./nativeBudgetUsage.js";
+import { budgetSessionAgent, checkBudgetBeforeLock, LOCAL_STUB_USD_EXPOSURE, NATIVE_BUDGET_RESERVATION, projectBudgetUsage, readBudgetEvents } from "./nativeBudgetUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { nativeUsdReservation, type NativeBudgetDispatch } from "./nativeUsdReservation.js";
 import { reserveExperimentModelRequest } from "./experimentBudget.js";
+import { busyWords, RECORDS_BUSY, recordsBusy } from "../ledger/recordsBusy.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
 import { STUB_DISPATCH_URL, STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -107,6 +108,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
   if (process.env.AMC_NO_SIGN === "1") throw new NativeBudgetRefusal("native budget admission records a signed reservation; AMC_NO_SIGN=1 cannot reserve, so the dispatch is refused");
   const ledger = openLedger(workspace);
   try {
+    checkBudgetBeforeLock(workspace, ledger);
     ledger.db.transaction(() => {
       const config = loadVerifiedBudgetsConfig(workspace);
       const rows = readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) });
@@ -199,5 +201,5 @@ export function reserveNativeToolBudget(execution: ToolExecution, sessionId: str
   try {
     reserve(execution.workspace, { kind: "tool", nativeSessionId: sessionId, toolToken: execution.token, callId: execution.callId, actionClass: execution.actionClass }, execution.agentId, undefined, peek);
     return undefined;
-  } catch (error) { return error instanceof Error ? error.message : "native budget admission failed"; }
+  } catch (error) { return recordsBusy(error) ? busyWords(RECORDS_BUSY) : error instanceof Error ? error.message : "native budget admission failed"; }
 }

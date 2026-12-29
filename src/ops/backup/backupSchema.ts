@@ -47,7 +47,11 @@ export const backupManifestSchema = z.object({
   signing: z.object({
     algorithm: z.enum(SIGNING_ALGORITHMS),
     auditorFingerprint: z.string().length(64)
-  })
+  }),
+  omittedRecordFiles: z.object({
+    missing: z.number().int().nonnegative(),
+    excluded: z.number().int().nonnegative()
+  }).optional()
 });
 
 export type BackupManifest = z.infer<typeof backupManifestSchema>;

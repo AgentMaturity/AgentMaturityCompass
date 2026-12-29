@@ -215,7 +215,7 @@ test("the copy sends the refused question with its files and choices", async () 
   api.set({ can, chat: { task }, ...choices, fail: { kind: "newRules" }, sent: { text: "Read this", files } });
   vi.mocked(now).mockReturnValue({ task, can, turns: [{ steps: [], pictures: [] }] } as never);
   vi.mocked(act).mockResolvedValue({ taskId: "next" });
-  vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "next", chat: { task: { taskId: "next" } }, way: null, web: false, tune: {} }); });
+  vi.mocked(openChat).mockImplementation(async () => { api.set({ open: "next", chat: { task: { taskId: "next" } }, heldQuestion: "Read this", way: null, web: false, tune: {} }); });
   vi.spyOn(bar, "write").mockImplementation(() => {});
   await wholeActs["new-rules"]("", {}, api);
   expect(act).toHaveBeenCalledWith(task, "fork", { clientRequestId: requestId, whole: true, newTools: true, replaces: true });
@@ -258,5 +258,7 @@ test("a change of rules clears the folder names from the list and previous searc
   api.set({ can: { scope: { digest: "first", ready: true } }, readFolders: { first: "Garden" }, said: { hits: [{ readFolder: "Garden" }] } });
   vi.mocked(options).mockResolvedValue(can);
   await rulesAgain(api);
-  expect(openChat).toHaveBeenCalledWith(api, "first", "replaceState", { can, start: { readFolders: null, said: null } });
+  expect(openChat).toHaveBeenCalledWith(api, "first", "replaceState", { can, start: {} });
+  flow.takeRules(api, can);
+  expect(api.state).toMatchObject({ readFolders: null, said: null });
 });

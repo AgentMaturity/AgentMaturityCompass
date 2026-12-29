@@ -22,7 +22,7 @@ function restored(s) {
     const saved = JSON.parse(sessionStorage.getItem(key));
     if (!saved || !["start", "place", "ais", "paper"].includes(saved.step) ||
       JSON.stringify(saved.rows.map(r => r.provider)) !== JSON.stringify(s.rows.map(r => r.provider))) return s;
-    if (s.existing || (!s.editing && saved.place && !s.places.includes(saved.place))) return s;
+    if (s.existing || s.stored?.ais?.some(ai => ai.addressChange) || (!s.editing && saved.place && !s.places.includes(saved.place))) return s;
     return { ...s, step: saved.step, place: s.editing ? s.place : saved.place, practice: s.editing ? s.practice : saved.practice,
       device: s.onDevice && saved.device, rows: s.rows.map((row, i) => {
         const { chosen, where, code, kind, reference, reviewedBy } = saved.rows[i];

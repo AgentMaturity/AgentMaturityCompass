@@ -38,8 +38,12 @@ const studioLocks = [
   /^residency\/legal-holds\/\.holds$/
 ];
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+// writeFileAtomic and writeContained publish these by rename. Only the published record belongs in a copy.
+const pendingRecord = /^\.amc\/(?:blobs|studio-native-tasks)\/\.(?:[0-9a-f]{12}|[0-9a-f]{16})\.tmp$/;
+const chatLock = new RegExp(`^\\.amc/(?:studio-native-tasks/\\.runtime-|program-chats/\\.chat-)[a-f0-9]{64}\\.(?:lock|${uuid}(?:\\.reap-[0-9]+-${uuid})?\\.json)$`);
 const lockSuffix = new RegExp(`(?:\\.lock|-locks/${uuid}(?:\\.reap-[0-9]+-${uuid})?\\.json)$`);
 function isWriterLock(root: string, path: string): boolean {
+  if (chatLock.test(path)) return true;
   const suffix = lockSuffix.exec(path);
   if (!suffix) return false;
   const a4 = /^(?:(.+)\/)?a4-projects\/\.(?:a4-vault|a4-requests|project-a4p_[0-9a-f]{32})$/.exec(path.slice(0, suffix.index));
@@ -71,7 +75,7 @@ export function collectFiles(root: string, include: string[], exclude: string[])
       }
       if (entry.isDirectory()) {
         walk(rel);
-      } else if (entry.isFile() && !isWriterLock(root, relNorm)) {
+      } else if (entry.isFile() && !pendingRecord.test(relNorm) && !isWriterLock(root, relNorm)) {
         out.add(relNorm);
       }
     }
@@ -95,12 +99,13 @@ export function copySelectedFiles(params: {
   destinationRoot: string;
   files: string[];
   snapshots: ReturnType<typeof snapshotSqliteFiles>;
+  captured?: ReadonlyMap<string, { bytes: Buffer; mode: number } | null>;
 }): void {
   for (const rel of params.files) {
     const source = join(params.sourceRoot, rel);
     const dest = join(params.destinationRoot, rel);
     ensureDir(dirname(dest));
-    const snapshot = params.snapshots.get(rel);
+    const snapshot = params.snapshots.get(rel) ?? params.captured?.get(source);
     if (snapshot) writeFileAtomic(dest, snapshot.bytes, snapshot.mode);
     else copyFileSync(source, dest);
   }

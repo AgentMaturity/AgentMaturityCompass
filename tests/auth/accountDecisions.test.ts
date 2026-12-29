@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { handleAccountRoute } from "../../src/api/accountRouter.js";
+import * as workspaceAis from "../../src/llm/workspaceAis.js";
 import type { NativeTaskApiContext } from "../../src/api/nativeTasksRouter.js";
 import { ownSignInMs } from "../../src/auth/signInTime.js";
 import { lendCli } from "../../src/auth/accountTimes.js";
@@ -155,6 +156,14 @@ test("an owner changing a password needs the linked phone and gets a new sign-in
   accounts.factor.mockReturnValue(false);
   expect((await send("password", { ...input, newPassword: "another long passphrase" })).json?.data).toEqual({ signedIn: false });
   expect(accounts.give).toHaveBeenCalledOnce();
+});
+
+test("the network list names the host where this workspace sends questions", async () => {
+  vi.spyOn(workspaceAis, "placeOf").mockReturnValue({ baseUrl: "https://firm.example.org/ai", keyName: "FIRM_AI_API_KEY", own: true });
+  const reply = await send("network");
+  expect(reply.json?.data.addresses).toContainEqual({ name: "OpenAI", host: "firm.example.org" });
+  expect(reply.body).not.toContain("api.openai.com");
+  expect(reply.body).not.toContain("FIRM_AI_API_KEY");
 });
 
 test("opening to another device requires an offered network, a free port and pairing", async () => {

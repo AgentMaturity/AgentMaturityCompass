@@ -197,6 +197,8 @@ export interface LedgerVerifyOptions {
   trust?: TrustContext;
   /** Audit types to report (result.audits), read from the very rows this verification checked, never a second read. */
   auditTypes?: readonly string[];
+  /** Capture machine-local marks before the first read of the SQLite snapshot. */
+  beforeSnapshot?: (ledger: Ledger) => void;
   /** Runs on the verified read-only handle after its checks, before it closes, so a caller's own reads see the rows verified. */
   onVerifiedLedger?: (ledger: Ledger) => void;
   /**
@@ -550,6 +552,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
       const selected = ledger;
       // Read before the snapshot's first read, so a checkpoint written meanwhile is not read as removed rows.
       const checkpointFiles = compareCheckpoints ? readCheckpointFilesForComparison(workspacePath, options.trust) : undefined;
+      options.beforeSnapshot?.(selected);
       const verifySnapshot = () => {
         chainErrors.push(...operationalLedgerProblems(workspacePath, selected, options.trust));
         chainErrors.push(...receiptLedgerProblems(selected, options.trust));

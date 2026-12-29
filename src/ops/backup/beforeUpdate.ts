@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { assertPolicySignerCurrent, describePolicySigner } from "../../crypto/signing/signer.js";
@@ -9,7 +9,7 @@ import { assertNoParentRestore, assertNoRestore } from "../../lifecycle/restoreL
 import { assertOwnerMode } from "../../mode/mode.js";
 import { holdVerdict } from "../../residency/legalHoldRegistry.js";
 import { assertStorageAdmission, checkStorageForCopy } from "../../residency/checkEgress.js";
-import { probeUpdate } from "../../setup/updateProbe.js";
+import { duplicate, isKnownCurrentStore, probeUpdate } from "../../setup/updateProbe.js";
 import { trustConfigPath, trustConfigSigPath } from "../../trust/trustConfig.js";
 import { containedExists, readContainedOrNull, readContainedStream, writeContained } from "../../utils/containedFs.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
@@ -17,11 +17,11 @@ import { vaultPassphraseFromEnv } from "../../vault/passphraseFile.js";
 import { lockVault, unlockVault } from "../../vault/vault.js";
 import { readVerifiedOpsPolicy } from "../policy.js";
 import { collectFiles } from "./backupInputs.js";
+import { SETUP_BUSY as busy } from "./backupLimits.js";
 import { restoreStage } from "./restoreCommit.js";
 import { withoutSqliteSidecars } from "./sqliteSnapshot.js";
 
 const store = ".amc/evidence.sqlite";
-const busy = "AMC is updating or using this folder. Wait for setup and other work to finish, then try again.";
 
 function available(workspace: string): void {
   assertNoRestore(workspace);
@@ -61,22 +61,6 @@ export interface EarlierCopy {
   readonly assertCurrent: () => void;
 }
 
-/** Stream from a checked descriptor. Do not open the source by name again. */
-function duplicate(workspace: string, name: string, destination: string): void {
-  readContainedStream(workspace, name, (fd, file) => {
-    const buffer = Buffer.allocUnsafe(256 * 1024);
-    const target = openSync(destination, "wx", 0o600);
-    try {
-      for (let left = file.size; left > 0;) {
-        const count = readSync(fd, buffer, 0, Math.min(left, buffer.length), null);
-        if (!count) throw new Error(busy);
-        writeFileSync(target, buffer.subarray(0, count));
-        left -= count;
-      }
-    } finally { closeSync(target); }
-  });
-}
-
 /** SQLite can create sidecars even on a read-only connection. Inspect the file and committed WAL in private. */
 export function prepareEarlierCopy(workspace: string, outFile: string, privateFolder: () => string, phrase?: string): EarlierCopy | null {
   available(workspace);
@@ -103,9 +87,11 @@ export function prepareEarlierCopy(workspace: string, outFile: string, privateFo
   };
   containedExists(workspace, store);
   for (const suffix of ["", "-wal", "-journal"]) remember(store + suffix);
-  const { store: state, notice } = probeUpdate(workspace, true, undefined, () => sqlite(store));
-  if (state === "unknown") throw new Error("AMC cannot read the records. Stop work in this folder and check the records before copying.");
   const legacy = !keysetDeclared(workspace);
+  // A known current ledger can take the online read-only path. Still inspect committed WAL frames.
+  const online = !legacy && isKnownCurrentStore(workspace);
+  const { store: state, notice } = probeUpdate(workspace, true, undefined, () => online ? join(workspace, store) : sqlite(store));
+  if (state === "unknown") throw new Error("AMC cannot read the records. Stop work in this folder and check the records before copying.");
   if (!notice && state !== "earlier" && !legacy) return null;
   const needsLedger = state !== "missing";
   check();

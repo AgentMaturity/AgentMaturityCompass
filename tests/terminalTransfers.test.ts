@@ -147,8 +147,10 @@ test("backup list names only this workspace's copies and automatic creation read
   io.make.mockResolvedValue({ outFile: "new", backupId: "id" });
   io.read.mockReturnValue({ whole: true, current: false, madeTs: 0, files: 4 });
   expect(await run("backup", "create")).toMatch(/compared all 4 files[\s\S]*reading only/);
-  await run("backup", "create", "--out", "other");
-  expect(io.read).toHaveBeenCalledOnce();
+  expect(await run("backup", "create", "--out", "other")).toContain("compared all 4 files");
+  expect(io.read).toHaveBeenCalledTimes(2);
+  io.read.mockReturnValueOnce({ whole: false, wrongPassword: false });
+  expect(await run("backup", "create", "--out", "incomplete")).not.toContain("Backup created");
 });
 
 test("backup open requires a new directory and passes foreign key trust for reading only", async () => {
@@ -176,6 +178,21 @@ test("backup open requires a new directory and passes foreign key trust for read
       trust: { pubkey: { path: file, purposes: ["artifact-seal"] } }
     })
   );
+  expect(process.exitCode).toBe(1);
+  process.exitCode = 0;
+  io.restore.mockResolvedValue({
+    restoredTo: "output",
+    report: { trusted: true },
+    ledger: { ok: false, status: "monitor-key-not-pinned", errors: [] }
+  });
+  expect(await run("backup", "open", file, "--pubkey", file)).toMatch(/records fit together.*key inside the copy[\s\S]*amc trust pin-monitor/);
+  expect(process.exitCode).toBe(0);
+  io.restore.mockResolvedValue({
+    restoredTo: "output", report: { trusted: true }, warnings: ["transparency: invalid signature"],
+    ledger: { ok: false, status: "monitor-key-not-pinned", errors: [] }
+  });
+  expect(await run("backup", "open", file, "--pubkey", file)).toContain("RESTORE_WARNING");
+  expect(process.exitCode).toBe(1);
   io.read.mockReturnValue({ whole: false, wrongPassword: true });
   expect(await run("backup", "try", file)).toContain("not the password");
 });

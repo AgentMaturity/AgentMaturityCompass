@@ -9,8 +9,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
   test.each([false, true])("an owner can review the working rules from an earlier folder (firewall on: %s)", async enabled => {
     const { withStudio } = await import("./withStudio.js");
     const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+    const { initApprovalPolicy } = await import("../../src/approvals/approvalPolicyEngine.js");
     const { addUser } = await import("../../src/auth/authApi.js");
     await withStudio(async (page, base, workspace) => {
+      initApprovalPolicy(workspace);
       if (enabled) writeRuntimeFirewallPolicy({ workspace, mode: "warn" });
       const chat = base + "/console/chat?chat=new";
       await page.setViewportSize({ width: 1440, height: 900 });

@@ -9,6 +9,8 @@ import inquirer from "inquirer";
 import { planTools } from "../../a4/planTools.js";
 import { keptAwayByHooks } from "../../extensions/keptAway.js";
 import { resolveAgentId } from "../../fleet/paths.js";
+import { busyWords, RECORDS_BUSY, recordsBusy } from "../../ledger/recordsBusy.js";
+import { beginSignatureChecks } from "../../ledger/signaturesAhead.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
 import { loadNativeImageFiles } from "../../attachments/nativeImageFiles.js";
@@ -213,10 +215,13 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       host.setUp(folder, "default");
       host.error(SET_UP);
     }
+    // Start while the person enters the passphrase. A continuation may read the whole history immediately after it.
+    const signatures = beginSignatureChecks(folder, true);
     await openKey(folder, person(), () => {
       const kept = openKeptFolder(folder, host.error);
       if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
     });
+    await signatures;
     if (person()) rememberOneQuestion(folder);
     else rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
     const agentId = resolveAgentId(folder);
@@ -263,7 +268,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     await told?.(result, opts.quiet);
     host.exit(exitCode);
   } catch (error) {
-    const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message
+    const refusal = recordsBusy(error) ? busyWords(RECORDS_BUSY) : error instanceof AskRefusal || error instanceof SettingsError ? error.message
       : error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? RECORD_DOES_NOT_CHECK_OUT
       : copies && error instanceof SessionResumeRefused && error.code === "UNSUPPORTED_FORMAT" ? NO_COPY : FAULT;
     // The question may have gone out, so whoever went away meanwhile hears that it ended.

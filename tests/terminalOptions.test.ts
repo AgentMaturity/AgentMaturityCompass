@@ -27,7 +27,6 @@ vi.mock("../src/studio/firmProxy.js", () => ({ proxyHere: io.proxy }));
 vi.mock("inquirer", () => ({ default: { prompt: io.prompt } }));
 vi.mock("../src/cli/initPassphrase.js", () => ({ promptNewSecret: io.secret }));
 vi.mock("../src/ops/backup/copyDesk.js", () => ({ COPY_PASSWORD_LENGTH: 16 }));
-vi.mock("../src/residency/deletionGate.js", () => ({ DeletionDenied: class extends Error {} }));
 const root = process.env.AMC_HOME!,
   code = process.exitCode;
 afterEach(() => {
@@ -127,6 +126,7 @@ test("a copy never prompts a pipe or asks twice when a file supplies its passwor
     expect(await copyPassword()).toBe("sample");
     expect(await newCopyPassword()).toBe("new");
     expect(inspectable(new Error("payload decrypt failed"))).toContain("file is damaged");
+    expect(inspectable(Object.assign(new Error(), { code: "SQLITE_BUSY" }))).toBe("Others work in this folder now. Try again in a minute.");
     expect(inspectable("unavailable")).toBe("unavailable");
   } finally {
     if (tty) Object.defineProperty(process.stdin, "isTTY", tty);

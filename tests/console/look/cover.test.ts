@@ -54,6 +54,26 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(async () => { await browser?.close(); });
 
+  test("Find explains the folder below the chat name and covers both names", () => {
+    const chats = clinic({ folder: true }), title = "Holiday opening hours";
+    const { view } = [...chats.chats.values()].find(chat => chat.view.title === title)!;
+    chats.instead = action => action === "chats/terminal" ? { status: 200, body: { ok: true,
+      data: { chats: [], notes: [], readFolders: { [view.taskId]: "docs" } } } } : undefined;
+    return withChat(browser, async ({ page }) => {
+      await page.locator(".c-list").getByText("Read in docs", { exact: true }).waitFor();
+      for (const covered of [false, true]) {
+        if (covered) await cover(page);
+        await page.locator('[data-act="amc-find"]').click();
+        await page.locator("#find-in").fill("Holiday");
+        const row = page.locator(`#found a[href*="${view.taskId}"]`);
+        await row.waitFor();
+        expect(await row.locator("strong").textContent()).toBe(covered ? "[name]" : title);
+        expect(await row.locator("small").textContent()).toBe(covered ? "Chat · Read in [name]" : "Chat · Read in docs");
+        await page.keyboard.press("Escape");
+      }
+    }, { chats });
+  });
+
   test("a changed name stays covered and the screen reader keeps its unread sign", () =>
     withChat(browser, async ({ page }) => {
       const label = page.locator(".c-open strong").filter({ hasText: "Not read yet:" });

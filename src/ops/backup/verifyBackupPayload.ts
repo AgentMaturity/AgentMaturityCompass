@@ -6,6 +6,27 @@ import { oneLineText } from "../../utils/terminalEscape.js";
 import { DEFAULT_WORKSPACE_ID, workspaceIdFromDirectory } from "../../workspaces/workspaceId.js";
 import type { BackupManifest } from "./backupSchema.js";
 
+export interface CheckedCopy {
+  whole: boolean;
+  summary: string;
+  current: boolean;
+  files: number;
+  madeTs: number;
+}
+
+/** Only after comparing the archive with its signed list. A valid archive can hold part of the records. */
+export function checkedCopy(manifest: BackupManifest, files: ReturnType<typeof readTarGzipFiles>, workspace: string): CheckedCopy {
+  const { missing = 0, excluded = 0 } = manifest.omittedRecordFiles ?? {};
+  const count = (n: number) => `${n} ${n === 1 ? "file" : "files"} named in the records`;
+  let summary = "The copy is whole.";
+  if (missing && excluded) {
+    summary = `Of the files named in the records, ${missing} ${missing === 1 ? "was" : "were"} missing here (see amc verify) and signed copy rules excluded ${excluded}.`;
+  } else if (missing) summary = `This folder was missing ${count(missing)} (see amc verify).`;
+  else if (excluded) summary = `The signed copy rules leave out ${count(excluded)}.`;
+  return { whole: !missing && !excluded, summary, current: verifyControlCheckpoints(files, workspace).length === 0,
+    files: manifest.files.length, madeTs: manifest.createdTs };
+}
+
 export function verifyDecryptedFiles(files: ReturnType<typeof readTarGzipFiles>, manifest: BackupManifest): string[] {
   const errors: string[] = [];
   const paths = new Set(manifest.files.map(row => row.path));

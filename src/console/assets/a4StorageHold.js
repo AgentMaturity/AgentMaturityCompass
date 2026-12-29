@@ -11,8 +11,9 @@ export async function readA4StorageHold(request, projectId, stage, error) {
   if (!isA4StorageHold(error)) throw error;
   const path = `/api/v1/a4/projects/${encodeURIComponent(projectId)}`;
   const stageQuery = STAGES.includes(stage) ? `?stage=${stage}` : "";
+  const signal = AbortSignal.timeout(10_000);
   const [project, readiness, verification] = await Promise.all([
-    request(path), request(`${path}/readiness${stageQuery}`), request(`${path}/verify`)
+    request(path, { signal }), request(`${path}/readiness${stageQuery}`, { signal }), request(`${path}/verify`, { signal })
   ]);
   return render(project, readiness, verification, error);
 }

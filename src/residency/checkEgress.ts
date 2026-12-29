@@ -14,7 +14,7 @@ import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
 import { aiRoute, declaredAiMatches, ownerAi } from "./allowedAis.js";
 import { isDeviceDestination } from "./deviceDestination.js";
-import { addressRefusal, AIS_BROKEN, AIS_UNTRUSTED, OTHER_ADDRESS, placeOf } from "../llm/workspaceAis.js";
+import { addressRefusal, AIS_BROKEN, AIS_UNTRUSTED, OTHER_ADDRESS } from "../llm/workspaceAis.js";
 import { onlyAisRefusal } from "./onlyAis.js";
 import { stubProviderTransport, isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
@@ -163,7 +163,7 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   const destinations = state.registry.destinations.filter(destination => matches(destination, input.channel, url));
   if (destinations.length > 1) return block(input, "destination_unregistered", "destination_match_ambiguous", applicable);
   const destination = destinations[0];
-  if (destination && ownerAi(destination) && !declaredAiMatches(destination, input.providerId, url))
+  if (destination && ownerAi(destination) && !declaredAiMatches(input.workspace, destination, input.providerId, url))
     return block(input, "destination_unregistered", "destination_unregistered", applicable);
   if (destination && isDeviceDestination(destination) && (input.channel !== "provider" ||
     input.url !== ON_DEVICE_ORIGIN + ON_DEVICE_PATH || input.providerId !== "ondevice" || !isReviewedDeviceTransport(transport))) {
@@ -209,8 +209,8 @@ export function networkToolRefused(workspace: string, url: string): boolean {
 
 /** Without the exact address of the chat: the one that counts here. `evaluate` refuses all of them while the file does not check out. */
 function usualUrl(workspace: string, providerId: string): string {
-  const fallback = aiRoute(providerId)?.origin ?? "https://unbound.invalid";
-  try { return aiRoute(providerId) === null ? fallback : placeOf(workspace, providerId)?.baseUrl ?? fallback; } catch { return fallback; }
+  const route = aiRoute(workspace, providerId);
+  return route ? route.baseUrl.replace(/\/?$/, "/") : "https://unbound.invalid";
 }
 
 /** One verified context per answer. An actual send always opens its own current context. */

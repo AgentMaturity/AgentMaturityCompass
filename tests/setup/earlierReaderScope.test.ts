@@ -1,0 +1,161 @@
+import { randomUUID } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import type { ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { Command } from "commander";
+import { afterEach, expect, test, vi } from "vitest";
+import { A4BlobError } from "../../src/a4/a4Blobs.js";
+import { a4Fail, sendA4Error } from "../../src/a4/a4RouterError.js";
+import { A4TransitionPublicationError } from "../../src/a4/a4TransitionSigning.js";
+import { createIncidentStore } from "../../src/incidents/incidentStore.js";
+import { openLedgerConnection } from "../../src/ledger/ledgerConnection.js";
+import { runMigrations } from "../../src/ledger/ledgerSchema.js";
+import { readBoundedSubjectEvidence, subjectSearchDeadline, visitSubjectEvidence } from "../../src/session/subjectSearchHistory.js";
+import { beforeCommandUpdate, readsEarlierWorkspace, withCommandUpdates } from "../../src/setup/updateNotice.js";
+import { isKnownCurrentStore, probeUpdate, updateMark } from "../../src/setup/updateProbe.js";
+import { closeAllSqlitePools } from "../../src/storage/sqlitePool.js";
+import { lockVault } from "../../src/vault/vault.js";
+import { appendSession, checkpointWorkspace } from "../helpers/checkpointWorkspace.js";
+
+const roots: string[] = [];
+afterEach(() => {
+  closeAllSqlitePools();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+function example(signed = false) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "reading-")));
+  roots.push(root);
+  vi.stubEnv("HOME", root);
+  vi.stubEnv("AMC_HOME", join(root, "home"));
+  const workspace = join(root, "workspace"), file = join(workspace, ".amc/evidence.sqlite");
+  if (signed) {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
+    vi.stubEnv("AMC_SESSION_STORE", "sqlite");
+    mkdirSync(workspace);
+    checkpointWorkspace([], workspace);
+    appendSession(workspace, "sample", ["one"]);
+    lockVault(workspace);
+    rmSync(join(workspace, updateMark));
+    // Prepare a different file from the one the fixture writer knows is current.
+    const original = join(root, "signed.sqlite");
+    renameSync(file, original);
+    copyFileSync(original, file);
+  } else mkdirSync(join(workspace, ".amc"), { recursive: true });
+  const db = new Database(file);
+  try {
+    db.pragma("journal_mode = WAL");
+    runMigrations(db);
+    db.exec("DROP INDEX idx_events_session_rowid; DELETE FROM schema_migrations WHERE version=21");
+  } finally { db.close(); }
+  const command = new Command().option("--dry-run").parse(["--dry-run"], { from: "user" });
+  const read = async (operation: () => void) => withCommandUpdates(async () => {
+    await beforeCommandUpdate("retention run", command);
+    operation();
+  });
+  return { read, workspace, file };
+}
+
+test("session search checks the signed history of an earlier folder without creating SQLite side files", async () => {
+  const { workspace, file } = example(true);
+  const before = readFileSync(file);
+  await withCommandUpdates(async () => {
+    await beforeCommandUpdate("session search", new Command());
+    expect(readsEarlierWorkspace(workspace)).toBe(true);
+    const progress = { rowsChecked: 0, sessionsChecked: 0, peakEventRows: null };
+    visitSubjectEvidence(workspace, subjectSearchDeadline(), undefined, progress, () => {});
+    expect(progress.rowsChecked).toBe(2);
+    expect(readBoundedSubjectEvidence(workspace).rows).toHaveLength(2);
+  });
+  expect(readFileSync(file).equals(before)).toBe(true);
+  for (const suffix of ["-wal", "-shm", "-journal"]) expect(existsSync(file + suffix)).toBe(false);
+});
+
+test("a preview shares a private read of committed records and closes it at the command boundary", async () => {
+  const { read, workspace, file } = example();
+  const writer = new Database(file);
+  try {
+    writer.exec("INSERT INTO schema_meta VALUES('a','seen')");
+    const before = readFileSync(file + "-shm");
+    let copy = "";
+    await read(() => {
+      expect(readsEarlierWorkspace(workspace)).toBe(true);
+      const { db } = openLedgerConnection(workspace, { unsignedSignatures: false });
+      try {
+        expect(db.readonly).toBe(true);
+        expect(() => db.exec("BEGIN IMMEDIATE")).toThrow();
+        expect(db.prepare("SELECT value FROM schema_meta WHERE key='a'").pluck().get()).toBe("seen");
+        const incidents = createIncidentStore(db);
+        incidents.initTables();
+        expect(incidents.getIncident("example")).toBeNull();
+        expect(incidents.getIncidentsByAgent("default")).toEqual([]);
+        copy = db.name;
+        expect(copy).not.toBe(file);
+        expect(existsSync(copy)).toBe(true);
+      } finally { db.close(); }
+    });
+    expect(existsSync(copy)).toBe(false);
+    expect(readFileSync(file + "-shm")).toEqual(before);
+  } finally { writer.close(); }
+  expect(readsEarlierWorkspace(workspace)).toBe(false);
+  expect(existsSync(join(workspace, updateMark))).toBe(false);
+  const notice = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const writerAfter = openLedgerConnection(workspace, { unsignedSignatures: true });
+  try { expect(writerAfter.db.readonly).toBe(false); }
+  finally { writerAfter.lease!.release(); }
+  expect(notice).toHaveBeenCalledWith(expect.stringContaining("amc backup create"));
+  expect(readFileSync(join(workspace, updateMark), "utf8")).toBe("done\n");
+  expect(probeUpdate(workspace, false).store).toBe("current");
+  expect(isKnownCurrentStore(workspace)).toBe(true);
+  await read(() => expect(readsEarlierWorkspace(workspace)).toBe(false));
+});
+
+test("a preview that needs to record an event stops and gives the two commands", async () => {
+  const { workspace, read, file } = example();
+  const before = readFileSync(file);
+  expect(isKnownCurrentStore(workspace)).toBe(false);
+  await expect(read(() => {
+    const { db } = openLedgerConnection(workspace, { unsignedSignatures: false });
+    try { db.prepare("INSERT INTO schema_meta VALUES('test','record')").run(); }
+    finally { db.close(); }
+  })).rejects.toThrow(/Nothing changed[\s\S]*amc backup create[\s\S]*amc up/);
+  await expect(read(() => openLedgerConnection(workspace, { existingOnly: true, unsignedSignatures: false }))).rejects.toThrow("Nothing changed");
+  await expect(read(() => { throw new Error("unrelated"); })).rejects.toThrow("unrelated");
+  expect(readFileSync(file).equals(before)).toBe(true);
+  expect(existsSync(join(workspace, updateMark))).toBe(false);
+  writeFileSync(file + "-journal", "busy");
+  await expect(read(() => readsEarlierWorkspace(workspace))).rejects.toThrow("could not check");
+});
+
+test("local A4 commands explain an update and keep other refusals distinct", async () => {
+  const { workspace, read } = example();
+  const answer = (error: unknown) => {
+    let status = 0, body = "";
+    sendA4Error({ writeHead(code: number) { status = code; }, end(value: string) { body = value; } } as unknown as ServerResponse, error, "project");
+    return { status, ...JSON.parse(body) as { code: string; error: string; detail?: unknown } };
+  };
+  const missing = new Database.SqliteError("no such table: a4_projects", "SQLITE_ERROR");
+  await read(() => {
+    expect(readsEarlierWorkspace(workspace)).toBe(true);
+    expect(answer(missing)).toMatchObject({ status: 409, code: "UPDATE_REQUIRED", error: expect.stringContaining("amc backup create") });
+    expect(answer(new Error("vault locked"))).toMatchObject({ status: 423, code: "A4_VAULT_LOCKED" });
+    expect(answer(new Error("blocked in agent mode"))).toMatchObject({ status: 403, code: "AGENT_MODE" });
+    for (const [code, status] of [["VAULT_LOCKED", 423], ["SECRET_SCAN_REFUSED", 400], ["BLOB_MISSING", 409]] as const) {
+      expect(answer(new A4BlobError(code, "refused"))).toMatchObject({ status, code });
+    }
+    expect(answer(a4Fail(409, "A4_INTEGRITY_FAILED", "refused", ["private"])).detail).toEqual({
+      status: "BLOCKED", reasonCodes: ["A4_INTEGRITY_FAILED"]
+    });
+    expect(answer(a4Fail(409, "A4_STALE_HEAD", "read again", 3))).toMatchObject({ head: 3, diff: "/api/v1/a4/projects/project/transitions" });
+    const progress = { signCalls: 1, signatures: 1, lockAttempts: 1, lockEntered: 1, lockReturned: 0, nativeEntered: 0, nativeReturned: 0 };
+    const gate = a4Fail(409, "A4_NOT_READY", "check first", { reasonCodes: ["missing"], items: [], private: true });
+    expect(answer(new A4TransitionPublicationError(progress, gate)).detail).toEqual({ progress, completed: false, reasonCodes: ["missing"], items: [] });
+    expect(answer(new A4TransitionPublicationError(progress, new Error("other"))).detail).toEqual({ progress, completed: false });
+  });
+  expect(answer(missing)).toMatchObject({ status: 500, code: "A4_INTERNAL" });
+  expect(answer(missing).error).not.toContain("a4_projects");
+});

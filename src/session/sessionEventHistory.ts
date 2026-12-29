@@ -1,6 +1,7 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { evidenceWithOpenedMetadata, MalformedStoredMetadata } from "../ledger/encryption/ledgerCipher.js";
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
+import { openEvidenceReader } from "../ledger/ledgerConnection.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
@@ -226,7 +227,7 @@ function withSqliteSnapshotRows<T>(workspace: string, limits: SnapshotLimits, re
   const path = join(workspace, ".amc", "evidence.sqlite");
   const files = ["", "-wal", "-journal", "-shm"].map(suffix => path + suffix);
   admitFileSizes(files, limits.maxFileBytes);
-  const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 100 });
+  const db = openEvidenceReader(workspace, 100);
   try {
     return db.transaction(() => {
       // The first SELECT establishes the read snapshot before either stream is visited.
@@ -401,7 +402,7 @@ export function loadBoundedSessionEventHistory(options: SessionEventHistoryOptio
 function readLimitedSqliteHistory(workspace: string, limits: SqliteReadLimit) {
   const path = join(workspace, ".amc", "evidence.sqlite");
   const files = ["", "-wal", "-journal"].map(suffix => path + suffix);
-  const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 100 });
+  const db = openEvidenceReader(workspace, 100);
   try {
     return db.transaction(() => {
       db.prepare("SELECT 1 FROM evidence_events LIMIT 1").get(); // Start the read snapshot before checking its files.

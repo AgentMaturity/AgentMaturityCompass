@@ -15,7 +15,7 @@ export function aiReviewWorkspace(ais: AiDeclaration[] = []): Team {
   initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1",
     profile: { path, storageUrl: "https://workspace.invalid/evidence" },
     destinations: [{ destinationId: "a4-local", match: { hosts: ["workspace.invalid"], pathPrefixes: ["/evidence"] },
-      channels: ["storage"], region: { jurisdiction: "US", code: "local-sqlite" }, transferBasis: null }, ...aiDestinations(ais, "US", [])],
+      channels: ["storage"], region: { jurisdiction: "US", code: "local-sqlite" }, transferBasis: null }, ...aiDestinations(ais, "US", [], workspace)],
     rules: [{ ruleId: "a4-local-only", controlId: "L0-DAT-04", appliesTo: { dataClasses: ["customer_financial"], jurisdictions: ["US"] },
       allowedJurisdictions: ["US"], acceptsTransferBasis: false }]
   });

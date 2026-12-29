@@ -333,6 +333,9 @@ test("Score gives the checked question with no record and leaves key confirmatio
   const confirm = await chooseStep("score", { command: "trust pin-monitor" });
   expect(confirm.amc).not.toHaveBeenCalled();
   expect(confirm.words).toMatch(/compare[\s\S]*amc trust pin-monitor/i);
+  expect(confirm.words).toContain("number saved outside this folder");
+  expect(confirm.words).toContain("ask the owner");
+  expect(confirm.words).toContain("AMC accepts only records signed with this key");
 });
 
 test("Enforce uses the rules of this chat and Shield points to its AI chooser", async () => {

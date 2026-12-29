@@ -21,10 +21,10 @@ type Plan = z.infer<typeof planSchema>;
 
 export interface PlanState {
   readonly every: Plan["every"]; readonly keep: number; readonly nextTs: number;
-  /** Why the last try did not work, until one does. Kept only while AMC runs: it tries again after each start. */
+  readonly last?: { readonly ts: number; readonly summary: string };
   readonly failed: { readonly ts: number; readonly why: string } | null;
 }
-const failures = new Map<string, NonNullable<PlanState["failed"]>>(); // By the real path of the workspace.
+const attempts = new Map<string, Pick<PlanState, "failed" | "last">>(); // Only while AMC runs, by real workspace path.
 
 const locked = (error: unknown): unknown =>
   isVaultLockedError(error) ? new StepRefusal(409, "VAULT_LOCKED", `AMC is locked. An owner opens it with the passphrase. ${NOTHING}`) : error;
@@ -40,7 +40,7 @@ const nextOf = (workspace: string, { every }: Plan): number => (ownCopies(worksp
 export function planState(workspace: string): PlanState | null | "locked" {
   let plan: Plan | null;
   try { plan = read(workspace); } catch (error) { if (isVaultLockedError(error)) return "locked"; throw error; }
-  return plan && { every: plan.every, keep: plan.keep, nextTs: Math.max(Date.now(), nextOf(workspace, plan)), failed: failures.get(realpathSync(workspace)) ?? null };
+  return plan && { every: plan.every, keep: plan.keep, nextTs: Math.max(Date.now(), nextOf(workspace, plan)), failed: null, ...attempts.get(realpathSync(workspace)) };
 }
 
 /** The first copy follows within ten minutes. */
@@ -48,7 +48,7 @@ export function setPlan(workspace: string, plan: Plan, userId: string): void {
   const password = assertCopyPassword(plan.password, NOTHING);
   try {
     setVaultSecret(workspace, SECRET, JSON.stringify({ ...plan, password }));
-    failures.delete(realpathSync(workspace));
+    attempts.delete(realpathSync(workspace));
     appendOpsAuditEvent({ workspace, auditType: "COPY_PLAN_SET", payload: { every: plan.every, keep: plan.keep, ownerUserId: userId } });
   } catch (error) { throw locked(error); }
 }
@@ -57,7 +57,7 @@ export function setPlan(workspace: string, plan: Plan, userId: string): void {
 export function endPlan(workspace: string, userId: string): void {
   try {
     if (!deleteVaultSecret(workspace, SECRET)) return;
-    failures.delete(realpathSync(workspace));
+    attempts.delete(realpathSync(workspace));
     appendOpsAuditEvent({ workspace, auditType: "COPY_PLAN_ENDED", payload: { ownerUserId: userId } });
   } catch (error) { throw locked(error); }
 }
@@ -71,18 +71,21 @@ function tidy(workspace: string, keep: number): void {
 }
 
 async function look(workspace: string): Promise<void> {
-  const failed = failures.get(workspace);
+  const failed = attempts.get(workspace)?.failed;
   if (failed && Date.now() - failed.ts < AFTER_A_FAILURE) return;
+  let last: PlanState["last"];
   try {
     const plan = read(workspace);
     if (!plan || nextOf(workspace, plan) > Date.now()) return;
-    await makeCopy(workspace, plan.password, true);
-    failures.delete(workspace);
+    const made = await makeCopy(workspace, plan.password, true);
+    last = { ts: made.madeTs, summary: made.summary };
+    attempts.set(workspace, { failed: null, last });
     // Only after a new one was read back. A hold keeps the old ones as well, and that is no failure.
     try { tidy(workspace, plan.keep); } catch (error) { if (!(error instanceof DeletionDenied)) throw error; }
   } catch (error) {
     if (isVaultLockedError(error)) return; // The page says that AMC is locked.
-    failures.set(workspace, { ts: Date.now(), why: error instanceof StepRefusal ? error.message : "AMC could not tidy up the older copies." });
+    const why = error instanceof StepRefusal ? error.message : last ? "AMC could not tidy up the older copies." : "AMC could not make the planned copy.";
+    attempts.set(workspace, { ...(last && { last }), failed: { ts: Date.now(), why } });
   }
 }
 

@@ -101,6 +101,20 @@ test("custom numbers and both routes are checked before writing", () => {
   expect(problem(live, "modelAllowlist", { ...live.values, productionRoutes: [] })).toContain("route");
 });
 
+test("Setup offers an AI at the owner's address and a connection link when there is no real choice", () => {
+  const lmstudio = { id: "lmstudio", local: true, address: "127.0.0.1:19992", credential: null };
+  const show = (providers: object[]) => String(renderPart({ ...setup, providers, part: "setup", name: "Reader",
+    project: { agentId: "reader" }, owner: true, mayChange: true, history: [], current: "providers",
+    edits: { providers: { providers: "" } } }));
+  const page = show([lmstudio]);
+  expect(page).toContain('data-val="lmstudio:"');
+  expect(page).not.toMatch(/No AI is connected yet|Connect one/);
+  expect(show([{ id: "stub" }])).toContain("No AI is connected yet.");
+  const moved = show([{ ...lmstudio, refused: "rules", addressChange: "An owner can renew the list." }]);
+  expect(moved).toContain("Open House rules");
+  expect(moved).not.toMatch(/data-val="lmstudio:"|Connect one/);
+});
+
 test("Setup selects the usual chat AI first and leaves the custom model field closed", () => {
   const start = { ais: [{ provider: "ollama", model: "mine" }, { provider: "openai", model: "sample" }] };
   const state = { ...setup, start, providers: [...setup.providers, { id: "ollama", local: true }], part: "setup", name: "Reader",

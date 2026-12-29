@@ -4,6 +4,7 @@ import { openWays } from "../look/parts/ways.js";
 import { forNew, remember } from "./ais.js";
 import { ask, question } from "./ask.js";
 import { field } from "./bar.js";
+import { takeRules } from "./flow.js";
 import { helperGroup } from "./programView.js";
 import { take } from "./menus.js";
 import { options } from "./server.js";
@@ -11,7 +12,7 @@ import { options } from "./server.js";
 /** What AMC can do now. Another window may have connected an AI meanwhile. */
 async function lookAgain(api) {
   const can = await options();
-  api.set({ can });
+  takeRules(api, can);
   return can;
 }
 

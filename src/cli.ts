@@ -2,7 +2,7 @@
 import { readFileBounded } from "./utils/boundedRead.js";
 import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import "./storage/nativeGuard.js";
-import { beforeCommandUpdate } from "./setup/updateNotice.js";
+import { beforeCommandUpdate, withCommandUpdates, readsEarlierWorkspace } from "./setup/updateNotice.js";
 import { questionHasCome } from "./setup/nativeChatNextRun.js";
 import { signaturesFor } from "./ledger/signaturesAhead.js";
 import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
@@ -2200,6 +2200,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     }
   }
   if (readsBackupSource(path, commandRoot) || (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined)) return;
+  if (readsEarlierWorkspace(commandRoot)) return;
   if (path === "residency-policy" && (actionCommand.opts<{ list: boolean }>().list || !actionCommand.opts<{ region?: string }>().region)) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
     || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
@@ -3706,13 +3707,13 @@ program
       return;
     }
     const simple = opts.baseline !== false && !program.opts().json && linkTerminal(workspace);
-    if (simple) process.stdout.write(STARTING + "\n");
     // CLI-10: a running AMC needs no passphrase from this command; say so before any vault question.
     const running = studioStatus(workspace);
     if (running.running && running.state) {
       if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, running.state);
       if (running.state.localDemoDigest) throw new Error("The local demo is running. Use amc up --demo to return or amc down to stop it before opening Studio.");
       if (running.state.catalogRecovery) return console.log(catalogRecoveryMessage(running.state));
+      if (simple) process.stdout.write("AMC is already running in this folder.\n");
       const linked = await chatAtTerminal(workspace);
       if (linked && process.env.AMC_OPEN_CHAT === "1") return;
       if (!linked && simple) return;
@@ -3720,6 +3721,7 @@ program
       if (!linked) await offerMonitorPin(workspace, false, true);
       return;
     }
+    if (simple) process.stdout.write(STARTING + "\n");
     const typedPassphrase = await ensureUpVaultPassphrase(workspace, opts.remember !== false, simple);
     if (catalogRecoveryHead(workspace, "127.0.0.1", false)) {
       const listener = await startStudioDaemon(workspace, { remember: opts.remember !== false });
@@ -3818,13 +3820,11 @@ program
       if (state.untrustedConfig) process.stderr.write("AMC could not check some signed settings. Type amc doctor.\n");
       return;
     }
-    const hasLatestRun = await printUpSummary(workspace, state, linked, false);
+    const baseline = !simple && opts.baseline !== false;
+    const hasLatestRun = await printUpSummary(workspace, state, linked, false, baseline);
     if (simple) return;
     await runFirstBaselineIfNeeded({
-      workspace,
-      agentId: state.currentAgent,
-      hasLatestRun,
-      baseline: opts.baseline !== false,
+      workspace, agentId: state.currentAgent, hasLatestRun, baseline,
       ensureInstantWorkspace
     });
     await finishUp(workspace, `http://${state.host}:${state.apiPort}/console`, typedPassphrase, linked);
@@ -23685,9 +23685,9 @@ if (isTopLevelHelpRequest(process.argv)) {
 // The root action reports an unknown command itself; commander's default would refuse its token as "too many
 // arguments" first. Set last, so no subcommand inherits it (commander copies the setting when a command is created).
 program.allowExcessArguments(true);
-program.parseAsync(process.argv).catch(async (error: unknown) => {
+withCommandUpdates(() => program.parseAsync(process.argv)).catch(async (error: unknown) => {
   if (!mayAsk || !await opensAfterRefusal(error, mayAsk.workspace, mayAsk.path)) throw error;
-  await program.parseAsync(process.argv);
+  await withCommandUpdates(() => program.parseAsync(process.argv));
 }).catch((error: unknown) => {
   const message = normalizeCliErrorMessage(error);
   const unknownToken = parseUnknownCommandToken(message);

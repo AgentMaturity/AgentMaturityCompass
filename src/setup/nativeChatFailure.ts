@@ -1,4 +1,5 @@
 /** Why an answer of the terminal chat did not come, for the person who asked. */
+import { BUSY_AT_START, busyWords, RECORDS_BUSY } from "../ledger/recordsBusy.js";
 import { nativeFailureGuidance, renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { aiWords, recordedAiFailure, type AiCode } from "../llm/aiFailures.js";
@@ -21,6 +22,7 @@ const HERE: Partial<Record<AiCode, string>> = {
  * no reason. The record keeps every failed try, also one before the fault that ended the turn, so `ended` counts more.
  */
 export function whyNoAnswer(summary: NativeChatChildSummary, turn: number | undefined, ended: string | null): string | null {
+  if (ended === RECORDS_BUSY || ended === BUSY_AT_START) return busyWords(ended);
   const row = Array.isArray(summary.diagnostics) ? (summary.diagnostics as unknown[]).filter(one => field(one, "turn") === turn && (ended === null || field(field(one, "guidance"), "code") === ended)).at(-1) : undefined;
   if (row === undefined) return null;
   const named = field(row, "guidance"), { code, summary: what, nextAction } = nativeFailureGuidance(field(named, "code"), field(named, "httpStatus"));
