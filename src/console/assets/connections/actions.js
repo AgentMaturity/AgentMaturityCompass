@@ -11,6 +11,7 @@ import { changeActs } from "./change.js";
 import { healthOf } from "./data.js";
 import { placeActs } from "./places.js";
 import { addActs } from "./serverAdd.js";
+import { manyActs } from "./serverMany.js";
 import { serverActs } from "./servers.js";
 import { passActs } from "./passes.js";
 import { askActs } from "./program.js";
@@ -134,7 +135,7 @@ async function nameIt(id,form,api) {
 }
 
 export const acts = {
-  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...placeActs, ...passActs, ...askActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
+  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...manyActs, ...placeActs, ...passActs, ...askActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;

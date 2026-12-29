@@ -19,7 +19,7 @@ import type { ActionClass } from "../types.js";
 import { mcpEntriesIn, planned } from "./mcpAddLine.js";
 import { changesSinceYes } from "./mcpWords.js";
 import { earlierYes, hasHiddenCharacters, KIND_WORDS, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, pagesBefore, pagesOf, pagesWarning, savedStart, shownServerText, withPages, type McpAddSelection, type McpKindHere, type McpToolSays } from "./mcpAddReview.js";
-import { mcpFullPlaces } from "./mcpExecutablePin.js";
+import { indirectLauncher, mcpFullPlaces } from "./mcpExecutablePin.js";
 import { mcpConfigForEveryFolder, prepareMcpYes, sameMcpReview, standingMcpYes, type McpReviewTarget, type McpToolsRead, type McpYes } from "./mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "./mcpScopes.js";
 import { nativeMcpToolName, type NativeMcpCatalogTool } from "./nativeMcpClient.js";
@@ -126,6 +126,8 @@ export async function planShown({ target, keys, again }: McpLook) {
   const { config } = target, store = keys.length === 0 ? undefined : mcpKeyStore(target.workspace);
   try {
     return { name: `${target.scope}:${config.server.id}`, id: config.server.id, scope: target.scope, saved: again !== undefined, runs: place(mcpConfigForEveryFolder(config, target.workspace)),
+      // Known by its name alone. A program that shows it only at its start says so then.
+      ...(config.server.transport !== "streamable-http" && !target.allowUnpinned && indirectLauncher(config.server.command, config.server.args ?? []) !== undefined ? { fetches: true } : {}),
       keys: keys.map(({ name, ref }) => ({ name: seen(name), saved: store!.describe(credentialRef(ref)).configured === true, ...(again ? { ref } : {}) })) };
   } finally { await store?.close(); }
 }

@@ -794,6 +794,7 @@
 .l-page .facts dd { overflow-wrap:anywhere; }
 .l-page>.seg { width:fit-content; max-width:100%; flex-wrap:wrap; border-radius:26px; }
 .l-tools+p { margin-top:22px; }
+.l-page section.block>h2+.btn { margin-top:14px; }
 @media (max-width:980px) {
   .l-page .l-tool { grid-template-columns:minmax(0,1fr); }
 }

@@ -173,6 +173,8 @@ What comes back is somebody else's text. It goes to the AI between AMC's marks, 
 
 **Look at its tools** on the page of a saved server goes the same way, for example after a change or in another folder. A server that is saved for you and did not change can only be allowed with the same tools. To allow others, remove it and add it again.
 
+**Several at once.** When two or more saved programs wait for your look, **Tool programs** has a button for all of them, for example **Look at all 4**. The page shows what each one starts. Tick the ones to start and write your password once. Then all their tools stand on one page, each with a tick, and **Allow these tools** signs each program with its own tools. A program that needs a key or a sign-in first has a button of its own there. One press takes at most ten programs.
+
 What the page sends in a later step is a random word, never the program or its arguments again. The word is good for ten minutes, for one person, one folder and one use. So a second press, another tab or a changed page cannot start or save anything else than what you saw. A key is in no answer, record or address. The signed record gets a row with your name before a key is saved, before the start, and before the yes, with the tools and their classes.
 
 The addresses behind the page are `POST /api/v1/mcp/servers/text`, `/plan`, `/key`, `/look` and `/allow`.
