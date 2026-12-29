@@ -1,11 +1,8 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { handoffDraftRun, writeHandoffDraft } from "../../session/handoffDraft.js";
 import { handoffFlags } from "../../session/handoffNote.js";
-import { notesOfAmc } from "../../session/memoryParts.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
-import { loadSessionEventHistory } from "../../session/sessionEventHistory.js";
 import { isClosedPath } from "../../toolhub/closedPaths.js";
 import { readContained } from "../../utils/containedFs.js";
 import { toErrorMessage } from "../../utils/errors.js";
@@ -18,6 +15,7 @@ import { droppedPath } from "../nativeChatFiles.js";
 import { attachMentionedFiles, readBounded } from "../nativeChatInput.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { size } from "./context.js";
+import { chatParts, type ChatPart } from "./parts.js";
 
 /** Below this a short form in six parts saves nothing. */
 const LITTLE = 4000;
@@ -26,23 +24,17 @@ const DRAFT = /^\.amc[\\/]handoff[\\/][^\\/]+\.md$/;
 const NOTHING = "Nothing was changed.";
 const byHand = "Write it yourself and use /compact @file.md.";
 
-/** The ids of AMC's own notes to the AI. Null when the rows of this chat cannot be opened. */
-function notesIn(workspace: string, sessionId: string): ReadonlySet<unknown> | null {
-  try { return notesOfAmc(loadSessionEventHistory({ workspace, sessionId }).events.map(row => evidenceWithOpenedMetadata(workspace, row))); }
-  catch { return null; }
-}
-
 /**
- * One part of the chat as a line: its number, which the next question takes, what it is, and how large it is. A part that a
- * person shortened holds the words of that person. Its source is another row, so it is no note of AMC.
+ * One part of the chat as a line: its number, which the next question takes, what it is, how large it is, and how it begins.
+ * A part that a person shortened holds the words of that person. Its source is another row, so it is no note of AMC.
  */
-function partLine(part: unknown, number: number, notes: ReadonlySet<unknown> | null): string {
-  const { sourceEventId: source, role, kind, bytes } = (part ?? {}) as Record<string, unknown>;
-  const written = notes === null ? "Message to the AI" : notes.has(source) ? "Note from AMC" : "Your message";
+function partLine(part: unknown, number: number, parts: ReadonlyMap<unknown, ChatPart> | null): string {
+  const { sourceEventId: source, role, kind, bytes } = (part ?? {}) as Record<string, unknown>, own = parts?.get(source);
+  const written = own === undefined ? "Message to the AI" : own.ofAmc ? "Note from AMC" : "Your message";
   const what = kind === "image" ? "Picture" : kind === "audio" ? "Sound" : kind === "tool_use" ? "Step" : kind === "tool_result" ? "Result of a step"
     : kind === "thinking" ? "Thinking" : role === "system" ? "Instructions" : role === "user" ? written : role === "assistant" ? "Answer" : "Part";
   const large = typeof bytes === "number" ? size(bytes) : bytes === null ? "not kept any more" : "";
-  return `  ${String(number).padStart(3)}  ${what.padEnd(18)}${large}`.trimEnd();
+  return `  ${String(number).padStart(3)}  ${what.padEnd(18)}${large.padEnd(12)}${own?.begins ?? ""}`.trimEnd();
 }
 
 /** The numbers in "3-6", "3, 4" or "5". Null when they are no numbers of the list that stand next to each other. */
@@ -116,8 +108,9 @@ async function parts(chat: ChatCommandView, sessionId: string): Promise<void> {
     ids = plan.entries.map(part => (part as { originEventId?: unknown } | null)?.originEventId);
     if (!ids.every(id => typeof id === "string")) throw new Error("Invalid compaction listing");
     say("The parts of this chat in their order, with their size. Your own short form can take the place of some of them.");
-    const notes = notesIn(workspace, sessionId);
-    plan.entries.map((part, at) => partLine(part, at + 1, notes)).forEach(log);
+    let known: ReadonlyMap<unknown, ChatPart> | null = null;
+    try { known = chatParts(workspace, sessionId); } catch { /* the list says less then */ }
+    plan.entries.map((part, at) => partLine(part, at + 1, known)).forEach(log);
   } catch { error("AMC cannot read the parts of this chat. Nothing was changed."); return; }
   let numbers: readonly number[] | null = null;
   while (numbers === null) {

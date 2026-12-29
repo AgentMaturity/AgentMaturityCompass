@@ -1,5 +1,4 @@
 import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
-import { notesOfAmc } from "../../session/memoryParts.js";
 import { foldSurfaceEntries } from "../../session/surfaceProjection.js";
 import { inspectSessionCompaction } from "../../session/sessionCompactionWorkflow.js";
 import { readNativeSessionEvents } from "../../session/readNativeSessionEvents.js";
@@ -7,6 +6,7 @@ import type { EvidenceEvent } from "../../types.js";
 import { callTarget } from "../nativeInteractiveResults.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
+import { chatParts } from "./parts.js";
 
 const GROUPS = ["Instructions and notes", "Your messages", "Answers", "Steps and their results", "Pictures and sound"] as const;
 type Entry = Pick<ReturnType<typeof foldSurfaceEntries>[number], "role"> & { readonly kind: string; readonly bytes: number | null };
@@ -40,7 +40,7 @@ export const context: ChatCommand = {
   async run(_, { workspace, sessionId, log, say, own }) {
     const { entries } = inspectSessionCompaction(workspace, sessionId!), rows = new Map(readNativeSessionEvents(workspace, sessionId!).map(row => [row.id, evidenceWithOpenedMetadata(workspace, row)]));
     // What AMC itself wrote to the AI has the role of the person. It counts with the instructions, as on the page.
-    const notes = notesOfAmc([...rows.values()]), parts = shares(entries.map(entry => notes.has(entry.sourceEventId) ? { ...entry, role: "system" as const } : entry));
+    const known = chatParts(workspace, sessionId!), parts = shares(entries.map(entry => known.get(entry.sourceEventId)?.ofAmc === true ? { ...entry, role: "system" as const } : entry));
     if (parts.every(part => part === 0)) { say("There is nothing in this chat yet."); return; }
     say("What the AI reads with your next question:");
     GROUPS.forEach((name, at) => { log(`  ${name.padEnd(24)}${"█".repeat(Math.round(parts[at]! / 5)).padEnd(20, "░")} ${String(parts[at]).padStart(3)}%`); });
