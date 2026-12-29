@@ -33,5 +33,5 @@ export const LOOKING: readonly string[] = ["ls", "ls -la", "pwd", "git status", 
 export const onlyLookedBy = (rule: unknown): boolean => typeof rule === "string" && rule.split(", ").every((one) => one === LOOKS || LOOKING.includes(one));
 /** Git starts programs that the settings of a Git folder name, also of one inside this folder. A line that ran without a question gets these settings, which win over each file, so that it only looks. */
 const QUIET = [["core.fsmonitor", "false"], ["core.hooksPath", "/dev/null"], ["diff.ignoreSubmodules", "all"], ["log.showSignature", "false"], ["format.pretty", "medium"]] as const;
-const QUIET_GIT: Readonly<Record<string, string>> = { GIT_NO_LAZY_FETCH: "1", GIT_CONFIG_COUNT: String(QUIET.length), ...Object.fromEntries(QUIET.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])) };
+const QUIET_GIT: Readonly<Record<string, string>> = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_CONFIG_COUNT: String(QUIET.length), ...Object.fromEntries(QUIET.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])) };
 export const gitForLooking = (rule: string | undefined): Readonly<Record<string, string>> => onlyLookedBy(rule) ? QUIET_GIT : {};
