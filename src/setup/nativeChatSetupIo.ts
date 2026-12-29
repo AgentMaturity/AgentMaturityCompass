@@ -61,7 +61,7 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
     storeCredential,
     modelFamilies: workspaceModelFamilies,
     usual: usualAis,
-    choose: async (options) => {
+    choose: async (options, asks) => {
       const { workspace } = options, find = (): LocalCredentialsService => openStore({ projectDir: workspace, home: options.credentialsHome, file: options.credentialsFile, allowLocked: true });
       if (options.credential !== undefined && options.credential !== nativeRouteDefaults(options.provider ?? "")?.defaultCredentialRef) return "type";
       let store: LocalCredentialsService | null = null;
@@ -81,7 +81,7 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
             store = find(); // it read the keys when it was opened
             return true;
           }
-        }, options.provider, options.baseUrl);
+        }, options.provider, options.baseUrl, asks);
         if (chosen !== null && chosen !== "type" && chosen.baseUrl !== undefined && chosen.baseUrl !== usualBase(chosen.provider))
           log(`To keep this address for the folder, type once: ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "models", "address", chosen.provider, chosen.baseUrl, "--yes"] })}`);
         return chosen;

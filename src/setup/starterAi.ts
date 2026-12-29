@@ -159,8 +159,9 @@ async function fromAddress(ask: StarterAsk, local: readonly Local[]): Promise<Ch
 /**
  * The AI of the last chat answers again without a question while it can; /model and --ai take another. `type`: AMC asks for the names, as somebody wants who knows them. Null: the person leaves.
  * @param address where the person says that an AI answers (--base-url)
+ * @param asks the person wants the list (/model), also where the last AI can answer
  */
-export async function chooseAi(ask: StarterAsk, company?: string, address?: string): Promise<ChosenAi | typeof TYPE_IT | null> {
+export async function chooseAi(ask: StarterAsk, company?: string, address?: string, asks = false): Promise<ChosenAi | typeof TYPE_IT | null> {
   const sayClosed = (): void => { if (ask.closed !== undefined) ask.log(ask.closed); };
   const known = AI_COMPANIES.find(({ id }) => id === company)?.id, program = STUDIO_LOCAL_PROVIDERS.find(id => id === company);
   // Looked up without asking a password program: only the AI that is chosen needs its key.
@@ -183,7 +184,7 @@ export async function chooseAi(ask: StarterAsk, company?: string, address?: stri
   }
   const allowed = AI_COMPANIES.filter(({ id }) => !refused.has(id)), last = lastAi(ask, refused);
   const [there, usual] = await Promise.all([lastPlace(ask, last, local), aisHere(ask.workspace, local)]), here = [...there ?? [], ...usual];
-  if (last !== null && last.at === undefined && (here.some(({ provider, models }) => provider === last.ai.provider && models.some(({ id }) => id === last.ai.model)) || allowed.some(({ id }) => id === last.ai.provider && hasKey(id)))) return last.ai;
+  if (!asks && last !== null && last.at === undefined && (here.some(({ provider, models }) => provider === last.ai.provider && models.some(({ id }) => id === last.ai.model)) || allowed.some(({ id }) => id === last.ai.provider && hasKey(id)))) return last.ai;
   sayClosed();
   const quiet = there === null || (last?.at === undefined ? usual : there).some(({ provider }) => provider === last?.ai.provider) ? undefined : local.find(id => id === last?.ai.provider);
   if (last !== null && quiet !== undefined) ask.log(`${escapeTerminalControls(last.ai.model)} answered in your last chat here, but not now. Start ${aiName(quiet)}${last.at === undefined ? "" : ` at ${hostOf({ baseUrl: last.at })}`} and try again, or choose another AI.`);
