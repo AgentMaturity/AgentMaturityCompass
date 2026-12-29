@@ -71,7 +71,7 @@ import { appendOpsAuditEvent } from "../ops/audit.js";
 import { createChatEvery } from "./nativeChatEvery.js"; import { chatOffers } from "./nativeChatOffers.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions, searchQuestionsInLines } from "./nativeChatHistory.js";
-import { editWords } from "./nativeChatEditor.js";
+import { editWords } from "./nativeChatEditor.js"; import { commandRows } from "./nativeChatMenu.js";
 import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
 import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
 import { receiptOf } from "./nativeChatReceipt.js";
@@ -171,7 +171,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
   const clipboard = createChatClipboard(), box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
-    completes: extras.completes, picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); }, steps: () => { chatDisplay.aside(() => { stepsKey(cwd, (child === null ? null : chatDisplay.record()) ?? chatId()).forEach(line => { plainIo.log(line); }); }); },
+    completes: extras.completes, offers: () => plain ? [] : [...commandRows(CHAT_COMMANDS), ...extras.rows()], picture: droppedPicture, clipboard: clipboard.picture, nextWay: () => { nextWay(); }, thoughts: () => { toggleThoughts(); }, steps: () => { chatDisplay.aside(() => { stepsKey(cwd, (child === null ? null : chatDisplay.record()) ?? chatId()).forEach(line => { plainIo.log(line); }); }); },
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
     writing: () => !asks.waits() ? "between" : asksMessage ? "message" : null,

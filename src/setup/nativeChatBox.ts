@@ -1,5 +1,6 @@
 import type { Interface } from "node:readline";
 import type { EditedWords } from "./nativeChatEditor.js";
+import { createChatMenu, type MenuRow } from "./nativeChatMenu.js";
 import { TERMINAL_CONTROLS } from "../utils/terminalEscape.js";
 import { asKnown, createVimKeys, type ChatKeys, type Key } from "./nativeChatKeys.js";
 
@@ -66,7 +67,7 @@ export interface ChatBox {
 
 export interface ChatBoxOptions {
   readonly terminal: Interface;
-  readonly output: { write(text: string): unknown };
+  readonly output: { write(text: string): unknown; readonly columns?: number; readonly rows?: number };
   /** Lets every key through at once, or gives the terminal back as other programs expect it. */
   readonly setRaw: (on: boolean) => void;
   /**
@@ -94,6 +95,8 @@ export interface ChatBoxOptions {
   readonly clipboard: () => { readonly path: string; readonly name: string } | string;
   /** Whether Tab has something to add behind these words. */
   readonly completes: (words: string) => boolean;
+  /** What can stand behind a / here, for the list under the line. */
+  readonly offers: () => readonly MenuRow[];
   readonly say: (line: string) => void;
   /** Shows or hides what the AI thinks. */
   readonly thoughts: () => void;
@@ -117,7 +120,7 @@ interface Part {
 }
 
 /** A message of several lines, pasting, and the way back to earlier questions, in the line editor that the chat has. */
-export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, clipboard, completes, say, thoughts, steps, nextWay, keys: readKeys }: ChatBoxOptions): ChatBox {
+export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, clipboard, completes, offers, say, thoughts, steps, nextWay, keys: readKeys }: ChatBoxOptions): ChatBox {
   const editor = terminal as unknown as Editor;
   // A terminal that cannot move its cursor (TERM=dumb) cannot draw several lines either.
   const base = process.env.TERM === "dumb" ? undefined : editor._ttyWrite?.bind(terminal);
@@ -145,6 +148,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   const unfold = (line: string): string => pasted.reduce((words, one) => one.folded && one.as !== "picture" ? words.replace(one.shown, () => one.text) : words, line);
   const set = (words: string) => { editor.line = words; editor.cursor = words.length; editor._refreshLine(); };
   const fill = (words: string) => { set(fold(words)); again(); };
+  const menu = createChatMenu({ offers, output, line: () => editor.line, set, refresh: () => { editor._refreshLine(); }, column: () => terminal.getCursorPos().cols });
   const erase = () => {
     const { rows } = terminal.getCursorPos();
     output.write(`${rows > 0 ? `\x1b[${rows}A` : ""}\r\x1b[J`);
@@ -156,6 +160,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
     erase();
     write();
     editor._refreshLine();
+    menu.again();
   };
   /** Makes a line of its own for the box, below what the AI wrote so far. */
   const draw = () => {
@@ -321,7 +326,11 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       if (key.name === "up" || key.name === "down" || (key.ctrl === true && /^[np]$/.test(key.name ?? ""))) again();
     };
     editor._ttyWrite = (text, key = {}) => { // no key: Node's own `write("words")`
+      const listens = writing() === "message" && paste === null && searching === null;
+      if (listens && menu.takes(key)) return;
+      if (key.name === "return" || key.name === "enter" || key.ctrl === true) menu.clear();
       type(text, key);
+      if (listens && writing() === "message" && searching === null) menu.look(text !== undefined && key.ctrl !== true && !/^(?:return|enter|tab)$/.test(key.name ?? ""));
       if (!drawn || editor.line !== "" || writing() !== "between") return;
       // The words are gone: sent, they stay above; deleted, their line goes too.
       if (key.name !== "return" && key.name !== "tab") erase();

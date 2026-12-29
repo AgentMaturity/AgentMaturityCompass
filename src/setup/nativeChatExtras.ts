@@ -2,7 +2,9 @@ import { shownServerText } from "../mcp/mcpAddReview.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import type { ListedPrompt } from "../mcp/nativeMcpPrompts.js";
 import { serverExtras, ServerExtraRefused, takeServerPage, takeServerRequest, type ServerExtras } from "../mcp/serverExtras.js";
+import { listSkills } from "../skills/skillDesk.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
+import type { MenuRow } from "./nativeChatMenu.js";
 import { nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
 
 /**
@@ -130,6 +132,15 @@ export function chatExtras({ workspace, home, servers, names, helpers, say, erro
   return {
     complete(line: string, done: (error: null, result: [string[], string]) => void): void {
       hits(line).catch((): [string[], string] => [[], line]).then(result => { done(null, result); });
+    },
+    /** What can stand behind a / beside the commands of AMC: the skills that start, the commands of add-ons, and the tool programs of this chat. */
+    rows(): readonly MenuRow[] {
+      try {
+        const skills = listSkills(workspace).skills, known = new Set(skills.map(({ name }) => name));
+        return [...skills.flatMap(({ start, about }) => start === null ? [] : [{ name: start, words: about }]),
+          ...names().filter(name => !known.has(name)).map(name => ({ name: `/${name}`, words: "A command of your add-ons" })),
+          ...ids().map(id => ({ name: `/${id}:`, words: `The prepared requests of ${id}` }))];
+      } catch { return []; } // the commands of AMC are enough then
     },
     /** Whether the Tab key has something to offer here. Asks no program. */
     completes(line: string): boolean {
