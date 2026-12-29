@@ -164,7 +164,7 @@ describe("P10 native task media lifecycle", () => {
     const crash = service(), first = await crash.start(actor, input());
     current = { ...current, approvals: [stranded("apprreq_a"), stranded("apprreq_b")] };
     await finish(new Error("the native runtime process exited"));
-    await vi.waitFor(() => expect(crash.poll(actor, first.taskId).task.error).toBe("AMC could not finish this answer. Check the chat record before sending your message again. "
+    await vi.waitFor(() => expect(crash.poll(actor, first.taskId).task.error).toBe("AMC could not finish this answer. Look on the page Evidence before you send your message again. "
       + "Approval requests apprreq_a, apprreq_b were withdrawn."));
     expect(withdraw).toHaveBeenCalledTimes(2);
     current = { ...current, approvals: [] };

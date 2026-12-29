@@ -1,7 +1,10 @@
-// The answers on the paper are the only source of the request. No address comes from the browser.
+// The answers on the paper are the only source of the request. An address goes back only to say which one the paper named.
 export const reasons = { contract: "A contract with the company", decision: "An official decision", other: "Something else" };
 export const listPath = "/api/v1/policy/allowed-ais";
 export const changed = "It changed while you were reading. Open it again.";
+/** The name of an AI, with its address where that is not the usual one. After a move the earlier address stands there too. */
+export const nameAndAddress = ({ name, address, addressBefore }) =>
+  name + (address ? " at " + address : "") + (addressBefore ? " instead of " + addressBefore : "");
 
 export function firstAnswers(setup) {
   const { editing, places, choices, stored } = setup;
@@ -59,13 +62,14 @@ export function inspectBody(s) {
     ...(s.practice && { allowOfflineProbe: true }), ...(s.device && { allowDeviceExample: true }) }) };
 }
 
-const sorted = rows => rows.map(row => JSON.stringify([row.provider, row.jurisdiction, row.basisKind])).sort().join("|");
+const sorted = rows => rows.map(row => JSON.stringify([row.provider, row.jurisdiction, row.basisKind, row.address])).sort().join("|");
 export function matchesPaper(s, review) {
   if (!/^[a-f0-9]{64}$/.test(review?.reviewDigest) || review.jurisdiction !== s.place) return false;
   if (s.stage) return review.action === "stage" && review.registrySha256 === s.stored.registrySha256;
   const sent = inspectBody(s);
   return review.action === "prepare" && review.allowOfflineProbe === !!sent.allowOfflineProbe && review.allowDeviceExample === !!sent.allowDeviceExample
-    && Array.isArray(review.ais) && sorted(review.ais) === sorted(sent.ais.map(a => ({ ...a, basisKind: a.basis?.kind ?? null })));
+    && Array.isArray(review.ais) && sorted(review.ais) === sorted(sent.ais.map(a => ({ ...a, basisKind: a.basis?.kind ?? null,
+      address: s.rows.find(row => row.provider === a.provider).address })));
 }
 
 export function introduction({ strict, count }) {
@@ -79,18 +83,18 @@ export function markedPaper(stored, ais) {
   for (const ai of ais) {
     const prior = stored.ais.find(a => a.provider === ai.provider);
     if (!prior) added.push(ai.provider);
-    else if (prior.addressChange || ["place", "basisKind", "reference", "reviewedBy"].some(k => (prior[k] ?? "") !== (ai[k] ?? "")))
+    else if (prior.addressChange || ai.addressBefore || ["place", "basisKind", "reference", "reviewedBy"].some(k => (prior[k] ?? "") !== (ai[k] ?? "")))
       changed.push(ai.provider);
   }
-  const removedNames = stored.ais.filter(a => !ais.some(ai => ai.provider === a.provider)).map(a => a.name);
+  const removedNames = stored.ais.filter(a => !ais.some(ai => ai.provider === a.provider)).map(nameAndAddress);
   return { place: stored.place, practice: stored.practice, deviceModel: stored.deviceModel, ais, added, changed, removedNames,
     ask: Boolean(stored.needsYes && (added.length || changed.length)) };
 }
 
 export function editPaper(s) {
   const ais = inspectBody(s).ais.map(({ provider, jurisdiction, basis }) => {
-    const { name, onThisComputer } = s.rows.find(row => row.provider === provider);
-    return { provider, name, onThisComputer, place: jurisdiction, basisKind: basis?.kind,
+    const { name, onThisComputer, address, addressBefore } = s.rows.find(row => row.provider === provider);
+    return { provider, name, onThisComputer, address, addressBefore, place: jurisdiction, basisKind: basis?.kind,
       reference: basis?.reference, reviewedBy: basis?.reviewedBy };
   });
   return markedPaper(s.stored, ais);

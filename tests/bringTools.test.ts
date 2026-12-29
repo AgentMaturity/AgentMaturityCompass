@@ -15,7 +15,7 @@ import { folderContentVerdict } from "../src/security/workspaceTrust.js";
 import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import { trust } from "../src/setup/chat-commands/trust.js";
 import { mcp } from "../src/setup/chat-commands/mcp.js";
-import { answerAtTerminal } from "./helpers/terminalAnswers.js";
+import { answerAtTerminal, UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { handleBringRoute } from "../src/api/bringRouter.js";
 import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
@@ -125,6 +125,15 @@ test("the ones of the open folder stay in this folder, and only a trusted folder
   expect([existsSync(join(folder, ".amc", "mcp", "mine.json")), existsSync(join(f.home, "mcp", "all.json"))]).toEqual([false, false]);
   expect((await copy("folder")).data).toMatchObject({ brought: 1 });
   expect(saved(join(folder, ".amc"), "team").url).toBe("https://team.example.com/mcp");
+}, 60_000);
+
+test("amc mcp bring copies nothing when its question gets no answer", async () => {
+  claudeAndFolder(); trustWorkspace(folder, "command");
+  vi.spyOn(process, "stdin", "get").mockReturnValue({ isTTY: true } as never);
+  const ask = vi.spyOn(inquirer, "prompt").mockRejectedValue(unanswered());
+  expect(await f.amc(folder, "bring", "mine")).toMatchObject({ code: 1, err: UNANSWERED });
+  expect(ask).toHaveBeenCalledOnce();
+  expect(existsSync(join(folder, ".amc", "mcp"))).toBe(false);
 }, 60_000);
 
 test("amc mcp bring shows what is there, and copies only after a yes", async () => {

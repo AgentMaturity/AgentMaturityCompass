@@ -24,7 +24,7 @@ import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
 import { showOwnerCheck } from "./ownerCheck.js";
 import { passwordSavedText } from "./ownerNotices.js";
-import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, installConsoleWorker, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
 import { pickOne } from "./pickOne.js";
 import { stamp } from "./home/facts.js";
 import { count } from "./evidence/words.js";
@@ -4367,7 +4367,6 @@ window.addEventListener("offline", () => {
 });
 
 document.addEventListener("DOMContentLoaded", async () => {
-  void installConsoleWorker(`${consoleBasePath()}/`);
   if (root) new MutationObserver(() => applyRoleGates(root)).observe(root, { childList: true, subtree: true });
   // The compliance page places each label beside its own result, including individual agents.
   if (page === "agent" || page === "home") agentStrip = installClaimStrip(page);

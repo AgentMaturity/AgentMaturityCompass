@@ -9,6 +9,7 @@ import { z } from "zod";
 import { eventMeta } from "../claims/evidenceProvenance.js";
 import { verifyHexDigest } from "../crypto/keys.js";
 import { loadProcessorRegistrySnapshot, normalizeProcessorRouteBaseUrl, type ProcessorRegistrySnapshot } from "../dataflow/processorRegistry.js";
+import { rowsFor } from "../residency/destinationMatch.js";
 import { loadDestinationRegistrySnapshot } from "../residency/destinationRegistry.js";
 import type { DestinationRegistrySnapshot } from "../residency/types.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -116,10 +117,6 @@ function register(path: string, snapshot: { state: string; digestSha256?: string
     digestSha256: snapshot.state === "verified" ? snapshot.digestSha256 ?? null : null, source: DECLARED };
 }
 
-function hostMatches(host: string, pattern: string): boolean {
-  return pattern.startsWith("*.") ? host !== pattern.slice(2) && host.endsWith(`.${pattern.slice(2)}`) : host === pattern;
-}
-
 function groupRoutes(served: readonly ServedRequest[]): z.infer<typeof servedRoute>[] {
   const groups = new Map<string, ServedRequest[]>();
   for (const request of served) {
@@ -170,11 +167,7 @@ function declaredFor(providerId: string, served: readonly ServedRequest[], regis
       gaps.push(`No verified signed residency register (${DESTINATIONS_REL}) declares a region for ${origin}.`);
       continue;
     }
-    const url = new URL(baseUrl);
-    const destinations = registers.residency.registry.destinations.filter(row => row.channels.includes("provider") &&
-      row.match.hosts.some(pattern => hostMatches(url.hostname.toLowerCase(), pattern)) &&
-      (!row.match.pathPrefixes || row.match.pathPrefixes.some(prefix => prefix === "/" || url.pathname === prefix ||
-        url.pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`))));
+    const destinations = rowsFor(registers.residency.registry.destinations, "provider", new URL(baseUrl), providerId);
     const destination = destinations.length === 1 ? destinations[0]! : null;
     if (destination?.region == null) gaps.push(`No single signed residency declaration with a region matches ${origin}.`);
     if (destination) {

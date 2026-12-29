@@ -1,6 +1,7 @@
 // Find: things to do, chats, settings and every page of AMC in one box. Without words it shows all pages by section, which is
 // also "All tools". findMore.js knows everything that is not a page.
 import { say, show, shut } from "./boxes.js";
+import { isCovered } from "./coverRule.js";
 import { actions, lookInside, readMore } from "./findMore.js";
 import { fill, html } from "./html.js";
 import { ico } from "./icons.js";
@@ -90,7 +91,8 @@ function list(field, all, kinds, me) {
   field.setAttribute("aria-expanded", String(Boolean(hits.length)));
   mark(field, typed ? document.getElementById(marked) ?? found.querySelector("[role=option]") : undefined);
   clearTimeout(tell);
-  if (typed) tell = setTimeout(() => say(hits.length ? `${hits.length} found. First: ${hits[0].name}` : none.textContent), 500);
+  if (typed) tell = setTimeout(() => say(!hits.length ? none.textContent
+    : `${hits.length} found.${hits[0].named && isCovered() ? "" : ` First: ${hits[0].name}`}`), 500);
 }
 
 /** The arrows walk through the list and Enter opens what is marked, while the caret stays in the field. */

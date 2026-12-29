@@ -4,7 +4,6 @@ import { realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { DeletionDenied } from "../../residency/deletionGate.js";
-import { ArchiveTimeout } from "../../security/safeTarArchive.js";
 import { StepRefusal } from "../../studio/localOwner.js";
 import { deleteVaultSecret, getVaultSecret, setVaultSecret } from "../../vault/vault.js";
 import { isVaultLockedError } from "../../vault/vaultLockedError.js";
@@ -12,7 +11,7 @@ import { appendOpsAuditEvent } from "../audit.js";
 import { withBackupDeletion } from "./backupDeletion.js";
 import { backupReplacementTrust } from "./backupEngine.js";
 import { assertCopyPassword, copyFolder, listCopies, makeCopy, type CopyCard } from "./copyDesk.js";
-import { recoveryCopy } from "./copyWorker.js";
+import { recoveryCopies } from "./copyWorker.js";
 
 const SECRET = "backup/copy-plan", NOTHING = "Nothing was changed.";
 const DAY = 86_400_000, LOOK_EVERY = 10 * 60_000, AFTER_A_FAILURE = 60 * 60_000;
@@ -62,9 +61,9 @@ export function endPlan(workspace: string, userId: string): void {
   } catch (error) { throw locked(error); }
 }
 
-function tidy(workspace: string, folder: string, keep: number, earlier: CopyCard[], recovery: string | null): void {
+function tidy(workspace: string, folder: string, keep: number, earlier: CopyCard[], recovery: readonly string[]): void {
   // The copy just made takes one place, even if the clock moved back.
-  const old = earlier.slice(keep - 1).filter(copy => copy.file !== recovery);
+  const old = earlier.slice(keep - 1).filter(copy => !recovery.includes(copy.file));
   if (old.length === 0) return;
   withBackupDeletion([realpathSync(workspace)], "backup.copy-plan-tidy", () => { for (const { file } of old) unlinkSync(join(folder, file)); });
   appendOpsAuditEvent({ workspace, auditType: "COPY_PLAN_TIDIED", payload: { removed: old.length, keep } });
@@ -83,12 +82,12 @@ async function look(workspace: string, allowed: () => boolean): Promise<void> {
     const copies = ownCopies(workspace);
     if (copies.length > plan.keep && copies.some(copy => copy.file === made.file)) {
       const folder = realpathSync(copyFolder()), earlier = copies.filter(copy => copy.file !== made.file);
-      const recovery = made.missing ? await recoveryCopy({
-        workspace, folder, files: earlier.map(copy => copy.file), missing: made.missing, trust: backupReplacementTrust(workspace)
-      }, true) : null;
+      const recovery = made.lacks ? await recoveryCopies({
+        workspace, folder, files: earlier.map(copy => copy.file), lacks: made.lacks, trust: backupReplacementTrust(workspace)
+      }, true) : [];
       if (!allowed() || read(workspace)?.keep !== plan.keep) return;
       // Keep the latest result and leave all copies in place if the comparison is stale.
-      if (made.missing && (realpathSync(copyFolder()) !== folder || JSON.stringify(ownCopies(workspace)) !== JSON.stringify(copies))) {
+      if (made.lacks && (realpathSync(copyFolder()) !== folder || JSON.stringify(ownCopies(workspace)) !== JSON.stringify(copies))) {
         throw new Error("The list of planned copies changed.");
       }
       try { tidy(workspace, folder, plan.keep, earlier, recovery); } catch (error) { if (!(error instanceof DeletionDenied)) throw error; }
@@ -96,7 +95,7 @@ async function look(workspace: string, allowed: () => boolean): Promise<void> {
     attempts.set(workspace, { failed: null, last });
   } catch (error) {
     if (isVaultLockedError(error)) return; // The page says that AMC is locked.
-    const why = error instanceof ArchiveTimeout ? error.advice : error instanceof StepRefusal ? error.message
+    const why = error instanceof StepRefusal ? error.message
       : last ? "AMC could not tidy up the older copies." : "AMC could not make the planned copy.";
     attempts.set(workspace, { ...(last && { last }), failed: { ts: Date.now(), why } });
   }

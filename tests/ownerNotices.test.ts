@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import YAML from "yaml";
-import { addUser, initUsersConfig, listUsers, ownerNoticesFor, readOwnerNoticesAsync, revokeUserAsync, setUserPasswordAsync, setUserRolesAsync, usersConfigPath,
+import { addUser, createTrackedSession, initUsersConfig, listUsers, ownerNoticesFor, readOwnerNoticesAsync, revokeUserAsync, setUserPasswordAsync, setUserRolesAsync, usersConfigPath,
   usersConfigSigPath, verifyUsersConfigSignature } from "../src/auth/authApi.js";
 import { userAddCliAsync, userPasswordCliAsync, userRevokeCliAsync, userRoleSetCliAsync } from "../src/auth/authCli.js";
 import type { UserRole } from "../src/auth/roles.js";
+import { sessionCookie } from "../src/auth/sessionTokens.js";
 import { cliActor, osUserName, sessionActor } from "../src/auth/userAudit.js";
 import { hide, learnNames } from "../src/console/assets/look/coverRule.js";
 import { getSigningKey, signHexDigest } from "../src/crypto/keys.js";
@@ -66,7 +67,9 @@ test("the screen cover learns the computer account for an owner signed in on thi
     learnNames({ username: "ada", osUser: "desk.team" });
     expect(hide("Desk.team changed the account for max")).toBe("[name] changed the account for max");
   } finally { learnNames(null); }
-  for (const headers of [await signIn("max"), { "x-amc-admin-token": ADMIN }] as const) {
+  // An owner whose account is not in this folder came through a host of several folders.
+  const { token } = createTrackedSession({ workspace: root, userId: "kim", username: "kim", roles: ["OWNER"], authSource: "WORKSPACE_ROUTER" });
+  for (const headers of [await signIn("max"), { "x-amc-admin-token": ADMIN }, { cookie: `${sessionCookie(root)}=${token}` }] as Record<string, string>[]) {
     const response = await call("GET", "/auth/me", headers);
     expect(response.status).toBe(200);
     expect(Object.hasOwn(response.body, "osUser")).toBe(false);

@@ -226,6 +226,8 @@ A chat that you began in the browser goes on in the terminal as a copy, because 
 
 With the name of another AI, for example `amc chat --continue --ai ollama/llama3.2` or `--model <name>`, the chat goes on in a copy at once, as after `/model`. One line names the chat and both AIs. The copy keeps the tools and the limits of its chat, and the chat until now stays as it is. `amc chat --session <id>` does the same.
 
+An AI on this computer costs nothing, so a limit in dollars does not count there. One line says so. When another AI has no price that AMC knows, AMC cannot keep such a limit. It then sends nothing and names the command for a copy without the limits.
+
 AMC shows you the browser chats of the account that has the same name as your account on this computer. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
 
 `--full` shows whole numbers for the other `amc session` commands. `--chats --json` gives the list to a program. `--json` alone gives the activity of other programs, as before.

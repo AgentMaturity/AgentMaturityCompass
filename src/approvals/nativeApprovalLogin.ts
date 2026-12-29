@@ -4,6 +4,7 @@ import { provePasswordOwner, type AuthenticatorPrompt } from "../auth/ownerProof
 import { authenticateUser, createPasswordSession, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
 import { ownPasswordHere } from "../auth/firstPassword.js";
 import type { UserRole } from "../auth/roles.js";
+import { promptAborted } from "../utils/errors.js";
 
 export const NATIVE_APPROVAL_PASSWORD_BYTES = 4096;
 export const NATIVE_APPROVAL_TTL_MINUTES = Object.freeze({ min: 5, max: 60, default: 15 });
@@ -78,7 +79,7 @@ async function checkLocalPerson(workspace: string, username: string, readPasswor
   if (user.passwordFrom !== undefined) fail("OWN_PASSWORD_FIRST", ownPasswordHere(user));
   let ownerGeneration: string | undefined;
   try { ownerGeneration = await provePasswordOwner(workspace, user, readCode); }
-  catch { fail("OWNER_CHECK", "Link your authenticator in Studio and enter a current code. Without a terminal use --authenticator-file."); }
+  catch (error) { if (promptAborted(error)) throw error; fail("OWNER_CHECK", "Link your authenticator in Studio and enter a current code. Without a terminal use --authenticator-file."); }
   return { user, ownerGeneration };
 }
 
@@ -100,7 +101,7 @@ export async function signInToAnswer(workspace: string, username: string, readPa
     actor();
     return { actor, end: () => { revokeSessionByToken({ workspace, token }); } };
   } catch (error) {
-    if (error instanceof NativeApprovalLoginError) throw error;
+    if (error instanceof NativeApprovalLoginError || promptAborted(error)) throw error; // a question without an answer is no failed login
     return fail("LOGIN_FAILED", "AMC could not sign you in here. Check that this folder's keys are open: amc status");
   }
 }
@@ -179,7 +180,7 @@ export async function loginNativeApprovals(
       try { unlinkSync(tokenFile); } catch { rollbackFailed = true; }
     }
     if (rollbackFailed) fail("LOGIN_ROLLBACK_INCOMPLETE", "Login failed and cleanup could not be fully confirmed. Review the workspace's tracked sessions and selected output path; no token or successful login is being reported.");
-    if (error instanceof NativeApprovalLoginError) throw error;
+    if (error instanceof NativeApprovalLoginError || promptAborted(error)) throw error;
     if ((error as NodeJS.ErrnoException | null)?.code === "EEXIST") fail("TOKEN_FILE_EXISTS", "The token file already exists. Choose a new path; existing files are never overwritten.");
     return fail("LOGIN_FAILED", "Approval login failed. Check local authentication, signing access and the new private file destination; secret and filesystem diagnostics are withheld.");
   } finally {

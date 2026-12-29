@@ -1,6 +1,7 @@
 // A plan in words, and the form in values. Nothing here knows the page or the server.
 import { companyOf, goesTo, known, madeUp, modelOf, onThisComputer, recall, same } from "../chat/ais.js";
 import { clock, day as dayOf } from "../look/dates.js";
+import { html } from "../look/html.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -70,7 +71,7 @@ export function bodyOf(data, { fields, ais, digest }) {
 }
 
 /** What the tick means. An owner reads it in the form, and again before the password. The sentence of goesTo() stands beside it. */
-export const filesWords = (folder, steps) => `It may open files of the folder ${folder}, and it changes none of them. What it reads goes the same way as your words. One answer then takes several requests, ${steps} at most.`;
+export const filesWords = (folder, steps) => html`It may open files of the folder <bdi data-named>${folder}</bdi>, and it changes none of them. What it reads goes the same way as your words. One answer then takes several requests, ${steps} at most.`;
 
 const chosenDay = day => day ? daySaid(day) : "a day that you choose";
 /** One or two sentences that say what a person is about to sign. */

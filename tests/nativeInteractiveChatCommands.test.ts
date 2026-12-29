@@ -178,6 +178,18 @@ test("/extensions, /load, /unload, /sessions, /mcp, /plan, /status and /steer an
   expect(problems[2]).toContain("The AI is not working now.");
 }, 60_000);
 
+test("a first question that does not fit blames AMC's own words, and a later one the chat", async () => {
+  const turns: number[] = [];
+  amcPrints(argv => {
+    if (!argv.includes("run")) return undefined;
+    turns.push(turns.length + 1);
+    return JSON.stringify({ sessionId: "session-1", driverStatus: "idle", assistantText: [], endings: turns.map(turn => ({ reason: "error", turn })),
+      diagnostics: turns.map(turn => ({ turn, step: 1, guidance: { code: "CONTEXT_WINDOW_EXCEEDED" } })), validation: { status: "not-requested" } });
+  });
+  const { lines } = await chat("One", "Two");
+  expect(lines.filter(line => /too little|too long/.test(line))).toEqual([expect.stringContaining("AMC's own words"), expect.stringContaining("/compact makes it shorter")]);
+}, 60_000);
+
 test("a line is words, a command or refused", () => {
   const kind = (line: string) => { const read = readLine(line, CHAT_COMMANDS); return read.kind === "command" ? [read.command?.name, read.words] : read.kind; };
   expect(kind("/resume  March invoice ")).toEqual(["resume", "March invoice"]);

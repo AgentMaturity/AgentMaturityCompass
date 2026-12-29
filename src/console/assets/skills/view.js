@@ -181,7 +181,7 @@ export function paperView(s) {
 
 export function password(decision, name, skipped = false) {
   const label = decision === "remove" ? "Remove it" : decision === "keep" ? "Keep and accept" : decision === "changed" ? "Save the new text" : decision === "copied" ? "Save my copy" : "Accept it";
-  return html`<h2 tabindex="-1">${label}</h2><p>${name}</p>
+  return html`<h2 tabindex="-1">${label}</h2><p${decision === "keep" && html` data-named`}>${name}</p>
     ${decision === "changed" && html`<p>AMC keeps the version before. To go back to it, take this one out of use, then open the older one under Stopped.</p>`}
     <p>${decision === "remove" ? "This takes the skill out of use. AMC keeps its files." :
       "This lets your AIs use these instructions. The decision covers this version across workspaces on this computer."}</p>

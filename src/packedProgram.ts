@@ -1,6 +1,7 @@
 /**
  * Finds dist/amc-program.cjs, AMC's program packed into one file by scripts/pack-program.mjs, for the files that a person
- * or another program starts: dist/amc.js, dist/adapters/hookForwarder.js and dist/adapters/codex/codexObserveForwarder.js.
+ * or another program starts: dist/amc.js, dist/adapters/hookForwarder.js and dist/adapters/codex/codexObserveForwarder.js,
+ * and for the one that AMC itself starts beside the work on a copy: dist/ops/backup/copyWorkerStart.js.
  * It holds the same code as the other files of dist, and each part loads when it is first used. Answers null where the
  * packed file is not used: a Node before 22.15 (it needs `require` for ES modules), and a folder with AMC's sources in
  * which a part of dist was compiled later.
@@ -22,6 +23,8 @@ export interface PackedProgram {
   readonly hookForward: () => typeof import("./adapters/hookForward.js");
   /** Loads dist/adapters/codex/codexForward.js. */
   readonly codexForward: () => typeof import("./adapters/codex/codexForward.js");
+  /** Loads dist/ops/backup/copyWorker.js. */
+  readonly copyWorker: () => typeof import("./ops/backup/copyWorker.js");
 }
 
 /** In a folder with sources one file can be compiled alone. An installed AMC changes only as a whole, so nobody asks there. */

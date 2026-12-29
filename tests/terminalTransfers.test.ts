@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { registerCopyCommands } from "../src/cli-copy-commands.js";
+import { COPY_NOT_READ } from "../src/ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "../src/security/safeTarArchive.js";
 import { registerSkillCarryCommands } from "../src/cli-skills-carry.js";
 import { registerSettingsSetsCommands } from "../src/cli-settings-sets-commands.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 const io = vi.hoisted(() => ({
   open: vi.fn(),
   vault: vi.fn(),
@@ -26,15 +28,16 @@ const io = vi.hoisted(() => ({
   lines: vi.fn(),
   allow: vi.fn(),
   keep: vi.fn(),
-  forget: vi.fn()
+  forget: vi.fn(),
+  password: vi.fn()
 }));
 vi.mock("../src/cli/ask/askRun.js", () => ({ openKey: io.open }));
 vi.mock("../src/cli/ask/askWords.js", () => ({ AskRefusal: class extends Error {} }));
-vi.mock("../src/cli/copyPassword.js", () => ({
+vi.mock("../src/cli/copyPassword.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/cli/copyPassword.js")>(),
   nobodyToAsk: () => false,
   copyPassword: vi.fn(),
-  newCopyPassword: vi.fn(),
-  inspectable: () => "cannot open"
+  newCopyPassword: io.password
 }));
 vi.mock("../src/ops/backup/copyDesk.js", () => ({ copyFolder: io.folder, listCopies: io.list, newPlace: () => "new", readBack: io.read }));
 vi.mock("../src/ops/backup/backupEngine.js", () => ({
@@ -154,6 +157,26 @@ test("backup list names only this workspace's copies and automatic creation read
   expect(await run("backup", "create", "--out", "incomplete")).not.toContain("Backup created");
 });
 
+test("a copy that fails names its own next step, and only a fault without one gets the general advice", async () => {
+  const mismatch = "The two entries do not match, so nothing was created. Run the command again.";
+  const faults: readonly (readonly [Error, string])[] = [
+    [unanswered(), UNANSWERED],
+    [new Error(mismatch), mismatch],
+    [new Error("AMC_BACKUP_PASSPHRASE_FILE (or AMC_BACKUP_PASSPHRASE) is required for encrypted backups"),
+      "Nobody can type a password here. Write it into a private file and name that file in AMC_BACKUP_PASSPHRASE_FILE."],
+    [new ArchiveTimeout(61), "The archive tool timed out after 61 seconds. Try again when the computer is less busy."],
+    [new Error("backup source disappeared while preparing"),
+      "backup source disappeared while preparing. Check the folder and passwords, then try again with a new file outside this folder."]
+  ];
+  for (const [fault, said] of faults) {
+    process.exitCode = 0;
+    io.password.mockRejectedValueOnce(fault);
+    expect((await run("backup", "create")).trim()).toBe(said);
+    expect(process.exitCode).toBe(1);
+  }
+  expect(io.make).not.toHaveBeenCalled();
+});
+
 test("backup open requires a new directory and passes foreign key trust for reading only", async () => {
   const file = join(root, "archive.amcbackup");
   expect(await run("backup", "open", file)).toContain("no file");
@@ -164,16 +187,18 @@ test("backup open requires a new directory and passes foreign key trust for read
     })
     .mockReturnValue({ workspace: { pathHint: "other" }, signing: { auditorFingerprint: "fixture" } });
   expect(await run("backup", "open", file)).toContain("damaged");
-  io.manifest.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
-  expect(await run("backup", "open", file)).toContain("timed out after 61 seconds. Try again when the computer is less busy.");
+  const notNow = () => { throw Object.assign(new Error("private place"), { code: "EACCES" }); };
+  io.manifest.mockImplementationOnce(notNow);
+  expect((await run("backup", "open", file)).trim()).toBe(COPY_NOT_READ);
   expect(await run("backup", "open", file, "--pubkey", file, "--to", root)).toContain("writes over nothing");
   expect(io.restore).not.toHaveBeenCalled();
   io.restore.mockResolvedValue({
     restoredTo: "output",
     report: { trusted: false },
-    ledger: { ok: false, errors: ["Session c missing seal", "other"] }
+    ledger: { ok: false, status: "failed", errors: ["Session c missing seal", "other"], locked: 3, checkedBefore: true }
   });
-  expect(await run("backup", "open", "archive.amcbackup", "--pubkey", file)).toMatch(/whose key.*[\s\S]*stay locked[\s\S]*RESTORE_WARNING/);
+  expect(await run("backup", "open", "archive.amcbackup", "--pubkey", file))
+    .toMatch(/whose key.*[\s\S]*stay locked[\s\S]*AMC checked them when it made the copy\.[\s\S]*RESTORE_WARNING/);
   expect(io.restore).toHaveBeenCalledWith(
     expect.objectContaining({
       readingOnly: true,
@@ -198,6 +223,29 @@ test("backup open requires a new directory and passes foreign key trust for read
   expect(process.exitCode).toBe(1);
   io.read.mockReturnValue({ whole: false, wrongPassword: true });
   expect(await run("backup", "try", file)).toContain("not the password");
+  io.read.mockImplementationOnce(notNow);
+  expect((await run("backup", "try", file)).trim()).toBe(COPY_NOT_READ);
+  io.read.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
+  expect((await run("backup", "try", file)).trim()).toBe("The archive tool timed out after 61 seconds. Try again when the computer is less busy.");
+});
+
+test.each([
+  [{ ok: false, status: "failed", errors: ["Session c missing seal"], locked: 0, checkedBefore: true }, 0, ["The records in it fit together."]],
+  [{ ok: true, status: "verified", errors: [], locked: 2, checkedBefore: false }, 0,
+    ["AMC could not check the 2 texts that stay locked.", "The other records in it fit together."]],
+  [{ ok: false, status: "monitor-key-not-pinned", errors: [], locked: 1, checkedBefore: false }, 0,
+    ["AMC could not check the text that stays locked.", "The other records fit together. AMC checked them with the key inside the copy."]],
+  [{ ok: false, status: "failed", errors: ["Event a payload authentication failed"], locked: 1, checkedBefore: true }, 1,
+    ["AMC checked them when it made the copy.", "Some records in the copy do not fit together. What AMC found is in .amc/RESTORE_WARNING.txt in that folder."]]
+])("backup open says which texts nobody checked and never that those fit together (%#)", async (ledger, code, lines) => {
+  const file = join(root, "archive.amcbackup");
+  writeFileSync(file, "dummy");
+  io.manifest.mockReturnValue({ workspace: { pathHint: "other" }, signing: { auditorFingerprint: "fixture" } });
+  io.restore.mockResolvedValue({ restoredTo: "output", report: { trusted: true }, warnings: [], ledger });
+  const said = (await run("backup", "open", file, "--pubkey", file)).split("\n");
+  expect(said).toEqual(expect.arrayContaining(lines));
+  expect(said.filter(line => /fit together/.test(line))).toHaveLength(1);
+  expect(process.exitCode ?? 0).toBe(code);
 });
 
 test("skill previews require a separate decision for taking only the chosen files", async () => {

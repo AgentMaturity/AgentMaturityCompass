@@ -88,6 +88,10 @@ test("an approved local example is optional, fixed to the reviewed model and vis
   expect.soft(setup(model)).not.toMatch(/<input[^>]+data-allow-device[^>]*\bchecked\b/);
   const approval = { model, registrySha256: "1".repeat(64), planDigest: "sha256:" + "2".repeat(64), entrySha256: "3".repeat(64) };
   expect.soft(declaredStorageHtml({ ...approval, deviceModel: model, providerAccess: true, destinations: [], channels: ["provider"] })).toContain(model);
+  const listed = (port?: number) => declaredStorageHtml({ ...approval, channels: ["provider"], destinations: [{ id: "a4-ai-openai", channels: ["provider"],
+    hosts: ["ai.example.org"], pathPrefixes: ["/bonn"], ...(port && { port }) }] });
+  expect.soft(listed(8443)).toContain("Port · <code>8443</code>");
+  expect.soft(listed()).not.toContain("Port");
   const project = { name: "Invoices", projectId: "a4p_example", approvedExample: approval };
   const form = connect(project, { providers: [{ id: "ondevice", local: true, model }, { id: "chatgpt" }] },
     { example: "Example 4", provider: "ondevice" }, { job: "Check a fictional invoice" }, [], {}, undefined);

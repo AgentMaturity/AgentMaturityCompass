@@ -4,7 +4,7 @@
 //
 // A key stands only in its field, never in what this file remembers. It leaves the field when AMC has answered, and the
 // frame empties the box when it closes. waysView.js draws the sheet.
-import { refused } from "./aiRules.js";
+import { whyRefused } from "./aiRules.js";
 import { PLAN, PROGRAMS, SMALL, known, offerOf } from "../../chat/ais.js";
 import { keys, modelsOf, options, plan, signKept } from "../../chat/server.js";
 import { bookmark } from "../boxes.js";
@@ -116,7 +116,8 @@ function open(api, way, which = sheet.pick) {
 
 /** An AI can answer: the sheet closes, and the page goes on with it. */
 function ready(api, { provider, id = null, name = "", leaves = null, pictures = null, reads }) {
-  if (offerOf(sheet.can, { provider })?.refused) return api.toast(refused);
+  const rule = offerOf(sheet.can, { provider });
+  if (rule?.refused) return api.toast(whyRefused(rule));
   const { done } = sheet;
   api.shut();
   sheet = null;

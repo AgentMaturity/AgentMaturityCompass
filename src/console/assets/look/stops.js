@@ -1,3 +1,4 @@
+import { learnStopper } from "./coverRule.js";
 import { clock, day } from "./dates.js";
 import { liveSlot } from "./parts/liveSlot.js";
 import { fill, html } from "./html.js";
@@ -9,7 +10,10 @@ const unknownAgent = "AMC could not check whether this agent is stopped.";
 const when = ts => {
   return new Date(ts).toDateString() === new Date().toDateString() ? `at ${clock(ts)}` : `on ${day(ts, { year: false })} at ${clock(ts)}`;
 };
-const notice = (what, person, ts, reason) => `${what}. ${person ? `${person} did this` : "This happened"} ${when(ts)}. Reason: ${reason}`;
+const notice = (what, person, ts, reason) => {
+  if (person) learnStopper(person); // while names are covered, the message names nobody
+  return `${what}. ${person ? `${person} did this` : "This happened"} ${when(ts)}. Reason: ${reason}`;
+};
 
 export function stopText(status) {
   if (!Array.isArray(status?.kills)) return unknown;

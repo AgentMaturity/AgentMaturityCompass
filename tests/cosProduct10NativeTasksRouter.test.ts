@@ -1,5 +1,5 @@
 import { createServer, type ServerResponse } from "node:http";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -292,6 +292,13 @@ describe("P10 native media HTTP admission", () => {
     const on = await read();
     expect(on).toMatchObject({ earlier: "The AI can read files only in ./workspace/. AMC only tries out file changes.", earlierPaths: true });
     expect(await readRules(workspace)).toMatchObject({ earlier: on.earlier });
+    // Regulated work is strict on purpose: the page says what counts there and offers no review.
+    mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
+    const strict = await read();
+    expect(strict).toMatchObject({ stricter: on.earlier });
+    for (const answer of [strict, await readRules(workspace)]) for (const name of ["earlier", "earlierPaths"]) expect(answer).not.toHaveProperty(name);
+    const described = nativeTaskSchemas().NativeTaskOptions as { properties: object; required: string[] };
+    for (const name of ["earlier", "earlierPaths", "stricter"]) expect([name in described.properties, described.required.includes(name)], name).toEqual([true, false]);
   });
 
   test("options and OpenAPI discover media without contacting a provider or inventing model support", async () => {

@@ -14,7 +14,7 @@ You can run several questions at once in the same folder. If another program is 
 ## The first day
 
 **At a terminal.** Go to your folder and ask. AMC sets the folder up when it is new. In your home folder AMC makes a
-folder `AMC` for itself and works there.
+folder `AMC` for itself and works there. To take a file along, put it into that folder and type `--file AMC/notes.md`.
 
 If a folder above has AMC, `amc ask`, `amc review` and `amc pass` ask whether to work there.
 In a script they stay here and write one line to the error output.

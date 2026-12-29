@@ -70,8 +70,8 @@ function password({ step, host, demo, team, company, companies = [], onlyCompany
 const roleWord = role => role[0] + role.slice(1).toLowerCase();
 
 function space({ workspaceId, name, status, roles, readiness }) {
-  const words = html`${face(name, 44)}<span><strong dir="auto">${name}</strong>
-    <small>${roles.map(roleWord).join(", ")} · ${workspaceId}</small>
+  const words = html`${face(name, 44)}<span><strong dir="auto" data-named>${name}</strong>
+    <small>${roles.map(roleWord).join(", ")} · <bdi data-named>${workspaceId}</bdi></small>
     ${readiness?.ready === false && status === "ACTIVE" && html`<small>AMC found a problem here. Tell your administrator.</small>`}</span>`;
   return html`<li>${status === "ACTIVE" ? html`<a href="/host/api/workspaces/${encodeURIComponent(workspaceId)}/open">${words}<span class="btn">Open</span></a>` :
     html`<div>${words}<span>${status === "SUSPENDED" ? "Paused" : "Closed"}</span></div>`}</li>`;

@@ -1,4 +1,4 @@
-import { typeDuringReplacement } from "./clinic.js";
+import { drafts, holdReplacement, typeDuringReplacement } from "./clinic.js";
 import { expect, test } from "vitest";
 import { failCard } from "../../../src/console/assets/chat/fails.js";
 import { takesOver, tookOver } from "../../../src/console/assets/chat/takeOver.js";
@@ -47,6 +47,31 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
         await typeDuringReplacement(look.page, old, () => next.click());
         await look.page.getByText("Here is your letter.").waitFor();
       }, { chats: down(NEXT) });
+    } finally { await browser.close(); }
+  }, BUSY_MAC);
+
+  test("words typed while AMC reads the new chat stand there, also when the person leaves first", async () => {
+    const browser = await startBrowser(), typed = "And the opening hours on Friday?";
+    try {
+      await withChat(browser, async look => {
+        const { page } = look, field = page.locator("#c-in"), old = [...look.chats.chats.keys()].at(-1)!;
+        await send(look, "Write one letter");
+        const next = page.getByRole("button", { name: "Ask OpenAI instead, online" });
+        await next.waitFor();
+        const { reading, release } = await holdReplacement(page, old);
+        let copy: string;
+        try {
+          await next.click();
+          copy = await reading;
+          await field.fill(typed);
+          await page.locator(".c-list").getByRole("button", { name: "Table of stock orders" }).first().click();
+          await expect.poll(() => field.inputValue()).toBe("");
+        } finally { release(); }
+        await page.locator(`.c-list .c-open[data-native-task-id="${copy}"]`).click();
+        await page.getByText("Here is your letter.").waitFor();
+        expect(await field.inputValue()).toBe(typed);
+        expect(await drafts(page, old, copy)).toEqual(["", typed]);
+      }, { chats: down(NEXT), options: { viewport: { width: 1440, height: 900 } } });
     } finally { await browser.close(); }
   }, BUSY_MAC);
 

@@ -1,7 +1,7 @@
 import { FINE_NAMES } from "../llm/fineValues.js";
 import { createHash } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { joinStops } from "../agent/runLimits.js";
 import { fileTypeForFilename, nativeImageMediaType, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
 import { isOffice, OFFICE_MOST_BYTES, officeWords } from "../attachments/officeFile.js";
@@ -13,6 +13,7 @@ import { canonicalImportRefusal, OUTSIDE, refusedPathDetail } from "../prompt/co
 import { attachedText } from "../documents/pdfsAtTerminal.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { openFolderAround } from "../tools/builtin/folderReadTool.js";
+import { closedFolder } from "../toolhub/openFolders.js";
 import { FILE_NAMES, namesIn } from "./nativeChatFiles.js";
 
 const MAX_FILE_BYTES = 100 * 1024;
@@ -31,6 +32,13 @@ export interface AttachedPrompt {
   readonly pictures: readonly string[];
   /** Everything that goes along, by its whole path. */
   readonly files: readonly string[];
+  /** The names that did not go along because no such file lies in this folder. */
+  readonly elsewhere?: readonly string[];
+}
+
+/** Can a person open the folder of this file for the AI (`/add-dir`)? */
+function opens(workspace: string, path: string): boolean {
+  try { return closedFolder(workspace, realpathSync.native(dirname(path))) === null; } catch { return false; }
 }
 
 /**
@@ -45,7 +53,7 @@ export interface AttachedPrompt {
  */
 export function attachMentionedFiles(workspace: string, text: string, named: readonly string[] = [], others: ReadonlySet<string> = new Set(), agentId?: string, away: ReadonlySet<string> = new Set()): AttachedPrompt {
   const blocks: string[] = [], files: string[] = [];
-  const notes: string[] = [], refused: string[] = [], pictures: string[] = [];
+  const notes: string[] = [], refused: string[] = [], pictures: string[] = [], elsewhere: string[] = [];
   const attach = (title: string, content: string): void => { blocks.push(attachedText(title, content)); };
   const seen = new Set<string>();
   let total = 0;
@@ -58,6 +66,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     // Looking at such a name can already make a computer sign in elsewhere.
     if (/^[\\/]{2}/.test(written)) { leaveOut(`Not attached: ${shown} can lie on another computer.`); continue; }
     const lines = askedLines(workspace, written), path = resolve(workspace, lines?.file ?? written), beside = agentId === undefined ? null : openFolderAround(workspace, agentId, path), root = beside?.root ?? workspace;
+    const refusalHere = (): string | null => { const place = canonicalImportRefusal(root, path); return place === OUTSIDE ? refusedPathDetail([basename(path)]) ?? OUTSIDE : place; };
     if (away.has(path)) { leaveOut(`Not attached: ${shown}. Your hook keeps this file away from the AI.`); continue; }
     let size: number;
     const read = (bytes: number): Buffer | null => {
@@ -76,7 +85,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
       if (stats.isDirectory()) {
         if (!written.endsWith("/")) { leaveOut(`Not attached: ${shown} is a folder${asked || lines !== null ? "; name a file." : `. ${shown}/ gives the AI the names in it.`}`); continue; }
         const found = namesIn(root, relative(resolve(root), beside?.real ?? path), MAX_NAMES, beside?.allows);
-        if (found === null) { leaveOut(`Not attached: ${shown}: AMC does not look into this folder.`); continue; }
+        if (found === null) { leaveOut(`Not attached: ${shown}: AMC does not look into this folder.`); if (refusalHere() === OUTSIDE) elsewhere.push(written); continue; }
         files.push(path);
         attach(`names in ${written}`, found.names.length === 0 ? "(no names)" : found.names.join("\n") + (found.more ? "\n(and more)" : ""));
         notes.push(`Attached ${found.more ? "the first " : ""}${found.names.length} name${found.names.length === 1 ? "" : "s"} in ${shown}, not the words of the files.`);
@@ -84,9 +93,12 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
       }
       if (!stats.isFile()) { if (asked) leaveOut(`Not attached: ${shown} is not a file; name a file.`); continue; }
       size = stats.size;
-    } catch { if (asked || /[./]/.test(written)) leaveOut(`Not attached: ${shown} (no such file in this folder).`); continue; }
-    const place = canonicalImportRefusal(root, path), refusal = place === OUTSIDE ? refusedPathDetail([basename(path)]) ?? OUTSIDE : place;
-    if (refusal === OUTSIDE) { leaveOut(`Not attached: ${shown} lies outside this folder. To let the AI read in one more folder, type /add-dir and the folder in a chat.`); continue; }
+    } catch { if (asked || /[./]/.test(written)) { leaveOut(`Not attached: ${shown} (no such file in this folder).`); elsewhere.push(written); } continue; }
+    const refusal = refusalHere();
+    if (refusal === OUTSIDE) {
+      leaveOut(`Not attached: ${shown} lies outside this folder.${beside === null && opens(workspace, path) ? " To let the AI read in one more folder, type /add-dir and the folder in a chat." : ""}`); elsewhere.push(written);
+      continue;
+    }
     if (refusal !== null) { leaveOut(`Not attached: ${shown}: ${refusal.replace(/^the import/, "the file")}.`); continue; }
     const type = fileTypeForFilename(path);
     if (beside !== null && (type !== null || fileTypeForFilename(beside.real) !== null)) { leaveOut(`Not attached: ${shown} lies in a folder beside this one, and from there only words go along. Copy it into this folder.`); continue; }
@@ -126,7 +138,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     const count = content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
     notes.push(`Attached ${office ? "the words of " : ""}${shown} (${count} line${count === 1 ? "" : "s"}).`);
   }
-  return { prompt: blocks.length === 0 ? text : `${text}\n\n${blocks.join("\n\n")}`, notes, refused, pictures, files };
+  return { prompt: blocks.length === 0 ? text : `${text}\n\n${blocks.join("\n\n")}`, notes, refused, pictures, files, ...(elsewhere.length > 0 && { elsewhere }) };
 }
 
 /** The same, once the hooks of `home` were asked, the folder of the chat. A file that one of them keeps away from the AI does not go along. */

@@ -16,7 +16,7 @@ A new folder begins like this:
 
 An update leaves your signed rules in place. In an earlier folder, tools may be off. Where the AI can read only `./workspace/`, AMC may just try out file changes.
 
-Choose **Review working rules** in Chat, or type `/rules update` in a terminal chat. Outside a chat, run `amc rules update` in the folder. Read what would change and what would stay. If you own an ordinary folder alone, type `y` to sign. Press Enter to keep the rules as they are. In a shared or regulated folder, an owner signs on the page. The same applies under an organisation’s rules or an active plan.
+Choose **Review working rules** in Chat, or type `/rules update` in a terminal chat. Outside a chat, run `amc rules update` in the folder. Read what would change and what would stay. If you own an ordinary folder alone, type `y` to sign. Press Enter to keep the rules as they are. Looking changes nothing. Once you sign in an earlier folder, AMC also asks before it updates the records. In a shared or regulated folder, you read the same review, and an owner signs on the page. The same applies under an organisation’s rules or an active plan.
 
 The signed rules count at once. In the terminal, type `/exit` and start `amc chat` again to get the new tools. If AMC asks you to trust the folder again, run `amc trust workspace --status`. Review everything that changed. Run `amc trust workspace` if you trust all the changes.
 

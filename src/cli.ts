@@ -1990,12 +1990,10 @@ async function runInstantFullScoreForAgent(params: { workspace: string; agentId:
 
 function normalizeCliErrorMessage(error: unknown): string {
   const message = toErrorMessage(error);
-  // Ctrl+C in any prompt (pack run, quickscore, setup); vault-setup advice would be unrelated to most of them.
-  if (/User force closed the prompt/i.test(message)) return "Interactive prompt aborted.";
   // Publication errors wrap the actual refusal; show its cause chain so the reason is not hidden.
   const causes: string[] = [], seen = new Set<unknown>();
   for (let cause = error instanceof Error ? error.cause : undefined; cause instanceof Error && !seen.has(cause) && causes.length < 8; cause = cause.cause) {
-    seen.add(cause); causes.push(`  cause: ${cause.message}`);
+    seen.add(cause); causes.push(`  cause: ${toErrorMessage(cause)}`);
   }
   return [message, ...causes].join("\n");
 }

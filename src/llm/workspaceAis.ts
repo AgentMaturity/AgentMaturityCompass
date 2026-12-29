@@ -10,6 +10,7 @@
 import YAML from "yaml";
 import { z } from "zod";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
+import { unlistable } from "../residency/destinationMatch.js";
 import { requireWorkspaceTrust, suppliedTrustConsent, workspaceTrustVerdict } from "../security/workspaceTrust.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -63,8 +64,14 @@ export interface AiPlace {
 /** `https://ai.example.org/claude/v1/` and `https://ai.example.org/claude` are one address. */
 const tidy = (address: string): string => address.trim().replace(/\/+$/, "").replace(/\/v1$/, "").replace(/\/+$/, "");
 
-/** An address that an owner typed, as AMC keeps it. Throws in words. */
+/** An address that an owner typed, as AMC keeps it. It also has to fit on the signed list of the AIs that may be asked. Throws in words. */
 export function checkedAddress(provider: string, typed: string): string {
+  const address = addressIn(provider, typed), problem = unlistable(new URL(address));
+  if (problem !== null) throw new AisRefused(problem);
+  return address;
+}
+/** An address in the file. One that does not fit on that list leaves the file readable: without the file AMC asks no AI at all. */
+function addressIn(provider: string, typed: string): string {
   const address = tidy(typed);
   let url: URL;
   try { url = new URL(address); } catch { throw new AisRefused("This is not a whole address. Write it like https://ai.example.org."); }
@@ -122,7 +129,7 @@ function readLine(provider: string, line: string): AiPlace {
   if (familyOf(provider) !== provider || usualBase(provider) === null) throw new AisRefused(`AMC does not know the company ${provider}.`);
   const [typed = "", key, ...more] = line.trim().split(/\s+/);
   if (more.length > 0) throw new AisRefused("Write the address, a space, and the name of the key.");
-  const baseUrl = checkedAddress(provider, typed);
+  const baseUrl = addressIn(provider, typed);
   if (key === undefined && !keyOptional(provider, baseUrl)) throw new AisRefused("Name the key for this address too, like: https://ai.example.org FIRM_AI_API_KEY");
   return { baseUrl, keyName: key === undefined ? null : checkedKeyName(key), own: true };
 }
@@ -138,7 +145,7 @@ function readAgentLine(id: string, line: string): AgentKey {
   const [keyName = "", typed = "", ...more] = line.trim().split(/\s+/);
   if (typed === "" || more.length > 0) throw new AisRefused("Write the name of the key, a space, and the address where the key counts.");
   const usual = typed === usualBase(provider);
-  return { agentId, provider, keyName: checkedKeyName(keyName, usual ? provider : null), baseUrl: usual ? typed : checkedAddress(provider, typed) };
+  return { agentId, provider, keyName: checkedKeyName(keyName, usual ? provider : null), baseUrl: usual ? typed : addressIn(provider, typed) };
 }
 /** A key goes to one address only, whoever uses it. Throws in words. */
 function assertOneAddressEach(file: AisFile): void {

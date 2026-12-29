@@ -25,7 +25,7 @@ When you start AMC without a shell, for example with the AMC app: open **Setting
 - **Take it from this Mac** fills in the proxy of the computer. AMC does not load settings from a script at an address.
 - **Try it** asks one AI company whether the way is open. It sends no key and no words, and saves nothing. It also says when somebody opens the traffic on the way.
 - The certificate counts at once. The proxy counts after you close AMC and open it again.
-- In Pro stands a list with the addresses that this workspace needs, for the people who look after your network.
+- In Pro stands a list with the addresses and ports that this workspace needs, for the people who look after your network. What answers on this computer is not on it.
 
 AMC keeps this in the signed file `.amc/studio/network.yaml`. A signed row in the evidence says who changed it. A name in the shell counts first. Commands in a terminal take only the names of the shell.
 

@@ -1,4 +1,4 @@
-import { allow } from "../look/parts/aiRules.js";
+import { wayOut } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { ico } from "../look/icons.js";
@@ -32,7 +32,7 @@ function plate(c, i, list, s) {
     <ul><li>${c.stop || c.pay}</li><li>${c.text}</li>${c.price && !c.extra && html`<li>${amount(c.price)}</li>`}</ul></div>
     <div class="l-moves">${editable(s) && canChoose(c) && html`${i > 0 && canChoose(list[i-1]) && mover("Earlier",-1)}
       ${i+1 < list.length && canChoose(list[i+1]) && mover("Later",1)}`}
-      ${c.blocked && allow(s.me?.roles?.includes("OWNER"))}${s.can && !s.can.demo && !c.blocked && !canChoose(c) && btn("Choose model", { act: "model", val: c.id })}</div></li>`;
+      ${c.blocked && wayOut(c, s.me?.roles?.includes("OWNER"))}${s.can && !s.can.demo && !c.blocked && !canChoose(c) && btn("Choose model", { act: "model", val: c.id })}</div></li>`;
 }
 
 function work(s, list) {
@@ -116,7 +116,7 @@ export function aiDetails(s, c) {
     ${(local ? editable(s) && c.rank > 0 : can && !env && !c.host) && btn(plan ? "Sign out of ChatGPT" : local ? "Take out of my order" : "Take out " + c.name,
       { act: "remove", val: c.id, quiet: true })}`;
   return { text, title: plan ? "Your ChatGPT plan." : local ? c.ai + "." : c.host ? c.name + ", at another address." : c.name + ", your key.",
-    primary: c.blocked ? allow(s.me?.roles?.includes("OWNER")) : can && c.kind === "key" && c.saved === true ? btn(c.host ? "Test the address" : "Test the key", { act: "testKey", val: c.id, go: true }) : chat(),
+    primary: c.blocked ? wayOut(c, s.me?.roles?.includes("OWNER")) : can && c.kind === "key" && c.saved === true ? btn(c.host ? "Test the address" : "Test the key", { act: "testKey", val: c.id, go: true }) : chat(),
     lines: html`${plug({ name: "Your own chats", icon: "chat", text: c.model || "Choose an AI in Chat", to: "./chat?chat=new" })}
       ${pairs.map(row => plug({ name: s.names?.[row.agentId]?.agentName || row.agentId, icon: "agents", text: "Used it this month",
         fig: amount(row), to: "./agent?agent=" + encodeURIComponent(row.agentId) }))}`,

@@ -9,6 +9,7 @@ import { openSessionsAt, verifyInstantFor } from "../../ledger/verifyAsOf.js";
 import { probeUpdate } from "../../setup/updateProbe.js";
 import { stageRestoreAuditHead } from "../../session/ledgerHeadAnchor.js";
 import type { BackupManifest } from "./backupSchema.js";
+import { openedRecords } from "./recordCheck.js";
 import { appendOpsAuditEvent } from "../audit.js";
 import { untrustedReasons, type TrustContext, type VerifierReportV1 } from "../../trust/index.js";
 
@@ -17,7 +18,8 @@ export const isInfo = (warning: string): boolean => warning.startsWith("INFO: ")
 
 /**
  * Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`.
- * Files to read only (`readingOnly`) get no new row: that takes the key of the copy, which its reader may not have.
+ * Files to read only (`readingOnly`) get no new row: that takes the key of the copy, which its reader may not have. For
+ * the same reason their texts stay closed, and `ledger` says how many of them nobody checked.
  */
 export function sealRestore(stage: string, target: string, report: VerifierReportV1, manifest: BackupManifest, source: string,
   trust: TrustContext, inspection: boolean, readingOnly = false) {
@@ -35,15 +37,21 @@ export function sealRestore(stage: string, target: string, report: VerifierRepor
   // D-INT-7: the restored ledger is verified as of the backup's createdTs, iff the backup verified as trusted.
   const now = verifyInstantFor({ signedTs: manifest.createdTs, admitted: report.trusted });
   // M2-5: the structured verdict every issuer uses (operator's pin, payloads, quarantine), never inferred from warning text.
-  const checked = inspection ? verifyLedgerIntegrity(stage, { now, trust }) : verifyLedgerForRestore(stage, target, { now, trust });
-  const verdict = ledgerIssuanceVerdict(checked, { requireHeadAnchor: checked.headAnchor?.status === "mark-unreadable" });
-  const ledger = { ...verdict, status: verdict.ok ? "verified" : verdict.notClean ?? "failed" };
+  const checked = inspection ? verifyLedgerIntegrity(stage, { now, trust, ...(readingOnly && { blobKeyOptional: "closed" as const }) })
+    : verifyLedgerForRestore(stage, target, { now, trust });
+  const opened = readingOnly ? openedRecords(stage, manifest, checked) : null;
+  // The verdict stops at the first reason. What stayed closed is said beside it, so it does not hide the others.
+  const verdict = ledgerIssuanceVerdict(opened?.rows ?? checked, { requireHeadAnchor: checked.headAnchor?.status === "mark-unreadable" });
+  const faults = opened?.faults ?? [], sound = verdict.ok && faults.length === 0;
+  const ledger = { ok: sound, status: sound ? "verified" : faults.length > 0 ? "failed" : verdict.notClean ?? "failed", errors: [...verdict.errors, ...faults],
+    ...(opened && { locked: opened.locked, checkedBefore: opened.checkedBefore }) };
   if (checked.headAnchor?.status === "copy") {
     warnings.push("INFO: This machine has the original at another path. Keep this copy offline and verify its history before use.");
   }
   if (!ledger.ok) warnings.push(...ledger.errors.map((row) => `ledger: ${row}`));
   const open = openSessionsAt(verdict, now);
   if (open) warnings.push(`INFO: ${open}`);
+  if (opened?.locked) warnings.push(`INFO: Texts that stay locked in this copy: ${opened.locked}.${opened.checkedBefore ? " AMC checked them when it made the copy." : " AMC could not check them."}`);
   if (inspection) warnings.push("Offline inspection only. Checkpoints remain bound to the source. Do not operate this copy.");
   const problems = warnings.filter((warning) => !isInfo(warning));
   if (problems.length > 0) {
@@ -53,7 +61,7 @@ export function sealRestore(stage: string, target: string, report: VerifierRepor
       0o644
     );
   }
-  const result = { copy: checked.headAnchor?.status === "copy", warnings, ledger: { ok: ledger.ok, status: ledger.status, errors: ledger.errors } };
+  const result = { copy: checked.headAnchor?.status === "copy", warnings, ledger };
   if (earlier) {
     warnings.push("INFO: The records keep their earlier format. The signed copy itself is the record.");
     return { ...result, copy: true, publishHead: () => false, stagedEventHash: "" };

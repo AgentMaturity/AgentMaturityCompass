@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { backup, checks, locations } from "../../../src/console/assets/preferences/facts.js";
 import { acts } from "../../../src/console/assets/preferences/change.js";
 import { NEVER } from "../../../src/console/assets/preferences/never.js";
+import { commitName } from "../../../src/console/assets/preferences/parts/commitName.js";
 import { PARTS } from "../../../src/console/assets/preferences/parts.js";
 import { view, placeAt } from "../../../src/console/assets/preferences/view.js";
 import { settingsView } from "../../../src/settings/settingsView.js";
@@ -24,6 +25,13 @@ test("a check distinguishes warnings and failed checks from an unreadable result
   expect(checks([{ status: "WARN" }])).toBe("One check needs a look.");
   expect(checks([{ status: "WARN" }, { status: "FAIL" }, { status: "INFO" }])).toBe("2 of 3 checks need a look.");
   expect(locations({ workspace: "clinic", vault: { unlocked: false } }, "address").flat()).toContain("locked");
+});
+test("the name from Git stands on the page as a name, so that it can be covered", async () => {
+  const state: { data: Record<string, { sentence: unknown }> } = { data: {} };
+  vi.stubGlobal("window", { location: { pathname: "/console/settings" } });
+  vi.stubGlobal("fetch", async () => Response.json({ ok: true, data: { settings: [{ id: "code.chat-name", value: "Sam Fox <sam@example.org>" }] } }));
+  await commitName.acts["commit-name-take"](null, null, { me: { ...person, nativeCsrfToken: "visit" }, state, draw: (patch: object) => Object.assign(state, patch) });
+  expect(String(state.data["commit-name"]?.sentence)).toContain("commit as <bdi data-named>Sam Fox &lt;sam@example.org&gt;</bdi>.");
 });
 test("the controls and links of every part work without one of the reads", () => {
   const at = (part: string, state: object = {}) => ({ me: person, view: settingsView(null), kept: new SettingsStandIn().sharedView(), here: {}, at: { part, one: "" }, ...state });
@@ -54,6 +62,16 @@ test("an answer about a switch that AMC does not have finds the words people use
   for (const [typed, title] of [["yolo", "Allow everything"], ["auto approve", "An AI that says yes for you"], ["telemetry", "Tell the maker how you use AMC"], ["unsigned", "Records without a signature"],
     ["sandbox", "Commands without the fence"], ["insecure", "Ignore certificates"], ["publish", "Share a chat by link"]]) expect([typed, found(typed!)]).toEqual([typed, title]);
   for (const { title, text } of NEVER) expect(`${title} ${text}`).not.toMatch(/guarantee|tamper-proof|proven|immutable|certified|compliant|powerful|unlock|—|\bwe\b|\bour\b/i);
+});
+test("the list for the network people names the port of each address, and says 443 for all only where that is true", () => {
+  const { more } = PARTS.find(({ id }) => id === "network") as unknown as { more: (data: object) => unknown };
+  const shown = (...addresses: object[]) => String(more({ addresses }));
+  const usual = { name: "Mistral", host: "api.mistral.ai", port: 443 }, own = { name: "OpenAI", host: "ai.example.org", port: 8443 };
+  for (const text of ["All of them use port 443.", 'data-val="Mistral: api.mistral.ai, port 443"']) expect(shown(usual)).toContain(text);
+  expect(shown(usual, own)).not.toContain("All of them");
+  for (const text of ["<td>8443</td>", "Mistral: api.mistral.ai, port 443\nOpenAI: ai.example.org, port 8443"]) expect(shown(usual, own)).toContain(text);
+  expect(shown()).toContain("Nothing here needs the internet yet.");
+  expect(shown()).not.toMatch(/443|Copy the list|Connect an AI/);
 });
 test("the try of the fence has a button for people who may start it, and shows what happened", () => {
   const at = (data?: object, me: object = person) => ({ me, view: settingsView(null), kept: new SettingsStandIn().sharedView(), here: {}, at: { part: "rules", one: "" }, data: { fence: data } });

@@ -33,7 +33,7 @@ describe("published Studio operations", () => {
     const path = "/policy/drift/init";
     const row = operation(path);
     expect(row.security).toEqual([{ sessionCookie: [] }]);
-    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER]);
+    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER, "Origin"]);
     expect(row.responses).toHaveProperty("409");
     expect(row.responses).toHaveProperty("201");
     const accepts = body(path);
@@ -49,7 +49,7 @@ describe("published Studio operations", () => {
   test("the switch for the working rules takes a set and the digest of the changes the owner saw, and nothing else", () => {
     const path = "/policy/working-rules", row = operation(path);
     expect(row.security).toEqual([{ sessionCookie: [] }]);
-    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER]);
+    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER, "Origin"]);
     for (const status of ["201", "409", "423"]) expect(row.responses).toHaveProperty(status);
     const accepts = body(path);
     for (const set of ["working", "previous"]) expect([accepts({ set }), accepts({ set, approve: "a".repeat(64) })]).toEqual([true, true]);
@@ -61,7 +61,7 @@ describe("published Studio operations", () => {
     const path = "/policy/approval/init";
     const row = operation(path, "post", "201");
     expect(row.security).toEqual([{ sessionCookie: [] }]);
-    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER]);
+    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER, "Origin"]);
     expect(row.responses).toHaveProperty("409");
     expect(body(path, "201")({})).toBe(true);
     expect(body(path, "201")({ overwrite: true })).toBe(false);
@@ -72,7 +72,7 @@ describe("published Studio operations", () => {
     const valid = body(route);
     const row = operation(route);
     expect(row.security).toEqual([{ sessionCookie: [] }]);
-    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER]);
+    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER, "Origin"]);
     expect(valid({ id: "helper" })).toBe(false);
     expect(valid({ id: "helper", description: "Sort a sample." })).toBe(true);
     expect(valid({ id: "helper", clone: "signed", approve: "1".repeat(64) })).toBe(true);

@@ -1,5 +1,6 @@
 // One press takes the person's name for "Your name in commits of an AI" from their own Git settings.
 import { apiNativeRequest } from "../../api.js";
+import { html } from "../../look/html.js";
 import { btn } from "../../look/kit.js";
 import { note } from "./note.js";
 
@@ -12,7 +13,7 @@ export const commitName = {
     async "commit-name-take"(_, __, api) {
       const view = await apiNativeRequest("/api/v1/settings/commit-name", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: {} }).catch((error) => ({ sentence: error.message }));
       if (view.settings) api.draw({ view });
-      note(api, "commit-name", { sentence: view.sentence ?? `The commands of your chats now commit as ${view.settings.find(({ id }) => id === "code.chat-name").value}.` });
+      note(api, "commit-name", { sentence: view.sentence ?? html`The commands of your chats now commit as <bdi data-named>${view.settings.find(({ id }) => id === "code.chat-name").value}</bdi>.` });
     }
   }
 };

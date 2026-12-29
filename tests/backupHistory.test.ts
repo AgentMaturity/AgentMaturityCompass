@@ -79,7 +79,7 @@ test("the terminal and Settings explain which selection is too large before crea
   const result = run("create", "--out", outFile);
   expect(result.status).toBe(1);
   expect(result.stdout).not.toContain("Backup created");
-  expect(result.stderr).toMatch(/2147483648.*limit.*amc backup preview.*excludePaths/);
+  expect(result.stderr).toMatch(/mostly \.amc\/records\/ \(2\.2 GB\), needs 2\.2 GB\. The limit is about 2 GB\. Run amc backup preview.*excludePaths/);
   expect(existsSync(outFile)).toBe(false);
   const pack = vi.spyOn(tar, "createTarGzipArchive");
   await expect(makeCopy(workspace, randomUUID())).rejects.toThrow(/amc backup preview/);

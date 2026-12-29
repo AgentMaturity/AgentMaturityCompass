@@ -2,7 +2,7 @@
 import { flag, full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const card = { file: text, madeTs: integer, bytes: integer, planned: { ...flag, description: "Made by the plan. AMC deletes only such copies." } };
-const summary = { ...text, description: "Whether the copy is whole, or how many files named in the records it leaves out and why." };
+const summary = { ...text, description: "Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It also says whether the records check out." };
 const plan = object({ every: text, keep: integer, nextTs: integer, failed: { anyOf: [full({ ts: integer, why: text }), { type: "null" }] },
   last: full({ ts: integer, summary }) }, ["every", "keep", "nextTs", "failed"]);
 const copies = { folder: { ...text, description: "Always the folder AMC copies in the home folder of the person who started AMC." }, copies: list(full(card)),
@@ -26,7 +26,7 @@ export function keepingOperations(): Paths {
       responses: { ...refused, ...newPassword,
         "409": { description: "For COPY_BUSY check whether the copy exists before retrying. For COPY_TOO_LARGE check the files with amc backup preview. For COPY_TIMEOUT try again when the disk is less busy. A lock or a hold can also prevent a copy." } } },
     { method: "POST", path: "/keeping/copies/try", sessionOnly: true, nativeIntent: true, summary: "Open a copy with its password and compare its files",
-      description: "The copy stays as it is. COPY_TIMEOUT means the check ran out of time.", body: only({ file: text, password: text }),
+      description: "The copy stays as it is. COPY_TIMEOUT means the check ran out of time. COPY_FAILED means that AMC could not read the file just now.", body: only({ file: text, password: text }),
       data: full({ file: text, files: integer, madeTs: integer, summary, current: { ...flag, description: "False when the copy is older than the rules and holds that count now. AMC then takes it out for reading only." } }),
       responses: { ...refused, "403": { description: `COPY_PASSWORD_WRONG: this is not the password of this copy, so ask for it again. ${notOwner}` }, "404": { description: "No copy with this name in the folder." } } },
     { method: "POST", path: "/keeping/copies/plan", sessionOnly: true, nativeIntent: true, summary: "Make a copy by itself every day or every week while AMC runs", body: only({ every: { enum: ["day", "week"] }, keep: { type: "integer", minimum: 2, maximum: 60 }, password: text }),

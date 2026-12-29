@@ -1,8 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
-const hooks = vi.hoisted(() => ({ packed: vi.fn(), run: vi.fn(), observe: vi.fn() }));
+const hooks = vi.hoisted(() => ({ packed: vi.fn(), run: vi.fn(), observe: vi.fn(), copy: vi.fn() }));
 vi.mock("../src/packedProgram.js", () => ({ packedProgram: hooks.packed }));
 vi.mock("../src/adapters/hookForward.js", () => ({ runHookForwarder: hooks.run }));
 vi.mock("../src/adapters/codex/codexForward.js", () => ({ runCodexObserveForwarder: hooks.observe }));
+vi.mock("../src/ops/backup/copyWorker.js", () => { hooks.copy(); return {}; });
 const { argv, exitCode } = process;
 afterEach(() => { process.argv = argv; process.exitCode = exitCode; vi.restoreAllMocks(); vi.resetModules(); });
 
@@ -23,4 +24,12 @@ test.each([true, false])("the Codex hook forwards workspace and status with pack
   await import("../src/adapters/codex/codexObserveForwarder.js");
   expect(packed ? run : hooks.observe).toHaveBeenCalledWith(packed ? "work" : "");
   expect(process.exitCode).toBe(3);
+});
+
+test.each([true, false])("the work on a copy starts with packed program %s", async packed => {
+  const load = vi.fn();
+  if (packed) hooks.packed.mockReturnValueOnce({ copyWorker: load });
+  await import("../src/ops/backup/copyWorkerStart.js");
+  expect(load).toHaveBeenCalledTimes(packed ? 1 : 0);
+  expect(hooks.copy).toHaveBeenCalledTimes(packed ? 0 : 1);
 });

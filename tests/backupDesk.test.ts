@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 import { handleKeepingRoute } from "../src/api/keepingRouter.js";
@@ -6,7 +6,7 @@ import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
 import * as copies from "../src/ops/backup/copyDesk.js";
 import * as engine from "../src/ops/backup/backupEngine.js";
 import * as worker from "../src/ops/backup/copyWorker.js";
-import { BACKUP_BUSY, BackupReadError, BackupSizeError } from "../src/ops/backup/backupLimits.js";
+import { BACKUP_BUSY, BackupReadError, BackupSizeError, COPY_NOT_READ } from "../src/ops/backup/backupLimits.js";
 import { DeletionDenied } from "../src/residency/deletionGate.js";
 import { endPlan, planState, setPlan, watchCopyPlan } from "../src/ops/backup/copyPlan.js";
 import { sealRestore } from "../src/ops/backup/sealRestore.js";
@@ -43,6 +43,11 @@ test("a locked copy can be opened by name only for its workspace", async () => {
   expect(() => copies.tryCopy(at.project, "../" + card.file, password)).toThrow(/not in the folder/);
   await expect(copies.tryCopy(at.project, card.file, "wrong password")).rejects.toMatchObject({ code: "COPY_PASSWORD_WRONG" });
   expect(await copies.tryCopy(at.project, card.file, password)).toMatchObject({ files: card.files, madeTs: card.madeTs, summary: card.summary });
+  // That AMC may not read the file now says nothing about the copy in it.
+  const place = join(copies.copyFolder(), card.file);
+  chmodSync(place, 0);
+  await expect(copies.tryCopy(at.project, card.file, password)).rejects.toMatchObject({ code: "COPY_FAILED", message: COPY_NOT_READ });
+  chmodSync(place, 0o600);
 });
 
 test("Studio answers while it checks the files and lists a copy only after a full read", async () => {
@@ -148,6 +153,12 @@ test("the lock display reports the current signed key and unsigned mode refuses 
   expect(locksOf(at.project)).toMatchObject({ key: { trusted: true, madeTs: expect.any(Number) }, place: "here", outsideTs: null });
   vi.stubEnv("AMC_NO_SIGN", "1");
   await expect(newWordsKey(at.project)).rejects.toMatchObject({ code: "VAULT_LOCKED" });
+});
+
+test("no copy goes into the folder that it is a copy of", () => {
+  vi.stubEnv("HOME", at.project);
+  for (const planned of [true, false]) expect(() => copies.newPlace(at.project, planned)).toThrow(expect.objectContaining({ code: "COPY_INSIDE" }));
+  expect(existsSync(copies.copyFolder())).toBe(false);
 });
 
 test("a weekly plan counts only scheduled copies and keeps a same-second copy intact", async () => {

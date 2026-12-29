@@ -224,6 +224,19 @@ describe("the start summary: digests, save-time validation, and a pointer indepe
     expect(verdict.chain.errors[0]).toMatch(/^This machine's record of the store at its last verified start cannot be read, so sessions lost since cannot be checked\./);
   });
 
+  test("a mark that cannot be read refuses the start, because AMC cannot say what is missing", () => {
+    const workspace = workspaceAt();
+    controlSession(workspace, "known");
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = 'known'").run());
+    const read = highWater.readHighWater;
+    vi.spyOn(highWater, "readHighWater").mockImplementation((key, ...rest) => {
+      if (key.startsWith("session-start-pointer:")) throw new Error("not readable");
+      return read(key, ...rest);
+    });
+    expect(check(workspace).chain).toEqual({ ok: false, errors: ["This machine's record of the store cannot be read, so sessions lost since cannot be checked."] });
+  });
+
   test("after a person accepts an older head, sessions it dropped are named once and sessions start again", async () => {
     const workspace = workspaceAt();
     startAndClose(workspace);
@@ -378,16 +391,16 @@ function fullOnce(): void {
   vi.spyOn(startPolicy, "startAuthenticationPolicy").mockReturnValueOnce({ mode: "full", reason: "workspace-config" });
 }
 
-/** Run a second connection once while this start collects its machine-local marks. */
-function whileReadingMark(matches: (key: string) => boolean, write: () => void): () => boolean {
+/** Run a second connection once while this start collects its machine-local marks. `late`: this start has read the mark already. */
+function whileReadingMark(matches: (key: string) => boolean, write: () => void, late = false): () => boolean {
   const read = highWater.readHighWater;
   let ran = false;
   vi.spyOn(highWater, "readHighWater").mockImplementation((key, options) => {
-    if (!ran && matches(key)) {
-      ran = true;
-      write();
-    }
-    return read(key, options);
+    const known = read(key, options);
+    if (ran || !matches(key)) return known;
+    ran = true;
+    write();
+    return late ? known : read(key, options);
   });
   return () => ran;
 }
@@ -472,6 +485,23 @@ describe("session starts alongside another writer", () => {
     raw(workspace, db => db.exec("DELETE FROM sessions WHERE session_id = 'parallel'"));
     expect(sessionsDroppedSinceLastStart(workspace)).toEqual([sha256Hex("parallel")]);
     fullOnce();
+    expect(check(workspace).chain.errors).toContain("Session parallel had a record when this machine last verified the store, and its record is gone");
+  });
+
+  test.each(["incremental", "full"])("%s starts never forget a chat that another start has seen, also when its record goes meanwhile", mode => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    let other;
+    const ran = whileReadingMark(pointer, () => {
+      controlSession(workspace, "parallel");
+      other = check(workspace).chain;
+      raw(workspace, db => db.exec("DELETE FROM sessions WHERE session_id = 'parallel'"));
+      controlSession(workspace);
+    }, true);
+    if (mode === "full") fullOnce();
+    check(workspace);
+    expect(ran()).toBe(true);
+    expect(other).toEqual({ ok: true, errors: [] });
     expect(check(workspace).chain.errors).toContain("Session parallel had a record when this machine last verified the store, and its record is gone");
   });
 

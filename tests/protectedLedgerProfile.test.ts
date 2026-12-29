@@ -606,13 +606,13 @@ it("refuses replacement when the prior archive contains an embedded backup witho
   const { outFile } = createBackup(params);
   const original = readFileSync(outFile);
   expect(printBackup(outFile).files.map(file => file.path)).toContain("extra/retained.data");
-  const read = archives.readTarGzipFiles, innerBytes = readFileSync(inner.outFile);
-  const blocked = vi.spyOn(archives, "readTarGzipFiles").mockImplementation((bytes, ...args) => {
-    if (bytes.equals(innerBytes)) throw new Error("archive tool timed out", { cause: Object.assign(new Error(), { code: "ETIMEDOUT" }) });
+  const read = archives.readSmallArchive, innerBytes = readFileSync(inner.outFile);
+  const blocked = vi.spyOn(archives, "readSmallArchive").mockImplementation((bytes, ...args) => {
+    if (bytes.equals(innerBytes)) throw new Error("no memory to unpack it", { cause: Object.assign(new Error(), { code: "Z_MEM_ERROR" }) });
     return read(bytes, ...args);
   });
   try {
-    expect(() => createBackup(params)).toThrow(/timed out/i);
+    expect(() => createBackup(params)).toThrow(/no memory/i);
     expect(readFileSync(outFile)).toEqual(original);
   } finally { blocked.mockRestore(); }
   expect(() => createBackup(params)).toThrow(/unknown source/);

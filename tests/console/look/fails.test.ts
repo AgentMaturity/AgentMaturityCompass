@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 import { CredentialVaultLockedError } from "../../../src/credentials/credentialsVault.js";
 import { turnFailureWords } from "../../../src/studio/nativeResidency.js";
+import { busyGuidance } from "../../../src/ledger/recordsBusy.js";
 import { aiCodes } from "../../../src/llm/aiFailures.js";
 import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
+import { stateFor } from "../../../src/console/assets/chat/flow.js";
 
 // These render checks run without the page observer.
 vi.mock("../../../src/console/assets/look/cover.js", async original => ({ ...await original<object>(), coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
@@ -70,11 +72,22 @@ describe("what a person reads when no answer came", () => {
     const early = read({ kind: endedBadly(view({ error: start, turnEndReason: null, history: { status: "not-started" } })) });
     expect(early).toContain("AMC sent nothing to an AI.");
     expect(early).toContain("Try again");
-    const later = read({ kind: endedBadly(view({ error: start, failure: { code: "AMC_RECORDS_BUSY" } })) });
+    const busy = { kind: endedBadly(view({ error: start, failure: { code: "AMC_RECORDS_BUSY" } })) }, later = read(busy);
     expect(later).toContain("Another program is writing");
-    expect(later).toContain("Try again");
+    expect(later).toContain("Your words are kept. Your question may already have gone to the AI. Look on the page Evidence first.");
+    expect(later).toContain(busyGuidance.AMC_RECORDS_BUSY[1]); // the terminal says the same
+    expect(later).toMatch(/Open Evidence Try again$/);
     expect(later).not.toContain("nothing");
     expect(kindOf({ code: "NATIVE_AMC_RECORDS_BUSY_BEFORE_SEND" }, CLAUDE)).toBe("busyStart");
+  });
+
+  test.each([
+    ["another program held the records", { failure: { code: "AMC_RECORDS_BUSY" } }, "Open Evidence"],
+    ["a rule stopped the answer", { state: "idle", turnEndReason: "blocked" }, "Open the record"]
+  ])("when %s, the card leads to the records of the agent that answered", (_, ended, press) => {
+    const task = view({ taskId: "two", agentId: "front-desk", ...ended }), before = { task: { taskId: "one", agentId: "default" }, events: [] };
+    const { fail } = stateFor({ can: { providers: [] }, chats: [], agent: "default", chat: before }, { task, events: [] });
+    expect(String(failCard(fail))).toMatch(new RegExp(`<a[^>]*href="./evidence\\?agent=front-desk"[^>]*><span>${press}</span></a>`));
   });
 
   test.each([
@@ -115,7 +128,7 @@ describe("what a person reads when no answer came", () => {
       if (code === "PROXY_SIGN_IN") expect(card).toContain("Put them into HTTPS_PROXY in your own shell");
       expect(code === "PROXY_SIGN_IN" ? card.replace("HTTPS_PROXY", "") : card, code).not.toMatch(/[A-Z]+_[A-Z]+|undefined|please|!/i);
       const kind = endedBadly(view({ failure: { code } }));
-      expect(presses({ kind }), code).toBe(code === "AIS_UNTRUSTED" ? 2 : 1);
+      expect(presses({ kind }), code).toBe(["AIS_UNTRUSTED", "AMC_RECORDS_BUSY"].includes(code) ? 2 : 1);
       if (code === "AIS_UNTRUSTED") expect(card).toContain("Look at it and decide… Try again");
     }
   });

@@ -64,6 +64,8 @@ function look(records) {
   watcher.takeRecords(); // these are the changes made here
 }
 let watcher;
+/** Covers at once what has just come into the page, for whoever reads it before the browser paints it. */
+export const coverNow = () => { if (on) look(watcher.takeRecords()); };
 
 /** The words of an element as they are without the cover. A search in a list looks in them. */
 export function trueWords(element) {
@@ -142,18 +144,24 @@ export function startCover() {
   follow();
   addEventListener("storage", ({ key }) => { if (key === COVER_KEY || key === null) follow(); });
   document.addEventListener("visibilitychange", follow);
+  addEventListener("amc-names", again);
   // After the words of the page itself, so that the button stands there. A page that asks by itself gets no note.
   addEventListener("amc-covered", () => navigator.userActivation?.isActive !== false && setTimeout(() => toast("Names are covered now. Uncover them first.",
     { stay: true, button: btn("Uncover", { act: "amc-uncover" }) })));
 }
 const spaceName = () => (workspaceName() === "Local workspace" ? "" : workspaceName());
 
-/** Who is signed in, as soon as the page knows it and before it draws anything about them. */
-export function coverPerson(me) {
-  learnNames(me, spaceName());
+/** Covers the page anew, because more names are known now. */
+function again() {
   if (!on) return;
   end();
   begin();
+}
+
+/** Who is signed in, as soon as the page knows it and before it draws anything about them. */
+export function coverPerson(me) {
+  learnNames(me, spaceName());
+  again();
 }
 
 /** The line in the menu of the person and in Find: its words, and what a press does. */

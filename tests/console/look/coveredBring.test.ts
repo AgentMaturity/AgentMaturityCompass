@@ -5,8 +5,9 @@ import { batches, ofFolder, waitsFor } from "../../../src/console/assets/bring/f
 afterEach(() => { learnNames(null); vi.unstubAllGlobals(); });
 
 test("showing a screen covers account and workspace names, email and home folders", () => {
-  learnNames({ username: "a.b", fullName: "Anne Jones", settings: { "account.shown-name": "Annie" }, ownerNotices: [{ osUser: "staff3" }] }, "Client (A)");
+  learnNames({ username: "a.b", fullName: "Anne Jones", settings: { "account.shown-name": "Annie" }, ownerNotices: [{ osUser: "staff3", username: "olga", by: "petra.k" }] }, "Client (A)");
   expect(hide("A.B Anne Jones ANNIE STAFF3 client (a) user@example.com")).toBe("[name] [name] [name] [name] [name] [name]");
+  expect(hide("Olga is an owner now, by petra.k. Olgas stay.")).toBe("[name] is an owner now, by [name]. Olgas stay.");
   expect(hide("/Users/other/docs C:\\Users\\other\\docs Anne Jonesey")).toBe("~/docs ~\\docs [name] Jonesey");
   vi.stubGlobal("document", { documentElement: { dataset: { covered: "" } } });
   expect(refusal("/api/v1/approvals/one/answer", { method: "POST" })).toContain("Uncover");

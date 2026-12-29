@@ -6,6 +6,7 @@ import { MOST_SEARCHES, SEARCH_LIMIT } from "../../llm/web/webLimits.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { appendOpsAuditEvent } from "../../ops/audit.js";
 import { prepareFileSignatureWithAuditor } from "../../org/orgSigner.js";
+import { unlistable } from "../../residency/destinationMatch.js";
 import { replaceSignedList } from "../../auth/signedListFiles.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { agentMarker } from "../../vault/operatorContext.js";
@@ -46,6 +47,17 @@ const paid = (before: AisFile, after: AisFile): string[] => [...new Set([...Obje
   .filter(id => before.ais.agentKeys[id] !== after.ais.agentKeys[id]);
 const weaker = (before: AisFile, after: AisFile): string[] => [...moved(before, after), ...paid(before, after), ...(after.ais.pages && !before.ais.pages ? ["pages"] : []),
   ...(after.ais.search.service !== "" && after.ais.search.service !== before.ais.search.service ? ["service"] : []), ...(after.ais.search.most > before.ais.search.most ? ["most"] : []), ...before.ais.search.never.filter(site => !after.ais.search.never.includes(site))];
+
+/** Every address of an AI in the file, as it stands there. */
+const addressesOf = ({ ais }: AisFile): string[] => [...Object.values(ais.addresses).map(line => line.trim().split(/\s+/)[0]!), ...Object.values(ais.agentKeys).map(line => line.trim().split(/\s+/)[1]!)];
+/** A new address has to fit on the signed list of the AIs that may be asked. */
+function fits(before: AisFile, after: AisFile): void {
+  const known = new Set(addressesOf(before));
+  for (const address of addressesOf(after)) {
+    const problem = known.has(address) ? null : unlistable(new URL(address));
+    if (problem !== null) throw new AisRefused(problem);
+  }
+}
 
 export const aisKeeper = keeper<AisFile>({
   file: AIS_FILE, make: "amc models address",
@@ -107,6 +119,7 @@ export const aisKeeper = keeper<AisFile>({
   },
   read: workspace => ({ ...readAis(workspace), signedAt: signedTime(workspace) }),
   parse: parseAis,
+  fits,
   weakenings: weaker,
   sign: (workspace, bytes, seen, { checkOwner, note }) => write(workspace, bytes, () => { if (readAis(workspace).digest !== seen) throw changedMeanwhile(); }, checkOwner, note),
   refusal: error => error instanceof AisRefused || error instanceof AisUntrusted ? error.message : null

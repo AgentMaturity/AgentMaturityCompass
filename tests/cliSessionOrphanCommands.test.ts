@@ -13,6 +13,7 @@ import * as correlators from "../src/observability/sessionCorrelator.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { inTwoCommits } from "./helpers/sessionOrphanCliFixtures.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 import { SESSION_GENESIS } from "../src/session/sessionTypes.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -201,6 +202,15 @@ it("explains deleted JSONL events and qualifies rollbackChecked in the empty-sta
   expect(quarantine.exit, quarantine.stderr).toBe(0);
   expect(quarantine.stdout).toMatch(expected);
   expect(quarantine.stdout).toMatch(journalScope);
+});
+
+it("sets nothing aside when the question for the passphrase gets no answer", async () => {
+  init("sqlite");
+  recordOnly();
+  vi.mocked((await import("../src/vault/vaultCli.js")).promptPassphrase).mockRejectedValueOnce(unanswered());
+  const result = await verify("--quarantine", "start-without-rows");
+  expect([result.exit, result.stderr]).toEqual([1, `Session repair refused: ${UNANSWERED}`]);
+  expect((await verify("--orphans")).stdout).toContain("start-without-rows · failed its checks");
 });
 
 it.each(["text", "json"] as const)("explains the missing lifecycle record limit in the %s confirmation", async format => {
