@@ -289,7 +289,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits or choose **Edit as JSON**. A daily dollar limit blocks AI questions in AMC until a signed price covers the exact request. See [price limits](BUDGETS.md). Review the changes before selecting **Apply budgets**. Unknown usage does not mean zero.
 - **Drift** lets an owner or operator run a drift check with **Check for drift now**. An owner can choose **Review local rules** and then **Sign and save local rules** in a new workspace. These [starter rules](DRIFT_ALERTS.md) record incidents locally without sending alerts or freezing actions. AMC needs at least two full scores for the same agent. In a local workspace, use **Open My agent** and choose **Run the full score**. In host mode, run the score from a terminal in the workspace folder. Collect new evidence before scoring again. Check an alert against the drift record before acting on it. A result with no alert covers only the configured rules.
 - **Benchmarks** shows **Results saved here** and **Results from elsewhere**. Check what the file contains before using **Ask to publish**. Publication requires an owner.
-- **Transparency log** shows the **Fingerprint of the whole log (Merkle root)**, a fingerprint of the recorded entries, and **Latest 100 entries**. Compare the fingerprint with a trusted copy.
+- **Transparency log** shows the **Fingerprint of the whole log** and **Latest 100 entries**. Compare the fingerprint with a trusted copy.
 - **Policy packs** lets you **Describe** a pack, inspect proposed changes with **Diff** and **Apply** them when authorized.
 
 ## Role restrictions

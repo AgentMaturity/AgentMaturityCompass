@@ -64,7 +64,7 @@ const views: [string, string, ...string[]][] = [
   ["budgets", "Budgets", "Edit as JSON", "Apply budgets"],
   ["drift", "Drift", "Check for drift now", "Review local rules", "Sign and save local rules"],
   ["benchmarks", "Benchmarks", "Results saved here", "Results from elsewhere", "Ask to publish"],
-  ["transparency", "Transparency log", "Fingerprint of the whole log (Merkle root)", "Latest 100 entries"],
+  ["transparency", "Transparency log", "Fingerprint of the whole log", "Latest 100 entries"],
   ["policypacks", "Policy packs", "Describe", "Diff", "Apply"],
   ["leaves", "What leaves this computer", "What went out"],
   ["trust", "Keys for signing", "The keys"],
@@ -92,7 +92,7 @@ test("the console guide lists each main view once", () => {
 test.each(views)("%s has an entry with the controls for %s", (route, name, ...controls) => {
   const row = rows.filter(line => line.startsWith("- **" + name + "**"));
   expect(row, route).toHaveLength(1);
-  for (const label of controls) expect(row[0]!.toLowerCase(), route).toContain(label.toLowerCase());
+  for (const label of controls) expect(row[0], route).toContain(`**${label}**`);
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names the controls that Studio actually offers", async () => {
@@ -110,10 +110,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the console guide names t
       const labels = main.locator("h1,h2,h3,summary,legend,button,a");
       // Wait for each control, even inside closed sections. Some pages keep reading from Studio after their controls appear.
       for (const label of controls) {
-        if (route === "transparency" && label === "Fingerprint of the whole log (Merkle root)") {
-          await main.getByRole("heading", { name: "Fingerprint of the whole log", exact: true }).waitFor();
-          continue;
-        }
         if (route === "drift" && label === "Sign and save local rules") {
           await page.getByRole("button", { name: "Review local rules" }).click();
         }
