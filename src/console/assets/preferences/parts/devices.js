@@ -76,7 +76,7 @@ export const devices = {
       try {
         const { mode, code, expiresTs } = await apiPost("/pair/create", { ttlSeconds: 600 });
         if (mode !== "LAN_LOGIN" || !/^\d{8,10}$/.test(code)) throw new Error("AMC could not make a code. Try again.");
-        api.ask("A code for a new device", html`Keep it private. On the other computer, open the address of this page, choose Advanced: pairing code and type
+        api.ask("A code for a new device", html`Keep it private. On the other computer, open the address of this page, press More ways to sign in and type
           <strong>${code}</strong>. It works once, until ${clock(expiresTs)}.`, close("Done"));
       } catch (error) { api.toast(plainErrorText(error), { stay: true }); }
     }

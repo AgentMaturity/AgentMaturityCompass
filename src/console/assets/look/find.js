@@ -39,7 +39,7 @@ const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><
 export function openFind({ me, state, typing = true } = {}) {
   const doing = actions(me), [places, ...others] = sections(), own = surfaces();
   const all = typing ? [places, ["Do", doing], ["AMC beside the chat", own], ...others] : [places, ...others];
-  const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], industries: [], 
+  const kinds = { doing, surfaces: own, inChat: [], chats: [], agents: [], settings: [], industries: [],
     // The costs of a month stand on Home only for somebody with an account.
     pages: withOtherNames([places, ...others].flatMap(([, own]) => own)).filter(({ to }) => !me?.thisComputer || to !== "./home#cost") };
   show(html`<label class="find-in">${ico("search", 24)}<input id="find-in" type="text" role="combobox" enterkeyhint="go" autocomplete="off"
