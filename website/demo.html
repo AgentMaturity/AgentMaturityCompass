@@ -223,7 +223,8 @@ Not enough evidence to score this agent yet.
     return { cmd, output: lines.map((text) => ({ text, cls: /^([?>]|you>|Not enough)/.test(text) ? 'highlight' : /^(AMC|No AI) /.test(text) ? 'dim' : 'output' })) };
   });
 
-  let playing = true;
+  // With less motion the whole recording stands at once.
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function clearTerm() {
     term.innerHTML = '';
@@ -239,7 +240,7 @@ Not enough evidence to score this agent yet.
   }
 
   function sleep(ms) {
-    return new Promise(r => setTimeout(r, ms));
+    return still ? null : new Promise(r => setTimeout(r, ms));
   }
 
   async function typeText(element, text, speed) {
@@ -278,7 +279,7 @@ Not enough evidence to score this agent yet.
   }
 
   async function playAll() {
-    while (playing) {
+    do {
       clearTerm();
       for (const scene of scenes) {
         await playScene(scene);
@@ -286,7 +287,7 @@ Not enough evidence to score this agent yet.
       // Show final cursor
       addLine('<span class="prompt">$ </span><span class="cursor"></span>');
       await sleep(4000);
-    }
+    } while (!still);
   }
 
   playAll();
