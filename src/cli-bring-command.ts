@@ -139,7 +139,7 @@ const GOES_ON = "AMC_BRING_GOES_ON";
 /** After the yes to a folder: what counts from now on, and what still waits, each with its command. */
 export async function trustedWords(workspace: string): Promise<string> {
   const counts = countsWithTrust(workspace), waits = process.env[GOES_ON] === "1" ? [] : (await kindsHere(workspace)).filter(({ name, steps = [], more = [] }) => WAIT_ALONE.has(name) && steps.length + more.length > 0);
-  return ["You trust this folder on this computer.", counts.length === 0 ? "It has no file for an AI at its top yet, such as AGENTS.md." : `An AI that works here gets: ${counts.join(", ")}.`,
+  return ["You trust this folder on this computer.", ...(counts.length === 0 ? ["It has no file for an AI at its top yet, such as AGENTS.md."] : counts),
     ...(waits.length === 0 ? [] : ["These wait for a yes of their own:", ...waits.map(linesOf), "To go through all of it: amc bring"])].join("\n");
 }
 

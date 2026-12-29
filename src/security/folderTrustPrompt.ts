@@ -64,16 +64,19 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   return { lines: items.map(({ kind, name }) => `${LABEL[kind]} ${name}`), complete, items, digest: sha256Hex(canonicalize({ complete, items, texts })) };
 }
 
-/** What a yes to the folder does by itself: an item of another kind waits for a yes of its own. */
-const countsAtOnce = ({ kind }: FolderItem): boolean => kind !== "hooks" && kind !== "server";
+const READ_BY_AN_AI: ReadonlySet<FolderItem["kind"]> = new Set(["instructions", "skill", "command", "helper"]);
+/** What a yes to the folder does by itself, a sentence for each: what an AI reads, and what AMC takes for itself. Hooks and tool programs wait for a yes of their own. */
 export function countsWithTrust(workspace: string): readonly string[] {
-  const { items, lines } = folderGatedContent(workspace);
-  return lines.filter((_, at) => countsAtOnce(items[at]!));
+  const { items, lines } = folderGatedContent(workspace), read = lines.filter((_, at) => READ_BY_AN_AI.has(items[at]!.kind)), hosts = items.filter(({ kind }) => kind === "address").map(({ name }) => name);
+  return [
+    ...(read.length === 0 ? [] : [`An AI that works here gets these from the next question on: ${read.slice(0, SHOWN).join(", ")}${read.length > SHOWN ? ` and ${read.length - SHOWN} more` : ""}.`]),
+    ...(items.some(({ kind }) => kind === "keys") ? ["AMC may use the keys for AI companies that stand in its file .env."] : []),
+    ...(hosts.length === 0 ? [] : [`Questions for AIs, or web searches, go to: ${hosts.join(", ")}.`])];
 }
 /** The paper before that yes. */
 export function trustPaper(workspace: string): readonly string[] {
-  const lines = countsWithTrust(workspace);
-  return ["This happens when you trust this folder:", ...(lines.length === 0 ? ["- It has no file for an AI at its top. One that comes later counts too."] : [`- An AI that works here gets these from the next question on: ${lines.slice(0, SHOWN).join(", ")}${lines.length > SHOWN ? ` and ${lines.length - SHOWN} more` : ""}.`]),
+  const counts = countsWithTrust(workspace);
+  return ["This happens when you trust this folder:", ...(counts.length === 0 ? ["- It has no file for an AI at its top. One that comes later counts too."] : counts.map(line => `- ${line}`)),
     "- Files with instructions in the folders below count too, when the AI works there.", "- New skills, hooks and tool programs still wait for a yes of their own."];
 }
 
