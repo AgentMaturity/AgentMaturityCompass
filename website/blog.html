@@ -43,7 +43,7 @@
   <h1>AMC Blog</h1>
   <p>Insights on AI agent trust, evaluation, and compliance.</p>
 </div>
-<aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of these posts are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The current way to install AMC is the source build; the one-line installer gives the older 1.1.1 release. <a href="methodology.html">How the score works today</a>.</aside>
+<aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of these posts are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="methodology.html">How the score works today</a>.</aside>
 
 <div class="container">
 
@@ -104,8 +104,8 @@
     <p>If the command says the address is not found, build by hand instead:</p>
     <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+    <p>Then type <code>amc --no-menu</code> in the folder of your agent.</p>
 
     <div class="highlight">
       <strong>The key insight:</strong> Where a record came from caps how high a question can go: self-reported records reach L1 at most, and only records AMC observed itself can reach L2, the highest level today. The scoring system rewards real evidence over claims.
@@ -242,8 +242,10 @@ amc</code></pre>
     <p>If the command says the address is not found, build by hand instead:</p>
     <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc init && amc assurance run --pack euAiActArticle</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+    <p>Then type these two lines in the folder of your agent:</p>
+    <pre><code>amc init
+amc assurance run --pack euAiActArticle</code></pre>
 
     <div class="share">
       <a href="https://twitter.com/intent/tweet?text=EU%20AI%20Act%20Compliance%20Checklist%20for%20AI%20Agents&url=https://agentmaturity.co/blog.html%23eu-ai-act-checklist" target="_blank">Share on X</a>
@@ -308,8 +310,8 @@ amc init && amc assurance run --pack euAiActArticle</code></pre>
     <p>If the command says the address is not found, build by hand instead:</p>
     <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+    <p>Then type <code>amc --no-menu</code> in the folder of your agent.</p>
 
     <p>The gap might be uncomfortable. But knowing your real score is the first step to closing it.</p>
 

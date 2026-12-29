@@ -80,6 +80,8 @@ describe("AMC public editorial identity", () => {
       const html = read(path);
       const byHand = html.split("git clone https://github.com/AgentMaturity/AgentMaturityCompass.git").length - 1;
       expect(html.split("curl -fsSL https://agentmaturity.co/install-source.sh | sh").length - 1, path).toBe(byHand);
+      // The bare command opens a chat, so a post that promises a score names the option for it.
+      expect(html, path).not.toMatch(/npm link\s+amc\s*<|<pre><code>amc<\/code>/);
     }
     expect(read("website/blog/the-84-point-gap.html")).toContain("Documentation Inflation Gap");
   });

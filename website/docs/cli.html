@@ -515,7 +515,7 @@
             <tr><td><code>amc vault init</code></td><td>Initialize encrypted key vault</td></tr>
             <tr><td><code>amc vault status</code></td><td>Show vault status</td></tr>
             <tr><td><code>amc vault unlock|lock</code></td><td>Unlock/lock vault</td></tr>
-            <tr><td><code>amc vault rotate-keys</code></td><td>Rotate encryption keys</td></tr>
+            <tr><td><code>amc vault rotate-keys</code></td><td>Change the key that signs new records</td></tr>
             <tr><td><code>amc notary init</code></td><td>Initialize notary signing boundary</td></tr>
             <tr><td><code>amc notary start</code></td><td>Start notary process</td></tr>
             <tr><td><code>amc notary attest --out &lt;f&gt;</code></td><td>Generate attestation</td></tr>
@@ -535,7 +535,7 @@
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
             <tr><td><code>amc assurance init</code></td><td>Initialize assurance policy</td></tr>
-            <tr><td><code>amc assurance run --scope &lt;s&gt;</code></td><td>Run assurance packs (full, pack-specific)</td></tr>
+            <tr><td><code>amc assurance run --agent &lt;id&gt; --all</code></td><td>Run every assurance pack; <code>--pack &lt;id&gt;</code> runs one</td></tr>
             <tr><td><code>amc assurance run --verbose</code></td><td>Full scenario detail with payloads</td></tr>
             <tr><td><code>amc assurance run --format sarif</code></td><td>SARIF 2.1.0 export for security tools</td></tr>
             <tr><td><code>amc assurance runs</code></td><td>List past runs</td></tr>

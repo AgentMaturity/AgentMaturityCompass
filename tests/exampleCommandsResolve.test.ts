@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import YAML from "yaml";
 import { asAmcCalls } from "../src/cli/otherNames.js";
+import { parseDomain } from "../src/domains/domainRegistry.js";
 import { plannedVersion } from "../scripts/release-notes.mjs";
 
 /**
@@ -330,6 +331,9 @@ describe("documented commands resolve", () => {
     const copied = ["README.md", "CONTRIBUTING.md", ...guides].filter((file) => !["website/changelog.html", "docs/MIGRATION_RUNBOOK.md"].includes(file));
     expect(copied.flatMap((file) => copiedCommands(file).map((words) => ({ words, options: leftOut(required, words) }))
       .filter(({ options }) => options.length > 0).map(({ words, options }) => `${file}: amc ${words} needs ${options.join(" ")}`))).toEqual([]);
+    const unknown = (domain: string): boolean => { try { parseDomain(domain); return false; } catch { return true; } };
+    expect(copied.flatMap((file) => copiedCommands(file).flatMap((words) => /--domain[ =]([a-z][\w-]*)/.exec(words)?.[1] ?? [])
+      .filter(unknown).map((domain) => `${file}: AMC has no domain ${domain}`))).toEqual([]);
   });
 
   it("the command page names the options, variables and end codes that AMC has", () => {

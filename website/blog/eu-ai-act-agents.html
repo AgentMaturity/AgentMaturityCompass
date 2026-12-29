@@ -47,7 +47,7 @@
 <div class="meta">Updated July 10, 2026 · AMC Team · 7 min read</div>
 
 <h1>EU AI Act Compliance for AI Agents — What You Need to Know</h1>
-<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The current way to install AMC is the source build; the one-line installer gives the older 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
+<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
 
 <p>The EU AI Act applies through a staged timeline, and whether an AI-agent deployment is high-risk depends on its intended purpose, role, and use case. Following the AI Omnibus political agreement, the European Commission's current timeline applies Annex III high-risk rules from <strong>2 December 2027</strong> and product-integrated high-risk rules from <strong>2 August 2028</strong>.</p>
 
@@ -163,33 +163,33 @@
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
 pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
-<pre><code><span class="note"># Get your baseline score with EU AI Act classification</span>
+<pre><code><span class="note"># Answer six questions: which risk class could apply?</span>
+amc compliance risk-classify --guide
+
+<span class="note"># Write a report with the articles and what each still needs</span>
 amc compliance report --framework EU_AI_ACT</code></pre>
 
 <p>This creates a local classification signal and shows which mapped obligations have supporting evidence or gaps. It is not a legal classification decision.</p>
 
-<h3>2. Apply the EU AI Act domain pack</h3>
+<h3>2. Look at the questions of your field</h3>
 
-<pre><code><span class="note"># Run the full EU AI Act compliance assessment</span>
-amc domain assess --domain eu-ai-act --agent my-agent
+<pre><code><span class="note"># See what AMC can evaluate for the Technology field</span>
+amc domain assess --domain technology --agent my-agent
 
-<span class="note"># See specific compliance gaps</span>
-amc domain gaps --domain eu-ai-act --agent my-agent</code></pre>
+<span class="note"># Answer the questions of one pack yourself</span>
+amc domain pack run --pack cognition-to-intelligence</code></pre>
 
-<p>AMC's Technology domain pack includes specific EU AI Act questions referencing Art. 13 (transparency), the EU Data Act 2023, DSA Art. 34, and more. The gap analysis tells you exactly what's missing, mapped to specific regulatory articles — not vague guidelines.</p>
+<p>The Technology packs ask about Art. 50 of the EU AI Act. They also ask about other laws, such as the Data Act and the Digital Services Act. AMC cannot score these questions from its records yet. Your answers are self-reported, and AMC does not check them.</p>
 
-<h3>3. Auto-remediate</h3>
+<h3>3. Write guardrail rules</h3>
 
-<pre><code><span class="note"># Generate compliance-focused guardrails and CI gates</span>
-amc fix --target-level L3
+<pre><code><span class="note"># Write rules into your agent's instruction file. AMC asks first.</span>
+amc fix
 
-<span class="note"># Apply guardrails to your agent framework config</span>
-amc guide --compliance EU_AI_ACT
+<span class="note"># Write rules for the EU AI Act into a file in .amc/guides</span>
+amc guide --compliance EU_AI_ACT</code></pre>
 
-<span class="note"># Map remaining gaps to specific regulatory obligations</span>
-amc guide --go</code></pre>
-
-<p>AMC generates concrete artifacts: guardrails configuration, CI pipeline gates that prevent regressions below L2, the highest level AMC gives today, governance documentation, and framework-specific config files. These aren't templates — they're generated from your agent's actual gap analysis.</p>
+<p>The rules come from the gaps of your agent. They tell the agent what to do. AMC does not enforce them there. With <code>amc fix --ci</code>, AMC also writes a GitHub Actions workflow that checks the level.</p>
 
 <h3>4. Generate the audit binder</h3>
 
@@ -202,11 +202,11 @@ amc compliance report --framework eu-ai-act
 <span class="note"># Generate a styled HTML report for stakeholders</span>
 amc report &lt;assessment-id&gt; --html eu-compliance-report.html</code></pre>
 
-<p>The audit binder packages all your evidence — scores, test results, observed behavior data, remediation actions — into a format designed for regulatory review. Every piece of evidence includes its trust tier (OBSERVED, ATTESTED, or SELF_REPORTED), so auditors can see not just <em>what</em> you claim but <em>how</em> you verified it.</p>
+<p>The audit binder is one signed file for a reviewer. It holds summaries: the levels, where the evidence came from, control results and test findings. It holds no prompts and no answers of the AI.</p>
 
 <h3>5. Set up continuous monitoring</h3>
 
-<pre><code><span class="note"># Continuous compliance monitoring</span>
+<pre><code><span class="note"># Write the guide again when the level changes</span>
 amc guide --watch
 
 <span class="note"># CI gate: fail builds that drop below L2</span>
@@ -250,7 +250,7 @@ amc domain report --domain health --agent my-agent --output reports/health-compl
 
 <div class="cta-box">
   <h3>Start your compliance assessment today</h3>
-  <p>AMC is open source and MIT-licensed. Get your EU AI Act gap analysis in 2 minutes.</p>
+  <p>AMC is open source and MIT-licensed. See which articles your records speak to.</p>
   <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
   <p>If the command says the address is not found, build by hand instead:</p>
   <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git

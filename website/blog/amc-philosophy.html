@@ -41,14 +41,14 @@
 <article>
 <h1>The AMC Philosophy: Trust, But Verify — With Receipts</h1>
 <div class="meta">March 2026 · 6 min read</div>
-<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The current way to install AMC is the source build; the one-line installer gives the older 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
+<aside class="warning-box editor-note"><strong>Note, 15 November 2026.</strong> Parts of this post are out of date. Today the highest level AMC gives is L2: L3, L4 and L5 are not evaluated yet. Where a record came from caps how high a question can go (self-reported records reach L1 at most); it is not a weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="../methodology.html">How the score works today</a>.</aside>
 
 
 <p>Every AI agent you deploy today has a trust problem.</p>
 
 <p>Not because the agent is malicious. Because there's no way to prove it isn't. The agent says it's safe. Its documentation says it's compliant. Its creator says it won't leak data. And you have to take their word for it.</p>
 
-<p>We built Agent Maturity Compass (AMC) because "trust me" isn't an engineering practice.</p>
+<p>Agent Maturity Compass (AMC) exists because "trust me" isn't an engineering practice.</p>
 
 <h2>The Problem With Self-Reported Safety</h2>
 
@@ -68,7 +68,7 @@
 
 <p>This isn't a novel idea. It's how every other engineering discipline works. Buildings get inspected. Bridges get load-tested. Aircraft get certified through observed performance, not manufacturer self-attestation.</p>
 
-<p>We apply the same principle to AI agents, with a twist: the evidence is cryptographically verifiable.</p>
+<p>AMC applies the same principle to AI agents. It signs its records, so a later change shows when somebody checks them.</p>
 
 <p>When AMC observes an agent through its transparent gateway, the evidence is <strong>OBSERVED</strong>, and it can lift a question to L2. When the agent or its makers report on themselves, the evidence is <strong>SELF_REPORTED</strong>, and it reaches L1 at most.</p>
 
@@ -90,9 +90,9 @@
 
 <p><strong>Open over proprietary.</strong> The entire trust stack is MIT licensed and free forever. Trust infrastructure for AI agents shouldn't be a luxury. Industry-specific regulatory packs require ongoing domain expertise, and in the current source build they are free too (the published 1.1.1 release still asks for a licence) — the core is and always will be open.</p>
 
-<h2>What We're Not</h2>
+<h2>What AMC Is Not</h2>
 
-<p>AMC is not an observability platform. We don't replace Datadog or Langsmith for monitoring production LLM workloads.</p>
+<p>AMC is not an observability platform. It does not replace Datadog or Langsmith for monitoring production LLM workloads.</p>
 
 <p>AMC is not an eval harness. It does not replace Promptfoo or DeepEval for prompt-level quality testing. (In fact, you can <code>amc eval import --format promptfoo --file results.json</code> to feed eval results into your trust score.)</p>
 
@@ -100,9 +100,9 @@
 
 <h2>Ship With Proof</h2>
 
-<p>We believe the next generation of AI agents will be evaluated the way we evaluate infrastructure: with evidence, automation, and cryptographic integrity. Not with checklists and good intentions.</p>
+<p>AI agents should be judged the way infrastructure is judged: with evidence, automation and signed records. Not with checklists and good intentions.</p>
 
-<p>AMC is our contribution to that future. It's open source, it's free, and it works in 60 seconds:</p>
+<p>AMC is open source and free. One line builds it on your computer, which takes a few minutes:</p>
 
 <pre><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code></pre>
 <p>If the command says the address is not found, build by hand instead:</p>
