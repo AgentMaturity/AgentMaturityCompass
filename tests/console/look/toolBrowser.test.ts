@@ -8,7 +8,7 @@ const ready: Partial<Record<Tool, string>> = {
   ...Object.fromEntries(names.map(name => [name, "#app .card"])),
   ops: "#ready .table-wrap", trust: 'main .table-wrap [data-act="key-save"]', plugins: 'main a[href="./plugins?add=1"]', signatures: "#app .empty-state",
   budgets: "#budgetFields input", leases: "#leaseFields", industrypacks: ".station-tile",
-  benchmarks: "#benchPubReqBtn", assurance: "#assuranceRunNow", audit: "#auditRefreshCache", standard: "#standardGenerateBtn"
+  benchmarks: "#benchPubReqBtn", assurance: '#first button[data-first="shield"]', audit: "#auditRefreshCache", standard: "#standardGenerateBtn"
 };
 test("each tool has a visible point at which the browser checks it", () => {
   expect(Object.keys(ready).sort()).toEqual([...names].sort());
@@ -22,6 +22,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
     await withLook(browser, async ({ page, console: base, trouble }) => {
       await page.goto(base + "/" + (name === "score" ? "score.html" : name));
       await page.locator(ready[name]!).first().waitFor();
+      if (name === "assurance") {
+        await page.locator("#app .card").first().waitFor();
+        expect(await page.locator("#first").getByRole("button", { name: "Test it", exact: true }).isEnabled()).toBe(true);
+        expect(await page.getByText("open Shield in Chat").count()).toBe(0);
+      }
       expect(await page.locator("h1").count()).toBe(1);
       expect(await page.locator(".nav [data-place]").count()).toBe(6);
       const ownPage = name === "plugins" || name === "trust";
@@ -75,6 +80,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("All tools in the sign
       expect(trouble.filter(line => !line.includes("blocked by Playwright"))).toEqual([]);
     }, {}, { instead: path => {
       const key = path.split("?")[0]!;
+      if (name === "assurance" && key === "/api/v1/surfaces/shield") return { status: 200, body: { ok: true, data: { card: {
+        surface: "shield", agentId: "default", state: "empty", brief: "Not tested yet", says: "Nobody has tested yet whether this agent can be tricked.",
+        facts: [{ label: "Questions", value: "8, without tools or files" }], steps: [{ label: "Test it", run: "shield", command: "assurance run --agent default --pack security-starter" }]
+      } } } };
       if (name === "trust" && key === "/api/v1/signing-keys") return { status: 200, body: { ok: true, data: {
         complete: true, wall: "up", keys: [{ signs: ["Records"], place: "This computer", since: null, before: 0, fingerprint: "a".repeat(64) }]
       } } };

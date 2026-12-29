@@ -4,6 +4,7 @@ import { renderFindingCard } from "./components/findingCard.js";
 import { renderScoreGauge } from "./components/scoreGauge.js";
 import { renderWaiverBanner } from "./components/waiverBanner.js";
 import { firstScreen } from "./chat/surfaces/first.js";
+import { html } from "./look/html.js";
 import { cmd } from "./look/kit.js";
 
 function escapeHtml(value) {
@@ -112,6 +113,7 @@ export async function renderAssurancePage(params) {
       `
       <p class="muted">These results cover only the cases in this run.</p>
       <p>Selected agent <strong>${escapeHtml(agentId || "Unavailable")}</strong></p>
+      ${card ? "" : html`<p class="empty-state">An owner or operator can <a href="./chat?agent=${encodeURIComponent(chosen)}&amp;surface=shield&amp;ask=ai">open Shield in Chat</a>, choose an AI and start a test.</p>`}
       ${renderScoreGauge({ label: "Score for these tests", score, status: scoreStatus })}
       ${latestRun ? `<div class="grid">
         <div><div class="muted">Latest run</div><div class="tile-value"><code>${escapeHtml(latestRun?.runId || "-")}</code></div></div>
