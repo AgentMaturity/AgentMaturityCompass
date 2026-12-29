@@ -11,7 +11,7 @@ import { ico } from "../look/icons.js";
 import { LANGUAGES } from "../mine/facts.js";
 import { known } from "./ais.js";
 import { ask, filesOf, newNumber } from "./ask.js";
-import { field, keepDraft, write } from "./bar.js";
+import { bringWords, field, goesOnIn, keepDraft, write } from "./bar.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { awaitDrawing } from "./made.js";
@@ -124,6 +124,7 @@ async function copyOn(api, turns, upTo) {
   api.toast("AMC copies the chat. This takes some seconds.");
   const { task } = api.state.chat;
   const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo, ...(!wordsOnly(turns) && { stepsStay: true }) });
+  if (over(task)) goesOnIn(task.taskId, next.taskId);
   await openChat(api, next.taskId);
   if (api.state.open === next.taskId) beginsWith(api, "A new chat from here. The old one stays as it is.", turns, task.taskId);
   await refresh(api);
@@ -160,9 +161,7 @@ async function changeInNew(api, { task, turns }, index) {
     if (api.state.open === "new" && !api.state.chat) api.draw({ ai, tune, web: onWeb(task) });
   }
   if (api.state.open === open || !field()) return;
-  write(you);
-  keepDraft(api.state.open, you);
-  api.set({ typed: you });
+  bringWords(api, you);
   field().focus();
 }
 function leaveQuestion(_, __, api) {

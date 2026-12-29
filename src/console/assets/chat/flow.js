@@ -6,7 +6,7 @@ import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
 import { available, COMPANIES, inMenu, mine, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, same, stays, takeNext, usable } from "./ais.js";
-import { draft, field, keepDraft, write } from "./bar.js";
+import { bringWords, draft, field, keepDraft, wordsAlong, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
@@ -104,8 +104,8 @@ export function whySetup(can, ai, setup, agent, newest) {
 export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => taskId !== task.taskId && taskId !== old)]
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
-export const failOf = ({ can, chat }, kind, ai, more) => ({
-  kind, ai, stop: chat?.task.stop, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && one.provider !== forNew(can, ai).provider && !madeUp(one)), ...more
+export const failOf = ({ can, chat, agent }, kind, ai, more) => ({
+  kind, ai, agent: chat?.task.agentId ?? agent, stop: chat?.task.stop, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && one.provider !== forNew(can, ai).provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
@@ -117,7 +117,7 @@ const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && !task
 function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turns = turnsOf(events, task), turn = turns.at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
-  return kind && failOf(state, kind, ai, {
+  return kind && failOf({ ...state, chat: { task } }, kind, ai, {
     why: ["locked", "proxy", "programs"].includes(kind) ? serverWords(task).plain : undefined, programs: Boolean(task.mcp), text: kind.startsWith("hook") ? state.sent?.text : turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed", longer: turns.length > 1
   });
 }
@@ -258,6 +258,7 @@ export async function openChat(api, id, how = "pushState", again = false, instea
   // A draft for a reload includes the refused question. Under new rules it goes out separately, even when the field was cleared.
   const typed = instead && open !== id && (copyingRules === open ? field()?.value ?? api.state.typed ?? "" : draft(open) || field()?.value || false);
   const heldQuestion = copyingRules === open && !original?.there && original?.text;
+  wordsAlong(id, api.state.chat?.task);
   if (typed !== false) {
     keepDraft(id, [heldQuestion, typed].filter(Boolean).join("\n\n"));
     keepDraft(open, "");
@@ -312,7 +313,7 @@ export async function refresh(api) {
     await openChat(api, "new", "replaceState");
     if (api.state.open !== "new") return; // the page waits for AMC and has said so
     keepDraft(open, "");
-    if (begun && field()?.value === "") { write(begun); keepDraft("new", begun); }
+    if (begun) bringWords(api, begun);
     api.toast("This chat was deleted in another window.", { stay: true });
   });
 }

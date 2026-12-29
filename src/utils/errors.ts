@@ -1,8 +1,15 @@
+/** A question that ended without an answer, as after Ctrl+C. */
+export function promptAborted(error: unknown): boolean {
+  return error instanceof Error && (error.name === "ExitPromptError" || /User force closed the prompt/i.test(error.message));
+}
+
 /**
  * Safely extract an error message from an unknown thrown value.
  * Use in catch blocks instead of `catch (e: any) { e.message }`.
  */
 export function toErrorMessage(err: unknown): string {
+  // It says no more than that AMC stopped, because an earlier answer of the same command may have changed something.
+  if (promptAborted(err)) return "You did not answer the question, so AMC stopped here.";
   if (err instanceof Error) {
     // CLI-28: a missing path reached people as "ENOENT: no such file or directory, open '/x'".
     const missing = /^ENOENT: no such file or directory, \w+ '(.+)'$/.exec(err.message);

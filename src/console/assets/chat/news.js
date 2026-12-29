@@ -3,6 +3,7 @@
 // The mark `seen` holds the number of messages whose answer the person had on the screen. AMC writes it when a question goes
 // out, and takes it off when the person sees the answer. So a chat without it counts as read, and an old list gets no dots.
 import { store } from "../shell.js";
+import { isCovered } from "../look/coverRule.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { openChat, opensAfter } from "./flow.js";
@@ -87,7 +88,7 @@ export function watchOthers(api, signal) {
       const ready = [...moved.map(({ taskId }) => now.get(taskId)), ...fresh, ...withAgents].filter((task) => isNew(task, api.state) || byPlan(task));
       const asking = [...moved.filter((task) => !waits(task)).map(({ taskId }) => now.get(taskId)), ...fresh, ...withAgents].filter(waits);
       if (away && ready.length + asking.length > 0) api.toast(missed(ready, asking), { stay: true });
-      else if (ready.length > 0) api.say(`New answer: ${ready.map((task) => nameOfChat(task, api.state.names)).join(", ")}`);
+      else if (ready.length > 0) api.say(isCovered() ? "New answer" : `New answer: ${ready.map((task) => nameOfChat(task, api.state.names)).join(", ")}`);
     } catch { /* the next look tells more */ } finally { reading = false; }
   }, LOOK_AGAIN);
   signal.addEventListener("abort", () => clearInterval(timer));

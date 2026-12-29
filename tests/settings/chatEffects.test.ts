@@ -14,6 +14,7 @@ import { chatRoom, usualLimits, usualThinking } from "../../src/setup/nativeChat
 import { asKnown, readChatKeys } from "../../src/setup/nativeChatKeys.js";
 import { withoutOwnWords } from "../../src/shield/redaction/ownWords.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
+import { installLayer } from "../helpers/managedLayer.js";
 import { at, ownHome } from "./home.js";
 
 ownHome();
@@ -24,6 +25,14 @@ test("a chat stops at the chosen price, token count, repeated call or refusal", 
   const kept = record({ "chat.stop-usd": 3, "chat.stop-tokens": 12000, "rules.repeats": 2, "rules.refusals": 1 });
   expect(programOptions(ai.provider, kept).stop).toEqual(["max-cost-usd:3", "max-tokens:12000", "repeated-calls:2", "denials:1"]);
   expect(programOptions(ai.provider, {}).stop).toBeUndefined();
+});
+
+test("a limit of the organisation is the most that counts, also beside a larger one that was typed or kept", () => {
+  installLayer({ person: { settings: { "chat.stop-usd": 2 } } });
+  const stop = (...typed: string[]) => [...usualLimits(at.project, { stop: typed }, ai).stop ?? []].sort();
+  expect(stop("max-cost-usd:5", "max-tokens:900")).toEqual(["max-cost-usd:2", "max-tokens:900"]);
+  expect(stop("max-cost-usd:1")).toEqual(["max-cost-usd:1"]);
+  expect(usualLimits(at.project, {}, ai).stop).toEqual(["max-cost-usd:2"]);
 });
 
 test("only Ollama still gets the chosen size when shortening is off", () => {

@@ -7,13 +7,15 @@ import { switchView } from "./switchView.js";
 let draft, key, finish, busy = false;
 const box = () => document.querySelector("#pop .switch-on");
 const panelOpen = () => Boolean(document.querySelector("#pop[open] .switch-on"));
+// An answer counts only for the address it was given for, so after a move the box asks again.
+const asked = rows => JSON.stringify(rows.map(({ provider, address }) => [provider, address]));
 function keep(state) {
   draft = state;
   const { place, step, practice, device, rows } = draft;
   try {
     sessionStorage.setItem(key, JSON.stringify({ place, step, practice, device,
-      rows: rows.map(({ provider, chosen, where, code, kind, reference, reviewedBy }) =>
-        ({ provider, chosen, where, code, kind, reference, reviewedBy })) }));
+      rows: rows.map(({ provider, address, chosen, where, code, kind, reference, reviewedBy }) =>
+        ({ provider, address, chosen, where, code, kind, reference, reviewedBy })) }));
   } catch { /* Memory still holds the answers in this box. */ }
 }
 
@@ -21,8 +23,8 @@ function restored(s) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key));
     if (!saved || !["start", "place", "ais", "paper"].includes(saved.step) ||
-      JSON.stringify(saved.rows.map(r => r.provider)) !== JSON.stringify(s.rows.map(r => r.provider))) return s;
-    if (s.existing || s.stored?.ais?.some(ai => ai.addressChange) || (!s.editing && saved.place && !s.places.includes(saved.place))) return s;
+      asked(saved.rows) !== asked(s.rows)) return s;
+    if (s.existing || (!s.editing && saved.place && !s.places.includes(saved.place))) return s;
     return { ...s, step: saved.step, place: s.editing ? s.place : saved.place, practice: s.editing ? s.practice : saved.practice,
       device: s.onDevice && saved.device, rows: s.rows.map((row, i) => {
         const { chosen, where, code, kind, reference, reviewedBy } = saved.rows[i];
@@ -99,8 +101,14 @@ export function changeList(api, saved, again = false) {
   const clientRequestId = crypto.randomUUID();
   start({ editing: true, stored, choices, wanted, places: [stored.place], vocabulary: stored.vocabulary ?? [] },
     [me.userId, "house", stored.registrySha256, again && stored.waiting?.approvalRequestId], async s => {
+      const addresses = Object.fromEntries(s.rows.filter(row => row.chosen && row.address).map(row => [row.provider, row.address]));
       const result = await apiNativeRequest(listPath, { method: "POST", nativeCsrfToken: me.nativeCsrfToken,
-        body: { expectedRegistrySha256: stored.registrySha256, ais: inspectBody(s).ais, clientRequestId } });
+        body: { expectedRegistrySha256: stored.registrySha256, ais: inspectBody(s).ais, addresses, clientRequestId } }).catch(async error => {
+        // "Open it again" has to show the list as it stands now. Without an answer the sentence stays all the same.
+        const allowedAis = error.code === "AI_LIST_CHANGED" && await apiNativeRequest(listPath).catch(() => null);
+        if (allowedAis) api.draw({ allowedAis });
+        throw error;
+      });
       await saved(result?.waiting && result.registrySha256 === stored.registrySha256);
     });
 }

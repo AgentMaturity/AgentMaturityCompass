@@ -11,7 +11,7 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 import { chatCopyFor, nothingWasSent } from "../src/setup/nativeChatCopies.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
-import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, nativeTaskId, type NativeTaskDescriptor } from "../src/studio/nativeTaskDescriptors.js";
 import { initWorkspace } from "../src/workspace.js";
 import { withUnsupportedHistory } from "./helpers/refuseChatCopy.js";
 import { seedChat } from "./helpers/recordedChat.js";
@@ -107,7 +107,8 @@ test("a copy for another model and effort keeps tool steps with a long result", 
   expect(talked.runs[0]).not.toContain("--fork-words");
 }, 60_000);
 
-test("another model takes just the words of a page chat even when it can use the same tools", async () => {
+/** A chat of the page with one answer. */
+function pageChat(more: Pick<Partial<NativeTaskDescriptor>, "settings" | "model" | "tools"> = {}): { readonly taskId: string; readonly sessionId: string } {
   applyStarterProfile(at.project, "coding", { username: "owner", password: randomUUID() });
   const sessionId = randomUUID(), principalId = "session:LOCAL_USER:owner", clientRequestId = randomUUID();
   const store = new NativeTaskDescriptors(at.project), taskId = nativeTaskId(principalId, clientRequestId), now = Date.now();
@@ -115,7 +116,26 @@ test("another model takes just the words of a page chat even when it can use the
   store.lock(() => store.write({ kind: "amc/studio-native-task/v1", taskId, principalId, agentId: "default", demo: false,
     sessionId, provider: "anthropic", model: "claude-opus-5", tools: "workspace", toolsDigest: "a".repeat(64), maxSteps: 4,
     maxTokens: 256, createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false,
-    submissions: [{ clientRequestId, bodyHash: "b".repeat(64), revision: 1 }] }));
+    submissions: [{ clientRequestId, bodyHash: "b".repeat(64), revision: 1 }], ...more }));
+  return { taskId, sessionId };
+}
+
+test("a page chat with a limit in dollars goes on without it on this computer, and an AI elsewhere without a price gets nothing", async () => {
+  const paid = { model: "claude-haiku-5-5" }, { taskId, sessionId } = pageChat({ ...paid, settings: { "chat.stop-usd": 2, "chat.stop-tokens": 20_000 } }), start = { session: taskId, tools: "none" };
+  const stops = ({ runs }: Awaited<ReturnType<typeof chat>>) => runs.map(run => run.flatMap((word, at) => word === "--stop" ? [run[at + 1]] : []));
+  expect(stops(await chat(["Go on"], { ...start, ...paid }))).toEqual([["max-cost-usd:2", "max-tokens:20000", "uncounted:about"]]);
+  const local = await chat(["Go on", "And on"], { ...start, provider: "ollama", model: "small:4b" });
+  expect(local.problems).toEqual([]);
+  expect(stops(local)).toEqual([["max-tokens:20000", "uncounted:about"], ["max-tokens:20000", "uncounted:about"]]);
+  expect(local.lines.filter(line => line.endsWith("so your limit of 2 dollars does not count here."))).toEqual(["This AI runs on this computer and costs nothing, so your limit of 2 dollars does not count here."]);
+  const unknown = { model: "claude-without-a-price", tools: "none" }, refused = await chat(["Go on"], { ...start, ...unknown });
+  expect(refused.runs).toEqual([]);
+  expect(refused.problems[0]).toContain(`AMC knows no price for this AI, so it cannot keep your limit of 2 dollars. Nothing was sent to it. Choose another AI with --ai, or go on in a copy without the limits of this chat:\n  amc chat --fork-from ${sessionId} --ai anthropic/claude-without-a-price `);
+  expect(stops(await chat(["Go on"], { forkFrom: sessionId, ...unknown }))).toEqual([[]]);
+}, 60_000);
+
+test("another model takes just the words of a page chat even when it can use the same tools", async () => {
+  const { taskId, sessionId } = pageChat();
   const start = { session: taskId, tools: "workspace" };
   const same = await chat(["Continue"], start);
   expect(flagIn(same, "--fork-from")).toEqual([sessionId]);

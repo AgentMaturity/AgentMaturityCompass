@@ -30,13 +30,13 @@ export function bookmark(control) {
 
 /* ---- the voice and the note ---- */
 
-/** Reads a short text aloud to a person with a screen reader. Nobody sees it. */
+/** Reads a short text aloud to a person with a screen reader. Nobody sees it. An element is read as it stands then: a name that is covered is not said. */
 let speech;
 export function say(text) {
   clearTimeout(speech);
   part("live").textContent = "";
   // A text that follows an empty one is always read, also when it is the same as before.
-  speech = setTimeout(() => { part("live").textContent = text; }, 60);
+  speech = setTimeout(() => { part("live").textContent = text?.textContent ?? text; }, 60);
 }
 
 let hide = 0;
@@ -48,7 +48,7 @@ export function toast(text, { stay = false, button } = {}) {
     aria-label="Close">${ico("close", 20)}</button>`}`);
   note.hidden = false;
   if (!stay) hide = setTimeout(quiet, button ? NOTE_WITH_BUTTON : NOTE_STAYS);
-  say(note.querySelector("span").textContent);
+  say(note.querySelector("span"));
 }
 /** A signed-out page must also clear the dialog, the last notice and any pending announcement. */
 export function clearBoxes() {

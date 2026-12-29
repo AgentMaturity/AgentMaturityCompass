@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { endedBadly, failCard } from "../../../src/console/assets/chat/fails.js";
 import { setupProblem } from "../../../src/console/assets/chat/setup.js";
+import { bar } from "../../../src/console/assets/chat/bar.js";
+import { take, acts as menuActs } from "../../../src/console/assets/chat/menus.js";
 import { helperGroup } from "../../../src/console/assets/chat/programView.js";
 import { ais } from "../../../src/console/assets/connections/facts.js";
 import { aiStatus } from "../../../src/console/assets/houseRules/facts.js";
@@ -24,6 +26,30 @@ test("a refused AI is visible but cannot be chosen, and a refused chat offers no
   expect(aiStatus({ state: "none" })).toContain("Every connected AI");
   expect(aiStatus({ state: "byHand" })).toContain("amc residency init");
   expect(aiStatus({ state: "ready", ais: [ai] })).toContain("Only an owner");
+});
+
+test.each([true, false])("a chat whose AI moved says so and leads to House rules (owner: %s)", owner => {
+  const ai = { provider: "lmstudio", model: "firm" }, addressChange = "LM Studio has a different address from the one on the list. An owner can renew the list.";
+  const limits = { maxSteps: 256, steps: 64 }, scope = { ready: true, tools: [] }, listed = { id: ai.provider, local: true, refused: "rules" };
+  const shown = (offer: object, task: object | null) => String(bar({ can: { owner, limits, scope, providers: [offer] }, ai, task, chat: task && { task }, open: task ? "one" : "new", agent: "default",
+    files: [], settings: {}, typed: "And on Friday?", folder: false, web: false } as never, !task));
+  for (const task of [null, { taskId: "one", state: "idle", tools: "none", ...ai }]) {
+    const moved = shown({ ...listed, addressChange }, task), refused = shown(listed, task);
+    expect(moved).toContain(`${addressChange}</span> <a class="link" href="./house-rules#allowed-ais">Open House rules</a>`);
+    expect(moved).not.toMatch(/Not allowed by the rules here|Allow it/);
+    expect(refused).toContain("Not allowed by the rules here</span>");
+    expect([refused.includes("Allow it</a>"), refused.includes("Open House rules")]).toEqual([owner, false]);
+    for (const page of [moved, refused]) expect(page).toMatch(/<button[^>]* disabled[^>]*aria-label="Send"|aria-label="Send"[^>]* disabled/);
+  }
+});
+
+test("a press on an AI that moved says so, and nothing is chosen", async () => {
+  const ai = { provider: "lmstudio", model: "firm" }, addressChange = "LM Studio has a different address from the one on the list. An owner can renew the list.";
+  const toast = vi.fn(), draw = vi.fn(), api = { toast, draw, state: { can: { providers: [{ id: ai.provider, local: true, refused: "rules", addressChange }] } } };
+  await take(api, ai);
+  await menuActs.models(ai.provider, {}, api);
+  expect(toast.mock.calls).toEqual([[addressChange], [addressChange]]);
+  expect(draw).not.toHaveBeenCalled();
 });
 
 test("under a signed list the sheet names what the rules allow and offers only ways that can end in an answer", () => {

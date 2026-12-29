@@ -27,6 +27,7 @@ import { agentDecisionRefusal, pluginDecisionRefusal, readSkillTrust, realSkillP
 import { stateRootHome } from "./utils/machineStateRoots.js";
 import { workspaceSkillRoots } from "./skills/skillTurn.js";
 import { appendOpsAuditEvent } from "./ops/audit.js";
+import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { vaultStatus } from "./vault/vault.js";
 import { confirmOperatorFactor, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
@@ -58,11 +59,11 @@ export const personConfirms: PersonCheck = async (workspace, word, what, command
   }
   // The shared gate for trust-state changes: the vault passphrase typed at this command's prompt, never from the environment.
   try { await confirmOperatorFactor(workspace, command, { ask: (await import("./vault/vaultCli.js")).promptPassphrase }); return null; }
-  catch (error) { return `${error instanceof Error ? error.message : String(error)} Nothing was recorded.`; }
+  catch (error) { return `${toErrorMessage(error)} Nothing was recorded.`; }
 };
 
 function fail(error: unknown): void {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(toErrorMessage(error));
   process.exitCode = 1;
 }
 

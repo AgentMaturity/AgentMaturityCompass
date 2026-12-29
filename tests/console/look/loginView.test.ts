@@ -48,7 +48,8 @@ test("a company signs in without the ways of one computer, and gets its workspac
   const list = render("workspaces", { workspaces: [row(), row({ workspaceId: "ws-2", readiness: { ready: false } }), row({ workspaceId: "ws-3", status: "SUSPENDED" })] });
   expect(list).not.toContain("<img");
   expect([...list.matchAll(/href="([^"]+)"/g)].map(([, to]) => to)).toEqual(["/host/api/workspaces/ws%2F1/open", "/host/api/workspaces/ws-2/open"]);
-  expect(list).toContain("Owner, Viewer · ws/1");
+  expect(list).toContain("Owner, Viewer · <bdi data-named>ws/1</bdi>");
+  expect(list.match(/<strong dir="auto" data-named>/g)).toHaveLength(3);
   expect(list.match(/AMC found a problem here/g)).toHaveLength(1);
   expect(list).toContain("Paused");
   expect(render("workspaces", { workspaces: [] })).toContain("Ask your administrator to give you access");

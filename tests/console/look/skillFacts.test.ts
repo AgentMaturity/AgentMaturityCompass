@@ -62,6 +62,7 @@ test("a verified chat suggests an editable skill and previews the actual file", 
   expect(view).toContain("<details><summary>The exact file</summary>");
   expect(view).toContain('---\nname: weekly-notes\ndescription: &quot;Weekly Notes&quot;\n---\nRead &lt;img&gt;.\nPay \\$5.\n');
   expect(String(password("keep", draft.name))).toContain("Keep and accept");
+  expect(String(newView({ draft: { ...draft, about: "Call Mrs Miller" }, people: [], skills: [] }))).toContain("This names a person. “<bdi data-named>Mrs Miller</bdi>”");
 });
 
 test.each([

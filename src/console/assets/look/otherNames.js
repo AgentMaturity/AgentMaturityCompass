@@ -14,7 +14,7 @@ export const OTHER_NAMES = [
   { to: "./plugins", icon: "plus", name: "Add-ons", text: "Parts that others wrote", also: "plugin plugins extension extensions marketplace" },
   { to: "./fleet", icon: "agents", name: "Agents", text: "Your agents, and what works now", also: "agent agents subagents ps bashes background" },
   { to: "./schedules", icon: "retry", name: "Schedules", text: "Let AMC ask an AI at set times", also: "schedule loop cron routine tasks reminder automation" },
-  { to: "./home#cost", icon: "list", name: "What your chats cost this month", text: "The number, and what each AI cost", also: "cost usage stats price spend spent spending bill billing" },
+  { to: "./home#cost", icon: "list", name: "What your chats cost this month", text: "The number, and what each AI cost", also: "cost costs usage stats price spend spent spending bill billing" },
   { to: "./settings#messages", icon: "alert", name: "Sounds and messages", text: "When and how AMC calls you", also: "notifications notification notify alerts sounds" },
   { to: "./settings#computer", icon: "computer", name: "This computer", text: "Check AMC, or look for a newer version", also: "doctor status version update upgrade error problem broken not-working repair" },
   { to: "./settings", icon: "sliders", name: "Settings", text: "How AMC looks and works for you", also: "config settings", slash: "theme color vim voice keybindings hotkeys terminal-setup statusline ide editor" },

@@ -4,6 +4,7 @@
  */
 import type { Command } from "commander";
 import chalk from "chalk";
+import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 
 const CONFIRM_WORD = "accept";
@@ -28,7 +29,7 @@ export function registerSessionHeadCommand(session: Command): void {
         if (result === null) { console.log("Nothing was written."); return; }
         console.log(chalk.green(`Recorded the acceptance as event ${escapeTerminalControls(result.eventId)}. Verification on this machine now checks from the current end of the evidence.`));
       } catch (error) {
-        console.error(chalk.red(oneLineText(error instanceof Error ? error.message : String(error), 1024)));
+        console.error(chalk.red(oneLineText(toErrorMessage(error), 1024)));
         process.exitCode = 1;
       }
     });

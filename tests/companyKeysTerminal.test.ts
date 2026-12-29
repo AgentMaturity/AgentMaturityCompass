@@ -18,6 +18,7 @@ import { chatSetupDeps } from "../src/setup/nativeChatSetupIo.js";
 import { a4, a4Workspace } from "./a4/a4Harness.js";
 import { companyStandIn, type CompanyStandIn } from "./a4/companyStandIn.js";
 import { cleanupGovernanceFixtures } from "./governor/governanceFixture.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 let companies: CompanyStandIn, root: string, folder: string, home: string;
 beforeEach(async () => {
@@ -59,6 +60,14 @@ test("a company's key is tested with that company first, and the answer says so"
   companies.answer = () => "offline";
   expect(JSON.parse((await amc(madeUp(), "set", "GROQ_API_KEY", "--json")).out)).toEqual({ ref: "GROQ_API_KEY", configured: true, source: "file", writable: true, stored: true,
     test: "not-tested", reason: "AMC could not reach Groq, so the key is not tested yet. Check your internet connection, then test the key again." });
+});
+
+test("the question for a key keeps nothing without an answer, and says so in words", async () => {
+  const err: string[] = [], fail = vi.fn(), program = new Command();
+  registerCredentialsCommands(program, { log: () => {}, error: (line) => err.push(line), fail, readSecret: () => Promise.reject(unanswered()) });
+  await program.parseAsync(["credentials", "set", "GROQ_API_KEY", "--home", process.env.AMC_HOME!, "--project-dir", folder], { from: "user" });
+  expect([err.join(" "), fail.mock.calls.length]).toEqual([UNANSWERED, 1]);
+  expect(await stored("GROQ_API_KEY")).toBeNull();
 });
 
 test("a refused key is not kept, the one before it stays, and the way out for another service is named", async () => {

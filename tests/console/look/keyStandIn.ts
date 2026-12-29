@@ -27,7 +27,7 @@ type PlanState = "disconnected" | "waiting" | "connected" | "denied" | "expired"
 const UNTESTED = ["together", "fireworks"];
 export const MODEL_SERVERS: Record<string, string> = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
 const PORTS: Record<string, number> = { ollama: 11434, lmstudio: 1234, vllm: 8000, llamacpp: 9931 };
-const FIELDS: Record<string, string[]> = { status: [], left: ["provider"], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], programs: [], remove: ["provider", "confirmed"],
+const FIELDS: Record<string, string[]> = { status: ["agent"], left: ["provider"], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], programs: [], remove: ["provider", "confirmed"],
   begin: ["provider", "limitUsd", "days", "confirmed"] };
 const ENDED = { connected: "OpenRouter accepts this key.", denied: "You said no on OpenRouter's page, so nothing was connected.",
   expired: "The time for the sign-in with OpenRouter is over.", failed: "OpenRouter gave no key to AMC." };

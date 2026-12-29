@@ -2446,6 +2446,15 @@
       "reason": "The call made this temporary folder itself with mkdtemp a moment before. It holds only the shape that the caller handed over and still has, no answer and no record."
     },
     {
+      "siteId": "src/security/workspaceTrust.ts:rmSync:7375bc7746ffabd5:1",
+      "path": "src/security/workspaceTrust.ts",
+      "line": 160,
+      "call": "rmSync",
+      "source": "try { return withEphemeralHighWater(copy, () => workspaceTrustSurface(workspace)); } finally { rmSync(copy, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder with the copied counters that a look at an unknown folder uses, so that only the consent takes its keys over. It holds no words, no keys and no record of a person."
+    },
+    {
       "siteId": "src/session/handoffDraft.ts:rmSync:f76d2a359e334814:1",
       "path": "src/session/handoffDraft.ts",
       "line": 109,

@@ -150,9 +150,9 @@ export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpen
     return { options: { ...options, ...(same && named !== own ? { provider: own } : {}), session: undefined, forkFrom: sessionId, ...(asBegun ? { asBegun: true } : {}) },
       saved: kept(saved === null ? null : { ...saved, ...limits }), browser: true, copy: options.session !== undefined || !sameModel, ...(sameModel ? {} : { written: true }), words: BROWSER_COPY };
   }
-  // `--fork-from` begins like a new chat with the words of the old one.
-  if (options.session === undefined && options.asBegun !== true) return { options, saved: null, copy: false, words: null };
   const opening = settings?.provider === undefined ? { options, saved: settings, copy: false, words: null } : withNamedAi(options, settings, settings.provider, workspace, sessionId);
+  // `--fork-from` begins like a new chat with the words of the old one. Another AI can get them alone.
+  if (options.session === undefined && options.asBegun !== true) return { ...opening, options, saved: null, words: null };
   const words = opening.copy || options.session === undefined || settings === null ? opening.words : `Continuing ${nameOf(workspace, sessionId)} with its original settings.`;
   return { ...opening, saved: kept(opening.saved), words };
 }

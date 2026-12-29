@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 import { handleKeepingRoute } from "../src/api/keepingRouter.js";
@@ -153,6 +153,12 @@ test("the lock display reports the current signed key and unsigned mode refuses 
   expect(locksOf(at.project)).toMatchObject({ key: { trusted: true, madeTs: expect.any(Number) }, place: "here", outsideTs: null });
   vi.stubEnv("AMC_NO_SIGN", "1");
   await expect(newWordsKey(at.project)).rejects.toMatchObject({ code: "VAULT_LOCKED" });
+});
+
+test("no copy goes into the folder that it is a copy of", () => {
+  vi.stubEnv("HOME", at.project);
+  for (const planned of [true, false]) expect(() => copies.newPlace(at.project, planned)).toThrow(expect.objectContaining({ code: "COPY_INSIDE" }));
+  expect(existsSync(copies.copyFolder())).toBe(false);
 });
 
 test("a weekly plan counts only scheduled copies and keeps a same-second copy intact", async () => {

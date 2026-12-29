@@ -1,6 +1,7 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import Database from "better-sqlite3";
@@ -80,7 +81,14 @@ test.each([
   ["inventory scan", "AI Asset Inventory"],
   ["look", "How good is it?"],
   ["retention status", '"totalEvents": 2'],
+  ["models address", "Every question goes to the usual address of its AI company."],
+  ["models address anthropic", "go to the usual address"],
+  ["rules folders", "Agents read no folder outside this one."],
+  ["rules propose", "nothing is written"],
   ["rules show", "This folder keeps the rules of an earlier AMC. amc rules update"],
+  ["rules try ls", "AMC started nothing."],
+  ["rules update", "Nothing changed."],
+  ["rules update --json", '"signed": false'],
   ["trace inspect", "stdout"],
   ["trace list", "sample"],
   ["vault unlock", "Passphrase accepted"],
@@ -171,3 +179,91 @@ test("readers include committed changes still in the earlier log without writing
     expect(files()).toEqual(before);
   } finally { writer.close(); }
 }, 30_000);
+
+test.each([
+  ["missing", "does not exist."], ["closed", "does not let AMC write."], ["workspace/inside", "lies inside this workspace."]
+])("a %s temporary folder is named as the reason why AMC cannot read an earlier folder", (name, fault) => {
+  const { home, file, files, run } = earlier(), place = join(home, name), writer = new Database(file);
+  if (name !== "missing") mkdirSync(place, { mode: name === "closed" ? 0o500 : 0o700 });
+  vi.stubEnv("TMPDIR", place);
+  try {
+    writer.exec("CREATE TABLE still_in_the_log(n INTEGER)");
+    const before = files();
+    for (const command of ["status", "session list", "up --no-open"]) {
+      const result = run(command, "Back\n");
+      expect(result.status, command).toBe(1);
+      expect(result.stderr, command).toContain(`The temporary folder ${place} ${fault} Choose another one with TMPDIR, then try again.`);
+      expect(files()).toEqual(before);
+    }
+    if (name !== "missing") expect(readdirSync(place)).toEqual([]);
+  } finally {
+    writer.close();
+    if (name === "closed") chmodSync(place, 0o700);
+  }
+}, 40_000);
+
+const TERMINAL = 'Object.defineProperty(process.stdin,"isTTY",{value:true});';
+// A command that reads, or one that asks first. "copying": the signal comes while AMC still copies the records.
+// "copying after a read": the same, called back by the end of a file read, where Node runs its immediates before it hands over a signal.
+// "after another listener": that one, like the library of the questions, ends the command only when nobody else listens.
+const COMMAND = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; ${TERMINAL}
+const [module, path, moment, signal] = process.argv.slice(1), make = fs.mkdtempSync;
+if (moment.startsWith("copying")) { fs.mkdtempSync = (...at) => { const folder = make(...at); process.kill(process.pid, signal); return folder; }; syncBuiltinESMExports(); }
+if (moment === "after another listener") process.on(signal, function other() { if (process.listenerCount(signal) === 1) { process.off(signal, other); process.kill(process.pid, signal); } });
+const { beforeCommandUpdate, readsEarlierWorkspace, withCommandUpdates } = await import(module);
+if (moment === "copying after a read") await new Promise(resolve => fs.readFile(process.execPath + ".none", resolve));
+await withCommandUpdates(async () => {
+  await beforeCommandUpdate(path, { args: [], optsWithGlobals: () => ({}) });
+  process.stderr.write(readsEarlierWorkspace(process.cwd()) ? "It reads now." : "It goes on.");
+  await new Promise(resolve => setTimeout(resolve, 15_000));
+});`;
+test.each([
+  ["SIGINT", "at the question", "chat", "Go on [y]", 0], ["SIGHUP", "at the question", "chat", "Go on [y]", 0],
+  ["SIGINT", "inside a new folder", "chat", "It goes on.", 0], ["SIGHUP", "inside a new folder", "chat", "It goes on.", 0],
+  ["SIGINT", "while it reads", "history", "It reads now.", 1], ["SIGTERM", "while it reads", "history", "It reads now.", 1], ["SIGHUP", "while it reads", "history", "It reads now.", 1],
+  ["SIGTERM", "after another listener", "history", "It reads now.", 1], ["SIGTERM", "copying", "history", null, 0], ["SIGTERM", "copying", "chat", null, 0],
+  ["SIGINT", "copying after a read", "chat", null, 0]
+] as const)("%s %s of amc %s leaves no copy of the records", async (signal, moment, path, words, copies) => {
+  const { cwd, home, file, files } = earlier(), tmp = join(home, "tmp"), writer = new Database(file);
+  mkdirSync(tmp);
+  try {
+    writer.exec("CREATE TABLE still_in_the_log(n INTEGER)");
+    if (moment === "inside a new folder") {
+      writer.pragma("wal_autocheckpoint = 0");
+      runMigrations(writer);
+      writeFileSync(join(cwd, updateMark), "done\n");
+    }
+    const before = files();
+    const child = spawn(process.execPath, ["--input-type=module", "-e", COMMAND, resolve("dist/setup/updateNotice.js"), path, moment, signal],
+      { cwd, env: { ...process.env, CI: "", TMPDIR: tmp }, stdio: ["pipe", "ignore", "pipe"], timeout: 20_000, killSignal: "SIGKILL" });
+    const ended = once(child, "exit");
+    let said = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => { said += text; });
+    if (words !== null) {
+      await expect.poll(() => said, { timeout: 15_000 }).toContain(words);
+      expect(readdirSync(tmp), "the copies while the command waits").toHaveLength(copies);
+      child.kill(signal);
+    }
+    expect(await ended, said).toEqual([null, signal]);
+    expect(readdirSync(tmp)).toEqual([]);
+    expect(files()).toEqual(before);
+  } finally { writer.close(); }
+}, 40_000);
+
+test("the first question about an earlier folder stands in amc itself without a copy of the records", async () => {
+  const { cwd, home, file } = earlier(), tmp = join(home, "tmp"), writer = new Database(file);
+  mkdirSync(tmp);
+  try {
+    writer.exec("CREATE TABLE still_in_the_log(n INTEGER)");
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `${TERMINAL}await import(process.argv[1])`, resolve("dist/amc.js"), "up", "--no-open"],
+      { cwd, env: { ...process.env, CI: "", AMC_NO_AUTO_REBUILD: "1", TMPDIR: tmp }, stdio: ["pipe", "ignore", "pipe"], timeout: 20_000, killSignal: "SIGKILL" });
+    const ended = once(child, "exit");
+    let said = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => { said += text; });
+    await expect.poll(() => said, { timeout: 15_000 }).toContain("Go on [y]");
+    expect(readdirSync(tmp)).toEqual([]);
+    child.kill("SIGINT");
+    expect(await ended).toEqual([null, "SIGINT"]);
+    expect(readdirSync(tmp)).toEqual([]);
+  } finally { writer.close(); }
+}, 40_000);

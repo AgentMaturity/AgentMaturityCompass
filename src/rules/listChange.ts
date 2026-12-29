@@ -144,7 +144,7 @@ function alsoChanges(workspace: string, before: string, lists: Planned["lists"])
   const trust = workspaceTrustVerdict(workspace);
   return [...(goesOn ? waiting === 0 ? [] : [`${waiting === 1 ? "One open question is" : `${waiting} open questions are`} looked at again under the new rules.`] : endWords(waiting)), ...chats, "Rules for one agent stay as they are when they are stricter.",
     ...(trust.state === "trusted" && trust.reason === "consented" ? ["Trust this folder again afterwards. In a terminal: amc trust workspace"] : []),
-    ...(canGoBack(workspace) ? ["House rules can go back to the rules before the working rules. After this change that way back is gone."] : [])];
+    ...(canGoBack(workspace) ? ["An owner can still go back to the rules before the working rules. After this change that way back is gone."] : [])];
 }
 
 /** Without `approve` it only says what would change, and writes nothing. */

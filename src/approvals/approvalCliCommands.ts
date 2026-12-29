@@ -1,5 +1,6 @@
 import { WHAT } from "../governor/workingRules.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
+import { AI_REVIEW_TOOL } from "../residency/aiReview.js";
 import chalk from "chalk";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import type { Command } from "commander";
@@ -190,7 +191,7 @@ export function registerApprovalCliCommands(program: Command): void {
   approvals
     .command("show").description("Read a request before deciding.")
     .requiredOption("--agent <agentId>", "agent ID")
-    .option("--session-token-file <file>", "private reviewer session to see the report scope and destination")
+    .option("--session-token-file <file>", "private reviewer session to see what a report or a list of allowed AIs holds")
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: { agent: string; sessionTokenFile?: string }) => {
       const approval = getApprovalInboxItem({
@@ -199,7 +200,7 @@ export function registerApprovalCliCommands(program: Command): void {
         approvalRequestId: approvalId
       });
       const signatures = approvalSignatureLines(process.cwd(), approval.decisions); // HP-40: empty unless a decision was signed
-      const actor = approval.request.toolName === FULL_REPORT_EXPORT && opts.sessionTokenFile
+      const actor = [FULL_REPORT_EXPORT, AI_REVIEW_TOOL].includes(approval.request.toolName) && opts.sessionTokenFile
         ? readNativeApprovalActor(process.cwd(), opts.sessionTokenFile) : undefined;
       const call = actor ? (await import("../evidence/sessionAudit.js")).approvalCallField(
         process.cwd(), approval.request, approval.status, { ...actor, isAdmin: false }).call : undefined;

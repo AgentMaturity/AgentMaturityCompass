@@ -16,7 +16,7 @@ import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { reviewedDeviceModel } from "../residency/deviceDestination.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { assertOwnerMode, getMode } from "../mode/mode.js";
-import { addressChanges, aiChanges, aiDeclarationsOf, aiRoute, AiRuleError, aisSchema, declaredAis, pageList } from "../residency/allowedAis.js";
+import { addressChanges, addressFields, aiChanges, aiDeclarationsOf, aiRoute, AiRuleError, aisSchema, declaredAis, pageList } from "../residency/allowedAis.js";
 import { aiReplacement, approvedAis, listChanged as changed, requestAis, reviewOpen, useAiApproval, waitingForAis, withdrawStaleAiReview } from "../residency/aiReview.js";
 import { registryStatus } from "../residency/admissionWords.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
@@ -29,7 +29,8 @@ import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHe
 import type { ApiRouteContext } from "./index.js";
 
 const pins = { expectedRegistrySha256: z.string().regex(/^[a-f0-9]{64}$/), clientRequestId: clientRequestIdSchema };
-const update = z.union([z.strictObject({ ...pins, ais: aisSchema }),
+// `addresses`: what the page showed. AMC only compares it and takes the address itself from the workspace.
+const update = z.union([z.strictObject({ ...pins, ais: aisSchema, addresses: z.record(z.string(), z.string()).optional() }),
   z.strictObject({ ...pins, approvalRequestId: z.string().regex(/^apprreq_[a-f0-9]{32}$/) })]);
 const manual = "An operator wrote this list. Change it with amc residency init.";
 const placeOf = (registry: DestinationRegistryV1) => registry.destinations.find(d => d.destinationId === "a4-local")?.region?.jurisdiction ?? null;
@@ -72,14 +73,15 @@ function view(ctx: ApiRouteContext, owner: boolean, known?: Awaited<ReturnType<t
         moved.has(ai.provider) ? { ...ai, addressChange: moved.get(ai.provider), onThisComputer: false } : ai);
   const ids = new Set([...(known?.ids ?? []), ...ais.map(a => a.provider).filter((id): id is string => !!id)]);
   const routes = [...ids].flatMap(id => aiRoute(ctx.workspace, id) ?? []);
+  const signed = registry && state !== "byHand" ? aiDeclarationsOf(registry) : [];
   const refused = refusedChatRoutes(ctx.workspace, routes.map(row => row.provider));
   return { state, vocabulary: catalogTerms()?.jurisdictions ?? [], place: registry ? placeOf(registry) : null, registrySha256: snapshot.state === "verified" ? snapshot.digestSha256 : null,
     deviceModel: registry && placeOf(registry) ? reviewedDeviceModel(registry, placeOf(registry)!) : null,
     ais, practice: registry?.destinations.some(row => row.destinationId === OFFLINE_REHEARSAL) ?? false,
     canChange, needsYes: status.planActive === true,
     waiting: state === "ready" && snapshot.state === "verified" ? waitingForAis(ctx.workspace, snapshot, canChange) : null,
-    choices: routes.map(({ provider, name, onThisComputer }) => ({ provider, name, onThisComputer,
-      allowed: !refused.has(provider), project: provider === known?.selected })) };
+    choices: routes.map(({ provider, name, onThisComputer, match }) => ({ provider, name, onThisComputer,
+      allowed: !refused.has(provider), project: provider === known?.selected, ...addressFields(provider, match, signed.find(ai => ai.provider === provider)?.match) })) };
 }
 
 // Hold the same ledger write transaction as opening an effect, through publication of the new pair.
@@ -126,12 +128,14 @@ function change(ctx: ApiRouteContext, owner: string, input: z.infer<typeof updat
       const approved = "approvalRequestId" in input ? approvedAis(workspace, snapshot, input.approvalRequestId) : null;
       const ais = "ais" in input ? input.ais : approved!.payload.ais;
       const next = aiReplacement(workspace, registry, ais, catalogTerms()?.jurisdictions ?? []);
+      // The owner said yes to the addresses on the page. An AI that stands elsewhere by now needs a new yes.
+      if ("ais" in input && declaredAis(next, false, registry).some(ai => ai.address !== input.addresses?.[ai.provider])) throw changed();
       const { added, changed: revised } = aiChanges(aiDeclarationsOf(registry), aiDeclarationsOf(next, ais));
       const needsYes = active !== null && (added.length > 0 || revised.length > 0);
       const record = (registrySha256: string, approvalRequestId: string | null) =>
         appendHumanActionEvent({ workspace, type: "ALLOWED_AIS_REQUESTED", username: user.username,
           payload: { principal: ctx.principalId, clientRequestId: input.clientRequestId, previous: snapshot.digestSha256,
-            registrySha256, before: declaredAis(registry), ais: declaredAis(next), needsYes, approvalRequestId } });
+            registrySha256, before: declaredAis(registry), ais: declaredAis(next, false, registry), needsYes, approvalRequestId } });
       if (needsYes && !approved) {
         requestAis(workspace, snapshot, next, { initiator: owner, askedBy: user.username, clientRequestId: input.clientRequestId, ais },
           assertCurrent, record);

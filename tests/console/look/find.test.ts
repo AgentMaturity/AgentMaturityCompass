@@ -130,7 +130,7 @@ test.each(["AMC", "amc", "Clinic"])("the top bar names a distinct folder for %s"
 });
 
 test.each([
-  ["how much does it cost", "./home#cost"], ["what did I spend", "./home#cost"],
+  ["how much does it cost", "./home#cost"], ["what did I spend", "./home#cost"], ["costs", "./home#cost"],
   ["how do I search the web", "./integrations?view=ais#web-search"], ["how can I add a colleague", "./users"]
 ])("Find answers %s", async (words, to) => {
   const { withOtherNames } = await import("../../../src/console/assets/look/otherNames.js");

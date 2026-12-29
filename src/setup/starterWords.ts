@@ -8,7 +8,7 @@ import { endOfModel } from "../llm/companyModels.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { IN_ITS_CLOUD, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { hostOf, ownPlace, usualBase } from "../llm/workspaceAis.js";
-import { chatRuleNotice, EARLIER_FOLDER, REVIEW_IN_CHAT } from "../rules/workingNotice.js";
+import { chatRuleNotice } from "../rules/workingNotice.js";
 import { monthLine } from "../studio/personMonth.js";
 import { copyStands } from "../toolhub/folderCopy.js";
 import { companyName } from "../you/aboutYouCompanies.js";
@@ -123,9 +123,9 @@ function endLine({ provider, model }: Pick<ChatRoute, "provider" | "model">): st
 
 export function factLines(facts: ChatFacts, pro: boolean): string[] {
   const { workspace, route, folderCopy } = facts;
-  const { earlier, warning } = chatRuleNotice(workspace, route.guide.agentId, route.tools);
+  const { review, earlier, warning } = chatRuleNotice(workspace, route.guide.agentId, route.tools);
   return [...(pro ? proLines(facts) : simpleLines(facts, earlier)),
-    ...(earlier ? [`${EARLIER_FOLDER} ${REVIEW_IN_CHAT}`, earlier] : warning ? [warning] : []), ...endLine(route),
+    ...(review ? [review] : []), ...(earlier ? [earlier] : []), ...(warning ? [warning] : []), ...endLine(route),
     ...(folderCopy === undefined ? [] : [inCopyWords(workspace, folderCopy)])];
 }
 

@@ -56,6 +56,6 @@ describe("turn failures in Studio's words", () => {
   });
 
   test("any other failure keeps the general sentence", () => {
-    expect(nativeTurnFailureWords(new Error("/Users/someone/private/path"))).toBe("AMC could not finish this answer. Check the chat record before sending your message again.");
+    expect(nativeTurnFailureWords(new Error("/Users/someone/private/path"))).toBe("AMC could not finish this answer. Look on the page Evidence before you send your message again.");
   });
 });

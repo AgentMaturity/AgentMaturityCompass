@@ -262,3 +262,38 @@ test("a change of rules clears the folder names from the list and previous searc
   flow.takeRules(api, can);
   expect(api.state).toMatchObject({ readFolders: null, said: null });
 });
+
+import * as sheet from "../../../src/console/assets/look/parts/ways.js";
+import { connect } from "../../../src/console/assets/chat/connect.js";
+import { pageActs } from "../../../src/console/assets/chat/pages.js";
+import { recheck } from "../../../src/console/assets/chat/record.js";
+import { takeAlong } from "../../../src/console/assets/chat/servers.js";
+
+test.each<[string, (api: ReturnType<typeof page>) => Promise<unknown>]>([
+  ["a person reads the status again", api => recheck("", null, api)],
+  ["another AI is connected", api => connect(api, { then: () => undefined })],
+  ["AMC may open pages", api => pageActs.pageSwitchYes("", null, api)],
+  ["a question takes tool programs along", api => takeAlong(api, {} as never)]
+])("the old name of a folder goes when new rules arrive (%s)", async (_, arrive) => {
+  const api = page(), { task } = api.state.chat, can = { scope: { digest: "next", ready: true }, pages: {} };
+  api.set({ can: { scope: { digest: "first", ready: true } }, readFolders: { first: "Garden" }, said: { hits: [{ readFolder: "Garden" }] },
+    served: [{ id: "project:notes", on: true }], chat: { task, events: [{ kind: "tool", readFolder: "Garden" }] } });
+  vi.mocked(options).mockResolvedValue(can);
+  vi.spyOn(flow, "leave").mockImplementation(() => {});
+  vi.spyOn(flow, "learnMore").mockResolvedValue(undefined);
+  vi.spyOn(server, "read").mockImplementation(async (_id, _from, known) => known ?? { task, events: [] });
+  vi.spyOn(server, "signKept").mockResolvedValue(undefined);
+  vi.spyOn(sheet, "openWays").mockResolvedValue(undefined);
+  await arrive(api);
+  expect(api.state).toMatchObject({ can });
+  expect(JSON.stringify(api.state)).not.toContain("Garden");
+});
+
+test("rules that a new chat has read meanwhile stay", async () => {
+  const api = page(), setup = { name: "Desk", tools: "none", provider: "stub" };
+  api.set({ open: "new", chat: null, setup, can: { scope: { digest: "old" } } });
+  vi.mocked(options).mockResolvedValue({ providers: [{ id: "stub" }], scope: { ready: true, digest: "new" } });
+  vi.spyOn(server, "setups").mockImplementation(async () => { api.set({ can: { scope: { digest: "newest" } } }); return [setup]; });
+  await rulesAgain(api);
+  expect(openChat).not.toHaveBeenCalled();
+});

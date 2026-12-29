@@ -195,7 +195,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       expect(copy?.binary).toBe("amc");
       expect(copy?.argv.slice(0, 2)).toEqual(["agent-loop", "chat"]);
       const next = await terminal(root, copy!.argv.slice(2), [
-        { waitFor: "you> ", send: "again\r" }, { waitFor: "you> ", send: "/exit\r" }
+        { waitFor: "you> ", send: "again\r" }, { waitFor: "you> ", send: "/status\r" }, { waitFor: "shows every detail" }, { waitFor: "you> ", send: "/exit\r" }
       ]);
       expect(next.code, next.output).toBe(0);
       expect(next.output).toContain("other:4b · reply recorded");
@@ -205,7 +205,42 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       expect(asked[0]).not.toContain('"role":"tool"');
       expect(readNativeSessionEvents(root, parent)).toEqual(before);
       for (const pair of ["--max-steps 7", "--stop max-tokens:12000", "--command-minutes 3", "--command-output-kb 16"]) expect(command).toContain(pair);
-      expect(next.output).toContain("run limits: max-tokens:12000");
+      expect(next.output).toContain("This chat stops at 12,000 tokens.");
+    } finally { server.closeAllConnections(); server.close(); }
+  }, 220_000);
+
+  test("a question after the last one that a limit allows gets a sentence and a command for the same address, and no report", async () => {
+    const root = workspace(), { server, port, asked } = await slowAi(), address = `http://127.0.0.1:${port}`;
+    try {
+      const { output, code } = await terminal(root, ["--provider", "ollama", "--model", "small:4b", "--base-url", address, "--tools", "echo", "--stop", "max-turns:1"], [
+        { waitFor: "you> ", send: "begin\r" }, { waitFor: "reply recorded" }, { waitFor: "you> ", send: "again\r" }, { waitFor: "/inspect shows it" }, { waitFor: "you> ", send: "/exit\r" }
+      ]);
+      expect(code, output).toBe(0);
+      expect(asked).toHaveLength(2); // both for the first question
+      expect(output).toContain("This chat reached 1 question, the limit that it has.");
+      expect(output.replace(/\s+/g, " ")).toMatch(new RegExp(`amc chat --base-url ${address} (?:--continue|--session \\S+) --stop max-turns:2 `));
+      expect(output).not.toMatch(/Run limit reached|run limits:|Recorded session usage|Task completion is not established/);
+    } finally { server.closeAllConnections(); server.close(); }
+  }, 120_000);
+
+  test("a limit in dollars that nobody can count ends the chat with a sentence, and the command that AMC names goes on without it", async () => {
+    const root = workspace(), { server, port, asked } = await slowAi();
+    try {
+      const { output, code } = await terminal(root, ["--provider", "ollama", "--model", "other:4b", "--base-url", `http://127.0.0.1:${port}`, "--tools", "none",
+        "--credentials-file", join(root, "credentials", "refs.yaml"), "--stop", "max-cost-usd:3"], [
+        { waitFor: "you> ", send: "begin\r" }, { waitFor: "/inspect shows it" }, { waitFor: "you> ", send: "again\r" }, { waitFor: "/inspect shows it" }, { waitFor: "you> ", send: "/exit\r" }
+      ]);
+      expect(code, output).toBe(0);
+      expect(asked).toHaveLength(1); // the second question goes to nobody
+      expect(output.replace(/\s+/g, " ").match(/AMC has no price for one step, so it cannot keep the limit of 3 dollars\. To go on in a copy /g)).toHaveLength(2);
+      expect(output).not.toMatch(/Run limit reached|loop\/cancel|has no recorded ending|Recorded session usage|Task completion is not established/);
+      const lines = [...new Set(output.split(/\r?\n/).filter(line => line.includes("amc chat --fork-from ")))];
+      expect(lines, output).toHaveLength(1);
+      const [copy] = parseShellCommandPlan(lines[0]!.trim()).segments;
+      const next = await terminal(root, copy!.argv.slice(1), [{ waitFor: "you> ", send: "go on\r" }, { waitFor: "reply recorded" }, { waitFor: "you> ", send: "/exit\r" }]);
+      expect(next.code, next.output).toBe(0);
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toContain("begin");
     } finally { server.closeAllConnections(); server.close(); }
   }, 220_000);
 

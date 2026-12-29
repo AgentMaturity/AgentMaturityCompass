@@ -7,6 +7,7 @@ import { btn, line } from "../look/kit.js";
 import { grow } from "../look/words.js";
 import { companyOf, known, nameOf, onThisComputer, remember } from "./ais.js";
 import { newNumber, pack, question, refuse, withModel } from "./ask.js";
+import { moveWords } from "./bar.js";
 import { connect } from "./connect.js";
 import { endedBadly, kindOf, whatHappened } from "./fails.js";
 import { now, openChat } from "./flow.js";
@@ -151,8 +152,9 @@ async function takeOne(which, _, api) {
     await pinAlong(api, chat.task.taskId, two.task.taskId);
     moveList(chat.task.taskId, two.task.taskId);
     await openChat(api, two.task.taskId, "replaceState", false, true);
-    const { task } = api.state.chat;
-    api.draw({ next, chats: [task, ...others.filter(({ taskId }) => taskId !== task.taskId)] });
+    const here = api.state.open === two.task.taskId, task = here ? api.state.chat.task : two.task;
+    if (!here) moveWords(chat.task.taskId, task.taskId); // the person opened another chat meanwhile, and the old one ends
+    api.draw({ ...(here && { next }), chats: [task, ...others.filter(({ taskId }) => taskId !== task.taskId)] });
   }
   // AMC counts only a choice between two whole answers, and counts it before the other chat ends.
   if (!two.busy && !two.fail && two.task) await tookAnswer((first ? chat.task : two.task).taskId, lost.taskId).catch(() => undefined);

@@ -18,6 +18,7 @@ import { initProcessorRegistry } from "../src/dataflow/processorRegistry.js";
 import { initDestinationRegistry } from "../src/residency/destinationRegistry.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import type { EvidenceEvent } from "../src/types.js";
+import { SessionService } from "../src/session/sessionService.js";
 import {
   SESSION_ENVELOPE_META_KEY,
   SESSION_GENESIS,
@@ -293,6 +294,14 @@ describe("a prompt a residency check refused", () => {
     const refused = await session.prompt("one");
     expect(refused).toMatchObject({ ok: false, failureCodes: ["AMC_RESIDENCY_EGRESS_BLOCKED"],
       residency: { reason: "destination_unregistered", detail: "destination_unregistered", channel: "provider" } });
+  });
+});
+
+describe("a prompt while another program writes the records", () => {
+  it("names the busy records on the failed result, also when not even the end of the turn could be written", async () => {
+    const session = sessionWith(workspace(), ["first"]);
+    vi.spyOn(SessionService.prototype, "endTurn").mockImplementationOnce(() => { throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" }); });
+    expect(await session.prompt("one")).toEqual({ ok: false, reason: expect.stringContaining("open turn"), failureCodes: ["AMC_RECORDS_BUSY"] });
   });
 });
 

@@ -7,6 +7,7 @@ import { COPY_NOT_READ } from "../src/ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "../src/security/safeTarArchive.js";
 import { registerSkillCarryCommands } from "../src/cli-skills-carry.js";
 import { registerSettingsSetsCommands } from "../src/cli-settings-sets-commands.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 const io = vi.hoisted(() => ({
   open: vi.fn(),
   vault: vi.fn(),
@@ -27,15 +28,16 @@ const io = vi.hoisted(() => ({
   lines: vi.fn(),
   allow: vi.fn(),
   keep: vi.fn(),
-  forget: vi.fn()
+  forget: vi.fn(),
+  password: vi.fn()
 }));
 vi.mock("../src/cli/ask/askRun.js", () => ({ openKey: io.open }));
 vi.mock("../src/cli/ask/askWords.js", () => ({ AskRefusal: class extends Error {} }));
-vi.mock("../src/cli/copyPassword.js", () => ({
+vi.mock("../src/cli/copyPassword.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/cli/copyPassword.js")>(),
   nobodyToAsk: () => false,
   copyPassword: vi.fn(),
-  newCopyPassword: vi.fn(),
-  inspectable: () => "cannot open"
+  newCopyPassword: io.password
 }));
 vi.mock("../src/ops/backup/copyDesk.js", () => ({ copyFolder: io.folder, listCopies: io.list, newPlace: () => "new", readBack: io.read }));
 vi.mock("../src/ops/backup/backupEngine.js", () => ({
@@ -153,6 +155,26 @@ test("backup list names only this workspace's copies and automatic creation read
   expect(io.read).toHaveBeenCalledTimes(2);
   io.read.mockReturnValueOnce({ whole: false, wrongPassword: false });
   expect(await run("backup", "create", "--out", "incomplete")).not.toContain("Backup created");
+});
+
+test("a copy that fails names its own next step, and only a fault without one gets the general advice", async () => {
+  const mismatch = "The two entries do not match, so nothing was created. Run the command again.";
+  const faults: readonly (readonly [Error, string])[] = [
+    [unanswered(), UNANSWERED],
+    [new Error(mismatch), mismatch],
+    [new Error("AMC_BACKUP_PASSPHRASE_FILE (or AMC_BACKUP_PASSPHRASE) is required for encrypted backups"),
+      "Nobody can type a password here. Write it into a private file and name that file in AMC_BACKUP_PASSPHRASE_FILE."],
+    [new ArchiveTimeout(61), "The archive tool timed out after 61 seconds. Try again when the computer is less busy."],
+    [new Error("backup source disappeared while preparing"),
+      "backup source disappeared while preparing. Check the folder and passwords, then try again with a new file outside this folder."]
+  ];
+  for (const [fault, said] of faults) {
+    process.exitCode = 0;
+    io.password.mockRejectedValueOnce(fault);
+    expect((await run("backup", "create")).trim()).toBe(said);
+    expect(process.exitCode).toBe(1);
+  }
+  expect(io.make).not.toHaveBeenCalled();
 });
 
 test("backup open requires a new directory and passes foreign key trust for reading only", async () => {

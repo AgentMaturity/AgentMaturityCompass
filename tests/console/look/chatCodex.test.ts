@@ -104,6 +104,30 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Codex inside Chat", {
       expect(program.calls.filter(call => call === "start")).toHaveLength(1);
     }));
 
+  test("a closed Codex chat leads to a new one, and the draft that waits there comes first", () =>
+    withLook(browser, async ({ page, answers, console: at }) => {
+      const program = answers.chat.programs, field = page.locator("#c-in");
+      program.enabled = true;
+      program.interrupt();
+      await page.goto(at + "/chat?chat=new");
+      await field.fill("First the flyer.");
+      await page.getByRole("button", { name: /Helper · Codex/ }).click();
+      await page.getByText(/AMC lost contact/).waitFor();
+      await field.fill("And one for Friday.");
+      program.chat.state = "closed";
+      await page.reload();
+      await page.getByText("This chat is closed.").waitFor();
+      expect(await field.count()).toBe(0);
+      for (let press = 0; press < 2; press += 1) { // the second press brings the words no second time
+        await page.locator(".c-turn").getByRole("button", { name: "Start a new chat", exact: true }).click();
+        await expect.poll(() => page.url()).toBe(at + "/chat?ai=codex");
+        await expect.poll(() => field.inputValue()).toBe("First the flyer.\n\nAnd one for Friday.");
+        await page.getByRole("button", { name: /Helper · Codex/ }).click();
+        await page.getByText("This chat is closed.").waitFor();
+      }
+      expect(program.prompts).toEqual([]);
+    }, { viewport: { width: 1440, height: 900 } }));
+
   test("Codex sign-out requires an explicit check, and AMC sign-out clears the page", () =>
     withLook(browser, async ({ page, answers, console: at }) => {
       const program = answers.chat.programs;

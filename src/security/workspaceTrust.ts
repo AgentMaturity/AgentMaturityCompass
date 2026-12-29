@@ -17,6 +17,8 @@
  *   (`agents.yaml`, which choose approval gates and delegate providers). A changed signer, tools policy or preset file
  *   is a changed surface: the session is refused until the operator trusts it again.
  *
+ * Asking for the verdict takes no key set over: the machine-local record above is written with the consent.
+ *
  * Every entry checks before the vault is unlocked, so a refused run never migrates a 1.x vault (which would commit a
  * key set here and count as the operator's own); only an explicit vault command in that workspace does.
  *
@@ -30,13 +32,14 @@ import { agentMarker } from "../vault/operatorContext.js";
 import { getMode } from "../mode/mode.js";
 import { managedRequiresPersonConsent, managedSessionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import { mkdirSync, realpathSync, renameSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import type { ProjectEnvSkip } from "../credentials/credentialsSnapshot.js";
 import { keysetAnchoring, keysetIdentity } from "../keys/keyset.js";
-import { workspaceScope } from "../keys/highWater.js";
+import { withEphemeralHighWater, workspaceScope } from "../keys/highWater.js";
 import { getSigningPublicKeyPem } from "../keys/signingKeys.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -149,6 +152,14 @@ function workspaceTrustSurface(workspace: string): WorkspaceTrustSurface {
     presets: read.ok && read.sha256 !== null ? { sha256: read.sha256, count: read.presets.length } : null };
 }
 
+/** The surface of a key set this machine never saw, read against a copy of its marks, so that only the consent (`trustWorkspace`) adopts it. */
+function surfaceBeforeConsent(workspace: string): WorkspaceTrustSurface {
+  if (keysetAnchoring(workspace).state !== "none" || keysetIdentity(workspace) === null) return workspaceTrustSurface(workspace);
+  let copy: string;
+  try { copy = mkdtempSync(join(tmpdir(), "amc-look-")); } catch { return workspaceTrustSurface(workspace); } // A machine without a place for copies still gets its verdict.
+  try { return withEphemeralHighWater(copy, () => workspaceTrustSurface(workspace)); } finally { rmSync(copy, { recursive: true, force: true }); }
+}
+
 /** How this machine holds the workspace's configuration. Never throws on a bad store: that is the `refused` verdict. */
 export function workspaceTrustVerdict(workspace: string, opts: TrustOptions = {}): WorkspaceTrustVerdict {
   // HP-22: under an organisation floor that requires a person's consent, keys made here and "nothing signed" trust nothing.
@@ -156,7 +167,7 @@ export function workspaceTrustVerdict(workspace: string, opts: TrustOptions = {}
   let surface: WorkspaceTrustSurface;
   try {
     if (!personConsent && keysetAnchoring(workspace).state === "committed") return { state: "trusted", reason: "committed-keys", record: null };
-    surface = workspaceTrustSurface(workspace);
+    surface = surfaceBeforeConsent(workspace);
   } catch (error) {
     return { state: "refused", reason: `the workspace's signing keys cannot be read: ${error instanceof Error ? error.message : String(error)}` };
   }
