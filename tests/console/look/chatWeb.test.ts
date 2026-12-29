@@ -26,3 +26,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an answer cannot load a l
     }, { chats, options: { viewport: { width: 1440, height: 900 } } });
   } finally { await browser.close(); }
 }, BUSY_MAC);
+
+import { webLine } from "../../../src/console/assets/chat/web.js";
+
+function webNote(you: string, owner = true, tools = "none", text = "fs.read") {
+  const can = { providers: [{ id: "stub", web: { available: false, message: "Choose under Web search" } }] };
+  return String(webLine({ task: { provider: "stub", tools }, can, me: { roles: owner ? ["OWNER"] : ["MEMBER"] } },
+    { you, say: "The answer", steps: [{ text }] }));
+}
+
+test.each([
+  "Look it up", "Look up the fare", "Search the web for prices", "Read the latest news", "Read today's news",
+  "Google it", "Google who wrote it", "Google where it grows", "Find an answer on the internet",
+  "Schau im Netz nach", "Suche im Internet", "Recherchiere online!", "Check online."
+])("a local answer explains who can enable search for %s", you => {
+  expect(webNote(you)).toContain("This AI did not look on the web.");
+  expect(webNote(you)).toContain("./integrations?view=ais#web-search");
+  expect(webNote(you, false)).toContain("An owner chooses who searches");
+  expect(webNote(you, false)).not.toContain("href=");
+});
+test.each(["A Google Doc", "Look up to her", "Look up at the sky", "Check our online shop", "Look at the website", "Google Sheets"])("ordinary words about %s need no search notice", you => {
+  expect(webNote(you)).toBe("");
+});
+test.each([["web", "fs.read"], ["none", "bash"], ["workspace", "web_fetch"]])("a chat with %s and %s leaves the search open", (tools, step) => {
+  expect(webNote("Look it up", true, tools, step)).toBe("");
+});
