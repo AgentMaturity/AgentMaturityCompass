@@ -41,6 +41,8 @@ const HALF = "Git stopped before it was done, so some files of your folder may b
 const WRITES = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "apply.ignoreWhitespace=no"];
 /** A link, and a Git folder inside the folder. */
 const LEADS_ELSEWHERE = new Set(["120000", "160000"]);
+/** Git lists an untracked nested project with a final slash. Its tree entry has none. */
+const treePath = (path: string): string => path.replace(/\/$/, "");
 
 export interface CopyPlace { readonly workspace: string; readonly name: string; /** For tests. */ readonly backend?: SandboxBackend }
 export interface CopyWork {
@@ -88,9 +90,9 @@ async function newInCopy(place: CopyPlace): Promise<CopyWork & { readonly held: 
   const { name, backend } = place, workspace = realpathSync(place.workspace), top = copyTop(workspace, name);
   const base = baseOf(workspace, name);
   const { files: all, more } = await openGitChanges(workspace, { copy: name, base, ...(backend && { backend }) });
-  const work = all.filter(({ path }) => !isClosedPath(path)).map(({ path, kind }) => ({ path, kind }));
+  const work = all.filter(({ path }) => !isClosedPath(path)).map(({ path, kind }) => ({ path: treePath(path), kind }));
   const present = work.filter(file => file.kind !== "removed");
-  const entries = more || present.length === 0 ? new Map<string, string>() : await workingEntries(await inPlaceOf(place, { copy: name }), top, present);
+  const entries = more || present.length === 0 ? new Map<string, string>() : await workingEntries(await inPlaceOf(place, { copy: name }), top, present, base);
   for (const file of work) if (file.kind === "removed") entries.set(file.path, "removed");
   const held = work.map(({ path }) => path).filter((path) => { const one = join(top, path), other = join(workspace, path); return sameFile(one, other); });
   return { name, branch: branchOf(name), more, held, files: work.filter(({ path }) => !held.includes(path)), stays: all.filter(({ path }) => isClosedPath(path)).map(({ path }) => path),
@@ -198,7 +200,7 @@ export async function onlyInCopy(place: CopyPlace, work?: CopyWork): Promise<Onl
   if (code !== 0) throw new GitRefused(`Git could not read the copy. ${NOT_REMOVED}`);
   if (cut || text.includes("\ufffd") || (text && !text.endsWith("\0"))) throw new GitRefused(`Git could not list every file. ${NOT_REMOVED}`);
   const all = text.split("\0").filter(Boolean), stays = (one: string): boolean => one.startsWith("!!") || isClosedPath(one.slice(3));
-  const open = all.filter((one) => !stays(one)).map((one) => one.slice(3)), leftOut = all.filter(stays).map((one) => one.slice(3));
+  const open = all.filter((one) => !stays(one)).map((one) => treePath(one.slice(3))), leftOut = all.filter(stays).map((one) => one.slice(3));
   const nothing = { taken: [], since: [], removeMark: sha256Hex(JSON.stringify([name, all])) };
   if (open.length === 0) return { open, leftOut, ...nothing };
   // The index may hold a third version, different from the commit and the working file.

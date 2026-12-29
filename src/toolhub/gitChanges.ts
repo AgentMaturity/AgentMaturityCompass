@@ -1,5 +1,7 @@
 /** All open changes of a Git folder, also those that a command or the person made. AMC reads them and changes nothing. */
-import { realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { CLOSED_FILE, compared, shownLines, without, type ChangedFile } from "../session/sessionRewindChanges.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile.js";
@@ -38,14 +40,35 @@ function modeOf(top: string, path: string): string | null {
   } catch { return null; }
 }
 
-/** The state of each file as Git would keep it: its contents and whether it can be started. Nothing is written. A link or a folder counts as "other", and the taking over names it. */
-export async function workingEntries(git: Git, top: string, present: readonly { readonly path: string }[]): Promise<Map<string, string>> {
+/** Git keeps the bytes of the link itself, or the commit of a nested project. Neither goes into the person's folder. */
+async function linkEntry(git: Git, top: string, path: string, base: string): Promise<string> {
+  let directory: string;
+  try {
+    const full = join(insideWorkspaceNoLinks(top, dirname(path)).full, basename(path)), stat = lstatSync(full);
+    if (stat.isSymbolicLink()) {
+      const target = readlinkSync(full, { encoding: "buffer" });
+      // The full id of the base tells which object format Git uses here.
+      const id = createHash(base.length === 64 ? "sha256" : "sha1").update(`blob ${target.length}\0`).update(target).digest("hex");
+      return `120000 ${id}`;
+    }
+    if (!stat.isDirectory()) return "other";
+    directory = join(full, ".git");
+    // Only ask Git about a repository here, never a pointer to another Git folder.
+    if (!lstatSync(directory).isDirectory() || realpathSync.native(directory) !== directory ||
+      lstatSync(join(directory, "commondir"), { throwIfNoEntry: false }) || !regularFileStat(join(directory, "HEAD"))) return "other";
+  } catch { return "other"; }
+  const { code, cut, text } = await git(`--git-dir=${directory}`, "rev-parse", "--verify", "HEAD");
+  return !cut && code === 0 ? `160000 ${text.trim()}` : "other";
+}
+
+/** The state of each file as Git would keep it: its contents and whether it can be started. Nothing is written. */
+export async function workingEntries(git: Git, top: string, present: readonly { readonly path: string }[], base: string): Promise<Map<string, string>> {
   const entries = new Map<string, string>();
   for (let at = 0; at < present.length;) {
     const paths: string[] = [], modes: string[] = [];
     for (let size = 0; at < present.length && size < 16_000; at++) {
       const { path } = present[at]!, mode = modeOf(top, path);
-      if (mode === null) { entries.set(path, "other"); continue; }
+      if (mode === null) { entries.set(path, await linkEntry(git, top, path, base)); continue; }
       modes.push(mode);
       paths.push(path);
       size += path.length + 32;
@@ -149,7 +172,7 @@ export async function openGitChanges(folder: string, wanted: { readonly path?: s
   const again = new Set(inCopy ? [...mine.fresh, ...all.fresh].filter(path => tracked.get(path)?.kind === "removed") : []);
   const check = [...again].filter(path => !isClosedPath(path) && !wanted.closed?.(path)).map(path => ({ path }));
   if (check.length > 0) {
-    const current = await workingEntries(git, workspace, check);
+    const current = await workingEntries(git, workspace, check, base);
     for (const { path } of check) if (current.get(path) === tracked.get(path)?.before) tracked.delete(path);
   }
   const names = [...tracked.keys(), ...fresh], order = [...names.filter((path) => first.has(path)), ...names.filter((path) => !first.has(path))];

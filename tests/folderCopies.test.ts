@@ -470,3 +470,35 @@ test("an owner takes one file from a list with more than 300 others and leaves t
   expect(readFileSync(join(workspace, "wanted"), "utf8")).toBe("in the garden");
   expect(leave.every(path => existsSync(join(top, path)) && !existsSync(join(workspace, path)))).toBe(true);
 });
+
+test("a link that points elsewhere calls for a new review even when it stays in the copy", async () => {
+  const { top, work, place } = await copy("review-link");
+  const link = join(top, "pointer");
+  symlinkSync("menu", link);
+  writeFileSync(join(top, "recipe"), "text");
+  const { mark } = await work();
+  rmSync(link);
+  symlinkSync("old", link);
+  const confirm = vi.fn(yes);
+  await expect(takeOver(place, mark, undefined, confirm, ["pointer"])).rejects.toThrow(/changed while/);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(existsSync(join(workspace, "recipe"))).toBe(false);
+});
+
+test("a Git folder of its own stays in the copy while another file goes over", async () => {
+  const { top, work, place, take } = await copy("leave-project");
+  const project = join(top, "project");
+  git("init", "-q", project);
+  const commit = () => git("-C", project, "-c", "user.name=Copy fixture", "-c", "user.email=copy@example.test", "commit", "--allow-empty", "-qm", "Project");
+  commit();
+  writeFileSync(join(top, "order"), "text");
+  const { mark } = await work();
+  await expect(take(mark)).rejects.toThrow("This is a link or a Git folder of its own");
+  commit();
+  await expect(takeOver(place, mark, undefined, yes, ["project"])).rejects.toThrow(/changed while/);
+  expect(await takeOver(place, (await work()).mark, undefined, yes, ["project"])).toMatchObject({ files: 1 });
+  expect(existsSync(join(workspace, "project"))).toBe(false);
+  expect(readFileSync(join(workspace, "order"), "utf8")).toBe("text");
+  expect((await onlyInCopy(place)).open).toEqual(["project"]);
+  await expect(removeCopy(place, undefined, yes)).rejects.toThrow(/not take them over yet: project/);
+});
