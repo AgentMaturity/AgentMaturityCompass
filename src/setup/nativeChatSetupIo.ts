@@ -86,9 +86,9 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
         }, options.provider, options.baseUrl, asks);
         const at = chosen === null || chosen === "type" ? undefined : chosen.baseUrl ?? placeOf(workspace, chosen.provider)?.baseUrl, person = terminalPerson(workspace);
         const known = addressesOf(person).some(({ baseUrl }) => baseUrl === at);
-        if (chosen !== null && chosen !== "type" && at !== undefined && at !== usualBase(chosen.provider) && chosen.model !== undefined) noteAddress(workspace, person, { provider: chosen.provider, baseUrl: at, model: chosen.model });
+        const kept = chosen !== null && chosen !== "type" && at !== undefined && at !== usualBase(chosen.provider) && chosen.model !== undefined && noteAddress(workspace, person, { provider: chosen.provider, baseUrl: at, model: chosen.model });
         if (chosen !== null && chosen !== "type" && chosen.baseUrl !== undefined && !known && chosen.baseUrl !== usualBase(chosen.provider))
-          log(`AMC offers this address again in a terminal. For the page too, type once: ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "models", "address", chosen.provider, chosen.baseUrl, "--yes"] })}`);
+          log(`${kept ? "AMC offers this address again in a terminal. For the page too" : "AMC did not keep this address for the next time. To name it for this folder"}, type once: ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "models", "address", chosen.provider, chosen.baseUrl, "--yes"] })}`);
         return chosen;
       } catch { return "type"; } // the questions for the names say what is wrong with this folder or this file
       finally { await store?.close(); }

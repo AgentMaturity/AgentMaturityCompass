@@ -22,11 +22,12 @@ export function addressesOf(person: string | null): readonly UsedAddress[] {
   return kept === null || kept === "damaged" ? [] : kept.addresses;
 }
 
-/** Without this note AMC asks again, so what stands in its way never stops a chat. An address elsewhere does not fit and is not kept. */
-export function noteAddress(workspace: string, person: string | null, used: { readonly provider: string; readonly baseUrl: string; readonly model: string }): void {
-  if (person === null) return;
+/** Whether AMC kept it. Without this note AMC asks again, so what stands in its way never stops a chat. An address elsewhere does not fit and is not kept. */
+export function noteAddress(workspace: string, person: string | null, used: { readonly provider: string; readonly baseUrl: string; readonly model: string }): boolean {
+  if (person === null) return false;
   try {
     const one = address.parse({ ...used, folder: basename(workspace) });
     file.change(person, kept => ({ ...kept, addresses: [one, ...kept.addresses.filter(({ baseUrl }) => baseUrl !== one.baseUrl)].slice(0, MOST) }), { workspace });
-  } catch { /* it is asked again in the next folder */ }
+    return true;
+  } catch { return false; } // it is asked again in the next folder
 }
