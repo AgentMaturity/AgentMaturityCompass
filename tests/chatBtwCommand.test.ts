@@ -119,3 +119,9 @@ test("a question on the line of the command is asked first, also with a dash at 
   expect((await typed("--", "-5 degrees: is that cold?")).questions[0]).toBe("-5 degrees: is that cold?");
   expect((await typed()).questions).toEqual(["And tomorrow?"]);
 }, 60_000);
+
+test("a side question keeps the context window chosen for this chat", async () => {
+  seedChat(at.project, "old", "The March invoice", "It is twelve net.");
+  const talked = await chat(["/btw What does net mean?"], { contextWindow: "16000" });
+  expect(talked.side).toEqual(expect.arrayContaining(["--context-window", "16000"]));
+});

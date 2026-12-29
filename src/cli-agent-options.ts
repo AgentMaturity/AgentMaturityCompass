@@ -29,7 +29,7 @@ import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
 import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
 import { fastByFlag } from "./llm/fastRules.js";
 import { withFineFlags, type FineFlags } from "./llm/fineValues.js";
-import { abilitiesOf } from "./llm/modelAbilities.js";
+import { ollamaWindow, type OllamaWindow } from "./llm/modelAbilities.js";
 import { withFineOptions } from "./cli/fineFlags.js";
 import { routeExtras } from "./cli/routeExtras.js";
 import { withinHighest } from "./llm/highestEffort.js";
@@ -396,7 +396,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "thinkingSummary" | "tools" | "model" | "fast" | "contextWindow" | keyof FineFlags> & {
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "thinkingSummary" | "tools" | "model" | "fast" | keyof FineFlags> & OllamaWindow & {
   /** Where the run is, for the highest level of thinking there. */
   readonly workspace?: string | undefined;
   /** Whose signed limits count there. */
@@ -428,7 +428,7 @@ function plainParams(providerId: string, maxTokens: number, options: ParamsOptio
   switch (providerId) {
     case "ollama": {
       // The contract maps the bound to options.num_predict. Without num_ctx Ollama drops the beginning of a long chat in silence.
-      const holds = Number(options.contextWindow ?? abilitiesOf(providerId, options.model ?? "")?.reads ?? 0);
+      const holds = ollamaWindow(options);
       return ollamaParams({ max_tokens: maxTokens, ...reasoning, ...(holds > 0 ? { options: { ...reasoning.options as object | undefined, num_ctx: holds } } : {}) });
     }
     case "gemini": case "gemini-audio": {
