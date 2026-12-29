@@ -257,7 +257,7 @@ function may(_, button, api) {
     ${access.place && owner(api.me) ? line("globe", "The web", { to: access.place, text: `${access.text.split(" An owner ")[0]} Press here to choose who searches.` })
     : line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: takes ? "new-access" : "use", val: "folder", on: Boolean(folder) && !view.folderCopy, off: !takes && (Boolean(chat) || locked) || !ready,
-      text: takes ? "A chat keeps what it began with. Press here to take your words into a new chat with the folder." : ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}The AI reads the files of this workspace. It asks you before it changes one.` : notReady(api.state) })}
+      text: ready ? `${api.me?.thisComputer ? "This needs an account. " : ""}${takes ? "A chat keeps what it began with. Press here to take your words into a new chat with the folder." : "The AI reads the files of this workspace. It asks you before it changes one."}` : notReady(api.state) })}
     ${line("copy", "A copy of the folder", { act: "copy-folder", on: Boolean(view.folderCopy), off: Boolean(chat) || locked || !ready,
       text: view.task?.copyGone ? `The copy ${view.folderCopy} is gone, so this chat cannot go on.` : view.folderCopy ? `The AI works in ${view.folderCopy}. Your files stay as they are.` : "The AI works in a copy of its own. Your files stay as they are until you take its changes over." })}
     ${programsLine(view)}
