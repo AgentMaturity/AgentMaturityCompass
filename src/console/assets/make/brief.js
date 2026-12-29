@@ -142,9 +142,9 @@ async function takeIdea(id, api, sure = false) {
   change(api, { at: 0, idea: { id, name, description, never, check, digest, stationId, riskTier, task, own }, ...fromIdea(idea),
     rules: pack ? packAnswers(pack).constraints.split("\n").filter(Boolean) : [], answers: withAnswer(api.state, "job", task) });
 }
-/** Without the idea the own words are back. What the person changed in its sentence is theirs too, and stays. */
+/** Without the idea the own words are back, or the field is empty again. What the person changed in its sentence is theirs too, and stays. */
 function leaveIdea(api) {
-  const { idea: { own }, field } = api.state, job = ownJob(api) || own?.job || jobNow(api);
+  const { idea: { own }, field } = api.state, job = ownJob(api) || own?.job || "";
   letGo(typed(0));
   change(api, { idea: null, rules: [], risk: own?.risk ?? "", field: own?.field || field, answers: withAnswer(api.state, "job", job) });
 }
