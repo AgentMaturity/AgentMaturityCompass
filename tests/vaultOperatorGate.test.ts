@@ -342,6 +342,74 @@ describe("a signing command asks an interactive operator for the passphrase inst
   });
 });
 
+it.each([
+  ["user add", ["--username", "tom", "--role", "APPROVER"]],
+  ["user init", ["--username", "tom"]],
+  ["user password", ["tom"]],
+  ["workorder create", ["--title", "Review", "--risk", "low", "--mode", "simulate"]],
+  ["target set", ["--name", "review"]]
+] as const)("%s stops at a no to the saved keys", async (path, args) => {
+  const { workspace, file } = rememberedWorkspace(), cwd = process.cwd();
+  const operator = await freshModules();
+  const program = await (await import("./helpers/cliProgram.js")).cliProgram();
+  vi.stubEnv("AMC_VAULT_REMEMBER_FILE", file);
+  setTTY(process.stdin, true);
+  prompt.mockResolvedValueOnce({ sign: false }).mockRejectedValue(new Error("Asked for another answer"));
+  try {
+    process.chdir(workspace);
+    await expect(program.parseAsync([...path.split(" "), ...args], { from: "user" })).rejects.toMatchObject({
+      message: `AMC signed nothing, because you answered no. To go on, type amc ${path} again and answer y.`
+    });
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+    expect(operator.rememberedUnlockLocation(workspace)).toBeNull();
+  } finally { process.chdir(cwd); }
+}, 120_000);
+
+it("a no to the folder's own saved passphrase stops user add before its password", async () => {
+  const workspace = lockedWorkspace(), operator = await freshModules();
+  writeFileSync(join(workspace, ".amc", "local-vault-passphrase"), `${PASS}\n`, { mode: 0o600 });
+  setTTY(process.stdin, true);
+  prompt.mockResolvedValueOnce({ useSaved: false });
+  await expect(operator.askToUnlockForSigning(workspace, "user add")).rejects.toThrow("type amc user add again and answer y.");
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(prompt.mock.calls[0]![0][0]).toMatchObject({ type: "confirm", default: false, name: "useSaved" });
+  expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+});
+
+it("the watch offer in amc connect stops when the person declines the saved keys", async () => {
+  const { workspace, env } = rememberedWorkspace(), operator = await freshModules();
+  setTTY(process.stdin, true);
+  operator.unlockWithRememberedPassphrase(workspace, env);
+  vi.spyOn(await import("../src/studio/studioBridge.js"), "requireStudioBridgeBase").mockReturnValue("http://127.0.0.1:49408");
+  const unlock = vi.spyOn(await import("../src/vault/vaultCli.js"), "unlockVaultInteractive").mockRejectedValue(new Error("Asked again"));
+  const { connectWatchDeps } = await import("../src/studio/connectWatchIo.js");
+  prompt.mockResolvedValueOnce({ sign: false });
+  await expect(connectWatchDeps(workspace).install("codex", "default")).rejects.toThrow("type amc connect hooks install again and answer y.");
+  expect(unlock).not.toHaveBeenCalled();
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+});
+
+it("plans stay readable after a no and commands that need signed answers stop", async () => {
+  const { workspace, env } = rememberedWorkspace(), operator = await freshModules();
+  setTTY(process.stdin, true);
+  operator.unlockWithRememberedPassphrase(workspace, env);
+  prompt.mockResolvedValueOnce({ sign: false });
+  await operator.confirmRememberedUnlock(workspace, "connect hooks install");
+  for (const path of ["connect hooks install", "connect hooks remove"]) {
+    await operator.askToUnlockForSigning(workspace, path, env, { dryRun: true });
+    await expect(operator.askToUnlockForSigning(workspace, path, env)).rejects.toThrow(`type amc ${path} again and answer y.`);
+  }
+  for (const path of ["user revoke", "studio lan enable", "studio lan disable", "backup create", "backup open",
+    "backup restore", "keys rotate", "keys revoke", "vault rotate-keys", "vault passphrase"]) {
+    await expect(operator.askToUnlockForSigning(workspace, path, env)).rejects.toThrow(`type amc ${path} again and answer y.`);
+  }
+  await operator.askToUnlockForSigning(workspace, "policy pack apply", env);
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(operator.vaultStatus(workspace).unlocked).toBe(false);
+});
+
 it("residency-policy asks about the saved passphrase only when setting a region", async () => {
   const operator = await freshModules();
   const vault = await import("../src/vault/vault.js");
