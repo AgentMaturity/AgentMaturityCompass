@@ -84,8 +84,8 @@ async function create(_, form, api) {
   const address = new URL("./login", location.href).href;
   show(api, "The first password", ticket(result, undefined, address));
   const locationBox = document.getElementById("inviteAddress");
-  void api.state.addressCheck.then(host => {
-    if (locationBox?.isConnected) fill(locationBox, instructions(host, address));
+  void api.state.addressCheck.then(devices => {
+    if (locationBox?.isConnected) fill(locationBox, instructions(devices, address));
   });
   const name = result.user.fullName || username;
   const next = workspaceRoles.includes("OPERATOR") ? "They can sign in and open Chat."
@@ -240,7 +240,7 @@ export const acts = {
     document.getElementById("yName").addEventListener("input", e => {
       if (!edited) login.value = signInName(e.target.value).slice(0, 64);
     });
-    api.set({ addressCheck: apiGet("/status").then(v => v.studio?.host ?? null, () => null) });
+    api.set({ addressCheck: apiNativeRequest("/api/v1/account/network/devices").catch(() => null) });
   },
   create: write(create),
   add: (_, button, api) => auditorFirst(api, editRoles(), "Add a person", "role-AUDITOR", "role-VIEWER"),

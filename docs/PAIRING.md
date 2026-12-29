@@ -57,7 +57,7 @@ Then open the link or the address that AMC printed, on the computer in front of 
 
 ### In your own network
 
-Studio answers only its own computer by default. An owner lets a network in under **Settings**, **This computer**, **Open AMC from another computer** (shown with **Pro**), at the computer where AMC runs. The page offers the networks of this computer, never an address that the whole internet can reach, and asks for the password. It counts after you close AMC and open it again.
+Studio answers only its own computer by default. An owner lets a network in under **Settings**, **This computer**, **Open AMC from another computer** (shown with **Pro**), at the computer where AMC runs. The page offers the networks of this computer, never an address that the whole internet can reach, and asks for the password. It counts after you close AMC and open it again. When you invite somebody, the card with the first password says whether another computer reaches this AMC, with which address, and leads to this setting.
 
 The way is not encrypted. Somebody in the same network could read your password and your chats. Use it only in a network that you trust, or use the way over SSH.
 

@@ -2,7 +2,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
-import { dayWords, fieldDay, inAYear, where } from "./facts.js";
+import { addresses, dayWords, fieldDay, inAYear, where } from "./facts.js";
 
 const submit = text => html`<div class="actions"><button type="submit" class="btn go">${text}</button>${close("Not now")}</div>`;
 const warning = html`<p>Adding another person ends approval of your own work on projects for good. Open requests will be asked again. This cannot be undone.</p>`;
@@ -31,21 +31,29 @@ export function invite() {
     ${submit("Make the first password")}</form>`;
 }
 
-export function instructions(host, address) {
-  if (host === undefined) return html`<p>Checking the address…</p>`;
-  return html`<p>${where(host)}</p>${host && !["127.0.0.1","localhost","::1"].includes(host) &&
-    html`<p>${address}</p>${btn("Copy the address", { act: "amc-copy", val: address, icon: "copy" })}`}`;
+const copied = (address) => html`<p><code>${address}</code></p>${btn("Copy the address", { act: "amc-copy", val: address, icon: "copy" })}`;
+// In a tab of its own: the first password stands here only now.
+const settings = (words) => html` <a class="link" href="./settings#devices" target="_blank" rel="noopener">${words}</a>`;
+
+/** `devices`: who reaches this AMC from another computer, as Settings knows it. Null where AMC does not say it: only its own computer may ask. `address`: the sign-in page as this window reaches it. */
+export function instructions(devices, address) {
+  if (devices === undefined) return html`<p>Checking the address…</p>`;
+  const { hostname } = new URL(address), here = ["127.0.0.1", "localhost", "[::1]"].includes(hostname), far = devices ? addresses(devices) : [];
+  return html`<p>${where(here ? "localhost" : hostname)}</p>${!here && copied(address)}
+    ${far.length > 0 ? html`<p>On another computer in your network they open this address. The way is not encrypted.</p>${far.map(copied)}
+      ${devices.now.pairing && html`<p>A new device needs a code once.${settings("Make a code in Settings")}</p>`}`
+    : devices && html`<p>${devices.waits && devices.on ? "Another computer reaches AMC after you close it and open it again." : "This AMC opens on this computer only."}${settings("Open AMC from another computer")}</p>`}`;
 }
 
 /** The first password on paper. It is shown once, here and on the plan of an agent. */
 export const slip = (login, firstPassword) => html`<div class="paper y-ticket"><small>Signs in as</small>
     <strong>${login}</strong><small>First password</small><strong class="mono">${firstPassword}</strong></div>`;
 
-export function ticket(result, host, address) {
+export function ticket(result, devices, address) {
   const login = result.user.username, name = result.user.fullName || login;
   return html`<div class="y-invite"><h2>${name} can sign in now</h2>${slip(login, result.firstPassword)}
     <p>Tell them the first password yourself. Do not put it in a mail. At the first sign-in they choose one of their own. AMC shows this one only now. You can set a new one on this page.</p>
-    <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(host, address)}</div>
+    <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(devices, address)}</div>
     <h3>What to do next</h3><p>${result.user.workspaceRoles?.includes("OPERATOR")
       ? "Tell them to sign in and choose Open Chat to ask an AI a question."
       : result.user.workspaceRoles?.includes("VIEWER") ? "Tell them to sign in. They can look at the agents and the records."
