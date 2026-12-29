@@ -34,7 +34,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
     const { chats, id } = withFolder(BEFORE, { marks: {} });
     chats.marks = { [id]: { pinned: true } };
     return withChat(browser, async ({ page }) => {
-      await page.getByText("It keeps the tools that this chat had and that the rules still allow.").waitFor();
+      await page.getByText("The rules for this folder changed since this chat began. It can go on in a copy with all that was said. The copy takes its place in the list.", { exact: true }).waitFor();
       expect(await button(page, "Send").isDisabled()).toBe(true);
       await page.locator("#c-in").fill("And masks?");
       await picture(page, "new-rules-1440-dark");
