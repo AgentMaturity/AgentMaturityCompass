@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -42,7 +42,8 @@ vi.mock("node:child_process", async importOriginal => {
     return child;
   } };
 });
-vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({
+vi.mock("../src/setup/nativeFirstUseGuide.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeFirstUseGuide.js")>(),
   NATIVE_FIRST_USE_PROVIDER_LIST: "openai, stub",
   inspectNativeFirstUse: async () => ({ status: "ready", agentId: "default", model: "synthetic-model", baseUrl: null, credential: null,
     nextAction: { argv: ["amc", "agent-loop", "run", "--credentials-file", "/synthetic/refs.yaml"] } }),
@@ -51,7 +52,8 @@ vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({
   renderNativeVerifyHint: (_cwd: string, sessionId: string) => JSON.stringify(["amc", "agent-loop", "verify", sessionId]),
   missingCredentialGuidance: async () => null
 }));
-vi.mock("../src/extensions/nativeExtensionRuntime.js", () => ({
+vi.mock("../src/extensions/nativeExtensionRuntime.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/extensions/nativeExtensionRuntime.js")>(),
   loadNativeExtensions: () => ({ list: () => [], prepareTurn: () => ({ commands: [] }), unloadAll: () => {} }),
   nativeExtensionRunArgv: () => []
 }));
@@ -77,7 +79,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "amc-validation-repair-options-")); roots.push(root);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-validation-repair-options-"))); roots.push(root);
   const file = join(root, "checks.json");
   writeFileSync(file, JSON.stringify({ schemaVersion: 1, checks: [check] }));
   const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
