@@ -165,6 +165,20 @@ test.each(["Cmd", "Ctrl", "middle", "plain", "menu"])("%s opens the chosen chat 
   }
 });
 
+test.each([
+  ["forget", "Delete this chat"],
+  ["archive", "Close for good"],
+  ["end", "End it"]
+])("while names are covered %s offers to uncover them before asking for a decision on %s", async way => {
+  const { acts } = await import("../../../src/console/assets/chat/answers.js");
+  const ask = vi.fn(), notice = vi.fn();
+  vi.stubGlobal("document", { documentElement: { dataset: { covered: "" } } });
+  vi.stubGlobal("dispatchEvent", notice);
+  await acts.gone(way, null, { ask, state: { chat: { task: { taskId: "one" } } } });
+  expect(ask).not.toHaveBeenCalled();
+  expect(notice).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "amc-covered" }));
+});
+
 test("the memory box gives the local program's advice even without a chat limit", async () => {
   const { apiNativeRequest } = await import("../../../src/console/assets/api.js");
   const { memoryActs } = await import("../../../src/console/assets/chat/memory.js");

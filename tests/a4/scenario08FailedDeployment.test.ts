@@ -119,3 +119,19 @@ test("a proxy resolves the deployment name and a partial readiness reply cannot 
   expect(result).toMatchObject({ amcCheckStatus: "failed", reasonCodes: ["REMOTE_BODY_INVALID"], resolvedAddress: null });
   expect(result.checks).toContainEqual(expect.objectContaining({ name: "healthz", status: "passed" }));
 });
+
+test("the release lists the recorded result beside the newest AMC check", async () => {
+  const { j, release, receipt } = await released();
+  const deployments = async () => {
+    const reply = await j.p.get(j.t.alice, "/releases/" + release.releaseId + "/deployments");
+    expect(reply.status).toBe(200);
+    return reply.body.data!.deployments;
+  };
+  expect((await j.deploy(release.releaseId, receipt, { destinationRef: HOST })).status).toBe(201);
+  expect(await deployments()).toMatchObject([{ kind: "deploy", recordedStatus: "succeeded", amcCheckStatus: "not_evaluated", check: null }]);
+  await verify(j, release.releaseId, destination(READY));
+  expect(await deployments()).toMatchObject([{ recordedStatus: "succeeded", amcCheckStatus: "reachable" }]);
+  await verify(j, release.releaseId, destination(answer(503, { status: "NOT_READY", reasons: ["db"], checks: {}, ts: 1 })));
+  expect(await deployments()).toMatchObject([{ recordedStatus: "succeeded", amcCheckStatus: "failed",
+    check: { reasonCodes: expect.arrayContaining(["READYZ_FAILED"]) } }]);
+});

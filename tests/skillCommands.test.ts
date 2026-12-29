@@ -326,3 +326,20 @@ describe("real surface", () => {
     } finally { process.chdir(cwd); delete process.env["AMC_CONTROL_CHECKPOINT_DIR"]; delete process.env["AMC_VAULT_PASSPHRASE"]; }
   }, 120_000);
 });
+
+it("command files count from one unless the text names the first word as zero", () => {
+  const file = { kind: "command" as const, sourcePath: "/ws/.claude/commands/note.md" };
+  const fill = (body: string) => renderSkillBody(body, { workspace: "/ws", rest: '"one word" two', file }).text;
+  expect(fill("$1 / $2")).toBe("one word / two");
+  expect(fill("$0 / $1")).toBe("one word / two");
+  expect(fill("$ARGUMENTS[0] / $1")).toBe("one word / two");
+});
+
+it("only a prompt file of pi expands all the words and slices of them", () => {
+  const body = "$@ / ${@:2} / ${@:2:1}";
+  const fill = (sourcePath: string) => renderSkillBody(body, { workspace: "/ws", rest: 'one "a pair" three', file: { kind: "command", sourcePath } });
+  for (const path of ["/ws/.pi/prompts/note.md", "/home/.pi/agent/prompts/note.md"]) {
+    expect(fill(path)).toMatchObject({ substituted: true, text: "one a pair three / a pair three / a pair" });
+  }
+  expect(fill("/ws/.claude/commands/note.md")).toMatchObject({ substituted: false, text: body });
+});

@@ -140,3 +140,10 @@ test("Setup offers another model once, with the suggestion first and a field for
   expect(aiWords("ollama:model:8b")).toContain("model:8b");
   expect(aiWords("stub")).toBe("Made-up answers. No AI runs.");
 });
+
+test.each(["Never send mail.", "It must not pay.", "The agent may not delete.", "You can’t publish."])(
+  "Setup offers the job and keeps a prohibition separate for %s", sentence => {
+    const [work] = partQuestions({ ...setup, values: { ...setup.values, capabilities: [] },
+      job: { goals: ["Draft replies. " + sentence, "Check spelling."] } });
+    expect(work!.choices.map(c => c.value)).toEqual(["Draft replies.", "Check spelling."]);
+  });

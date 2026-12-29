@@ -211,4 +211,64 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
       await page.keyboard.press("Escape");
       await page.locator("#q-word").waitFor({ state: "hidden" });
     }));
+  mineBrowser("Replace marked words and a name with blanks, then add one at the cursor", async ({ page, console: base }) => {
+    const answer = "Dear Rosa,\n\nMeet on Friday.";
+    await page.route("**/native-tasks/*/draft?*", route => route.fulfill({ json: { ok: true, data: {
+      revision: 1, firstQuestion: "Letter", lastAnswer: answer, answerSha256: "b".repeat(64), skills: [], folder: null
+    } } }));
+    await page.route("**/users", route => route.fulfill({ json: { users: [{ username: "rosa.lind" }] } }));
+    await page.goto(base + "/skills?new=1&chat=" + "a".repeat(64) + "&agent=default");
+    const text = page.getByRole("textbox", { name: "The whole text" });
+    expect(await text.inputValue()).toBe(answer);
+    const blank = async (name: string) => {
+      await page.locator("#q-hole-name").fill(name);
+      await page.getByRole("button", { name: "Add this blank" }).click();
+    };
+    await text.focus();
+    await text.evaluate((el, at) => (el as HTMLTextAreaElement).setSelectionRange(at, at + 6), answer.indexOf("Friday"));
+    await page.getByRole("button", { name: "Add a blank" }).click();
+    await blank("Day");
+    expect(await text.inputValue()).toBe("Dear Rosa,\n\nMeet on $day.");
+    await page.getByRole("button", { name: "Make it a blank" }).click();
+    await blank("First name");
+    expect(await text.inputValue()).toBe("Dear $first_name,\n\nMeet on $day.");
+    await page.getByRole("button", { name: "Add a blank" }).click();
+    await blank("Last name");
+    expect(await text.inputValue()).toBe("Dear $first_name $last_name,\n\nMeet on $day.");
+    await page.getByText("The exact file").click();
+    expect(await page.locator("#q-file").textContent()).toContain('arguments: ["first_name","last_name","day"]');
+  });
+}
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+  mineBrowser("The password covers the skills in the reading box even when a tick changes behind it", async ({ page, console: base }) => {
+    const skills = ["birds", "boats", "cars"].map(name => ({ name, state: "waiting", from: "This project", about: `About ${name}.`,
+      digest: createHash("sha256").update(name).digest("hex"), start: null, files: 2, why: "Review it.", fitsTheList: true, fromList: false }));
+    const list = { skills, notes: [], byItself: { tool: "listed", onlyWhenAsked: false, told: 0, leftOut: [] } };
+    await page.route("**/api/v1/skills", route => route.fulfill({ json: { ok: true, data: list } }));
+    await page.route("**/api/v1/skills/*?*", route => {
+      const url = new URL(route.request().url()), skill = skills.find(one => url.pathname.endsWith("/" + one.name))!;
+      expect(url.searchParams.get("digest")).toBe(skill.digest);
+      const files = ["SKILL.md", "notes.md"].map(path => ({ path, text: `${skill.name} in ${path}`, found: "" }));
+      return route.fulfill({ json: { ok: true, data: { skill, files } } });
+    });
+    const sent: unknown[] = [];
+    await page.route("**/api/v1/skills/decisions", route => {
+      const { skills: chosen, shown } = route.request().postDataJSON() as { skills: unknown; shown: boolean };
+      sent.push({ chosen, shown });
+      return route.fulfill({ json: { ok: true, data: { ...list, accepted: ["birds", "boats"], left: [] } } });
+    });
+    await page.goto(base + "/skills");
+    for (const name of ["birds", "boats"]) await page.getByRole("checkbox", { name: "Tick " + name }).check();
+    await page.getByRole("button", { name: "Read the 2 I ticked" }).click();
+    for (const name of ["birds", "boats"]) for (const path of ["SKILL.md", "notes.md"]) await page.getByText(`${name} in ${path}`, { exact: true }).waitFor();
+    await page.locator('[data-tick][data-name="cars"]').evaluate((tick: HTMLInputElement) => {
+      tick.checked = true;
+      tick.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.locator("#q-word").fill(randomUUID());
+    await page.locator("#q-word").press("Enter");
+    await page.getByText("2 skills are ready.").waitFor();
+    expect(sent).toEqual([{ shown: true, chosen: skills.slice(0, 2).map(({ name, digest }) => ({ name, digest })) }]);
+  });
 }

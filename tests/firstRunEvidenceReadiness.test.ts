@@ -185,3 +185,15 @@ describe("diagnostic evidence readiness", () => {
     expect(result.stdout).toContain("  Public log anchor: none (unanchored): no public log is configured");
   });
 });
+
+test("amc without a terminal says no level yet and prints no zero grade for an empty folder", () => {
+  const dir = workspace();
+  const env = { ...process.env, HOME: dir, AMC_HOME: join(dir, "home"), AMC_WORKSPACE: dir,
+    NO_COLOR: "1", AMC_VAULT_PASSPHRASE: "first-run-words", AMC_VAULT_PASSPHRASE_FILE: "" };
+  const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--yes"], {
+    cwd: dir, env, input: "", encoding: "utf8", timeout: 120_000
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("Overall: No level yet");
+  expect(result.stdout).not.toMatch(/^\s*(?:Overall: |[^\n]+\s{2,})L0(?:\.0+)?\b|\(0\/100\)/m);
+}, 120_000);

@@ -2,13 +2,19 @@ import { createRequire } from "node:module";
 import { createServer, type Server } from "node:http";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readAnswer, scheduleRecordCheck, watchRecords } from "../src/studio/recordChecks.js";
+vi.mock("node:child_process", async importOriginal => {
+  const original = await importOriginal<typeof import("node:child_process")>();
+  return { ...original, execFile: vi.fn(original.execFile) };
+});
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 const built = createRequire(import.meta.url);
-const { handleStudioApiDelegation } = built("../dist/studio/apiDelegation.js") as typeof import("../src/studio/apiDelegation.js");
+const studio = built("../dist/studio/apiDelegation.js") as typeof import("../src/studio/apiDelegation.js");
+let handleStudioApiDelegation: typeof studio.handleStudioApiDelegation;
 const { initWorkspace } = built("../dist/workspace.js") as typeof import("../src/workspace.js");
 const { openLedger } = built("../dist/ledger/ledger.js") as typeof import("../src/ledger/ledger.js");
 const { lockVault } = built("../dist/vault/vault.js") as typeof import("../src/vault/vault.js");
@@ -20,7 +26,8 @@ beforeEach(async () => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", crypto.randomUUID());
   vi.stubEnv("AMC_NO_SIGN", undefined);
   vi.stubEnv("AMC_SESSION_STORE", undefined);
-  workspace = mkdtempSync(join(tmpdir(), "record-test-"));
+  workspace = realpathSync(mkdtempSync(join(tmpdir(), "record-test-")));
+  handleStudioApiDelegation = studio.handleStudioApiDelegation;
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   server = createServer(async (req, res) => {
     const role = req.headers.authorization;
@@ -29,7 +36,7 @@ beforeEach(async () => {
       response.end(JSON.stringify(body));
     };
     await handleStudioApiDelegation({
-      workspace, method: "GET", pathname: req.url!.split("?")[0]!, clientIp: "127.0.0.1", token: "", req, res, json,
+      workspace, method: req.method!, pathname: req.url!.split("?")[0]!, clientIp: "127.0.0.1", token: "", req, res, json,
       authenticate: () => role ? { roles: new Set([role]), isAdmin: false, username: "tester", agentId: null } : null,
       requireRoles: ({ roles }) => {
         if (role && roles.includes(role)) return true;
@@ -243,7 +250,6 @@ it("keeps a failed whole check when the list of sessions reads the seals alone",
 });
 
 it("needs a person for a changed identity or a set-aside chat, also when some texts are locked", () => {
-  const { readAnswer } = built("../dist/studio/recordChecks.js") as typeof import("../src/studio/recordChecks.js");
   const answer = (more: object) => readAnswer(JSON.stringify({ ok: true, errors: [], chain: { ok: true, errors: [] },
     trustRoot: { anchored: false }, headAnchor: { status: "matched", position: 3 }, ...more }));
   const payloadsNotEvaluated = ["one locked text"];
@@ -292,7 +298,6 @@ it("does not take the note of a chat store outside the ledger for the end of the
 });
 
 it("calls a refused signing key a failure, whatever else the check found", async () => {
-  const { readAnswer } = built("../dist/studio/recordChecks.js") as typeof import("../src/studio/recordChecks.js");
   const { ledgerIssuanceVerdict } = built("../dist/ledger/ledgerIssuanceVerdict.js") as typeof import("../src/ledger/ledgerIssuanceVerdict.js");
   const { verifyLedgerIntegrity } = built("../dist/ledger/ledgerVerification.js") as typeof import("../src/ledger/ledgerVerification.js");
   const clean = verifyLedgerIntegrity(workspace);
@@ -478,7 +483,6 @@ it("links assistant text to the exact stored block in the chat view", async () =
 
 it("coalesces appends into an org update without sending content", async () => {
   const { OrgSseHub } = built("../dist/org/orgSse.js") as typeof import("../src/org/orgSse.js");
-  const { watchRecords } = built("../dist/studio/recordChecks.js") as typeof import("../src/studio/recordChecks.js");
   const hub = new OrgSseHub();
   const emit = vi.spyOn(hub, "emit");
   vi.spyOn(hub, "size").mockReturnValue(1);
@@ -491,6 +495,145 @@ it("coalesces appends into an org update without sending content", async () => {
     expect(JSON.stringify(emit.mock.calls)).not.toContain("private-text");
     expect(emit).toHaveBeenCalledTimes(1);
   } finally { stop(); }
+});
+
+it("keeps the whole check and remembers the highest count until a whole check catches up", async () => {
+  const { rememberCheck, lastChainCheck } = await import("../src/evidence/chainCheck.js");
+  const read = (records: number, whole = false) => {
+    rememberCheck(workspace, { whole, records, ok: true, keyPinned: true, texts: whole ? "verified" : "not-read",
+      ...(whole && { head: { position: records, newer: 0 } }) });
+    return lastChainCheck(workspace);
+  };
+  const first = read(10, true);
+  expect(first).toMatchObject({ end: "fits", texts: "verified" });
+  expect(read(12)).toBe(first);
+  for (const count of [8, 9, 12]) expect(read(count)).toMatchObject({ records: count, why: "fewer", end: "not-checked" });
+  expect(read(8, true)).toMatchObject({ why: "fewer", newer: 4 });
+  expect(read(13, true)).toMatchObject({ why: null, end: "fits", newer: 0 });
+});
+
+it.each(["quick", "no-note", "unread-note"] as const)("the evidence list explains a %s check", async why => {
+  checks().rememberCheck(workspace, { records: 1, ok: true, whole: false, keyPinned: true, texts: "not-read",
+    ...(why === "quick" ? {} : { note: why }) });
+  expect((await data()).chain).toMatchObject({ end: "not-checked", why });
+});
+
+it("a viewer can request a whole check and simultaneous presses share one result", async () => {
+  add({ auditType: "EXAMPLE" });
+  ({ handleStudioApiDelegation } = await import("../src/studio/apiDelegation.js"));
+  const worker = await import("../src/studio/recordChecks.js");
+  const children = await import("node:child_process");
+  const total = (await data()).total;
+  const asked = vi.spyOn(worker, "checkRecordsNow");
+  const completions: Array<() => void> = [];
+  const started = vi.mocked(children.execFile).mockClear().mockImplementation((...args: unknown[]) => {
+    const answer = args.at(-1);
+    if (typeof answer !== "function") throw Error("Expected a callback for the check");
+    completions.push(() => answer(null, JSON.stringify({ errors: [], chain: { ok: true, errors: [] },
+      trustRoot: { anchored: true }, headAnchor: { status: "matched", position: total } })));
+    return new children.ChildProcess();
+  });
+  const press = async () => {
+    const response = await fetch(root + "check", { method: "POST", headers: { Authorization: "VIEWER" } });
+    expect(response.status).toBe(200);
+    return (await response.json()).data;
+  };
+  try {
+    const answers = Promise.all([press(), press()]);
+    try { await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2)); }
+    finally { for (const complete of completions) complete(); }
+    const [one, two] = await answers;
+    expect(started).toHaveBeenCalledTimes(1);
+    expect(started.mock.calls[0]?.[1]).toEqual([expect.stringMatching(/amc\.js$/), "verify", "--json"]);
+    expect(one.chain).toMatchObject({ records: one.total, ok: true, end: "fits" });
+    expect(two).toEqual(one);
+  } finally {
+    asked.mockRestore();
+    started.mockRestore();
+  }
+});
+
+it("Evidence reaches a refused request behind 5,000 later records from one day", async () => {
+  ({ handleStudioApiDelegation } = await import("../src/studio/apiDelegation.js"));
+  const api = await import("../src/console/assets/api.js");
+  const { askAll } = await import("../src/console/assets/evidence/ask.js");
+  const since = Date.now();
+  const id = add({ agentId: "default", auditType: "MANAGED_MODEL_REFUSED" });
+  const ledger = openLedger(workspace);
+  try {
+    ledger.db.prepare(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<5000)
+      INSERT INTO evidence_events(id,ts,session_id,runtime,event_type,payload_sha256,meta_json,prev_event_hash,event_hash,writer_sig)
+      SELECT 'busy-'||x,?,'busy','unknown','metric','', '{"agentId":"default"}','','','unsigned' FROM n`).run(Date.now());
+  } finally { ledger.close(); }
+  const page = vi.spyOn(api, "apiGet").mockImplementation(async path => ({ data: await data(path.replace("/api/v1/evidence/", "")) }));
+  try {
+    const answer = await askAll({ agentId: "default", kind: "refused", since });
+    expect(answer.records.map((record: { id: string }) => record.id)).toEqual([id]);
+    expect(page.mock.calls[1]?.[0]).toContain("cursor=");
+  } finally { page.mockRestore(); }
+});
+
+it("Watch, Enforce and Evidence count the same refusals as the day's record", async () => {
+  ({ handleStudioApiDelegation } = await import("../src/studio/apiDelegation.js"));
+  const { today } = await import("../src/evidence/workToday.js");
+  const { lookAt } = await import("../src/surfaces/read/look.js");
+  const { readWatch } = await import("../src/surfaces/read/watch.js");
+  const { readEnforce } = await import("../src/surfaces/read/enforce.js");
+  const agentId = "default";
+  const one = add({ auditType: "MANAGED_MODEL_REFUSED", agentId });
+  const two = add({ auditType: "ACTION_DISPATCH_DENIED", agentId });
+  add({ auditType: "MODEL_REFUSED", agentId });
+  add({ auditType: "DELIVERY_BLOCKED", agentId });
+  add({ auditType: "ACTION_DISPATCH_DENIED", agentId, caseExecution: "test" });
+  const s = chat(), toolCallId = "read";
+  s.recordToolCall({ toolCallId, toolName: "read", args: "{}", dispatch: "native", parentToken: null });
+  s.recordProjectedEvidence({ eventType: "audit", payload: "{}", meta: { trustTier: "OBSERVED", auditType: "ACTION_DISPATCH_DENIED", agentId } });
+  s.recordToolResult({ toolCallId, outcome: "DENIED", exitCode: null, timedOut: false, denied: true, content: "" });
+  finish(s);
+  const { records } = await data("records?agentId=default&kind=refused");
+  expect(records).toHaveLength(3);
+  expect(records).toEqual(expect.arrayContaining([expect.objectContaining({ id: one }), expect.objectContaining({ id: two })]));
+  const look = lookAt({ workspace, agentId, sees: "all" });
+  expect(readWatch(look).facts).toContainEqual({ label: "Refused", value: "3" });
+  expect(readEnforce(look).facts).toContainEqual({ label: "Refused in the last 7 days", value: "3 steps" });
+  expect(today(workspace, 0).agents.find(row => row.agentId === agentId)?.refused).toBe(3);
+});
+
+it("a recent whole check leaves the scheduled verifier at rest", async () => {
+  const { execFile } = await import("node:child_process");
+  const { checkForBinder, lastChainCheck } = await import("../src/evidence/chainCheck.js");
+  const { verifyLedgerForIssuance } = built("../dist/ledger/issuanceVerification.js") as typeof import("../src/ledger/issuanceVerification.js");
+  checkForBinder(workspace, () => verifyLedgerForIssuance(workspace));
+  const last = lastChainCheck(workspace);
+  expect(last).toMatchObject({ ok: true, texts: "verified" });
+  vi.mocked(execFile).mockClear();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const stop = scheduleRecordCheck(workspace);
+  try {
+    vi.advanceTimersByTime(60_000);
+    expect(execFile).not.toHaveBeenCalled();
+    expect(lastChainCheck(workspace)).toBe(last);
+  } finally { stop(); vi.useRealTimers(); }
+});
+
+it("stopping a scheduled check ends its verifier and publishes no late answer", async () => {
+  const { execFile, ChildProcess } = await import("node:child_process");
+  const { lastChainCheck } = await import("../src/evidence/chainCheck.js");
+  const child = new ChildProcess();
+  const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+  const start = vi.mocked(execFile).mockClear().mockReturnValueOnce(child);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const stop = scheduleRecordCheck(workspace);
+  try {
+    vi.advanceTimersByTime(60_000);
+    expect(start).toHaveBeenCalledTimes(1);
+    stop();
+    expect(kill).toHaveBeenCalledWith("SIGKILL");
+    const reply = start.mock.calls[0]!.at(-1);
+    if (typeof reply !== "function") throw Error("Expected the verifier to report its result");
+    reply(null, JSON.stringify({ errors: [], chain: { ok: true, errors: [] }, trustRoot: { anchored: true } }), "");
+    expect(lastChainCheck(workspace)).toBeNull();
+  } finally { vi.useRealTimers(); start.mockReset(); kill.mockRestore(); }
 });
 
 it("names a tool the same way in Watch, the record and the terminal summary", async () => {

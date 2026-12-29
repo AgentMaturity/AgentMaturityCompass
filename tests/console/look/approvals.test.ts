@@ -209,3 +209,16 @@ test("keyboard navigation crosses a group in either direction and opens the focu
   } finally { await browser.close(); }
 }, BUSY_MAC);
 }
+
+test("a Setup review puts the answers in words and keeps the raw values in closed details", async () => {
+  const { gatePaper } = await import("../../../src/console/assets/approvals/gate.js");
+  const answers = [{ questionId: "tools", value: ["fs.read", "ls"] }, { questionId: "autonomy", value: "act_with_approval" }];
+  const gate = { gate: "direction", stage: "assemble", projectId: "p", revisionNo: 2, boundItems: ["raw-limit"] };
+  const page = String(gatePaper({ head: { name: "Clinic" }, gate, readiness: {}, revision: { spec: { answers } } }));
+  const [shown, detail] = page.split('<details class="d-more"><summary>Details for experts</summary>');
+  expect(shown).toContain("Read files, List a folder");
+  expect(shown).toContain("Use tools, and ask before a change");
+  expect(shown).not.toMatch(/fs\.read|act_with_approval|raw-limit/);
+  const fields = detail!.split("</details>")[0]!;
+  for (const value of ["fs.read", "act_with_approval", "raw-limit"]) expect(fields).toContain(value);
+});

@@ -29,3 +29,30 @@ describe("AMC in a terminal", () => {
     }
   });
 });
+
+it.each(["15;0", "0;15", "off"])("safety levels and verdicts use the terminal palette for %s", async background => {
+  const tty = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  vi.stubEnv("COLORFGBG", background);
+  vi.stubEnv("NO_COLOR", background === "off" ? "1" : undefined);
+  vi.stubEnv("TERM", "xterm");
+  vi.resetModules();
+  const chalk = (await import("chalk")).default, previous = chalk.level;
+  try {
+    chalk.level = 3;
+    Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
+    const { safety, success, error, warning } = await import("../src/cliFormat.js");
+    for (const [levels, colour] of [[["L0", "BLOCK"], error], [["L1", "L2", "REVIEW"], warning], [["L3", "L4", "L5", "CLEAN"], success]] as const) {
+      for (const level of levels) {
+        const result = safety(level, "Verdict");
+        expect(result).toBe(background === "off" ? "Verdict" : chalk.bold(colour("Verdict")));
+        if (background !== "off") expect(result.includes("38;2;")).toBe(background === "15;0");
+      }
+    }
+  } finally {
+    chalk.level = previous;
+    if (tty) Object.defineProperty(process.stdout, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdout, "isTTY");
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});

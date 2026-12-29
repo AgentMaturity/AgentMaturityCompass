@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { population, signInName, password, where } from "../../../src/console/assets/people/facts.js";
 import { person, checkView, states } from "./selfChecks.js";
 import { view } from "../../../src/console/assets/people/view.js";
@@ -84,4 +84,86 @@ test("only signed rules describe the bigger changes and a name for signatures is
   expect(text).toContain("Change role");
   expect(text).toContain("Take out");
   expect(String(view({ me: person, users: pair, policy: { ...two, state: "missing" } }))).not.toContain("Two people say yes");
+});
+
+test.each([
+  [true, false, true, "http://10.0.0.9:9999/console/chat?chat=one"],
+  [true, true, true, "after you close AMC and open it again"],
+  [false, true, true, "after you close AMC and open it again"],
+  [true, false, false, "no address for another computer"],
+  [false, false, true, "opens on this computer only"]
+] as const)("an invitation describes network on %s, waiting %s, present %s", (on, waits, present, words) => {
+  const devices = { now: { on, port: 9999, pairing: true }, waits, chosen: ["lan"], networks: present ? [{ cidr: "lan", address: "10.0.0.9" }] : [] };
+  const page = String(instructions(devices, "http://localhost/console/chat?chat=one"));
+  expect(page).toContain(words);
+  expect(page.includes("10.0.0.9")).toBe(on && !waits && present);
+  expect(page).toContain("./settings#devices");
+});
+
+test("an invitation without device details uses the address of this window", () => {
+  const url = "http://office.local/console/login";
+  expect(String(instructions(null, url))).toContain(url);
+  expect(String(instructions(null, "http://localhost/console/login"))).toContain("On this computer,");
+});
+
+test("People identifies an account waiting for its own password", () => {
+  const roster = [{ ...person, username: "guest", status: "ACTIVE", passwordFrom: "owner" }, ...users];
+  expect(String(view({ me: person, users: roster })).match(/No own password yet/g)).toHaveLength(1);
+});
+
+test.each([[2, 1, true], [2, 0, false], [3, 1, false], [2, null, false]] as const)(
+  "removing one of %i people explains the effect on %s plans", async (count, plans, warned) => {
+    const api = await import("../../../src/console/assets/api.js");
+    const ask = vi.fn<(title: string, words: string) => void>();
+    const load = vi.spyOn(api, "apiNativeRequest");
+    if (plans === null) load.mockRejectedValue(new Error("No plans available"));
+    else load.mockResolvedValue({ items: Array.from({ length: plans }, () => ({})) });
+    try {
+      await acts.revoke("guest", null, { state: { users: users.slice(0, count) }, ask });
+      expect(ask).toHaveBeenCalledOnce();
+      const words = ask.mock.calls[0]![1];
+      expect(words).toContain("The records stay.");
+      expect(words.includes("The agents you have now go on as they are.")).toBe(warned);
+      expect(words.includes("The next change of a plan still needs a yes from somebody else.")).toBe(warned);
+      expect(load).toHaveBeenCalledTimes(count === 2 ? 1 : 0);
+      if (count === 2) expect(load).toHaveBeenCalledWith("/api/v1/a4/inbox");
+    } finally { load.mockRestore(); }
+  });
+
+test("the invitation asks for network devices and keeps a local address when they cannot be read", async () => {
+  const api = await import("../../../src/console/assets/api.js");
+  const devices = vi.spyOn(api, "apiNativeRequest").mockRejectedValue(new Error("No network information"));
+  const form = { addEventListener: vi.fn() };
+  vi.stubGlobal("document", { getElementById: () => ({ form, addEventListener: vi.fn() }) });
+  const set = vi.fn<(state: { addressCheck: Promise<unknown> }) => void>();
+  try {
+    acts.openInvite(null, null, { state: { users }, show: vi.fn(), set });
+    expect(devices).toHaveBeenCalledExactlyOnceWith("/api/v1/account/network/devices");
+    const answer = await set.mock.calls[0]![0].addressCheck;
+    expect(answer).toBeNull();
+    expect(String(instructions(answer, HERE))).toContain("On this computer,");
+  } finally { devices.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+test("Invite someone reads the plans once and separates the agents already set up from unfinished ones", async () => {
+  const items = [
+    { stage: "assemble", name: "Permits", worksHere: true },
+    { stage: "aspire", name: "Visits", worksHere: false },
+    { stage: "retired", name: "Invoices", worksHere: false }
+  ];
+  const agents = { isConnected: true, innerHTML: "" };
+  const input = { form: { addEventListener() {} }, addEventListener() {} };
+  const read = vi.fn(async (_path: string) => Response.json({ ok: true, data: { items } }));
+  vi.stubGlobal("window", { location: { pathname: "/console/users" } });
+  vi.stubGlobal("document", { querySelector: () => null, getElementById: (id: string) => id === "yAgents" ? agents : input });
+  vi.stubGlobal("fetch", read);
+  try {
+    acts.openInvite(null, null, { state: { users: [users[0]] }, show() {}, set() {} });
+    await vi.waitFor(() => expect(agents.innerHTML).toContain("Set up already: <strong>Permits</strong>"));
+    expect(agents.innerHTML).toContain("Not finished yet: <strong>Visits</strong>");
+    expect(agents.innerHTML).not.toContain("Invoices");
+    expect(read.mock.calls.filter(([url]) => String(url).endsWith("/api/v1/a4/inbox"))).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

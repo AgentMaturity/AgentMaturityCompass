@@ -1,16 +1,19 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const seam = vi.hoisted(() => ({ vaultExists: false, opensWith: "", answers: {} as Record<string, unknown>, asked: [] as Array<{ name: string; validate?: (v: string) => unknown }>, events: [] as string[], remembered: null as null | { passphrase: string; backend: "file" } }));
-vi.mock("../src/vault/vault.js", () => ({ vaultExists: () => seam.vaultExists, vaultOpensWith: (_ws: string, passphrase: string) => passphrase === seam.opensWith }));
-vi.mock("inquirer", () => ({ default: { prompt: async (questions: Array<{ name: string; validate?: (v: string) => unknown }>) => {
+vi.mock("../src/vault/vault.js", async importOriginal => ({
+  ...(await importOriginal<typeof import("../src/vault/vault.js")>()), vaultExists: () => seam.vaultExists, vaultOpensWith: (_ws: string, passphrase: string) => passphrase === seam.opensWith }));
+vi.mock("inquirer", async importOriginal => ({
+  ...(await importOriginal<typeof import("inquirer")>()), default: { prompt: async (questions: Array<{ name: string; validate?: (v: string) => unknown }>) => {
   seam.asked.push(...questions);
   return Object.fromEntries(questions.map((question) => [question.name, seam.answers[question.name]]));
 } } }));
-vi.mock("../src/vault/passphraseStore.js", () => ({
+vi.mock("../src/vault/passphraseStore.js", async importOriginal => ({
+  ...(await importOriginal<typeof import("../src/vault/passphraseStore.js")>()),
   getRememberedVaultPassphrase: () => { seam.events.push("load"); return seam.remembered; },
   rememberEnabled: (env: NodeJS.ProcessEnv = process.env) => !["0", "false", "off", "no"].includes((env.AMC_VAULT_REMEMBER ?? "").trim().toLowerCase()),
   rememberedLocation: () => "the store",
@@ -410,4 +413,60 @@ it.each(["new", "running", "linked", "untrusted"])("up gives the person the addr
     expect(out.join("")).toContain("Nothing from desk waits for your yes.\n");
     expect(out.join("")).toContain("desk: AMC is not set up in this folder yet. Open a chat here, and AMC sets it up. Open a chat: amc chat\n");
   }
+});
+
+it.each([true, false])("without a terminal amc up explains how to open the vault with a local passphrase file present (%s)", async kept => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-up-kept-")));
+  roots.push(workspace);
+  mkdirSync(join(workspace, ".amc"));
+  const file = join(workspace, ".amc", "local-vault-passphrase");
+  if (kept) writeFileSync(file, "amc-kept-fixture", { mode: 0o600 });
+  seam.vaultExists = true;
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  const tty = process.stdin.isTTY;
+  try {
+    process.stdin.isTTY = false;
+    const result: unknown = await ensureUpVaultPassphrase(workspace, true, true).catch((error: unknown) => error);
+    expect(result).toBeInstanceOf(Error);
+    const { message } = result as Error;
+    expect(message.includes(`AMC keeps it in ${file} and uses it only after your yes.`)).toBe(kept);
+    expect(message).toContain("Type amc up in a terminal");
+    expect(message).toContain("Without a terminal, run: export AMC_VAULT_PASSPHRASE=");
+    expect(message).not.toContain("amc-kept-fixture");
+    expect(process.env.AMC_VAULT_PASSPHRASE).toBeUndefined();
+    expect(seam.asked).toEqual([]);
+  } finally { process.stdin.isTTY = tty; }
+});
+
+it.each([
+  ["first", "default", 0, "Nothing waits", "AMC has not measured this agent yet.", "Measure now: amc run --score-only"],
+  ["unverified", "desk", 1, "1 request from desk waits", "The saved measurement does not pass its check", "Measure now: amc --agent desk run --score-only"],
+  ["unpinned", "default", 2, "2 requests wait", "nobody has confirmed the key", "Confirm the key: amc trust pin-monitor"],
+  ["little", "desk", 2, "2 requests from desk wait", "it has seen too little work for a level", "Measure now: amc --agent desk run --score-only"],
+  ["ready", "default", 1, "1 request waits", "This agent is at level 3.0 of 5. Skills is its weakest area.", "Make it better: amc improve"]
+] as const)("amc up gives pending requests and the Score card's first step for %s", async (kind, agentId, count, requests, sentence, command) => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-up-score-")));
+  roots.push(workspace);
+  mkdirSync(join(workspace, ".amc"));
+  vi.stubEnv("AMC_AGENT_ID", undefined);
+  const reports = await import("../src/diagnostic/runReportResolution.js");
+  const monitor = await import("../src/trust/monitorPin.js");
+  const approvals = await import("../src/approvals/approvalInbox.js");
+  vi.spyOn(reports, "latestRunSummary").mockReturnValue(null);
+  const report = { ts: 1, evidenceCoverage: 1, evidenceReadiness: { claimEligible: kind === "ready" },
+    layerScores: [{ layerName: "Rules", avgFinalLevel: 4 }, { layerName: "Skills", avgFinalLevel: 2 }] };
+  vi.spyOn(reports, "latestDisplayRun").mockReturnValue(kind === "first" ? null : { verified: kind !== "unverified",
+    report: report as import("../src/types.js").DiagnosticReport });
+  vi.spyOn(monitor, "monitorPinStatus").mockReturnValue({ pinned: kind !== "unpinned" } as import("../src/trust/monitorPin.js").MonitorPinStatus);
+  const inbox = vi.spyOn(approvals, "listApprovalInbox").mockReturnValue(Array.from({ length: count }, () => ({ status: "PENDING" } as import("../src/approvals/approvalInbox.js").ApprovalInboxItem)));
+  const lines: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation(text => { lines.push(String(text)); return true; });
+  await printUpSummary(workspace, { pid: process.pid, startedTs: Date.now(), host: "127.0.0.1", currentAgent: agentId,
+    apiPort: 51327, gatewayPort: 0, proxyPort: 0, dashboardPort: 0, logFile: "", vaultUnlocked: true, untrustedConfig: false }, true, false);
+  expect(inbox).toHaveBeenCalledWith(expect.objectContaining({ workspace, agentId, status: "PENDING" }));
+  expect(lines[0]).toBe(`${requests} for your yes.\n`);
+  expect(lines[1]).toContain(sentence);
+  expect(lines[1]?.startsWith("desk: ")).toBe(agentId === "desk");
+  expect(lines[1]?.trim()).toMatch(new RegExp(command + "$"));
+  expect(lines.join("")).not.toContain("--agent default");
 });

@@ -1,5 +1,7 @@
 /** Hooks of Claude Code and Codex in AMC: what fits, what a person reads, and that a guard from there still sees what it has to refuse. */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync } from "node:fs";
+import { hooksLeftThere } from "../src/extensions/hooksLeftThere.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -174,6 +176,39 @@ describe("the line of a hook", () => {
   });
   it("is not read when it holds more than that", () => {
     for (const line of ["echo `npx x`", "sh <<X\nX", "cat <(npx x)", "echo \"open", "case x in x) npx;; esac", "$'npx' x", "a)"]) expect([line, programs(line)]).toEqual([line, null]);
+  });
+});
+
+describe("hooks from the home folder", () => {
+  const homeHook = (line: string) => theirs({ Stop: [{ hooks: [command(line)] }] }, join(base, ".claude", "settings.json"));
+
+  it("keeps a program in another project, a relative program and a script here in one folder", () => {
+    const other = join(base, "other");
+    mkdirSync(join(other, ".amc"), { recursive: true });
+    put(join(other, "check"), "local program");
+    chmodSync(join(other, "check"), 0o755);
+    put(join(folder, "note.sh"), "echo ready\n");
+    for (const line of [join(other, "check"), "../other/check", "sh note.sh"]) {
+      homeHook(line);
+      const hook = found()[0]!;
+      expect(hook, line).toMatchObject({ verdict: "fits", everywhere: false });
+      expect(() => planNewHook(folder, { kind: "import", ids: [hook.id] }, true)).toThrow("it can count here only");
+    }
+    homeHook("true");
+    expect(found()[0]).toMatchObject({ verdict: "fits", everywhere: true });
+  });
+
+  it("offers a copied hook again after its line or its script changes", () => {
+    put(join(base, "note.sh"), "echo ready\n");
+    homeHook("sh ~/note.sh");
+    take();
+    expect(hooksLeftThere(folder)).toEqual({ taken: 1, left: [] });
+    homeHook("sh ~/note.sh extra");
+    expect(hooksLeftThere(folder)).toEqual({ taken: 0, left: found() });
+    homeHook("sh ~/note.sh");
+    expect(hooksLeftThere(folder).taken).toBe(1);
+    put(join(base, "note.sh"), "echo changed\n");
+    expect(hooksLeftThere(folder)).toEqual({ taken: 0, left: found() });
   });
 });
 

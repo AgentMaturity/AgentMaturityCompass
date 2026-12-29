@@ -177,3 +177,16 @@ test("a list with another step sends the next question by itself when AMC let th
   await vi.waitFor(() => { expect(io.ask).toHaveBeenCalled(); });
   expect(io.ask).toHaveBeenCalledExactlyOnceWith(api, "Go on with your list. (AMC sent this for you, 2 of 3.)", [], undefined, false, true);
 });
+
+test("a covered screen lets the person search old chats with words alone", () => {
+  vi.stubGlobal("document", { documentElement: { dataset: { covered: "" } } });
+  const path = "/api/v1/chats/brought";
+  const post = (where: string, body: object) => {
+    const request = { method: "POST", body };
+    return refusal(path + where, request);
+  };
+  expect(post("/search", { words: "delivery" })).toBeNull();
+  expect(post("/search", { words: "delivery", confirmed: true })).toContain("Uncover");
+  expect(post("", { chats: [{ title: "Delivery" }] })).toContain("Uncover");
+  expect(post("/delete", { confirmed: true, chats: ["delivery"] })).toContain("Uncover");
+});

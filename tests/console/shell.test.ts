@@ -563,3 +563,19 @@ test.each([true, false])("a page timeout reports only a stopped AMC (running %s)
   if (running) expect(notice).toBeFalsy();
   else expect(notice?.textContent).toContain("AMC is not running.");
 });
+
+test.each([
+  ["chat?chat=abc", "Sign in to open this chat. It opens for the person who began it."],
+  ["chat", "Sign in to go on. Then you come back to this page."],
+  ["chat?chat=new", "Sign in to go on. Then you come back to this page."],
+  ["approvals?approval=abc", "Sign in to see this question. It opens for the people who may answer it."]
+])("the signed-out notice describes the return to %s", async (next, words) => {
+  const { showShellNotice } = await import("../../src/console/assets/shell.js");
+  const doc = new FakeDocument();
+  Object.assign(doc, { location: new URL("http://localhost/console/" + next) });
+  doc.body.appendChild(doc.el("main"));
+  showShellNotice("signedOut", doc as never);
+  const notice = doc.getElementById("shellNotice")!;
+  expect(notice.textContent).toContain(words);
+  expect(notice.querySelector("a")!.getAttribute("href")).toBe("./login?next=" + encodeURIComponent(next));
+});

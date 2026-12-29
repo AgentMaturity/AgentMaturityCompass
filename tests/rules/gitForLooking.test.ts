@@ -70,3 +70,9 @@ test("only a line that ran by such a rule gets these settings", () => {
   for (const rule of ["git status --short", "git status, git branch"]) expect(gitForLooking(rule)).toEqual(gitForLooking(LOOKS));
   for (const rule of [undefined, "npm test", "git diff", "git status, npm test"]) expect(gitForLooking(rule)).toEqual({});
 });
+
+test("only a rule for looking turns off every Git transport", () => {
+  expect(gitForLooking(LOOKS).GIT_ALLOW_PROTOCOL).toBe("none");
+  expect(gitForLooking("git status, git branch").GIT_ALLOW_PROTOCOL).toBe("none");
+  expect(gitForLooking("git diff")).not.toHaveProperty("GIT_ALLOW_PROTOCOL");
+});

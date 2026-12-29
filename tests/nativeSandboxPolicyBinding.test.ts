@@ -402,3 +402,15 @@ it.each([true, false])("a signed command value cannot supply an AI key when the 
   expect(refusal.code).toBe(open ? "NATIVE_CREDENTIAL_MISSING" : "NATIVE_CREDENTIAL_LOCKED");
   expect(refusal.message).not.toContain("eight123");
 });
+
+it("only a trusted local fence names values absent from its list", async () => {
+  const { notGiven } = await import("../src/rules/fenceLimits.js");
+  const root = setup(), names = ["PROJECT_TEST_VALUE", "OTHER_NAME"];
+  signedNames(root);
+  expect(notGiven(root, names)).toEqual(["OTHER_NAME"]);
+  signedNames(root, true);
+  expect(notGiven(root, names)).toEqual([]);
+  signedNames(root);
+  writeFileSync(join(root, ".amc", "tools.yaml"), "tools: broken\n");
+  expect(notGiven(root, names)).toEqual([]);
+});

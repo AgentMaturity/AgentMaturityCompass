@@ -183,3 +183,32 @@ test.each([["not", "Only in this folder", "In all my folders"], ["notEverywhere"
 test("the hook form names where hooks for all folders live", () => {
   expect(String(newHookView({ start: { formatters: [] }, typed: {} }))).toContain("Hooks for all folders stand in AMC");
 });
+
+test("a new hook links to Folders for trust and explains an organisation's decision in words", () => {
+  const form = (not: string) => String(newHookView({ start: { not, formatters: [] }, typed: {} }));
+  const first = form("Trust this folder first. In a terminal: amc trust workspace.");
+  expect(first).toContain("Trust this folder first.");
+  expect(first).toMatch(/href="\.\/folders\?back=[^"]+">Open Folders<\/a>/);
+  expect(first).not.toContain("amc trust workspace");
+  const closed = form("Your organisation switched hooks off.");
+  expect(closed).toContain("Your organisation switched hooks off.");
+  expect(closed).not.toContain("Open Folders");
+});
+
+test("each place for an imported hook has its own ticks and undo, and a regulated folder offers only itself", () => {
+  const hook = { id: "one", event: "Stop", verdict: "fits", notes: [], line: "true", ready: false, program: "Claude Code", place: "~/.claude/settings.json", everywhere: true };
+  const page = (notEverywhere: string | null) => String(takeView({ hooks: [hook, { ...hook, id: "two", everywhere: false }, { ...hook, id: "three", taken: true }],
+    closed: [], typed: {}, notEverywhere, last: { hooks: 2 }, lastEverywhere: { hooks: 1 } }));
+  const both = page(null);
+  expect(both).toContain('data-where="all"');
+  expect(both).toContain('data-where=""');
+  expect(both).toContain("You took over 2 hooks for this folder");
+  expect(both).toContain("You took over 1 hook for all your folders");
+  expect(both).toContain("AMC has a copy of it already.");
+  expect(both).not.toContain('value="three"');
+  const regulated = page("This project is regulated.");
+  expect(regulated).not.toContain('data-where="all"');
+  expect(regulated).toContain("This project is regulated.");
+  expect(regulated).toContain('value="one"');
+  expect(regulated).toContain('value="two"');
+});

@@ -139,3 +139,30 @@ test("which copy an AI can read: words without tools, every part with them, and 
   expect(nothingWasSent(at.project, 0)).toBe(false);
   expect(nothingWasSent(at.home, 0)).toBe(false);
 }, 60_000);
+
+import * as boxModule from "../src/setup/nativeChatBox.js";
+import * as setupIo from "../src/setup/nativeChatSetupIo.js";
+
+test.each(["address", "enter", "practice"])("/model in a practice chat keeps the next request with the choice %s", async choice => {
+  const baseUrl = "http://127.0.0.1:51234";
+  const choose = vi.fn().mockResolvedValue(choice === "address" ? { provider: "ollama", model: "small:4b", baseUrl }
+    : choice === "practice" ? { provider: "stub" } : null);
+  const realBox = boxModule.createChatBox, realSetup = setupIo.chatSetupDeps;
+  const screen = vi.spyOn(boxModule, "createChatBox").mockImplementation(options => ({
+    ...realBox(options), choose: ask => ask(new AbortController().signal)
+  }));
+  const setup = vi.spyOn(setupIo, "chatSetupDeps").mockImplementation(io => ({ ...realSetup(io), choose }));
+  try {
+    const result = await talk(runNativeInteractiveSession, at, ["/model", "Hello"], { provider: "stub" });
+    expect(choose).toHaveBeenCalledWith(expect.objectContaining({ workspace: at.project }), true);
+    expect(flagIn(result, "--provider")).toEqual([choice === "address" ? "ollama" : "stub"]);
+    expect(flagIn(result, "--base-url")).toEqual([choice === "address" ? baseUrl : undefined]);
+    if (choice !== "address") expect(result.said).toContain("Nothing was changed.");
+  } finally { screen.mockRestore(); setup.mockRestore(); }
+});
+
+test("/model names the practice chat when a terminal has no interactive list", async () => {
+  const result = await talk(runNativeInteractiveSession, at, ["/model", ""], { provider: "stub" });
+  expect(result.said).toContain("This chat uses made-up answers now.");
+  expect(result.said).toContain("Nothing was changed.");
+});

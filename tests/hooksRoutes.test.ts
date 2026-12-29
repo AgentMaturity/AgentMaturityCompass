@@ -228,3 +228,39 @@ it.each(["organisation", "regulated", "allowed"])("checks personal hook availabi
   expect(rows().filter(row => row.auditType === "HOOK_TRIED")).toHaveLength(rule === "allowed" ? 1 : 0);
   expect(existsSync(join(base, "ran"))).toBe(rule === "allowed");
 });
+
+it("an import for all folders has its own undo and counts only where those hooks run", async () => {
+  const home = join(base, "home", ".claude");
+  vi.stubEnv("AMC_CLAUDE_HOME", home);
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "true" }] }] } }));
+  const offered = async () => (await send("GET", "/import")).data;
+  const before = await offered();
+  expect(before).toMatchObject({ notEverywhere: null, lastEverywhere: null, hooks: [{ everywhere: true, taken: false }] });
+  const form = { kind: "import", ids: [before.hooks[0].id] };
+  const shown = (await send("POST", "/form", { form, everywhere: true })).data;
+  const add = (password: string) => send("POST", "/add", { form, everywhere: true, mark: shown.mark, password });
+  expect((await add("wrong")).status).toBe(403);
+  expect((await offered()).lastEverywhere).toBeNull();
+  expect((await add(RIGHT)).status).toBe(200);
+  expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_IMPORTED", everywhere: true });
+  expect(await offered()).toMatchObject({ hooks: [{ taken: true }], last: null, lastEverywhere: { hooks: 1 } });
+  expect((await send("POST", "/here", { on: false, password: RIGHT })).status).toBe(200);
+  expect(await offered()).toMatchObject({ notEverywhere: expect.stringContaining("switched off here"), hooks: [{ taken: false }] });
+  expect((await send("POST", "/here", { on: true, password: RIGHT })).status).toBe(200);
+  const regulated = vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, verified: true, maxLeaseTtlMs: null });
+  expect(await offered()).toMatchObject({ notEverywhere: expect.stringContaining("regulated"), hooks: [{ taken: false }] });
+  regulated.mockRestore();
+  expect((await send("POST", "/import/undo", { everywhere: true, password: RIGHT })).status).toBe(200);
+  expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_IMPORT_UNDONE", everywhere: true });
+  expect(await offered()).toMatchObject({ lastEverywhere: null, hooks: [{ taken: false }] });
+});
+
+it("the Hooks API describes the separate choice and undo for personal hooks", async () => {
+  const { hooksOperations } = await import("../src/extensions/hooksOpenapi.js");
+  const paths = hooksOperations();
+  const data = ["get", "responses", "200", "content", "application/json", "schema", "properties", "data"];
+  expect(paths["/api/v1/hooks/import"]).toHaveProperty([...data, "required"], expect.arrayContaining(["lastEverywhere", "notEverywhere"]));
+  expect(paths["/api/v1/hooks/import"]).toHaveProperty([...data, "properties", "hooks", "items", "required"], expect.arrayContaining(["everywhere", "taken"]));
+  expect(paths["/api/v1/hooks/import/undo"]).toHaveProperty(["post", "requestBody", "content", "application/json", "schema", "properties", "everywhere", "type"], "boolean");
+});

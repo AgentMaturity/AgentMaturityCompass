@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -95,5 +96,126 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a whole chat as a fil
       expect(await box(page).innerText()).toContain("Only an owner or an auditor can save the signed record.");
       expect(await box(page).getByRole("button", { name: "Save the record" }).count()).toBe(0);
     }, { chats, answers: { instead } });
+  });
+
+  // unzip checks every entry and its CRC, and the browser reads each XML document separately.
+  async function word(page: Page) {
+    const [file] = await Promise.all([page.waitForEvent("download"), press(page, /^Save as a Word file/)]);
+    const path = await file.path();
+    const names = execFileSync("unzip", ["-Z1", path], { encoding: "utf8" }).trim().split("\n");
+    expect(names.sort()).toEqual(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels",
+      "word/document.xml", "word/numbering.xml", "word/styles.xml"]);
+    const parts = execFileSync("unzip", ["-p", path], { encoding: "utf8" }).split(/(?=<\?xml )/);
+    expect(parts).toHaveLength(names.length);
+    const roots = await page.evaluate(xml => xml.map(text => {
+      const doc = new DOMParser().parseFromString(text, "application/xml");
+      return doc.querySelector("parsererror") ? "error" : doc.documentElement.localName;
+    }), parts);
+    expect([...roots].sort()).toEqual(["Relationships", "Relationships", "Types", "document", "numbering", "styles"]);
+    return { name: file.suggestedFilename(), xml: parts[roots.indexOf("document")]!, numbers: parts[roots.indexOf("numbering")]! };
+  }
+
+  const headings = Array.from({ length: 6 }, (_, i) => "#".repeat(i + 1) + " Section " + (i + 1)).join("\n");
+  const levels = (xml: string) => [...xml.matchAll(/<w:pStyle w:val="Heading(\d)"\/>/g)].map(hit => Number(hit[1]));
+
+  test("a whole Word chat puts answer headings below the title and the speakers", () => {
+    const chats = clinic(), { view } = chats.add(["Earlier question", "Earlier answer", "Outline", headings], { title: "July outline" });
+    return withChat(browser, async ({ page }) => {
+      await open(page);
+      const { name, xml } = await word(page);
+      expect(name).toBe("July outline.docx");
+      expect(xml).toMatch(/July outline.*Earlier question.*Earlier answer.*Outline.*Section 1.*Section 6/s);
+      expect(levels(xml)).toEqual([1, 2, 2, 2, 2, 3, 4, 5, 6, 6, 6]);
+    }, { chats, at: "?chat=" + view.taskId });
+  });
+
+  const answer = (say: string, check: (xml: string, numbers: string) => void) => {
+    const chats = clinic(), { view } = chats.add(["Outline", say]);
+    return withChat(browser, async ({ page }) => {
+      await page.getByRole("button", { name: "More for answer 1" }).click();
+      const { xml, numbers } = await word(page);
+      check(xml, numbers);
+    }, { chats, at: "?chat=" + view.taskId });
+  };
+
+  test("a Word answer keeps the six heading levels", () => answer(headings, xml => {
+    expect(levels(xml)).toEqual([1, 2, 3, 4, 5, 6]);
+  }));
+
+  test("the Word list starts at three and indents the list inside it", () => answer("3. Three\n   - Inside\n4. Four", (xml, numbers) => {
+    expect(numbers).toMatch(/<w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="hybridMultilevel"\/><w:lvl w:ilvl="0"><w:start w:val="3"\/><w:numFmt w:val="decimal"/);
+    expect(xml).toMatch(/<w:ilvl w:val="0"\/><w:numId w:val="2".*Three.*<w:ilvl w:val="1"\/><w:numId w:val="1".*Inside.*<w:numId w:val="2".*Four/s);
+  }));
+
+  test("a second paragraph under a list item stays under its words", () => answer("1. One\n\n   Under one\n\n2. Two", xml => {
+    expect(xml.match(/<w:numPr>/g)).toHaveLength(2);
+    expect(xml).toMatch(/One.*<w:ind w:left="720"\/>.*Under one.*<w:numPr>.*Two/s);
+  }));
+
+  test("a Word table keeps borders and cell alignment", () => answer("| Day | Time |\n| :-: | --: |\n| Mon | Noon |", xml => {
+    expect(xml).toMatch(/<w:tblBorders>.*<w:top .*<w:left .*<w:bottom .*<w:right .*<w:insideH .*<w:insideV .*<\/w:tblBorders>/s);
+    expect(xml).toMatch(/<w:jc w:val="center"\/>.*Mon.*<w:jc w:val="right"\/>.*Noon/s);
+  }));
+
+  test("a table over 63 columns becomes tabbed lines in Word", () => {
+    const columns = Array.from({ length: 64 }, (_, i) => "Column " + (i + 1));
+    const table = [columns, columns.map(() => "---"), columns.map((_, i) => String(i + 1))].map(row => row.join(" | ")).join("\n");
+    return answer(table, xml => {
+      expect(xml).not.toContain("<w:tbl>");
+      expect(xml.match(/<w:tab\/>/g)).toHaveLength(126);
+      expect(xml).toMatch(/Column 1<.*Column 64<.*>64</s);
+    });
+  });
+
+  test("Word keeps comparison signs and complete letters that XML allows", () => answer("a < b & c\u0001d\ud800e 🌍", xml => {
+    expect(xml).toContain("a &#60; b &#38; cde 🌍");
+  }));
+
+  test("the power and fraction in a formula stay distinct in Word", () => answer("$$\\frac{x^2}{3}$$", xml => {
+    expect(xml).toContain("(x^2)/3");
+  }));
+
+  test("code keeps its spaces and breaks in Word", () => answer("```js\nif (a < b) {\n  run();\n}\n```", xml => {
+    expect(xml).toContain('<w:pStyle w:val="Code"/>');
+    expect(xml).toContain('w:ascii="Courier New"');
+    expect(xml).toMatch(/if \(a &#60; b\) \{.*<w:br\/>.*>  run\(\);</s);
+    expect(xml).not.toContain("Wrap");
+  }));
+
+  test("a letter written in a Markdown block becomes paragraphs in Word", () => answer("```markdown\nDear reader,\n\n**Thank you.**\n```", xml => {
+    expect(xml).toMatch(/Dear reader,.*<\/w:p><w:p>.*<w:b\/>.*Thank you\./s);
+    expect(xml).not.toMatch(/Show it|Courier New|\*\*/);
+  }));
+
+  test("Word keeps the words of a program as plain text", () => {
+    const chats = clinic(), program = chats.programs;
+    program.enabled = true;
+    program.chat.revision = 1;
+    program.events.push(
+      { cursor: 1, turn: 1, kind: "question", text: "Write a note", recordId: "a".repeat(64) },
+      { cursor: 2, turn: 1, kind: "answer", text: "# Title\n\n**Note**", recordId: "b".repeat(64) }
+    );
+    return withChat(browser, async ({ page }) => {
+      await page.getByRole("button", { name: "More for answer 1" }).click();
+      const { xml } = await word(page);
+      expect(xml).toMatch(/# Title.*<\/w:p><w:p>.*\*\*Note\*\*/s);
+      expect(xml).not.toMatch(/<w:b\/>|Heading1/);
+    }, { chats, at: "?chat=" + program.chat.taskId });
+  });
+
+  test("Word includes the address of each cited page", () => {
+    const chats = clinic(), chat = chats.add(["When?", "Monday."], { tools: "web", provider: "openai-responses" });
+    const url = "https://clinic.invalid/times";
+    chat.events[1] = { ...chat.events[1]!, web: {
+      status: "searched", company: "OpenAI", searches: 1, estimated: true, searchCostUsd: 0.01, more: 0,
+      listSha256: "a".repeat(64), label: "Read on the web", notice: "AMC kept the list of pages.",
+      pages: [{ title: "Clinic times", url, cited: true, citations: [{ block: 0, start: 0, end: 6 }] }]
+    } };
+    return withChat(browser, async ({ page }) => {
+      await page.getByRole("button", { name: "More for answer 1" }).click();
+      const { xml } = await word(page);
+      expect(xml).toContain("Clinic times");
+      expect(xml).toContain(url);
+    }, { chats, at: "?chat=" + chat.view.taskId });
   });
 });

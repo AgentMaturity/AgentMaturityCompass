@@ -1,3 +1,11 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { cliInitiator } from "../src/approvals/approvalEngine.js";
+import { decideThroughApprovalsEngine } from "../src/approvals/seam/engineAnswerer.js";
+import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
+import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractiveApprovals.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
+import { answerAtTerminal } from "./helpers/terminalAnswers.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,6 +139,19 @@ describe("through Studio and the terminal", () => {
     } finally { process.chdir(cwd); log.mockRestore(); out.mockRestore(); }
     expect(printed).toContain(no[2]);
   }, 120_000);
+
+  it("a no on the page ends a question for two people after the first yes", async () => {
+    await open(newOne());
+    const { request } = createApprovalForIntent({ workspace: dir, agentId: "default", intentId: `apr_${randomUUID()}`, toolName: "test.send", actionClass: "WRITE_HIGH",
+      requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high", intentPayload: { text: "the letter" } });
+    const id = request.approvalRequestId;
+    expect(request.requiredApprovals).toBe(2);
+    vote(dir, id, sessions[1]!.payload.userId);
+    expect((await read(id))[1]).toBe("waiting");
+    const refused = said(await ask("POST", "/approvals/requests/" + id + "/decide", 0, { decision: "DENY", reason: "not now" }));
+    expect(refused).toEqual([null, "ended", "It does not run, because a person said no."]);
+    expect(await read(id)).toEqual(refused);
+  });
 });
 
 interface Asking { readonly kind?: ActionClass; readonly id?: string; readonly mode?: "EXECUTE" | "SIMULATE"; readonly tool?: string; readonly payload?: Record<string, unknown>; readonly people?: number; readonly initiator?: string }
@@ -357,4 +378,39 @@ describe("what became of the call", () => {
     change(other, "UPDATE action_executions SET last_receipt_digest = ?", "0".repeat(64));
     expect(outcome(other, second)).toEqual(UNCHECKED);
   }, 90_000);
+});
+
+it("at the terminal an owner can refuse a step that asks two people or sign for the program and answer a fresh question", async () => {
+  clearAgentMarkersForTest();
+  answerAtTerminal([]);
+  const workspace = newOne(), agentId = "default", toolName = nativeMcpToolName("notes", "write"), { tools } = startingToolsConfig();
+  initToolsConfig(workspace, { tools: { ...tools, allowedTools: [...tools.allowedTools, { name: toolName, actionClass: "WRITE_HIGH",
+    context: { kind: "mcp", server: { id: "notes", name: "notes", configSha256: "a".repeat(64) } } }] } });
+  const call = { toolName, arguments: { text: "tomorrow" } };
+  const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(), spawnargs: [] }) as unknown as ChildProcess;
+  const logs: string[] = [], answers = ["?", "n", "o", "y", "n"], raised: number[] = [];
+  const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused-cli.js", question: async () => "leave it",
+    answer: async () => answers.shift() ?? null, log: line => logs.push(line), error: error => logs.push(error) });
+  const next = async () => {
+    const approvalId = `apr_${randomUUID()}`, before = logs.length;
+    return decideThroughApprovalsEngine({ workspace, agentId, approvalId, initiator: cliInitiator(), ask: {
+      toolCallId: "call-notes", toolName, actionClass: "WRITE_HIGH", riskTier: "high", question: "Write a note?", intentPayload: call },
+      runtime: { now: Date.now, sleep: async () => {
+        await vi.waitFor(() => expect(logs.slice(before).join("\n")).toMatch(/Refused\. Recorded|AMC asks about the step again/), { timeout: 5_000 });
+      } },
+      onRaised: approvalRequestId => {
+        raised.push(getApprovalInboxItem({ workspace, agentId, approvalRequestId }).request.requiredApprovals);
+        child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId, approvalId, approvalRequestId, call });
+      } });
+  };
+  try {
+    expect(await next()).toMatchObject({ answer: "deny", said: "leave it" });
+    expect(logs.join("\n")).toContain("With o you sign that your own yes is enough for the tools of notes");
+    const change = await next();
+    expect(change).toMatchObject({ answer: "unavailable", listChanged: true });
+    const again = await next();
+    expect(again).toMatchObject({ answer: "deny", said: "leave it" });
+    expect(again.approvalRequestId).not.toBe(change.approvalRequestId);
+    expect(raised).toEqual([2, 2, 1]);
+  } finally { await helper.close(); vi.restoreAllMocks(); }
 });

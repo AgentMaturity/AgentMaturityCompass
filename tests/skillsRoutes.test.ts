@@ -429,3 +429,27 @@ describe("a change of the words", () => {
     expect([tries, rows()]).toEqual([[], []]);
   });
 });
+
+it("one password records that the page showed every text in a selection of skills", async () => {
+  const skills = [];
+  for (const name of ["letters", "minutes"]) {
+    skill(name);
+    skills.push({ name, digest: (await cardOf(name)).digest });
+  }
+  const answer = await send("POST", "/decisions", { skills, shown: true, password: RIGHT });
+  expect(answer.data.accepted).toEqual(["letters", "minutes"]);
+  expect(rows()).toEqual(skills.map(({ name, digest }) => expect.objectContaining({ auditType: "SKILL_DECIDED", textOpened: true, treeSha256: digest, skill: name })));
+  expect(tries).toHaveLength(1);
+});
+
+it("the skill review API describes shown as an optional confirmation that accepts only true", async () => {
+  const { skillsOperations } = await import("../src/studio/skillsOpenapi.js");
+  const decisions = skillsOperations()["/api/v1/skills/decisions"];
+  const schema = ["post", "requestBody", "content", "application/json", "schema"];
+  expect(decisions).toHaveProperty([...schema, "required"], ["skills", "password"]);
+  expect(decisions).toHaveProperty([...schema, "properties", "shown", "enum"], [true]);
+  skill("notes");
+  const skills = [{ name: "notes", digest: (await cardOf("notes")).digest }];
+  expect((await send("POST", "/decisions", { skills, password: RIGHT, shown: false })).code).toBe("INPUT_INVALID");
+  expect(rows()).toEqual([]);
+});

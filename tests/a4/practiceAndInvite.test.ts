@@ -202,3 +202,12 @@ test("the separation-of-duties words keep the acknowledgement when someone else 
   expect(notReadyWords(sod)).toContain("acknowledges this once");
   expect(notReadyWords({ id: "hold.none", reasonCodes: ["NO_SECOND_APPROVER"] })).toContain("on hold");
 });
+
+test("a project invitation names the person who chose the first password", async () => {
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const username = "guest";
+  const invited = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username, workspaceRoles: ["VIEWER"] });
+  expect(invited.status).toBe(201);
+  const { firstPassword } = invited.body.data as { firstPassword: string };
+  expect(authenticateUser({ workspace, username, password: firstPassword }).user?.passwordFrom).toBe("a4-owner");
+});

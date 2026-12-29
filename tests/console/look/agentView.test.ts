@@ -46,3 +46,17 @@ test("first day omits absent measures and distinguishes a failed check", () => {
   expect(failed).toContain("does not pass its seal check");
   expect(failed).not.toContain("No score yet.");
 });
+
+test("the agent page shows the steps its Setup gives it", () => {
+  const outcomes = [{ actionClass: "READ_ONLY", outcome: "runs", tools: ["fs.read"] },
+    { actionClass: "WRITE_LOW", outcome: "asks a person", tools: ["fs.write"] }];
+  const may = (planned: string[] | null) => String(view({ ...states()[0], rules: { policy: "signed", outcomes, planned } }))
+    .split('class="a-may"')[1]!.split("Open the rules")[0]!;
+  expect(may(null)).toContain("Asks first");
+  const reads = may(["fs.read"]);
+  expect(reads).toContain("Its Setup gives it these tools and no other: read files.");
+  expect(reads).toContain("On its own");
+  expect(reads).not.toContain("Asks first");
+  expect(may([])).toContain("Its Setup gives it no tools. It gives advice only.");
+  expect(may([])).not.toContain("On its own");
+});

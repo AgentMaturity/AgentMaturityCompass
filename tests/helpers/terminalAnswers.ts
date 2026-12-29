@@ -12,7 +12,7 @@ export function answerAtTerminal(answers: readonly string[]): { readonly asked: 
   vi.spyOn(process.stderr, "write").mockImplementation(((chunk: string | Uint8Array) => {
     const text = String(chunk); said += text;
     // readline writes its prompt again when it draws the line, so only the first time counts.
-    if (/Type yes [^:]*: $/.test(text) && !text.startsWith("\u001b") && left.length + asked === answers.length) {
+    if (/Type yes,? [^:]*: $/.test(text) && !text.startsWith("\u001b") && left.length + asked === answers.length) {
       asked++;
       const answer = left.shift();
       if (answer === undefined) input.end(); else setImmediate(() => input.write(`${answer}\n`));

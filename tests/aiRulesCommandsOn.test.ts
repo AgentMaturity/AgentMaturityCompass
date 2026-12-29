@@ -426,3 +426,54 @@ test.each(["regulated", "named", "unverified"] as const)("the terminal leaves co
   expect(confirm).not.toHaveBeenCalled();
   expect(listText(dir)).toBe(before);
 });
+
+test.each([["y", true], ["l", "looking"], ["", false], ["x", false]] as const)(
+  "the first command opens only what the person signs with %j", async (key, expected) => {
+    const dir = folder(), before = everything(dir);
+    vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+    const choose = vi.fn(async () => key), confirm = vi.fn(async () => false), say = vi.fn();
+    expect(await signNeed(dir, {}, say, confirm, choose)).toBe(expected);
+    expect(choose).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("l lets the AI look around too"));
+    expect(say).toHaveBeenCalledWith(expect.stringContaining("Commands that only look run without asking you"));
+    expect(confirm).not.toHaveBeenCalled();
+    if (!expected) expect(everything(dir)).toEqual(before);
+    else {
+      expect((await view(dir)).commands?.state).toBe("on");
+      expect(bashOf(dir)?.questions?.looking === true).toBe(key === "l");
+    }
+  });
+
+test.each(["page", "folder", "goal"])("the paper for a %s has just the one offer", async kind => {
+  const dir = folder(), before = everything(dir);
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  const choose = vi.fn(async () => "l"), confirm = vi.fn(async () => false);
+  const need = kind === "folder" ? { folder: { path: folder(), agent: "default" } }
+    : kind === "goal" ? { goal: { check: "sh check.sh" } } : { page: "https://example.org" };
+  expect(await signNeed(dir, need, vi.fn(), confirm, choose)).toBe(false);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(choose).not.toHaveBeenCalled();
+  expect(everything(dir)).toEqual(before);
+});
+
+test.each(["two owners", "organisation", "regulated"])("the terminal follows the folder rules before offering to look around (%s)", async kind => {
+  const dir = folder();
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  if (kind === "two owners") { owner(dir); second(dir); }
+  if (kind === "organisation") vi.spyOn(managed, "managedFloorDenial").mockReturnValue("closed");
+  if (kind === "regulated") mkdirSync(join(dir, "amc-control-plans", "regulated-starter"), { recursive: true });
+  const choose = vi.fn(async () => "l"), before = everything(dir);
+  await expect(signNeed(dir, {}, vi.fn(), async () => true, choose)).rejects.toThrow(/Two people|organisation|rules of this folder less strict/);
+  expect(choose).not.toHaveBeenCalled();
+  expect(everything(dir)).toEqual(before);
+});
+
+test("a rule requiring a person for every command leaves the regular signature available", async () => {
+  const dir = folder(), choose = vi.fn(async () => "l"), confirm = vi.fn(async () => true);
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  vi.spyOn(managed, "managedApprovalRequirement").mockReturnValue("the organisation requires a person");
+  expect(await signNeed(dir, {}, vi.fn(), confirm, choose)).toBe(true);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Sign this for this folder?");
+  expect(choose).not.toHaveBeenCalled();
+  expect(bashOf(dir)?.nativeSandbox?.kind).toBe("os-native");
+  expect(bashOf(dir)?.questions?.looking).toBeUndefined();
+});

@@ -129,3 +129,11 @@ describe("scenario: tampered record", () => {
     expect((await p.get(alice, "/verify")).status).toBe(200);
   });
 });
+
+test("the tools of a plan require the recorded project and agent to agree", async () => {
+  const { planTools } = await import("../../src/a4/planTools.js");
+  const { workspace, p, alice } = await project();
+  const agent = String((await p.get(alice)).body.data!.agentId);
+  tamper(workspace, "a4_projects", "UPDATE a4_projects SET agent_id = 'another-agent' WHERE project_id = ?", p.projectId);
+  for (const id of [agent, "another-agent"]) expect(() => planTools(workspace, id)).toThrow("amc a4 verify " + p.projectId);
+});

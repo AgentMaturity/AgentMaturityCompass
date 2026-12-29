@@ -48,3 +48,27 @@ test("join by agent id and keep live work separate from the next plan", () => {
   const watched = { ...row, hooks: [{ provider: "Codex", state: "expired", controlVerified: false }] };
   expect(agents({ ...s, inventory: { agents: [watched] } })[0]).toMatchObject({ field: "Only watched", say: "Connection ended" });
 });
+
+test.each([
+  { canDecide: [], say: "Nobody can decide it yet" },
+  { canDecide: 0, say: "Nobody can decide it yet" },
+  { canDecide: ["Lena"], say: "Waits for someone else" },
+  { canDecide: 2, say: "Waits for someone else" }
+])("the agent list names who can answer a request with $canDecide", ({ canDecide, say }) => {
+  const waiting = { items: [{ id: "request", agentId: "desk", projectId: "letters", projectName: "Letters",
+    kind: "gate", gate: "direction", stage: "assemble", status: "PENDING", required: 1, received: 0,
+    askedBy: { username: "Jo", you: false }, you: "no_role", canDecide }] };
+  const [desk] = agents({ now: 1, inventory: { agents: [{ agentId: "desk" }] }, waiting });
+  expect(desk.say).toBe(say);
+});
+
+test("the agent list shows the next Setup step until the agent works here", () => {
+  const project = { agentId: "desk", projectId: "p", stage: "assemble", step: "built" };
+  const way = (worksHere: boolean, deployedReleaseId?: string) => agents({
+    now: 1, projects: { projects: [{ ...project, deployedReleaseId }] },
+    inbox: { items: [{ ...project, worksHere, blockers: [] }] }
+  })[0].way;
+  expect(way(false)).toBe("Setup, step 7 of 8");
+  expect(way(true)).toBe("");
+  expect(way(false, "live")).toBe("New version · Setup, step 7 of 8");
+});

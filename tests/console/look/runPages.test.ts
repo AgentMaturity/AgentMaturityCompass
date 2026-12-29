@@ -68,3 +68,21 @@ test("trial previews require open work, its local owner and the current job", ()
   checkPage(view,{...stopActs,...tune.acts});
   expect(view).toContain("Word &lt;b&gt;");
 });
+
+import { boardRows, inShort } from "../../../src/console/assets/run/facts.js";
+
+const toolOutcomes = [
+  { actionClass: "READ_ONLY", outcome: "runs", afterYes: "runs", tools: ["fs.read"] },
+  { actionClass: "WRITE_LOW", outcome: "asks a person", afterYes: "runs", tools: ["fs.write"] }
+];
+
+test("the rules board keeps the folder decision for tools named in Setup", () => {
+  const board = (planned: string[] | null) => boardRows({ outcomes: toolOutcomes, planned });
+  expect(board(null)).toMatchObject([{ lane: "own" }, { lane: "ask" }]);
+  expect(board(["fs.read"])).toMatchObject([{ lane: "own" }, { lane: "never", noTool: true, afterYes: "refused" }]);
+});
+
+test("the summary calls an agent with no tools advice only", () => {
+  expect(inShort(boardRows({ outcomes: toolOutcomes, planned: [] }))).toBe("This agent uses no tools. It gives advice only.");
+  expect(inShort(boardRows({ outcomes: [], planned: [] }))).toBe("");
+});

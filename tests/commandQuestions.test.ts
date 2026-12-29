@@ -379,3 +379,139 @@ test("removing a value in /rules takes it away from the next terminal command", 
   expect((await run()).exitCode).toBe(0);
   expect(backend.asked[1]?.policy.toolNames?.PROJECT_TEST_VALUE).toBeUndefined();
 });
+
+test("each example on the looking rule runs without a question", async () => {
+  const dir = await lookingFolder();
+  const { LOOKING_LINES } = await import("../src/rules/onlyLooks.js");
+  for (const command of [...LOOKING, ...LOOKING_LINES]) expect(answer(dir, command), command).toBe("free");
+  expect(wholeLine(readShellCommand("if env ls; then ls; fi"))).toEqual([]);
+});
+
+test.each(["commondir", "config.worktree", "sharedindex.abc", "gitfile"])("git diff asks about a repository with %s", async entry => {
+  const dir = await lookingFolder(), git = join(dir, ".git");
+  expect(answer(dir, "git diff --stat")).toBe("free");
+  if (entry === "gitfile") writeFileSync(git, "gitdir: elsewhere");
+  else {
+    mkdirSync(git);
+    writeFileSync(join(git, "config"), "[core]\n");
+    expect(answer(dir, "git diff --stat")).toBe("free");
+    writeFileSync(join(git, entry), "other");
+  }
+  expect(answer(dir, "git diff --stat")).toBe("asks");
+});
+
+test("a chat can allow each command of a simple line and explains when it asks again", async () => {
+  const { chatKeepsQuestion } = await import("../src/rules/commandQuestions.js");
+  const dir = await alone();
+  mkdirSync(join(dir, "src"));
+  const reason = (command: string) => chatKeepsQuestion(dir, { command, workdir: "." });
+  for (const command of ["pwd && ls", "cd src && ls", "ls | cat", "ls; pwd"]) expect(reason(command), command).toBeNull();
+  expect(reason("cd src && cd src && ls")).toContain("which folder");
+  expect(reason("if env ls; then ls; fi")).toContain("each command");
+  expect(reason("env ls")).toContain("starts another one");
+  expect(reason("pwd && rm notes")).toBe("Deleting and sending always ask.");
+  expect(reason("ls && cat ../notes")).toContain("outside this folder");
+});
+
+test.each(["always", "never"] as const)("the %s rule on a script keeps its question through sh", async list => {
+  const { chatKeepsQuestion } = await import("../src/rules/commandQuestions.js");
+  const { readChatCommand } = await import("../src/enforce/shellCommandJudge.js");
+  const dir = await alone(), command = "sh check.sh", step = { command, workdir: "." };
+  expect(wholeLine(readChatCommand(command))).toHaveLength(1);
+  expect(wholeLine(readShellCommand(command))).toEqual([]);
+  expect(chatKeepsQuestion(dir, step)).toContain("which file");
+  writeFileSync(join(dir, "check.sh"), "pwd\n");
+  expect(chatKeepsQuestion(dir, step)).toBeNull();
+  await sign(dir, rule(list, "./check.sh"));
+  expect(chatKeepsQuestion(dir, step)).toContain("a rule names it");
+});
+
+test("only the first offer of commands also offers looking around", async () => {
+  const dir = folder();
+  initUsersConfig({ workspace: dir, username: "ana", password: "a long password for a test" });
+  expect((await view(dir)).commands?.lookFirst).toBe(true);
+  await sign(dir, { commands: true, ownYes: true });
+  expect((await view(dir)).commands?.lookFirst).toBe(false);
+  await sign(dir, { names: ["bash"], on: false });
+  expect((await view(dir)).commands?.lookFirst).toBe(false);
+});
+
+test("command hints name only values that this folder could give to a command", async () => {
+  const { namesWithValue } = await import("../src/sandbox/commandNames.js");
+  const env = { PORT: "private-value", APP_URL: "private-address", HOME: "home", OPENAI_API_KEY: "private-key", EMPTY: "" };
+  for (const text of ["$PORT", "${PORT}", "process.env.PORT", 'process.env["PORT"]', "os.environ['PORT']", 'os.environ.get("PORT")', 'getenv("PORT")'])
+    expect(namesWithValue(text, env), text).toEqual(["PORT"]);
+  expect(namesWithValue("PORT $EMPTY $HOME $OPENAI_API_KEY APP_URL APP_URL", env)).toEqual(["APP_URL"]);
+});
+
+test("looking around accepts only the forms that show files, names or commit information", async () => {
+  const dir = await lookingFolder(), rules = listOf(dir);
+  const pairs = [
+    ["git log -1", "git log"],
+    ["git log -n 3", "git log -n"],
+    ["git log --max-count=4", "git log --max-count=all"],
+    ["git log --graph -10", "git log --graph"],
+    ["git log --all -10", "git log --all -10 --patch"],
+    ["git log --reverse -4", "git log --reverse -4 --raw"],
+    ["git log --merges -2", "git log --merges -2 --follow a"],
+    ["git log --no-merges -2", "git log --no-merges -2 README.md"],
+    ["git log --first-parent -4", "git log --first-parent -4 -p"],
+    ["git log --decorate -8", "git log --decorate -8 --notes"],
+    ["git log --no-decorate -8", "git log --no-decorate -8 --stat HEAD"],
+    ["git log --abbrev-commit -7", "git log --abbrev-commit -7 --pretty=raw"],
+    ["git log --name-only -3", "git log --name-only -3 src"],
+    ["git log --name-status -3", "git log --name-status -3 -- .env"],
+    ["git log --shortstat --oneline -2", "git log --shortstat --oneline -2 --no-patch"],
+    ["git show --name-only", "git show --name-only HEAD"],
+    ["git show --name-status", "git show --name-status --format=fuller"],
+    ["git show --shortstat", "git show --shortstat --textconv"],
+    ["git show --numstat", "git show --numstat -w"],
+    ["git show --oneline --stat", "git show --oneline"],
+    ["git diff --numstat", "git diff --numstat --patch"],
+    ["git diff --shortstat", "git diff --shortstat --ext-diff"],
+    ["git diff --name-status", "git diff --name-status -- src"],
+    ["git diff --cached --stat", "git diff --cached"],
+    ["git diff --staged --name-only", "git diff --staged --name-only --color"],
+    ["find src", "find src -print"],
+    ["find src -type f", "find src -type"],
+    ["find src -mindepth 1", "find src -mindepth"],
+    ["find src -maxdepth 2", "find src -maxdepth 2 -ls"],
+    ["find src -iname x", "find src -iname x -ok echo"],
+    ["find src -path src/x", "find src -path src/x -print0"],
+    ["find src -ipath src/x", "find src -ipath src/x -delete"],
+    ["find src -type f -name x", "find src -type f -name x -exec date"],
+    ["find src -name a -iname x", "find src -name a -o -iname x"],
+    ["find src -name x -type f", "find src -name x -type f -fprint a"],
+    ["sed -n 1p a", "sed -n 1p"],
+    ["sed -n 2,3p a", "sed -n 2,3d a"],
+    ["sed -n 4p src/x", "sed -n 4p ../x"],
+    ["sed -n 5p README.md", "sed -n 5p -i README.md"],
+    ["sed -n 1p a src/x", "sed -n 1p a .env"],
+    ["sed -n 1,8p src/x a", "sed -n 1,8p src/x -e"],
+    ["cat -n a", "cat --number a"],
+    ["cat -b src/x", "cat -b src/../a"],
+    ["head -3 README.md", "head -3 ../README.md"],
+    ["head -c 4 a", "head -c 4 .env"],
+    ["tail -n 2 a", "tail -n 2 .env"],
+    ["wc -lw README.md", "wc -lw .env"],
+    ["wc -c src/x", "wc --files0-from=a"],
+    ["cut -c 1 a", "cut -c 1 ../a"],
+    ["cmp -s a src/x", "cmp -s a .env"],
+    ["diff -u a src/x", "diff -r a src/x"],
+    ["du -h src", "du --dereference src"],
+    ["file -b README.md", "file -f README.md"],
+    ["stat src/x", "stat .env"],
+    ["which -a git", "which -Z git"],
+    ["grep -n x src/x", "grep -n x .env"],
+    ["grep -ri x src", "grep -Ri x src"],
+    ["ls -1 src", "ls -1 ../src"],
+    ["pwd -P", "pwd -x"],
+    ["pwd && cat README.md", "pwd && cat .env"],
+    ["ls src | wc -l", "ls src | sh"],
+    ["git log -2 && git show --numstat", "git log -2 && git show --patch"]
+  ] as const;
+  for (const [free, asks] of pairs) {
+    expect(questionFor(dir, rules, { command: free }).is, free).toBe("free");
+    expect(questionFor(dir, rules, { command: asks }).is, asks).toBe("asks");
+  }
+});

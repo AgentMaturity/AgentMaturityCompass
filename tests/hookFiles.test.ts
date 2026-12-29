@@ -119,6 +119,42 @@ it("follows a file through the hooks of the call that wrote it, and through nobo
   expect(leftByHooks(rows, "c1", "a.txt", null)).toBeNull();
 });
 
+it("a search shows a guard each included file even without a starting path", () => {
+  expect(filesBefore(folder, call("grep", { include: "{a,b}", pattern: "value" }))).toEqual([folder + "/.", at("a"), at("b")]);
+  mkdirSync(at("src"));
+  expect(filesBefore(folder, call("glob", { path: "src", pattern: "*.ts" }))).toEqual([at("src"), at("src/*.ts")]);
+});
+
+it("a guard sees both the copy path and the path in the original folder", () => {
+  const path = ".agents/copies/tea/plan.txt";
+  mkdirSync(at(".agents/copies/tea"), { recursive: true });
+  writeFileSync(at(path), "plan");
+  expect(filesBefore(folder, call("fs.read", { path }))).toEqual([at(path), at("plan.txt")]);
+});
+
+it("folder_read marks where the other folder ends for a guard", () => {
+  const other = join(base, "other");
+  mkdirSync(other);
+  writeFileSync(join(other, "notes"), "notes");
+  expect(filesBefore(folder, call("folder_read", { folder: other, file: "notes" }))).toEqual([other + "/./notes"]);
+});
+
+it("folder_read marks the same file for a read or a search in a hook from another program", async () => {
+  const { inputsFor } = await import("../src/extensions/claudeHookInput.js");
+  const handler = { event: "PreToolUse", matcher: "folder_read", argv: ["guard"], timeoutMs: 1_000, acceptTruncatedInput: false, speaks: "claude-code", index: 1 } as const;
+  const other = join(base, "other"), path = join(other, "notes");
+  mkdirSync(other);
+  writeFileSync(path, "notes");
+  for (const search of [undefined, "title"]) {
+    const tool_input = { folder: other, file: "notes", ...(search && { search }) };
+    const files = filesBefore(folder, call("folder_read", tool_input));
+    if (!files || "refused" in files) throw new Error("Expected the path from the other folder.");
+    const [shown] = inputsFor(handler, { tool_name: "folder_read", tool_input }, folder, files);
+    expect(shown).toMatchObject(search === undefined ? { tool_name: "Read", tool_input: { file_path: path } }
+      : { tool_name: "Grep", tool_input: { path, pattern: search } });
+  }
+});
+
 it("gives a guard both names of each file in a search of a copy", () => {
   const path = ".agents/copies/tea/docs";
   mkdirSync(at(path), { recursive: true });

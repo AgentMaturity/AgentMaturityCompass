@@ -24,6 +24,16 @@ void start({
     guide = false;
     const home = main.querySelector("#homeStart");
     if (!home) return;
+    // The welcome page shows the monthly total only when someone opens it from Find.
+    const cost = home.querySelector(":scope > #cost");
+    const showCost = event => {
+      cost.hidden = location.hash !== "#cost";
+      if (event && !cost.hidden) cost.scrollIntoView({ block: "center" });
+    };
+    if (cost) {
+      showCost();
+      addEventListener("hashchange", showCost);
+    }
     const sample = demo(api.me);
     if (home.querySelector("#homeIndustry")) {
       void mountHomePacks(home, sample, api.state.pack);
@@ -33,6 +43,6 @@ void start({
     const tell = () => void tellSince(api);
     tell();
     addEventListener("amc-back", tell);
-    return () => { leave?.(); removeEventListener("amc-back", tell); };
+    return () => { leave?.(); removeEventListener("amc-back", tell); removeEventListener("hashchange", showCost); };
   }
 });

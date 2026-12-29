@@ -1,4 +1,11 @@
-import { describe, test, expect } from "vitest";
+import { stripVTControlCharacters } from "node:util";
+import type { Command } from "commander";
+import { beforeAll, describe, test, expect, vi } from "vitest";
+import { surfaceCard, surfaceCards } from "../src/surfaces/surfaceCards.js";
+import { lockVault } from "../src/vault/vault.js";
+import { cliProgram } from "./helpers/cliProgram.js";
+import { at } from "./settings/home.js";
+import { ownWorkspace } from "./settings/workspace.js";
 import { scoreToGrade, type LetterGrade } from "../src/unified/unifiedRun.js";
 
 describe("unified run", () => {
@@ -166,4 +173,99 @@ describe("unified run", () => {
     expect(ci).not.toMatch(/::error|15\/100/);
     expect(renderUnifiedResult({ ...result, nothingToAssess: false }).replace(/\x1b\[[0-9;]*m/g, "")).toContain("(15/100)");
   });
+});
+
+describe("amc run in a folder before the first grade", () => {
+  ownWorkspace();
+  let program: Command;
+  beforeAll(async () => { program = await cliProgram(); }, 120_000);
+
+  async function run(...options: string[]): Promise<string> {
+    vi.stubEnv("AMC_ASSURANCE_MODEL", undefined);
+    vi.stubEnv("NO_COLOR", "1");
+    const output: string[] = [], cwd = process.cwd(), exit = process.exitCode;
+    const write = vi.spyOn(console, "log").mockImplementation((...words: unknown[]) => { output.push(words.join(" ")); });
+    try {
+      process.chdir(at.project);
+      await program.parseAsync(["run", ...options], { from: "user" });
+      return stripVTControlCharacters(output.join("\n")).trim();
+    } finally { process.chdir(cwd); process.exitCode = exit; write.mockRestore(); }
+  }
+
+  test("each of the eight grades has the sentence of its card and the first steps come from the cards", async () => {
+    const text = (await run()).replace(/\s+/g, " ");
+    const cards = (await surfaceCards({ workspace: at.project, agentId: "default", sees: "all" })).filter(card => card.surface !== "a4");
+    expect(cards).toHaveLength(8);
+    for (const card of cards) {
+      const name = card.surface[0]!.toUpperCase() + card.surface.slice(1);
+      const heading = text.indexOf(name + " ·");
+      expect(heading, name).toBeGreaterThan(0);
+      expect(text.slice(heading).replace(/^[A-Za-z]+ ·+ — \(not graded yet\) /, "").startsWith(card.says)).toBe(true);
+    }
+    expect(text).toContain("Overall Grade: none yet");
+    expect(text).toContain("Things to set up:");
+    expect(text).toContain("1. Score: Confirm the key amc trust pin-monitor");
+    expect(text).toContain("2. Shield: Choose an AI amc assurance run --agent default --pack security-starter --ai <company/name>");
+    expect(text).toContain("3. Enforce: Change what it may do amc rules show");
+    expect(text).not.toContain("grade impact");
+  }, 120_000);
+
+  test("--ci keeps the annotations and the coverage line", async () => {
+    const text = await run("--ci");
+    expect(text).toContain("::notice title=AMC Overall Grade::none yet");
+    expect(text).toContain("Surface coverage:");
+    expect(text).not.toContain("nobody has confirmed the key that signs the records");
+  }, 120_000);
+
+  test("--json keeps the eight module summaries and gives no grade", async () => {
+    const text = await run("--json");
+    const result = JSON.parse(text) as { modules: { name: string; summary: string }[] };
+    expect(result).toMatchObject({ agentId: "default", nothingToAssess: true, overallGrade: null, overallScore: null });
+    expect(result.modules).toHaveLength(8);
+    expect(result.modules[0]).toMatchObject({ name: "Score", summary: expect.any(String) });
+    expect(result).not.toHaveProperty("cards");
+  }, 120_000);
+
+  test("--score-only starts with the sentence of Score", async () => {
+    const text = await run("--score-only");
+    const card = await surfaceCard("score", { workspace: at.project, agentId: "default", sees: "all" });
+    expect(card.says).toContain("nobody has confirmed the key");
+    expect(text.split("\n")[0]).toBe(card.says);
+  }, 120_000);
+
+  test("--score-only tells a person how to sign when the keys are locked", async () => {
+    lockVault(at.project);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+    const first = (await run("--score-only")).split("\n")[0];
+    expect(first).toContain("AMC measured but could not sign the result");
+    expect(first).toContain("Without that it shows no level.");
+    expect(first).toContain("AMC_VAULT_PASSPHRASE_FILE");
+  }, 120_000);
+
+  test("--score-only --json prints only the diagnostic result", async () => {
+    const result: unknown = JSON.parse(await run("--score-only", "--json"));
+    expect(result).toMatchObject({ agentId: "default", runId: expect.any(String), claimEligible: false,
+      evidenceStatus: "INSUFFICIENT_EVIDENCE", reportJsonSha256: expect.any(String), integrityIndex: null, score: null });
+    expect(result).not.toHaveProperty("cards");
+  }, 120_000);
+});
+
+test("amc run puts each card sentence directly below its own letter grade", async () => {
+  const { SURFACES, SURFACE_WORDS } = await import("../src/surfaces/card.js");
+  const { renderUnifiedResult } = await import("../src/unified/unifiedRenderer.js");
+  const cards = SURFACES.filter(surface => surface !== "a4").map(surface => ({
+    surface, agentId: "desk", state: "good" as const, at: 1, page: "./" + surface,
+    facts: [], steps: [], brief: "Checked", says: `The answer for ${SURFACE_WORDS[surface].name}.`
+  }));
+  const modules = cards.map(({ surface }, i) => ({ name: SURFACE_WORDS[surface].name, icon: String(i),
+    grade: i % 2 ? "A" as const : "B" as const, score: i % 2 ? 95 : 85, summary: "Internal summary", issues: [] }));
+  const text = stripVTControlCharacters(renderUnifiedResult({
+    agentId: "desk", ts: 1, modules, overallGrade: "A-", overallScore: 90,
+    topFixes: [], surfaceCoverage: { evaluated: 8, total: 8, pending: [], failed: [] }
+  }, { cards: [...cards].reverse() }));
+  for (const { name, grade } of modules) {
+    expect(text).toMatch(new RegExp(name + " ·+ " + grade + "\\n +The answer for " + name + "\\."));
+  }
+  expect(text).not.toContain("Internal summary");
 });

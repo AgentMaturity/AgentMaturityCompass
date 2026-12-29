@@ -507,4 +507,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
       expect(wrong).toEqual([]);
     }, { colorScheme, width, settings: { more: [...MORE, PRO], values: { "look.depth": "pro", "chat.effort": "high", "chat.words": ["gauze"] } } }));
   }
+
+  test("the invitation link brings the devices line into focus in Simple", () => open(async ({ page }) => {
+    const devices = page.locator("#set-devices-row");
+    await devices.getByText("Open AMC from another computer", { exact: true }).waitFor();
+    await expect.poll(() => focused(page)).toBe("set-devices-row");
+    expect(await current(page)).toEqual(["This computer"]);
+  }, { at: "#devices", settings: { values: { "look.depth": "simple" } } }));
+
+  test.each(["helpers", "told", "tools", "sets"])("the address for %s opens the whole group", id => open(async ({ page }) => {
+    await page.evaluate(value => { location.hash = value; }, id);
+    await expect.poll(() => page.locator(".s-parts [aria-current]").getAttribute("href")).toBe("#" + id);
+    await expect.poll(() => focused(page)).toBe("set-head");
+  }, { at: "#chat" }));
 });

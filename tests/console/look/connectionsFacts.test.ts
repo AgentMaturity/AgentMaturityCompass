@@ -156,3 +156,8 @@ test("Pi setup offers control but shows it only after a verified start", () => {
   expect(read("not_governed")).toMatchObject({ waiting: true, text: note, controlLabel: "Request control" });
   expect(read("enforced_at_pi_tool_call")).toMatchObject({ waiting: false, controlLabel: "Watch and refuse" });
 });
+
+test("Connections lists a program used this month with its model", () => {
+  const can = { providers: [{ id: "ollama" }, { id: "lmstudio" }] };
+  expect(ais({ can, usage: { model: [{ key: "ollama/clinic/small" }] } })).toMatchObject([{ ai: "clinic/small" }]);
+});

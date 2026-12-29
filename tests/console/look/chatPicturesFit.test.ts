@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fitPictures } from "../../../src/console/assets/chat/pictures.js";
 import { ask } from "../../../src/console/assets/chat/ask.js";
 import { bar } from "../../../src/console/assets/chat/bar.js";
 import { acts as help } from "../../../src/console/assets/chat/help.js";
-import { acts, pdfsFor, takeFiles } from "../../../src/console/assets/chat/menus.js";
+import { acts, mayGo, pdfsFor, take, takeFiles } from "../../../src/console/assets/chat/menus.js";
 import * as messages from "../../../src/console/assets/chat/send.js";
 import * as server from "../../../src/console/assets/chat/server.js";
 
@@ -60,6 +60,111 @@ test("a moving picture over five MB stays unaltered and gets its own explanation
   const gif = file(6 * MB, "image/gif");
   const result = await fit([gif]);
   expect(result.get(gif)?.error?.message).toContain("AMC does not make a moving picture smaller. One picture may have up to 5 MB.");
+});
+
+
+describe("a PDF in the message bar", () => {
+  const original = "%PDF-1.7\n%%EOF", data = btoa(original), name = "minutes.pdf";
+  const file = new File([original], name, { type: "application/pdf" });
+  const whole = { provider: "anthropic", model: "claude-opus-5" }, local = { provider: "ollama", model: "small" };
+  const asWords = { text: "Grüße", pages: 1, read: 1 };
+
+  function page(ai = local) {
+    const box = { value: "", focus: vi.fn() };
+    vi.stubGlobal("document", { getElementById: (id: string) => id === "c-in" ? box : null });
+    vi.stubGlobal("CSS", { supports: () => true });
+    vi.stubGlobal("createImageBitmap", vi.fn().mockRejectedValue(new Error("No preview")));
+    vi.stubGlobal("FileReader", class {
+      result = "";
+      onload!: () => void;
+      async readAsDataURL(input: File) {
+        this.result = "data:" + input.type + ";base64," + Buffer.from(await input.arrayBuffer()).toString("base64");
+        this.onload();
+      }
+    });
+    const providers = [{ id: whole.provider, input: media }, { id: local.provider, local: true, input: { ...media, imageMimeTypes: ["image/jpeg"] } }];
+    const state = { ai, files: [] as object[], signedOut: false, typed: "", open: "new", settings: {}, times: [], chat: null,
+      can: { providers, scope: { ready: true, tools: [] }, limits: { maxPromptBytes: media.maxTextBytes }, pdfWords: true } };
+    const set = (patch: object) => Object.assign(state, patch);
+    const read = vi.spyOn(server, "pdfWords").mockResolvedValue(asWords);
+    return { read, state, box, set, draw: vi.fn(set), toast: vi.fn(), shut: vi.fn() };
+  }
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout"] }); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  test("the name and the words-only note stand beside the question before it can go", async () => {
+    const api = page();
+    const waiting = takeFiles(api, [file]), send = mayGo(api);
+    expect(await waiting).toBeNull();
+    expect(api.read).toHaveBeenCalledWith(data, true);
+    expect(await send).toBe(true);
+    expect(api.state.files).toEqual([{ name, text: "Grüße", bytes: 7, made: "1 page. Only its words go along" }]);
+    const shown = String(bar(api.state, true));
+    expect(shown).toContain("Take minutes.pdf out");
+    expect(shown).toContain("1 page. Only its words go along");
+  });
+
+  test("a scan brings its first pages as pictures", async () => {
+    const api = page();
+    const pictures = ["/9j/AQ==", "/9j/Ag=="];
+    api.read.mockResolvedValueOnce({ pictures, pages: 3, read: 2 });
+    expect(await takeFiles(api, [file])).toBeNull();
+    expect(api.state.files).toMatchObject(pictures.map((image, index) => ({
+      name: "minutes, page " + (index + 1) + ".jpg", mimeType: "image/jpeg", data: image
+    })));
+    expect(api.toast).toHaveBeenCalledWith("“minutes.pdf” holds no words, so its first 2 of 3 pages go along as pictures.", { stay: true });
+  });
+
+  test("a change of AI replaces the waiting PDF with its words", async () => {
+    const api = page(whole);
+    expect(await takeFiles(api, [file])).toBeNull();
+    expect(api.read).not.toHaveBeenCalled();
+    expect(api.state.files).toMatchObject([{ name, mimeType: file.type, data }]);
+    await take(api, local);
+    expect(await mayGo(api)).toBe(true);
+    expect(api.read).toHaveBeenCalledWith(data, true);
+    expect(api.state.files).toMatchObject([{ name, text: asWords.text }]);
+    expect(api.state.files[0]).not.toHaveProperty("data");
+  });
+
+  test("after a failed question the person can review the words before asking the new AI", async () => {
+    const api = page(whole);
+    await takeFiles(api, [file]);
+    const sent = { open: "new", before: 0, files: api.state.files, ai: whole, text: "What happened?" };
+    api.set({ sent, fail: { ai: whole }, files: [] });
+    await take(api, local);
+    await mayGo(api);
+    expect(api.state).toMatchObject({ ai: local, sent: null, fail: null, files: [{ name, text: asWords.text }] });
+    expect(api.box.value).toBe(sent.text);
+    expect(api.toast).toHaveBeenCalledWith(expect.stringContaining("Look at them, then send your question again."), { stay: true });
+  });
+
+  test("without a reader an AI that takes no PDF offers no conversion", async () => {
+    const api = page();
+    api.state.can.pdfWords = false;
+    expect(await takeFiles(api, [file])).toContain("gets no PDF from AMC.");
+    expect(api.read).not.toHaveBeenCalled();
+    expect(api.state.files).toEqual([]);
+  });
+
+  test("a sign-in ending while AMC reads keeps the words and the question out of the chat", async () => {
+    const api = page();
+    api.read.mockImplementationOnce(async () => { api.set({ signedOut: true }); return asWords; });
+    const waiting = takeFiles(api, [file]), send = mayGo(api);
+    await waiting;
+    expect(api.read).toHaveBeenCalledOnce();
+    expect(await send).toBe(false);
+    expect(api.draw).not.toHaveBeenCalled();
+    expect(api.toast).not.toHaveBeenCalled();
+  });
+
+  test("when AMC is away the person hears how to start it again", async () => {
+    const api = page();
+    api.read.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await takeFiles(api, [file])).toBe("“minutes.pdf” does not go along. AMC did not answer. Check that it is running (amc up in the workspace folder), then try again.");
+    expect(api.state.files).toEqual([]);
+  });
 });
 
 function pdfChat() {

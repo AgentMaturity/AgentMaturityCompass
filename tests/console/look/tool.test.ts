@@ -338,3 +338,95 @@ test("a supported forecast keeps both charts and a real target date", async () =
   expect(app.querySelector("#forecastEta")?.textContent).toContain("2.00 days");
   expect(app.querySelectorAll("canvas")).toHaveLength(2);
 });
+
+test("Assurance explains self-reports once and keeps both original labels", async () => {
+  const { doc } = open("assurance");
+  doc.body.innerHTML = '<div class="page"><div id="app"></div></div>';
+  const { installClaimStrip } = await import("../../../src/console/assets/components/claimBadge.js");
+  const strip = installClaimStrip("assurance", undefined);
+  strip!.replace(["First result", "Second result"].map(claimLabel => ({ claimLabel, claimKind: "self_reported" })));
+  expect(doc.querySelectorAll(".claim-note")).toHaveLength(1);
+  expect(doc.getElementById("claim-legend")!.querySelector("pre")?.textContent).toBe("First result\nSecond result");
+});
+
+async function firstTool(page: string, role: string, apiPost = vi.fn()) {
+  const surface = page === "assurance" ? "shield" : "passport";
+  const card = { state: "empty", says: "Ready", facts: [], steps: [{ run: surface, label: "Start" }] };
+  const { doc } = open(page, { userId: "local", roles: [role] }, { ...facts, ["/api/v1/surfaces/" + surface]: { data: { card } } });
+  doc.body.innerHTML = readFileSync("src/console/pages/" + page + ".html", "utf8").split(/<body[^>]*>/)[1]!.split("</body>")[0]!;
+  const { whoami } = await import("../../../src/console/assets/api.js");
+  await whoami();
+  if (surface === "passport") {
+    const { renderPassportPage } = await import("../../../src/console/assets/passport.js");
+    await renderPassportPage({ currentAgent: () => "desk", root: doc.getElementById("app"), apiGet: async () => ({}), apiPost,
+      card: (_label: string, html: string) => html });
+  } else {
+    const { firstScreen } = await import("../../../src/console/assets/chat/surfaces/first.js");
+    await firstScreen(doc.getElementById("first"), surface, "desk", { after: vi.fn() });
+  }
+  return doc;
+}
+
+test.each(["passport", "assurance"])("%s lets an owner start work and disables the same control for a viewer", async page => {
+  for (const role of ["OWNER", "VIEWER"]) {
+    const doc = await firstTool(page, role);
+    const controls = doc.querySelectorAll("[data-first]");
+    expect(controls).toHaveLength(1);
+    if (page === "passport") controls.push(doc.getElementById("passFile")!);
+    for (const control of controls) expect(Boolean(Reflect.get(control, "disabled"))).toBe(role === "VIEWER");
+  }
+});
+
+test.each([
+  [0, {}, "This file is empty."],
+  [700001, {}, "This file is too large"],
+  [1, { signedHere: true }, "This folder signed this passport"],
+  [1, { ok: true }, "you trust its signer"],
+  [1, { errors: [{ code: "PASSPORT_REVOKED" }] }, "was taken back"],
+  [1, { errors: [{ code: "PASSPORT_EXPIRED" }] }, "has run out"],
+  [1, { errors: [{ code: "INVALID" }] }, "This file does not pass the check"],
+  [1, { report: { issuerAdmission: { signatures: [{ status: "rejected" }] } } }, "You do not trust the signer"],
+  [1, {}, "AMC does not know its signer"]
+] as const)("Passport checks %i bytes with outcome %j", async (size, result, words) => {
+  const data = { ...result, passport: { generatedTs: 1, maturity: { overall: null }, status: { label: "INFORMATIONAL" } } };
+  const post = vi.fn();
+  if ("errors" in result) post.mockRejectedValue({ status: 422, data });
+  else post.mockResolvedValue(data);
+  const doc = await firstTool("passport", "OWNER", post);
+  const pick = doc.getElementById("passFile")!, says = doc.getElementById("passSays")!;
+  Object.assign(pick, { files: [new Blob([new Uint8Array(size)])] });
+  await pick.listeners.get("change")![0]!({ type: "change", preventDefault() {} });
+  expect(says.textContent).toContain(words);
+  if (size !== 1) expect(post).not.toHaveBeenCalled();
+  else {
+    expect(post).toHaveBeenCalledWith("/passport/verify", { data: "AA==" });
+    if (words.startsWith("This file")) expect(says.querySelector("dl")).toBeNull();
+    else expect(says.textContent).toContain("No level yet");
+  }
+});
+
+test.each([
+  ["Maps that AMC can check", "the signed list of rules"],
+  ["Resolve and eliminate audit events", "one event that speaks against this point"],
+  ["Capture records", "records linked to this point"],
+  ["Verify complete agent observation", "a watch over the whole period"],
+  ["Run assurance pack 'privacy' with score >= 81", "a test with at least 81 of 100 points"]
+])("Compliance explains the requirement %s", async (need, words) => {
+  const { complianceEvidence } = await import("../../../src/console/assets/complianceEvidence.js");
+  const item = { claimKind: "self_reported", evidenceRefs: [{ eventId: "one" }], neededToSatisfy: [need] };
+  const html = complianceEvidence({ family: { id: "local" } }, {}, { agentId: "desk", coverage: {}, categories: [item] }, null, "");
+  expect(html).toContain(words);
+  if (need.startsWith("Run")) expect(html).toContain("amc assurance run --agent desk --pack privacy");
+});
+
+test("Passport checks a picture as bytes and lets the owner choose another file", async () => {
+  const post = vi.fn().mockRejectedValue({ status: 422, data: { errors: [{ code: "INVALID" }] } });
+  const doc = await firstTool("passport", "OWNER", post);
+  const input = doc.getElementById("passFile")!;
+  const picture = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+  Object.assign(input, { files: [new Blob([Buffer.from(picture, "base64")], { type: "image/gif" })] });
+  await input.listeners.get("change")![0]!({ type: "change", preventDefault() {} });
+  expect(post).toHaveBeenCalledWith("/passport/verify", { data: picture });
+  expect(doc.getElementById("passSays")?.textContent).toContain("This file does not pass the check.");
+  expect(input).toMatchObject({ disabled: false, value: "" });
+});

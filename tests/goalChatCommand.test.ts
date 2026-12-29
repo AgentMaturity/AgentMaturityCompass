@@ -326,6 +326,84 @@ test("a goal signature applies only to the check the owner saw", async () => {
   expect(goalNeeds(workspace)).toEqual([]);
 });
 
+test.each([["no change", 0, false], ["one change", 1, true], ["missing round", null, true]] as const)(
+  "/goal checks the records of both rounds (%s)", async (_kind, count, changed) => {
+    const { SessionService } = await import("../src/session/sessionService.js");
+    const open = (sessionId: string) => {
+      const session = new SessionService(workspace);
+      session.open({ sessionId, agentId: "default", harnessVersion: "fixture", compositionDigest: "fixture", policyDigest: "fixture" });
+      return session;
+    };
+    const goalSession = open("goal-session");
+    for (const childSessionId of ["round-one", "round-two"]) {
+      goalSession.recordLoopEvent({ kind: "delegation-started", childRunAs: "goal-round", governedAs: "default", childSessionId, depth: 1, packetId: childSessionId });
+    }
+    goalSession.close({ reason: "test" });
+    for (const [id, changes] of [["round-one", 0], ["round-two", count]] as const) {
+      const child = open(id);
+      child.startTurn({ trigger: "user" });
+      child.recordUserMessage("Finish the page");
+      if (changes !== null) child.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { kind: "native-turn-verification", changes } });
+      child.endTurn({ reason: "complete" });
+      child.sealTurn();
+      child.close({ reason: "test" });
+    }
+    expect(lastGoal(workspace, "default")).toMatchObject({ text: "Finish the page", rounds: 2, changed });
+  });
+
+async function beforeRounds() {
+  const commands = await import("../src/sandbox/personCommand.js");
+  const questions = await import("../src/rules/commandQuestions.js");
+  const run = vi.fn(async () => ({ stdout: JSON.stringify({ sessionId: "finished-goal", goalRounds: { rounds: 1, completionVerified: true } }) }));
+  const check = vi.spyOn(commands, "runPersonCommand").mockResolvedValue({ exitCode: 0, text: "" });
+  const rule = vi.spyOn(questions, "signedRuleFor").mockReturnValue("true");
+  return { run, check, rule };
+}
+
+test.each(["one check asks", "ask every time", "checks off"])("no command runs before the first round with %s", async kind => {
+  const { run, check, rule } = await beforeRounds();
+  if (kind === "checks off") {
+    await expect(type("Finish the page", [""], { run, checks: () => null, switches: () => ["--no-verify-on-stop"] })).rejects.toThrow("--no-verify-on-stop");
+    expect(run).not.toHaveBeenCalled();
+  } else {
+    const own = planning(false);
+    if (kind === "one check asks") {
+      const { tools } = loadToolsConfig(workspace);
+      initToolsConfig(workspace, { tools: { ...tools, afterEdits: { checks: [...tools.afterEdits!.checks, { id: "lint", command: "npm run lint", title: "Lint" }] } } });
+      rule.mockImplementation((_dir, call) => call.arguments.command === "true" ? "true" : null);
+    }
+    await type("Finish the page", [""], { run, own: kind === "ask every time" ? { ...own, asking: { ...own.asking, mode: "untrusted" } } : own });
+    expect(run).toHaveBeenCalledOnce();
+  }
+  expect(check).not.toHaveBeenCalled();
+});
+
+test.each(["failure", "refusal", "timeout"])("the goal starts after a first check ends in %s", async kind => {
+  const { run, check } = await beforeRounds();
+  if (kind === "refusal") check.mockRejectedValue(new Error("The rules refused this command."));
+  else check.mockResolvedValue({ exitCode: kind === "failure" ? 1 : null, text: kind === "failure" ? "failed" : "timed out" });
+  const { asked, said } = await type("Finish the page", [""], { run });
+  expect(check).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ command: "true", via: "chat", timeoutMs: 120_000 }));
+  expect(asked).toHaveLength(1);
+  expect(said).not.toContain("passes already");
+  expect(run).toHaveBeenCalledOnce();
+});
+
+test.each(["", "no", "npm test"])("a check that passes before the first round lets the person choose %j", async answer => {
+  prepareGoal();
+  await type("enable checks", ["npm run lint", "", "y"], { run: async () => ({ stdout: "" }) });
+  const { run, check, rule } = await beforeRounds();
+  rule.mockImplementation((_dir, call) => call.arguments.command === "npm run lint" ? "npm run lint" : null);
+  const { asked, said } = await type("Finish the page", ["", answer, "y"], { run });
+  expect(check).toHaveBeenCalledOnce();
+  expect(said).toContain("passes already, before the AI did anything");
+  expect(asked[1]).toContain("Type a command");
+  expect(run).toHaveBeenCalledTimes(answer === "no" ? 0 : 1);
+  const commands = goalCheckPlan({ workspace })?.checks.map(one => one.command);
+  if (answer === "npm test") expect(commands).toContain("npm test");
+  else expect(commands).toEqual(["npm run lint"]);
+});
+
 test("the first check waits for a rule and respects a chat that asks each time", async () => {
   prepareGoal();
   const run = async () => ({ stdout: "" });

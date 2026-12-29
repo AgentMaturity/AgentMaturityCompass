@@ -414,6 +414,98 @@ test("the command list names the commands that gave way for their owner", async 
   expect(await hidden.text()).not.toContain(command.command);
 });
 
+describe("PDF reading for one message", () => {
+  const path = "/api/v1/native-tasks/pdf-words";
+  const bytes = Buffer.from("%PDF-1.7\n%%EOF"), body = { agentId: "default", data: bytes.toString("base64") };
+
+  test("a chat on this computer can request words only at the named POST address", async () => {
+    const { isNativeProtectedPath, isThisComputerRoute, nativeAllowedBrowserOrigins } = await import("../src/studio/nativeAdmission.js");
+    const f = await fixture();
+    const origins = nativeAllowedBrowserOrigins("127.0.0.1", Number(new URL(f.origin).port));
+    expect(origins).toContain(f.origin);
+    expect(isNativeProtectedPath(path, "POST")).toBe(true);
+    expect(isThisComputerRoute(path, "POST", path)).toBe(true);
+    expect(isThisComputerRoute(path, "GET", path)).toBe(false);
+    expect(isThisComputerRoute(path, "POST", path + "/other")).toBe(false);
+    expect((await f.post(path, body, { origin: "https://elsewhere.invalid" })).status).toBe(403);
+  });
+
+  test("an interrupted PDF upload stops before any words can be read", async () => {
+    const { IncomingMessage } = await import("node:http");
+    const { Socket } = await import("node:net");
+    const { bodyJsonSchema } = await import("../src/api/nativeTasksRouter.js");
+    const { pdfWordsSchema } = await import("../src/documents/pdfForPage.js");
+    const message = new IncomingMessage(new Socket());
+    try {
+      const reading = bodyJsonSchema(message, pdfWordsSchema);
+      message.emit("data", Buffer.from('{"data":"JVBER'));
+      message.emit("aborted");
+      await expect(reading).rejects.toMatchObject({ message: "Native request body was interrupted." });
+    } finally { message.destroy(); }
+  });
+
+  test("requires a session, proof for this session, an operator and a writable workspace", async () => {
+    const reader = await import("../src/documents/pdfWords.js");
+    vi.spyOn(reader, "readsPdfHere").mockReturnValue(true);
+    const read = vi.spyOn(reader, "pdfWords").mockResolvedValue({ text: "Grüße", pages: 1, read: 1 });
+    const anonymous = await fixture(null), viewer = await fixture({ ...human, roles: new Set(["VIEWER"]) }), operator = await fixture();
+    expect((await anonymous.post(path, body)).status).toBe(401);
+    expect((await operator.post(path, body, { [NATIVE_CSRF_HEADER]: undefined })).status).toBe(403);
+    expect((await viewer.post(path, body)).status).toBe(403);
+    operator.readOnly();
+    const response = await operator.post(path, body);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "NATIVE_READ_ONLY" });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test("refuses a body over the message limit before reading", async () => {
+    const { NATIVE_MESSAGE_BYTES } = await import("../src/studio/nativeTaskInput.js");
+    const f = await fixture();
+    expect((await f.post(path, { data: "A".repeat(NATIVE_MESSAGE_BYTES) })).status).toBe(413);
+  });
+
+  test("options say when this computer can read a PDF", async () => {
+    const reader = await import("../src/documents/pdfWords.js");
+    const available = vi.spyOn(reader, "readsPdfHere").mockReturnValue(false), f = await fixture();
+    const options = async () => (await fetch(f.origin + "/api/v1/native-tasks/options?agentId=default")).json();
+    expect(await options()).toMatchObject({ data: { pdfWords: false } });
+    const response = await f.post(path, body);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "NATIVE_PDF_NO_READER" });
+    available.mockReturnValue(true);
+    expect(await options()).toMatchObject({ data: { pdfWords: true } });
+    const words = { text: "Grüße", pages: 1, read: 1 };
+    const read = vi.spyOn(reader, "pdfWords").mockResolvedValue(words);
+    const ok = await f.post(path, body);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ data: words });
+    expect(read).toHaveBeenCalledWith(bytes);
+    expect(f.service.start).not.toHaveBeenCalled();
+  });
+
+  test("gives a reason in words and offers a scan as pictures only when asked", async () => {
+    const reader = await import("../src/documents/pdfWords.js"), f = await fixture();
+    vi.spyOn(reader, "readsPdfHere").mockReturnValue(true);
+    const invalid = await f.post(path, { data: Buffer.from("letter").toString("base64") });
+    expect(invalid.status).toBe(422);
+    expect(await invalid.json()).toMatchObject({ code: "NATIVE_PDF_UNREADABLE", error: "This file is not a PDF." });
+    const error = "This PDF holds no words.", pages = { pages: 2, read: 1, pictures: ["AQID"] };
+    vi.spyOn(reader, "pdfWords").mockRejectedValue(new reader.PdfProblem(error, true));
+    const images = vi.spyOn(reader, "pdfPages").mockResolvedValue(pages);
+    const scan = await f.post(path, body);
+    expect(scan.status).toBe(422);
+    expect(await scan.json()).toMatchObject({ code: "NATIVE_PDF_NO_WORDS", error });
+    expect(images).not.toHaveBeenCalled();
+    const asPictures = await f.post(path, { ...body, pictures: true });
+    expect(asPictures.status).toBe(200);
+    expect(await asPictures.json()).toMatchObject({ data: pages });
+    expect(images).toHaveBeenCalledWith(bytes);
+    images.mockRejectedValueOnce(new Error("no picture"));
+    expect(await (await f.post(path, { ...body, pictures: true })).json()).toMatchObject({ code: "NATIVE_PDF_NO_WORDS", error });
+  });
+});
+
 test("the memory of a chat gives the same advice as the terminal for its own local AI", async () => {
   const memory = await import("../src/studio/nativeTaskMemory.js");
   const { littleRoom, rememberOne } = await import("../src/llm/modelAbilities.js");

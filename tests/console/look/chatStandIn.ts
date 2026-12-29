@@ -425,7 +425,7 @@ export class ChatStandIn {
     const inputFor = (name: string) => this.pdfWords && ["anthropic", "gemini", "openai-responses"].includes(name)
       ? { ...input, imageMimeTypes: ["image/png", "image/jpeg", "application/pdf"] } : input;
     const provider = (name: string) => ({
-      id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input: inputFor(name) }),
+      id: name, address: (this.settings.shared["ai.addresses"] as Record<string, string> | undefined)?.[name], web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input: inputFor(name) }),
       ...(this.providerModels[name] && { models: this.providerModels[name] }),
       credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(keyCompany(name)), source: null }
     });

@@ -7,6 +7,7 @@ import { folderState } from "../src/workspaces/knownFolders.js";
 import { registerSettingHistoryCommands } from "../src/cli-setting-history-commands.js";
 import { registerTakeOutCommands } from "../src/cli-take-out-commands.js";
 import { registerEvidenceSummaryCommands } from "../src/cli-evidence-summary-commands.js";
+import { createZipArchive } from "../src/evidence/zip.js";
 import { registerOldChatsCommands } from "../src/cli-old-chats-commands.js";
 import { registerSurfaceCommands } from "../src/cli-surface-commands.js";
 import { surfaces } from "../src/setup/chat-commands/surfaces.js";
@@ -56,7 +57,10 @@ vi.mock("../src/evidence/daysPage.js", () => ({ daysPage: () => "<html>summary</
 vi.mock("../src/evidence/daysSummary.js", () => ({ daysSummary: io.days }));
 vi.mock("../src/you/personalFile.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/you/personalFile.js")>(), THIS_COMPUTER: "terminal" }));
-vi.mock("../src/console/assets/oldChats/read.js", () => ({ PROGRAMS: { pi: "Pi" }, readOldChats: io.read }));
+vi.mock("../src/console/assets/oldChats/read.js", async importOriginal => {
+  const original = await importOriginal<typeof import("../src/console/assets/oldChats/read.js")>();
+  return { ...original, readOldChats: io.read.mockImplementation(original.readOldChats) };
+});
 vi.mock("../src/studio/oldChats.js", () => ({
   bringOldChats: io.bring,
   deleteOldChats: io.del,
@@ -280,6 +284,20 @@ test("chat cards send counts to the AI, run simple steps and reserve interactive
   await score.run("", chat);
   expect(lines.at(-1)).toBe("Nothing was started.");
   expect(io.open).toHaveBeenCalledOnce();
+});
+
+test.each(["a ZIP", "a folder"])("sessions bring reads Claude chats from %s", async kind => {
+  const text = JSON.stringify([{ uuid: "letter", name: "Letters", chat_messages: [{ sender: "human", text: "Hello" }] }]);
+  const file = join(workspace, "x.zip");
+  writeFileSync(file, createZipArchive([{ path: "conversations.json", bytes: Buffer.from(text) }]));
+  const { readOldChats } = await vi.importActual<typeof import("../src/console/assets/oldChats/read.js")>("../src/console/assets/oldChats/read.js");
+  io.read.mockImplementationOnce(readOldChats);
+  if (kind === "a folder") writeFileSync(join(workspace, "unfinished.zip"), "partial");
+  const out = await run("sessions", "bring", kind === "a folder" ? workspace : file, "--yes");
+  if (kind === "a folder") expect(out).toContain("unfinished.zip: AMC cannot open this ZIP file");
+  expect(out).toContain("Letters · Claude");
+  expect(out).toContain("1 chat came over");
+  expect(io.bring).toHaveBeenCalledWith("pat", [expect.objectContaining({ source: "letter", turns: [{ who: "you", text: "Hello" }] })], { workspace });
 });
 
 async function chooseStep(surface: string, step: { command?: string; page?: string; run?: string }, facts: { label: string; value: string }[] = [], stdout = "Details") {

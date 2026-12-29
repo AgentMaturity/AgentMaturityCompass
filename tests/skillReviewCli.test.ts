@@ -288,6 +288,26 @@ describe("plugins", () => {
     expect(() => readClaudePluginManifest(linked)).toThrow();
   });
 
+  it("keeps a local plugin's skills waiting through a switch off and on, and leaves its files at removal", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    person.answer = null;
+    const root = plugin("writing", {});
+    const notes = skill(join(root, "skills"), "notes", "Take notes", "Keep the short version.");
+    expect(await amc("skills", "add-plugin", root)).toContain("Added plugin writing");
+    expect(await amc("skills", "plugins")).toContain("writing: on · 0 skills work, 1 waits");
+    expect(await amc("skills", "inbox")).toContain("writing:notes waits for your yes");
+    expect(await amc("skills", "plugin", "off", "writing")).toContain("writing is off.");
+    expect(await amc("skills", "plugins")).toContain("writing: switched off");
+    expect(await amc("skills", "inbox")).toBe("No skill waits for you.");
+    expect(await amc("skills", "plugin", "on", "writing")).toContain("writing is on again.");
+    expect(await amc("skills", "inbox")).toContain("writing:notes waits for your yes");
+    expect(await amc("skills", "plugin", "remove", "writing")).toContain("writing is removed.");
+    expect(JSON.parse(await amc("skills", "plugins", "--json"))).toEqual({ plugins: [] });
+    expect(existsSync(join(notes, "SKILL.md"))).toBe(true);
+  });
+
   it("a plugin can be listed, paused and removed while its skill waits for review", async () => {
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -398,5 +418,114 @@ describe("amc import --skills-and-settings", () => {
     await amc("import", workspace, "--write");
     expect(err.join("\n")).toMatch(/--write goes with --skills-and-settings/);
     expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("amc skills review without a name", () => {
+  beforeEach(async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-review-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-review-fixture");
+    person.asked.length = 0;
+    person.answer = null;
+    vi.spyOn(await import("../src/vault/operatorContext.js"), "interactiveOperator").mockReturnValue({ ok: true });
+  });
+  const add = (name: string) => skill(join(claude, "skills"), name, "Write a note", `Write about ${name}.`);
+  const answers = async () => vi.spyOn(await import("../src/setup/codingAdoption.js"), "readTypedLine").mockResolvedValue(null);
+  const decisions = () => {
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      return ledger.getAllEvents().filter(event => event.meta_json.includes("SKILL_DECIDED")).map(event => JSON.parse(event.payload_inline!) as { skill: string; textOpened: boolean });
+    } finally { ledger.close(); }
+  };
+
+  it("takes one passphrase for the yeses before q and records which texts it showed in full", async () => {
+    add("birds");
+    writeFileSync(join(add("boats"), "notes.txt"), "A separate note.");
+    for (const name of ["cars", "dogs", "trees"]) add(name);
+    const ask = (await answers()).mockResolvedValueOnce("y").mockResolvedValueOnce("yes").mockResolvedValueOnce("n").mockResolvedValueOnce("q");
+    const said = await amc("skills", "review");
+    expect(said).toContain("AMC did not show 1 more file: notes.txt.");
+    expect(said).not.toContain("Write about trees.");
+    expect(said).toContain("Accepted: birds, boats.");
+    expect(ask).toHaveBeenCalledTimes(4);
+    expect(person.asked).toEqual([""]);
+    expect(held().map(entry => entry.name)).toEqual(["cars", "dogs", "trees"]);
+    expect(decisions().map(({ skill, textOpened }) => [skill, textOpened])).toEqual([["birds", true], ["boats", false]]);
+  });
+
+  it("sets a quarantined skill aside for its own review and asks for no passphrase after a no", async () => {
+    writeFileSync(join(add("birds"), "picture.bin"), Buffer.from([0, 255, 254, 0]));
+    add("boats");
+    const ask = (await answers()).mockResolvedValueOnce("no");
+    const said = await amc("skills", "review");
+    expect(said).toContain("Read it alone and decide: amc skills review birds");
+    expect(ask.mock.calls.map(([prompt]) => prompt)).toEqual([expect.stringContaining("use boats?")]);
+    expect([person.asked, decisions()]).toEqual([[], []]);
+  });
+
+  it("records only the version that still matches after the last question", async () => {
+    const birds = add("birds");
+    add("boats");
+    (await answers()).mockResolvedValueOnce("y").mockImplementationOnce(async () => {
+      writeFileSync(join(birds, "more.md"), "A note added later.");
+      return "y";
+    });
+    expect(await amc("skills", "review")).toContain("Accepted: boats.");
+    expect(err.join()).toContain("birds changed meanwhile");
+    expect(held().map(entry => entry.name)).toEqual(["birds"]);
+    expect(decisions().map(entry => entry.skill)).toEqual(["boats"]);
+  });
+
+  it("lists a pi prompt without asking in JSON and asks for it by name when the person opens it", async () => {
+    const home = join(base, "home"), prompts = join(home, ".pi", "agent", "prompts");
+    vi.stubEnv("HOME", home);
+    mkdirSync(prompts, { recursive: true });
+    writeFileSync(join(prompts, "notes.md"), "Keep the short version of $1.");
+    const ask = await answers();
+    expect(await amc("skills", "inbox")).toContain("notes waits for your yes. [~/.pi/agent/prompts/notes.md]");
+    expect(JSON.parse(await amc("skills", "review", "--json"))).toMatchObject({ skills: [{ name: "notes", state: "unreviewed", scope: "pi-home" }] });
+    expect(JSON.parse(await amc("skills", "review", "notes", "--json"))).toMatchObject({ files: [{ path: "notes.md" }] });
+    expect(ask).not.toHaveBeenCalled();
+    ask.mockResolvedValueOnce("later").mockResolvedValueOnce("yes");
+    expect(await amc("skills", "review", "notes")).toContain("Accepted: notes.");
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(await amc("skills", "list")).toContain("notes works, you accepted it");
+    expect(await amc("skills", "review")).toBe("No skill waits for you.");
+    expect(decisions()).toEqual([expect.objectContaining({ skill: "notes", textOpened: true })]);
+  });
+
+  it("a pipe lists the waiting skills and gives the digest for one, without asking for a yes", async () => {
+    vi.mocked((await import("../src/vault/operatorContext.js")).interactiveOperator).mockReturnValue({ ok: false, reason: "no-tty" });
+    const ask = await answers();
+    add("birds");
+    add("boats");
+    const list = await amc("skills", "review");
+    expect(list).toContain("2 wait for you.");
+    expect(list).not.toContain("Write about birds.");
+    const digest = held().find(one => one.name === "birds")!.governance.treeSha256!;
+    const shown = await amc("skills", "review", "birds");
+    expect(shown).toContain("Write about birds.");
+    expect(shown).toContain("amc skills review birds --accept " + digest);
+    expect(ask).not.toHaveBeenCalled();
+    expect([person.asked, decisions()]).toEqual([[], []]);
+  });
+
+  it("requires both the name and the current version to stop one waiting skill", async () => {
+    const file = add("birds");
+    const digest = held()[0]!.governance.treeSha256!;
+    await amc("skills", "review", "--reject", digest);
+    expect(err.join()).toContain("Name the skill");
+    await amc("skills", "review", "birds", "--reject", digest, "--accept", digest);
+    expect(err.join()).toContain("Give --accept or --reject, not both.");
+    writeFileSync(join(file, "notes.md"), "A new note.");
+    await amc("skills", "review", "birds", "--reject", digest);
+    expect(err.join()).toContain("not this skill's current digest");
+    expect(person.asked).toEqual([]);
+    const current = held()[0]!.governance.treeSha256!;
+    expect(await amc("skills", "review", "birds", "--reject", current)).toContain("Recorded: rejected birds at digest " + current);
+    expect(person.asked).toEqual(["reject"]);
+    expect(await amc("skills", "inbox")).toBe("No skill waits for you.");
+    expect(await amc("skills", "list")).toContain("birds was stopped.");
   });
 });

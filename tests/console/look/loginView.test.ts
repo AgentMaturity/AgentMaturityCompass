@@ -53,3 +53,9 @@ test("a company signs in without the ways of one computer, and gets its workspac
   expect(list).toContain("Paused");
   expect(render("workspaces", { workspaces: [] })).toContain("Ask your administrator to give you access");
 });
+
+test("one disclosure holds the pairing code for the password form", () => {
+  const html = render("password");
+  expect(html.match(/More ways to sign in/g)).toHaveLength(1);
+  expect(html).toMatch(/id="moreWays"[^]*name="pairingCode" form="loginForm"/);
+});

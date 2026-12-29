@@ -1,7 +1,12 @@
+import * as setupPlans from "../src/a4/planTools.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { parseToolSchemas } from "../src/llm/request/requestSources.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
@@ -313,4 +318,34 @@ describe("a child's tool evidence belongs to the child's session", () => {
     const verified = await verifyLedgerIntegrity(dir);
     expect(verified.chain.errors, verified.chain.errors.join("; ")).toEqual([]);
   });
+});
+
+it("a helper gets the tools in the Setup of the agent that sent it", async () => {
+  const dir = workspace();
+  initToolsConfig(dir, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY" }, { name: "glob", actionClass: "READ_ONLY" }
+  ] } });
+  const parent = new SessionService(dir);
+  parent.open({ agentId: "payments-agent", harnessVersion: "3.2.0", compositionDigest: "c", policyDigest: "p" });
+  const plan = vi.spyOn(setupPlans, "planTools").mockImplementation((_, id) => id === "payments-agent" ? ["glob"] : null);
+  try {
+    const result = await spawnSubagent({
+      workspace: dir, parent: rootIdentity("payments-agent"), request: { runAs: "researcher", goal: "List files" },
+      session: { recordLoopEvent: event => parent.recordLoopEvent(event), recordProjectedEvidence: () => null },
+      runner: runnerFor(dir, [textStep("Ready.")]), mintSessionId: () => "child-plan"
+    });
+    expect(result.ok, result.ok ? "" : result.reason).toBe(true);
+    expect(plan).toHaveBeenCalledWith(dir, "payments-agent");
+  } finally {
+    parent.close({ reason: "completed" });
+    plan.mockRestore();
+  }
+  const ledger = openLedger(dir, { readonly: true });
+  try {
+    const row = ledger.getAllEvents().find(event => event.session_id === "child-plan" && event.event_type === "request/tools");
+    expect(row).toBeDefined();
+    const payload = readEventPayload(dir, row!);
+    if (payload.status !== "ok") throw new Error(payload.status);
+    expect(parseToolSchemas(payload.bytes)?.map(tool => tool.name)).toEqual(["glob"]);
+  } finally { ledger.close(); }
 });

@@ -1,6 +1,12 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fence } from "./helpers/mockFence.js";
+import { startingKind } from "../src/mcp/mcpLook.js";
+import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
+import { rulesNow } from "../src/rules/commandsOn.js";
+import { ownYesHere, programToSign, programYesOn, programYesViews } from "../src/rules/programYes.js";
 import { agentCall, OWNER_ONE, OWNER_TWO, STARTED_IT, switchOn, type Voter } from "./helpers/agentCall.js";
 import { everything, folder, PASSWORD as password, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { callRoute } from "./helpers/routeCall.js";
@@ -157,3 +163,64 @@ test("a second person joins, and AMC asks until an owner answers", async () => {
   await sign(dir, { ownYes: "on" });
   expect((await run(dir, [STARTED_IT])).outcome).toBe("OK");
 }, 90_000);
+
+const programName = nativeMcpToolName("notes", "edit");
+function withNotes(fingerprint: string) {
+  const { tools } = startingToolsConfig();
+  const notes = { name: programName, actionClass: "WRITE_HIGH" as const, context: { kind: "mcp" as const, server: { id: "notes", name: "notes", configSha256: fingerprint } } };
+  return { tools: { ...tools, allowedTools: [...tools.allowedTools, notes] } };
+}
+const forNotes = { ownYes: "on", program: "notes" };
+async function notesFolder() {
+  const dir = folder(withNotes("a".repeat(64)));
+  initUsersConfig({ workspace: dir, username: STARTED_IT.userId, password });
+  expect(programToSign(dir, programName)).toEqual({ id: "notes", kind: `mcp:notes:${"a".repeat(64)}` });
+  expect(ownYesHere(dir, programName)).toBe(false);
+  await sign(dir, forNotes);
+  expect(ownYesHere(dir, programName)).toBe(true);
+  expect(programToSign(dir, programName)).toBeNull();
+  return dir;
+}
+
+test("a new review of notes needs a new signature even when the tool has the same name", async () => {
+  const dir = await notesFolder(), { initToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+  expect((await view(dir)).programs).toEqual([{ id: "notes", on: true, refusal: null }]);
+  expect((await press(dir, { ...forNotes, program: "other" })).code).toBe("NOT_POSSIBLE");
+  initToolsConfig(dir, withNotes("b".repeat(64)));
+  expect(ownYesHere(dir, programName)).toBe(false);
+  expect((await view(dir)).programs).toEqual([{ id: "notes", on: false, refusal: null }]);
+  await sign(dir, forNotes);
+  expect(ownYesHere(dir, programName)).toBe(true);
+  expect(loadVerifiedApprovalPolicy(dir).policy!.approvalPolicy.actionClasses.WRITE_HIGH!.ownYesFor).toEqual([`mcp:notes:${"b".repeat(64)}`]);
+});
+
+test("when a second approver joins, notes needs two people again on the page and in a chat", async () => {
+  const dir = await notesFolder();
+  addUser({ workspace: dir, username: "cleo", roles: ["APPROVER"], password });
+  expect(ownYesHere(dir, programName)).toBe(false);
+  expect((await view(dir)).programs).toEqual([{ id: "notes", on: true, refusal: "Two people work here, so two have to say yes." }]);
+  await sign(dir, { ...forNotes, ownYes: "two" });
+  expect(programToSign(dir, programName)).toBeNull();
+  expect(await press(dir, forNotes)).toMatchObject({ code: "NOT_POSSIBLE", error: "Two people work here, so two have to say yes." });
+});
+
+test("an organisation or regulated work ends the own yes for a program", async () => {
+  const dir = await notesFolder(), rules = rulesNow(dir), list = withNotes("a".repeat(64)), tool = list.tools.allowedTools.at(-1)!;
+  const managed = { ...rules, organisation: { state: "refused" as const, reason: "Organisation rules could not be read." } };
+  expect(programYesOn(rules, tool)).toBe(true);
+  expect(programYesOn(managed, tool)).toBe(false);
+  expect(programYesViews(managed, list)[0]!.refusal).toContain("Your organisation has rules here");
+  mkdirSync(join(dir, "amc-control-plans", "regulated-starter"), { recursive: true });
+  expect(ownYesHere(dir, programName)).toBe(false);
+  expect((await view(dir)).programs[0]!.refusal).toContain("regulated work");
+});
+
+test("a tool that says it deletes starts with the careful kind even for a person working alone", () => {
+  const dir = folder();
+  initUsersConfig({ workspace: dir, username: STARTED_IT.userId, password });
+  const starts = startingKind(dir);
+  expect(starts({ annotations: null })).toBe("WRITE_LOW");
+  expect(starts({ annotations: { destructiveHint: true } })).toBe("WRITE_HIGH");
+  addUser({ workspace: dir, username: "cleo", roles: ["APPROVER"], password });
+  expect(startingKind(dir)({ annotations: null })).toBe("WRITE_HIGH");
+});

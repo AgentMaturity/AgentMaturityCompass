@@ -492,6 +492,62 @@ describe("a yes for the whole chat", () => {
     expect([LIST, END].map(isNativeStudioPath)).toEqual([true, true]);
     expect(resolveApiRolePolicy(END, "POST").roles).toContain("VIEWER");
   }, 120_000);
+
+  it("the offer for a script covers commands in this chat, including later lines", async () => {
+    writeFileSync(join(workspace, "check.sh"), "pwd\n");
+    const { typing, choices, logs } = terminal();
+    const first = await step({ command: "sh check.sh" }, { person: typing("ry") });
+    expect(choices[0]).toContain("r");
+    expect(choices[0]).not.toContain("f");
+    expect(choices[0]).not.toContain("a");
+    expect(logs.join(" ")).toContain("also as one of several in a line");
+    const next = await step({ command: "pwd && sh check.sh" }, { chat: first.chat });
+    expect(next.asked).toBe(0);
+    expect(decisionsOf(next.last)[0]?.standing?.record).toBe(listStandingYes(workspace)[0]?.standingId);
+    expect((await step({ command: "pwd && rm notes.txt" }, { chat: first.chat })).asked).toBe(1);
+  }, 120_000);
+
+  for (const covers of ["step", "small-changes", "commands"] as const) {
+    it.each(["agent", "folder"])("the first question explains the end of " + covers + " under new %s rules", async kind => {
+      const first = covers === "step" ? await begin() : covers === "commands" ? await step(TEST, { person: terminal().typing("ry") })
+        : await use("fs.write", { path: "notes.txt", content: "some words" }, { person: request => answer(request, "small-changes") });
+      const [held] = standingYesNow(workspace, first.chat);
+      expect(held?.record.covers).toBe(covers);
+      const asked = askedStep(workspace, first.last)!;
+      const why = (id: string, sessionId = first.chat) =>
+        whyAgain(workspace, { ...first.last, approvalRequestId: id }, { ...asked, sessionId });
+      expect(why("original")).toBeNull();
+
+      if (kind === "folder") {
+        const rows = sessions.readNativeSessionEvents(workspace, first.chat);
+        for (const [sessionId, relation] of [
+          ["copy", { parentSession: { sessionId: first.chat } }],
+          ["short", { auditType: "HANDOFF_NOTE_ATTACHED", parentSessionId: first.chat }]
+        ] as const) {
+          const source = vi.spyOn(sessions, "readNativeSessionEvents").mockImplementation((_dir, id) =>
+            id === sessionId ? [{ ...rows[0]!, event_type: sessionId === "copy" ? "session/open" : "audit", meta_json: JSON.stringify(relation) }, ...rows] : rows);
+          expect(why("first", sessionId)).toBe("The new chat asks again.");
+          expect(why("first", sessionId)).toBe("The new chat asks again.");
+          expect(why("next", sessionId)).toBeNull();
+          source.mockRestore();
+        }
+        const { initActionPolicy, loadActionPolicy } = await import("../src/governor/actionPolicyEngine.js");
+        const policy = loadActionPolicy(workspace);
+        initActionPolicy(workspace, { ...policy, actions: policy.actions.map(rule =>
+          rule.actionClass === "READ_ONLY" ? { ...rule, sensitive: !rule.sensitive } : rule) });
+      } else {
+        const { saveAgentRules } = await import("../src/governor/agentRulesSave.js");
+        await saveAgentRules({ workspace, checkOwner: () => undefined, ownerId: "ada", expected: null,
+          wish: { agentId: first.last.agentId, actions: {}, dailyLimits: { WRITE_LOW: 10 }, folder: null } });
+      }
+      expect(standingYesNow(workspace, first.chat)).toEqual([]);
+      expect(whyAgain(workspace, first.last, { ...asked, mayStand: false })).toBeNull();
+      expect(whyAgain(workspace, { ...first.last, agentId: "reader" }, asked)).toBeNull();
+      expect(why("first")).toBe("The rules of this folder changed, so AMC asks again.");
+      expect(why("first")).toBe("The rules of this folder changed, so AMC asks again.");
+      expect(why("next")).toBeNull();
+    }, 120_000);
+  }
 });
 
 it("a signed change to the House rules asks about the same command again", async () => {
@@ -647,3 +703,33 @@ it("explains which commands need a fresh answer in every round", () => {
   writeFileSync(join(workspace, ".amc", "tools.yaml"), "unsigned");
   expect(why("npm test")).toBe(RULE);
 });
+
+it("/allowed names a folder rule beside a chat yes and explains their different ends", async () => {
+  const list = loadVerifiedToolsConfigSnapshot(workspace).config!;
+  snapshots.initToolsConfig(workspace, { ...list, tools: { ...list.tools, version: 4, allowedTools: list.tools.allowedTools.map(tool =>
+    tool.name === "bash" ? { ...tool, questions: { skip: ["npm run build"] } } : tool) } });
+  const lines: string[] = [], say = (words: string) => { lines.push(words); };
+  const show = async (sessionId: string | null, mode = "default", tools = "workspace", words = "") => {
+    lines.length = 0;
+    await allowed.run(words, { workspace, sessionId, tools, own: { asking: { mode } }, say, log: say } as unknown as ChatCommandView);
+    return lines.join("\n");
+  };
+  const rule = "The rules of this folder let these run without a question: npm run build. /rules shows and changes them.";
+  const empty = "Nothing runs without a question in this chat.";
+  expect(await show(null)).toBe("You allowed nothing for this chat alone.\n" + rule);
+  expect(await show(null, "untrusted")).toBe(empty);
+  expect(await show(null, "default", "none")).toBe(empty);
+  const { chat, last } = await begin(), asked = askedStep(workspace, last)!;
+  const both = await show(chat);
+  expect(both).toContain("1. npm test");
+  expect(both).toContain(rule);
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + STANDING_YES_MS });
+  expect(await show(chat)).toBe("You allowed nothing for this chat alone.\n" + rule);
+  expect(whyAgain(workspace, last, asked)).toBeNull();
+  vi.useRealTimers();
+  expect(await show(chat, "default", "workspace", "end 1")).toBe("AMC asks again.");
+  expect(await show(chat)).toBe("You allowed nothing for this chat alone.\n" + rule);
+  writeFileSync(join(workspace, ".amc", "tools.yaml"), "tools: broken\n");
+  expect(await show(chat)).toBe(empty);
+  expect(whyAgain(workspace, last, asked)).toBeNull();
+}, 120_000);

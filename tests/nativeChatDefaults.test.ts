@@ -1,9 +1,12 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lookupModelPrice } from "../src/product/modelPricing.js";
-import { chatApprovalMode, chatDefaults } from "../src/setup/nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, startNotes, toldInChat } from "../src/setup/nativeChatDefaults.js";
+import { changeSettings } from "../src/settings/settingsStore.js";
+import { THIS_COMPUTER } from "../src/you/personalFile.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { actionPolicyState } from "../src/tools/guards/actionPolicyGuard.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -57,4 +60,39 @@ describe("native chat defaults", () => {
     expect(chatApprovalMode({ approvalMode: "accept-edits" }, noFlag)).toBe("accept-edits");
     expect(chatApprovalMode({ approveTools: "WRITE_LOW" }, noFlag)).toBeUndefined();
   });
+});
+
+function firstChat() {
+  clearAgentMarkersForTest();
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-first-chat-")));
+  dirs.push(home);
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("AMC_HOME", join(home, "amc-home"));
+  vi.stubEnv("AMC_CLAUDE_HOME", join(home, ".claude"));
+  const ws = workspace(null);
+  const notes = () => startNotes(ws, "workspace", toldInChat(ws, "default", null, false)).filter(line => line.includes("amc bring"));
+  return { home, ws, notes };
+}
+
+it("mentions pi before the first answer when tips are on and the folder exists", () => {
+  const { home, ws, notes } = firstChat();
+  expect(notes()).toEqual([]);
+  mkdirSync(join(home, ".pi"));
+  expect(notes()).toEqual([expect.stringContaining("You have things of pi")]);
+  changeSettings(THIS_COMPUTER, { "start.tips": false }, { workspace: ws });
+  expect(notes()).toEqual([]);
+  changeSettings(THIS_COMPUTER, { "start.tips": true }, { workspace: ws });
+  expect(notes()).toHaveLength(1);
+  mkdirSync(join(home, "amc-home", "chat-sessions"), { recursive: true });
+  expect(notes()).toEqual([]);
+});
+
+it("the note about hooks takes the place of the tip about pi", () => {
+  const { home, notes } = firstChat();
+  mkdirSync(join(home, ".pi"));
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ hooks: {
+    PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo ready" }] }]
+  } }));
+  expect(notes()).toEqual([expect.stringContaining("1 hook of Claude Code does not run")]);
 });
