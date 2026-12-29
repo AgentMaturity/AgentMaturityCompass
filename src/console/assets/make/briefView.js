@@ -24,7 +24,7 @@ const oneMore = ({ hint }, at) => html`<div class="m-more"><input type="text" id
   btn("Add", { act: "more" })}</div>`;
 
 const fields = (state) => html`<div class="m-choice"><p id="m-field-name">Which field is it for?</p><div class="pills" role="group" aria-labelledby="m-field-name">${
-  FIELDS.map(([field, name]) => pill("field", field, name, state.field === field, field))}</div></div>`;
+  FIELDS.map(([field, name]) => pill("field", field, name, state.field === field, field))}</div><p class="small soft">It says which rules AMC looks at. If none fits, choose Technology.</p></div>`;
 /** Up to four ideas from AMC's own list, each of another field, and a way to all of them. */
 function ideas(state) {
   if (state.project) return ""; // a change of the job sends neither the field nor the risk
