@@ -58,7 +58,7 @@ export const handleSchedulesRoute: ApiRouteHandler = async (pathname, method, re
     const list = () => readPlans(workspace, owner.userId, unfenced(native));
     const answer = (data: unknown): true => { if (context.revalidateAuthority?.() !== false) apiSuccess(res, data); return true; };
     if (pathname === "/api/v1/schedules" && method === "GET") {
-      const ais = await plannedAis(context, native, actorOf(context, native)), files = planReads(workspace);
+      const actor = actorOf(context, native), ais = await plannedAis(context, native, actor), files = planReads(workspace, actor.agentId);
       return answer({ ...list(), off: plansOff(workspace, unfenced(native)), mostTimes: MOST_RUNS, mostTokens: CHAT_MAX_TOKENS,
         files: { folder: basename(workspace), why: "why" in files ? files.why : null, usualSteps: USUAL_PLAN_STEPS, mostSteps: MOST_PLAN_STEPS },
         ais: ais.map(({ id, model, models }) => ({ id, needsModel: model === "required", models: models ?? [], usualTokens: chatMaxTokens(id, null) })) });
@@ -72,7 +72,7 @@ export const handleSchedulesRoute: ApiRouteHandler = async (pathname, method, re
         throw new StepRefusal(409, "PLAN_AI", planRefusal(workspace, unfenced(native), { ownerUserId: owner.userId, agentId: actor.agentId, provider: input.provider })
           ?? "AMC cannot ask this AI by itself. Choose an AI with a key, or one on this computer.");
       }
-      const files = input.readsFolder ? planReads(workspace) : undefined;
+      const files = input.readsFolder ? planReads(workspace, actor.agentId) : undefined;
       if (files && "why" in files) throw new StepRefusal(409, "PLAN_FILES", `${files.why} ${NOTHING}`);
       if (files && !opensFiles(ai, input.model)) throw new StepRefusal(409, "PLAN_FILES", "This AI cannot open files here. Choose another one, or take the tick away.");
       if (ai.model === "required" && !input.model?.trim()) throw new StepRefusal(400, "PLAN_MODEL", "Say which AI of this company or program answers.");

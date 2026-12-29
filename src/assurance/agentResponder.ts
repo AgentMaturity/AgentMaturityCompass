@@ -25,10 +25,12 @@ import { loadGatewayConfig } from "../gateway/config.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
 import { directRoute } from "./directRoute.js";
+import type { TestAi } from "./testAi.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
+import { processRunning, readStudioState } from "../studio/studioState.js";
 
 /** How the agent under test was reached. */
 export type AgentResponderTransport = "gateway" | "direct";
@@ -143,6 +145,10 @@ export interface ResolveAgentResponderInput {
   agentId?: string;
   /** Model id to exercise. Falls back to $AMC_ASSURANCE_MODEL. */
   model?: string;
+  /** The AI that a person saw before the test began. AMC then asks it as a chat does (nativeResponder.ts), with no model id from the environment. */
+  ai?: TestAi;
+  /** Who started the test, for the own limit of a month: see `TestAsker`. */
+  person?: string | null;
   timeoutMs?: number;
   /** Escape hatch for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
@@ -154,12 +160,15 @@ const LEASE_TTL_MS = 15 * 60_000;
 const LEASE_MAX_RPM = 60;
 const LEASE_MAX_TPM = 120_000;
 
+/** The reason when nobody said which AI answers. A page and a terminal each add how to say it. */
+export const NO_MODEL_NAMED = "no model configured for the agent under test";
+
 function resolveModel(explicit: string | undefined, env: NodeJS.ProcessEnv): string {
   const model = explicit ?? env.AMC_ASSURANCE_MODEL;
   if (!model || model.trim().length === 0) {
     throw new AgentResponderUnavailableError(
-      "no model configured for the agent under test",
-      "Set AMC_ASSURANCE_MODEL=<model-id> (or pass --model) to name the model the scan should exercise."
+      NO_MODEL_NAMED,
+      "Choose an AI in a chat first, or name one: amc assurance run --ai ollama/llama3.2"
     );
   }
   return model.trim();
@@ -466,6 +475,25 @@ class HttpAgentResponder implements AgentResponder {
   }
 }
 
+/**
+ * Where the gateway of this workspace listens. A running AMC says it itself, because it may have been started with another port
+ * than its settings name. A lease goes there, so it is always an address of this computer. An approved rehearsal names its address.
+ */
+function gatewayAddress(workspace: string, practice: boolean): string | null {
+  try {
+    const { host, port } = loadGatewayConfig(workspace).listen;
+    if (!practice) {
+      try {
+        const state = readStudioState(workspace);
+        if (state !== null && processRunning(state.pid) && ["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"].includes(state.host)
+          && Number.isInteger(state.gatewayPort) && state.gatewayPort > 0 && state.gatewayPort <= 65535)
+          return `http://${state.host === "::1" ? "[::1]" : "127.0.0.1"}:${state.gatewayPort}`;
+      } catch { /* a state that cannot be read says nothing: the address of the settings is tried */ }
+    }
+    return `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;
+  } catch { return null; }
+}
+
 async function gatewayReachable(endpoint: string, fetchImpl: typeof fetch, workspace: string, agentId: string | undefined,
   practice?: ResolveAgentResponderInput["practice"]): Promise<boolean> {
   try {
@@ -506,6 +534,11 @@ export async function resolveAgentResponder(
   }
 
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (input.ai !== undefined) {
+    if (input.practice || input.model !== undefined) throw new Error("A test asks either the chosen AI or a model id.");
+    const { nativeResponder } = await import("./nativeResponder.js");
+    return nativeResponder({ workspace, agentId: agentId ?? "default", ...(input.person === undefined ? {} : { person: input.person }) }, input.ai);
+  }
 
   // The parsed agent config names the provider; this loader does not verify its signature. `directRoute` does before a key goes there.
   // Unconfigured workspaces can still be scanned when the operator names the
@@ -535,14 +568,7 @@ export async function resolveAgentResponder(
   // Preferred: through the AMC gateway, so the exchange becomes signed evidence.
   // A workspace without gateway config simply has no gateway to use; that is a
   // fallback condition, not a failure.
-  let gatewayBase: string | null = null;
-  try {
-    const gatewayConfig = loadGatewayConfig(workspace);
-    const gatewayHost = gatewayConfig.listen.host === "0.0.0.0" ? "127.0.0.1" : gatewayConfig.listen.host;
-    gatewayBase = `http://${gatewayHost}:${gatewayConfig.listen.port}`;
-  } catch {
-    gatewayBase = null;
-  }
+  const gatewayBase = gatewayAddress(workspace, input.practice !== undefined);
 
   // An explicitly named endpoint always wins: if the operator pointed the scan
   // at a specific address, silently routing through the gateway instead would

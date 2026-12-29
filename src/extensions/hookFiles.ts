@@ -1,5 +1,8 @@
 import { lstatSync } from "node:fs";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
+import { nameInFolder } from "../toolhub/copyPlaces.js";
+import { FOLDER_TOOL } from "../toolhub/folderFields.js";
+import { openFoldersNow } from "../toolhub/openFolders.js";
 import { eachFile } from "../tools/builtin/fileApproval.js";
 import { readRegularFile } from "../tools/builtin/fsRegularFile.js";
 import { insideWorkspace, insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
@@ -12,35 +15,52 @@ import { sha256Hex } from "../utils/hash.js";
  *
  * BEFORE A CALL a hook may be a guard, so it gets every file that the call names, also one that is not there yet and both
  * ends of a move, each at the place that the tool would open. A name that cannot stand on a line refuses the call. A call
- * whose files cannot be told goes without the variable; the tool resolves the same way and refuses it.
+ * whose files cannot be told goes without the variable; the tool resolves the same way and refuses it. A search also names
+ * the files that it is limited to, and a file in the copy that a chat works in has its name in the folder beside its place.
+ * What `folder_read` opens lies outside. It is one whole path too, with `/./` where the opened folder ends.
  *
  * AFTER A CALL a hook may change what it gets, with the person's rights and outside the fence. It gets only what the call
  * wrote: usual files inside the folder with no link on the way, looked at again right before each hook.
  */
 const WRITES: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
-const NAMES_ONE: ReadonlySet<string> = new Set(["fs.read", "ls", "glob", "grep"]);
+/** Without a path these three look through the whole folder. */
+const SEARCHES: ReadonlySet<string> = new Set(["ls", "glob", "grep"]);
 /** Linux takes 128 KiB for one variable. */
 const ROOM = 100_000;
 const BREAK = /[\r\n]/;
 const oneLine = (paths: readonly string[]): boolean => !paths.some(path => BREAK.test(path)) && Buffer.byteLength(paths.join("\n")) <= ROOM;
 
-type Call = Pick<ToolExecution, "name" | "arguments" | "fileBoundary">;
+type Call = Pick<ToolExecution, "name" | "arguments" | "fileBoundary" | "agentId">;
 /** Their places inside the folder, or undefined when this is no call about files, or one whose files cannot be told. */
 function placesOf(workspace: string, call: Call): readonly string[] | undefined {
-  const named: string[] = [];
+  const named: string[] = [], path = SEARCHES.has(call.name) ? call.arguments.path ?? "." : call.name === "fs.read" ? call.arguments.path : undefined;
   try {
     if (WRITES.has(call.name)) eachFile({ ...call, workspace }, path => { named.push(path); });
-    else if (NAMES_ONE.has(call.name) && typeof call.arguments.path === "string") named.push(call.arguments.path);
+    else if (typeof path === "string") named.push(path);
     else return undefined;
     return [...new Set(named.map(path => insideWorkspace(workspace, path, call.fileBoundary).rel || "."))];
   } catch { return undefined; }
 }
 const full = (workspace: string, places: readonly string[]): readonly string[] => places.map(rel => `${resolve(workspace)}/${rel}`);
 
+/** The files that a search is limited to, as its call names them. Of `{a,b}` each part counts. */
+function limitedTo({ name, arguments: args }: Call): readonly string[] {
+  const names = name === "grep" ? args.include : name === "glob" ? args.pattern : undefined;
+  return typeof names === "string" ? names.split(/[{},]/).filter(Boolean) : [];
+}
+/** What `folder_read` opens. With several open folders and none named the tool itself asks for one. */
+function besideThisFolder(workspace: string, { arguments: { folder, file }, agentId }: Call): readonly string[] | undefined {
+  try {
+    const root = typeof folder === "string" ? resolve(folder) : openFoldersNow(workspace, agentId)[0]!;
+    return [`${root}/./${insideWorkspace(root, typeof file === "string" ? file : ".").rel || "."}`];
+  } catch { return undefined; }
+}
+
 export function filesBefore(workspace: string, call: Call): readonly string[] | undefined | { readonly refused: string } {
-  const places = placesOf(workspace, call);
-  if (places === undefined) return undefined;
-  const files = full(workspace, places);
+  const places = placesOf(workspace, call), named = places?.flatMap(place => [place, ...limitedTo(call).map(name => posix.join(place, name))]);
+  const files = call.name === FOLDER_TOOL ? besideThisFolder(workspace, call)
+    : named === undefined ? undefined : full(workspace, [...new Set(named.flatMap(place => [place, nameInFolder(place) ?? place]))]);
+  if (files === undefined) return undefined;
   return oneLine(files) ? files : { refused: "a file name with a line break, or too many files at once, cannot be shown to a hook" };
 }
 

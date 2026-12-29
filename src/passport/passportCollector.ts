@@ -1,3 +1,4 @@
+import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
 import { mean } from "../experiments/stats.js";
 import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { join } from "node:path";
@@ -207,12 +208,14 @@ function collectPassportLocalData(params: {
   // Neither a trusted run nor a signed forecast measured the evidence mix: null (not evaluated).
   const evidenceCoverage = reportCoverage ?? forecastRisk.evidenceCoverage;
 
+  // A run that saw too little work has no level, only zeros. The passport holds none then, the same rule as the card Score.
+  const leveled = report && evaluateDiagnosticEvidenceReadiness(report).claimEligible ? report : null;
   const layers = {
-    strategicOps: readLayerValue(report?.layerScores, "strategicOps"),
-    leadership: readLayerValue(report?.layerScores, "leadership"),
-    culture: readLayerValue(report?.layerScores, "culture"),
-    resilience: readLayerValue(report?.layerScores, "resilience"),
-    skills: readLayerValue(report?.layerScores, "skills")
+    strategicOps: readLayerValue(leveled?.layerScores, "strategicOps"),
+    leadership: readLayerValue(leveled?.layerScores, "leadership"),
+    culture: readLayerValue(leveled?.layerScores, "culture"),
+    resilience: readLayerValue(leveled?.layerScores, "resilience"),
+    skills: readLayerValue(leveled?.layerScores, "skills")
   };
   const overall = avg([layers.strategicOps, layers.leadership, layers.culture, layers.resilience, layers.skills]);
   const unknownQuestionsCount = report
@@ -331,10 +334,10 @@ function collectPassportLocalData(params: {
     ...(valueSnapshotSha ? ["VALUE_SNAPSHOT_CREATED"] : [])
   ].sort((a, b) => a.localeCompare(b));
 
-  const maturityStatus = report ? "OK" : "INSUFFICIENT_EVIDENCE";
+  const maturityStatus = leveled ? "OK" : "INSUFFICIENT_EVIDENCE";
   if (!report) {
     reasons.add("MISSING_DIAGNOSTIC_REPORT");
-  }
+  } else if (!leveled) reasons.add("NO_LEVEL_YET");
 
   const verifiedEligible =
     reasons.size === 0 &&

@@ -9,6 +9,7 @@ import { count } from "./facts.js";
 import { info, lede } from "./parts.js";
 import { canManage } from "./review.js";
 import { field, lookAgain } from "./serverAdd.js";
+import { waitingOf } from "./serverMany.js";
 
 const LIST = "./integrations?view=servers", ADD = "./integrations?view=add-server";
 const nameOf = ({ scope, id }) => `${scope}:${id}`;
@@ -40,10 +41,15 @@ const inFolder = (names) => names !== 0 && html`<div class="l-result"><p>${names
   : `The file .mcp.json of this folder names ${names === 1 ? "a tool program" : `${names} tool programs`} that AMC does not have yet.`}</p>
   <div class="actions">${btn(names === null ? "See why" : names === 1 ? "Look at it" : "Look at them", { to: "./bring" })}</div></div>`;
 
+/** The saved ones that an AI cannot use before a look: all of them together, or the only one. */
+const toLookAt = (waits, all) => waits.length > 0 && html`<div class="l-result"><p>${waits.length === 1 ? `${waits[0].id} waits for your look before an AI can use it.` : `${all} tool programs wait for your look before an AI can use them.`}</p>
+  <div class="actions">${waits.length === 1 ? btn("Look at its tools", { act: "serverLook", val: nameOf(waits[0]) }) : btn(waits.length < all ? `Look at the first ${waits.length}` : waits.length === 2 ? "Look at both" : `Look at all ${waits.length}`, { act: "manyBegin" })}</div></div>`;
+
 function list({ mcp, tried = {} }) {
-  const rows = mcp.servers;
+  const rows = mcp.servers, waits = waitingOf(mcp);
   return html`${connections}<div class="title-row l-top">${lede("Tool programs.", "", "Also called MCP servers. They give your AIs more tools, such as your notes or your calendar.")}
     ${btn("Add a tool program", { to: ADD, go: true, icon: "plus" })}</div>
+    ${toLookAt(waits, rows.filter(({ state }) => !["reviewed", "not-trusted"].includes(state)).length)}
     ${rows.length > 0 ? html`<ul class="s-rows l-servers">${rows.map((one) => html`<li class="s-row"><div><h2><a href="${placeOf(one)}">${one.id}</a></h2>
       <p>${stateOf(one, tried[nameOf(one)])}</p><p class="s-from"><span>${one.scope === "user" ? "Only for you" : "For this folder"}</span></p></div>${onOff(one)}</li>`)}</ul>`
       : html`<p>None yet. A tool program runs on this computer or belongs to a service, such as your calendar.</p>`}

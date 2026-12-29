@@ -13,6 +13,13 @@ export function progress(project, inbox) {
   return quarter * 8 + step + (step === 0 && inbox.blockers.some(b => b.id === "ask_complete") ? 0 : 1);
 }
 
+/** Where an agent stands on its way: "Setup, step 2 of 8". One that works here has no way left that somebody waits for. */
+function wayOf(project, inbox, live) {
+  const done = progress(project, inbox);
+  if (done === null || done === 32 || !live && worksHere(inbox)) return "";
+  return `${live ? "New version · " : ""}${QUARTERS[Math.floor(done / 8)]}, step ${done % 8 + 1} of 8`;
+}
+
 function nextStep(p, inbox, me) {
   if (!p) return "";
   const blockers = inbox?.blockers ?? [];
@@ -48,7 +55,7 @@ function state(a, s) {
   if (a.pending) {
     if (a.pending.stopped) return "A request is on hold";
     if (a.pending.you === "decide") return "Waits for you";
-    if (["only_no", "decided", "no_role"].includes(a.pending.you)) return "Waits for someone else";
+    if (["only_no", "decided", "no_role"].includes(a.pending.you)) return [a.pending.canDecide].flat().length === 0 ? "Nobody can decide it yet" : "Waits for someone else";
     return "A request is open";
   }
   if (a.here) return "Works here, in Chat";
@@ -89,7 +96,7 @@ export function describe(s, row, project, inbox, requests = []) {
     stop: freeze?.incidents?.find(i => ids.includes(i.incidentId)), name: project?.name || row?.agentName || agentId,
     job: jobOf(row),
     making, field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? (making ? "On its way" : "At work"),
-    done: progress(project, inbox), next: project && s.inbox === undefined ? "Reading its next step…" : nextStep(project, inbox, s.me), pending: pending && request(pending),
+    done: progress(project, inbox), way: wayOf(project, inbox, live), next: project && s.inbox === undefined ? "Reading its next step…" : nextStep(project, inbox, s.me), pending: pending && request(pending),
     price: s.usage?.known && Array.isArray(s.usage.agent) && !price ? "No calls counted" : cost(price) };
   return { ...a, say: state(a, s) };
 }

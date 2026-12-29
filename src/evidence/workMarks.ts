@@ -1,7 +1,7 @@
 import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { budgetMeta } from "../budgets/nativeBudgetUsage.js";
 import { readerTrustFor } from "../claims/evidenceProvenance.js";
-import { agentActivity, name, NOT_AGENTS } from "./recordWords.js";
+import { agentActivity, name, NOT_AGENTS, recordType, refusedStep } from "./recordWords.js";
 import { strengthOf, type RecordStrength } from "./recordStrength.js";
 import type { EvidenceEvent } from "../types.js";
 
@@ -41,13 +41,14 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
     if (run?.trial) continue;
     const meta = budgetMeta(row);
     const activity = agentActivity(row.event_type, meta);
-    if (!activity || excludeFromLiveTraffic(row, meta)) continue;
+    const refused = refusedStep(recordType(row.event_type, meta), meta, run !== undefined);
+    if (!(activity || refused) || excludeFromLiveTraffic(row, meta)) continue;
     if (run && row.event_type === "request/header") providers.set(row.session_id, name(meta.providerId) ?? "");
     const kind = row.event_type;
     const agentId = run?.agentId ?? meta.agentId;
     if (typeof agentId !== "string" || !agentId || NOT_AGENTS.has(agentId)) continue;
     const strength = strengthOf(row, reader, providers.get(row.session_id) ?? run?.provider ?? null);
-    const mark: Mark = { kind: kind === "audit" ? activity : kind, strength, ts: row.ts, agentId, session: row.session_id, by: run ? "AMC" : "program" };
+    const mark: Mark = { kind: kind === "audit" ? activity ?? "action" : kind, strength, ts: row.ts, agentId, session: row.session_id, by: run ? "AMC" : "program", refused };
     if (run) {
       const step = kind === "audit" && meta.ownerStep && typeof meta.ownerStep === "object"
         ? meta.ownerStep as Record<string, unknown> : meta;
@@ -62,7 +63,6 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
       }
       if (kind === "tool/call") mark.action = true;
       if (kind === "tool/result") {
-        mark.refused = meta.denied === true || meta.outcome === "DENIED";
         if (meta.outcome === "TOOL_OUTCOME_UNKNOWN") mark.unknownEnd = JSON.stringify([row.session_id, meta.toolCallId]);
         mark.change = meta.outcome === "OK" && changes.has(key(meta.toolCallId)) && !simulations.has(key(meta.toolCallId));
       }
@@ -75,13 +75,12 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
         // A control decision may have only an action id. Its ledger receipt is not a separate watched run.
         mark.controlOnly = !watched;
         mark.asked = meta.decision === "ask";
-        mark.refused = meta.decision === "deny";
         mark.action = !decisions.has(call);
         decisions.add(call);
       } else if ((kind === "tool_result" || kind === "audit") && (meta.postExecutionSchemaVersion || meta.codexObservationSchemaVersion)) {
         mark.action = !decisions.has(call);
         decisions.add(call);
-      } else if (kind === "llm_response") mark.refused = meta.refusal === true;
+      }
     }
     marks.push(mark);
   }

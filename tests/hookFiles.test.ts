@@ -42,10 +42,10 @@ it("names every file of a call to a guard, also one that is not there yet, at th
   symlinkSync(at("real"), at("linked"), "dir");
   expect(filesBefore(folder, call("fs.write", { path: "new.txt", content: "" }))).toEqual([at("new.txt")]);
   expect(filesBefore(folder, call("fs.read", { path: "linked/Key.txt" }))).toEqual([at("real/Key.txt")]);
-  expect(filesBefore(folder, call("grep", { path: ".", pattern: "x" }))).toEqual([at("").replace(/\/$/, "") + "/."]);
+  for (const everywhere of [{ path: ".", pattern: "x" }, { pattern: "x" }]) expect(filesBefore(folder, call("grep", everywhere))).toEqual([at("").replace(/\/$/, "") + "/."]);
   expect(filesBefore(folder, patch("*** Add File: a.txt", "+a", "*** Delete File: b.txt", "*** Update File: c.txt", "*** Move to: d.txt", "@@", "-c", "+d"))).toEqual(["a.txt", "b.txt", "c.txt", "d.txt"].map(at));
   // A call that the tool itself refuses, or one that names no file.
-  for (const other of [call("fs.write", { path: "../out.txt", content: "" }), call("fs.write", {}), patch("nonsense"), call("bash", { command: "cat a" }), call("grep", { pattern: "x" })]) expect(filesBefore(folder, other)).toBeUndefined();
+  for (const other of [call("fs.write", { path: "../out.txt", content: "" }), call("fs.write", {}), patch("nonsense"), call("bash", { command: "cat a" })]) expect(filesBefore(folder, other)).toBeUndefined();
   expect(filesBefore(folder, call("fs.write", { path: "a\nb", content: "" }))).toHaveProperty("refused");
 });
 

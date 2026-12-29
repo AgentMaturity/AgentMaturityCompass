@@ -52,7 +52,7 @@ export function instructionNote(workspace: string): string[] {
   const above = [...(organisation === null ? [] : ["The AI also gets a text of your organisation. /instructions shows it."]),
     ...(asks ? ["The repository has instructions above this folder, and they are off. /instructions shows them."] : [])];
   if (files.length === 0 && taken.length === 0) return above.map(escapeTerminalControls);
-  if (!trusted) return [...above, "The instruction files of this folder do not count until you trust it. /instructions shows them."];
+  if (!trusted) return [...above, "The instruction files of this folder do not count until you trust it. /instructions shows them, and /trust lets them count."];
   const goes = [...taken, ...named(["counts"])], out = named(["too-long", "no-room", "unreadable"]);
   return [...above, `${goes.length === 0 ? "No instruction file of this folder counts." : `The AI gets the instruction files of this folder: ${some(goes)}.`}${
     out.length === 0 ? "" : ` ${out.length === 1 ? "This one does" : "These do"} not count: ${some(out)}.`} /instructions shows them.`].map(escapeTerminalControls);

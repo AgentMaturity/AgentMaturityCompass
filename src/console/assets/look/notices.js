@@ -35,9 +35,12 @@ let title = "", waits = 0, unread = false;
 function draw() {
   if (title) document.title = `${waits > 0 ? `(${waits >= 50 ? "50+" : waits}) ` : unread ? "• " : ""}${title}`;
 }
-/** The name of what stands on the page, for the tab and the Window menu of the Mac app. */
+let onPage;
+/** The name of what stands on the page, for the tab and the Window menu of the Mac app. While names are covered (cover.js) it is not there. */
 export function nameTab(name, privateChat = false) {
-  const words = `${privateChat ? "Chat" : name} · AMC`;
+  if (!onPage) globalThis.addEventListener?.("amc-cover-changed", () => nameTab(...onPage));
+  onPage = [name, privateChat];
+  const words = `${privateChat || isCovered() ? "Chat" : name} · AMC`;
   if (title) title = words;
   document.title = words;
   draw();

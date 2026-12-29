@@ -8,6 +8,7 @@ import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
 import { earlierParts, validateNativeTaskPoll } from "./poll.js";
+import { ofPlan } from "./toolPick.js";
 import { joined } from "./turns.js";
 import { tellWindows } from "./windows.js";
 
@@ -25,7 +26,7 @@ export async function options() {
   useNames(data.start?.ais);
   useAddresses(data.providers);
   const me = getCurrentUser();
-  return { ...data, owner: owner(me) && !me.isAdmin };
+  return ofPlan({ ...data, owner: owner(me) && !me.isAdmin });
 }
 
 function checkSession(data) {
@@ -279,6 +280,8 @@ export const toldFor = (id, question) => apiNativeRequest(`/api/v1/told?chat=${i
 const QUESTIONS = "start.questions";
 /** AMC opens this page and gives its words. `most`: how many bytes fit. */
 export const openPage = (address, most) => change(`${CHATS}/open-page`, { address, agentId: agent(), ...(most && { most }) });
+/** What goes along of a PDF for an AI that takes none: { pages, read, text }, or { pages, read, pictures } for a scan. AMC keeps nothing of it. */
+export const pdfWords = (data, pictures) => change(`${CHATS}/pdf-words`, { data, agentId: agent(), ...(pictures && { pictures }) });
 /** Changes one setting that counts for everybody here. Only an owner can: AMC signs its file. `next` gets the value of now. */
 export async function signKept(id, next) {
   const kept = await readApi("/api/v1/policy/settings"), one = kept.settings.find((row) => row.id === id), { seen, problem } = kept.files.find(({ file }) => file === one.file);

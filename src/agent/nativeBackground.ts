@@ -74,6 +74,9 @@ export function composeNativeBackground(options: {
           background: { timeoutMs }, requestedMode: execution.requestedMode, callId, rootCallId: execution.rootCallId,
           parentToken: execution.token, signal,
           ...(execution.ownerStep === undefined ? {} : { ownerStep: execution.ownerStep }) });
+        // What AMC says about the command comes with its end, after the last words of the command itself.
+        const notes = outcome.output.split("\n").filter(line => line.startsWith("amc: "));
+        if (notes.length > 0) output(`\n${notes.join("\n")}\n`);
         const facts = entry.facts;
         const neverStarted = outcome.denied !== null || outcome.action?.state === "cancelled";
         const cleanupConfirmed = neverStarted || facts?.treeExitProven === true;

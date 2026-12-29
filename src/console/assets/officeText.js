@@ -15,7 +15,7 @@ export const isOffice = (name) => kindOf(name) !== null;
 
 /** A reason in the words of a person. */
 export class OfficeProblem extends Error {
-  constructor(plain) { super(plain); this.plain = plain; }
+  constructor(plain, options) { super(plain, options); this.plain = plain; }
 }
 const BROKEN = "AMC cannot read this file. Open it in its own program and save it again.";
 const broken = () => new OfficeProblem(BROKEN);
@@ -30,34 +30,58 @@ const WANTED = {
   open: (name) => name === "content.xml"
 };
 
-/** The parts of the file that hold words: [{ name, packed, data }]. packed: `data` is "raw deflate" and has to be unpacked.
+const viewOf = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+/** The end of an archive says where its list of files stands. This many of its last bytes hold it. */
+export const END_BYTES = 65_557;
+/** @param {Uint8Array} tail the last bytes of an archive */
+export function endOf(tail) {
+  const view = viewOf(tail);
+  let end = tail.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end -= 1;
+  if (end < 0) throw broken();
+  return { count: view.getUint16(end + 10, true), length: view.getUint32(end + 12, true), at: view.getUint32(end + 16, true) };
+}
+/** The files that `wanted` takes: [{ name, packed, size, local }]. packed: the content is "raw deflate" and has to be unpacked.
+ *  @param {Uint8Array} list the bytes from the beginning of the list on */
+export function entriesOf(list, count, wanted) {
+  const view = viewOf(list), names = new Set(), found = [];
+  for (let index = 0, at = 0; index < count; index += 1) {
+    if (at + 46 > list.length || view.getUint32(at, true) !== 0x02014b50) throw broken();
+    const [flags, method, size, nameSize, extra, comment, local] = [view.getUint16(at + 8, true), view.getUint16(at + 10, true), view.getUint32(at + 20, true),
+      view.getUint16(at + 28, true), view.getUint16(at + 30, true), view.getUint16(at + 32, true), view.getUint32(at + 42, true)];
+    const name = new TextDecoder().decode(list.subarray(at + 46, at + 46 + nameSize));
+    at += 46 + nameSize + extra + comment;
+    if (!wanted(name) || names.has(name)) continue;
+    names.add(name);
+    if (flags & 1) throw new OfficeProblem("It has a password. Save it without one, then add it again.");
+    if (![0, 8].includes(method)) throw broken();
+    found.push({ name, packed: method === 8, size, local });
+  }
+  return found;
+}
+/** How many bytes stand before the content of a file.
+ *  @param {Uint8Array} head the first 30 bytes at its place */
+export function headOf(head) {
+  const view = viewOf(head);
+  if (head.length < 30 || view.getUint32(0, true) !== 0x04034b50) throw broken();
+  return 30 + view.getUint16(26, true) + view.getUint16(28, true);
+}
+
+/** The parts of the file that hold words: [{ name, packed, data }].
  *  @param {Uint8Array} bytes
  *  @param {string} fileName */
 export function partsOf(bytes, fileName) {
-  const kind = kindOf(fileName), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), { length } = bytes;
+  const kind = kindOf(fileName), { length } = bytes;
   if (length > MOST_BYTES) throw new OfficeProblem(`It is larger than ${MOST_BYTES / 1024 / 1024} MB.`);
-  if (length >= 8 && view.getUint32(0) === 0xd0cf11e0) throw new OfficeProblem("It has a password, or it is in the old form of Office. Open it in its own program and save it without a password as a new file.");
+  if (length >= 8 && viewOf(bytes).getUint32(0) === 0xd0cf11e0) throw new OfficeProblem("It has a password, or it is in the old form of Office. Open it in its own program and save it without a password as a new file.");
   if (!kind || length < 22) throw broken();
-  let end = length - 22;
-  while (end >= Math.max(0, length - 65_557) && view.getUint32(end, true) !== 0x06054b50) end -= 1;
-  if (end < 0 || view.getUint32(end, true) !== 0x06054b50) throw broken();
-  const count = view.getUint16(end + 10, true), names = new Set(), parts = [];
-  let at = view.getUint32(end + 16, true);
+  const { count, at } = endOf(bytes.subarray(Math.max(0, length - END_BYTES)));
   if (count > MOST_ENTRIES) throw broken();
-  for (let index = 0; index < count; index += 1) {
-    if (at + 46 > length || view.getUint32(at, true) !== 0x02014b50) throw broken();
-    const [flags, method, size, nameSize, extra, comment, local] = [view.getUint16(at + 8, true), view.getUint16(at + 10, true), view.getUint32(at + 20, true),
-      view.getUint16(at + 28, true), view.getUint16(at + 30, true), view.getUint16(at + 32, true), view.getUint32(at + 42, true)];
-    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameSize));
-    at += 46 + nameSize + extra + comment;
-    if (!WANTED[kind](name) || names.has(name)) continue;
-    names.add(name);
-    if (flags & 1) throw new OfficeProblem("It has a password. Save it without one, then add it again.");
-    if (local + 30 > length || view.getUint32(local, true) !== 0x04034b50 || ![0, 8].includes(method)) throw broken();
-    const from = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+  const parts = entriesOf(bytes.subarray(at), count, WANTED[kind]).map(({ name, packed, size, local }) => {
+    const from = local + headOf(bytes.subarray(local, local + 30));
     if (from + size > length) throw broken();
-    parts.push({ name, packed: method === 8, data: bytes.subarray(from, from + size) });
-  }
+    return { name, packed, data: bytes.subarray(from, from + size) };
+  });
   if (!parts.length) throw broken();
   return parts;
 }
@@ -292,8 +316,8 @@ export function wordsOf(fileName, parts) {
   return text;
 }
 
-/** Unpacks with what browsers have, and stops at MOST_UNPACKED. */
-async function unpack(data, room) {
+/** Unpacks with what browsers and Node have, and stops when `room.bytes` is used up. */
+export async function unpack(data, room) {
   const chunks = [], reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
     if ((room.bytes -= next.value.length) < 0) { await reader.cancel(); throw tooLarge(); }

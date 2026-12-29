@@ -27,6 +27,7 @@ import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "../../src/s
 import * as projection from "../../src/studio/nativeTaskProjection.js";
 import { createNativeTaskService } from "../../src/studio/nativeTaskService.js";
 import type { NativeTaskService } from "../../src/studio/nativeTaskTypes.js";
+import { trialContext } from "../../src/studio/nativeTrial.js";
 import { closeSqlitePool } from "../../src/storage/sqlitePool.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
@@ -77,6 +78,15 @@ describe("the native-task loader (P2-37)", () => {
     expect(anthropic.systemPrompt).toContain("AMC Northstar Prompt (anthropic_northstar_");
     expect(loadNativeTaskContext({ workspace: root, agentId: "default", provider: "openai", regulated: false }).systemPrompt)
       .toBe(`${pack.providerFiles.openai.systemMessage}\n\n${plugin.text}`);
+  });
+
+  // Kept drafts, saved shortcuts and reviewer invitations are signed over these words. See also SIGNED_CONTEXT in trial.test.ts.
+  test("a draft for review opens with the same words as earlier signed drafts, also for an agent with signed rules", () => {
+    const root = workspace(), opening = "You are a careful assistant.";
+    expect(trialContext(root, "default", "stub").systemPrompt.startsWith(`${opening}\nWrite only the requested draft for human review.`)).toBe(true);
+    expect(trialContext(root, "default", "stub", "inbox").systemPrompt.startsWith(`${opening}\nYou are rehearsing a fictional inbox.`)).toBe(true);
+    const plugin = writePlugin(root);
+    expect(trialContext(root, "default", "stub").systemPrompt.startsWith(`${opening}\n\n${plugin.text}\nWrite only the requested draft`)).toBe(true);
   });
 
   test("a plugin without its signature, or changed after signing, is not loaded; a regulated workspace refuses the start", () => {

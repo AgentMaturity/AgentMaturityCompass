@@ -5,7 +5,7 @@ import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { URL } from "node:url";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
 import { CLI_BRIDGE_ROLES, cliBatchRefusal, cliExecRefusal, type CliBatchRequest, type CliBridgeAccess, type CliExecRequest,
   execCliCommand as cliBridgeExec, execCliBatch as cliBridgeBatch, listCliCommands as cliBridgeList } from "./cliBridge.js";
@@ -433,7 +433,7 @@ import {
   passportPolicyApplyAttemptForApiAsync,
   passportPolicyForApi,
   passportReadinessGate,
-  passportVerifyForApi
+  passportVerifyBytesForApi, passportVerifyForApi
 } from "../passport/passportApi.js";
 import { verifyPassportPolicySignatureForApi as verifyPassportPolicySignature } from "../passport/passportReadAdmission.js";
 import { passportPublicationFailure } from "../passport/passportPublication.js";
@@ -1749,7 +1749,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (await answerLockRoute({ workspace: options.workspace, req, res, pathname, origins: traceAdmission.origins(), throttle: signingThrottle,
-        read: () => readBody(req, 16_384), answer: (status, body) => json(res, status, body), closeNews: () => orgSse.checkClients() })) return;
+        read: () => readBody(req, 16_384), answer: (status, body) => json(res, status, body), trustForwarded, closeNews: () => orgSse.checkClients() })) return;
       if ((pathname === "/auth/sessions" && req.method === "GET") || (pathname === "/auth/logout" && req.method === "POST")) {
         const raw = req.method === "POST" ? await readBody(req, options.maxRequestBytes ?? 1_048_576) : undefined;
         const { ok, payload } = sessionFromRequest({ workspace: options.workspace, req });
@@ -1812,7 +1812,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
           roles: session.payload.userId === "local-demo" ? ["VIEWER"] : session.payload.roles,
-          ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : {}),
+          ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : { folder: basename(resolve(options.workspace)) }),
           issuedTs: session.payload.issuedTs, expiresTs: session.payload.expiresTs,
           ...(ownerNotices.length > 0 && { ownerNotices })
         });
@@ -3796,7 +3796,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const authority = captureReportSigningAuthority(options.workspace, signingAuthority(["OWNER", "OPERATOR"]));
         const out = await assuranceRunForApi({
           workspace: options.workspace, scopeType: "AGENT", scopeId: request.scopeId ?? request.id,
-          pack: request.pack, windowDays: request.windowDays
+          pack: request.pack, windowDays: request.windowDays, ai: request.ai, person: auth.userId ?? null
         }, { beforePublish() { authority(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } if (!requireUnlockedVaultForSigning()) throw new Error("vault locked; unlock required for signing"); } }).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; });
         if (out === null) return;
         writeStudioAuditEvent({
@@ -4921,8 +4921,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = body ? (JSON.parse(body) as { file?: unknown }) : {};
-        if (typeof parsed.file !== "string" || parsed.file.trim().length === 0) {
+        const parsed = body ? (JSON.parse(body) as { file?: unknown; data?: unknown }) : {};
+        const data = typeof parsed.data === "string" && parsed.data.length > 0 ? parsed.data : null;
+        if (data === null && (typeof parsed.file !== "string" || parsed.file.trim().length === 0)) {
           json(res, 400, { error: "file is required" });
           return;
         }
@@ -4932,14 +4933,14 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 400, { error: refused });
           return;
         }
-        const out = passportVerifyForApi({ workspace: options.workspace, file: requestFile(options.workspace, parsed.file, "check"), trust: loadTrustContext() });
+        const out = data === null ? passportVerifyForApi({ workspace: options.workspace, file: requestFile(options.workspace, String(parsed.file), "check"), trust: loadTrustContext() })
+          : passportVerifyBytesForApi({ workspace: options.workspace, data, trust: loadTrustContext() });
         writeStudioAuditEvent({
           workspace: options.workspace,
           auditType: out.ok ? "PASSPORT_VERIFIED" : "PASSPORT_VERIFICATION_FAILED",
           severity: out.ok ? "LOW" : "MEDIUM",
           payload: {
-            file: parsed.file,
-            ok: out.ok,
+            ...(data === null ? { file: parsed.file } : { sha256: out.fileSha256 }), ok: out.ok,
             errors: out.errors.map((row) => row.code)
           }
         });
@@ -5175,7 +5176,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           userId: user.userId,
           username: user.username, fullName: user.fullName,
           roles: user.ownRoles ?? user.roles, lent: user.lent, endsTs: user.endsTs, ended: user.ended,
-          status: user.status, secondStep: user.secondStep,
+          status: user.status, secondStep: user.secondStep, passwordFrom: user.passwordFrom,
           createdTs: user.createdTs
         }));
         json(res, 200, { users });

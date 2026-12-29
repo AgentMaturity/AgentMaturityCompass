@@ -1,5 +1,6 @@
 import { nativeRouteDefaults } from "../../llm/nativeRouteDefaults.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../../llm/studioProviders.js";
+import { forNewChat } from "../../studio/chatNext.js";
 import { companyName, mainAi } from "../../you/aboutYouCompanies.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
@@ -8,11 +9,21 @@ import { aiList, inList, sameAi, type AiChoice } from "./aiList.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { turned } from "./own.js";
 
+type Taken = AiChoice & { readonly baseUrl?: string | undefined };
+
 /** Null when the person takes nothing. */
-async function fromList(chat: ChatCommandView, only?: string): Promise<AiChoice | null> {
+async function fromList(chat: ChatCommandView, only?: string): Promise<Taken | null> {
   const { provider, model, say, pick, own } = chat;
   const now = provider === "stub" || model === null ? null : { provider, model };
   say(now === null ? "This chat uses made-up answers now." : `This chat goes to ${now.model} (${companyName(provider)}) now.`);
+  const first = now === null && only === undefined ? own.firstChoice() : null;
+  if (first !== null) {
+    const taken = await first;
+    if (taken === null || (taken !== "type" && taken.provider === "stub")) return null;
+    if (taken !== "type" && taken.model !== undefined) return forNewChat(chat.workspace, chat.agentId)({ ...taken, model: taken.model });
+    say("Type the company and the name of its AI, as in /model mistral mistral-large-latest.");
+    return null;
+  }
   const asked = await own.until("Asking the companies for their AIs", aiList(chat));
   if (asked === null) return null;
   asked.problems.forEach(say);

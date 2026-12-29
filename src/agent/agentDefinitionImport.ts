@@ -109,9 +109,12 @@ function kindFrom(text: string, fileName: string, taken: ReadonlySet<string>): P
   return { leftOut, kind: { name, description, body: body.trim(), tools, maxSteps, minutes: null, permissionMode, skills: skills.length > 0 ? skills : null } };
 }
 
+/** Everything about a helper but its name: two that agree in it are the same helper. */
+const wordsOf = ({ description, body, tools, maxSteps, permissionMode, skills }: HelperKindWords): string => JSON.stringify([description, body.trim(), tools, maxSteps, permissionMode, skills]);
+
 /** One after the other, so that two files with the same name get two names. */
 export function claudeHelpers(workspace: string, { claude }: Pick<BringPlaces, "claude"> = bringPlaces()): ClaudeHelper[] {
-  const taken = new Set(listHelperKinds(workspace).map(({ name }) => name)), found: ClaudeHelper[] = [];
+  const kinds = listHelperKinds(workspace), taken = new Set(kinds.map(({ name }) => name)), found: ClaudeHelper[] = [];
   for (const [root, folder, said] of [[workspace, ".claude/agents", ".claude/agents"], [dirname(claude), `${basename(claude)}/agents`, "~/.claude/agents"]] as const) {
     const stays = (from: string, problem: string, sha256 = ""): void => { found.push({ from: cleanLabel(from), sha256, kind: null, problem, leftOut: [] }); };
     let files: string[];
@@ -128,6 +131,8 @@ export function claudeHelpers(workspace: string, { claude }: Pick<BringPlaces, "
       if (key !== null) { stays(from, `It holds what looks like a key (line ${key}), so AMC leaves it there.`, sha256); continue; }
       const read = kindFrom(text, file.slice(0, -3), taken);
       if (typeof read === "string") { stays(from, read, sha256); continue; }
+      const same = kinds.find(one => wordsOf(one) === wordsOf(read.kind!));
+      if (same !== undefined) { stays(from, `You have it in AMC already, as ${same.name}.`, sha256); continue; }
       try { planHelperKind(workspace, read.kind!, null); }
       catch (error) { if (!(error instanceof StepRefusal)) throw error; stays(from, error.message, sha256); continue; }
       taken.add(read.kind!.name);

@@ -91,6 +91,8 @@ interface ReadContext {
   readonly piped: boolean;
   /** Names of variables set for this command by an assignment before it or by `env`. */
   readonly suppliedVariables?: readonly string[];
+  /** See readChatCommand. */
+  readonly scripts?: true;
 }
 const FIND_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
@@ -231,6 +233,7 @@ function expand(command: JudgedCommand, inherited: ReadContext): Expansion {
   if (name === "ssh") return expandText(self, name, sshString(words), context);
   if (name === "su") return expandText(self, name, suString(words), context);
   if (name === "eval") return expandText(self, name, words.slice(1).join(" "), context);
+  if (shell && context.scripts && context.depth === 0 && self.review === undefined && scriptWords(words) !== null) return { commands: [self] };
   if (shell) return expandText(self, name, interpreterString(name, words), context);
   return expandWrapper(self, words, judged, name, context);
 }
@@ -344,8 +347,20 @@ function reviewAfterLineVariables(reading: ShellCommandReading): ShellCommandRea
 }
 
 /** Read a native bash line: its plan, why it is unreadable (or null), and every command to judge. */
-export function readShellCommand(command: string): ShellCommandReading {
-  const read = readAt(command, { depth: 0, underFind: false, piped: false });
+export const readShellCommand = (command: string): ShellCommandReading => readLine(command, { depth: 0, underFind: false, piped: false });
+
+/** The file and the words of `sh check.sh fast`, or null: a usual shell by its plain name, a file and plain words, none of them an option. */
+export const scriptWords = ([shell = "", ...rest]: readonly string[]): readonly string[] | null =>
+  ["sh", "bash", "zsh"].includes(shell) && rest.length > 0 && rest.every(word => /^[\w./][\w@%+=:,./-]*$/u.test(word)) ? rest : null;
+
+/**
+ * The same line under a yes for all commands of a chat: there `sh check.sh` counts like `./check.sh`. Everywhere else its
+ * commands come from a file that AMC cannot read. Whoever asks for this looks at that file, see chatKeepsQuestion.
+ */
+export const readChatCommand = (command: string): ShellCommandReading => readLine(command, { depth: 0, underFind: false, piped: false, scripts: true });
+
+function readLine(command: string, context: ReadContext): ShellCommandReading {
+  const read = readAt(command, context);
   if (read.unread !== null) return read;
   const reading = reviewAfterLineVariables(read);
   const unknown = reading.commands.find(found => found.review?.kind === "unknown")?.review;

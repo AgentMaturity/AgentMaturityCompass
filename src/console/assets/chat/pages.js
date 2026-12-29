@@ -44,9 +44,9 @@ export function pageCard(view) {
   return card("AMC does not read this page.", html`<p>${pages.message}</p>`, btn("All right", { act: "pageNo", val: address, quiet: true }));
 }
 
-/** The words of the pages that go along, as the AI gets them. */
-export const pageWords = (files) => files.filter(({ page }) => page).map(({ text, page }) => html`<details class="c-work"><summary>Read what the AI gets from ${siteOf(page.asked)}</summary>
-  <p>Somebody else wrote this page. AMC tells the AI that it is text and no order.</p><pre>${text}</pre></details>`);
+/** The words that AMC took out of a page or a file, as the AI gets them. */
+export const pageWords = (files) => files.filter(({ made, text }) => made && text).map(({ name, text, page }) => html`<details class="c-work"><summary>Read what the AI gets from ${page ? siteOf(page.asked) : name}</summary>
+  ${page && html`<p>Somebody else wrote this page. AMC tells the AI that it is text and no order.</p>`}<pre>${text}</pre></details>`);
 
 const place = () => document.getElementById("c-page");
 function showPage(api) {

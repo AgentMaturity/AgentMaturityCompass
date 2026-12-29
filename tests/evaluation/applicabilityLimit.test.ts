@@ -236,6 +236,7 @@ test("one imported answer cannot substitute for observed evidence even at L1", a
 test("the arithmetic upper bound assumes six perfect surfaces and refuses 49 exclusions even at that bound", async () => {
   const { workspace, mark, run } = seed(true);
   const report = await run();
+  vi.stubEnv("AMC_ASSURANCE_MODEL", "stand-in"); // the safety tests begin only when an AI is named
   expect(report.questionScores.filter(row => row.finalLevel >= 1)).toHaveLength(244);
   const threshold = "C+";
   // All generic scenarios pass. Executed industry trials never yield binary pass credit.

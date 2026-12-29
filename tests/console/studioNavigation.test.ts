@@ -233,7 +233,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       expect(await controls.count()).toBeGreaterThan(0);
       expect(await controls.locator("summary .claim-badge").count()).toBe(await controls.count());
       await controls.first().locator(":scope > summary").click();
-      expect(await controls.first().innerText()).toContain("Evidence");
+      expect(await controls.first().innerText()).toContain("Missing: the signed list of rules for this folder. An owner can begin it.");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await station.selectOption("education");
       await page.getByRole("button", { name: "Show evidence" }).click();

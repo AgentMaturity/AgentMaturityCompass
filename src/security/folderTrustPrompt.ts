@@ -15,6 +15,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { checkpointRootInWorkspace } from "../catalog/compiler/activate.js";
 import { keysetAnchoring } from "../keys/keyset.js";
 import { broughtAis } from "../llm/workspaceAis.js";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
@@ -28,7 +29,7 @@ import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
-import { noteFolderInitialisedWithoutConsent, recordFolderConsent } from "./workspaceTrust.js";
+import { noteFolderInitialisedWithoutConsent, recordFolderConsent, workspaceTrustVerdict } from "./workspaceTrust.js";
 
 const SHOWN = 20, MAX_FILE_BYTES = 1024 * 1024;
 
@@ -43,7 +44,7 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
   list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included.filter(one => !one.candidate.displayPath.startsWith("../"))) { found.push({ kind: "instructions", name: file.candidate.displayPath }); texts.push(file.sha256); } });
   list(() => { for (const { name, paths } of ruleFiles(workspace).files) if (paths !== null) { found.push({ kind: "instructions", name: `${name}, once the agent opens a file like ${paths.join(", ")}` }); texts.push(sha256Hex(readContainedOrNull(workspace, name, MAX_FILE_BYTES) ?? "")); } });
-  list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project")) { found.push({ kind: skill.kind, name: skill.name }); texts.push(skill.digest); } });
+  list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project" || one.governance.scope === "pi-project")) { found.push({ kind: skill.kind, name: skill.name }); texts.push(skill.digest); } });
   list(() => {
     const load = loadNativeCommandHooks(workspace), hooks = load.status === "absent" ? load.paused : load; // hooks that are switched off are still in the folder
     if (hooks === undefined) return;
@@ -62,6 +63,33 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   files("server", scopedMcpDirs(workspace).project, ".amc/mcp", ".json");
   const items = found.map(item => ({ ...item, name: cleanLabel(item.name) }));
   return { lines: items.map(({ kind, name }) => `${LABEL[kind]} ${name}`), complete, items, digest: sha256Hex(canonicalize({ complete, items, texts })) };
+}
+
+const READ_BY_AN_AI: ReadonlySet<FolderItem["kind"]> = new Set(["instructions", "skill", "command", "helper"]);
+/** What a yes to the folder does by itself, a sentence for each: what an AI reads, and what AMC takes for itself. Hooks and tool programs wait for a yes of their own. */
+export function countsWithTrust(workspace: string): readonly string[] {
+  const { items, lines } = folderGatedContent(workspace), read = lines.filter((_, at) => READ_BY_AN_AI.has(items[at]!.kind)), hosts = items.filter(({ kind }) => kind === "address").map(({ name }) => name);
+  return [
+    ...(read.length === 0 ? [] : [`An AI that works here gets these from the next question on: ${read.slice(0, SHOWN).join(", ")}${read.length > SHOWN ? ` and ${read.length - SHOWN} more` : ""}.`]),
+    ...(items.some(({ kind }) => kind === "keys") ? ["AMC may use the keys for AI companies that stand in its file .env."] : []),
+    ...(hosts.length === 0 ? [] : [`Questions for AIs, or web searches, go to: ${hosts.join(", ")}.`])];
+}
+/** The paper before that yes. */
+export function trustPaper(workspace: string): readonly string[] {
+  const counts = countsWithTrust(workspace);
+  return ["This happens when you trust this folder:", ...(counts.length === 0 ? ["- It has no file for an AI at its top. One that comes later counts too."] : counts.map(line => `- ${line}`)),
+    "- Files with instructions in the folders below count too, when the AI works there.", "- New skills, hooks and tool programs still wait for a yes of their own."];
+}
+
+/** Why AMC can write nothing into the records of this folder, said before the first question. Null: it can. */
+export const noRecordsHere = (workspace: string): string | null => checkpointRootInWorkspace(workspace)
+  ? "AMC keeps no records in a folder that holds AMC's own files, such as your home folder. Go to a folder that you work in, and type the same there." : null;
+/** Nothing in this folder was ever signed, by nobody, so AMC may make keys here for the first yes. A copy of somebody else's folder is never set up this way. */
+export function nothingSignedYet(workspace: string): boolean {
+  if (noRecordsHere(workspace) !== null) return false;
+  if (!existsSync(join(workspace, ".amc"))) return true;
+  const verdict = workspaceTrustVerdict(workspace);
+  return verdict.state === "trusted" && verdict.reason === "no-signer";
 }
 
 export interface FolderTrustQuestion {

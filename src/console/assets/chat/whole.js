@@ -8,6 +8,7 @@ import { now, openChat, put } from "./flow.js";
 import { pinAlong } from "./marks.js";
 import { act, canForget, canMove, chats, goOnHere, terminalChats } from "./server.js";
 import { agent } from "./taskAddress.js";
+import { planned } from "./toolPick.js";
 import { over, stepsStay, wordsOnly } from "./turns.js";
 
 const tries = new Map(); // the number of a request whose answer got lost, by the number of the chat: a second press makes no second copy
@@ -69,8 +70,9 @@ export async function copyWhole(api, send, { task, replaces = false, next: words
 export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true }),
   { next: "A new chat from here. The old one stays as it is." });
 
-/** The signed list of tools is another one than when this chat began. It cannot go on, but its copy takes the list of today. */
-const otherRules = (task, { demo, scope }) => task.tools === "workspace" && !demo && scope.ready && task.toolsDigest !== scope.digest;
+/** The signed list of tools is another one than when this chat began, or the Setup of its agent names fewer. It cannot go on, but its copy takes the list of today. */
+const otherRules = (task, can) => task.tools === "workspace" && !can.demo && can.scope.ready && (task.toolsDigest !== can.scope.digest
+  || planned(can) && Boolean(task.toolNames?.some((name) => !can.scope.chatTools?.includes(name))));
 const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && Boolean(task?.sessionId) && turns.length > 0
   && canMove(task) && !over(task) && otherRules(task, can);
 
@@ -93,7 +95,8 @@ export const canCopy = ({ task, readOnly }) => Boolean(task) && !readOnly && can
 const inCopy = (view) => `It can go on in a copy with ${stepsStay(view) ? "your questions and the finished answers. The steps stay in this chat" : "all that was said"}. The copy takes its place in the list.`;
 
 /** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
-export const newRules = (view) => !openNow(view) && rulesChanged(view) && (view.fail?.kind === "newRules" ? html`<p class="c-goes" id="roleGateNote">The rules for this folder changed. Above stands how this chat goes on.</p>` : html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
+const whatChanged = ({ task, can }) => task.toolsDigest === can.scope.digest ? "The tools of this agent" : "The rules for this folder";
+export const newRules = (view) => !openNow(view) && rulesChanged(view) && (view.fail?.kind === "newRules" ? html`<p class="c-goes" id="roleGateNote">${whatChanged(view)} changed. Above stands how this chat goes on.</p>` : html`<p class="c-goes" id="roleGateNote">${whatChanged(view)} changed since this chat began.
   ${inCopy(view)}</p>
   <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`);
 

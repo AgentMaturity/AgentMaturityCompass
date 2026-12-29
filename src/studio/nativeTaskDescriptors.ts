@@ -15,7 +15,7 @@ import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { chatWaySchema } from "./chatWay.js";
-import { isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
+import { chatNotHere, isPersonOnlyProvider, NATIVE_TASK_MAX_CHATS, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { isCopyName } from "../toolhub/copyPlaces.js";
 import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
@@ -157,11 +157,11 @@ export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolea
     (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"));
 }
 
-/** Why a chat stays shut. Only its own person hears what became of it. */
+/** Why a chat stays shut. Only its own person hears what became of it, or with which of their agents it is. */
 export function notSeen(actor: NativeTaskActor, d: NativeTaskDescriptor): NativeTaskServiceError {
-  return new NativeTaskServiceError("TASK_NOT_FOUND", 404, d.wordsDeletedAt === undefined || d.principalId !== actor.principalId
-    ? "This chat was not found. Check the account and agent you chose."
-    : d.settings?.["chat.private"] ? "This chat was private and has ended. Its words are gone. You can begin a new one here." : "You deleted the words of this chat. You can begin a new one here.");
+  if (d.wordsDeletedAt === undefined || d.principalId !== actor.principalId) return chatNotHere(visible({ ...actor, agentId: d.agentId }, d) ? d.agentId : undefined);
+  return new NativeTaskServiceError("TASK_NOT_FOUND", 404, d.settings?.["chat.private"]
+    ? "This chat was private and has ended. Its words are gone. You can begin a new one here." : "You deleted the words of this chat. You can begin a new one here.");
 }
 
 export function nativeTaskId(principalId: string, requestId: string): string {
@@ -181,7 +181,7 @@ export class NativeTaskDescriptors {
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw new NativeTaskServiceError("TASK_STORE_UNTRUSTED", 409, "The native task descriptor directory is not usable."); }
   }
   private path(taskId: string): string {
-    if (!/^[a-f0-9]{64}$/.test(taskId)) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
+    if (!/^[a-f0-9]{64}$/.test(taskId)) throw chatNotHere();
     return join(this.directory, `${taskId}.json`);
   }
   read(taskId: string, known?: string[]): NativeTaskDescriptor | null {

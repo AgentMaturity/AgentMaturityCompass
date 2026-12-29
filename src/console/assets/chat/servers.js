@@ -11,6 +11,7 @@ import { nameOf, offerOf } from "./ais.js";
 import { isPrivate } from "./private.js";
 import { options } from "./server.js";
 import { nameOfServer } from "./serverNames.js";
+import { planned } from "./toolPick.js";
 
 const inWords = (names) => new Intl.ListFormat("en-GB").format(names);
 const PLACE = "./integrations?view=servers";
@@ -44,6 +45,7 @@ const chosen = ({ served, servers }) => (served ?? []).filter(({ id, on }) => (s
 /** Why the chosen programs stay out of a chat, or "". */
 const hindered = ({ can, ai, web, settings, tune, setup }) => (setup?.tools === "none" ? "This set-up works without a folder, so tool programs stay out."
   : setup?.toolNames ? "This set-up has its own list of tools, so tool programs stay out."
+  : planned(can) ? "The Setup of this agent has its own list of tools, so tool programs stay out."
   : isPrivate({ tune }) ? "Tool programs stay out of a private chat, because AMC keeps the record of their work."
   : web ? "Tool programs stay out of a chat that searches the web."
   : settings?.detached ? "Tool programs stay out of work that goes on after you leave."

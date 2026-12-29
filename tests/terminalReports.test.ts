@@ -248,7 +248,7 @@ test("chat cards send counts to the AI, run simple steps and reserve interactive
   const pick = vi.fn(),
     amc = vi.fn(),
     question = vi.fn();
-  const chat = { workspace, agentId: "demo", pick, amc, question, say: log, log } as unknown as ChatCommandView;
+  const chat = { workspace, agentId: "demo", provider: "stub", model: null, switches: () => [], pick, amc, question, say: log, log } as unknown as ChatCommandView;
   const score = surfaces.find((one) => one.name === "score")!;
   pick.mockResolvedValueOnce("score").mockResolvedValueOnce("ask");
   question.mockResolvedValue("/why");

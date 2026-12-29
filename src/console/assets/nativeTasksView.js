@@ -290,7 +290,7 @@ export function renderTaskVerification(task) {
   return `<p class="${task.verification === "failed" && !waitingForPin(task) ? "status-bad" : ""}"><strong>${esc(label)}</strong></p>${step}${prefix}<p class="muted">This verdict concerns the recorded evidence and its stated trust scope. It does not assess whether the answer is correct.</p>${task.sessionId ? `<a href="./runtime?agent=${encodeURIComponent(task.agentId)}">Open runtime records</a>` : ""}`;
 }
 export function renderTaskList(tasks, selectedId) {
-  return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong>${esc(task.title)}</strong><span>${esc(providerLabel(task.provider))} · ${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';
+  return tasks.map(task => `<button type="button" class="secondary native-task-list-item" data-native-task-id="${esc(task.taskId)}" ${task.taskId === selectedId ? 'aria-current="true"' : ""}><strong data-named>${esc(task.title)}</strong><span>${esc(providerLabel(task.provider))} · ${esc(taskStateLabel(task))} · ${esc(time(task.updatedAt))}</span></button>`).join("") || '<p class="muted">No retained tasks for this agent.</p>';
 }
 export function appendTaskEvent(container, event) {
   const node = document.createElement("article");

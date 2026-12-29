@@ -56,6 +56,8 @@ export const PDF = "application/pdf";
 export const sees = (can, ai) => ((ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes) || []).filter((type) => type !== PDF);
 /** Does this AI read a PDF? AMC sends one as it is, so only some companies get it. */
 export const readsPdf = (can, ai) => Boolean(ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes.includes(PDF));
+/** Does AMC take the words out of a PDF for this AI, because it gets none as it is? */
+export const pdfAsWords = (can, ai) => Boolean(can.pdfWords && ai && !ai.helperId && offerOf(can, ai)?.input && !readsPdf(can, ai));
 /** Why a PDF does not go to this AI, with the ones of this workspace that take it. */
 export function noPdf(can, ai) {
   const ready = can.providers.filter(({ refused, credential, id }) => !refused && credential?.configured && readsPdf(can, { provider: id }));

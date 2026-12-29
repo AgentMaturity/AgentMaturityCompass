@@ -57,7 +57,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     await press(page, "Yes, that is right");
     await press(page, "Yes, that is right");
     await press(page, "Save the place");
-    await page.locator("#toast").getByText("Choose a place first.").waitFor();
+    await page.locator(".m-hint").getByText("Choose a place first.").waitFor();
     expect(sent).toEqual([]);
     await press(page, "European Union");
     await press(page, "Save the place");

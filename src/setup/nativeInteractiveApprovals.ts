@@ -18,7 +18,7 @@ import { nameFromGit } from "../toolhub/personCommit.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { ListRefusal } from "../rules/listChange.js";
-import { canAlways, canOpenSites, ownYesWay, signAlways, signSites } from "../rules/alwaysHere.js";
+import { canAlways, canOpenSites, ownYesWay, programHere, signAlways, signProgram, signsHere, signSites } from "../rules/alwaysHere.js";
 import { chatYesRefusal, commandsRefusal, giveYesForChat, reviewedProgram, shellStep, smallChangesRefusal, whyAgain, type AskedStep, type Covers } from "../approvals/standing/grant.js";
 import { askedStep, earlierNo } from "../evidence/sessionAudit.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
@@ -82,7 +82,7 @@ const CHECK_YES_MEANS = "AMC runs this same check after each round or answer wit
 const SMALL_MEANS = "the agent changes files without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
 /** The second question before commands run without one. */
 export const COMMANDS_ASK = "Commands without a question for this chat?";
-export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";
+export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks, also as one of several in a line. So do commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";
 const ALLOWED: Readonly<Record<Covers, string>> = { step: "Allowed", "small-changes": "Small changes are allowed", commands: "Commands are allowed" };
 /** Where the person changes the name of their commits again. The words are the title of the setting. */
 const NAME_LATER = "You change it in Settings, under “Your name in commits of an AI”. To take it back, type in another terminal window: amc settings reset code.chat-name.";
@@ -122,7 +122,7 @@ export function describeAsk(workspace: string, item: ApprovalInboxItem, call: Re
     ...(again === null ? [] : [ownSentence(again)]),
     ...(no === null ? [] : [ownSentence(`${no.by === cliInitiator() ? "You" : oneLineText(no.by, 80)} said no to this same step at ${clock(no.at)}.`)]),
     ownSentence(`Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
-      `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`)
+      `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${clock(request.expiresTs)}. Request ${request.approvalRequestId}.`)
   ];
 }
 function loadPending(workspace: string, event: Raised): ApprovalInboxItem {
@@ -225,6 +225,57 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       return `${ALLOWED[covers]} for this chat until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in). /allowed shows it and ends it.`;
     } catch { return "Allowed once. AMC could not keep the yes for the whole chat, so it asks again next time."; }
   };
+  const readLetter = async (words: string, allowed: readonly string[], signal: AbortSignal): Promise<string> => (options.answer === undefined ? await ask(words, signal)
+    : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
+  const confirmBy = (signal: AbortSignal) => async (question: string, yes = "sign"): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (${yes}) or n (go back), then Enter: `, ["y", "n"], signal));
+  /** The answer of the person at this terminal, for exactly the question that they read. */
+  const recordHere = (event: Raised, item: ApprovalInboxItem, decision: "APPROVED" | "DENIED", words: string, account: string): ReturnType<typeof decideApprovalForIntent>["approval"] => {
+    const current = loadPending(workspace, event);
+    if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
+    options.unlockVault?.();
+    return decideApprovalForIntent({ workspace, agentId: item.request.agentId, approvalId: item.request.approvalRequestId,
+      decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
+      expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
+      reason: words || terminalReason(decision === "APPROVED", account) }).approval;
+  };
+  /** This step asks several people, and one person works here alone, so nobody could say yes. They can always say no, and for a tool program they can sign that their own yes is enough. */
+  const decideAlone = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal, more: string, shown: boolean): Promise<void> => {
+    const account = cliInitiator(), program = shown ? programHere(workspace, item.request.toolName) : null, way = shown && program === null ? ownYesWay(workspace, item.request.toolName) : null;
+    const keys: readonly (readonly [string, string, string])[] = [
+      ...(program === null ? [] : [["o", "my own yes is enough", `AMC shows you a paper and you sign it. Then your own yes is enough for the tools of ${program.id}, and AMC asks about this step again.`] as const]),
+      ["n", "no", "this step does not run. You can write why, or what the agent should do instead."]
+    ];
+    say(`${item.request.requiredApprovals === 2 ? "Two" : item.request.requiredApprovals} people have to say yes to this step, and you work here alone. ${program === null ? "So it cannot run now." : `With o you sign that your own yes is enough for the tools of ${program.id}.`}`);
+    if (way !== null) say(way);
+    for (;;) {
+      const word = await readLetter(`Your answer? ${keys.map(([key, words]) => `${key} (${words})`).join(", ")} or ? (more), then Enter. ${options.answer === undefined ? "Anything else" : "Esc"} stops the AI: `, [...keys.map(([key]) => key), "?"], signal);
+      if (closed || cancelled || channelLost) return;
+      if (signal.aborted) { endWithout(item.request, signal); return; }
+      if (word === "?") {
+        say(more);
+        for (const [key, , means] of keys) say(`With ${key}, ${means}`);
+        say(`Your answer is recorded for ${account}, the account of this computer that runs this terminal. Nobody signs in.`);
+      } else if (word === "o" && program !== null) {
+        options.unlockVault?.();
+        const signed = await signProgram(workspace, program.kind, say, confirmBy(signal)).catch((error: unknown) => {
+          if (!(error instanceof ListRefusal)) throw error;
+          say(error.message);
+          return false;
+        });
+        // The chat sees the signed rule, takes its question back and asks again. Nobody has to answer this one.
+        if (signed) { queuedRequests.delete(event.approvalRequestId); say(`Signed for ${account}. AMC asks about the step again, and now your own yes is enough.`); return; }
+        if (closed || cancelled || channelLost) return;
+        if (!signal.aborted) say("Nothing changed.");
+      } else if (word === "n" || word === "no") {
+        const words = await askWords("Why not, or what instead? The agent reads it.", signal);
+        if (closed || cancelled || channelLost) return;
+        if (words === null || signal.aborted) { endWithout(item.request, signal); return; }
+        recordHere(event, item, "DENIED", words, account);
+        say(`Refused. Recorded; the AI is told no${words ? " and reads your words" : ""}, and goes on.`);
+        return;
+      } else { endWithout(item.request, signal); return; }
+    }
+  };
   /** y then Enter at this terminal allows this one call, a, s or r also later steps of this chat, n refuses it, ? says more. After any other word the question comes again; Esc and Ctrl+C stop the turn. Signed in this process. */
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal, more: string | null): Promise<void> => {
     const step = askedStep(workspace, item.request), check = event.harnessCheck !== undefined;
@@ -232,8 +283,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const account = cliInitiator();
     // Where an owner allowed it for the folder, or where nobody else could: a folder with one owner.
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) === null ? step : null;
-    const commands = check || forChat === null || commandsRefusal(workspace, item.request, forChat, { userId: account, authentication: "terminal" }) !== null ? null : forChat;
-    const once = small === null && forChat === null;
+    const commands = check || step === null || commandsRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) !== null ? null : step;
+    const once = small === null && forChat === null && commands === null;
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
     const asked = step === null || event.helper !== undefined ? null : shellStep(step.call), shut = asked === null || !canOpenSites(workspace) ? null : closedSetFor(workspace, asked.command);
     if (shut !== null) say(`This command needs the web sites for ${shut.title}. They are closed, so it would fail. Type w to open them.`);
@@ -256,9 +307,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       ...(tells ? [["t", "yes, and tell the agent something", "it is a yes to this one step, and you write a sentence that the agent reads after it."] as const] : []),
       ["n", "no", check ? goal ? "the check does not run, and the goal ends there." : "the check does not run, and AMC says so under the answer." : "this step does not run. You can write why, or what the agent should do instead."]
     ];
-    const readLetter = async (words: string, allowed: readonly string[]): Promise<string> => (options.answer === undefined ? await ask(words, signal)
-      : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
-    const confirm = async (question: string, yes = "sign"): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (${yes}) or n (go back), then Enter: `, ["y", "n"]));
+    const confirm = confirmBy(signal);
     const prompt = (): string => `Allow this${once ? " once" : ""}? ${keys().map(([key, words]) => `${key} (${words})`).join(", ")} or ? (more), then Enter. ${options.answer === undefined ? "Anything else" : "Esc"} stops the AI: `;
     let word = "", sure = false;
     do {
@@ -267,7 +316,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         for (const [key, , means] of keys()) say(`With ${key}, ${means}`);
         say(`Your answer is recorded for ${account}, the account of this computer that runs this terminal. Nobody signs in.`);
       }
-      word = await readLetter(prompt(), [...keys().map(([key]) => key), "?"]);
+      word = await readLetter(prompt(), [...keys().map(([key]) => key), "?"], signal);
       if (closed || cancelled || channelLost) return;
       if (word === "c" && own !== null) {
         try { changeSettings(person!, { "code.chat-name": `${own.name} <${own.address}>` }); named = true; say(`Commits in your chats carry this name now. ${NAME_LATER} Answer the question to go on.`); }
@@ -304,14 +353,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const words = decision === "DENIED" && !check ? await askWords("Why not, or what instead? The agent reads it.", signal) : word === "t" ? await askWords("What should the agent know? It reads it after the step.", signal) : "";
     if (closed || cancelled || channelLost) return;
     if (words === null || signal.aborted) { endWithout(item.request, signal); return; }
-    const current = loadPending(workspace, event);
-    if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
-    options.unlockVault?.();
-    const { approval } = decideApprovalForIntent({ workspace, agentId: item.request.agentId, approvalId: item.request.approvalRequestId,
-      decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
-      expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
-      reason: words || terminalReason(decision === "APPROVED", account) });
-    if (lasts !== null) { say(await keepForChat(item, lasts, covers, check, approval.lastDecisionId, account)); return; }
+    const { lastDecisionId } = recordHere(event, item, decision, words, account);
+    if (lasts !== null) { say(await keepForChat(item, lasts, covers, check, lastDecisionId, account)); return; }
     const after = approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? "";
     say(decision === "APPROVED" ? `Allowed once, recorded for ${account}.${words ? " The agent reads your words after the step." : ""}${USUAL_AFTER.test(after) ? "" : ` ${after}`}`
       : check ? "Refused. Recorded; the check does not run." : `Refused. Recorded; the AI is told no${words ? " and reads your words" : ""}, and goes on.`);
@@ -335,13 +378,15 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       const shown = what !== null && what.complete;
       const helper = goal && event.helper === "goal-round" ? undefined : event.helper; // no name that a person gave
       const stay = (request.files ?? []).map(({ path }) => path).filter(path => started.some((word, at) => word === path && started[at - 1] === "--goal-hands-off"));
-      const lines = describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), helper), here = terminalMayDecide(workspace, item, shown);
+      // The program that answers ends with its answer or its goal, and what runs in the background ends with it.
+      const lines = describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), helper).map(line => call?.backgroundMs !== undefined && line.startsWith("  Runs on in the background") ? `${line} It stops when ${goal ? "the goal" : "this answer"} ends.` : line), here = terminalMayDecide(workspace, item, shown);
       // Who may say yes, until when, and the number of the question: with `?`, when one yes at this terminal is all that it needs.
-      const usual = here && approvalOutcome(workspace, item)?.sentence === USUAL;
-      options.log((usual ? lines.slice(0, -1) : lines).join("\n"));
+      const usual = here && approvalOutcome(workspace, item)?.sentence === USUAL, alone = !here && request.requiredApprovals > 1 && signsHere(workspace);
+      options.log((usual || alone ? lines.slice(0, -1) : lines).join("\n"));
       if (stay.length > 0) say(`You said that ${stay.map(path => oneLineText(path, 200)).join(" and ")} must stay as ${stay.length === 1 ? "it is" : "they are"}. With a yes, the goal ends as not reached.`);
       if (request.toolName === "mcp_sampling" && !shown) { warn("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
       if (here) { await decideHere(event, item, controller.signal, usual ? lines.at(-1) ?? null : null); return; }
+      if (alone) { await decideAlone(event, item, controller.signal, lines.at(-1) ?? "", shown); return; }
       const way = shown ? ownYesWay(workspace, request.toolName) : null;
       if (way !== null) say(way);
       say(shown

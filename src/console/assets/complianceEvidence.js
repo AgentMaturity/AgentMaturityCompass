@@ -1,5 +1,6 @@
 import { toolClaim, claimLegend } from "./components/claimBadge.js";
 import { esc, recordDetails } from "./pageKit.js";
+import { cmd } from "./look/kit.js";
 
 const periods = { "1d": "Last 24 hours", "7d": "Last 7 days", "14d": "Last 14 days", "30d": "Last 30 days", "90d": "Last 90 days" };
 const pct = value => Number.isFinite(value) ? (value * 100).toFixed(1).replace(/\.0$/, "") + "%" : "No score yet";
@@ -39,8 +40,23 @@ export function evidenceSelection(catalog, url, agent) {
   return { html, problem, family, station: area?.id, area: area?.name ?? "All stations", period, periodName: periods[period] };
 }
 
-function checkRow(item) {
-  const label = item.descoped ? "Outside scope" : toolClaim({ ...item, statusDimensions: item.dimensions }) || "Needs evidence";
+const COUNTED = "AMC counted this from the records in this folder. Nobody outside checked it.";
+
+/** One sentence for each point: what is missing, and who can bring it. The report's own words for it stand below. */
+function missing({ neededToSatisfy: needs = [], evidenceRefs: refs = [] }) {
+  const has = start => needs.some(need => need.startsWith(start));
+  const points = needs.map(need => /^Run assurance pack '[^']+' with score >= (\d+)/.exec(need)?.[1]).find(Boolean);
+  if (has("Maps that AMC can check")) return "Missing: the signed list of rules for this folder. An owner can begin it.";
+  if (has("Resolve and eliminate audit events")) return refs.length === 1 ? "Gap found: AMC recorded one event that speaks against this point. An owner should look at it first."
+    : `Gap found: AMC recorded ${refs.length || "some"} events that speak against this point. An owner should look at them first.`;
+  if (points) return `Missing: a test with at least ${points} of 100 points${has("Capture ") ? ", and records linked to this point" : ""}. An owner or operator can run the test.`;
+  if (has("Capture ")) return "Missing: records linked to this point. Whoever builds the agent has to link them.";
+  return has("Verify complete agent observation") ? "Missing: a watch over the whole period without a gap. This version of AMC cannot bring it." : "";
+}
+
+function checkRow(item, agent) {
+  const words = missing(item), test = /Run assurance pack '([^']+)'/.exec((item.neededToSatisfy ?? []).join("\n"))?.[1];
+  const label = item.descoped ? "Outside scope" : toolClaim({ ...item, statusDimensions: item.dimensions }, words) || "Needs evidence";
 
   const refs = item.evidenceRefs ?? [];
   const reasons = [...new Set([...(item.notEvaluatedReasons ?? []), ...(item.reasons ?? [])])];
@@ -48,10 +64,12 @@ function checkRow(item) {
     <summary><span>${esc(item.category)}</span> <span class="check-result">${label}</span></summary>
     <p>${esc(item.description)}</p>
     ${item.descoped ? `<p>${esc(item.descoped)}</p>` : ""}
-    ${reasons.length ? list(reasons) : ""}
-    ${item.neededToSatisfy?.length ? `<strong>What to collect</strong>${list(item.neededToSatisfy)}` : ""}
-    <p>Evidence linked to this check · ${refs.length}</p>
-    ${refs.length ? list(refs.map(row => row.eventType + " · " + row.eventId + " · " + row.eventHash)) : ""}
+    ${words.includes("a test with") ? `<p>The test for this point runs in a terminal:</p>${cmd(`amc assurance run --agent ${agent} --pack ${test}`, null)}` : ""}
+    <p>Records for this point: ${refs.length}</p>
+    ${refs.length ? `<ul>${refs.map((row, at) => `<li><a href="./evidence?record=${encodeURIComponent(row.eventId)}">Open record ${at + 1}</a>
+      <span class="pro">${esc(row.eventType + " · " + row.eventId + " · " + row.eventHash)}</span></li>`).join("")}</ul>` : ""}
+    <div class="pro">${reasons.length ? list(reasons) : ""}
+    ${item.neededToSatisfy?.length ? `<strong>What to collect</strong>${list(item.neededToSatisfy)}` : ""}</div>
     ${recordDetails(item, "Check details and evidence decisions")}
   </details>`;
 }
@@ -83,12 +101,13 @@ export function complianceEvidence(selection, verify, report, fleet, flags) {
     !count ? "The listed checks are outside the scope of this assessment." : !evaluated ?
     "AMC could not assess any checks. Open a check below to see what evidence it needs." :
     `AMC assessed ${evaluated} of ${count} checks. Coverage counts passes across all ${count}, including checks that still need evidence.`;
+  const noPass = items.some(item => item.neededToSatisfy?.some(need => need.startsWith("No category can pass")));
   return `<section id="complianceEvidence" class="card">
     <div class="check-heading"><div><p class="muted">${esc(area)} · ${esc(periodName)}</p>
       <h2>${esc(family.id)} · ${esc(report.agentId)}</h2><p class="muted">${esc(family.name)}</p></div>
       <div><span class="muted">Coverage</span><strong>${pct(score)}</strong></div></div>
-    <p data-claim-for="report">${toolClaim(report)}</p>
-    <p>${esc(summary)}</p>
+    <p data-claim-for="report">${toolClaim(report, COUNTED)}</p>
+    <p>${esc(summary)}${noPass ? " No point can pass in this version of AMC, because AMC does not know yet which rules apply to you." : ""}</p>
     ${count ? `<div class="check-counts">
       <span><strong>${esc(satisfied)}</strong> Passed</span>
       <span><strong>${esc(missing)}</strong> Gaps found</span>
@@ -97,10 +116,10 @@ export function complianceEvidence(selection, verify, report, fleet, flags) {
     <p class="check-note"><strong>${review} mappings.</strong> AI drafted these checks. A qualified expert has yet to approve them. Ask your reviewer which rules apply. This report cannot certify compliance.</p>
     ${flags}
     <div class="check-source"><strong>Mapping signature</strong>
-      <p data-claim-for="mapping">${toolClaim(verify)}</p>
-      <p>${esc(mappingStatus(verify, report))}</p>
+      <p data-claim-for="mapping">${toolClaim(verify, mappingStatus(verify, report))}</p>
+      ${verify.claimKind === "self_reported" ? "" : `<p>${esc(mappingStatus(verify, report))}</p>`}
     </div>
-    ${items.length ? `<h3>Checks</h3>${items.map(checkRow).join("")}` : ""}
+    ${items.length ? `<h3>Checks</h3>${items.map(item => checkRow(item, report.agentId)).join("")}` : ""}
     ${count ? `<h3>Evidence for this agent</h3>
     <p>These percentages cover all frameworks and stations for this agent during the selected period.</p>
     <p>${esc(sources(report.trustTierCoverage))}</p>
@@ -109,8 +128,8 @@ export function complianceEvidence(selection, verify, report, fleet, flags) {
     ` : ""}
     ${recordDetails(report, "Full report and limits")}
     <h3>Across this workspace</h3>
-    ${fleet ? `<p data-claim-for="fleet">${toolClaim(fleet)}</p><p>Same framework, station and period for each agent.</p>
-        <ul>${fleet.agents.map(row => `<li data-claim-for="agent">${esc(row.agentId)} · ${pct(row.score)}<br>${toolClaim(row.claim)}</li>`).join("")}</ul>
+    ${fleet ? `<p data-claim-for="fleet">${toolClaim(fleet, COUNTED)}</p><p>Same framework, station and period for each agent.</p>
+        <ul>${fleet.agents.map(row => `<li data-claim-for="agent">${esc(row.agentId)} · ${pct(row.score)}<br>${toolClaim(row.claim, row.score > 0 ? "Some points passed." : "No point passed yet.")}</li>`).join("")}</ul>
         ${recordDetails(fleet, "All agent results")}` : "<p>Other agent results are unavailable. Try again later.</p>"}
     ${claimLegend()}
   </section>`;

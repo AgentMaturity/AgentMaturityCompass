@@ -6,9 +6,10 @@ import { sameTurn, signing } from "../chat/always.js";
 import { keys, myAis, options, signKept } from "../chat/server.js";
 import { readApi } from "../hpKit.js";
 import { html } from "../look/html.js";
-import { alike, madeUp, modelOf, known, nameOf, onThisComputer } from "../chat/ais.js";
+import { alike, companyOf, madeUp, modelOf, known, nameOf, onThisComputer, PROGRAMS } from "../chat/ais.js";
 import { address, btn } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
+import { openWays } from "../look/parts/ways.js";
 import { stillHere } from "../self/reads.js";
 import { amount, family, when } from "./facts.js";
 
@@ -60,7 +61,12 @@ const form = (c, company, buttons) => {
 };
 /** On the page of one AI. Only an owner at this computer sees it. Every AI of the company goes the same way. */
 export function anotherAddress(s, c) {
-  if (c.kind !== "key" || !mayName(s)) return "";
+  if (!mayName(s)) return "";
+  // A program on this computer: the sheet of the ways holds the field, so that it is the same here and in a chat.
+  if (Object.hasOwn(PROGRAMS, c.provider)) return html`<section class="block"><h2>Where does ${c.name} answer?</h2>
+    <p>${c.place ? `AMC asks it at ${c.place}, for everybody in this workspace.` : "AMC asks it at its usual address."}</p>
+    <div class="actions">${btn("Type its address", { act: "choose", val: "place" })}${c.place && btn("Use the usual address again", { act: "addressBack", val: c.provider, quiet: true })}</div></section>`;
+  if (c.kind !== "key") return "";
   const id = family(c.provider);
   return html`<section class="pro block"><h2>${c.host ? `${c.name} at another address` : "Another address"}</h2>
     <p>${c.host ? html`Questions for ${c.name} go to <code>${c.address}</code>${c.keyName ? html`, with the key <code>${c.keyName}</code>` : ", without a key"}. This counts for everybody in this workspace.`
@@ -69,8 +75,8 @@ export function anotherAddress(s, c) {
       c.host && btn(`Ask ${c.name} itself again`, { act: "addressBack", val: id, quiet: true })}`)}</section>`;
 }
 /** Under the list: a firm with a server of its own has no key from the company, so its AI stands nowhere yet. */
-export const firmServer = (s) => mayName(s) && html`<section class="pro block"><h2>A server of your firm</h2>
-  <p>Some firms run a server of their own for Claude, GPT or another AI. AMC asks it in the way of the company that you pick here.</p>
+export const firmServer = (s) => mayName(s) && html`<section class="${location.hash !== "#firm-server" && "pro"} block" id="firm-server"><h2>A server of your firm</h2>
+  <p>Some firms run a server of their own for Claude, GPT or another AI. AMC asks it in the way of the company that you pick here. Your words then leave this computer.</p>
   ${form(null, html`<label for="ai-company">Which way of asking does it speak?</label><select class="l-input" id="ai-company" name="company">${
     s.keys.companies.filter(({ host }) => !host).map(({ id, name }) => html`<option value="${id}"${id === "openai" && html` selected`}>${name}</option>`)}</select>`,
   html`<button class="btn">Use this address</button>`)}</section>`;
@@ -115,14 +121,16 @@ async function addressYes(_, __, api) {
 }
 
 function addressBack(id, _, api) {
+  if (Object.hasOwn(PROGRAMS, id)) return addressBackYes(id, _, api); // the same computer, so nobody else gets the words
   const { name, keyName } = companyAt(api, id);
   api.ask(`Ask ${name} itself again?`, `Questions then go to ${name} with the usual key.${keyName ? ` The key ${keyName} stays saved until you take it out in the terminal.` : ""}`,
     html`${btn(`Ask ${name} itself`, { act: "addressBackYes", val: id })}${btn("Leave it", { act: "amc-shut", quiet: true })}`);
 }
 async function addressBackYes(provider, _, api) {
-  const { name } = companyAt(api, provider);
+  const { name } = companyAt(api, provider) ?? {};
   api.shut();
   await changeAddress(provider, null);
+  if (!name) { const now = await again(); return api.me && api.draw({ ...now, result: `AMC asks ${PROGRAMS[provider]} at its usual address again.` }); }
   const now = await again(), saved = now.keys.companies.find((one) => one.id === provider).saved === true;
   // Without a key from the company this AI has no page any more.
   if (api.me) api.draw({ ...now, ...(!saved && api.state.open && { removed: `Questions go to ${name} itself again.` }), result: `Questions go to ${name} itself again.${saved ? "" : ` AMC has no key from ${name}.`}` });
@@ -138,12 +146,14 @@ const searchForm = () => document.querySelector('form[data-act="searchAt"]')?.el
 export function webSearch(s) {
   if (!mayName(s) || !s.keys.search) return "";
   const { address: at, company, problem, words } = s.keys.search, can = withKey(s), free = can.filter((id) => id !== company || problem);
+  const able = s.can?.providers.filter(({ web }) => web?.available).map(({ id }) => SEARCHERS[id]?.name ?? companyOf({ provider: id })) ?? [];
   return html`<section class="block" id="web-search"><h2>Web search</h2>
-    <p>Every AI here can look things up on the web, also while it works in a folder. You choose who searches for it.</p>
-    <p>${at ? problem || words : can.length ? `${can.map((id) => SEARCHERS[id].name).join(" or ")} gets the words of each search. A search costs about one cent, and your saved key pays.`
+    <p>${at && !problem ? "Every AI here can look things up on the web, also while it works in a folder."
+      : able.length ? `${able.join(" and ")} can look things up in a chat without a folder. No other AI here can yet.` : "No AI here can look things up yet."}</p>
+    <p>${at ? problem || words : can.length ? `${can.map((id) => SEARCHERS[id].name).join(" or ")} can search for every AI here, and gets the words of each search. A search costs about one cent, and your saved key pays.`
       : "Claude or OpenAI can do it with a key from there. A search costs about one cent."}</p>
     <div class="actions">${free.map((id) => btn(`Use ${SEARCHERS[id].name}`, { act: "searchWith", val: id }))}
-      ${!can.length && btn("Paste a key", { to: "./connect?what=ai&way=key" })}${at && btn("Stop using it", { act: "searchOff", quiet: true })}</div>
+      ${!can.length && btn("Paste a key", { act: "searchKey" })}${at && btn("Stop using it", { act: "searchOff", quiet: true })}</div>
     <form class="pro" data-act="searchAt"><label for="search-at">My own server: the address of a SearXNG server that you or your firm trust</label><input class="l-input" id="search-at" name="address" value="${company ? "" : at}" placeholder="https://search.example.org"
       maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" required><div class="actions"><button class="btn">${at && !company ? "Save" : "Use this server"}</button>${
     at && !company && btn("Test it", { act: "searchTest" })}${at && !company && problem && html`<a class="btn quiet" href="${problem.includes("House rules") ? "./house-rules" : "./ai-rules"}">Open that page</a>`}</div></form>
@@ -196,6 +206,15 @@ const signSearch = async (api, address, result) => {
   if (before) await closeSite(api, before);
 };
 const searchActs = {
+  // The key goes the same way as every key. Then the person decides whether its company searches for everybody here.
+  searchKey: (_, __, api) => openWays(api, { can: api.state.can, way: "key", title: "A key for web search",
+    note: "Claude or OpenAI can search the web for every AI here. The company of your key gets the words of each search. A search costs about one cent, and your key pays.",
+    done: async ({ provider }) => {
+      const id = family(provider), now = await again();
+      if (!api.me) return undefined;
+      api.draw(SEARCHERS[id] ? now : { ...now, result: `${companyOf({ provider })} does not search for the others. A key from Claude or OpenAI does.` });
+      return SEARCHERS[id] && searchActs.searchWith(id, null, api);
+    } }),
   searchWith: said(async (api, id) => {
     const { sites } = await readApi(PATH);
     if (api.me) api.show(searchQuestion(id, sites?.ownYes), { label: `Let ${SEARCHERS[id].name} search`, look: "ask" });

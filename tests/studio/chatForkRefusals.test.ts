@@ -30,7 +30,7 @@ const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, stat
 
 /** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
 function copyService(from: Entry) {
-  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash", "folder_read"] }; }, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
+  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { if (from.descriptor.tools !== "workspace") throw new Error("no folder"); return { toolsDigest: "d".repeat(64), toolNames: ["fs_read", "bash", "folder_read"] }; }, hadAll: () => false, chatAi: ai => ai, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
     assertOffered: async () => ({ choices: [] }) as unknown as Awaited<ReturnType<ForkHooks["assertOffered"]>>, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
     remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
     stop: async entry => { stopped.push(entry); },

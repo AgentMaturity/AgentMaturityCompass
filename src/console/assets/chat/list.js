@@ -6,6 +6,7 @@ import { waitingLine } from "./requests.js";
 import { taskStateLabel } from "../nativeTasksView.js";
 import { chatsWithAgents } from "./server.js";
 import { onWeb, readAgents, withWork } from "./setup.js";
+import { trueWords } from "../look/cover.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { chosen } from "../choices.js";
@@ -80,7 +81,7 @@ const pin = (task, name, on) => html`<button type="button" class="c-pin" data-ac
 function groups(chats, state) {
   const name = (task) => nameOfChat(task, state.names), pinned = (task) => isPinned(task, state.sorted);
   return groupsOf(chats, orderNow(), { pinned, name, ai: (task) => nameOf(known(task)) || "Terminal", project: (task) => projectOf(task, state.sorted) }).map(({ title, rows }) =>
-    html`<section><h2>${title}</h2><ul>${rows.map(({ task, below }) => {
+    html`<section><h2${projectOf(rows[0].task, state.sorted) === title && html` data-named`}>${title}</h2><ul>${rows.map(({ task, below }) => {
       const from = below > 0 && chats.find(({ taskId }) => taskId === task.forkedFrom);
       return entry(task, state, html`${from && html`<span class="sr">A copy of ${name(from)}</span>`}${state.sorted && pin(task, name(task), pinned(task))}`, below);
     })}</ul></section>`);
@@ -135,7 +136,7 @@ export const listBox = (state) => html`<div class="c-listpop">${list(state, "c-f
 export function find(host) {
   const typed = host.querySelector("[data-find]")?.value.trim() ?? "", wanted = typed.toLowerCase();
   const entries = [...host.querySelectorAll(".c-days li:not(.c-hit)")];
-  for (const one of entries) one.hidden = !one.querySelector(".c-open").textContent.toLowerCase().includes(wanted);
+  for (const one of entries) one.hidden = !trueWords(one.querySelector(".c-open")).toLowerCase().includes(wanted);
   for (const part of host.querySelectorAll(".c-days section")) part.hidden = !part.querySelector("li:not([hidden])");
   const left = entries.filter((one) => !one.hidden).length;
   const none = host.querySelector("[data-no-hit]");

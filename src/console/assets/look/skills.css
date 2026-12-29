@@ -254,6 +254,8 @@
 .q-draft .q-lines li::before{padding-top:10px}
 .q-lines .icon-btn{border-color:transparent;background:none;box-shadow:none;color:var(--ink-3)}
 .q-lines .icon-btn:hover{background:var(--hover);color:var(--ink)}
+.q-draft .q-whole li{grid-template-columns:minmax(0,1fr)}.q-whole li::before{content:none}.q-whole .q-spot{grid-column:1/-1}
+.q-hint{margin:4px 0 0;color:var(--ink-2);font-size:16px;line-height:1.45}
 .q-spot{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;font-size:16px;letter-spacing:0}
 .q-spot .ico{color:var(--wait)}
 .q-spot strong{margin-right:auto;margin-left:-4px;font-weight:600}
@@ -414,6 +416,9 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-tick input { width: 22px; height: 22px; accent-color: var(--mark-2); }
 .q-pickable > span.q-tick { grid-column: 2; place-items: center start; min-height: 0; padding-top: 12px; cursor: auto; }
 .q-names { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; }
+.q-texts { display: grid; gap: 22px; max-height: calc(46vh / var(--z, 1)); overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--sunk); text-align: start; }
+.q-texts h3 small { color: var(--ink-2); font-weight: 400; }
+.q-texts pre { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; font-size: 14px; line-height: 1.55; }
 .q-again { margin: 28px 0 48px; }
 .q-none { margin-top: 20px; color: var(--ink-2); }
 @media (max-width: 860px) { .q-pickable { grid-template-columns: 44px minmax(0, 1fr); } .q-pickable > label.q-tick { place-items: start; padding-top: 20px; } }

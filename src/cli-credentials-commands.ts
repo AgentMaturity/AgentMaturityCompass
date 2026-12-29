@@ -79,11 +79,11 @@ interface DescribeRow {
  * deploy script; the prompt branch is what stops an operator at a terminal from
  * reaching for `set REF $KEY` and putting the key in their shell history.
  */
-export async function readSecretFromStdinOrPrompt(ref: CredentialRef): Promise<string> {
+export async function readSecretFromStdinOrPrompt(ref: CredentialRef, message = `Value for ${ref}:`): Promise<string> {
   if (process.stdin.isTTY) {
     const inquirer = (await import("inquirer")).default;
     const answers = await inquirer.prompt<{ value: string }>([
-      { type: "password", name: "value", mask: "*", message: `Value for ${ref}:` }
+      { type: "password", name: "value", mask: "*", message }
     ]);
     return answers.value;
   }

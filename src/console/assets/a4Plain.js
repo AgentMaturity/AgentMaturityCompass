@@ -94,7 +94,7 @@ export const sayCode = (table, value) => `${esc(say(table, value))} ${code(value
 const STAND_IN = "the stand-in model (canned replies; it says nothing about a real agent)";
 const ANSWER_WORDS = {
   providers: { stub: STAND_IN }, path: { native: "inside AMC" }, riskTier: PLAIN.riskTier,
-  autonomy: { advise: "give advice without using workspace tools", act_with_approval: "use only the selected signed tools and get approval for every call" },
+  autonomy: { advise: "give advice without using workspace tools", act_with_approval: "use only the chosen tools, read without a question, and ask before a change" },
   governance: { regulated: "the stricter approval rules for regulated work", standard: "the standard approval rules" }
 };
 /** HTML: the answer's words with the stored value in small print when it is a known code, else the value as written. */

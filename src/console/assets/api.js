@@ -278,10 +278,13 @@ const askLocked = () => void requestOnce("/auth/me", { allowAuthErrors: true }).
 
 /** The name of the person whose sign-in is locked in this browser. */
 export const lockedPerson = () => state.locked;
+/** Who made the password of this sign-in, when the person has to choose an own one first. */
+export const passwordMadeBy = () => state.passwordFrom;
 
 /** Nothing of the page stays to be seen, and the page for signing in asks for the password. It comes back here afterwards. */
-export function showLock(name) {
+export function showLock(name, madeBy) {
   state.locked = name;
+  state.passwordFrom = madeBy;
   state.me = null;
   if (document.body.dataset.page === "login") return undefined;
   document.body.style.display = "none";
@@ -323,7 +326,7 @@ async function requestOnce(path, options) {
   if (response.status === 401 && typeof document !== "undefined") {
     let answer;
     try { answer = JSON.parse(text); } catch { /* handled below */ }
-    if (answer?.code === "LOCKED") await showLock(answer.username);
+    if (answer?.code === "LOCKED" || answer?.code === "OWN_PASSWORD_FIRST") await showLock(answer.username, answer.madeBy);
   }
   // A session that ended mid-visit: one sign-in prompt instead of each page's own error (C-11). /auth/me asks on purpose.
   if (response.status === 401 && state.me && (!options?.allowAuthErrors || path === "/auth/me")

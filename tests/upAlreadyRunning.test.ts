@@ -38,8 +38,8 @@ describe("amc up when AMC already runs in the folder", () => {
     expect(output).toContain("http://127.0.0.1:3481/console");
     expect(output).not.toContain("passphrase");
     expect(lines.length).toBeLessThanOrEqual(6);
-    expect(lines).toContain("default has no requests waiting for approval.");
-    expect(lines).toContain("Latest score for default: not checked yet. To score this folder: amc run");
+    expect(lines).toContain("Nothing waits for your yes.");
+    expect(lines.find(line => line.startsWith("AMC has not measured this agent yet.")), output).toContain("amc run");
     expect(output).toContain("amc down");
     expect(output).not.toMatch(/report card|Advanced endpoints|IntegrityIndex|Verified artefacts/);
     // T-143: an unpinned key gets the pin step (both routes, the fingerprint) after the running notice.

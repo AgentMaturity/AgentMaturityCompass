@@ -75,7 +75,7 @@ const indirectName = (name: string) => indirectNames.has(name) || indirectNames.
 const launcherName = (name: string) => indirectName(name) || interpreterName.test(name)
   || packageLaunchers.some(candidate => candidate === name) || name === "docker" || name === "podman";
 
-function indirectLauncher(command: string, args: readonly string[]): Launcher | undefined {
+export function indirectLauncher(command: string, args: readonly string[]): Launcher | undefined {
   const name = commandName(command);
   const packageLauncher = packageLaunchers.find(candidate => candidate === name);
   if (packageLauncher) return packageLauncher;

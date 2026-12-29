@@ -15,7 +15,7 @@ import { aboutChecks } from "./checkWords.js";
 import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
-import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
+import { asksForTwoAgain, namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
 import { namesOfToday } from "./closedNames.js";
 import { byName, patternWords, readsOutside } from "./ruleWords.js";
 import { closedByCompany, earlierLists, lastList, limitsUnknown, type Earlier } from "./toolSwitch.js";
@@ -72,6 +72,8 @@ export interface CommandsView {
   readonly ownYes: OwnYesView;
   /** One yes is enough for every command here already, so the form offers to let the AI look around without that rule. */
   readonly oneYes: boolean;
+  /** Commands come on for the first time, in an ordinary folder of one person: the form has the tick for looking around set. */
+  readonly lookFirst: boolean;
 }
 export interface OwnYesView { readonly on: boolean; readonly refusal: string | null; readonly ask: boolean }
 export const ownYesView = (rules: RulesInForce, kind: OwnYesKind, fenced = true): OwnYesView => ({ on: ownYesOn(rules.approvals, kind), ask: asksForTwoAgain(rules).includes(kind),
@@ -81,7 +83,8 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
   const { workspace, tools } = rules, here = byName(tools).get("bash");
   const state = here === undefined ? "off" : here.nativeSandbox === undefined ? "folder" : "on", refusal = commandsRefusal(workspace);
   return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool), rules: here === undefined ? null : commandRulesView(workspace, tools),
-    ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null), oneYes: oneIsEnough(rules.approvals, "commands") };
+    ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null), oneYes: oneIsEnough(rules.approvals, "commands"),
+    lookFirst: state === "off" && refusal === null && namedOwnerRefusal(workspace, rules) === null && lastList(earlier, "bash").list === undefined };
 }
 
 /** What a person reads first about commands, on the page and at the terminal. */
@@ -149,13 +152,13 @@ export async function letCommandsRun(input: Change & { readonly terminal?: true 
 }
 
 /** The own yes alone: on, or two people again. */
-export async function changeOwnYes(input: Change, kind: OwnYesKind, on: boolean): Promise<ListPreview | { readonly signed: true; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly also: readonly string[]; readonly eventId: string }> {
-  const { workspace, approve } = input, again = () => ({ rules: rulesNow(workspace), kinds: [kind], on, fenced: commandsFenced(workspace) });
+export async function changeOwnYes(input: Change & { readonly terminal?: true }, kind: OwnYesKind, on: boolean): Promise<ListPreview | { readonly signed: true; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly also: readonly string[]; readonly eventId: string }> {
+  const { workspace, approve } = input, again = () => ({ rules: rulesNow(workspace), kinds: [kind], on, fenced: commandsFenced(workspace), terminal: input.terminal });
   input.checkOwner();
-  const seen = previewOwnYes(again()), also = [...(on ? ownYesNotes(workspace, [kind]) : []), "A question that is open now keeps the number it was asked with."];
-  if (approve === undefined) return { signed: false, ...seen, also, ...(on ? { password: true as const } : {}) };
+  const seen = previewOwnYes(again()), also = [...(on ? ownYesNotes(workspace, [kind]) : []), on && kind.startsWith("mcp:") ? "A question about this program that is open now comes again, and then your own yes is enough." : "A question that is open now keeps the number it was asked with."];
+  if (approve === undefined) return { signed: false, ...seen, also, ...(on && !input.terminal ? { password: true as const } : {}) };
   if (approve !== seen.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   if (seen.weaker.some((point) => input.confirmed?.includes(point) !== true)) throw new ListRefusal("CONFIRM_WEAKER", "This makes AMC less strict. Confirm each point first.");
-  if (on) await input.confirmOwner();
+  if (on && !input.terminal) await input.confirmOwner();
   return { signed: true, ...seen, also, eventId: await signOwnYes(input, seen, again) };
 }

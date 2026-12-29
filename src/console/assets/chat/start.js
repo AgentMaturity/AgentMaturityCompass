@@ -3,6 +3,8 @@
 import { getCurrentUser } from "../api.js";
 import { chosen } from "../choices.js";
 import { store } from "../shell.js";
+import { html } from "../look/html.js";
+import { localStudio } from "../self/facts.js";
 import { offerOf } from "./ais.js";
 import { notReady } from "./menus.js";
 import { agent } from "./taskAddress.js";
@@ -35,3 +37,7 @@ export function startWith({ can }, ai) {
   if (can.scope?.ready && ai && offerOf(can, ai)?.tools !== false) return { ...start, folder: can.scope.digest, work: true };
   return { ...start, without: true, ...((ai || !can.scope?.ready) && { notice: `This chat begins without your folder. ${notReady({ can, ai })}` }) };
 }
+
+/** Until the first chat: where AMC runs, and whom the words reach. */
+export const whomItReaches = ({ chats, work }) => chats.length === 0 && !work && html`<p class="c-whom">${
+  localStudio(location) && "AMC runs on this computer. "}Your words go only to the AI that you choose. <a class="link" href="./leaves">What leaves this computer</a></p>`;

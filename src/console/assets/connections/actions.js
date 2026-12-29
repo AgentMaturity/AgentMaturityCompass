@@ -11,6 +11,7 @@ import { changeActs } from "./change.js";
 import { healthOf } from "./data.js";
 import { placeActs } from "./places.js";
 import { addActs } from "./serverAdd.js";
+import { manyActs } from "./serverMany.js";
 import { serverActs } from "./servers.js";
 import { passActs } from "./passes.js";
 import { askActs } from "./program.js";
@@ -61,7 +62,7 @@ async function go(api,ai) {
   if (api.me) { remember(ai); keepNext(ai); location.assign("./chat?chat=new"); }
 }
 
-const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, done:ai => go(api,ai) });
+const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, ...(way === "place" && { provider:current(api).provider }), done:ai => go(api,ai) });
 
 async function model(id,_,api) {
   const c = pick(ais(api.state),id);
@@ -139,7 +140,7 @@ async function nameIt(id,form,api) {
 }
 
 export const acts = {
-  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...placeActs, ...passActs, ...askActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
+  ...wayActs, ...changeActs, ...moreActs, ...serverActs, ...addActs, ...manyActs, ...placeActs, ...passActs, ...askActs, inMenu, nameIt, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;

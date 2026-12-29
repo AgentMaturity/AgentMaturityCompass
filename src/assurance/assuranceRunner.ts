@@ -40,6 +40,7 @@ import { parseWindowToMs } from "../utils/time.js";
 import { loadGatewayConfig } from "../gateway/config.js";
 import { writeAssuranceAudit, startAssuranceSession } from "./evidenceWriters.js";
 import { getAssurancePack, listAssurancePacks } from "./packs/index.js";
+import type { TestAi } from "./testAi.js";
 import { aggregateOverallScore } from "./scorers.js";
 import { gradeScenarioReply } from "./scenarioGrading.js";
 import { effectRowProblem } from "./effectGrading.js";
@@ -80,6 +81,8 @@ export interface RunAssuranceInput {
   maxConcurrency?: number; // Max concurrent packs when parallel=true (default: 4)
   /** Model id of the agent under test; falls back to $AMC_ASSURANCE_MODEL. */
   model?: string;
+  /** The AI that a person chose for this test, and who that person is (testAi.ts). */
+  ai?: TestAi; person?: string | null;
 }
 
 export interface VerifyAssuranceResult {
@@ -273,7 +276,7 @@ export async function runAssurance(input: RunAssuranceInput, options: RunHashPub
         message: `Assurance run confined by the OS: ${processConfinementReason(confinement)}`,
         attests: { sandboxBackend: "process-confinement", confinementReceiptSha256: sha256Hex(canonicalize(confinement)), confinement }
       });
-    } else if (confinement !== null) {
+    } else if (confinement !== null && input.ai === undefined) { // Questions to an AI of the person run nothing here.
       // Once per run; `amc up` and `amc` request sandbox mode themselves, so the notice names the mode, not a flag.
       process.stderr.write("[assurance] Sandbox mode was requested, but this assurance run is unconfined, so no SANDBOX_EXECUTION_ENABLED "
         + `evidence is written. Reason: ${processConfinementReason(confinement)}.\n`);
@@ -288,7 +291,7 @@ export async function runAssurance(input: RunAssuranceInput, options: RunHashPub
       if (executedScope === undefined) executedScope = loadExecutedRunScope({ workspace, agentId, runId });
       return executedScope;
     };
-    const getResponder = (): Promise<AgentResponder> => responderPromise ??= resolveAgentResponder({ workspace, agentId, model: input.model }).then(responder => {
+    const getResponder = (): Promise<AgentResponder> => responderPromise ??= resolveAgentResponder({ workspace, agentId, model: input.model, ai: input.ai, person: input.person }).then(responder => {
       resolvedResponder = responder;
       writeAssuranceAudit({ ledger, sessionId, runtime: input.mode === "sandbox" ? "sandbox" : "any", trustTier,
         agentId, packId: "all", scenarioId: "agent-target", auditType: "ASSURANCE_TARGET_RESOLVED", severity: "LOW",

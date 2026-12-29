@@ -15,7 +15,7 @@ export class AgentNotNamedError extends Error {
 }
 
 /** The agents that are set up in this folder. A folder under .amc/agents without a configuration only holds records: a mistyped name leaves one. */
-function agentsSetUp(workspace: string): string[] {
+export function agentsSetUp(workspace: string): string[] {
   const dir = fleetAgentsDir(workspace);
   const ids = new Set(pathExists(dir) ? readdirSync(dir).filter((id) => pathExists(join(dir, id, "agent.config.yaml"))) : []);
   // The folder's own agent keeps its files in .amc itself.

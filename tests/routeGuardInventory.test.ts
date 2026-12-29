@@ -186,7 +186,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
 
   test("includes delegated routes with the methods accepted by their handlers", () => {
     expect(routes).toEqual(expect.arrayContaining([
-      "POST /auth/here", "POST /auth/lock", "POST /auth/unlock", "GET /auth/organisation",
+      "POST /auth/here", "POST /auth/lock", "POST /auth/unlock", "POST /auth/own-password", "GET /auth/organisation",
       "POST /api/v1/mcp/servers/place", "POST /api/v1/mcp/servers/place/sign",
       "GET /bridge/health", "POST /bridge/lease/verify", "POST /bridge/hooks/acs/v0.1", "POST /bridge/hooks/codex/v1",
       "POST /bridge/hooks/aep/0.1/events", "POST /bridge/gemini/v1beta/models/{}:generateContent", "POST /bridge/openai/v1/batches",

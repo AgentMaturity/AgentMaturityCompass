@@ -27,7 +27,7 @@
 .page :where(:not(.row, .chip-row, .station-tiles, .pack-card-head, .pack-card-foot, .grid, .cmd)) > :is(a, button) + :is(a, button) { margin-inline-start: 14px; }
 .page :is(.row, .empty-state) > a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
 
-.page > :is(.row, .banner, #roleGateNote, #status:not(:empty), #app, .claim-strip) { margin-top: 24px; }
+.page > :is(.row, .banner, #first, #roleGateNote, #status:not(:empty), #app, .claim-strip) { margin-top: 24px; }
 .page > :is(.banner, .claim-strip):not([hidden], .claim-strip-empty) ~ #app,
 #app > * + :is(section, .card, h2, h3), .card > * + :is(h3, h4) { margin-top: 24px; }
 #pageLoading { margin-top: 24px; color: var(--ink-2); }
@@ -161,6 +161,7 @@
 }
 .page .stat-row, .page .check-counts { display: flex; flex-wrap: wrap; gap: 24px; list-style: none; padding: 0; }
 .page .stat-row strong, .page .check-counts strong { display: block; font-size: 21px; }
+.page .check-counts > span { margin: 0; }
 .page .ink-bars { display: grid; gap: 14px; padding: 0; list-style: none; }
 .page .ink-bars li { display: grid; grid-template-columns: minmax(100px, 30%) 1fr auto; align-items: center; gap: 14px; }
 .page .bar-track { height: 10px; border-radius: var(--r-ctl); background: var(--sunk); overflow: hidden; }

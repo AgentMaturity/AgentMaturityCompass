@@ -250,8 +250,8 @@ test("owner/selected-agent/demo and stale submission boundaries refuse without e
   const task = await s.start(actor, request); await idle(s, task.taskId);
   const other = { ...actor, principalId: "studio-test:other" }, otherAgent = { ...actor, agentId: "different" };
   expect(s.list(other)).toEqual([]);
-  expect(() => s.poll(other, task.taskId)).toThrow("not found");
-  expect(() => s.poll(otherAgent, task.taskId)).toThrow("not found");
+  expect(() => s.poll(other, task.taskId)).toThrow("Nothing here for your account.");
+  expect(() => s.poll(otherAgent, task.taskId)).toThrow("This chat is yours, with another of your agents.");
   await expect(s.start(actor, { ...input(), provider: "openai", model: "not-contacted" })).rejects.toMatchObject({ code: "NATIVE_SCOPE_REFUSED" });
   await expect(s.start(actor, { ...input(), tools: "workspace", toolsDigest: "a".repeat(64) })).rejects.toMatchObject({ code: "NATIVE_SCOPE_REFUSED" });
   // Revision 0 is now refused by the request schema before any revision comparison; a valid-but-wrong revision exercises the stale boundary.
@@ -509,8 +509,8 @@ test("archive refuses active, foreign, stale, unsealed and uncertain tasks witho
   await starting; let task = await idle(s, taskId);
   const store = new NativeTaskDescriptors(root), path = join(store.directory, `${taskId}.json`);
   let before = readFileSync(path);
-  expect(() => s.archive({ ...actor, principalId: "different-owner" }, taskId, 1)).toThrow("not found");
-  expect(() => s.archive({ ...actor, agentId: "other-agent" }, taskId, 1)).toThrow("not found");
+  expect(() => s.archive({ ...actor, principalId: "different-owner" }, taskId, 1)).toThrow("Nothing here for your account.");
+  expect(() => s.archive({ ...actor, agentId: "other-agent" }, taskId, 1)).toThrow("This chat is yours, with another of your agents.");
   expect(() => s.archive(actor, taskId, 0)).toThrow("revision changed");
   expect(() => s.archive(actor, taskId, 1)).toThrow("operations to finish");
   expect(readFileSync(path)).toEqual(before);

@@ -110,7 +110,7 @@ static BOOL AMCIsCaseFile(NSURL *file) {
 - (void)refuseFileFrom:(WKWebView *)page {
   NSAlert *alert = [NSAlert new];
   alert.messageText = @"AMC did not save this file";
-  alert.informativeText = @"The Mac app saves text, tables, PDF, zip and AMC files. Open this page in your browser to save it.";
+  alert.informativeText = @"The Mac app saves text, tables, Word, PDF, zip and AMC files. Open this page in your browser to save it.";
   [alert addButtonWithTitle:@"OK"];
   [alert addButtonWithTitle:@"Open in Browser"];
   [alert beginSheetModalForWindow:[self windowOf:page] completionHandler:^(NSModalResponse choice) {

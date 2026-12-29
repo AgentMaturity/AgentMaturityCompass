@@ -107,7 +107,7 @@ export function checkSkillWords(workspace: string, name: string, words: SkillWor
   try {
     const { skill, file } = judged(name, words, entry?.skill === undefined || raw === undefined ? undefined : { raw, skill: entry.skill, kind: isOwn(entry.place) && from?.name === name ? entry.skill.kind : "skill" });
     const text = file.toString("utf8");
-    try { return { file: text, problem: null, preview: renderSkillBody(skill.body, { rest: typed, argumentNames: skill.argumentNames ?? [], workspace }).text }; }
+    try { return { file: text, problem: null, preview: renderSkillBody(skill.body, { rest: typed, file: skill, argumentNames: skill.argumentNames ?? [], workspace }).text }; }
     catch (error) { if (error instanceof SkillArgumentError) return { file: text, problem: "These are too many words after the name.", preview: null }; throw error; }
   } catch (error) {
     if (error instanceof StepRefusal) return { file: null, problem: error.message.replace(` ${NOTHING}`, ""), preview: null };

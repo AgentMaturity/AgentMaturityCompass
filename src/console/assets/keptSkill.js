@@ -14,4 +14,4 @@ export function keptSkillFile({ name, about, text, blanks = [] }) {
   return `---\nname: ${name}\ndescription: ${JSON.stringify(about)}${named}\n---\n${body}\n`;
 }
 
-export const reviewSkill = "These steps came from an AI answer. Read the steps. A future chat may send them to an AI.";
+export const reviewSkill = "These words came from an AI answer. Read them. A future chat may send them to an AI.";
