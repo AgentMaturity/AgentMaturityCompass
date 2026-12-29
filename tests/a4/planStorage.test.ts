@@ -8,6 +8,7 @@ import { initDestinationRegistry, loadDestinationRegistrySnapshot } from "../../
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { aspireAnswers } from "./a4Harness.js";
 import { ADAPT_ANSWERS, ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
+import { routeOnce } from "../e2e/route-once.mjs";
 
 vi.setConfig({ testTimeout: 220_000 });
 afterEach(cleanupGovernanceFixtures);
@@ -737,10 +738,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only cho
         Object.defineProperty(document, "hidden", { configurable: true, value });
         document.dispatchEvent(new Event("visibilitychange"));
       }, hidden);
-      await page.route(/\/events\?cursor=/, async route => {
+      await routeOnce(page, /\/events\?cursor=/, async route => {
         await visibility(true);
         await route.fulfill({ status: 403, json: { code: "AMC_RESIDENCY_EGRESS_BLOCKED", error: "Storage needs review." } });
-      }, { times: 1 });
+      });
       const hold = page.locator("#a4StorageHold");
       await check(hold).toHaveCount(1, { timeout: 18_000 });
       await check(hold).toBeHidden();

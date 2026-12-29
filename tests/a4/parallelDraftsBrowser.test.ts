@@ -4,6 +4,7 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { expect, test } from "vitest";
 import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
+import { routeOnce } from "../e2e/route-once.mjs";
 
 test("the two-draft browser test uses packaged Studio", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
@@ -208,11 +209,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test(desktop
       }
       const hints: string[] = [];
       let failedNote = false;
-      await page.route(url => url.pathname.endsWith("/comments") && url.searchParams.get("card")?.startsWith("trial-") === true,
+      await routeOnce(page, url => url.pathname.endsWith("/comments") && url.searchParams.get("card")?.startsWith("trial-") === true,
         route => {
           failedNote = true;
           return route.fulfill({ status: 200, contentType: "application/json", body: "{" });
-        }, { times: 1 });
+        });
       for (const [index, link] of links.entries()) {
         if (!index) {
           const first = previous.locator("a").first();

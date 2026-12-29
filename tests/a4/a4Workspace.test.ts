@@ -5,6 +5,7 @@ import { matchReplyRules } from "../../src/attest/replyTerms.js";
 import { sampleReplies } from "../../scripts/website-starter-replies.mjs";
 import { expect, test, vi } from "vitest";
 import * as trial from "../../src/console/assets/a4TrialView.js";
+import { routeOnce } from "../e2e/route-once.mjs";
 
 const project = { projectId: "a4p_" + "a".repeat(32), name: "Clinic <desk>", agentId: "clinic", industryPack: {
   id: "digital-health-record", version: "2026.10", digest: "d".repeat(64)
@@ -761,10 +762,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in the desktop demo an in
       await check(page.locator("#labText")).toHaveValue(pack.example);
     }
     // Someone who reached Find while the example loaded must keep their place.
-    await page.route("**/assets/a4Practice.js*", async route => {
+    await routeOnce(page, "**/assets/a4Practice.js*", async route => {
       await page.locator("#a4FindButton").focus();
       await route.fallback();
-    }, { times: 1 });
+    });
     await page.goto(base + "/w/demo/console/a4?pack=digital-payments");
     await check(page.locator("#labText")).toHaveValue(/P7/);
     await check(page.locator("#a4FindButton")).toBeFocused();

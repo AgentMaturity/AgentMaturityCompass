@@ -9,6 +9,7 @@ import { initUsersConfig } from "../../src/auth/authApi.js";
 import { destinationRegistryPath, destinationRegistrySigPath, initDestinationRegistry } from "../../src/residency/destinationRegistry.js";
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { initWorkspace } from "../../src/workspace.js";
+import { routeOnce } from "./route-once.mjs";
 
 for (const trigger of ["events", "presence"]) test(`A4 Console keeps signed project diagnostics visible during a storage hold (${trigger})`, async ({ page, context }) => {
   const root = mkdtempSync(join(tmpdir(), "amc-a4-console-hold-"));
@@ -58,10 +59,10 @@ for (const trigger of ["events", "presence"]) test(`A4 Console keeps signed proj
       if (res.status() === 403 && res.url().startsWith(base + project)) refused.push(new URL(res.url()).pathname);
     });
     const blocked = page.waitForResponse(res => endpoint(new URL(res.url())) && res.status() === 403);
-    await page.route(endpoint, async route => {
+    await routeOnce(page, endpoint, async route => {
       initDestinationRegistry(workspace, { schemaVersion: "amc.residency-destinations/v1", profile: null, destinations: [], rules: [] });
       await route.continue();
-    }, { times: 1 });
+    });
     const response = await blocked;
     expect(response.request().method()).toBe(trigger === "events" ? "GET" : "POST");
     expect((await response.json()).code).toBe(refusal);

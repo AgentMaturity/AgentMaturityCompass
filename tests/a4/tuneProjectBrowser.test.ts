@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test, vi } from "vitest";
 import * as tools from "../../src/console/assets/a4ProjectTools.js";
+import { routeOnce } from "../e2e/route-once.mjs";
 
 const project = { projectId: "a4p_" + "1".repeat(32), agentId: "case-agent", revisionNo: 5, headSeq: 23, stage: "activate" };
 const allowed = { tune: { allowed: true }, reopen: { allowed: true } };
@@ -367,11 +368,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner starts a tuning 
       await shot("reopen-review");
       // A second owner action advances the head between review and the service receiving the request.
       // Let Studio refuse the stale request itself. Automatic replay on the new head would be a bug.
-      await page.route("**/" + j.p.projectId + "/reopen", async route => {
+      await routeOnce(page, "**/" + j.p.projectId + "/reopen", async route => {
         await j.p.ok(j.t.alice, "/hold", { reason: "Second window", expectedHeadSeq: latest.headSeq });
         await j.p.ok(j.t.alice, "/resume", { reason: "Second window closed" });
         await route.continue();
-      }, { times: 1 });
+      });
       const conflict = page.waitForResponse(row => row.url().endsWith("/reopen"));
       await click("Reopen Aspire");
       const stale = await conflict;

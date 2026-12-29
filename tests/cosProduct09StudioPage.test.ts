@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { PublicTaskFixture } from "./helpers/publicTaskHttpFixture.js";
+import { routeOnce } from "./e2e/route-once.mjs";
 
 // Author-only delivery. Opt in after P01's implementation/integration boundary and a matching build.
 // Every successful API response below comes from real Studio. Faults delay/drop transport, not fake success.
@@ -60,7 +61,7 @@ integration("P09 actual browser text attachments retain the original bytes acros
     expect(writes).toHaveLength(0);
 
     // First attempt is dropped before Studio receives it. Retry must use that exact body, not the edits below.
-    await page.route("**/api/v1/native-tasks", route => route.request().method() === "POST" ? route.abort("connectionreset") : route.fallback(), { times: 1 });
+    await routeOnce(page, "**/api/v1/native-tasks", route => route.request().method() === "POST" ? route.abort("connectionreset") : route.fallback());
     await page.locator("#nativeTaskSubmit").click();
     await check(page.locator("#nativeTaskNotice")).toContainText("Submission outcome unknown");
     await check(page.locator("#nativeTaskRetry")).toBeDisabled();
@@ -151,7 +152,7 @@ integration("P09 an old real poll cannot restore controls after offline, and fai
       expect(writes).toHaveLength(writeCount);
     } finally { release(); await page.unroute(pattern); }
 
-    await page.route("**/api/v1/native-tasks/options?*", route => route.abort("connectionreset"), { times: 1 });
+    await routeOnce(page, "**/api/v1/native-tasks/options?*", route => route.abort("connectionreset"));
     // A quiet chat keeps this button in its closed "Record details".
     await page.locator("#nativeTaskRefresh").dispatchEvent("click");
     await check(page.locator("#nativeTaskError")).toBeVisible();

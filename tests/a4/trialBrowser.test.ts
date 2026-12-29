@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { publicTaskHttpFixture } from "../helpers/publicTaskHttpFixture.js";
 import { fiveQuestions } from "../helpers/fiveQuestions.js";
 import type { Browser } from "@playwright/test";
+import { routeOnce } from "../e2e/route-once.mjs";
 
 test("the guided browser test uses the packaged Studio fixture", () => {
   expect(typeof publicTaskHttpFixture).toBe("function");
@@ -311,12 +312,12 @@ if (desktop && process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a signed-in tr
     // The old account is valid at the server when this request starts. Its late
     // answer must never expose a draft after a newer check found another owner.
     let held = false;
-    await page.route("**/auth/me", async route => {
+    await routeOnce(page, "**/auth/me", async route => {
       const response = await route.fetch();
       held = true;
       await release;
       await route.fulfill({ response });
-    }, { times: 1 });
+    });
     expect(await refocus()).toBe(true);
     await check.poll(() => held).toBe(true);
     await use("other");
@@ -668,9 +669,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialPrompt")).toContainText(job);
     await see("review");
     expect(dispatches).toEqual([]);
-    if (scripted) await page.route("**/trial/manifest", route => route.fulfill({
+    if (scripted) await routeOnce(page, "**/trial/manifest", route => route.fulfill({
       status: 409, json: { error: "The first read is unavailable.", code: "A4_EVIDENCE_UNAVAILABLE" }
-    }), { times: 1 });
+    }));
     await click("Run sample");
     await check(page.locator("#trialResult")).toContainText("Sample reply", { timeout: 40_000 });
     await check(page.locator("#trialReceipt")).toContainText("Signature checked");
@@ -697,9 +698,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     const [record] = await Promise.all([page.waitForResponse(r => r.url().endsWith("/trial/manifest")), downloadEvidence()]);
     const data = await record.json();
     await check(page.locator("#trialReplyFile")).toBeVisible();
-    await page.route("**/trial/manifest", route => route.fulfill({
+    await routeOnce(page, "**/trial/manifest", route => route.fulfill({
       json: { ...data, data: { ...data.data, replyTextSha256: "1".repeat(64), replyRulesSha256: "b".repeat(64) } }
-    }), { times: 1 });
+    }));
     await downloadEvidence();
     await check(page.locator("#trialReplyHint")).toContainText("could not match the displayed reply");
     await check(page.locator("#trialReplyFile")).toBeHidden();
@@ -899,25 +900,25 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
           await route.fulfill({ json: { ok: true, data: action === "models"
             ? { models: [{ id: "fixture-gpt", name: "Fixture GPT" }] } : { state: "connected" } } });
         });
-        await page.route("**/api/v1/native-tasks?agentId=*", async route => {
+        await routeOnce(page, "**/api/v1/native-tasks?agentId=*", async route => {
           const response = await route.fetch();
           const json = await response.json();
           for (const row of json.data.tasks) if (row.trial && row.provider === "llamacpp") {
             row.provider = "chatgpt"; row.model = "fixture-gpt"; row.trial.connection = "chatgpt";
           }
           await route.fulfill({ response, json });
-        }, { times: 1 });
+        });
         await page.goto(viewDraft);
         await check(page.locator("#trialPlan")).toBeVisible({ timeout: 15_000 });
         await click("Check recent runs");
         await check(page.locator("#trialHistory")).toContainText("No repeats");
         expect.soft(calls).toEqual([]);
-        await page.route("**/api/v1/a4/options", async route => {
+        await routeOnce(page, "**/api/v1/a4/options", async route => {
           const response = await route.fetch();
           const json = await response.json();
           json.data.workspace.readOnly = true;
           await route.fulfill({ response, json });
-        }, { times: 1 });
+        });
         const prompt = page.getByRole("button", { name: "Check ChatGPT connection" });
         await check(prompt).toBeVisible();
         await check(page.getByRole("button", { name: "Review this run" })).toBeDisabled();
@@ -944,16 +945,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(page.locator("#trialProvider")).toHaveCount(0);
       const reuse = page.getByRole("button", { name: "Use the original input" });
       if (scripted) {
-        await page.route("**/trial/manifest", route => route.fulfill({ status: 409, json: {
+        await routeOnce(page, "**/trial/manifest", route => route.fulfill({ status: 409, json: {
           ok: false, code: "A4_EVIDENCE_UNAVAILABLE", error: "Cannot verify this receipt."
-        } }), { times: 1 });
+        } }));
         await reuse.click();
         await check(page.locator("#trialAlert")).toBeVisible({ timeout: 15_000 });
         await check(input).toHaveValue("");
-        await page.route("**/trial/manifest", async route => {
+        await routeOnce(page, "**/trial/manifest", async route => {
           await input.fill("New draft written during verification.");
           await route.continue();
-        }, { times: 1 });
+        });
         await reuse.click();
         await check(input).toHaveValue("New draft written during verification.", { timeout: 15_000 });
         await check(page.getByRole("button", { name: "Review this run" })).toBeEnabled({ timeout: 15_000 });
@@ -1137,10 +1138,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await page.getByRole("link", { name: "Start a new example" }).click();
     await check(page.locator("#trialPack")).toBeVisible();
     // A page restored under a different account must discard all old edits before becoming visible.
-    await page.route("**/auth/me", async route => {
+    await routeOnce(page, "**/auth/me", async route => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), userId: "another-account" } });
-    }, { times: 1 });
+    });
     await chooseHealth();
     await click("Use this example");
     await page.locator("#trialName").fill("Unsaved on the previous account");

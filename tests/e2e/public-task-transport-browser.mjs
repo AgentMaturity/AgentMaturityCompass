@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NativeTasksPage } from "./native-tasks-page.mjs";
+import { routeOnce } from "./route-once.mjs";
 
 /** New changed-boundary scenarios only. Every API response comes from real Studio. */
 export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
@@ -59,11 +60,11 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
         // No fabricated successful body and no automatic replacement submission.
         let originalBody, lost = false;
         const turnPattern = `**/api/v1/native-tasks/${task.taskId}/turn?*`;
-        await page.route(turnPattern, async route => {
+        await routeOnce(page, turnPattern, async route => {
           originalBody = route.request().postDataJSON();
           const actual = await route.fetch(); assert.equal(actual.status(), 202); lost = true;
           await route.abort("failed");
-        }, { times: 1 });
+        });
         await expect(page.locator("#nativeTaskSubmit")).toBeEnabled();
         await page.locator("#c-in").fill("Admitted browser follow-up with lost ACK.");
         await page.locator("#nativeTaskSubmit").click();

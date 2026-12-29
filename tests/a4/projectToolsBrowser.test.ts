@@ -6,6 +6,7 @@ import { latestRunId, loadRunReport } from "../../src/diagnostic/runReportResolu
 import { tamperReport, writeAnchoredRun } from "../helpers/sealedRun.js";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "../helpers/publicTaskHttpFixture.js";
 import { submitFixtureLogin } from "../e2e/fixture-login.mjs";
+import { routeOnce } from "../e2e/route-once.mjs";
 
 // Use the same signed-in HTTP routes as Studio. Test-only owners sign off on a
 // fictional direction. Tool approval and deployment are separate decisions.
@@ -77,18 +78,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await page.waitForURL(url => !url.pathname.endsWith("login"));
     // Finish the preceding A4 request before intercepting Home's next options read.
     await page.locator("#trialSearch").waitFor({ state: "attached" });
-    await page.route("**/api/v1/a4/options", async route => {
+    await routeOnce(page, "**/api/v1/a4/options", async route => {
       const response = await route.fetch();
       const json = await response.json();
       json.data.workspace.readOnly = true;
       await route.fulfill({ response, json });
-    }, { times: 1 });
+    });
     await go("home");
     await check(page.locator("#a4NavLink")).toHaveAttribute("href", "./a4", { timeout: 3500 });
     await check(page.locator("#homeBuildTile")).toHaveCount(0);
     await check(page.locator("#homePackStart")).toHaveCount(0);
-    await page.route("**/api/v1/a4/options", route =>
-      route.fulfill({ status: 404, contentType: "application/json", body: "{}" }), { times: 1 });
+    await routeOnce(page, "**/api/v1/a4/options", route =>
+      route.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
     await go("home");
     await check(page.locator("#a4NavLink")).toBeHidden();
     await check(page.locator("#homeRunTile")).toBeVisible();
@@ -123,7 +124,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     const projects = "**/api/v1/a4/projects";
     let releaseProjects!: () => void;
     const held = new Promise<void>(resolve => { releaseProjects = resolve; });
-    await page.route(projects, async route => { await held; await route.fallback(); }, { times: 1 });
+    await routeOnce(page, projects, async route => { await held; await route.fallback(); });
     try {
       await Promise.all([page.waitForRequest(projects), page.locator("#a4FindButton").click()]);
       const input = page.locator("#a4FindInput");
@@ -182,11 +183,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await tool("Score").click();
     await check(panel).toContainText("No assessment yet");
     const history = "**/agents/" + agentId + "/status?view=assessment";
-    await page.route(history, route => route.fulfill({ json: { agentId: "foreign", state: "empty" } }), { times: 1 });
+    await routeOnce(page, history, route => route.fulfill({ json: { agentId: "foreign", state: "empty" } }));
     await panel.locator("[data-assess=refresh]").click();
     await check(panel).toContainText("Assessment unavailable");
     await check(panel.locator("[data-assess=run]")).toHaveCount(0);
-    await page.route("**/api/v1/score/question-sets", route => route.fulfill({ json: { data: { questionSets: [] } } }), { times: 1 });
+    await routeOnce(page, "**/api/v1/score/question-sets", route => route.fulfill({ json: { data: { questionSets: [] } } }));
     await panel.locator("[data-assess=refresh]").click();
     await check(panel).toContainText("Questions unavailable");
     await check(panel.locator("[data-assess=run]")).toHaveCount(0);
@@ -245,11 +246,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     expect(scores).toEqual([]);
     let started = false, send!: () => void;
     const holdAssessment = new Promise<void>(done => { send = done; });
-    await page.route("**/api/v1/score/run", async route => {
+    await routeOnce(page, "**/api/v1/score/run", async route => {
       started = true;
       await holdAssessment;
       await route.fallback();
-    }, { times: 1 });
+    });
     try {
       await panel.getByRole("button", { name: "Run assessment" }).press("Enter");
       await check.poll(() => started).toBe(true);
@@ -285,7 +286,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await shot("compact-assessment");
     await page.setViewportSize({ width: 1360, height: 900 });
     // A successful POST with an unconfirmed history must never cause a retry or redisplay the previous result.
-    await page.route(history, route => route.fulfill({ json: { agentId, state: "reported", latest: { runId: "different" } } }), { times: 1 });
+    await routeOnce(page, history, route => route.fulfill({ json: { agentId, state: "reported", latest: { runId: "different" } } }));
     await panel.getByRole("button", { name: "Run assessment" }).press("Enter");
     await check(panel).toContainText("It may have been saved");
     await check(panel.locator("[data-assess=run]")).toHaveCount(0);
@@ -296,10 +297,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     // The slower project read must not interrupt a keyboard user reading the guide.
     let finishComments!: () => void;
     const reading = new Promise<void>(resolve => { finishComments = resolve; });
-    await page.route("**/projects/" + id + "/comments", async route => {
+    await routeOnce(page, "**/projects/" + id + "/comments", async route => {
       await reading;
       await route.fallback();
-    }, { times: 1 });
+    });
     try {
       await go(projectUrl + "&tool=score");
       await check(panel).toContainText("No accepted evidence");
@@ -315,18 +316,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     // and must disappear when Studio cannot confirm its run in this agent's history.
     let resume!: () => void;
     const waiting = new Promise<void>(resolve => { resume = resolve; });
-    await page.route("**/projects/" + id + "/comments", async route => {
+    await routeOnce(page, "**/projects/" + id + "/comments", async route => {
       await waiting;
       await route.continue();
-    }, { times: 1 });
+    });
     try {
       await go(projectUrl + "&tool=score");
       await check(panel).toContainText("No accepted evidence");
       await check(page.locator(".a4-members")).toHaveCount(0);
-      await page.route("**/api/v1/score/run", route => route.fulfill({ json: {
+      await routeOnce(page, "**/api/v1/score/run", route => route.fulfill({ json: {
         ok: true, data: { agentId, runId: "unconfirmed" },
         claimKind: "observed", claimLabel: "Claim: Unconfirmed fixture · Result: pass", statusDimensions: { result: "pass" }
-      } }), { times: 1 });
+      } }));
       await panel.getByRole("button", { name: "Run assessment" }).click();
       await check(panel).toContainText("It may have been saved");
     } finally { resume(); }
@@ -401,10 +402,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await page.setViewportSize({ width: 1360, height: 900 });
     let finishMatches!: () => void;
     const readingMatches = new Promise<void>(resolve => { finishMatches = resolve; });
-    await page.route("**/projects/" + id + "/comments", async route => {
+    await routeOnce(page, "**/projects/" + id + "/comments", async route => {
       await readingMatches;
       await route.fallback();
-    }, { times: 1 });
+    });
     try {
       await go(projectUrl + "&tool=score");
       await check(matched.locator("summary")).toBeVisible();
@@ -467,12 +468,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     const badge = page.locator('#claimStrip [data-claim-kind="observed"]');
     await check(badge).toHaveText(/Observed · pass/i);
     // Treat an inconsistent label from an older or partially upgraded service as withheld.
-    await page.route(history, async route => {
+    await routeOnce(page, history, async route => {
       const response = await route.fetch();
       const json = await response.json();
       json.latest.level = null;
       await route.fulfill({ response, json });
-    }, { times: 1 });
+    });
     await panel.getByRole("button", { name: "Check history" }).click();
     await check(panel).toContainText("No maturity level");
     expect.soft(await badge.count()).toBe(0);
@@ -515,12 +516,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     // Even when an assessment changes in a second window, the A4 project head stays fixed.
     let captured = false, releaseHistory!: () => void;
     const holdSnapshot = new Promise<void>(done => { releaseHistory = done; });
-    await page.route(history, async route => {
+    await routeOnce(page, history, async route => {
       const response = await route.fetch();
       captured = true;
       await holdSnapshot;
       await route.fulfill({ response });
-    }, { times: 1 });
+    });
     try {
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await check.poll(() => captured).toBe(true);
@@ -818,12 +819,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1" && process.env.AMC_REPEAT_BROWSE
     expect(prompts).toHaveLength(2);
     await shot("earlier-pack");
     // Simulate an unreleased head that has moved past Aspire. Do not edit the saved run or the manifest service.
-    await page.route("**/api/v1/a4/projects/" + prior.searchParams.get("project"), async route => {
+    await routeOnce(page, "**/api/v1/a4/projects/" + prior.searchParams.get("project"), async route => {
       const response = await route.fetch();
       const json = await response.json();
       json.data.stage = "adapt";
       await route.fulfill({ response, json });
-    }, { times: 1 });
+    });
     await page.goto(prior.href);
     await check(saved).toContainText(first);
     await check(page.locator("#app")).toContainText("This pack changed");
