@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import Database from "better-sqlite3";
 import { Command } from "commander";
@@ -15,10 +15,16 @@ import { openLedgerConnection } from "../../src/ledger/ledgerConnection.js";
 import { runMigrations } from "../../src/ledger/ledgerSchema.js";
 import { readBoundedSubjectEvidence, subjectSearchDeadline, visitSubjectEvidence } from "../../src/session/subjectSearchHistory.js";
 import { beforeCommandUpdate, readsEarlierWorkspace, withCommandUpdates } from "../../src/setup/updateNotice.js";
-import { isKnownCurrentStore, probeUpdate, updateMark } from "../../src/setup/updateProbe.js";
+import { duplicate, isKnownCurrentStore, probeUpdate, updateMark } from "../../src/setup/updateProbe.js";
 import { closeAllSqlitePools } from "../../src/storage/sqlitePool.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { appendSession, checkpointWorkspace } from "../helpers/checkpointWorkspace.js";
+
+vi.mock("../../src/setup/updateProbe.js", async load => {
+  const real = await load<typeof import("../../src/setup/updateProbe.js")>();
+  return { ...real, duplicate: vi.fn(real.duplicate) };
+});
+const actual = await vi.importActual<typeof import("../../src/setup/updateProbe.js")>("../../src/setup/updateProbe.js");
 
 const roots: string[] = [];
 afterEach(() => {
@@ -26,6 +32,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.mocked(duplicate).mockImplementation(actual.duplicate);
 });
 
 function example(signed = false) {
@@ -146,6 +153,46 @@ test.each([["chat", "done\n", 0], ["history", "done\n", 0], ["history", "pending
     await turn();
     expect(process.listeners("SIGTERM")).toEqual(before);
   } finally { writer.close(); }
+});
+
+test.each([
+  ["changes twice while AMC copies it", 2, null, undefined],
+  ["changes at each try", 3, "Another program keeps writing to the records of this folder. Let it finish or close it, then try again.", undefined],
+  ["does not fit into the temporary folder", 1, /^The temporary folder .+ has no room for a copy of the records\. Choose another one with TMPDIR, then try again\.$/, "ENOSPC"],
+  ["cannot be read for a cause without words of AMC", 1, "AMC could not check the records. Check the folder and try again.", "EIO"]
+] as const)("a record that %s", async (_, times, words, code) => {
+  const { read, workspace, file } = example(), temporary = join(workspace, "../temporary"), writer = new Database(file);
+  mkdirSync(temporary);
+  vi.stubEnv("TMPDIR", temporary);
+  const write = writer.prepare("INSERT INTO schema_meta VALUES(?,'seen')");
+  try {
+    write.run("before");
+    let copies = 0;
+    vi.mocked(duplicate).mockImplementation((...copy) => {
+      actual.duplicate(...copy);
+      if (copy[1].endsWith("-wal") || ++copies > times) return;
+      if (code) throw Object.assign(new Error(code + ": raw words of the system"), { code });
+      write.run("during " + copies);
+    });
+    const look = read(() => {
+      expect(readsEarlierWorkspace(workspace)).toBe(true);
+      const { db } = openLedgerConnection(workspace, { unsignedSignatures: false });
+      try { expect(db.prepare("SELECT count(*) FROM schema_meta WHERE value='seen'").pluck().get()).toBe(1 + times); }
+      finally { db.close(); }
+      expect(readdirSync(temporary)).toHaveLength(1);
+    });
+    if (words === null) await look;
+    else await expect(look).rejects.toThrow(words);
+    expect(copies).toBe(words === null ? times + 1 : times);
+    expect(readdirSync(temporary)).toEqual([]);
+  } finally { writer.close(); }
+});
+
+test("a link in place of the records is named as the reason", async () => {
+  const { read, file } = example();
+  renameSync(file, file + ".moved");
+  symlinkSync(file + ".moved", file);
+  await expect(read(() => readsEarlierWorkspace(resolve(file, "../..")))).rejects.toThrow(`${file} is a symlink; refusing to follow it`);
 });
 
 test("a preview that needs to record an event stops and gives the two commands", async () => {

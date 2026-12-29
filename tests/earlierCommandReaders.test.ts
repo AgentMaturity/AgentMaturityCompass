@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import Database from "better-sqlite3";
@@ -178,6 +178,28 @@ test("readers include committed changes still in the earlier log without writing
     expect(files()).toEqual(before);
   } finally { writer.close(); }
 }, 30_000);
+
+test.each([
+  ["missing", "does not exist."], ["closed", "does not let AMC write."], ["workspace/inside", "lies inside this workspace."]
+])("a %s temporary folder is named as the reason why AMC cannot read an earlier folder", (name, fault) => {
+  const { home, file, files, run } = earlier(), place = join(home, name), writer = new Database(file);
+  if (name !== "missing") mkdirSync(place, { mode: name === "closed" ? 0o500 : 0o700 });
+  vi.stubEnv("TMPDIR", place);
+  try {
+    writer.exec("CREATE TABLE still_in_the_log(n INTEGER)");
+    const before = files();
+    for (const command of ["status", "session list", "up --no-open"]) {
+      const result = run(command, "Back\n");
+      expect(result.status, command).toBe(1);
+      expect(result.stderr, command).toContain(`The temporary folder ${place} ${fault} Choose another one with TMPDIR, then try again.`);
+      expect(files()).toEqual(before);
+    }
+    if (name !== "missing") expect(readdirSync(place)).toEqual([]);
+  } finally {
+    writer.close();
+    if (name === "closed") chmodSync(place, 0o700);
+  }
+}, 40_000);
 
 const TERMINAL = 'Object.defineProperty(process.stdin,"isTTY",{value:true});';
 // A command that reads, or one that asks first. "copying": the signal comes while AMC still copies the records.

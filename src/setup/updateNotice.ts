@@ -8,7 +8,7 @@ import type { Command } from "commander";
 import { withWriterAdmission } from "../lifecycle/restoreLock.js";
 import { containedExists, statStamp, writeContained } from "../utils/containedFs.js";
 import { isWithin } from "../utils/pathSafety.js";
-import { oneLineText } from "../utils/terminalEscape.js";
+import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import { duplicate, isKnownCurrentStore, probeUpdate, readUpdateStore, updateMark, updateMessage, type UpdateProbe } from "./updateProbe.js";
 
 const accepted = new Map<string,string>();
@@ -72,22 +72,49 @@ function dropCopies(scope: CommandScope, workspaces: readonly string[] = [...sco
   setImmediate(() => { if (!scope.copies.size) for (const signal of ENDS) process.off(signal, scope.interrupted); });
 }
 
+const noRoom = (error: unknown): boolean => /^(ENOSPC|EDQUOT)$/.test(String((error as NodeJS.ErrnoException | undefined)?.code));
+
+/** A person can choose another temporary folder, so its faults are told with its path. */
+function temporaryFault(error?: unknown): Error {
+  const place = tmpdir();
+  const fault = !error ? "lies inside this workspace" : (error as NodeJS.ErrnoException).code === "ENOENT" ? "does not exist"
+    : noRoom(error) ? "has no room for a copy of the records" : "does not let AMC write";
+  return new Error(`The temporary folder ${oneLineText(place, place.length)} ${fault}. Choose another one with ${process.platform === "win32" ? "TEMP" : "TMPDIR"}, then try again.`);
+}
+
+function privateFolder(scope: CommandScope, workspace: string): string {
+  const inside = realpathSync(workspace);
+  for (const signal of ENDS) if (!process.listeners(signal).includes(scope.interrupted)) process.on(signal, scope.interrupted);
+  try {
+    const root = realpathSync(tmpdir());
+    if (!isWithin(inside, root)) {
+      const folder = mkdtempSync(join(root, "amc-reader-"));
+      scope.copies.set(workspace, folder);
+      return folder;
+    }
+  } catch (error) { throw temporaryFault(error); }
+  throw temporaryFault();
+}
+
 /** Opening a live WAL read-only can write to shared memory. Keep those writes in a private folder. */
 function privateReader(scope: CommandScope, workspace: string): string {
   const previous = scope.copies.get(workspace);
   if (previous) return join(previous, "records");
-  const root = realpathSync(tmpdir());
-  if (isWithin(realpathSync(workspace), root)) throw new Error("Choose a temporary folder outside this workspace, then try again.");
-  for (const signal of ENDS) if (!process.listeners(signal).includes(scope.interrupted)) process.on(signal, scope.interrupted);
-  const folder = mkdtempSync(join(root, "amc-reader-"));
-  scope.copies.set(workspace, folder);
-  const file = ".amc/evidence.sqlite", dest = join(folder, "records");
+  const file = ".amc/evidence.sqlite";
   const paths = ["", "-wal", "-journal"].map(suffix => join(workspace, file + suffix));
-  const before = statStamp(paths);
-  duplicate(workspace, file, dest);
-  duplicate(workspace, file + "-wal", dest + "-wal");
-  if (statStamp(paths) !== before) throw new Error(changed);
-  return dest;
+  for (let tries = 1; tries <= 3; ++tries) {
+    if (tries > 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    const dest = join(privateFolder(scope, workspace), "records"), before = statStamp(paths);
+    let fault: unknown;
+    try { for (const suffix of ["", "-wal"]) duplicate(workspace, file + suffix, dest + suffix); }
+    catch (error) { fault = error; }
+    const same = statStamp(paths) === before;
+    if (same && !fault) return dest;
+    dropCopies(scope, [workspace]);
+    if (noRoom(fault)) throw temporaryFault(fault);
+    if (same) throw fault;
+  }
+  throw new Error("Another program keeps writing to the records of this folder. Let it finish or close it, then try again.");
 }
 
 function commandProbe(scope: CommandScope, workspace: string, chats: boolean): UpdateProbe {
@@ -95,7 +122,7 @@ function commandProbe(scope: CommandScope, workspace: string, chats: boolean): U
   const state = probeUpdate(workspace, chats, undefined, privateStore);
   // A command that reads checks again at each step and reads an earlier folder from the copy. Nothing else needs it now.
   if (!scope.reading || (state.store === "current" && state.marked)) dropCopies(scope, [workspace]);
-  if (state.store === "unknown") throw new Error("AMC could not check the records. Check the folder and try again.");
+  if (state.store === "unknown") throw new Error(escapeTerminalControls(state.reason ?? "AMC could not check the records. Check the folder and try again."));
   return state;
 }
 
