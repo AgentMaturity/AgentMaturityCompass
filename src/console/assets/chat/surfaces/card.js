@@ -15,6 +15,7 @@ import { inRow } from "../menus.js";
 import { scope } from "../programView.js";
 import { leaveSlash } from "../slash.js";
 import { agent, agentName } from "../taskAddress.js";
+import { mayUseHelpers } from "../tune.js";
 import { cardOf, readCard } from "./cards.js";
 import { failed, may, RUNS, whoMay } from "./runs.js";
 import { SURFACES, surfaceOf, textOf } from "./words.js";
@@ -106,6 +107,8 @@ function leave() {
 
 /* ---- the presses ---- */
 
+/** What only this chat knows. */
+const ofChat = async ({ state }, surface) => surface === "shield" ? { ai: state.ai } : surface === "enforce" ? { helpers: await mayUseHelpers(state).catch(() => undefined) } : {};
 const here = (surface, of) => open()?.surface === surface && of === agent();
 
 async function look(api, surface) {
@@ -113,7 +116,7 @@ async function look(api, surface) {
   draw(api);
   try {
     if (shown) shown.asks = askedAi(api);
-    await readCard(surface, false, api.state.ai);
+    await readCard(surface, false, await ofChat(api, surface));
     if (!running) delete told[surface];
   } catch {
     if (!cardOf(surface)) told[surface] = "AMC could not read this now.";
@@ -158,7 +161,7 @@ async function run(what, _, api) {
     else if (answer?.structured?.signed === false) note = "The measurement ran, but AMC could not sign it, so it does not count.";
   } catch (error) { note = failed(error, what); }
   if (running !== mine) return; // the session ended meanwhile
-  await readCard(surface, false, api.state.ai).catch(() => { note ||= "It is done. AMC could not read the new card. Open it again."; });
+  await readCard(surface, false, await ofChat(api, surface)).catch(() => { note ||= "It is done. AMC could not read the new card. Open it again."; });
   if (running !== mine) return;
   running = null;
   if (note && of === agent()) told[surface] = note;
@@ -173,7 +176,7 @@ async function askAbout(_, __, api) {
   if (!mine) return;
   const { surface } = mine, chat = api.state.open, of = agent();
   if (!cardOf(surface) || !field() || api.state.readOnly) return;
-  const card = await readCard(surface, true);
+  const card = await readCard(surface, true, await ofChat(api, surface));
   const { state } = api, box = field();
   if (!box || state.readOnly || state.signedOut || state.open !== chat || mine !== open() || !here(surface, of)) return;
   if (state.settings?.detached) return api.toast("Background work takes text only.");

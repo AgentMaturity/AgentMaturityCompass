@@ -15,7 +15,8 @@ const card = full({
   at: { type: ["integer", "null"], description: "When it was measured, in milliseconds. Null: nothing was measured." }
 });
 const query = { agentId: { ...text, default: "default" }, view: { ...text, enum: ["counts"], description: "Ask for the numbers that can go to an AI." },
-  ai: { ...text, maxLength: 300, description: "The AI of the open chat as company/name. Shield says then that it tests this one." } }, responses = { "400": { description: "AMC did not understand the request." }, "404": { description: "The workspace has no agent with this name." } };
+  ai: { ...text, maxLength: 300, description: "The AI of the open chat as company/name. Shield says then that it tests this one." },
+  helpers: { ...text, enum: ["on", "off"], description: "Whether the open chat may send out helpers. Enforce says so." } }, responses = { "400": { description: "AMC did not understand the request." }, "404": { description: "The workspace has no agent with this name." } };
 const about = "Reading measures nothing and changes nothing. An owner and an auditor see everything on a card. Everybody else gets counts.";
 
 export const surfacesOperations = (): Paths => protectedEndpoints("Products", [

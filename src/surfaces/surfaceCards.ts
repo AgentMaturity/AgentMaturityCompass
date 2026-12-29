@@ -30,10 +30,12 @@ export interface SurfaceQuestion {
   readonly person?: string | null;
   /** The AI of the chat beside which the card stands. Shield tests this one. */
   readonly chatAi?: { readonly provider: string; readonly model: string };
+  /** Whether this chat may send out helpers. Left out: nobody asks from a chat. */
+  readonly helpers?: boolean;
 }
 
 const PAGES: Readonly<Record<Surface, (agent: string) => string>> = {
-  score: (agent) => `./agent?agent=${agent}`, shield: (agent) => `./tune?agent=${agent}`, enforce: (agent) => `./agent-rules?agent=${agent}`,
+  score: (agent) => `./agent?agent=${agent}`, shield: (agent) => `./tune?agent=${agent}`, enforce: () => "./ai-rules",
   vault: () => "./trust", watch: (agent) => `./agent-runs?agent=${agent}`, comply: () => "./compliance", fleet: () => "./fleet",
   passport: () => "./passport", a4: () => "./a4"
 };
