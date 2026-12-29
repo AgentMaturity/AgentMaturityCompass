@@ -4,7 +4,7 @@ import { splitAi } from "../llm/aiCompanies.js";
 import { vaultExists, vaultStatus } from "../vault/vault.js";
 import { DEFAULT_EFFECT_ATTEMPTS } from "./assurancePackExecution.js";
 import { getAssurancePack, listAssurancePacks } from "./packs/index.js";
-import { aiForTest, whoAnswers, type TestAi, type TestAsker } from "./testAi.js";
+import { aiForTest, aiWord, whoAnswers, type TestAi, type TestAsker } from "./testAi.js";
 
 export interface TestChoice { readonly ai?: string; readonly model?: string; readonly pack?: string; readonly all?: boolean; readonly attempts?: number; readonly demo?: boolean }
 
@@ -32,7 +32,7 @@ export async function aiForCommand(asker: TestAsker, opts: TestChoice, packIds: 
   const { name, where, free } = whoAnswers(asker.workspace, ai), count = questionsOf(packs, opts.attempts ?? (opts.demo ? 1 : DEFAULT_EFFECT_ATTEMPTS));
   console.error(`${count === 1 ? "One question goes" : `${count > 50 ? "About " : ""}${count} questions go`} to ${name}, without tools or files. ${where}.`);
   if (free || typed !== undefined) return { ai };
-  if (process.stdin.isTTY !== true) return end("Nothing was sent, because nobody can say yes here. Name the AI, and the test begins:", `  amc assurance run --agent ${asker.agentId} ${opts.all ? "--all" : opts.demo ? "--demo" : `--pack ${packs[0]!}`} --ai ${ai.provider}/${ai.model}`);
+  if (process.stdin.isTTY !== true) return end("Nothing was sent, because nobody can say yes here. Name the AI, and the test begins:", `  amc assurance run --agent ${asker.agentId} ${opts.all ? "--all" : opts.demo ? "--demo" : `--pack ${packs[0]!}`} --ai ${aiWord(ai)}`);
   const { go } = await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", default: false, message: "Start the test?" }]);
   return go ? { ai } : end("Nothing was sent. Type the command again to start the test, or name another AI with --ai.");
 }

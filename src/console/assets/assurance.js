@@ -49,7 +49,7 @@ function renderConfirmationScopeRows(scopes) {
 export async function renderAssurancePage(params) {
   const chosen = new URLSearchParams(window.location.search).get("agent") || "default", ofAgent = `?agentId=${encodeURIComponent(chosen)}`;
   const card = await firstScreen(document.getElementById("first"), "shield", chosen, { after: () => renderAssurancePage(params) });
-  const ai = card?.steps.find((step) => step.ai)?.ai;
+  const test = card?.steps.find((step) => step.ai);
   const policy = await params.apiGet("/assurance/policy");
   const runsResponse = await params.apiGet(`/assurance/runs${ofAgent}`);
   const certLatest = await params.apiGet("/assurance/cert/latest");
@@ -127,8 +127,8 @@ export async function renderAssurancePage(params) {
         <a href="./assuranceRun?agent=${encodeURIComponent(chosen)}${latestRun ? `&runId=${encodeURIComponent(latestRun.runId)}` : ""}">See what happened</a>
         <a href="./assuranceCert">Open workspace certificate</a>
       </div>
-      ${ai ? `<details class="group"><summary>Test everything</summary><p>AMC knows well over a thousand questions more. With an AI on this computer they can take hours, and with a company they cost money. So this test runs in a terminal:</p>
-        ${cmd(`amc assurance run --agent ${chosen} --all --ai ${ai.provider}/${ai.model}`, null)}</details>` : ""}
+      ${test ? `<details class="group"><summary>Test everything</summary><p>AMC knows well over a thousand questions more. With an AI on this computer they can take hours, and with a company they cost money. So this test runs in a terminal:</p>
+        ${cmd(`amc ${test.command.replace(/--pack \S+/, "--all")}`, null)}</details>` : ""}
       <p class="muted">Reports can contain requests and replies. Use test data and review the report before sharing.</p>
       ${recordRows({
         policySignature: policy?.signature,

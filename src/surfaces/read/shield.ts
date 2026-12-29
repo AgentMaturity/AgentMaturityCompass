@@ -5,7 +5,7 @@ import { sealedRunReportVerifies } from "../../diagnostic/reportSeal.js";
 import { assuranceReportsDir } from "../../assurance/assuranceRunner.js";
 import { getAssurancePack } from "../../assurance/packs/index.js";
 import { monitorPinStatus } from "../../trust/monitorPin.js";
-import { aiForTest, FIRST_TEST, whoAnswers } from "../../assurance/testAi.js";
+import { aiForTest, aiWord, FIRST_TEST, whoAnswers } from "../../assurance/testAi.js";
 import type { AssuranceReport } from "../../types.js";
 import type { SurfaceCard, SurfaceStep } from "../card.js";
 import { many, type Answer, type Look } from "./look.js";
@@ -42,7 +42,7 @@ function testing({ workspace, agentId, person, chatAi }: Look): { readonly step:
   if (ai === null) return { step: { label: "Choose an AI", page: `./chat?agent=${encodeURIComponent(agentId)}&surface=shield&ask=ai`, command: `${named} --ai <company/name>` }, facts: [],
     note: chatAi === undefined ? " Choose the AI that answers as this agent first." : ` AMC cannot test ${chatAi.model}. Choose an AI with a key, or one on this computer.` };
   const { name, where } = whoAnswers(workspace, ai);
-  return { step: { label: "Test it", run: "shield", command: `${named} --ai ${ai.provider}/${ai.model}`, ai }, facts: [{ label: "Asks", value: name }, { label: "Where", value: where }, { label: "Questions", value: `${questions()}, without tools or files` }], note: "" };
+  return { step: { label: "Test it", run: "shield", command: `${named} --ai ${aiWord(ai)}`, ai }, facts: [{ label: "Asks", value: name }, { label: "Where", value: where }, { label: "Questions", value: `${questions()}, without tools or files` }], note: "" };
 }
 
 export function readShield(look: Look): Answer {

@@ -21,6 +21,11 @@ export interface TestAsker { readonly workspace: string; readonly agentId: strin
 
 /** The first test: few questions, so that a person sees a result soon and a company is asked little. */
 export const FIRST_TEST = "security-starter";
+/** The AI as one word of a command to copy. Whoever runs the server of an AI chooses its name, so it can hold any sign. */
+export function aiWord({ provider, model }: TestAi): string {
+  const word = `${provider}/${model}`;
+  return /^[\w./:@+-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+}
 type Provider = (typeof STUDIO_NATIVE_PROVIDERS)[number];
 /** AIs with a key and AIs on this computer. The made-up answers are no AI, and AMC has no way to test through a plan or through another program. */
 export const canBeTested = (provider: string): provider is Provider => provider !== "stub" && STUDIO_NATIVE_PROVIDERS.some(id => id === provider);
