@@ -247,7 +247,7 @@ function usePlace(_, __, api) {
   const box = document.getElementById("u-at"), which = document.getElementById("u-which").value, typed = box.value.trim(), address = written(typed);
   if (!box.reportValidity()) return undefined;
   const no = (said, far = false) => show(api, { step: "place", which, typed, said, far });
-  if (!URL.canParse(address)) return no("This is not a whole address. Write it like http://127.0.0.1:1234.");
+  if (!URL.canParse(address) || /\s/.test(address)) return no("This is not a whole address. Write it like http://127.0.0.1:1234.");
   if (!isHere(new URL(address))) return no("This address is on another computer, so your words would leave this one. AMC asks such a server only over https:// and with a key of its own.", true);
   // AMC looks at the usual address anyway, so there is something to sign only when another one counts now.
   const usual = new URL(address).host === USUAL[which];
