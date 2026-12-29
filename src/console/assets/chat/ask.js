@@ -218,7 +218,7 @@ async function arrived(api, sent, task) {
   api.draw({
     ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, servers: null, setup: null, ...(sent.way === "small" && { way: undefined }), notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
-    names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
+    names: { ...names, [task.taskId]: names[task.taskId] ?? (sent.beside && sent.upTo ? undefined : names[sent.open]) ?? firstWords(sent.text) }
   });
   address(task.taskId, "replaceState");
   if (written) await catchUp(api); // the answer ended before AMC could say that it begins

@@ -4,6 +4,7 @@ import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { NO_MARKS, stays } from "./answers.js";
 import { openChat } from "./flow.js";
+import { nameOfChat } from "./list.js";
 import { writing } from "./live.js";
 import { drawList, isAway, isPinned, keep, listAgain, nextOpen, shown, shownAgain } from "./marks.js";
 import { unread } from "./news.js";
@@ -14,6 +15,9 @@ import { askDeletion, canForget, deleteWords } from "./server.js";
 const DAY = 86_400_000, OLD = 30, AT_ONCE = 200; // days, and the marks that AMC changes in one request
 const ROOM = 20; // chats that are ticked for a person who has no room for another one
 const count = (number) => (number === 1 ? "1 chat" : `${number} chats`);
+const NAMED = 8; // as many names as a question holds without a long way to its buttons
+/** Which chats a press reaches, by their names. */
+const names = (chats, state) => html`${chats.slice(0, NAMED).map((task) => html`<span class="c-kept"><strong>${nameOfChat(task, state.names)}</strong></span>`)}${chats.length > NAMED && html`<span class="c-kept">and ${count(chats.length - NAMED)} more</span>`}`;
 
 /** The chats that can get a tick: those of the list, or the ones under "Put away". */
 export const tidyable = (state) => (state.archived ? state.chats.filter((task) => !task.continuedBy && (task.archived || isAway(task, state))) : shown(state));
@@ -75,7 +79,7 @@ async function choose(way, _, api) {
   if (go.length === 0) return api.ask("None of these chats can go", left);
   if (way !== "away") {
     const { title, text, button } = WAYS[way];
-    return api.ask(title(go.length), [text(go.length), left].filter(Boolean).join(" "), html`${btn(go.length === 1 ? "Keep it" : "Keep them", { act: "amc-shut" })}${btn(button(go.length), { act: "tidy-yes", val: way, cls: "stop" })}`);
+    return api.ask(title(go.length), html`${[text(go.length), left].filter(Boolean).join(" ")}${names(go, api.state)}`, html`${btn(go.length === 1 ? "Keep it" : "Keep them", { act: "amc-shut" })}${btn(button(go.length), { act: "tidy-yes", val: way, cls: "stop" })}`);
   }
   if (!(await keepAll(api, go.map((task) => [task.taskId, { away: task.revision }])))) return undefined;
   drawList(api, { tidy: null });

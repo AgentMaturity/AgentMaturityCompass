@@ -288,6 +288,8 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, hooks.chatAi({ ...ai, agentId: parent.agentId }, { ...parent, ...tools }), parsed.data.settings)), effort = next.settings?.["chat.effort"];
       const keepsLength = sameAi && effort === parent.settings?.["chat.effort"] && parsed.data.settings?.["chat.max-tokens"] === undefined;
+      // An earlier question in other words: the old chat stays in the list too, so the first message of its own names the copy. A later copy that takes its place keeps that name.
+      const before = parent.forkedFrom?.named, named = words && !replaces ? upTo || undefined : before !== undefined && (upTo ?? before) >= before ? before : undefined;
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.folderCopy ? { folderCopy: parent.folderCopy } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
@@ -295,7 +297,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens
           : chatMaxTokens(ai.provider, ai.model, { effort, length: next.settings?.["chat.max-tokens"], workspace, agentId: parent.agentId })),
-        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }), ...(copy.words?.stepsStay && { stepsStay: true as const }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
+        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }), ...(copy.words?.stepsStay && { stepsStay: true as const }), ...(named !== undefined && { named }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
     });
