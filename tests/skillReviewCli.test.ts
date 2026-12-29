@@ -57,11 +57,49 @@ describe("person check", () => {
     expect(await personConfirms(workspace, "accept", "accept skill x")).toMatch(/needs an interactive terminal with no agent marker, and stdin is not a terminal/);
     skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
     const digest = held()[0]!.governance.treeSha256!;
+    const check = vi.spyOn(person, "check");
     person.answer = "nope";
     await amc("skills", "review", "deploy", "--accept", digest);
-    expect(err.join("\n")).toMatch(/refused: accept skill deploy/);
+    expect(check).toHaveBeenCalledWith(workspace, "accept", "accept skill deploy as it is now", "amc skills review");
+    expect(err.join("\n")).toBe("refused: accept skill deploy as it is now");
     expect(readSkillTrust()).toMatchObject({ reviews: {} });
     person.answer = null;
+  });
+
+  it("review asks once for the skills chosen on screen and leaves the others waiting", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    for (const name of ["letters", "minutes"]) skill(join(claude, "skills"), name, "About it", "Write it.");
+    expect(await amc("skills", "review")).toContain("letters");
+    const input = await import("../src/setup/codingAdoption.js");
+    const line = vi.spyOn(input, "readTypedLine").mockResolvedValueOnce("maybe").mockResolvedValueOnce("y").mockResolvedValueOnce("n").mockResolvedValue("q");
+    const check = vi.spyOn(person, "check");
+    const old = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    try {
+      Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+      const shown = await amc("skills", "review");
+      expect(shown).toContain("Accepted: letters.");
+      expect(check).toHaveBeenCalledExactlyOnceWith(workspace, "", "accept letters", "amc skills review");
+      expect(held().map(one => one.name)).toEqual(["minutes"]);
+      expect(await amc("skills", "review", "minutes")).toContain("Nothing was recorded.");
+      expect(line).toHaveBeenCalledTimes(4);
+      expect(check).toHaveBeenCalledOnce();
+    } finally {
+      if (old) Object.defineProperty(process.stdin, "isTTY", old);
+      else Reflect.deleteProperty(process.stdin, "isTTY");
+    }
+  });
+
+  it("review takes a no for the named version and refuses conflicting choices", async () => {
+    skill(join(claude, "skills"), "letters", "About it", "Write it.");
+    const digest = held()[0]!.governance.treeSha256!;
+    await amc("skills", "review", "--accept", digest);
+    expect(err.join()).toContain("Name the skill");
+    await amc("skills", "review", "letters", "--accept", digest, "--reject", digest);
+    expect(err.join()).toContain("Give --accept or --reject");
+    const result = await amc("skills", "review", "letters", "--reject", digest, "--json");
+    expect(JSON.parse(result)).toMatchObject({ ok: true, review: { decision: "rejected", treeSha256: digest } });
   });
 });
 
@@ -125,7 +163,7 @@ describe("amc skills", () => {
     expect(err.join("\n")).toMatch(/not this skill's current digest/);
     expect(process.exitCode).toBe(1);
     await amc("skills", "review", "deploy", "--accept", digest);
-    expect(out.join("\n")).toMatch(/Recorded: accepted deploy/);
+    expect(out.join("\n")).toBe("Recorded: accepted deploy. A change to any of its files needs a new review.");
     expect(await amc("skills", "list", "--json")).toContain('"tier": "reviewed"');
     expect(await amc("skills", "inbox")).toBe("No skill waits for you.");
   });
@@ -248,6 +286,24 @@ describe("plugins", () => {
     writeFileSync(join(base, "elsewhere.json"), JSON.stringify({ name: "linked" }));
     symlinkSync(join(base, "elsewhere.json"), join(linked, ".claude-plugin", "plugin.json"));
     expect(() => readClaudePluginManifest(linked)).toThrow();
+  });
+
+  it("a plugin can be listed, paused and removed while its skill waits for review", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    expect(await amc("skills", "plugins")).toContain("No plugin");
+    const root = plugin("tools", {});
+    skill(join(root, "skills"), "fmt", "Format code", "Run prettier.");
+    await amc("skills", "add-plugin", root);
+    expect(await amc("skills", "plugins")).toContain("tools: on");
+    expect(await amc("skills", "plugin", "off", "tools")).toContain("tools is off");
+    expect(await amc("skills", "plugins")).toContain("tools: switched off");
+    expect(await amc("skills", "plugin", "on", "tools")).toContain("tools is on again");
+    expect(held().map(one => one.name)).toContain("tools:fmt");
+    expect(await amc("skills", "plugin", "remove", "tools")).toContain("tools is removed");
+    expect(JSON.parse(await amc("skills", "plugins", "--json"))).toEqual({ plugins: [] });
+    expect(existsSync(root)).toBe(true);
   });
 });
 
