@@ -62,7 +62,7 @@ const runsHere = (command: string): boolean => !/[<>"'[\]]|^(?:vault unlock|agen
 async function show(chat: ChatCommandView, surface: Surface): Promise<string | void> {
   const { workspace, agentId, say, log, pick, provider, model } = chat;
   for (;;) {
-    const card = await surfaceCard(surface, { workspace, agentId, sees: "all", ...(model === null || provider === "stub" ? {} : { chatAi: { provider, model } }) });
+    const card = await surfaceCard(surface, { workspace, agentId, sees: "all", ...(model === null || provider === "stub" ? {} : { chatAi: { provider, model } }), helpers: !chat.switches().includes("--no-delegate") });
     cardLines(card).forEach((line, at) => { if (line.startsWith("  ")) log(line); else say(at === 0 ? chalk.bold(line) : line); });
     type Choice = SurfaceStep | "ask" | null;
     // The page stands here only while AMC runs, so that the choice does something.
