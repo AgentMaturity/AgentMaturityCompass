@@ -2,6 +2,7 @@ import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { folderFields } from "../src/toolhub/folderFields.js";
+import { attachMentionedFiles } from "../src/setup/nativeChatInput.js";
 import { closedFolder } from "../src/toolhub/openFolders.js";
 import { folderTools } from "../src/tools/builtin/folderReadTool.js";
 import { scanGrep, type GrepArgs } from "../src/tools/builtin/grepScan.js";
@@ -72,4 +73,22 @@ test("the reader enforces the agent, closed names and the current signature on e
   expect.soft(await read({})).toEqual(unavailable);
   policy.valid = false;
   expect((await read({ file: "notes" })).output).toMatch(/No other folder/);
+});
+
+test("a message takes the words of a file along from a folder that is open for its agent, and nothing else from there", () => {
+  const workspace = join(at.project, "work"), root = join(at.project, "other");
+  for (const folder of [workspace, root]) mkdirSync(folder);
+  for (const name of ["port.txt", ".env", "shot.png"]) writeFileSync(join(root, name), "port 7070");
+  Object.assign(policy, { root, valid: true });
+  const send = (name: string, agent?: string) => attachMentionedFiles(workspace, "see @../other/" + name, [], new Set(), agent);
+  expect(send("port.txt", "worker")).toMatchObject({ prompt: expect.stringContaining("port 7070"), refused: [] });
+  const stays = (name: string, agent?: string) => {
+    const { prompt, notes, pictures } = send(name, agent);
+    expect([prompt, pictures], name).toEqual(["see @../other/" + name, []]);
+    expect(notes[0], name).toMatch(/^Not attached/);
+  };
+  for (const name of [".env", "shot.png"]) stays(name, "worker");
+  for (const agent of ["another", undefined]) stays("port.txt", agent);
+  policy.valid = false;
+  stays("port.txt", "worker");
 });
