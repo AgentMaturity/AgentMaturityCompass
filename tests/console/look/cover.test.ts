@@ -170,6 +170,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
     ["./native-tasks", [".c-list .c-open strong"]],
     ["./agent-runs", [".r-working a bdi", ".r-pick > span > span"]],
     ["./old-chats", [".o-list strong"]],
+    ["./settings#records", ["#set-part td [data-named]"]],
     ["./skills?new=1", [".q-slip strong"]]
   ]);
   for (const [to, labels] of namedPages) test(`the chat name changes to [name] under the cover on ${to}`, async () => {
@@ -177,7 +178,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
       const question = to === "./skills?new=1" ? name : "Check Friday.", answer = "Friday is free.";
       const { view } = answers.chat.add([question, answer], { title: name, state: to === "./agent-runs" ? "cancel-requested" : "idle" });
       const { taskId, agentId, revision } = view;
+      answers.chat.settings.values = { "look.depth": "pro" };
       answers.instead = path => {
+        if (path === "/api/v1/keeping/holds") return { status: 200, body: { ok: true, data: { unknown: 0, chats: [{ number: taskId, name }],
+          holds: [{ id: "lh_1", what: { kind: "chat", name }, reason: "Case 4711", by: "owner", sinceTs: 1, untilTs: null }] } } };
         if (path === "/api/v1/runtime/now") return { status: 200, body: { ok: true,
           data: { tasks: [{ taskId, agentId, mine: true, helpers: [] }], actions: [], complete: true } } };
         if (path === "/api/v1/a4/options") return { status: 200, body: { ok: true, data: { workspace: { readOnly: false } } } };
@@ -201,6 +205,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
       if (to === "./skills?new=1") {
         await page.locator(".q-slip").click();
         await check(".q-by strong");
+      }
+      if (to === "./settings#records") {
+        await page.locator('[data-act="holds-ask"]').click();
+        await page.locator("#hold-what").waitFor();
+        expect(await page.locator("#hold-what option").allTextContents()).toEqual(["Everything here", covered ? "[name]" : `The chat “${name}”`]);
+        await page.keyboard.press("Escape");
+        await page.locator('[data-act="holds-ending"]').click();
+        await check("#pop p [data-named]");
       }
       if (to === "./old-chats") {
         await page.locator(".o-list a").click();
