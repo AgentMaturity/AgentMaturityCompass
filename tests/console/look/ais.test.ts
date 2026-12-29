@@ -45,11 +45,11 @@ describe("the menu and the own names", () => {
   const can = (...ais: object[]) => ({ providers, start: { ais } });
   const models = (list: { model: string }[]) => list.map(({ model }) => model);
 
-  test("the menu holds the person's own AIs in their order, two of one company too, and without an order the last six", () => {
+  test("the menu starts with the person's own AIs in order and fills six places with recent choices", () => {
     for (let n = 1; n <= 8; n += 1) remember(ai("ollama", { model: `m-${n}` }));
     expect(models(inMenu(can()))).toEqual(["m-8", "m-7", "m-6", "m-5", "m-4", "m-3"]);
     const own = can(ai("anthropic", { model: "large" }), ai("openai"), ai("anthropic", { model: "small" }));
-    expect(models(inMenu(own))).toEqual(["large", "small"]); // OpenAI has no key
+    expect(models(inMenu(own))).toEqual(["large", "small", "m-8", "m-7", "m-6", "m-5"]); // OpenAI has no key
     expect(models(inMenu(can(ai("anthropic", { model: "large" })), ai("anthropic", { model: "large" })))).toEqual(["m-8", "m-7", "m-6", "m-5", "m-4", "m-3"]);
   });
 
@@ -228,4 +228,43 @@ test("a local program keeps its name and a company names its workspace address",
     expect(houseName(ai("ollama"))).toBe("Ollama");
     expect(houseName(ai("openai-responses"))).toBe("OpenAI at ai.example.org");
   } finally { useAddresses([]); }
+});
+
+import { forgetAi } from "../../../src/console/assets/chat/ais.js";
+import { lastBegun } from "../../../src/console/assets/chat/flow.js";
+import { leavesNow } from "../../../src/console/assets/chat/menus.js";
+
+test("an AI chosen for one answer follows the usual one until forgotten", () => {
+  const first = ai("anthropic"), next = ai("ollama");
+  remember(first, false);
+  expect(recall()).toEqual([first]);
+  remember(first, false);
+  expect(recall()).toEqual([first]);
+  remember(next, false);
+  expect(recall()).toEqual([first, next]);
+  forgetAi(next);
+  expect(recall()).toEqual([first]);
+});
+
+test("a new chat takes its AI from the last chat this person began with this agent", () => {
+  const own = { agentId: "desk", provider: "ollama" };
+  expect(lastBegun({ agent: "desk", chats: [{ agentId: "notes" }, { ...own, forkedFrom: "one" }, { ...own, queue: { plan: true } },
+    { ...own, trial: true }, own, { agentId: "desk", provider: "openai" }] })).toBe(own);
+});
+
+test.each(Object.keys(PROGRAMS).flatMap(provider => [true, false, null].map(leaves => ({ provider, leaves }))))(
+  "switching to $provider with leaves $leaves explains when a local conversation may leave", ({ provider, leaves }) => {
+    const notice = leavesNow({ turns: [{ provider: "stub" }] }, ai(provider, { leaves }));
+    expect(notice).toBe(leaves === true || (provider === "ollama" && leaves === null) ? "So far this chat never left this computer." : "");
+  });
+
+test("Ask another AI offers the models of a local program even with one model", async () => {
+  const { choices, take } = await import("../../../src/console/assets/chat/menus.js");
+  const current = ai("lmstudio");
+  remember(current);
+  const can = { providers: [{ id: "lmstudio", local: true, models: [{ id: current.model }] }] };
+  const options = { without: current, pick: take };
+  const menu = String(choices({ ai: current, can }, options));
+  expect(menu).toContain("All AIs of LM Studio");
+  expect(menu).not.toContain('data-act="take"');
 });

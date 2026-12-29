@@ -213,3 +213,37 @@ test.each([true, false])("the owner's check button follows the available checks 
   expect(page).toMatch(hasChecks ? /<span class=""><button[^>]*data-act="h-checks"/ : /<span class="pro"><button[^>]*data-act="h-checks"/);
   expect(String(changesView({ ...state, data, owner: false }))).not.toContain("Run my checks");
 });
+
+import { vi } from "vitest";
+import { copyActs as takeActions } from "../../../src/console/assets/changes/takeOver.js";
+import * as network from "../../../src/console/assets/api.js";
+
+test.each([true, false])("the branch result names the destination and the commit made here (%s)", madeHere => {
+  const sent = { host: "github.com", owner: "desk", repository: "notes", branch: "review", commit: "c".repeat(40) };
+  const html = String(changesView({ ...state, made: { sent, ...(madeHere && { record: "one", commit: "a".repeat(40) }) } }));
+  for (const text of ["review", "GitHub", "desk/notes", "cccccccccc"]) expect(html).toContain(text);
+  expect(html.includes("Commit aaaaaaaaaa is made.")).toBe(madeHere);
+});
+
+test.each([[true, true, "", true], [false, true, "", false], [true, false, "", false], [true, true, "desk", false]] as const)(
+  "the Simple send line respects ownership %s, Git %s and copy %s", (owner, git, folderCopy, shown) => {
+    const html = String(changesView({ ...state, owner, data: { ...state.data, git, folderCopy } }));
+    expect(html.includes("Send your work to GitHub or GitLab")).toBe(shown);
+  });
+
+test.each([1, 3])("the take-over box offers a choice for a group of files (%i)", async count => {
+  const files = Array.from({ length: count }, (_, i) => ({ path: "notes-" + i, kind: "new" }));
+  const request = vi.spyOn(network, "apiNativeRequest").mockResolvedValue({ files, stays: [] });
+  try {
+    const api = { show: vi.fn(), say: vi.fn(), toast: vi.fn() }, actions = takeActions({ chat: "one", agent: "default", reload: vi.fn() });
+    await actions["h-take"]("", {}, api);
+    const html = String(api.show.mock.calls[0]?.[0]);
+    expect(html).toContain(count === 1 ? "Take this change over?" : "Take these changes over?");
+    expect(html.match(/type="checkbox"/g) ?? []).toHaveLength(count === 1 ? 0 : 3);
+    if (count === 3) {
+      await actions["h-take-yes"]("", { querySelectorAll: () => files.map((_, value) => ({ value })) }, api);
+      expect(api.toast).toHaveBeenCalledWith("Choose at least one file.", { stay: true });
+      expect(request).toHaveBeenCalledOnce();
+    }
+  } finally { request.mockRestore(); }
+});

@@ -289,3 +289,7 @@ test("the version row distinguishes manual checks, weekly checks and a closed ne
   io.limit.mockReturnValue(true);
   expect(version(true)?.state).toBe("closed");
 });
+
+test("the chat explanation covers a local program with its own cloud when no company is connected", () => {
+  expect(ways([]).ais?.text).toBe("No AI of a company is connected. An AI on this computer gets your words here. Chat tells you when a program there runs an AI in its own cloud.");
+});
