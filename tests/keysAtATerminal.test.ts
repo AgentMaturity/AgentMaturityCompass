@@ -89,18 +89,19 @@ test.each([
 
 /** They read the words of a chat. AMC names most of them itself, on the page What changed and below an answer. */
 const READERS = ["session changes", "session rewind {chat} --to-turn 0 --dry-run", "session compact {chat} --list", "session replay-request {chat}",
-  `session spill-read amc-spill:v2:${"a".repeat(64)}:${"b".repeat(32)}-made-up`, "session verify", "agent-loop verify {chat}", "told {chat}", "verify", "verify all", "evidence verify"];
+  `session spill-read amc-spill:v2:${"a".repeat(64)}:${"b".repeat(32)}-made-up`, "session verify", "agent-loop verify {chat}", "harness verify {chat}",
+  "harness diff {chat} {chat}", "told {chat}", "verify", "verify all", "evidence verify"];
 /** They also sign, so the person says yes to the keys. */
 const SIGNERS = ["session recover {chat}", "session anchor {chat}"];
 const WORDS_QUESTION = "Passphrase of this folder";
-const LOCKED = /vault unlock|payload authentication|payloads not evaluated|TAMPERED|(?:is|are) locked|could not read|hash-chain: SKIP/;
+const LOCKED = /vault unlock|payload authentication|payloads not evaluated|TAMPERED|(?:is|are) locked|could not read|hash-chain: SKIP|harness record is not used/;
 
 test.each(["bare", "own"] as const)("a command that reads a chat opens its words in a folder of the kind %s", async kind => {
   const answer = kind === "own" ? [{ waitFor: WORDS_QUESTION, send: `${OWN}\r` }] : [];
   const run = await typed(kind, `agent-loop run hello --provider stub --model ${STUB_PROVIDER_MODEL}`, answer);
   const chat = /agent-loop verify ([0-9a-f-]{36})/.exec(run.output)?.[1] ?? "";
   for (const words of READERS) {
-    const { output } = await typed(kind, words.replace("{chat}", chat), answer);
+    const { output } = await typed(kind, words.replaceAll("{chat}", chat), answer);
     expect(output, words).not.toMatch(LOCKED);
     expect(output.includes(WORDS_QUESTION), words).toBe(kind === "own");
   }
@@ -108,6 +109,7 @@ test.each(["bare", "own"] as const)("a command that reads a chat opens its words
     const { output } = await typed(kind, words.replace("{chat}", chat), [{ waitFor: QUESTION[kind], send: `${kind === "bare" ? "y" : OWN}\r` }]);
     expect(output, words).not.toMatch(LOCKED);
   }
+  expect((await typed(kind, "harness diff ./one.json ./two.json", [])).output).not.toContain(WORDS_QUESTION); // two files need no keys
 }, 240_000);
 
 test("a script is not asked for the words, and AMC says that it did not read them", () => {

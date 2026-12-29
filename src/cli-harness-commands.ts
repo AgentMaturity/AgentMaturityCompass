@@ -1,9 +1,10 @@
 import type { Command } from "commander";
+import { openVaultForChats } from "./cli-session-list-commands.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { auditRepository, renderAudit } from "./harness/harnessAudit.js";
 import { diffHarnessRecords } from "./harness/harnessRecord.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
-import { HarnessCliError, renderDiff, renderShownHarness, renderVerification, resolveHarnessRef, showHarness, verifyHarness, withRuleCoverage } from "./harness/harnessCli.js";
+import { HarnessCliError, pathForm, renderDiff, renderShownHarness, renderVerification, resolveHarnessRef, showHarness, verifyHarness, withRuleCoverage } from "./harness/harnessCli.js";
 
 /** Every printed line: names, ids and paths come from files and session rows, so controls are shown as escapes. */
 const print = (lines: readonly string[]): void => console.log(lines.map(escapeTerminalControls).join("\n"));
@@ -39,6 +40,7 @@ export function registerHarnessCommands(program: Command): void {
     .action(async (a: string, b: string, opts: { file?: boolean; json?: boolean }) => {
       try {
         const file = opts.file === true ? { file: true } : {};
+        if (!opts.file && ![a, b].every(pathForm)) await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
         const [left, right] = [await resolveHarnessRef(process.cwd(), a, file), await resolveHarnessRef(process.cwd(), b, file)];
         const diff = diffHarnessRecords(left.record, right.record);
         if (opts.json) console.log(JSON.stringify({ a: { label: left.label, digest: left.digest }, b: { label: right.label, digest: right.digest }, ...diff }, null, 2));
@@ -62,6 +64,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "print JSON")
     .action(async (session: string, opts: { json?: boolean }) => {
       try {
+        await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
         const result = await verifyHarness(process.cwd(), session);
         if (opts.json) console.log(JSON.stringify(result, null, 2)); else print(renderVerification(result));
         if (!result.matches) process.exitCode = 1;
