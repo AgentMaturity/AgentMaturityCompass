@@ -85,9 +85,9 @@ async function choose(way, _, api) {
 
 /** Where the words of a deleted chat still stand, because one chat was copied from the other and was not deleted with it. */
 function stillSaid({ copies = [], unlisted = false } = {}, gone) {
-  const names = copies.filter(({ number }) => !gone.some(({ taskId }) => taskId === number)).map(({ name }) => `“${name}”`);
+  const names = copies.filter(({ number }) => !gone.some(({ taskId }) => taskId === number)).map(({ name }) => html`“<span data-named>${name}</span>”`);
   if (unlisted) names.push("a copy that you cannot tick here, for example a chat of the terminal");
-  return names.length > 0 ? `The same words can still stand in ${names.join(", ")}.` : "";
+  return names.length > 0 ? html`The same words can still stand in ${names.map((name, at) => html`${at > 0 && ", "}${name}`)}.` : "";
 }
 
 /** One after the other. One that AMC keeps does not stop the others, and the person can stop in between: closing the box stops it too. */

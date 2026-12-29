@@ -1,6 +1,7 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
 import { chosen } from "../choices.js";
+import { mustUncover } from "../look/coverRule.js";
 import { day as date } from "../look/dates.js";
 import { controls, recordMenu } from "./record.js";
 import { onWeb, withWork } from "./setup.js";
@@ -265,6 +266,7 @@ const whyNot = (error) => (error?.code?.startsWith("NATIVE_DELETE_") ? error.mes
 export const NO_MARKS = { away: null, pinned: null, seen: null, back: null };
 
 async function gone(way, _, api) {
+  if (mustUncover()) return; // the question can name other chats, and nobody could say yes to it now
   const { title, button } = GONE[way];
   const { taskId } = api.state.chat.task;
   const days = chosen("list.words-go-after"), goes = way === "archive" && Number(days) > 0 && api.state.sorted && !api.state.sorted.here;
