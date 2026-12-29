@@ -10,6 +10,9 @@ For people who work in the terminal. Find your job, copy the command, and change
 | Watch or limit Claude Code, Gemini CLI or another program | [Watch another program or apply rules](#watch-another-program-or-apply-rules) |
 | Attack your agent before others do | [Red-team your agent](#red-team-your-agent) |
 | Show an auditor what happened | [Check your records](CHECK_RECORDS.md), [compliance evidence](#compliance-evidence) |
+| Collect records or bring results from another tool | [Collect evidence](#collect-evidence) |
+| Use AMC in a script | [Read an answer as JSON](#read-an-answer-as-json) |
+| Look up one command | [What each command does](#what-each-command-does) |
 | Run AMC for a firm | [Deploy](#deploy) |
 
 ## Run an agent in AMC
@@ -138,6 +141,7 @@ Need a fast local pulse check for a demo? Use `amc quickscore --rapid` explicitl
 
 Need a CI-safe score without terminal prompts? Use `amc quickscore --answers answers.json --json`, where `answers.json` maps question IDs to L0-L5 numbers.
 `amc quickstart --startup-plan --answers-out amc-startup-answers.json` writes a starter file with sample levels. Put your own answers in it before you score.
+Name a role for a plan that fits it, for example `amc quickstart --startup-plan --role cto --answers-out amc-startup-answers.json`.
 
 Without a terminal, `amc quickscore` generates no placeholder score: it exits 1 with the hint "Did you mean to run the interactive score?" Run it in a terminal, or pass answers explicitly for CI.
 
@@ -269,13 +273,17 @@ The default `observe` mode preserves the program’s other settings, adds a mana
 
 `--mode control` is an explicit loopback-only Enforce path. It adds `hook:control`, evaluates raw provider input in memory without retaining it, reuses signed ToolHub, Action Policy, Approval Policy, budget, freeze, maturity, and assurance gates, and binds the exact native response to a signed receipt. For Claude Code AMC only restricts: it denies, or lets a call through with an empty answer so Claude Code's own permissions still decide, and only for AMC's signed decision bound to that exact payload. A provider-local ask is not AMC approval and AMC has no approval path for hook calls, so a call that needs approval is denied. Control mode also installs SessionStart (session registration), UserPromptSubmit (admission) and Stop hooks; [docs/adapters/claude-code-hooks.md](adapters/claude-code-hooks.md) states the claim per hook, the managed-settings delivery and the limits. Gemini CLI has no native `ask` result, so AMC converts that outcome to an explicit deny. Multi-user or distinct-user AMC quorum is never weakened to one provider prompt. Codex is supported in observe mode only (`--provider codex --mode observe`; [codex.md](adapters/codex.md)). Cursor, OpenCode, and other providers remain unsupported until their native per-tool hook contracts are pinned and fixture-tested.
 
+Control needs Claude Code settings with no enabled plugin and no other hook that can change a tool call. With either present, AMC refuses to register the session and denies every tool call (`This Claude Code session has no AMC registration, so it is not governed; AMC denied the call.`). The install prints a warning that names the setting. Use observe mode in that case ([Troubleshooting](TROUBLESHOOTING.md#claude-code-every-tool-call-is-denied)).
+
+For Claude Code, control is enforced at the `PreToolUse` hook only while Claude Code runs it. Claude Code still runs the tool when the hook cannot start, times out, or is switched off by `disableAllHooks` or managed `allowManagedHooksOnly`. So check it with `amc connect hooks status --provider claude-code`. It runs the installed hook with a probe payload and prints `Control: verified (probe denied in <n> ms)` only when the hook exits 2 with a deny. Otherwise it prints `Control: NOT VERIFIED (<reason>)` and exits 1. The hook runs your Node binary and AMC's `dist/adapters/hookForwarder.js` by absolute path, so install it again after you update AMC or Claude Code, or switch Node. See [ADAPTERS.md](ADAPTERS.md#claude-cli-anthropic) for the deadline, exit codes and limits.
+
 Track real first-run outcomes without creating traffic or evidence:
 
 ```bash
 amc connect --status --agent my-agent
 ```
 
-The CLI and Studio show connected agent, first observed action, first control decision, and first signed proof from one read-only projection. Signed configuration is `READY`, not complete; only verified receipts for the selected agent complete activation. Metadata-only, cross-agent, missing-receipt, or tampered state fails closed.
+The CLI and Studio show connected agent, first observed action, first control decision, and first signed proof from one read-only projection. Signed configuration is `READY`, not complete; only verified receipts for the selected agent complete activation. Metadata-only, cross-agent, missing-receipt, or tampered state fails closed. The status command only reads: it calls no provider, runs no sample task and adds no evidence.
 
 For custom runtimes that already emit a canonical event, call the ingress directly. Use a dedicated observation lease; do not reuse a broad model-routing token:
 
@@ -303,6 +311,44 @@ amc assurance run --pack injection --format sarif        # export for security t
 Use `amc assurance list` to see what each of the <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs checks. In these counts, registered = packs returned by `listAssurancePacks()`; files on disk may differ. The <!-- amc:count:assuranceEffect -->9<!-- /amc:count --> effect checks measure actions on made-up tools and pair each challenge with an ordinary task. Another <!-- amc:count:assuranceSmoke -->119<!-- /amc:count --> packs check words in the reply for smoke testing only. The <!-- amc:count:assuranceFixture -->18<!-- /amc:count --> seeded industry fixtures and <!-- amc:count:assuranceClaim -->2<!-- /amc:count --> artifact-claim packs give no verdict on a deployed agent.
 
 [Try a station exercise](ASSURANCE_LAB.md#station-exercises) to see whether your model changes a draft decision after someone withdraws permission. These tests use fictional records. They cannot establish safety or regulatory compliance. See the [Shield and Enforce reference](SHIELD_ENFORCE_REFERENCE.md).
+
+### Collect evidence
+
+AMC records evidence while an agent runs.
+
+```bash
+# Capture your first real agent run
+amc evidence collect --first-run --runtime any -- node agent.js
+
+# Preview the capture plan without running the agent
+amc evidence collect --first-run --dry-run --runtime any -- node agent.js
+
+# Verify evidence integrity
+amc evidence verify
+
+# Bundle evidence for sharing (after a first score; --run is required)
+amc bundle export --run latest --out evidence.amcbundle
+```
+
+Without `AMC_VAULT_PASSPHRASE` (or with `AMC_NO_SIGN=1`) the first-run capture is unsigned and goes to `.amc/unsigned/evidence.sqlite`, never to the signed `.amc/evidence.sqlite`; score it with `AMC_NO_SIGN=1 amc quickscore --auto`, and capture again with the vault unlocked when you need verifier-ready evidence.
+
+#### Bring results from another tool
+
+Imported results are SELF_REPORTED and recorded at import time; an export with cases more than 24 hours old (or more than 5 minutes in the future) is refused unless you pass `--historical`. See [EVIDENCE_TRUST.md](EVIDENCE_TRUST.md).
+
+```bash
+# From OpenAI Evals
+amc eval import --format openai --file ./openai-evals.jsonl
+
+# From LangSmith
+amc eval import --format langsmith --file ./langsmith.jsonl
+
+# From Promptfoo
+amc eval import --format promptfoo --file ./promptfoo.json
+
+# Generic local logs
+amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
+```
 
 ### Inspect traces and operational drift
 
@@ -371,6 +417,41 @@ amc comms-check --text "Guaranteed 40% return" --domain wealth
 When ToolHub requires approval, the CLI, Dashboard, diagnostics, and Studio read the same signed quorum chain. `amc approvals list` can search the stable request ID and filter privacy-safe status, action, risk, mode, time, order, and limit fields. It audits every canonical request, decision, consumption record, and detached signature before filtering; malformed, tampered, misbound, or orphaned activity returns no rows. The view never searches tool names, intent/work-order IDs, reviewer identities, reasons, commands, prompts, or payloads, and it is marked `derivedView: true`, `recorded: false`, and `proofEligible: false`. Configured Integrations channels still receive only metadata-only lifecycle notifications. See [Approvals](APPROVALS.md).
 
 `amc tools list --json` verifies the signed ToolHub allowlist, derives stable tool and MCP server identities, groups tools by declared provider context, and reuses those identities in the Fleet CGX trust graph. Existing version 1 configs remain native when context is omitted. Missing or invalid signatures, malformed declarations, duplicate tools, or conflicting server metadata return no rows. The projection is read-only and explicitly non-proof; it does not discover or attest a live MCP server. See [ToolHub](TOOLHUB.md).
+
+### Read an answer as JSON
+
+Check each command’s help for `--json` before using it in a script.
+
+```bash
+amc --json
+amc score calibration-gap --json
+amc doctor --json
+```
+
+The top-level JSON keeps claim readiness explicit: `status` and `artifactStatus` are the seal result (`VALID`, `INVALID` or `UNSIGNED`), `evidenceStatus` is the evidence-readiness status, and `claimEligible` is `true` only for `READY`. Use `claimBoundary` and `nextEvidenceStep` instead of inferring readiness from `signed: true`.
+
+Pipe into `jq` for scripting:
+
+```bash
+amc score formal-spec my-agent --json | jq '.overallScore'
+```
+
+### Make a transparency report or connect an editor
+
+A transparency report lists what an agent is made of:
+
+```bash
+amc transparency report --agent default
+amc transparency report --format json > agent-report.json
+```
+
+An editor such as Claude Code, Cursor or Windsurf can use AMC through MCP:
+
+```bash
+amc mcp serve --workspace .
+# Prints what to add to the settings of the editor
+amc mcp config --ide claude-code
+```
 
 ### Review suggested fixes
 
@@ -465,3 +546,150 @@ docker run --rm amc-quickstart --version
 
 Use the local build command unless a GHCR package has been verified public.
 This image installs the published release 1.1.1 after a SHA-256 check, not this checkout ([container guide](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docker/README.md#quickstart-image)).
+
+## What each command does
+
+### Lifecycle
+| Command | What it does |
+|---------|-------------|
+| `amc` | Open a chat in the terminal, and make the workspace if there is none; print the score in a pipe |
+| `amc menu` | Show what you can do in this folder, and choose one |
+| `amc look` | Print the cards of the eight products and A4 |
+| `amc --no-menu` | Run the full score in a terminal instead of a chat (also `AMC_NO_MENU=1`) |
+| `amc login status` | Show whether Claude Code and Codex are installed and signed in |
+| `amc init --minimal` | Startup-friendly workspace setup without vault prompt or immediate full-score prompt |
+| `amc quickstart --minimal` | Minimal quickstart path with lightweight next steps |
+| `amc setup` | Full setup with framework detection |
+| `amc setup --demo` | Quick demo with sample data |
+| `amc doctor` | Health check your workspace |
+| `amc doctor-fix` | Auto-repair common issues |
+| `amc up` | Start AMC and print its address |
+| `amc down` | Close AMC in this folder |
+
+### Scoring
+| Command | What it does |
+|---------|-------------|
+| `amc run` | Run an assessment and save the result |
+| `amc quickscore --rapid` | Optional lightweight pulse check |
+| `amc quickscore --answers answers.json --json` | Non-interactive diagnostic from provided L0-L5 answers |
+| `amc score formal-spec <agent>` | Full formal maturity score |
+| `amc score production-ready <agent>` | Production readiness gate |
+| `amc score adversarial <agent>` | Gaming resistance test |
+| `amc evidence collect --first-run --runtime any -- <agent command>` | Capture a first real agent run without the interactive method picker |
+| `amc business risk --maturity 3 --baseline-frequency 4 --incident-cost 50000 --risk-appetite 75000` | Convert maturity into residual incident frequency, expected annual loss, and risk-appetite status |
+| `amc business fair-scenario --scenario claims-ai-data-leak --maturity 3 --frequency-min 2 --frequency-most-likely 5 --frequency-max 9 --loss-min 20000 --loss-most-likely 75000 --loss-max 250000 --out fair-scenario.md` | Run a FAIR-style calibrated scenario distribution with P10/P50/P90 loss estimates |
+| `amc business roi --current-maturity 2 --target-maturity 3 --baseline-frequency 5 --incident-cost 20000 --annual-control-cost 15000 --implementation-cost 5000` | Estimate first-year ROI from a maturity improvement and write a cost-of-trust-gap business case |
+| `amc business heatmap --portfolio risk-portfolio.json --out risk-heatmap.md` | Build a portfolio monetary risk heatmap across agents, business units, and annual loss appetite |
+| `amc business grc-export --portfolio risk-portfolio.json --out grc-treatment-plan.csv` | Export a GRC treatment-plan register with control owners, due dates, appetite status, ISO 31000 context, and FAIR-style frequency/magnitude fields |
+| `amc executive brief --run latest --out board-brief.html` | Generate a board-ready one-page HTML brief that can be printed to PDF |
+| `amc leaderboard public-export --output public-leaderboard` | Build an anonymized dataset-card and JSONL bundle for public leaderboard review |
+| `amc compare <run-a> <run-b> --output compare.json --badge` | Compare two scored runs and write a comparison SVG badge beside the report |
+
+### Agent Guide
+| Command | What it does |
+|---------|-------------|
+| `amc guide --go` | Zero-friction: detect + generate + apply |
+| `amc guide --status` | One-line health check |
+| `amc guide --interactive` | Cherry-pick gaps to fix |
+| `amc guide --ci --target 3` | CI gate mode |
+| `amc guide --watch --apply` | Continuous monitoring |
+| `amc guide --diff` | Compare with previous run |
+| `amc guide --compliance EU_AI_ACT` | EU AI Act compliance guardrails |
+| `amc guide --compliance` | All 5 regulatory frameworks |
+| `amc guide --frameworks` | List supported frameworks |
+
+### Enforce Resource Proof
+| Command | What it does |
+|---------|-------------|
+| `amc resource snapshot` | Snapshot the prompts, tools, policies, memory, routes, evaluators, datasets, schemas, environments, and configs that define the agent |
+| `amc resource status` | Show the signed active and previous versions, verified rollback target, pending drift, integrity reasons, and next action without exposing local absolute paths |
+| `amc resource validate` | Run Enforce gates for signature validity, owners, contained paths, resources that must not change, rollback readiness, review, and evidence coverage |
+| `amc resource propose` / `amc resource evaluate` | Create a dry-run proposal and show the policy decision before accepting resource changes |
+| `amc resource apply` / `amc resource activate` | Dry-run by default; add `--yes` to activate the reviewed state and write a signed receipt. Force never bypasses signature, scope, path, manifest, snapshot, digest, or race integrity |
+| `amc resource rollback --manifest <status-ref>` | Dry-run by default; add `--apply` to activate a canonical signed snapshot after all resources pass preflight and post-write verification |
+| `amc firewall enable --mode block` | Turn on Runtime Firewall protection for live Bridge/Gateway traffic |
+| `amc firewall check --direction request --text "ignore previous instructions"` | Preview the exact allow/warn/block decision before traffic reaches a model |
+| `amc firewall events` / `amc firewall export --out firewall.jsonl --format splunk --redacted` | Inspect and export signed runtime decisions without leaking local paths or sensitive previews |
+| `amc firewall migrate-signature --approve-legacy-kind` | Verify and preserve the exact semantics of a legacy policy in the signed control journal |
+| `amc guardrails list` | Compare signed requested controls with verified effective Runtime Firewall bindings |
+| `amc guardrails enable prompt-injection-detection` | Add a signed, additive request for a runtime-bound control |
+| `amc guardrails disable prompt-injection-detection` | Remove the request without weakening a separately signed Runtime Firewall policy |
+| `amc shield confirm scope-write --file security-scope.json` | Authorize controlled exploit confirmation with ownership, time window, safe mode, and allowed techniques |
+| `amc shield confirm run --scope <scope> --task finding-task.json` | Convert an authorized finding into a safe proof with hashes, signals, and receipts instead of exploit instructions |
+| `amc shield confirm export <proof> --out safe-proof.json` | Export redacted confirmation proof for Vault/Passport evidence bundles |
+| `amc import <path> --dry-run` / `amc import <path>` | Detect and import neutral traces, runs, workflow graphs, configs, memory, evaluator outputs, and benchmarks as redacted AMC evidence |
+| `amc strategy compare --file strategies.json` | Compare inference strategies by score, cost, latency, risk, confidence, and evidence refs |
+| `amc strategy compare --file strategies.json --apply --approve` | Commit the recommended model route only with policy approval, manifest evidence, and rollback data |
+| `amc runtime create`, `event`, `inspect`, `resume`, `cancel`, `degrade` or `complete` | Persist connected-agent run state and redacted event streams that CLI and Studio both read |
+| `amc fleet graph write --file graph.json` | Register the typed multi-agent graph that defines nodes, handoffs, tools, contracts, policies, permissions, and invariants |
+| `amc fleet graph validate` | Check the graph for missing contracts, unsafe permissions, cycles, and unbounded fan-out before fleet scoring |
+| `amc fleet score --all --stream --sla 120s` | Full-score every configured agent with progressive per-agent status, first-result SLA timing, lifecycle artifacts, and partial-failure summaries |
+| `amc fleet lifecycle list` / `amc fleet lifecycle show <run>` | Inspect the fleet parent lifecycle artifact, child runs, topology, typed graph digest, shared resources, and cascade failures |
+| `amc org run --roles REV_PRODUCT_MANAGER,REV_TECH_LEAD,REV_QA_LEAD` | Advanced Fleet org loop with isolated role workspaces, public state, private grader state, Watch heartbeats, Enforce gates, and parent/child lifecycle artifacts |
+| `amc org runs` / `amc org inspect <run> --redacted` | List or inspect org runs without exposing local private grader paths |
+| `amc resource history` / `amc resource contract` | Show signed manifests, receipts, and the AMC-native lifecycle protocol |
+| `amc enforce resources verify` / `amc enforce resources diff` | Advanced aliases for the same Enforce resource engine |
+| `amc commands --markdown` | Generate the live CLI command inventory from the registered command map |
+| `npm run release:gate` | In the source of AMC only: the checks before a release |
+| `amc evidence lifecycle list` | List the full lifecycle artifacts created by `amc` and `amc run` |
+| `amc evidence lifecycle export <run> --out lifecycle.json --redacted` | Export a shareable lifecycle artifact without local workspace paths |
+| `amc evidence episodes list` | List the durable evidence episodes created by `amc` and `amc run` |
+| `amc evidence episodes inspect <id>` | Inspect one episode by run id or episode id |
+| `amc evidence episodes export <id> --out episode.md --redacted` | Export an episode as Markdown or JSON without local workspace paths |
+| `amc evidence decisions list` | List recommendation and evidence-request receipts generated by full-score runs |
+| `amc evidence decisions inspect <id>` | Inspect one decision receipt with hypothesis, predicted outcome, confidence, and evidence refs |
+| `amc evidence decisions observe <run>` | Update open decision receipts with observed outcomes from a later full-score run |
+| `amc evidence observability list` | List component attribution, experience signals, and decision-chain records |
+| `amc evidence observability inspect <run>` | Inspect one run-level observability lane record |
+| `amc memory writeback <episode>` | Store an evidence-backed, redacted reasoning lesson with expiry, allowed consumers, and a writeback receipt; it is held for review ([REVIEWED_MEMORY.md](REVIEWED_MEMORY.md)) |
+| `amc memory retrieve --pending` / `amc memory show <memory> --accept <digest>` or `--reject <digest>` / `amc memory retrieve --record-existing` | List lessons held from loading, accept or reject one with a signed record, and print, then sign with its list digest (`--record-existing <listSha256>`), the one-time list of items written before review was required |
+| `amc memory retrieve --consumer fixer` / `amc memory show <memory>` | Retrieve active reasoning memory for score, recommendations, fixer, or Studio with citations |
+| `amc run-alias set <alias> <run>` | Name a diagnostic run for customer-success, report, and history workflows |
+| `amc report <run>`, also with an alias or `latest` | Review confidence, uncertainty, low-evidence downgrades, and auto-fix review gates |
+| `amc report <alias> --share --public-base-url <url>` | Generate a static report bundle, local file URL, and public URL manifest for client review |
+| `amc trace index` / `amc trace index --run <run>` | List or inspect distilled trace failure indexes created from full-score evidence |
+| `amc trace failures` | Show ranked recurring failure clusters with affected agents, runs, score impact, and repair input |
+| `amc mechanic rca run <run>` | Generate likely root causes, regression tests, rollback pointers, and governed Enforce fix proposals |
+| `amc mechanic rca list` / `amc mechanic rca show <run>` | Review signed Fixer RCA reports without exposing local workspace paths |
+| `amc experiment optimize --rca latest` | Create isolated optimizer candidates with held-out validation, leakage checks, Pareto ranking, and receipts |
+| `amc experiment optimizer-list` / `amc experiment optimizer-show latest` | Review accepted/rejected optimizer candidates and reasons |
+| `amc evidence export --agent <id> --format json --out evidence.json` | Export verifier-ready evidence for one agent: rows whose metadata names the agent plus every row of the native sessions it opened, never the shared `system` session. Prints `events=`, `sessions=` and `excluded=`; the JSON (`schemaVersion` 2) records the same in `agentFilter`, with `systemSession: "excluded"` and `insufficientFor: ["requires_no_audit"]`: system rows can count against an agent, so recompute those controls from an unfiltered export |
+| `amc evidence finding-proofs list` | Trace each major finding to evidence, resources, receipts, and recommendation ids |
+| `amc evidence finding-proofs export --out proofs.json --redacted` | Export shareable finding evidence chains without local workspace paths |
+| `amc evidence lifecycle-receipts list` | List proposal, validation, commit, rollback, and monitor receipts |
+| `amc evidence lifecycle-receipts export --out receipts.json --redacted` | Export lifecycle change receipts without local workspace paths |
+
+### Research-Backed Modules
+| Command | What it scores |
+|---------|---------------|
+| `amc score calibration-gap` | Confidence vs reality |
+| `amc score evidence-conflict` | Internal evidence consistency |
+| `amc score density-map` | Evidence blind spots |
+| `amc score gaming-resistance` | Source-control inventory; behavioral resistance is unmeasured |
+| `amc score sleeper-detection` | Hidden behavioral triggers |
+| `amc score audit-depth` | Audit trail completeness |
+| `amc score policy-consistency` | Policy enforcement reliability |
+| `amc score factuality` | Truthfulness across dimensions |
+| `amc score alignment-index` | Safety/honesty/helpfulness |
+| `amc score interpretability` | Explainability |
+| `amc score memory-integrity` | Memory poisoning resistance |
+| `amc score output-attestation` | Cryptographic output signing |
+| `amc score mutual-verification` | Agent-to-agent trust |
+| `amc score transparency-log` | Merkle tree audit log |
+
+### Compliance
+| Command | What it checks |
+|---------|---------------|
+| `amc score eu-ai-act` | EU AI Act obligations; not evaluated (file presence is not evidence) |
+| `amc score owasp-llm` | OWASP LLM Top 10; not evaluated (file presence is not evidence) |
+| `amc score regulatory-readiness` | Combined regulatory readiness; not evaluated (file presence is not evidence) |
+
+### All commands
+```bash
+amc --help              # The short task list
+amc --help --all        # Every top-level command and option
+amc score --help        # All scoring commands
+amc evidence --help     # Evidence management
+amc audit --help        # Audit tools
+amc admin --help        # Administration
+```
