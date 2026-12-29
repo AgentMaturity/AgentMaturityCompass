@@ -334,6 +334,34 @@ describe("amc agent-loop run — headless", () => {
     expect(answered.exits).toEqual([]);
     expect([...answered.out, ...answered.errors].join("\n")).not.toContain("refused");
   }, 30_000);
+  it.each(["running", "interrupted", "first"])("--fork-finished takes the last complete answer (%s)", async state => {
+    const { seedChat } = await import("./helpers/recordedChat.js");
+    const id = "garden-parent", writer = state === "first" ? new SessionService(dir)
+      : seedChat(dir, id, "Plant beans", "In April", { end: "active", provider: "stub" });
+    if (state === "first") writer.open({ sessionId: id, agentId: "default", harnessVersion: "fixture", compositionDigest: "fixture", policyDigest: "fixture" });
+    writer.startTurn({ trigger: "user" });
+    writer.recordUserMessage("An unfinished question");
+    if (state === "interrupted") writer.disposeWithoutClosing();
+    const { program, captured } = programWith();
+    try {
+      const fork = run(program, ["Next", "--fork-from", id, "--fork-finished", "--json"]);
+      if (state === "first") {
+        await expect(fork).rejects.toThrow("no answer of this chat is finished yet");
+        expect(captured.out).toEqual([]);
+      } else {
+        await fork;
+        expect(captured.failures).toEqual([]);
+        const child = (JSON.parse(captured.out.at(-1)!) as AgentRunSummary).sessionId;
+        const rows = readNativeSessionEvents(dir, child);
+        expect(JSON.parse(rows[0]!.meta_json)).toMatchObject({ parentSession: { sessionId: id, forkTurn: 1 } });
+        const messages = rows.filter(row => row.event_type === "user/message").map(row => readEventPayload(dir, row))
+          .map(result => result.status === "ok" ? result.bytes.toString("utf8") : "");
+        expect(messages).toContain("Plant beans");
+        expect(messages).not.toContain("An unfinished question");
+      }
+    } finally { if (state !== "interrupted") writer.disposeWithoutClosing(); }
+  });
+
 });
 
 describe("notificationEvent — named fields only (S9)", () => {
