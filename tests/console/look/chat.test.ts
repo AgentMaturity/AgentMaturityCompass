@@ -163,4 +163,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
     await page.waitForTimeout(400);
     await picture(page, "start-pro-1440-dark");
   }));
+
+  test.each(["OWNER", "APPROVER", "AUDITOR", "VIEWER"])("an unavailable chat link takes a %s to a new chat with a reason", role =>
+    withLook(browser, async ({ page, console: at }) => {
+      const id = "f".repeat(64);
+      const error = "Nothing here for your account. Chats belong to the person who began them, and deleted ones are gone.";
+      await page.route("**/api/v1/native-tasks/" + id + "*", route =>
+        route.fulfill({ status: 404, json: { ok: false, code: "NATIVE_TASK_NOT_FOUND", error } }));
+      await page.goto(at + "/chat?chat=" + id);
+      await page.getByRole("alert").filter({ hasText: error }).waitFor();
+      expect(new URL(page.url()).searchParams.get("chat")).toBe("new");
+      if (role !== "OWNER") expect(await page.locator('#c-in, [data-act="send"]').count()).toBe(0);
+    }, { viewport: WIDE }, { chat: clinic(), me: { userId: "reader", username: "reader", roles: [role] } }));
 });

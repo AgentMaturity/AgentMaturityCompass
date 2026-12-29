@@ -204,3 +204,28 @@ it("follows the keeping time of the rules and a legal hold, also one that comes 
   expect(rowsOf("meta_json LIKE ?", "%CHAT_WORDS_DELETED%")).toEqual([]);
   expect(readFileSync(join(at.folder, ".amc", "evidence.sqlite")).length).toBeGreaterThan(0);
 }, 60_000);
+
+it("a link gives the same reply for another person's chat, its deleted words and an unknown number", async () => {
+  const { createNativeTaskService } = await import("../src/studio/nativeTaskService.js");
+  const me = account(COMPUTER_ACCOUNT), other = account("asha", ["OWNER"], false);
+  const mine = browserChat(me, ["Garden plans"], closed);
+  const service = createNativeTaskService({ workspace: at.folder, credentialsHome: at.home, credentialsFile: join(at.home, "credentials.yaml") });
+  try {
+    const entrance = studio = await chatsEntrance(at.folder, someone(other), service);
+    const read = async (id: string) => {
+      const response = await fetch(entrance.origin + "/api/v1/native-tasks/" + id + "?agentId=default", { headers: entrance.page });
+      return { status: response.status, body: await response.json() };
+    };
+    const missing = { status: 404, body: { ok: false, code: "NATIVE_TASK_NOT_FOUND",
+      error: "Nothing here for your account. Chats belong to the person who began them, and deleted ones are gone." } };
+    expect(await read("f".repeat(64))).toEqual(missing);
+    expect(await read("not-a-number")).toEqual(missing);
+    expect(await read(mine.taskId)).toEqual(missing);
+    entrance.who = someone(me);
+    expect((await read(mine.taskId)).status).toBe(200);
+    expect((await entrance.send("POST", "/" + mine.taskId + "/delete-words", { confirmed: true })).status).toBe(200);
+    expect(await read(mine.taskId)).toMatchObject({ status: 404, body: { error: "You deleted the words of this chat. You can begin a new one here." } });
+    entrance.who = someone(other);
+    expect(await read(mine.taskId)).toEqual(missing);
+  } finally { await service.close(); }
+});
