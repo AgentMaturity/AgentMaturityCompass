@@ -9,6 +9,7 @@ import { LOOKS } from "./keptNames.js";
 import { changeList, type ListChangeInput, type ListEdit, type ListSigned } from "./listChange.js";
 import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { rulesView } from "./listView.js";
+import { editMyChecks } from "./myChecks.js";
 import { changeTried, tryCall } from "./tryCall.js";
 
 const ANSWERS = { yes: "Yes.", asks: "It asks first.", never: "Never." } as const;
@@ -16,11 +17,12 @@ const line = (title: string, entries: readonly string[]): string[] => entries.le
 
 /** The six rows of the page and the words of the rules under them. */
 export function showLines(workspace: string): string[] {
-  const { rows, problem, commands, closed, folders, sites, reach } = rulesView(workspace), rules = commands?.rules, wide = Math.max(0, ...rows.map(({ title }) => title.length)) + 2;
+  const { rows, problem, commands, closed, folders, sites, reach, checks } = rulesView(workspace), rules = commands?.rules, wide = Math.max(0, ...rows.map(({ title }) => title.length)) + 2;
   return ["What an AI may do in this folder", "", ...rows.map(({ title, sentence }) => `${title.padEnd(wide)}${sentence}`), ...(rows.length > 0 ? [""] : []),
     ...(rules ? [...line("Never", rules.never.map(({ words }) => words)), ...line("Written by hand, never", rules.byHand), ...line("Always asks", rules.always),
       ...line(rules.asks === null ? "Runs without a question" : "Would run without a question, and asks for now", rules.skip), ...(rules.asks === null ? [] : [rules.asks]),
       ...line("Only what begins with this may run", rules.starts), ...line("Only exactly this may run", rules.exact), ...rules.notes] : []),
+    ...line("Checks after a change", (checks?.checks ?? []).map(({ title }) => title)),
     ...line("Files closed by an owner", closed?.own ?? []), ...line("More folders to read", (folders?.open ?? []).map(({ path, agent }) => `${path} (agent ${agent})`)), ...line("Agents may open pages on", sites?.pages ?? []), ...line("Agents may search with", sites?.search ?? []),
     ...line("Commands may reach", [...(reach?.sets ?? []).filter(({ on }) => on).map(({ title }) => title), ...(reach?.own ?? [])]),
     ...(problem === null ? [] : [problem])];
@@ -32,7 +34,7 @@ export function tryLines(workspace: string, text: string, agentId?: string): str
   return [...rows.map(({ what, is, sentence }) => `${rows.length > 1 ? `${what}: ` : ""}${ANSWERS[is]} ${sentence.replace(/^It asks first\.\s*/, "")}`), "AMC started nothing. It only looked at the rules."];
 }
 
-/** What a word of `amc rules` does with a command. `remove` takes the command off every list that holds it. */
+/** What a word of `amc rules` does with a command. `remove` takes the command off every list that holds it, or off the checks when no list does. */
 export const RULE_WORDS = { never: "never", only: "starts", ask: "always", allow: "skip" } as const satisfies Readonly<Record<string, CommandList>>;
 export type RuleChange = { readonly list: CommandList; readonly text: string } | { readonly remove: string };
 
@@ -43,7 +45,9 @@ function removal(workspace: string, text: string): ListEdit {
   const held: { readonly list: CommandList; readonly text: string }[] = [...never.filter(({ words }) => words === command).map(({ entry }) => ({ list: "never" as const, text: entry })),
     ...byHand.filter((entry) => entry === text.trim()).map((entry) => ({ list: "never" as const, text: entry })),
     ...(Object.entries({ always, skip, starts, exact }) as [CommandList, readonly string[]][]).flatMap(([list, entries]) => entries.includes(command) ? [{ list, text: command }] : [])];
-  if (held.length === 0) throw new ListRefusal("NOTHING_TO_CHANGE", "No rule holds exactly this command. Look at the rules first: amc rules show.");
+  const check = held.length > 0 ? undefined : config.tools.afterEdits?.checks.find((one) => one.command === command || one.title === text.trim());
+  if (check !== undefined) return editMyChecks(workspace, { remove: check.id });
+  if (held.length === 0) throw new ListRefusal("NOTHING_TO_CHANGE", "No rule and no check holds exactly this command. Look at the rules first: amc rules show.");
   return (document, now) => held.reduce((list, rule) => editCommandRule(workspace, { ...rule, on: false })(document, list) as ToolsConfig, now);
 }
 

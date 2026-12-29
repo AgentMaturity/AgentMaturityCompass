@@ -21,15 +21,19 @@ import { approvalRuleForCall } from "../../rules/callRule.js";
 import { signedRuleFor } from "../../rules/commandQuestions.js";
 import { goalNeeds, proposedCheck, type GoalNeed } from "../../rules/goalNeeds.js";
 import { ListRefusal } from "../../rules/listRefusal.js";
+import { runPersonCommand } from "../../sandbox/personCommand.js";
 import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
 import { knowsPrice } from "../../settings/chat/limits.js";
 import { regulatedWorkspace } from "../../studio/regulatedWorkspace.js";
 import { tellsWhenDone } from "../../toolhub/checkSuggestions.js";
+import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { failedChecks, watchedChange } from "../nativeChatSteps.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { readLine } from "./find.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
+/** A check that needs longer than this before the first round counts as one that does not pass yet. */
+const FIRST_LOOK_MS = 2 * 60_000;
 const NOTHING = "Nothing was started.";
 const CHECKS_OFF = "This chat was started with --no-verify-on-stop, so no check runs here, and nothing could say when a goal is reached. Start a new chat without it.";
 const CHECKS_UNREAD = "AMC cannot use the checks of this folder. Look at them on the page What an AI may do, under Checks after a change.";
@@ -42,6 +46,8 @@ interface LastGoal {
   /** The files that had to stay as they are, each with its fingerprint at the start. */
   readonly handsOff: Readonly<Record<string, string>>;
   readonly rounds: number;
+  /** Whether a step of a round may have changed a file. A record that does not say it counts as yes. */
+  readonly changed: boolean;
   /** What AMC wrote after the last check, or null when none ran. */
   readonly decision: { readonly round: number; readonly decision: string; readonly reason: string | null } | null;
   readonly startedAt: number; readonly endedAt: number;
@@ -74,7 +80,9 @@ export function lastGoal(workspace: string, agentId: string): LastGoal | null {
   }
   const checks = own.filter(row => row.event_type === "audit").map(metaOf).filter(({ kind }) => kind === "native-goal-check");
   const kept = checks.find(({ phase }) => phase === "hands-off-snapshot")?.paths, last = checks.filter(({ phase }) => phase === "round-decision").at(-1);
-  return { sessionId, text, handsOff: (kept ?? {}) as Record<string, string>,
+  const roundsOf = new Set(own.filter(row => row.event_type === "agent_delegation_started").map(row => metaOf(row).childSessionId));
+  const turns = events.filter(row => roundsOf.has(row.session_id) && row.event_type === "audit").map(metaOf).filter(({ kind }) => kind === "native-turn-verification");
+  return { sessionId, text, handsOff: (kept ?? {}) as Record<string, string>, changed: turns.length < roundsOf.size || turns.some(({ changes }) => changes !== 0),
     rounds: own.filter(row => row.event_type === "agent_delegation_started").length,
     decision: last === undefined ? null : { round: Number(last.round), decision: String(last.decision), reason: typeof last.reason === "string" ? last.reason : null },
     startedAt: own[0]!.ts, endedAt: own.at(-1)!.ts };
@@ -108,6 +116,8 @@ function noPrice({ provider, model, switches }: ChatCommandView): string | null 
   const dollars = switches().map(one => /^max-cost-usd:([\d.]+)$/.exec(one)?.[1]).find(Boolean);
   return dollars === undefined || knowsPrice({ provider, model: model ?? "" }) ? null : `AMC knows no price for this AI, so it cannot keep the limit of ${dollars} dollars. Nothing was started. Choose another AI with /model, or start the chat without that limit.`;
 }
+/** The checks can pass without any work. Then they say nothing about the goal. */
+const UNCHANGED = "The AI changed nothing.";
 const rounds = (count: number): string => count === 1 ? "1 round" : `${count} rounds`;
 
 function show({ workspace, say, log }: ChatCommandView, goal: LastGoal): void {
@@ -115,7 +125,7 @@ function show({ workspace, say, log }: ChatCommandView, goal: LastGoal): void {
   const minutes = Math.round((goal.endedAt - goal.startedAt) / 60_000);
   say(escapeTerminalControls(`Last goal: ${goal.text}`));
   say(escapeTerminalControls(`${rounds(goal.rounds)} in ${minutes < 1 ? "under a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`}. ${
-    decision === "complete" ? "Reached: the checks passed." : decision === "continue" ? "Not reached: the checks did not pass."
+    decision === "complete" ? goal.changed ? "Reached: the checks passed." : `The checks passed. ${UNCHANGED}` : decision === "continue" ? "Not reached: the checks did not pass."
       : `Not reached: ${reason !== null ? plain(reason) : (decision === "cancelled" ? "you stopped it" : decision === "failed" ? SAME_FAILURE : "no check ran to its end")}.`}`));
   if (decision !== "complete") for (const line of failedChecks(workspace, goal.sessionId)) log(line);
   const watched = watchedChange(workspace, goal.sessionId);
@@ -215,8 +225,43 @@ async function signed({ workspace, say, question }: ChatCommandView, check: stri
   return true;
 }
 
+/** Whether the checks pass before the AI begins, so that they cannot show that the goal is reached. AMC runs them only where a rule lets each of them run without a question. */
+async function passAlready({ workspace, agentId, own, say }: ChatCommandView, checks: readonly Check[]): Promise<boolean> {
+  if (checks.length === 0 || own.asking.mode === "untrusted" || checks.some(({ command }) => signedRuleFor(workspace, { name: "bash", arguments: { command } }) === null)) return false;
+  own.openVault();
+  say("AMC runs the checks once before the AI begins.");
+  try {
+    for (const { command } of checks) if ((await runPersonCommand({ workspace, agentId, command, via: "chat", person: terminalPerson(workspace), timeoutMs: FIRST_LOOK_MS })).exitCode !== 0) return false;
+    return true;
+  } catch { return false; } // the check of the first round says why it does not run
+}
+/** Lets the person name a check that does not pass yet. False: nothing starts. */
+async function checksThatTell(chat: ChatCommandView, checks: readonly Check[]): Promise<boolean> {
+  const { workspace, say, question } = chat;
+  let passed: readonly Check[] = checks;
+  while (await passAlready(chat, passed)) {
+    say(escapeTerminalControls(`${passed.length === 1 ? "This check passes" : "These checks pass"} already, before the AI did anything: ${passed.map(({ title }) => title).join(", ")}. So ${passed.length === 1 ? "it does" : "they do"} not show that the goal is reached.`));
+    for (;;) {
+      const typed = (await question("Type a command that shows when it is done. Or Enter starts the goal all the same, or no: "))?.trim() ?? "no";
+      if (typed === "") return true;
+      if (/^no?$/i.test(typed)) { say(NOTHING); return false; }
+      const why = readLine(typed, []).kind === "message" ? await staysOffHere(workspace, { goal: { check: typed } }) : `AMC cannot take “${typed}” as the check.`;
+      if (why !== null) { say(escapeTerminalControls(why)); continue; }
+      if (!await signed(chat, typed)) { say(`Nothing was signed. ${NOTHING}`); return false; }
+      passed = [{ title: typed, command: typed }];
+      break;
+    }
+  }
+  return true;
+}
+
+function nothingChanged({ workspace, agentId }: ChatCommandView, sessionId: string): boolean {
+  try { const last = lastGoal(workspace, agentId); return last?.sessionId === sessionId && !last.changed; } catch { return false; }
+}
+
 async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null, { needs, check }: Missing): Promise<void> {
-  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), checks = [...(chat.checks()?.checks ?? []), ...(check === undefined ? [] : [{ title: check, command: check }])];
+  const { workspace, say, error } = chat, kept = before === null ? null : Object.keys(before), known = chat.checks()?.checks ?? [], named = check === undefined ? [] : [{ title: check, command: check }];
+  const checks = [...known, ...named], tell = [...known.filter(one => tellsWhenDone([one])), ...named];
   say(escapeTerminalControls(`AMC works on this in up to ${rounds(USUAL_ROUNDS)} and runs the checks of this folder after each: ${checks.map(({ title }) => title).join(", ")}.${limitWords(chat.switches())} ${whoSaysYes(chat, needs.includes("commands"), checks)}`));
   const start = needs.length === 0 ? "Enter starts it" : "Enter goes on";
   const ask = async () => changed(workspace, await chat.question(kept === null ? `${start}. Or type another number of rounds, files to keep as they are (with commas), or no: ` : `${start}. Or type another number of rounds, or no: `), kept);
@@ -231,6 +276,7 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
   const took = await taken(chat, before ?? {});
   if (took === null) return;
   if (needs.length > 0 && !await signed(chat, check)) return say(`Nothing was signed. ${NOTHING}`);
+  if (!await checksThatTell(chat, tell)) return;
   say(escapeTerminalControls(`AMC works on it now, ${rounds(most)} at most.${handsOff.length > 0 ? ` These files must stay as they are: ${handsOff.join(", ")}.` : ""} Ctrl+C stops it.`));
   const run = await chat.run(["--delegate", "--goal-rounds", String(most), ...handsOff.flatMap(file => ["--goal-hands-off", file]), ...took], text);
   let result: { readonly sessionId: string; readonly goalRounds: GoalRoundsResult };
@@ -239,7 +285,7 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
   catch { return error("The goal ended without a result. Type /goal to see what AMC recorded."); }
   const { stoppedBy, reason, lastText, completionVerified } = result.goalRounds;
   if (lastText) say(escapeTerminalControls(lastText));
-  say(escapeTerminalControls(completionVerified ? `The goal is reached after ${rounds(result.goalRounds.rounds)}. The checks passed.`
+  say(escapeTerminalControls(completionVerified ? nothingChanged(chat, result.sessionId) ? `The checks passed after ${rounds(result.goalRounds.rounds)}. ${UNCHANGED} So look whether the goal is reached.` : `The goal is reached after ${rounds(result.goalRounds.rounds)}. The checks passed.`
     : `The goal is not reached after ${rounds(result.goalRounds.rounds)}: ${WHY[stoppedBy] ?? plain(reason)}.`));
   let watched: string | null = null;
   try { watched = watchedChange(workspace, result.sessionId); } catch { /* The end of the goal is told also without its record. amc session check says what is wrong with that. */ }

@@ -104,7 +104,7 @@ export function isOwnerPath(pathname: string): boolean {
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try" || pathname === "/api/v1/account/network/devices"
     || pathname === "/api/v1/account/organisation/draft" || pathname === "/api/v1/account/organisation/draft/open"
-    || pathname.startsWith("/api/v1/computer/") || pathname === "/api/v1/policy/signatures";
+    || pathname.startsWith("/api/v1/computer/") || pathname === "/api/v1/policy/signatures" || pathname === "/api/v1/passports/file";
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */

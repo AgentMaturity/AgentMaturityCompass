@@ -15,6 +15,7 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { wrapLine } from "../utils/terminalMarkdown.js";
 import type { EvidenceEvent } from "../types.js";
 import { callArguments, callTarget, commandEnds, readText, simulatedCall, simulatedReason } from "./nativeInteractiveResults.js";
+import { refusedWords } from "./refusedWords.js";
 
 /**
  * The steps of the AI, as the terminal chat shows them. The program that answers reads each step from the signed record and
@@ -39,7 +40,7 @@ export interface EndedStep {
   readonly ending: Ending;
   /** The reason of a refusal, or the first words of an output. */
   readonly said: string;
-  /** `said` is no line of the output, but what the end of the command means. */
+  /** `said` is no line of the output, but what the end of the command means, or why AMC did not let the step run. */
   readonly meant?: true;
   readonly lines: readonly string[];
   /** All lines, also those that are not in `lines`. */
@@ -147,14 +148,15 @@ export function createStepReader(workspace: string) {
         : end?.fine === true ? "done" : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? waits.has(id) ? "never-began" : "stopped" : "unknown";
       const lines = "problem" in read ? [] : linesOf(tool, text, callArguments(workspace, call?.event));
       const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
-      const said = "problem" in read ? read.problem : ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
+      const why = ending === "refused" && !open.has(id) ? refusedWords(hidden(text)) : null;
+      const said = "problem" in read ? read.problem : why !== null ? cut(why, 2000) : (ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
         : simulated ? cut(simulatedReason(text), 240)
         : end !== null ? end.fine ? end.words : `exit ${String(row.exitCode)}, and ${end.words}`
-        : ending === "done" && (CHANGES.has(tool) || READS.has(tool)) ? "" : `${row.timedOut === true ? "timed out: " : exit}${cut(lines.find(line => line.trim() !== "")?.trim() ?? "", 100)}`;
+        : ending === "done" && (CHANGES.has(tool) || READS.has(tool)) ? "" : `${row.timedOut === true ? "timed out: " : exit}${cut(lines.find(line => line.trim() !== "")?.trim() ?? "", 100)}`);
       return { kind: "ended", id, tool, target: call === undefined ? "" : callTarget(workspace, call.event, whole ? WHOLE_TARGET : undefined), at: call?.at ?? 0, ending, said,
         lines: whole ? [...lines, ...(spilled ? ["AMC kept only this part of a long output here."] : [])]
           : CHANGES.has(tool) && (ending === "done" || ending === "simulated") ? lines.slice(0, SHOWN_LINES).map(line => cut(line, MAX_LINE)) : [],
-        all: end === null ? lines.length : lines.filter(line => line.trim() !== "" && !/^\[?amc[\]:] /.test(line)).length, ...(end !== null && { meant: true as const }) };
+        all: end === null ? lines.length : lines.filter(line => line.trim() !== "" && !/^\[?amc[\]:] /.test(line)).length, ...((end ?? why) !== null && { meant: true as const }) };
     }
   };
 }
@@ -177,7 +179,7 @@ const SIGNS: Readonly<Record<Ending, () => string>> = { done: () => chalk.green(
 function headOf(step: EndedStep): string {
   const did = phrase(step.tool, step.target, 1), not = `Did not ${phrase(step.tool, step.target, 2)}`, said = escapeTerminalControls(step.said);
   const words = step.ending === "done" ? `${did}${said === "" ? "" : ` · ${said}`}` : step.ending === "failed" ? `${did} · failed${said === "" ? "" : `: ${said}`}`
-    : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? `${not} · refused${said === "" ? "" : `: ${said}`}`
+    : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? step.meant ? `${not}. ${said}` : `${not} · refused${said === "" ? "" : `: ${said}`}`
       : step.ending === "simulated" ? `${not} · only simulated${said === "" ? "" : `: ${said}`}` : step.ending === "never-began" ? `${not} · stopped` : step.ending === "stopped" ? `${did} · stopped` : `${did} · AMC does not know how it ended${said === "" ? "" : `: ${said}`}`;
   return `  ${SIGNS[step.ending]()} ${words}`;
 }
@@ -250,16 +252,18 @@ export function watchedChange(workspace: string, sessionId: string): string | nu
     .filter(event => event.event_type === "audit" && meta(event).kind === VERIFICATION_CHANGED_KIND);
   if (rows.length === 0) return null;
   const files = new Set<string>();
-  let more = 0;
+  let incomplete = false;
   for (const row of rows) {
     const read = readText(workspace, row);
     let listed: z.infer<typeof watchedFiles> | null = null;
     try { listed = watchedFiles.parse(JSON.parse("text" in read ? read.text : "")); } catch { /* The names are not in the record any more. The sentence stands without them. */ }
     listed?.paths.forEach(path => files.add(path));
-    more += listed?.more ?? 0;
+    if (!listed || listed.more > 0) incomplete = true;
   }
-  const named = [...files].slice(0, 5), rest = files.size - named.length + more;
-  return escapeTerminalControls(`Files that you asked AMC to watch changed during the goal${named.length === 0 ? "" : `: ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`}. Read them before you rely on the checks.`);
+  const named = [...files].slice(0, 5).map(path => path.replaceAll("\n", "\\n").replaceAll("\t", "\\t"));
+  const rest = files.size - named.length;
+  const others = incomplete ? " and others" : rest > 0 ? ` and ${rest} more` : "";
+  return escapeTerminalControls(`Files that you asked AMC to watch changed during the goal${named.length === 0 ? "" : `: ${named.join(", ")}${others}`}. Read them before you rely on the checks.`);
 }
 
 /** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. A check of the folder that failed is what /show opens first. `most`: only so many lines of each step (the key for the steps). */

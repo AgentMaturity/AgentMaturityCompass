@@ -2,6 +2,7 @@ import { constants, accessSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { hookChildPath, outsideHookWorkspace } from "./nativeCommandHookArgv.js";
+import { KEEP_AWAY } from "./nativeCommandHookConfig.js";
 import { PRETTIER_PROGRAM } from "./prettierHook.js";
 
 /**
@@ -116,8 +117,6 @@ ${serves === undefined ? "" : outsideTheFolder(programs)}${beside === null ? "" 
 `}` };
 }
 
-/** The tools that name a file, and the ones that take a command. */
-const KEEP_FROM = "fs.read|fs.write|fs.edit|apply_patch|ls|glob|grep|bash|job_start|terminal_open|terminal_send";
 /** Letters are compared small, because a Mac and Windows take `.ENV` for `.env`. */
 const small = (name: string): string => name.toLowerCase();
 /** The name with every run of letters in quotes, so that only the stars keep a meaning. */
@@ -125,12 +124,14 @@ const pattern = (name: string): string => small(name).split("*").map(part => par
 
 /**
  * Refuses a call that names one of these files. A name without a slash counts in every folder, one with a slash from the
- * folder of the chat on, and both with everything below them. A command is refused when the name stands in it.
+ * folder of the chat on, or from a folder beside it that an owner opened, and both with everything below them. A command, and
+ * a call of a tool program, is refused when the name stands in it. A call about files that AMC cannot tell is refused too, and
+ * so is work for another AI program, because that opens files by itself.
  */
 export function keepAwayHook(names: readonly string[]): ReadyHook {
   const inPath = names.flatMap(name => { const one = `${name.includes("/") ? "" : "*"}/${pattern(name)}`; return [one, `${one}/*`]; });
   const inCommand = names.map(name => `*${pattern(name.replace(/^\*+|\*+$/g, ""))}*`);
-  return { name: "keep-away", event: "PreToolUse", matcher: KEEP_FROM, why: `Keeps the AI away from: ${names.join(", ")}`, script: `# AMC wrote this. It refuses an action of the AI that names one of these files: ${names.join(", ")}
+  return { name: "keep-away", event: "PreToolUse", matcher: KEEP_AWAY, why: `Keeps the AI away from: ${names.join(", ")}`, script: `# AMC wrote this. It refuses an action of the AI that names one of these files: ${names.join(", ")}
 # Code 2 refuses. The first line of the error output is the reason that the AI reads.
 LC_ALL=C; export LC_ALL
 no() { echo "$1" >&2; exit 2; }
@@ -140,8 +141,8 @@ if [ -n "\${AMC_HOOK_FILES+set}" ]; then
   folder=$(printf '%s' "$AMC_WORKSPACE" | small)
   printf '%s\\n' "$AMC_HOOK_FILES" | small | {
     while IFS= read -r file; do
-      case "$file" in "$folder"/*) ;; *) no "The hook could not tell where this file stands." ;; esac
-      case "/\${file#"$folder"/}" in
+      case "$file" in "$folder"/*) file=\${file#"$folder"/} ;; */./*) file=\${file#*/./} ;; *) no "The hook could not tell where this file stands." ;; esac
+      case "/$file" in
         ${inPath.join("|")}) no "A person keeps this file away from you." ;;
       esac
     done
@@ -149,7 +150,11 @@ if [ -n "\${AMC_HOOK_FILES+set}" ]; then
   }
   exit $?
 fi
-# An action without files, such as a command.
+case "\${action%%'"tool_input":'*}" in
+  *'"tool_name":"acp_delegate"'*) no "Another AI program would open files here by itself, and a person keeps files away." ;;
+  *'"tool_name":"fs.'*|*'"tool_name":"apply_patch"'*|*'"tool_name":"ls"'*|*'"tool_name":"glob"'*|*'"tool_name":"grep"'*|*'"tool_name":"folder_read"'*) no "The hook could not tell which file this is. Name a file by its place in the folder." ;;
+esac
+# An action without files, such as a command or a call of a tool program.
 case "$action" in *'"tool_input_truncated":true'*) no "This is too long for the hook to read." ;; esac
 case "\${action#*'"tool_input":'}" in
   ${inCommand.join("|")}) no "A person keeps a file away from you that this names." ;;

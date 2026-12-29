@@ -126,7 +126,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   if (opts.plan && ((context.wantsDelegation && opts.delegateScope?.trim() !== "READ_ONLY") || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --goal-rounds, or with --delegate unless --delegate-scope is READ_ONLY: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");
   if (opts.plan && (opts.validate?.length ?? 0) > 0) return refuse("--plan cannot be combined with --validate: public checks run through bash, which plan mode denies, so they could only fail.");
-  const picked = onlyTools(context.workspace, opts.onlyTools, { toolMode: context.toolMode, preset: context.namedByPreset, delegate: context.wantsDelegation,
+  const picked = onlyTools(context.workspace, opts.onlyTools, { agentId: context.agentId, toolMode: context.toolMode, preset: context.namedByPreset, delegate: context.wantsDelegation,
     mcp: opts.mcpConfig !== undefined, code: opts.toolMode === "code", checks: context.checks });
   if (typeof picked === "string") return refuse(picked);
   if (opts.interactiveSteer && (typeof process.send !== "function" || !process.connected)) return refuse("--interactive-steer requires an AMC parent with a dedicated IPC channel (child_process.fork or native chat).");

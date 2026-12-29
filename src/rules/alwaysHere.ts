@@ -45,8 +45,8 @@ export const programHere = (workspace: string, toolName: string): ReturnType<typ
 export const signProgram = (workspace: string, kind: ProgramYesKind, say: Say, confirm: Confirm): Promise<boolean> =>
   shownAndSigned((more) => changeOwnYes({ ...more, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")), terminal: true }, kind, true), say, confirm, () => true);
 
-/** The site of a page, a folder outside this one that is only for reading, or everything that a goal still needs (./goalNeeds.ts), with the check that goes on the list. Without one of them it is commands alone. */
-type Needed = { readonly page?: string; readonly folder?: { readonly path: string; readonly agent: string }; readonly goal?: { readonly check?: string } };
+/** The site of a page, a folder outside this one that is only for reading, or everything that a goal still needs (./goalNeeds.ts), with the check that goes on the list. Without one of them it is commands alone, and with `looking` the ones that only look need no question. */
+type Needed = { readonly page?: string; readonly folder?: { readonly path: string; readonly agent: string }; readonly goal?: { readonly check?: string }; readonly looking?: true };
 const switchesCommands = (workspace: string, { page, folder, goal }: Needed): boolean => page === undefined && folder === undefined && (goal === undefined || goalNeeds(workspace).includes("commands"));
 const THERE = "To get there, type amc up in another terminal window.";
 /** The one thing to do after a refusal. Agent mode keeps amc up from starting too, so there the mode comes first. */
@@ -72,7 +72,7 @@ const openNeed = (workspace: string, need: Needed) => async (more: Confirmed): P
   if (rules.firewall === "untrusted") throw new ListRefusal("NOT_POSSIBLE", "AMC could not check the rules of this folder, so it refuses every step here. Look at them first: amc firewall status");
   // An own yes for commands from before ends when they come back, so it is signed again here. One for web pages goes on.
   if (page !== undefined) return await letPagesOpen(input, new URL(page).hostname, !one && !ownYesOn(rules.approvals, kind));
-  return goal === undefined ? await letCommandsRun(input, one ? [] : ["commands"]) : await letGoalsRun(input, one ? [] : ["commands"], goal.check);
+  return goal === undefined ? await letCommandsRun(input, one ? [] : ["commands"], [], need.looking && letLookAround(workspace, true, !one)) : await letGoalsRun(input, one ? [] : ["commands"], goal.check);
 };
 /**
  * A step waits for two people and an owner works here alone: where the own yes becomes enough. Null: it is so already, or it cannot be. In doubt AMC
@@ -96,19 +96,34 @@ export async function staysOffHere(workspace: string, need: Needed): Promise<str
     return error.code === "RULES_NOT_TRUSTED" ? `${error.message} To see what is wrong with them, type amc policy action verify in another terminal window.` : error.message;
   }
 }
-/** True: it is open now. */
-export async function signNeed(workspace: string, need: Needed, say: Say, confirm: Confirm): Promise<boolean> {
+/** What a person signed: nothing, this, or this and that commands that only look need no question. */
+type Signed = boolean | "looking";
+/** Not false: it is open now. `choose` gives the letter that the person typed; with it the paper for commands also offers looking around. */
+export async function signNeed(workspace: string, need: Needed, say: Say, confirm: Confirm, choose?: (question: string) => Promise<string>): Promise<Signed> {
   if (switchesCommands(workspace, need)) say(FENCED);
-  return await shownAndSigned(openNeed(workspace, need), say, confirm, () => true, need.goal !== undefined);
+  const change = openNeed(workspace, need);
+  if (choose === undefined || Object.keys(need).length > 0) return await shownAndSigned(change, say, confirm, () => true, need.goal !== undefined);
+  const more = openNeed(workspace, { looking: true }), both = await more({}).catch((error: unknown) => { if (error instanceof ListRefusal) return null; throw error; });
+  if (both === null) return await shownAndSigned(change, say, confirm, () => true);
+  const alone = await change({}), lines = paper(alone);
+  // Every line of the second paper that the first one does not have. One that begins as a line above goes on where that one ends.
+  const added = paper(both).filter((line) => !lines.includes(line)).map((line) => line.slice(lines.find((one) => line.startsWith(one))?.length ?? 0).trim());
+  for (const line of [...lines, "With l you sign this too:", ...added]) say(line);
+  const key = await choose("Sign this for this folder? y signs it, l lets the AI look around too, Enter signs nothing: ");
+  if (!["y", "yes", "l"].includes(key)) return false;
+  const [signs, seen] = key === "l" ? [more, both] : [change, alone];
+  await signs({ approve: seen.digest, confirmed: seen.weaker });
+  return key === "l" ? "looking" : true;
 }
 
 const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace) ?? namedOwnerRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", `${refusal} ${wayFrom(refusal)}`); };
 type Confirmed = Pick<ListChangeInput, "approve" | "confirmed">;
 /** The line that says that the person has to trust this folder once more, before an AI works here again. */
 const trustsAgain = (words: string): boolean => words.includes("amc trust workspace");
+const paper = (seen: Pick<ListPreview, "words" | "weaker" | "also">, tells: (words: string) => boolean = () => true): readonly string[] => [WHEN_SIGNED, ...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)];
 async function shownAndSigned(change: (more: Confirmed) => Promise<Pick<ListPreview, "digest" | "words" | "weaker" | "also">>, say: Say, confirm: Confirm, tells: (words: string) => boolean, goal = false): Promise<boolean> {
   const seen = await change({});
-  for (const line of [WHEN_SIGNED, ...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)]) say(line);
+  for (const line of paper(seen, tells)) say(line);
   if (!await confirm(goal && !seen.also.some(trustsAgain) ? "Sign this for this folder and start the goal?" : "Sign this for this folder?")) return false;
   await change({ approve: seen.digest, confirmed: seen.weaker });
   return true;

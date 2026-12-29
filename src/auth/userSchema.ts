@@ -18,6 +18,8 @@ export const userRecordSchema = z.object({
   namedTs: z.number().int().optional(),
   /** Set by `amc user password`: a session token carries the value it was minted under and stops verifying once it changes. */
   passwordChangedTs: z.number().int().optional(),
+  /** The name of the person who made or reset this password for somebody else (firstPassword.ts). It goes when the person chooses an own one. An older AMC drops this field when it saves the list. */
+  passwordFrom: z.string().min(1).optional(),
   /** HP-40 (D3): the printed name on electronic signatures; absent means the username is printed. */
   fullName: z.string().min(1).max(256).optional(),
   /** A phone is linked, and the sign-in asks for its six numbers (secondStep.ts). An owner always needs them. An older AMC drops this field when it saves the list. */

@@ -15,7 +15,7 @@ import { aboutChecks } from "./checkWords.js";
 import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
-import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
+import { asksForTwoAgain, namedOwnerRefusal, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
 import { namesOfToday } from "./closedNames.js";
 import { byName, patternWords, readsOutside } from "./ruleWords.js";
 import { closedByCompany, earlierLists, lastList, limitsUnknown, type Earlier } from "./toolSwitch.js";
@@ -72,6 +72,8 @@ export interface CommandsView {
   readonly ownYes: OwnYesView;
   /** One yes is enough for every command here already, so the form offers to let the AI look around without that rule. */
   readonly oneYes: boolean;
+  /** Commands come on for the first time, in an ordinary folder of one person: the form has the tick for looking around set. */
+  readonly lookFirst: boolean;
 }
 export interface OwnYesView { readonly on: boolean; readonly refusal: string | null; readonly ask: boolean }
 export const ownYesView = (rules: RulesInForce, kind: OwnYesKind, fenced = true): OwnYesView => ({ on: ownYesOn(rules.approvals, kind), ask: asksForTwoAgain(rules).includes(kind),
@@ -81,7 +83,8 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
   const { workspace, tools } = rules, here = byName(tools).get("bash");
   const state = here === undefined ? "off" : here.nativeSandbox === undefined ? "folder" : "on", refusal = commandsRefusal(workspace);
   return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool), rules: here === undefined ? null : commandRulesView(workspace, tools),
-    ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null), oneYes: oneIsEnough(rules.approvals, "commands") };
+    ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null), oneYes: oneIsEnough(rules.approvals, "commands"),
+    lookFirst: state === "off" && refusal === null && namedOwnerRefusal(workspace, rules) === null && lastList(earlier, "bash").list === undefined };
 }
 
 /** What a person reads first about commands, on the page and at the terminal. */

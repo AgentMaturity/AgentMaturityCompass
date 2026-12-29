@@ -70,6 +70,39 @@ export function abilitiesOf(provider: string, model: string): ModelAbilities | n
   return Object.hasOwn(models, model) ? models[model]! : null;
 }
 
+/** These programs end an answer where their memory ends. Everybody else refuses a question that does not fit beside the room for its answer. */
+export const CUT_THE_ANSWER: readonly string[] = ["ollama", "lmstudio", "llamacpp"];
+/** AMC's own words and tools take about 3,000 tokens, so a chat needs at least this much. In less, AMC would shorten it after every answer. */
+export const ROOM_FOR_A_CHAT = 8192;
+/** Upper bound of ai.memory-size, also for a cached answer from a model server. */
+export const MAX_LOCAL_WINDOW = 10_000_000;
+export interface OllamaWindow {
+  readonly model?: string | undefined;
+  readonly contextWindow?: string | undefined;
+  readonly compaction?: { readonly contextWindowTokens?: number | null | undefined } | undefined;
+}
+
+/** The size that this chat began with, else the one that the server reports: an older chat without a size forgets its beginning in silence otherwise. */
+export function ollamaWindow(options: OllamaWindow): number {
+  const chosen = options.contextWindow ?? options.compaction?.contextWindowTokens;
+  if (chosen !== undefined && chosen !== null) return Number(chosen);
+  const reads = abilitiesOf("ollama", options.model ?? "")?.reads ?? 0;
+  return reads <= MAX_LOCAL_WINDOW ? reads : 0;
+}
+
+const MORE_ROOM: Readonly<Record<string, string>> = {
+  ollama: "Choose a model that can hold more.",
+  lmstudio: "In LM Studio, load the model again with a context length of 16384 or more.",
+  vllm: "Start vLLM again with --max-model-len 16384 or more.",
+  llamacpp: "Start llama-server again with --ctx-size 16384 or more."
+};
+/** What a person reads when a program on this computer holds too little of a chat; null when it holds enough or does not say. */
+export function littleRoom(provider: string, model: string): string | null {
+  const reads = Object.hasOwn(MORE_ROOM, provider) ? abilitiesOf(provider, model)?.reads ?? null : null;
+  return reads === null || reads >= ROOM_FOR_A_CHAT ? null
+    : `This AI holds only ${reads.toLocaleString("en-US")} tokens at once now, and AMC's own words and tools take about 3,000 of them. ${MORE_ROOM[provider]}`;
+}
+
 /** Keeps what a list said. The newest list replaces the one before of the same company. */
 export function rememberAbilities(provider: string, listed: readonly (ModelAbilities & { readonly id: string })[]): void {
   const said = listed.filter(({ levels: named, stops, usual, longest, reads = null }) => [named, stops, usual, longest, reads].some(fact => fact !== null)).slice(0, MAX_MODELS);

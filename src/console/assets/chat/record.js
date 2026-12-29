@@ -23,11 +23,17 @@ const verification = {
   failed: "Evidence verification failed", "not-verified": "AMC recorded this chat. Nobody has checked the whole record yet."
 };
 
-function verdict(t, fail) {
+/** The server's words when the last check met nothing but a key that nobody confirmed, and the records of the folder went on since. */
+const CHECK_AGAIN = "Refresh the record and verify it again before trusting the signing key.";
+
+function verdict(view) {
+  const { task: t, fail } = view;
   const text = waitingForPin(t) ? "Recorded, not yet verified" : t.error?.startsWith("NOT EVALUATED:")
     ? "AMC could not read all the evidence." : verification[t.verification] || "Verification unavailable";
   if (waitingForPin(t)) return html`<div id="nativeTaskVerification"><p><strong>${text}</strong> The record fits together. Nobody has confirmed whose key signed it.</p>
     <details><summary>How to confirm the key</summary><p>${t.error}</p></details></div>`;
+  if (t.verification === "failed" && t.error === CHECK_AGAIN) return html`<p id="nativeTaskVerification"><strong>Recorded, not yet verified.</strong>
+    Newer records came after the last check.${controls(view).some(([name]) => name === "verify") && " Choose “Verify evidence” in the menu of this chat to check again."}</p>`;
   const { plain, recorded } = serverWords(t, fail);
   return html`<p id="nativeTaskVerification"><strong>${text}</strong>
     ${t.verification === "anchored-prefix" && html`Open records · ${t.verificationScope?.unfinalizedSessions?.join(", ")}`}
@@ -114,7 +120,7 @@ export function record(view) {
   const quiet = !attention && !busy && !t.queue && !t.trial;
   const state = html`<strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>`;
   const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
-        A record does not tell you whether the answer is correct.</p>${verdict(t, view.fail)}`;
+        A record does not tell you whether the answer is correct.</p>${verdict(view)}`;
   const checked = html`${view.observed && html`<small>Status of ${stamp(view.observed)}</small>`}
       ${!view.pending && html`<button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`}`; // admission.js has one of its own then
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">

@@ -81,7 +81,7 @@ import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } 
 import { comesBackByItself, shortCommands, shortEnd, shortStatus, type StatusLine } from "./starterStatus.js";
 import { costsNothing, factLines, fenceMatters, inCopyWords, keyLines, type ChatFacts } from "./starterWords.js";
 import { plainLines, seesAll } from "./terminalChoices.js";
-import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
+import { attachAllowedFiles, attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { escapeExceptColour } from "../utils/terminalEscape.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
@@ -414,11 +414,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** The address and the key that the person began with. They count only for that company. */
     const placeOf = (provider: string | null | undefined) => provider === guide.provider ? { baseUrl: options.baseUrl, credential: options.credential } : { baseUrl: undefined, credential: undefined };
     /** The address and the key for these choices. Asks nothing. */
-    const guideFor = async (choices: NativeChatOptions): Promise<NativeFirstUseGuide> => {
+    const guideFor = async (choices: NativeChatOptions, baseUrl?: string): Promise<NativeFirstUseGuide> => {
       if (choices.provider && choices.model) await learnLocalModel(cwd, choices.provider, choices.model);
-      const known = [route.guide, guide].find(one => one.provider === choices.provider);
+      const known = baseUrl === undefined ? [route.guide, guide].find(one => one.provider === choices.provider) : undefined;
       if (known !== undefined) return { ...known, model: choices.model ?? known.model };
-      const found = await inspectNativeFirstUse({ ...choices, workspace: cwd, agentId: guide.agentId, baseUrl: undefined, credential: undefined });
+      const found = await inspectNativeFirstUse({ ...choices, workspace: cwd, agentId: guide.agentId, baseUrl, credential: undefined });
       if (found.status === "needs-credential" && found.credential !== null) throw new Error(`No key for ${companyName(found.provider ?? "")} is saved. This command saves it: amc credentials set ${found.credential.ref}`);
       if (found.status !== "ready") throw new Error(found.message);
       return found;
@@ -451,7 +451,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // The limits and the thinking of one company's AI say nothing about another's. With tools, DeepSeek reads earlier steps only with its own thoughts beside them.
       const fresh = { ...withoutChatSettings(typed), tools: typed.tools, onlyTools: typed.onlyTools, maxSteps: typed.maxSteps, stop: typed.stop, commandMinutes: route.options.commandMinutes, commandOutputKb: route.options.commandOutputKb, helpers: typed.helpers ?? route.options.helpers, ...placeOf(provider), ...(provider === "deepseek" && id !== null && route.tools !== "none" ? { effort: "off" } : {}) };
       const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
-      const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, model: found.model, tools: route.tools, ...(agree && { written: true }) });
+      const found = await guideFor(choices, next.baseUrl), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, model: found.model, tools: route.tools, ...(agree && { written: true }) });
       if (agree !== undefined && !await agree(copy === "written")) return false;
       choose(choices, found, route.tools, route.servers, folderCopy());
       // With another way of asking the tool programs can stay out, or come back.
@@ -520,7 +520,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
-        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, every: repeats, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, every: repeats, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith, firstChoice: () => box.choose(() => chatSetupDeps(io).choose!({ workspace: cwd, agentId: guide.agentId, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile }, true)),
         until: async (label, work) => {
           const held = cancelActiveCommand;
           if (plain) say(`${label}.`); else chatDisplay.busy(label);
@@ -548,7 +548,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (!named) {
         // The program that answers would take these words for the /name of a skill.
         if (sent.whole(words) !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
-        const attached = attachMentionedFiles(filesAt(), words, [], new Set([...taken?.pages ?? [], ...called]), guide.agentId);
+        const attached = await attachAllowedFiles(cwd, filesAt(), words, [], new Set([...taken?.pages ?? [], ...called]), guide.agentId);
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }

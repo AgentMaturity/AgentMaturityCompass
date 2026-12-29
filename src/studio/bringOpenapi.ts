@@ -36,9 +36,11 @@ const changed = "Something changed after it was shown, was never shown, or is go
 export function bringOperations(): Paths {
   return protectedEndpoints("Bringing things over", [
     { method: "GET", path: "/bring", sessionOnly: true, summary: "Read what Claude Code and Codex left on this computer: names and sizes",
-      description: "Only a workspace owner on this computer can read the list. AMC reads folder entries, the tool list in Claude Code settings and, once the open folder is trusted, its file .mcp.json. It leaves sign-in settings out of the answer and copies nothing.",
+      description: "Only a workspace owner on this computer can read the list. AMC reads folder entries, the tool list in Claude Code settings and, once the open folder is trusted, its file .mcp.json, its hooks and its rules. It leaves sign-in settings out of the answer and copies nothing.",
       data: full({ found: list(full({ id: program, name: text, items: list(full({ id, kind, name: text, size: orNull("integer", "In bytes. Null when AMC did not measure it.") })), stays,
-        asks: orNull("string", "Its tool programs come only after it was asked for them with POST /bring/codex. What a person reads before that. Null when there is nothing to ask."), asked: { ...flag, description: "It was asked since AMC started." } })) }) },
+        asks: orNull("string", "Its tool programs come only after it was asked for them with POST /bring/codex. What a person reads before that. Null when there is nothing to ask."), asked: { ...flag, description: "It was asked since AMC started." } })),
+        here: { ...full({ trusted: flag, hooks: integer, helpers: integer, rules: integer, skills: integer, commands: integer, settings: { ...flag, description: "Settings of Claude Code are there and stay closed until the folder is trusted." } }),
+          description: "How many things of Claude Code the open folder has besides its tool programs. Hooks and rules count once the folder is trusted." } }) },
     { method: "POST", path: "/bring/codex", sessionOnly: true, nativeIntent: true, summary: "Start your own Codex once and ask for its tool programs",
       description: `${CODEX_ASKS} The names of settings and keys are kept in memory until AMC stops, never a value. Read the list again with GET /bring.`, body: only({}), data: full({ tools: integer }),
       responses: { ...readOnly, "409": { description: "Codex is not there, or did not give a list that AMC can read." } } },

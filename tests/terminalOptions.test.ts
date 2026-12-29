@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 test("only-tools keeps record tools and rejects unsigned, missing or dependent choices", () => {
-  const run = { toolMode: "workspace", preset: false, delegate: false, mcp: false, code: false };
+  const run = { agentId: "default", toolMode: "workspace", preset: false, delegate: false, mcp: false, code: false };
   expect(onlyTools(root, undefined, run)).toBeUndefined();
   for (const option of ["preset", "delegate", "mcp", "code"])
     expect(onlyTools(root, "bash", { ...run, [option]: true })).toContain("--only-tools");

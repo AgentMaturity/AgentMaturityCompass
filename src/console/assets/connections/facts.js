@@ -67,13 +67,15 @@ export const pick = (list, id) => list.find(c => c.id === id) ?? list.find(c => 
 
 /** Every AI in the order has a line of its own. A company without one there has one line too. */
 export function ais(s) {
-  const order = s.about?.order ?? [], known = [...order, ...s.remembered ?? []];
+  // A program on this computer has no key that would show it. It stands here when somebody chose it, asked it this month, or signed its address.
+  const order = s.about?.order ?? [], asked = (s.usage?.model ?? []).map(({ key }) => ({ provider: key.split("/")[0], model: key.slice(key.indexOf("/") + 1) }));
+  const known = [...order, ...s.remembered ?? [], ...asked.filter(({ provider }) => Object.hasOwn(PROGRAMS, provider))];
   const costs = buckets(s.usage?.company);
   const list = companies(s).map(c => ({ ...c, kind: "key" }));
   if (s.plan?.state === "connected") list.push({ id: PLAN, name: "ChatGPT plan", kind: PLAN });
   for (const p of s.can?.providers ?? []) {
-    if (p.id === SMALL || (Object.hasOwn(PROGRAMS, p.id) && known.some(ai => ai.provider === p.id))) {
-      list.push({ id: p.id, name: companyOf({ provider: p.id }), kind: "local" });
+    if (p.id === SMALL || (Object.hasOwn(PROGRAMS, p.id) && (p.address || known.some(ai => ai.provider === p.id)))) {
+      list.push({ id: p.id, name: companyOf({ provider: p.id }), kind: "local", place: p.address });
     }
   }
   return list.flatMap(c => {

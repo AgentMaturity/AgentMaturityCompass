@@ -3,13 +3,15 @@
  * every check of a run in a script stays in force. It opens the key of the folder, finds the AI and gives the tools.
  */
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
+import { planTools } from "../../a4/planTools.js";
+import { keptAwayByHooks } from "../../extensions/keptAway.js";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { saysRecordBroken } from "../../setup/nativeChatDisplay.js";
-import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
+import { attachAllowedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
 import { agentRulesNote } from "../../prompt/context/agentRulesContext.js";
@@ -99,10 +101,11 @@ export function goToFolder(person: () => boolean): void {
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
 async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[] }> {
-  const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-";
-  const attached = attachMentionedFiles(process.cwd(), fromPipe ? "" : typed, opts.file, undefined, resolveAgentId(process.cwd()));
-  const missing = moved && attached.notes.length > 0 ? [MOVED(process.cwd())] : [];
-  if (attached.refused.length > 0) throw new AskRefusal([...attached.refused, ...missing].join("\n"));
+  const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-", home = process.cwd(), agentId = resolveAgentId(home);
+  const attached = await attachAllowedFiles(home, home, fromPipe ? "" : typed, opts.file, undefined, agentId);
+  const away = [...await keptAwayByHooks(home, agentId, (opts.image ?? []).filter(file => existsSync(file)))].map(file => `Not attached: ${plainLine(relative(home, file))}. Your hook keeps this file away from the AI.`);
+  const missing = moved && attached.notes.length > 0 ? [MOVED(home)] : [], refused = [...attached.refused, ...away];
+  if (refused.length > 0) throw new AskRefusal([...refused, ...missing].join("\n"));
   for (const note of [...attached.notes, ...missing]) host.error(note);
   const said: string[] = [];
   const read = await readHeadlessPrompt({ log: host.error, error: line => { said.push(plainLine(line)); }, fail: () => undefined, readStdin: host.readStdin },
@@ -136,8 +139,8 @@ export async function openKey(folder: string, person: boolean, nobody: () => voi
   unlockVault(folder, passphrase);
 }
 
-function toolArgs(folder: string, opts: AskOptions, tools: string): string[] {
-  const wanted = opts.tools ?? (tools === "workspace" ? "read" : "none");
+function toolArgs(folder: string, agentId: string, opts: AskOptions, tools: string): string[] {
+  const wanted = opts.tools ?? (tools === "workspace" && planTools(folder, agentId)?.length !== 0 ? "read" : "none"); // an agent that only advises has no tools
   if (wanted === "none") return ["--tools", "none"];
   if (tools !== "workspace") throw new AskRefusal(NO_TOOL_RULES);
   return ["--tools", "workspace", "--approval-mode", wanted === "read" ? "plan" : "default"];
@@ -223,7 +226,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const { flags } = usualThinking(folder, chosen, which), limits = usualLimits(folder, chosen, which), maxTokens = chatRoom(folder, agentId, ai, { ...flags, ...chosen });
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
-        flags, ...(images.length === 0 ? {} : { images }) });
+        flags: { ...flags, ...limits }, ...(images.length === 0 ? {} : { images }) });
       result = end;
       if (opts.json) host.write(askJson(ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
       if (problem !== null) host.error(problem);
@@ -234,7 +237,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(address.baseUrl === undefined ? [] : ["--base-url", address.baseUrl]), ...(address.credential === undefined ? [] : ["--credential", address.credential]),
-      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
+      "--max-tokens", maxTokens, ...toolArgs(folder, agentId, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);

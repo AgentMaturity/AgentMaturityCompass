@@ -82,7 +82,7 @@ const CHECK_YES_MEANS = "AMC runs this same check after each round or answer wit
 const SMALL_MEANS = "the agent changes files without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end. A text from the web can end it sooner.";
 /** The second question before commands run without one. */
 export const COMMANDS_ASK = "Commands without a question for this chat?";
-export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";
+export const COMMANDS_MEAN = "the agent runs commands in this folder without asking you, until this chat ends, 8 hours at most. AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. A command that deletes, moves or sends still asks, also as one of several in a line. So do commands in the background, places outside this folder, and what AMC cannot read. A text from the web or from another program ends this sooner.";
 const ALLOWED: Readonly<Record<Covers, string>> = { step: "Allowed", "small-changes": "Small changes are allowed", commands: "Commands are allowed" };
 /** Where the person changes the name of their commits again. The words are the title of the setting. */
 const NAME_LATER = "You change it in Settings, under “Your name in commits of an AI”. To take it back, type in another terminal window: amc settings reset code.chat-name.";
@@ -122,7 +122,7 @@ export function describeAsk(workspace: string, item: ApprovalInboxItem, call: Re
     ...(again === null ? [] : [ownSentence(again)]),
     ...(no === null ? [] : [ownSentence(`${no.by === cliInitiator() ? "You" : oneLineText(no.by, 80)} said no to this same step at ${clock(no.at)}.`)]),
     ownSentence(`Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
-      `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`)
+      `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${clock(request.expiresTs)}. Request ${request.approvalRequestId}.`)
   ];
 }
 function loadPending(workspace: string, event: Raised): ApprovalInboxItem {
@@ -283,8 +283,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const account = cliInitiator();
     // Where an owner allowed it for the folder, or where nobody else could: a folder with one owner.
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) === null ? step : null;
-    const commands = check || forChat === null || commandsRefusal(workspace, item.request, forChat, { userId: account, authentication: "terminal" }) !== null ? null : forChat;
-    const once = small === null && forChat === null;
+    const commands = check || step === null || commandsRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) !== null ? null : step;
+    const once = small === null && forChat === null && commands === null;
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
     const asked = step === null || event.helper !== undefined ? null : shellStep(step.call), shut = asked === null || !canOpenSites(workspace) ? null : closedSetFor(workspace, asked.command);
     if (shut !== null) say(`This command needs the web sites for ${shut.title}. They are closed, so it would fail. Type w to open them.`);
@@ -378,7 +378,8 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       const shown = what !== null && what.complete;
       const helper = goal && event.helper === "goal-round" ? undefined : event.helper; // no name that a person gave
       const stay = (request.files ?? []).map(({ path }) => path).filter(path => started.some((word, at) => word === path && started[at - 1] === "--goal-hands-off"));
-      const lines = describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), helper), here = terminalMayDecide(workspace, item, shown);
+      // The program that answers ends with its answer or its goal, and what runs in the background ends with it.
+      const lines = describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), helper).map(line => call?.backgroundMs !== undefined && line.startsWith("  Runs on in the background") ? `${line} It stops when ${goal ? "the goal" : "this answer"} ends.` : line), here = terminalMayDecide(workspace, item, shown);
       // Who may say yes, until when, and the number of the question: with `?`, when one yes at this terminal is all that it needs.
       const usual = here && approvalOutcome(workspace, item)?.sentence === USUAL, alone = !here && request.requiredApprovals > 1 && signsHere(workspace);
       options.log((usual || alone ? lines.slice(0, -1) : lines).join("\n"));

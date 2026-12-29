@@ -9,7 +9,7 @@ import { apiGet, apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { LAST, NOTHING, QUESTIONS, answersFromPlan, answersToSend, changedAnswers, countAnswered, emptyAnswers, folderName, fromIdea, isSettled, nextOpen } from "./answers.js";
-import { allIdeas, fieldId, planAddress, renderBrief as normalBrief } from "./briefView.js";
+import { allIdeas, fieldId, ideaOrOwn, planAddress, renderBrief as normalBrief } from "./briefView.js";
 import { inBox } from "./box.js";
 import { serverBox } from "./needs.js";
 import { inChat } from "./partQuestions.js";
@@ -125,14 +125,28 @@ function change(api, patch) {
 }
 const withAnswer = ({ answers }, id, value) => ({ ...answers, [id]: value, later: answers.later.filter((other) => other !== id) });
 
-async function takeIdea(id, api) {
+/** What stands in the first field now. */
+const jobNow = ({ state }) => typed(0)?.value.trim() ?? state.answers.job;
+/** The words of the person in it, or "". The sentence of an idea becomes theirs when they change it. */
+const ownJob = (api) => (jobNow(api) === api.state.idea?.task ? "" : jobNow(api));
+
+/** An idea goes into an empty field. Where the person wrote something, it asks first and keeps their words. */
+async function takeIdea(id, api, sure = false) {
   const idea = api.state.ideas.find((entry) => entry.id === id);
   if (!idea) return;
+  if (ownJob(api) && !sure) return inBox(api, `Take the idea ${idea.name}?`, ideaOrOwn(idea, ownJob(api)));
   const pack = await apiGet(`/industry-packs/${encodeURIComponent(id)}`).then((found) => found.pack ?? found, () => null);
+  const { name, description, never, check, digest, stationId, riskTier, task } = idea, { field, risk } = api.state, job = ownJob(api);
+  const own = job ? { job, field, risk } : api.state.idea?.own;
   letGo(typed(api.state.at));
-  const { name, description, never, check, digest, stationId, riskTier } = idea;
-  change(api, { at: 0, idea: { id, name, description, never, check, digest, stationId, riskTier }, ...fromIdea(idea),
-    rules: pack ? packAnswers(pack).constraints.split("\n").filter(Boolean) : [], answers: withAnswer(api.state, "job", idea.task) });
+  change(api, { at: 0, idea: { id, name, description, never, check, digest, stationId, riskTier, task, own }, ...fromIdea(idea),
+    rules: pack ? packAnswers(pack).constraints.split("\n").filter(Boolean) : [], answers: withAnswer(api.state, "job", task) });
+}
+/** Without the idea the own words are back, or the field is empty again. What the person changed in its sentence is theirs too, and stays. */
+function leaveIdea(api) {
+  const { idea: { own }, field } = api.state, job = ownJob(api) || own?.job || "";
+  letGo(typed(0));
+  change(api, { idea: null, rules: [], risk: own?.risk ?? "", field: own?.field || field, answers: withAnswer(api.state, "job", job) });
 }
 
 /** Takes what stands in the field of this question. Says what is missing, and changes nothing then. */
@@ -166,7 +180,8 @@ const loose = ({ sent: { projectId, seq } }) => ({ stuck: null, sent: projectId 
 export const briefActs = {
   "save-chat": saveChat,
   idea: (id, _button, api) => { api.shut(); return takeIdea(id, api); },
-  noidea: (_id, _button, api) => change(api, { idea: null, rules: [], risk: "" }),
+  "idea-sure": (id, _button, api) => { api.shut(); return takeIdea(id, api, true); },
+  noidea: (_id, _button, api) => leaveIdea(api),
   ideas: (_value, _button, api) => inBox(api, "Ideas for an agent", allIdeas(api.state.ideas)),
   field: (field, _button, api) => change(api, { field }),
   risk: (risk, _button, api) => change(api, { risk }),

@@ -10,10 +10,11 @@
  */
 import { AGENT_INSTRUCTIONS_MAX_BYTES, readSignedAgentContextPlugin, withoutPlaceholders } from "../prompt/agentContextPluginFile.js";
 import { readPromptPackSnapshot } from "../prompt/promptPackSnapshot.js";
+import { USUAL_INSTRUCTION } from "../prompt/promptTemplates.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 /** `amc acp`'s own default system prompt (src/acp/acpCli.ts), kept when no pack is loaded. */
-export const NATIVE_DEFAULT_SYSTEM_PROMPT = "You are a careful assistant.";
+export const NATIVE_DEFAULT_SYSTEM_PROMPT = USUAL_INSTRUCTION;
 
 export interface NativeTaskContext {
   /** The composed system prompt, or null when nothing was loaded (the child keeps its default). */
@@ -27,7 +28,8 @@ export interface NativeTaskContext {
 const packTextFor = (provider: string, system: { openai: string; anthropic: string; gemini: string }): string =>
   provider === "anthropic" ? system.anthropic : provider === "gemini" || provider === "gemini-audio" ? system.gemini : system.openai;
 
-export function loadNativeTaskContext(input: { workspace: string; agentId: string; provider: string; regulated: boolean }): NativeTaskContext {
+/** `opening` stands before the rules of an agent without a pack. Usually that is the default prompt of a chat. */
+export function loadNativeTaskContext(input: { workspace: string; agentId: string; provider: string; regulated: boolean; opening?: string }): NativeTaskContext {
   const loaded: string[] = [], skipped: string[] = [], parts: string[] = [];
   const refuse = (what: string): void => {
     if (input.regulated) {
@@ -49,7 +51,7 @@ export function loadNativeTaskContext(input: { workspace: string; agentId: strin
     loaded.push(`context-plugin:${plugin.plugin.sha256}@${plugin.plugin.source}`);
   }
   if (loaded.length === 0) return { systemPrompt: null, loaded, skipped };
-  const systemPrompt = withoutPlaceholders((loaded[0]!.startsWith("prompt-pack:") ? parts : [NATIVE_DEFAULT_SYSTEM_PROMPT, ...parts]).join("\n\n"));
+  const systemPrompt = withoutPlaceholders((loaded[0]!.startsWith("prompt-pack:") ? parts : [input.opening ?? NATIVE_DEFAULT_SYSTEM_PROMPT, ...parts]).join("\n\n"));
   // Refused like one that does not verify.
   if (Buffer.byteLength(systemPrompt, "utf8") > AGENT_INSTRUCTIONS_MAX_BYTES) {
     refuse(`prompt pack and context plugin exceed ${AGENT_INSTRUCTIONS_MAX_BYTES} bytes together`);

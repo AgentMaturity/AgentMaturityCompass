@@ -9,6 +9,26 @@ export function batches(found) {
 }
 
 export const count = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
+const joined = parts => parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts.at(-1);
+const some = (n, noun, more = noun + "s") => n > 0 && n + " " + (n === 1 ? noun : more);
+const helpers = here => some(here.helpers, "kind of helper", "kinds of helper"), skills = here => [some(here.skills, "skill"), some(here.commands, "command")];
+/** What the open folder has besides its tool programs, each with the page where a person decides on it. */
+export function ofFolder(here) {
+  const read = here && joined(skills(here).filter(Boolean));
+  return !here ? [] : [
+    { what: some(here.hooks, "hook"), why: "A hook starts a program by itself.", press: "Look at them", to: "./hooks?take=1" },
+    { what: helpers(here), why: "A chat can hand work to a helper.", press: "Bring them", to: "./settings#helpers" },
+    { what: some(here.rules, "rule"), why: "A rule here forbids the AI something.", press: "Bring them", to: "./ai-rules#bring" },
+    { what: read, why: "AMC reads them in the folder itself.", press: "Read them", to: "./skills" }
+  ].filter(one => one.what);
+}
+/** The same for a folder that nobody trusted yet: one sentence. Empty when nothing waits there. */
+export function waitsFor(here, tools) {
+  if (!here || here.trusted) return "";
+  const parts = [helpers(here), ...skills(here), here.settings && "settings of Claude Code", tools && "tool programs in .mcp.json"].filter(Boolean);
+  return parts.length > 0 ? `This folder has ${joined(parts)}. AMC opens them after you trust the folder.` : "";
+}
+
 export const undoable = (lines, id) => lines.some(l => l.id === id && l.from === "brought" && l.on);
 
 export function reason(line) {

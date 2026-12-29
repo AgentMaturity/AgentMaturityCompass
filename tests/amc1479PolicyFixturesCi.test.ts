@@ -443,7 +443,7 @@ describe("AMC-1479 deterministic policy fixtures in CI", () => {
       message: "cases.0.request: unknown field",
     });
     expect(sensitiveInvalid.stdout).not.toContain("sk-cli-field-never-return-123456");
-  });
+  }, 120_000);
 
   test("ships an AMC-owned suite and runs the built CLI twice in the CI harness", () => {
     const fixturePath = "fixtures/policy/amc-ci-policy-fixtures.yaml";

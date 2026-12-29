@@ -36,9 +36,9 @@ The hosted installer pins the published 1.1.1 GitHub release and verifies the do
 
 ## Start: type `amc`
 
-Open a new terminal. Type `amc` in any folder. A chat opens in the terminal. The first time you choose an AI from a list, and after that AMC takes the one that you used last. `/` shows everything you can do, and `/score` to `/a4` show the eight products of AMC and A4 ([in the terminal](CHAT_WITH_AN_AI.md#in-a-terminal)).
+Open a new terminal. Type `amc` in any folder. A chat opens in the terminal. The first time you choose an AI from a list. The next new chat in this folder begins with the same one. `/` shows everything you can do, and `/score` to `/a4` show the eight products of AMC and A4 ([in the terminal](CHAT_WITH_AN_AI.md#in-a-terminal)).
 
-For the same in your browser, type `amc up` and open the link that it prints. From home AMC normally uses `~/AMC` or `~/AMC-workspace`.
+For the same in your browser, type `amc up` and open the link that it prints. From home AMC normally uses `~/AMC` or `~/AMC-workspace`. In a folder below one that has AMC already, it asks whether to work there.
 Read the folder line and open the private link on this computer. Use `amc down` where you started AMC to close it.
 
 `amc menu` shows what else you can do in a folder. Some choices depend on your setup.

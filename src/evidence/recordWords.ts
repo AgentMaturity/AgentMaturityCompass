@@ -43,6 +43,18 @@ export function agentActivity(event: string, meta: Fields): RecordKind | null {
   return kind === "action" || kind === "chat" || requests.has(type) ? kind : null;
 }
 
+const knocks = /^(?:TOOL_CALL|TOOLHUB_GOVERNED_CALL|ACTION_DISPATCH|MANAGED_MODEL|KILL_SWITCH|AGENT_RULES|REQUEST_FIELD|GATEWAY|NETWORK|BRIDGE|LEASE|ACP_DELEGATE|PROGRAM_PERMISSION|RESIDENCY_ROUTE|DATA_FLOW|PROTECTED_DATA_EGRESS)_(?:\w+_)?(?:DENIED|REFUSED|BLOCKED)$/;
+/**
+ * A step of an agent that did not run, or a request of its program that AMC did not let through: the rules or a person said no. Every
+ * number of refusals counts these. It leaves out the other rows of a refused step in a chat, a notice of AMC that could not go out, and
+ * an answer that the AI itself refused.
+ */
+export function refusedStep(type: string, meta: Fields, inChat: boolean): boolean {
+  if (type === "tool/result") return meta.denied === true || meta.outcome === "DENIED";
+  if (inChat) return false;
+  return meta.controlSchemaVersion !== undefined || meta.approvalControlSchemaVersion !== undefined ? meta.decision === "deny" : knocks.test(type);
+}
+
 export function kindOf(type: string, meta: Fields): RecordKind {
   if (decisionTypes.has(type) || requests.has(type) || type === "approval/answer" || type === "REASONING_MEMORY_REVIEW"
     || (type === "A4_STATE" && ["GATE_REQUESTED", "GATE_DECIDED", "CHANGES_REQUESTED"].includes(String(meta.a4Kind)))) return "decision";
@@ -302,6 +314,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "PASSPORT_POLICY_CONFIGURED": "The rules for agent passports were set.",
   "PROMPT_SCHEDULER_CONFIGURED": "The times for checking prompts were set.",
   "TOOLHUB_GOVERNED_CALL_DENIED": "The rules of the agent did not allow an action.",
+  "ACTION_DISPATCH_DENIED": "AMC did not let an action begin.",
   "GATEWAY_OPERATION_DENIED": "AMC refused a request at the gateway.",
   "GATEWAY_PAYLOAD_TOO_LARGE": "A request was too large for the gateway.",
   "GUARD_CHECK": "AMC recorded a rule check.",
@@ -477,6 +490,23 @@ function accountTimes(meta: Fields, who: string): string | null {
   if (meta.action === "roles" && meta.lentEnded === true) return `${who} changed the account for ${account}. The lent rights of ${account} ended with it.`;
   return meta.action === "lent-end" ? `${who} ended the lent rights of ${account}.` : null;
 }
+/** Who made the password of an account, and when its person chose an own one. */
+function accountPassword(meta: Fields, who: string): string | null {
+  const account = name(meta.username) ?? "an account", madeBy = name(meta.passwordFrom), actor = object(meta.actor), by = object(actor.by);
+  if (meta.action === "add" && madeBy) return `${who} made the account of ${account} and its first password.`;
+  if (meta.action !== "password") return null;
+  if (actor.kind === "spare-code") return `${account} got a new password with a spare code, typed in a terminal${name(actor.osUser) ? ` (computer account: ${name(actor.osUser)})` : ""}.`; // AMC cannot tell who typed it
+  if ((actor.userId ?? by.userId) !== meta.userId) return `${name(by.username) ?? who} set a new password for ${account}.`;
+  return madeBy ? `${account} chose a password of their own. ${madeBy} had made the one before.` : `${account} changed their password.`;
+}
+
+/** A helper by the name of its record, with how its task ended. The name can come from an AI, so only a plain one stands here. */
+function helperTask(type: string, { childRunAs, settledAs }: Fields): string {
+  const helper = typeof childRunAs === "string" && /^[\w .@:/-]{1,64}$/u.test(childRunAs) ? `the helper “${childRunAs}”` : "a helper";
+  if (type === "agent_delegation_started") return `The AI gave a task to ${helper}.`;
+  const how = settledAs === "reported" ? "and the chat got its answer" : settledAs === "cancelled" ? "because it was stopped" : settledAs === "refused" ? "before it began" : "without an answer";
+  return `The task for ${helper} ended ${how}.`;
+}
 
 export function sentenceFor(type: string, meta: Fields, who: string | null, strength: RecordStrength): string {
   let sentence = Object.hasOwn(sentences, type) ? sentences[type]! : "AMC recorded an event.";
@@ -503,7 +533,7 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   if (type === "USER_CHANGE" && meta.action === "sign-in-rules") sentence = `${who ?? "Someone"} changed the rules for signing in.`;
   if (type === "USER_CHANGE" && meta.action === "second-step-on") sentence = `${name(meta.username) ?? "Someone"} linked a phone for signing in.`;
   if (type === "USER_CHANGE" && meta.action === "second-step-off") sentence = `${who ?? "Someone"} took the second step off ${name(meta.username) ?? "an account"}.`;
-  if (type === "USER_CHANGE") sentence = accountTimes(meta, who ?? "Someone") ?? sentence;
+  if (type === "USER_CHANGE") sentence = accountTimes(meta, who ?? "Someone") ?? accountPassword(meta, who ?? "Someone") ?? sentence;
   if (type === "FLEET_AGENT_FROZEN" && who) sentence = who + " stopped an agent.";
   if (type === "FLEET_AGENT_FREEZE_LIFTED" && who) sentence = who + " let an agent work again.";
   if (type === "KILL_SWITCH_ACTIVATED" && meta.mode === "stop_all" && object(meta.scope).kind === "workspace") {
@@ -511,6 +541,9 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   }
   if (type === "tool/call" && name(meta.toolName)) sentence = "An agent asked to use " + name(meta.toolName) + ".";
   if (type === "TOOL_CALL_DENIED" && name(meta.toolName)) sentence = "AMC refused a request to use " + name(meta.toolName) + ".";
+  if (type.startsWith("agent_delegation_")) sentence = helperTask(type, meta);
+  if (type === "assistant/block" && meta.blockKind === "text") sentence = "AMC recorded what the AI answered.";
+  if (type === "assistant/block" && meta.blockKind === "thinking") sentence = "AMC recorded what the AI thought.";
   if (type === "ACTION_STATE" && meta.resolution === "operator") sentence = "A person stated how an action ended.";
   if (strength === "told") sentence += " Another program reported this. AMC did not see it itself.";
   if (meta.reviewedExample === true || meta.caseExecution) sentence += " This was a test.";

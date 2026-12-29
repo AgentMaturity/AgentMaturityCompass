@@ -92,7 +92,7 @@ import {
 } from "./cli-agent-options.js";
 import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
 import { collectMcp, prepareMcpPromptForRun, reportMcpPromptRefused, withMcpPromptRunOptions, withoutMcp } from "./cli/nativeMcpPromptOptions.js";
-import type { ContextPlugin } from "./prompt/context/contextTypes.js";
+import type { ContextPlugin } from "./prompt/context/contextTypes.js"; import { USUAL_IDENTITY } from "./prompt/promptTemplates.js";
 import type { ShadowRun } from "./cli/agentShadowRun.js";
 export type { AgentLoopCliIo, RunOptions } from "./cli-agent-options.js";
 
@@ -681,7 +681,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           // gives the run its identity and pulls the workspace's own AGENTS.md /
           // CLAUDE.md in as runtime context. A hardcoded string here — what this
           // command sent before P3.3 — was an agent with no idea where it was.
-          promptProfile: {
+          promptProfile: { harnessIdentity: USUAL_IDENTITY,
             ...(opts.missionContext === true ? { missionContext: true } : {}),
             ...((opts.persona ?? preset?.persona) === undefined
               ? {}
@@ -718,7 +718,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(piRoute === undefined ? {} : { encoders: piRoute.encoders }),
           ...(workspaceToolset === null ? {} : { parentShell: workspaceToolset.readiness.shell }), ...commandLimitsOf(opts), ...lease,
           ...(providerId === STUB_PROVIDER_ID
-            ? { transport: stubProviderTransport({ failFirst, thinkMs, retryAfterSeconds: 1 }) }
+            ? { transport: stubProviderTransport({ failFirst, thinkMs, retryAfterSeconds: 1, reader: opts.interactiveSteer === true ? "terminal" : undefined }) }
             : {}),
           ...(toolSeam === null && !extensionTurn.hooks ? {} : { tools: { ...(toolSeam ?? EMPTY_TOOL_SEAM), ...(toolSeam?.extensionHooks ? {} : { extensionHooks: extensionTurn.hooks }) } }),
           ...(bindToolSession === undefined ? {} : { bindToolSession }), ...(mcpSampling === undefined ? {} : { mcpSampling }),

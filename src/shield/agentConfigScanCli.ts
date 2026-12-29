@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import chalk from "chalk";
+import { safety } from "../cliFormat.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { scanAgentConfig } from "./agentConfigScanner.js";
 import { renderRuleCoverage, safeRuleCoverage } from "../rules/ruleCoverage.js";
@@ -25,7 +26,6 @@ export function runAgentConfigScanCli(params: {
     return;
   }
   const rules = renderRuleCoverage(ruleTargets).join("\n");
-  const levelColors: Record<string, string> = { L5: "#2ecc40", L4: "#3d9970", L3: "#7fdbff", L2: "#ff851b", L1: "#e4811b", L0: "#e05d44" };
   console.log(chalk.bold.cyan("\n🛡️  Agent Config Security Scan"));
   console.log(chalk.gray("Path:"), root);
   console.log(chalk.gray("Files scanned:"), result.filesScanned.length);
@@ -35,10 +35,9 @@ export function runAgentConfigScanCli(params: {
     console.log(rules);
     return;
   }
-  console.log(chalk.gray("Security level:"), chalk.hex(levelColors[result.securityLevel] ?? "#555").bold(`${result.securityLevel} — ${result.riskLabel}`));
+  console.log(chalk.gray("Security level:"), safety(result.securityLevel, `${result.securityLevel} — ${result.riskLabel}`));
   console.log(chalk.gray("Score:"), `${result.securityScore}/100`);
-  const riskColor: Record<string, string> = { CLEAN: "#2ecc40", REVIEW: "#ff851b", BLOCK: "#e05d44" };
-  console.log(chalk.gray("Aggregate:"), chalk.hex(riskColor[result.aggregateRisk] ?? "#555").bold(result.aggregateRisk));
+  console.log(chalk.gray("Aggregate:"), safety(result.aggregateRisk, result.aggregateRisk));
   const order = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 } as const;
   for (const f of result.findings) {
     const sc = f.severity === "CRITICAL" ? chalk.red : f.severity === "HIGH" ? chalk.yellow : chalk.gray;

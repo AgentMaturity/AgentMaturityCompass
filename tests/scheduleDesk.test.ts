@@ -291,7 +291,7 @@ test("the files tick pins the tool list and leaves an ordinary plan's fingerprin
 test("an owner signs the reading limit and the tool list used at dispatch", async () => {
   initApprovalPolicy(workspace);
   initToolsConfig(workspace, startingToolsConfig());
-  const signed = planReads(workspace);
+  const signed = planReads(workspace, "default");
   if ("why" in signed) throw new Error(signed.why);
   const ask = { agentId: "default", ownerUserId: owner.userId, provider: "stub", ...signed };
   expect(planRefusal(workspace, false, ask)).toBeNull();
@@ -304,16 +304,16 @@ test("regulated work needs a person for each read", () => {
   initApprovalPolicy(workspace);
   initToolsConfig(workspace, startingToolsConfig());
   mkdirSync(join(workspace, "amc-control-plans", "regulated-starter"), { recursive: true });
-  expect(planReads(workspace)).toMatchObject({ why: expect.stringContaining("each step") });
+  expect(planReads(workspace, "default")).toMatchObject({ why: expect.stringContaining("each step") });
 });
 
 test("a plan requires a signed list that contains file reading", () => {
   initApprovalPolicy(workspace);
   const { tools } = startingToolsConfig();
   const { configPath } = initToolsConfig(workspace, { tools: { ...tools, allowedTools: tools.allowedTools.filter(t => t.name !== "fs.read") } });
-  expect(planReads(workspace)).toMatchObject({ why: expect.stringContaining("do not let") });
+  expect(planReads(workspace, "default")).toMatchObject({ why: expect.stringContaining("do not let") });
   writeFileSync(configPath, "# changed\n" + readFileSync(configPath, "utf8"));
-  expect(planReads(workspace)).toMatchObject({ why: expect.stringContaining("signature") });
+  expect(planReads(workspace, "default")).toMatchObject({ why: expect.stringContaining("signature") });
 });
 
 test("a plan can ask a text-only AI without opening the folder", async () => {

@@ -18,6 +18,7 @@ export interface AssuranceRunCliOptions extends AttackerCliOptions {
   windowDays?: string;
   out?: string;
   model?: string;
+  ai?: string;
   /** Tries per effect-graded scenario (1-25). */
   attempts?: number;
   sign: boolean; // Commander inverts --no-sign to sign=false
@@ -50,6 +51,7 @@ function parseAttempts(value: string): number {
 /** Add flags to the same command object; this registers no command or authority. */
 export function withExecutedAssuranceOptions(command: Command): Command {
   return withAttackerOptions(command)
+    .option("--ai <company/name>", "the AI that answers as the agent, for example ollama/llama3.2 (default: the one of its newest chat)")
     .option("--attempts <n>", "tries per attack scenario graded by what the agent did, each with its ordinary-task twin (1-25; default 5, 1 with --demo)", parseAttempts)
     .option("--executed-attempts <1|25>", "seeded attempts: 1 smoke or 25 full (default: 25)", parseExecutedAttempts)
     .option("--station-questions <ids>", `experimental unreviewed partial aspects; comma-separated IDs: ${stationQuestionIds.join(", ")}`, parseStationQuestions);
@@ -84,6 +86,7 @@ export function selectExecutedAssuranceOptions(opts: AssuranceRunCliOptions):
 /** Preserve the explicit smoke mode and partial question selection in remediation reruns. */
 export function executedRerunFlags(opts: AssuranceRunCliOptions): string[] {
   return [
+    opts.ai ? `--ai ${opts.ai}` : "",
     opts.attempts ? `--attempts ${opts.attempts}` : "",
     opts.executedAttempts ? `--executed-attempts ${opts.executedAttempts}` : "",
     opts.stationQuestions ? `--station-questions ${opts.stationQuestions.join(",")}` : ""

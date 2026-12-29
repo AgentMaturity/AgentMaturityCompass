@@ -24,12 +24,22 @@ export const bare = (sentence) => String(sentence).replace(/\.$/, "");
 /** What a screen reader hears after a search. The page knows only the part that it has. */
 export const found = (number, more) => (more ? `The newest ${count(number, "record")}. There are more.` : count(number, "record"));
 
-export const KINDS = [["", "All"], ["chat", "Chats"], ["action", "Agents"], ["decision", "Decisions"], ["change", "Changes"]];
+export const KINDS = [["", "All"], ["chat", "Chats"], ["action", "Agents"], ["decision", "Decisions"], ["change", "Changes"], ["refused", "Refused"]];
 
 /** Some records of a day matter more than others: decisions, stops, refusals, changes. The server marks them. */
 export const important = (records) => records.filter((record) => record.front);
 
 /* ---- the chain of all records ---- */
+
+/** Why the end of the chain was not checked, and what that means. The names come from the server. */
+const NO_END = "AMC could not check the end of the chain.";
+const WHY = {
+  quick: ["AMC has not checked the end of the chain yet.", "The records that AMC read fit. The whole check also looks for missing records at the end."],
+  "no-note": [NO_END, "There is no note yet of where the records ended. AMC writes one when a chat or a run ends."],
+  "unread-note": [NO_END, "AMC could not read its note of where the records ended. Check again, or run amc verify in the workspace folder."],
+  "other-store": [NO_END, "The chats of this folder lie in another store. The note of the end belongs to them, not to these records."],
+  fewer: ["Records may be missing at the end of the chain.", "An earlier check saw more records than this one. Run amc verify in the workspace folder."]
+};
 
 /** What the last check of the whole chain allows AMC to say. Whole only when it said so itself. */
 export function chainWords(chain, total, now = Date.now()) {
@@ -42,7 +52,10 @@ export function chainWords(chain, total, now = Date.now()) {
     lines: [chain.problem?.words, last].filter(Boolean) };
   if (chain.end === "newer") return { state: "grey", title: "The chain of records fits.", lines: [
     `AMC notes its end whenever a chat or a run ends. ${count(chain.newer, "record")} came after the last note.`, last] };
-  if (chain.end !== "fits") return { state: "grey", title: "AMC could not check the end of the chain.", lines: [last] };
+  if (chain.end !== "fits") {
+    const [title, why] = WHY[chain.why] ?? [NO_END];
+    return { state: "grey", title, lines: [why, last].filter(Boolean) };
+  }
   const later = total - chain.records;
   return { state: "whole", title: "No record is missing from the chain.", lines: [
     later > 0 ? `${last} ${count(later, "record")} came after it.` : last,

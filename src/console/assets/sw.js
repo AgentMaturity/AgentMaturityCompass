@@ -496,6 +496,8 @@ function staticAssets() {
     assetPath("assets/chat/surfaces/card.js"),
     assetPath("assets/chat/surfaces/cards.js"),
     assetPath("assets/chat/surfaces/dock.js"),
+    assetPath("assets/chat/surfaces/first.js"),
+    assetPath("assets/chat/surfaces/runs.js"),
     assetPath("assets/chat/surfaces/words.js"),
     assetPath("assets/chat/a4/make.js"),
     assetPath("assets/chat/a4/plan.js"),

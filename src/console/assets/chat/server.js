@@ -8,6 +8,7 @@ import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
 import { earlierParts, validateNativeTaskPoll } from "./poll.js";
+import { ofPlan } from "./toolPick.js";
 import { joined } from "./turns.js";
 import { tellWindows } from "./windows.js";
 
@@ -25,7 +26,7 @@ export async function options() {
   useNames(data.start?.ais);
   useAddresses(data.providers);
   const me = getCurrentUser();
-  return { ...data, owner: owner(me) && !me.isAdmin };
+  return ofPlan({ ...data, owner: owner(me) && !me.isAdmin });
 }
 
 function checkSession(data) {

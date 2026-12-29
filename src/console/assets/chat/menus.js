@@ -238,10 +238,12 @@ async function takeNew(index, _, api) {
 /** The small AI and a ChatGPT plan answer words only. */
 const noFolder = ({ can }, ai) => offerOf(can, ai)?.tools === false;
 /** Why nobody can choose the folder now. The server puts what an owner has to do behind "run: ". */
-export const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
+export const notReady = ({ can, ai }) => {
+  const { ready, message = "" } = can.scope;
   if (ready && !ai) return "Choose an AI to see if it can use a folder.";
   if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
   if (message.includes("amc firewall enable")) return "Folder access is off.";
+  if (message === can.scope.planned?.message) return message; // its Setup leaves no folder
   const [, command] = /run: (.+)$/.exec(message) ?? [];
   return command ? `Not switched on yet. An owner can do it in the terminal: ${command}`
     : "The folder is not ready to be used right now.";

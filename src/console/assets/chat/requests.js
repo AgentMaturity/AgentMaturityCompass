@@ -132,7 +132,7 @@ function commandsForm(id, binding, small) {
   return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="commands" data-request="${id}" data-binding="${binding}">
     <p id="c-commands-${id}" tabindex="-1">From now on the AI runs commands in this folder without asking you, until this chat ends, 8 hours at most.
       AMC reads the command and not the program that it starts. Such a program can change or delete files here, and send to a web site that is open for commands. ${small && RUNS_ITS_OWN}</p>
-    <p>A command that deletes, moves or sends still asks. So do several commands in one line, commands in the background, places outside this folder, and what AMC cannot read.
+    <p>A command that deletes, moves or sends still asks, also as one of several in a line. So do commands in the background, places outside this folder, and what AMC cannot read.
       A text from the web or from another program ends this sooner.</p>
     <div class="actions"><button type="submit" class="btn">Let commands run</button><button type="button" class="btn quiet" data-act="allcommands" data-val="${id}">Go back</button></div></form>`;
 }
@@ -160,9 +160,9 @@ function card(task, p, slot, allowed, goesOn) {
   const now = Date.now() + (s?.offset || 0), ended = deadline(p, task.runtimeStopsAt) <= now;
   const call = facts && namedCall(r.call), program = programOfTool(task, p.toolName);
   // Work that goes on after the person left has nobody who sees what runs without a question.
-  const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
-  const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
-  const commands = forChat && !goesOn && r.chatCommands === true, smallHere = smallRuns({ task, allowed }), commandsHere = commandsRun({ task, allowed });
+  const inChat = !task.queue && !slot?.onceOnly, forChat = r?.chatYes === true && inChat;
+  const small = inChat && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
+  const commands = inChat && !goesOn && r?.chatCommands === true, smallHere = smallRuns({ task, allowed }), commandsHere = commandsRun({ task, allowed });
   const why = slot?.error || (ended ? "Time is up, so this step did not run. “Ask me again” at the step asks once more." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call, task)}</strong>

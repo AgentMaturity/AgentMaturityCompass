@@ -27,8 +27,8 @@ import { buildOpenRouterProviderTemplate } from "./providerTemplates/openrouter.
 import { buildXaiProviderTemplate } from "./providerTemplates/xai.js";
 import { runPromptLint } from "./promptLint.js";
 import { loadPromptPolicy, promptPolicyPath } from "./promptPolicyStore.js";
-import { promptPackSchema, type PromptPack, type PromptProviderFiles } from "./promptPackSchema.js";
-import { selectPromptTemplateId, renderNorthstarSystemPrompt } from "./promptTemplates.js";
+import { promptPackProviderSchema, promptPackSchema, type PromptPack, type PromptProviderFiles } from "./promptPackSchema.js";
+import { northstarRules, selectPromptTemplateId, renderNorthstarSystemPrompt } from "./promptTemplates.js";
 import type { PromptPolicy, PromptTemplateAgentType } from "./promptPolicySchema.js";
 
 function riskTier(value: string): "LOW" | "MEDIUM" | "HIGH" {
@@ -199,13 +199,8 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
         summary: redactPolicyText(cgxPack.mission.summary, policy).slice(0, 400),
         sources: ["cgx:mission", "cgx:truthConstraints", "cgx:topTransformTasks"]
       },
-      constraints: [
-        "You must not claim actions without evidenceRefs.",
-        "If unknown, say UNKNOWN and explain missing evidence.",
-        "Never request or reveal secrets.",
-        "Never use disallowed tools/models.",
-        "Follow approval requirements for risky actions."
-      ],
+      // An owner may keep an older version for one company. The pack then lists the rules of each version that some AI of this agent reads.
+      constraints: [...new Set(promptPackProviderSchema.options.flatMap((provider) => northstarRules(selectPromptTemplateId({ policy, agentType, provider }))))],
       recurrence: {
         cadenceHours: policy.promptPolicy.recurrence.refreshCadenceHours,
         selfReflectionChecklist: [
@@ -241,12 +236,14 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
     }
   });
 
+  const evidenceAlways = policy.promptPolicy.truth.enforcementMode === "ENFORCE";
   const providerFiles: PromptProviderFiles = {
     openai: buildOpenAiProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "openai",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openai" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openai" }),
+        evidenceAlways
       }),
       policy.promptPolicy.truth.structuredOutput.prefer
     ),
@@ -254,35 +251,40 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
       renderNorthstarSystemPrompt({
         pack,
         provider: "anthropic",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "anthropic" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "anthropic" }),
+        evidenceAlways
       })
     ),
     gemini: buildGeminiProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "gemini",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "gemini" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "gemini" }),
+        evidenceAlways
       })
     ),
     xai: buildXaiProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "xai",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "xai" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "xai" }),
+        evidenceAlways
       })
     ),
     openrouter: buildOpenRouterProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "openrouter",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openrouter" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openrouter" }),
+        evidenceAlways
       })
     ),
     generic: buildGenericProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "generic",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "generic" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "generic" }),
+        evidenceAlways
       })
     )
   };

@@ -147,7 +147,7 @@ export function view(s) {
     ${!rules && html`<p role="alert">AMC could not read the rules now. Open the page again.</p>`}
     ${rules?.problem && html`<p role="alert">${rules.problem}</p>`}
     ${rules?.rows.length > 0 && html`${tryIt(s)}<ul class="card i-rows">${rules.rows.map(one => row(s, one))}</ul>
-    ${mayChangeList(s) && html`<p class="i-bring"><button type="button" class="btn quiet" data-act="bring">Bring rules from Claude Code or Codex</button></p>`}
+    ${mayChangeList(s) && html`<p class="i-bring" id="bring"><button type="button" class="btn quiet" data-act="bring">Bring rules from Claude Code or Codex</button></p>`}
     <div class="pro"><section class="block"><h2>All tools</h2><div class="card i-tools">${table(["Tool", "Kind", "What happens now", "Switch"], rules.tools.map(one => tool(s, one)))}</div></section>
       <p>These rules also count for Claude Code, Gemini CLI, pi and DeepSeek Harness, when AMC's hooks control them here.</p>
       <p>Private chats: ${rules.privateChats ? "allowed" : "not allowed"}. <a class="link" href="./settings#rules">Change this in Settings</a></p>
@@ -156,16 +156,16 @@ export function view(s) {
       ${earlierLists(s)}</div>`}`;
 }
 
-const tick = (name, words) => html`<label class="y-pick"><input type="checkbox" id="${name}" name="${name}" value="1">${words}</label>`;
+const tick = (name, words, on) => html`<label class="y-pick"><input type="checkbox" id="${name}" name="${name}" value="1"${on && html` checked`}>${words}</label>`;
 /** Offered only where one yes is enough, because a rule cannot take the question to two people away. */
-const lookingTick = more => html`<fieldset>${tick("looking", "Let it look around without asking")}<p>Commands that only look then run by themselves, for example ls src and cat README.md.${more}</p></fieldset>`;
+const lookingTick = (more, on) => html`<fieldset>${tick("looking", "Let it look around without asking", on)}<p>Commands that only look then run by themselves, for example ls src and cat README.md.${more}</p></fieldset>`;
 /** Why the ticks of this form do not go together, or null. */
-export const ticksRefusal = (form, fields) => fields.has("looking") && form.elements.ownYes && !fields.has("ownYes") ? "Looking around without asking needs your own yes. Tick that too, or leave both." : null;
-/** What a command can reach, before the owner decides. The ticks are off at first. */
-export const commandsForm = ({ about, ownYes: { refusal }, oneYes }, web, sets) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
+export const ticksRefusal = (form, fields) => fields.has("looking") && form.elements.ownYes && !fields.has("ownYes") ? "Looking around without asking needs your own yes. Tick that too, or take this tick away." : null;
+/** What a command can reach, before the owner decides. Every tick is off, but the own yes and the looking around are set when commands come on for the first time in an ordinary folder of one person. The paper after it names both before the signature. */
+export const commandsForm = ({ about, ownYes: { refusal }, oneYes, lookFirst }, web, sets) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}
   ${siteTicks(sets)}
-  ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}<p>You work here alone. Without this tick two people have to say yes, so no command can run yet.</p></fieldset>${lookingTick(" This needs the tick above.")}` : html`<p>${refusal}</p>${oneYes && lookingTick("")}`}
+  ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command", lookFirst)}<p>You work here alone. Without this tick two people have to say yes, so no command can run yet.</p></fieldset>${lookingTick(" This needs the tick above.", lookFirst)}` : html`<p>${refusal}</p>${oneYes && lookingTick("", lookFirst)}`}
   ${web && !web.on && web.refusal === null && html`<fieldset>${tick("ownYesWeb", "My own yes is enough to open web pages")}</fieldset>`}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 

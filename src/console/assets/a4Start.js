@@ -124,10 +124,10 @@ function rawMove(ctx) {
   }
   if (step === "built") {
     if (stage === "assemble" && list(ctx.allowed?.review?.reasonCodes).some((value) => SESSION_CODES.includes(value))) return sessionMove(ctx);
-    if (setUpAlone(ctx)) return endMove(ctx);
+    if (setUpHere(ctx)) return endMove(ctx);
     return { now: "Review: AMC checks what was built; you can add your own findings.", act: { label: "Review", press: "review" } };
   }
-  if (step === "reviewed") return setUpAlone(ctx) ? endMove(ctx) : gateMove(ctx, "completion");
+  if (step === "reviewed") return setUpHere(ctx) && ctx.readiness?.selfApprovalAllowed === true ? endMove(ctx) : gateMove(ctx, "completion");
   if (stage === "activate" && step === "completion_approved") {
     return { now: releaseOutcome(project, readiness), act: { label: "Review release records", focus: "[data-card=release] [data-a4-action=load-views]" } };
   }
@@ -136,9 +136,10 @@ function rawMove(ctx) {
     : { now: `${title(stage)} is complete.` };
 }
 
-/** Setup ends here for the only person of a workspace: the agent works (a4Deploy.worksHere), and only its sign-off needs others. */
-const setUpAlone = ({ project, stage }) => stage === "assemble" && project.worksHere === true;
-const endMove = (ctx) => ({ ...peopleMove(ctx, { required: 2, ...list(ctx.project.gateRules).find((row) => row.stage === "assemble" && row.gate === "completion"), eligible: 0, open: false }), end: true });
+/** Setup ends here: the agent works (a4Deploy.worksHere), and what is left needs others. Where they are, the sign-off that was asked for goes on. */
+const setUpHere = ({ project, stage }) => stage === "assemble" && project.worksHere === true;
+const endMove = (ctx) => ({ ...peopleMove(ctx, { required: 2, ...list(ctx.project.gateRules).find((row) => row.stage === "assemble" && row.gate === "completion"), eligible: 0, open: false }), end: true,
+  ...(ctx.readiness?.selfApprovalAllowed !== true && { act: { label: "Ask for the sign-off", press: "review" } }) });
 
 /** Second requests have their own reviewers from GET /approvals/requests/:id/view. */
 export function pendingSecondRequest(ctx) {
@@ -423,7 +424,7 @@ function peopleMove(ctx, { required, eligible, recorded = 0, rolesAllowed = [], 
   const more = Math.max(solo ? required : required - eligible, 0);
   const owner = canInvite(ctx), missing = list(missingRoleVotes), roles = missing.length ? missing : list(rolesAllowed);
   const known = owner ? knownReviewers(ctx, roles.length ? roles : ["APPROVER", "OWNER"]) : [];
-  const why = [solo ? "Adding a person ends self-approval on this workspace for good, so from then on others approve your steps." : "",
+  const why = [solo ? "With another person here, others approve this plan. That stays so for the agents you have now, also when they leave." : "",
     open ? "Adding a person cancels this request. Ask for approval again after adding them." : "", owner ? `${NOT_INDEPENDENT}.` : ""].filter(Boolean).join(" ");
   if (known.length) return { people: true, known, why, now: `${more <= 1 ? "One other person has" : `${more} other people have`} to say yes. Add who may decide on this plan.${
     missing.length ? ` AMC needs ${missing.map(aRole).join(" and ")}.` : ""}${open ? " Then ask for approval again." : ""}` };

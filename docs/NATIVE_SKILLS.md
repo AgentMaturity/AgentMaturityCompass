@@ -370,7 +370,7 @@ It keeps the names of the settings and drops their values.
 
 | Address | What it does |
 |---|---|
-| `GET /api/v1/bring` | Says what is there: names and sizes. |
+| `GET /api/v1/bring` | Says what is there: names and sizes. `here` says how many hooks, kinds of helper, forbidding rules, skills and commands the open folder has. AMC opens the files with hooks and rules only in a folder that you trust. |
 | `POST /api/v1/bring/preview` | Shows for each chosen thing the text that would come, what is different in AMC, what stays behind and why, what to know first, and which keys a tool program needs. One `digest` stands for all of it. |
 | `POST /api/v1/bring/codex` | Starts your own Codex once and asks for its tool programs. |
 | `POST /api/v1/bring/apply` | Takes the things and the digest of the preview. AMC reads everything again and copies it only when it is still what the preview showed. |

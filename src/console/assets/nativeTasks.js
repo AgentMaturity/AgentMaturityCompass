@@ -1,5 +1,6 @@
 import { clock } from "./look/dates.js";
 import { taskView, validateNativeTaskPoll } from "./chat/poll.js";
+import { ofPlan } from "./chat/toolPick.js";
 export { validateNativeTaskPoll };
 import { bindNativeTaskSteer } from "./nativeTaskSteer.js";
 import { apiNativeRequest, applyRoleGates, getAdminToken } from "./api.js";
@@ -32,7 +33,7 @@ function configuration(value) {
     || !integer(value.limits.maxPromptBytes) || !integer(value.limits.maxEvents)) {
     throw new Error("Native task setup is unavailable or uses an unsupported version.");
   }
-  return value;
+  return ofPlan(value);
 }
 
 /**

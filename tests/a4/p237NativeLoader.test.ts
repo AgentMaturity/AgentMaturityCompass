@@ -19,6 +19,7 @@ import { nativeTaskSchemas } from "../../src/studio/nativeTaskOpenapi.js";
 import { readSignedAgentContextPlugin } from "../../src/prompt/agentContextPluginFile.js";
 import { buildPromptPackForApi } from "../../src/prompt/promptPackApi.js";
 import { promptLatestPackPath } from "../../src/prompt/promptPolicyStore.js";
+import { northstarRules } from "../../src/prompt/promptTemplates.js";
 import { readEventPayload } from "../../src/session/eventPayload.js";
 import { memoryOf } from "../../src/session/memoryParts.js";
 import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
@@ -26,6 +27,7 @@ import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "../../src/s
 import * as projection from "../../src/studio/nativeTaskProjection.js";
 import { createNativeTaskService } from "../../src/studio/nativeTaskService.js";
 import type { NativeTaskService } from "../../src/studio/nativeTaskTypes.js";
+import { trialContext } from "../../src/studio/nativeTrial.js";
 import { closeSqlitePool } from "../../src/storage/sqlitePool.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
@@ -71,11 +73,20 @@ describe("the native-task loader (P2-37)", () => {
     expect(anthropic.systemPrompt).toBe(`${pack.providerFiles.anthropic.system}\n\n${plugin.text}`);
     expect(anthropic.loaded[0]).toMatch(/^prompt-pack:[0-9a-f]{64}$/);
     const device = loadNativeTaskContext({ workspace: root, agentId: "default", provider: "ondevice", regulated: true });
-    expect(device.systemPrompt).toContain("Instruction format: OpenAI");
+    expect(device.systemPrompt).toContain("AMC Northstar Prompt (openai_northstar_");
     expect(device.systemPrompt).not.toContain("Provider: Openai");
-    expect(anthropic.systemPrompt).toContain("Instruction format: Anthropic");
+    expect(anthropic.systemPrompt).toContain("AMC Northstar Prompt (anthropic_northstar_");
     expect(loadNativeTaskContext({ workspace: root, agentId: "default", provider: "openai", regulated: false }).systemPrompt)
       .toBe(`${pack.providerFiles.openai.systemMessage}\n\n${plugin.text}`);
+  });
+
+  // Kept drafts, saved shortcuts and reviewer invitations are signed over these words. See also SIGNED_CONTEXT in trial.test.ts.
+  test("a draft for review opens with the same words as earlier signed drafts, also for an agent with signed rules", () => {
+    const root = workspace(), opening = "You are a careful assistant.";
+    expect(trialContext(root, "default", "stub").systemPrompt.startsWith(`${opening}\nWrite only the requested draft for human review.`)).toBe(true);
+    expect(trialContext(root, "default", "stub", "inbox").systemPrompt.startsWith(`${opening}\nYou are rehearsing a fictional inbox.`)).toBe(true);
+    const plugin = writePlugin(root);
+    expect(trialContext(root, "default", "stub").systemPrompt.startsWith(`${opening}\n\n${plugin.text}\nWrite only the requested draft`)).toBe(true);
   });
 
   test("a plugin without its signature, or changed after signing, is not loaded; a regulated workspace refuses the start", () => {
@@ -169,8 +180,10 @@ describe("the real ACP child records the composed prompt, and Review finds it (P
   test.each(["editor", "page"])("a session from the %s carries one copy of the signed rules", async origin => {
     const root = workspace();
     const plugin = writePlugin(root);
+    const page = loadNativeTaskContext({ workspace: root, agentId: "default", provider: "stub", regulated: true });
+    expect(page.loaded).toEqual([expect.stringMatching(/^context-plugin:/)]);
     const client = await AMCNativeClient.start({ workspace: root, provider: "stub", agentId: "default", tools: "none", command: [process.execPath, resolve("dist/cli.js")],
-      env: { AMC_VAULT_PASSPHRASE: "p237-synthetic-only", AMC_SESSION_STORE: "sqlite", ...(origin === "page" ? { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: [NATIVE_DEFAULT_SYSTEM_PROMPT, plugin.text].join("\n\n") } : {}) },
+      env: { AMC_VAULT_PASSPHRASE: "p237-synthetic-only", AMC_SESSION_STORE: "sqlite", ...(origin === "page" ? { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: page.systemPrompt! } : {}) },
       timeoutMs: 60_000 });
     let sessionId: string;
     try {
@@ -186,6 +199,9 @@ describe("the real ACP child records the composed prompt, and Review finds it (P
       expect(prompts).toHaveLength(1);
       const read = readEventPayload(root, prompts[0]!);
       expect(read.status === "ok" && read.bytes.toString("utf8").split(plugin.text).length).toBe(2);
+      const rules = northstarRules("generic_northstar_v3");
+      expect(rules).toHaveLength(5);
+      for (const rule of rules) expect(read.status === "ok" && read.bytes.toString("utf8").split(rule).length).toBe(2);
       expect(nativeDeliveryOf(ledger, "default", plugin.text)).toMatchObject({ status: "loaded", sessionId });
       expect(nativeDeliveryOf(ledger, "default", `${plugin.text} and more`)).toEqual({ status: "not_found" });
       expect(nativeDeliveryOf(ledger, "another-agent", plugin.text)).toEqual({ status: "not_found" });

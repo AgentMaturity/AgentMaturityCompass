@@ -2055,6 +2055,15 @@
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
     },
     {
+      "siteId": "src/passport/passportApi.ts:rmSync:f72158d857e2b25a:1",
+      "path": "src/passport/passportApi.ts",
+      "line": 318,
+      "call": "rmSync",
+      "source": "} finally { rmSync(copies, { recursive: true, force: true }); }",
+      "status": "non-data-exempt",
+      "reason": "Removes the temporary folder with the copy of a passport file that a person chose in the browser, after AMC has checked this copy. The file of the person stays where it is."
+    },
+    {
       "siteId": "src/persistence/jsonl/jsonlWriterLock.ts:unlinkSync:7604a623e718d00a:1",
       "path": "src/persistence/jsonl/jsonlWriterLock.ts",
       "line": 119,
@@ -2784,7 +2793,7 @@
       "path": "src/surfaces/read/passport.ts",
       "line": 32,
       "call": "rmSync",
-      "source": "try { return newest(look, copies); } finally { rmSync(copies, { recursive: true, force: true }); }",
+      "source": "try { return work(copies); } finally { rmSync(copies, { recursive: true, force: true }); }",
       "status": "non-data-exempt",
       "reason": "Removes the temporary folder with the copy of a passport that lay in the workspace, after AMC has checked this copy. The passport itself stays where it is."
     },

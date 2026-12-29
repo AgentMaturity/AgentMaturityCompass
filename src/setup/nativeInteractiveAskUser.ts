@@ -123,14 +123,17 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     const needed = page !== undefined ? { page } : folder !== undefined ? { folder: { path: folder, agent } } : {}, stays = await staysOffHere(workspace, needed);
     if (stays !== null) { options.log(ownSentence(stays)); return `${about.no} ${stays}`; }
     if ((await options.question(`${about.key}, Enter goes on without it: `, signal))?.trim().toLowerCase() !== "f") return about.no;
+    let looks = false;
     try {
-      const confirm = async (text: string): Promise<boolean> => /^y(es)?$/i.test((await options.question(`${text} (y/N) `, signal))?.trim() ?? "");
-      if (!await signNeed(workspace, needed, (line) => options.log(ownSentence(line)), confirm)) return about.no;
+      const choose = async (text: string): Promise<string> => (await options.question(text, signal))?.trim().toLowerCase() ?? "";
+      const signed = await signNeed(workspace, needed, (line) => options.log(ownSentence(line)), async (text) => /^y(es)?$/.test(await choose(`${text} (y/N) `)), choose);
+      if (signed === false) return about.no;
+      looks = signed === "looking";
     } catch (error) {
       options.error(error instanceof ListRefusal ? error.message : "AMC could not sign this, and nothing changed.");
       return error instanceof ListRefusal && error.code === "CHANGE_STOPPED" ? "The change stopped half-way.\nEnd this answer now with one short sentence." : about.no;
     }
-    options.log(`${about.done} Press Enter to go on.`);
+    options.log(`${looks ? "Commands are on. Those that only look run by themselves, and AMC asks you before each other one." : about.done} Press Enter to go on.`);
     options.opened?.(about.next);
     // The step line shows the person the first line. The second one is for the AI.
     return "The person opened it.\nIt counts from the next message on. End this answer now with one short sentence.";
