@@ -101,6 +101,12 @@ export async function openVaultForChats(workspace: string, ask = process.stdout.
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }
 
+/** The record of a chat that the person names as in the list, for example by its first letters. Anything else stays as it was typed. */
+export function recordNamed(workspace: string, typed: string): string {
+  if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(typed)) return typed;
+  try { return chatBy(listChats(workspace, resolveAgentId(workspace)).rows, typed).sessionId ?? typed; } catch { return typed; }
+}
+
 /** Why the terminal cannot copy this chat, or null. The copy itself checks all of it again. */
 function noCopy(workspace: string, list: ChatList, row: ChatRow): string | null {
   if (row.sessionId === null || row.messages === 0) return "Nothing was said in this chat yet.";
@@ -166,6 +172,7 @@ async function findSaid(workspace: string, list: ChatList, words: string, tell: 
     found += part.hits.length; unread += part.unread; after = part.after ?? undefined;
   } while (after !== undefined);
   if (found === 0) tell("These words were not said in your chats. To look in the names, type: amc sessions list <words>");
+  else tell("Go on with a chat: amc session open <number>");
   if (unread > 0) tell(`AMC could not read the words of ${unread === 1 ? "1 chat" : `${unread} chats`}.`);
   for (const note of list.notes) tell(note);
 }

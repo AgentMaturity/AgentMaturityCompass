@@ -195,12 +195,13 @@ export function registerSessionCommands(program: Command): void {
   session
     .command("show")
     .description("Show a session's projected conversation and its event spine")
-    .argument("<id>", "session id")
+    .argument("<id>", "the number of the chat, or its first letters as in amc session list")
     .option("--json", "Output as JSON")
     .option("--spine", "Also list every recorded event (the event spine)")
     .option("--limit <rows>", "Read one verified committed page of 1-256 rows (requires --json)")
     .option("--cursor <cursor>", "Continue a verified committed page or reconnect position (requires --json)")
-    .action(async (id: string, opts: { json?: boolean; spine?: boolean; limit?: string; cursor?: string }) => {
+    .action(async (typed: string, opts: { json?: boolean; spine?: boolean; limit?: string; cursor?: string }) => {
+      const id = (await import("./cli-session-list-commands.js")).recordNamed(process.cwd(), typed);
       const { readNativeSessionEvents } = await import("./session/readNativeSessionEvents.js");
       const { projectNativeRunUsage, renderNativeRunUsage } = await import("./agent/nativeRunUsage.js");
       const { projectNativeRunDiagnostics, renderNativeRunDiagnostics } = await import("./agent/nativeFailureGuidance.js");

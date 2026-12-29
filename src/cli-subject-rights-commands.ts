@@ -147,7 +147,8 @@ export function registerSessionSearchCommand(session: Command): void {
           ...(quarantined && ids.length < quarantined.count ? ["Some quarantined session IDs were withheld."] : []),
           ...result.contentOmissions.filter(entry => entry.code !== "quarantined-sessions")
             .map(entry => `${subjectOmissionName(entry.code)} (${entry.count}) ${MANUAL_CONTENT_MESSAGE}.`),
-          ...(result.searchHint === undefined ? [] : [result.searchHint])
+          ...(result.searchHint === undefined ? [] : [result.searchHint]),
+          "To read the lines and the names of your chats, type: amc session find <words>"
         ].join("\n"));
       });
     });
