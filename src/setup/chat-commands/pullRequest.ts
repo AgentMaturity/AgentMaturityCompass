@@ -21,8 +21,7 @@ export const pr: ChatCommand = {
       const operator = interactiveOperator({ workspace });
       if (!operator.ok) throw new Error(`Only a person at a terminal can send a branch, and ${operatorRefusalText(operator)}. ${NOTHING_SENT}`);
     }
-    if (sessionId === null) { say("Nothing changed in this chat yet."); return; }
-    assertNotInCopy(workspace, sessionId);
+    if (sessionId !== null) assertNotInCopy(workspace, sessionId);
     own.openVault();
     const { title, text, branch, place, url, push, problem, send } = await pullRequest(workspace, sessionId);
     const command = (one: string): void => log(`  ${escapeTerminalControls(one)}`);

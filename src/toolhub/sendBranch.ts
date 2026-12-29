@@ -83,7 +83,7 @@ async function look(workspace: string, { place, branch }: PullRequestDraft, opti
 }
 
 /** The draft of a pull request, and whether AMC can send its branch. */
-export async function pullRequest(folder: string, sessionId: string, options: Options = {}): Promise<PullRequestDraft & { readonly send: SendPlan | null }> {
+export async function pullRequest(folder: string, sessionId: string | null, options: Options = {}): Promise<PullRequestDraft & { readonly send: SendPlan | null }> {
   const workspace = realpathSync(folder), draft = await pullRequestDraft(workspace, sessionId, options);
   if (!draft.place) return { ...draft, send: null };
   const { commit, commits, there, checks, problem } = await look(workspace, draft, options);
@@ -95,7 +95,7 @@ export interface BranchShown extends GitPlace { readonly branch: string; readonl
 export interface BranchSent { readonly commit: string; /** The server held it already. */ readonly there: boolean; /** Null when the branch is there and AMC could not write its last row. */ readonly record: string | null }
 
 /** `yes` asks the person who read `shown`. AMC looks at everything after it, so what changed meanwhile never goes out. When it says no, nothing happens and the answer is null. */
-export async function sendBranch({ workspace: folder, sessionId, backend }: CommitPlace, shown: BranchShown, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<BranchSent | null> {
+export async function sendBranch({ workspace: folder, sessionId, backend }: Omit<CommitPlace, "sessionId"> & { readonly sessionId: string | null }, shown: BranchShown, owner: SignedInOwner | undefined, yes: () => Promise<boolean>): Promise<BranchSent | null> {
   const workspace = realpathSync(folder), options = backend === undefined ? {} : { backend }, by = rewindActor(owner), { host, branch, commit } = shown;
   if (!await yes()) return null;
   const draft = await pullRequestDraft(workspace, sessionId, options);
@@ -112,7 +112,7 @@ export async function sendBranch({ workspace: folder, sessionId, backend }: Comm
   const way = await looks();
   try { checkScopedEgress(workspace, "network-tool", `https://${host}/${shown.owner}/${shown.repository}`, { dataClasses: null, purpose: null }); }
   catch { throw new GitRefused(`The rules of this workspace or the network settings of this computer close the way to ${host}. ${NOTHING_SENT}`); }
-  const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, subjectId: sessionId, payload: { by, username: by.user, host, commit, commits, ...more } }).eventId;
+  const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, ...(sessionId === null ? {} : { subjectId: sessionId }), payload: { by, username: by.user, host, commit, commits, ...more } }).eventId;
   const intendedEventId = row("BRANCH_SEND_INTENDED", { decision: "allow" });
   const there = await push(workspace, shown, way, looks).catch((error: unknown) => {
     row(error instanceof GitRefused && error.message === UNSURE ? "BRANCH_SEND_UNKNOWN" : "BRANCH_NOT_SENT", { intendedEventId });

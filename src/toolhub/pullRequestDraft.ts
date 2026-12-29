@@ -53,7 +53,8 @@ function checked(workspace: string, sessionId: string): string {
     : status === "changed-and-checked-fail" ? "AMC ran the checks of this project after the last answer of the AI. Not all of them passed." : "";
 }
 
-export async function pullRequestDraft(folder: string, sessionId: string, options: { readonly backend?: SandboxBackend } = {}): Promise<PullRequestDraft> {
+/** `sessionId`: null for a chat that has no answer yet. Then the text says what the branch holds. */
+export async function pullRequestDraft(folder: string, sessionId: string | null, options: { readonly backend?: SandboxBackend } = {}): Promise<PullRequestDraft> {
   const workspace = realpathSync(folder), git = await gitIn(workspace, options);
   const words = async (...args: readonly string[]): Promise<string | null> => { const { code, text } = await git(...args); return code === 0 ? text.replace(/\n$/, "") : null; };
   if (await words("rev-parse", "--git-dir") === null) throw new GitRefused(NO_GIT.replace(` ${SHOWN_ANYWAY}`, ""));
@@ -67,9 +68,9 @@ export async function pullRequestDraft(folder: string, sessionId: string, option
   const { text: names, cut } = base === null ? await git("show", "--format=", "--name-only", "-z", "HEAD") : await git("diff", "--name-only", "-z", `${base}...HEAD`);
   const all = names.split("\0").filter(Boolean).slice(0, cut ? -1 : undefined), files = all.filter((path) => !isClosedPath(path));
   const commits = base === null ? [] : (await words("log", `--max-count=${MOST_COMMITS}`, "--format=%s", `${base}..HEAD`) ?? "").split("\n").filter(Boolean);
-  const asked = line(askedFor(workspace, sessionId));
+  const asked = sessionId === null ? "" : line(askedFor(workspace, sessionId));
   const text = [asked === line(title) ? "" : asked, commits.length > 1 ? `Commits:\n${listed(commits, 0)}` : "",
-    files.length === 0 ? "" : `Files:\n${listed(files.slice(0, MOST_FILES), files.length - MOST_FILES)}`, checked(workspace, sessionId)].filter(Boolean).join("\n\n");
+    files.length === 0 ? "" : `Files:\n${listed(files.slice(0, MOST_FILES), files.length - MOST_FILES)}`, sessionId === null ? "" : checked(workspace, sessionId)].filter(Boolean).join("\n\n");
 
   const read = await words("remote", "get-url", "--all", "origin"), sent = await words("remote", "get-url", "--push", "--all", "origin");
   const hidden = (what: string): string => redactSecrets(what, () => "…").redacted;
