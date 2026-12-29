@@ -11,7 +11,7 @@ import inquirer from "inquirer";
 import { claudeHelpers } from "./agent/agentDefinitionImport.js";
 import { planHelperKind } from "./agent/agentDefinitionWriter.js";
 import { filesIn } from "./cli-old-chats-commands.js";
-import { carryOut, catalogHere, waits } from "./cli-skills-commands.js";
+import { carryOut, catalogHere, noRecordsHere, waits } from "./cli-skills-commands.js";
 import { readHooksHere } from "./extensions/hookDesk.js";
 import { hooksLeftThere } from "./extensions/hooksLeftThere.js";
 import { bringThings } from "./importers/bringApply.js";
@@ -24,8 +24,8 @@ import { quietly } from "./net/companyNetwork.js";
 import { loadInstructionFiles } from "./prompt/context/instructionFiles.js";
 import { rulesView } from "./rules/listView.js";
 import { rulesAt } from "./rules/ruleImport.js";
-import { countsWithTrust, folderGatedContent } from "./security/folderTrustPrompt.js";
-import { folderContentVerdict } from "./security/workspaceTrust.js";
+import { countsWithTrust, folderGatedContent, trustPaper } from "./security/folderTrustPrompt.js";
+import { folderContentVerdict, workspaceTrustVerdict } from "./security/workspaceTrust.js";
 import { PROGRAM_FILES } from "./settings/otherPrograms.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { stateRootHome } from "./utils/machineStateRoots.js";
@@ -133,7 +133,7 @@ const linesOf = ({ name, state, steps = [], more = [] }: Kind): string => [`${na
 /** What waits for a yes of its own in a folder that somebody trusts. */
 const WAIT_ALONE: ReadonlySet<string> = new Set(["Skills and commands", "Tool programs", "Helpers (your own agents)", "Hooks"]);
 
-/** Stands in the environment of what `amc bring` starts after its first yes: the list is on the screen then, and nobody has to say yes to it again. */
+/** Stands in the environment of what `amc bring` starts after its first yes: the list is on the screen then, and nobody has to say yes to it again. A new folder is set up then (cli.ts). */
 const GOES_ON = "AMC_BRING_GOES_ON";
 
 /** After the yes to a folder: what counts from now on, and what still waits, each with its command. */
@@ -148,6 +148,16 @@ const yes = async (message: string, usual = false): Promise<boolean> => (await i
 const amc = (workspace: string, words: readonly string[], goesOn = false): number =>
   spawnSync(process.execPath, [...quietly(process.env), process.argv[1]!, ...words], { cwd: workspace, stdio: "inherit", env: { ...process.env, ...(goesOn ? { [GOES_ON]: "1" } : {}) } }).status ?? 1;
 
+/** What a yes to this folder does, and that yes. `amc trust workspace` is the yes of somebody who types it, so it asks nothing: here the question comes before it. */
+async function trustsFolder(workspace: string): Promise<boolean> {
+  // Rules that were signed on another computer would count too. The same command names them, and an AI address of this folder.
+  if (workspaceTrustVerdict(workspace).state !== "trusted" && amc(workspace, ["trust", "workspace", "--status"]) !== 0) return false;
+  say(trustPaper(workspace).join("\n"));
+  if (await yes("Trust this folder on this computer?")) return true;
+  say("Nothing was changed. The files of this folder do not count.");
+  return false;
+}
+
 async function bringAll(workspace: string): Promise<void> {
   const kinds = await kindsHere(workspace), goesOn = process.env[GOES_ON] === "1";
   if (kinds.length === 0) { say("AMC found nothing from Claude Code, Codex or pi, in this folder or in your home folder."); return; }
@@ -155,11 +165,14 @@ async function bringAll(workspace: string): Promise<void> {
   for (const kind of kinds) say(linesOf(kind));
   const steps = kinds.flatMap(({ name, steps: own = [] }) => own.map(words => ({ name, words })));
   if (steps.length === 0 || !interactiveOperator({ workspace }).ok) return;
+  const closed = noRecordsHere(workspace);
+  if (closed !== null) { say(`\n${closed}`); return; }
   if (!goesOn) say("");
   if (!goesOn && !await yes("Go through them now? Each step asks you before it changes anything.", true)) return;
   for (const { name, words } of steps) {
     say(`\n${name}: ${typed(words)}`);
-    const ended = amc(workspace, words, words[0] === "trust");
+    if (words[0] === "trust" && !await trustsFolder(workspace)) continue;
+    const ended = amc(workspace, words, true);
     // What this folder holds is known only now, so the list is made anew.
     if (words[0] === "trust") { if (ended === 0 && folderContentVerdict(workspace).loaded) { say(""); amc(workspace, ["bring"], true); return; } }
   }
@@ -205,6 +218,8 @@ export function registerBringCommand(program: Command): void {
         if (what !== "skills" && what !== "helpers") throw new Error("Type amc bring for all of it, or amc bring skills, or amc bring helpers.");
         const person = interactiveOperator({ workspace });
         if (!person.ok) throw new Error(`Bringing ${what} needs you at your own terminal, and ${operatorRefusalText(person)}. Nothing was changed.`);
+        const closed = noRecordsHere(workspace);
+        if (closed !== null) throw new Error(closed);
         await (what === "skills" ? bringSkills(workspace) : bringHelpers(workspace));
       } catch (error) { console.error(escapeTerminalControls(toErrorMessage(error))); process.exitCode = 1; }
     });

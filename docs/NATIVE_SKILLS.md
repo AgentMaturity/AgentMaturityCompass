@@ -334,8 +334,11 @@ Hooks: 3 of Claude Code do not run in AMC.
 - `amc bring skills` copies the skills and commands that only Codex reads, and then goes through all that wait.
   `amc bring helpers` shows each agent of yours from Claude Code with its words, its tools and what stays behind. It saves
   the ones that get a y.
-- In a folder that you do not trust yet, the first line says so, and the files of that folder stay closed. After your yes
-  the list starts anew.
+- In a folder that you do not trust yet, the first line says so, and the files of that folder stay closed. AMC shows what
+  your yes does before it asks for it, and Enter means no. After a yes the list starts anew. After a no AMC goes on with
+  what stands in your home folder.
+- In a folder where you never used AMC, the first step sets AMC up there. In your home folder AMC only shows the list,
+  because it keeps no records in a folder that holds its own files.
 - Rules that forbid, instruction files, old chats and settings of the other programs have a line too. For the values that
   Claude Code sets for its commands (`env` in its settings) AMC names them and copies no value.
 

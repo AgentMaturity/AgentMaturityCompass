@@ -2185,8 +2185,17 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
   if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand);
-  if ((path === "chat" || (path === "trust workspace" && Object.keys(actionCommand.opts()).length === 0)) && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
+  // `amc bring` alone only lists. What it starts, and what somebody types to say yes to skills or tool programs, signs that yes in this folder.
+  const { json, ...options } = actionCommand.opts<Record<string, unknown>>(), begins = path === "chat" || process.env.AMC_BRING_GOES_ON === "1" || (path === "mcp bring" && json !== true)
+    || (path === "bring" && actionCommand.args.length > 0) || ((path === "trust workspace" || path === "skills review") && json !== true && Object.keys(options).length === 0);
+  if (begins && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot)) {
+    const given = process.env.AMC_VAULT_PASSPHRASE;
     ensureInstantWorkspace(commandRoot, "default");
+    if (path !== "chat") { // each of the others asks for the keys when it signs, and what it starts never inherits their passphrase
+      if (given === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = given;
+      process.stdout.write("AMC set up this folder (.amc/).\n");
+    }
+  }
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
   if (path === "residency-policy" && (actionCommand.opts<{ list: boolean }>().list || !actionCommand.opts<{ region?: string }>().region)) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
