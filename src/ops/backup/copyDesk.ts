@@ -6,6 +6,7 @@ import { mkdirSync, readdirSync, realpathSync, renameSync, statSync } from "node
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { DeletionDenied } from "../../residency/deletionGate.js";
+import { ArchiveTimeout } from "../../security/safeTarArchive.js";
 import { StepRefusal } from "../../studio/localOwner.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -55,7 +56,10 @@ export function readBack(workspace: string, backupFile: string, passphrase?: str
   let opened: ReturnType<typeof inspectBackup>;
   // An archive that somebody cut off throws before anything can be compared.
   try { opened = inspectBackup({ backupFile, passphrase, trust: backupReplacementTrust(workspace) }, "replacement"); }
-  catch { return { whole: false, wrongPassword: false }; }
+  catch (error) {
+    if (error instanceof ArchiveTimeout) throw refusal(error);
+    return { whole: false, wrongPassword: false };
+  }
   const { verification: { ok, errors, manifest }, files } = opened;
   if (!ok || !manifest || !files) return { whole: false, wrongPassword: errors.length === 1 && errors[0]!.startsWith("payload decrypt failed") };
   recordRecoverySample(workspace, "backup", true, manifest.createdTs);
@@ -64,6 +68,7 @@ export function readBack(workspace: string, backupFile: string, passphrase?: str
 
 function refusal(error: unknown): StepRefusal {
   if (error instanceof StepRefusal) return error;
+  if (error instanceof ArchiveTimeout) return new StepRefusal(409, "COPY_TIMEOUT", error.advice);
   if (error instanceof BackupSizeError) return new StepRefusal(409, "COPY_TOO_LARGE", error.message);
   if (error instanceof BackupReadError) return new StepRefusal(409, "COPY_UNREADABLE", error.message);
   if (backupBusy(error)) return new StepRefusal(409, "COPY_BUSY", error instanceof BackupPublicationIncompleteError
@@ -101,7 +106,7 @@ export function assertCopyPassword(password: string, nothing: string): string {
 }
 
 /** Makes a locked copy with a new name and opens it again. The password goes into the lock of the file and nowhere else. */
-export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number; readonly summary: string; readonly beforeUpdate?: boolean }> {
+export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number; readonly summary: string; readonly missing?: number; readonly beforeUpdate?: boolean }> {
   const passphrase = assertCopyPassword(password, NOTHING);
   return alone(async () => {
     let place: string, made: Awaited<ReturnType<typeof createBackupAsync>>;
@@ -114,7 +119,8 @@ export function makeCopy(workspace: string, password: string, planned = false): 
       renameSync(place, `${place}.broken`); // Off the list, so nobody and no plan counts on it.
       throw new StepRefusal(409, "COPY_UNREADABLE", `AMC could not read the whole copy. It is called ${file}.broken now. Make another copy.`);
     }
-    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, summary: back.summary, planned, ...(made.beforeUpdate ? { beforeUpdate: true } : {}) };
+    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, summary: back.summary, planned,
+      ...(planned && { missing: back.missing }), ...(made.beforeUpdate ? { beforeUpdate: true } : {}) };
   });
 }
 

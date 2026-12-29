@@ -8,6 +8,7 @@ import type { BackupManifest } from "./backupSchema.js";
 
 export interface CheckedCopy {
   whole: boolean;
+  missing: number;
   summary: string;
   current: boolean;
   files: number;
@@ -23,7 +24,7 @@ export function checkedCopy(manifest: BackupManifest, files: ReturnType<typeof r
     summary = `Of the files named in the records, ${missing} ${missing === 1 ? "was" : "were"} missing here (see amc verify) and signed copy rules excluded ${excluded}.`;
   } else if (missing) summary = `This folder was missing ${count(missing)} (see amc verify).`;
   else if (excluded) summary = `The signed copy rules leave out ${count(excluded)}.`;
-  return { whole: !missing && !excluded, summary, current: verifyControlCheckpoints(files, workspace).length === 0,
+  return { whole: !missing && !excluded, missing, summary, current: verifyControlCheckpoints(files, workspace).length === 0,
     files: manifest.files.length, madeTs: manifest.createdTs };
 }
 

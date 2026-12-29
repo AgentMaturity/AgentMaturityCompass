@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { createTarGzipArchive } from "../../security/safeTarArchive.js";
+import { ArchiveTimeout, createTarGzipArchive } from "../../security/safeTarArchive.js";
 import { boundedFile } from "../../standard/externalEvidenceFiles.js";
 import type { TrustContext } from "../../trust/index.js";
 import { writeFileAtomic } from "../../utils/fs.js";
@@ -13,9 +13,11 @@ import { checkedCopy, type CheckedCopy } from "./verifyBackupPayload.js";
 
 type Payload = { envelope: BackupEncryptionEnvelope; payloadSha: string };
 type Checked = { archiveSha256: string; backupId: string; readBack: CheckedCopy };
-type Job = { temp: string; passphrase: string } & ({ stage: "payload" } | { stage: "bundle"; workspace: string; trust: TrustContext });
+type Comparison = { workspace: string; folder: string; files: readonly string[]; missing: number; trust: TrustContext };
+type Job = ({ temp: string; passphrase: string } & ({ stage: "payload" } | { stage: "bundle"; workspace: string; trust: TrustContext }))
+  | ({ stage: "compare" } & Comparison);
 
-/** Studio keeps its signing keys and checks the original authority again after each wait. Only scratch files cross this boundary. */
+/** Studio keeps its signing keys. The comparison reads existing copies without their passwords. */
 function beside<T>(job: Job): Promise<T> {
   const roots = stateRootEnv();
   const env = Object.fromEntries([...MACHINE_STATE_ROOT_ENV, "PATH", "SystemRoot", "TMPDIR", "LANG"].flatMap(
@@ -24,8 +26,9 @@ function beside<T>(job: Job): Promise<T> {
     const worker = new Worker(new URL("../../../dist/ops/backup/copyWorker.js", import.meta.url), {
       workerData: { amcCopy: job }, env, execArgv: []
     });
-    worker.once("message", (reply: { result: T } | { size?: number; unreadable: boolean }) => {
+    worker.once("message", (reply: { result: T } | { size?: number; timeoutSeconds?: number; unreadable: boolean }) => {
       if ("result" in reply) return resolve(reply.result);
+      if (reply.timeoutSeconds !== undefined) return reject(new ArchiveTimeout(reply.timeoutSeconds));
       if (reply.size !== undefined) {
         try { checkBackupBytes(reply.size); } catch (error) { return reject(error); }
       }
@@ -59,10 +62,28 @@ export async function checkBundle(temp: string, passphrase: string, workspace: s
   return { archiveSha256: report.artifact.sha256, backupId: manifest.backupId, readBack: checkedCopy(manifest, files, workspace) };
 }
 
+/** Newest first, including the copies inside the limit. A tie keeps the more recent copy. */
+export async function recoveryCopy(input: Comparison, background = false): Promise<string | null> {
+  if (background) return beside({ ...input, stage: "compare" });
+  const { plannedCopyMissing } = await import("./backupEngine.js");
+  let best: string | null = null, fewest = input.missing;
+  for (const file of input.files) {
+    const missing = plannedCopyMissing(input.workspace, input.folder, file, input.trust);
+    if (missing !== null && missing < fewest) {
+      best = file;
+      fewest = missing;
+      if (!fewest) break;
+    }
+  }
+  return best;
+}
+
 if (!isMainThread && workerData?.amcCopy) {
   const { amcCopy: job } = workerData as { amcCopy: Job };
-  const work = job.stage === "payload" ? packPayload(job.temp, job.passphrase) : checkBundle(job.temp, job.passphrase, job.workspace, job.trust);
+  const work = job.stage === "compare" ? recoveryCopy(job) : job.stage === "payload"
+    ? packPayload(job.temp, job.passphrase) : checkBundle(job.temp, job.passphrase, job.workspace, job.trust);
   void work.then(result => parentPort?.postMessage({ result }), error => parentPort?.postMessage({
+    timeoutSeconds: error instanceof ArchiveTimeout ? error.seconds : undefined,
     unreadable: error instanceof BackupReadError, size: error instanceof BackupSizeError ? error.size : undefined
   }));
 }

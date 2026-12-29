@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { registerCopyCommands } from "../src/cli-copy-commands.js";
+import { ArchiveTimeout } from "../src/security/safeTarArchive.js";
 import { registerSkillCarryCommands } from "../src/cli-skills-carry.js";
 import { registerSettingsSetsCommands } from "../src/cli-settings-sets-commands.js";
 const io = vi.hoisted(() => ({
@@ -163,6 +164,8 @@ test("backup open requires a new directory and passes foreign key trust for read
     })
     .mockReturnValue({ workspace: { pathHint: "other" }, signing: { auditorFingerprint: "fixture" } });
   expect(await run("backup", "open", file)).toContain("damaged");
+  io.manifest.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
+  expect(await run("backup", "open", file)).toContain("timed out after 61 seconds. Try again when the computer is less busy.");
   expect(await run("backup", "open", file, "--pubkey", file, "--to", root)).toContain("writes over nothing");
   expect(io.restore).not.toHaveBeenCalled();
   io.restore.mockResolvedValue({

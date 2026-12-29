@@ -10,7 +10,9 @@ import { takingOver } from "./takeOver.js";
 import { moment } from "./turns.js";
 
 const WRITING = "Another program is writing to this folder's records.";
+const DIFFERENT_RECORD = "The record of this folder is not the one that this computer remembers. It may be an older copy.";
 const KEPT = "Your words are kept.";
+const recordCheck = () => html`${KEPT} AMC sends nothing to an AI until that is solved. In a terminal, <code>amc session check</code> shows what is wrong and what you can do.`;
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }], ON = ["Go on in a new chat", { act: "go-on-new" }];
 const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
@@ -131,7 +133,8 @@ const FAILS = {
     `${KEPT} Its settings may come from somebody else. Look at them first. Then send your words again.`, ["Look at it and decide…", { act: "fo-trust" }]],
   neverClosed: () => ["The record of this folder has a part that was never closed.", html`${KEPT} AMC starts no chat before it is closed. In a terminal,
     <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
-  broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC sends nothing to an AI until that is solved. In a terminal, <code>amc session check</code> shows what is wrong and what you can do.`, AGAIN],
+  differentRecord: () => [DIFFERENT_RECORD, recordCheck(), AGAIN],
+  broken: () => ["The record of this folder does not check out.", recordCheck(), AGAIN],
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
   copy: ({ why }) => ["AMC cannot use the copy of the folder here.", `${why ?? ""} ${KEPT}`.trim(), ["Take my words into a new chat", { act: "copy-new" }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
@@ -198,6 +201,9 @@ const NEVER_BEGAN = [
 const noAddresses = (words) => typeof words === "string" && words.includes("cannot check the file .amc/ais.yaml");
 
 const neverClosed = (words) => typeof words === "string" && words.includes("has a part that was never closed");
+// A chat in a copy can get the reason from readAgentRules before the turn starts.
+const differentRecord = (words) => typeof words === "string" &&
+  (words.startsWith(DIFFERENT_RECORD) || words.startsWith("AMC cannot check the rules of this agent. Its store is not complete."));
 /** Every sentence of AMC about a record that does not check out names this command. A new chat would end in the same way. */
 const brokenRecord = (words) => typeof words === "string" && words.includes("amc session check");
 
@@ -218,6 +224,7 @@ export function kindOf(error, ai) {
   if (error?.message?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error?.message)) return "addresses";
   if (neverClosed(error?.message)) return "neverClosed";
+  if (differentRecord(error?.message)) return "differentRecord";
   if (brokenRecord(error?.message)) return "broken";
   if (!error?.status && !error?.code) return "amc";
   if (error.status === 401) return "out";
@@ -234,6 +241,7 @@ export function endedBadly(task, turn) {
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
   if (neverClosed(error)) return "neverClosed";
+  if (differentRecord(error)) return "differentRecord";
   if (brokenRecord(error)) return "broken";
   if (failure) {
     if (task.fast && ["AI_BUSY", "AI_CANNOT"].includes(failure.code)) return "slow";

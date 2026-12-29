@@ -92,10 +92,10 @@ function outputOnly(shape: Shape, priorText: () => readonly string[]): { readonl
   } };
 }
 
-function howItEnded(answer: AgentPromptResult, record: string): { readonly exitCode: number; readonly ended: string; readonly problem: string } {
+function howItEnded(answer: AgentPromptResult, record: string, summary?: string): { readonly exitCode: number; readonly ended: string; readonly problem: string } {
   if (!answer.ok) {
     const code = answer.failureCodes?.at(-1), known = code === undefined ? undefined : PROBLEMS[code];
-    return { exitCode: RUN_EXIT_CODES.failed, ended: "error", problem: known ?? (code === undefined ? ENDED[1]! : nativeFailureGuidance(code).summary) };
+    return { exitCode: RUN_EXIT_CODES.failed, ended: "error", problem: known ?? (code === undefined ? ENDED[1]! : nativeFailureGuidance(code, undefined, summary).summary) };
   }
   const ended = answer.turnEndReason ?? "error";
   if (ended === "cancelled") return { exitCode: RUN_EXIT_CODES.cancelled, ended, problem: ENDED[3]! };
@@ -142,8 +142,9 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
     }
     const value = answer.ok && answer.turnEndReason === "complete" ? state.value : null;
     note(ANSWER_SHAPE_RESULT, { fits: value !== null, requests: state.requests, ...(value === null ? {} : { answerSha256: sha256Hex(JSON.stringify(value)) }) });
-    const { exitCode, ended, problem } = value === null ? howItEnded(answer, record) : { exitCode: RUN_EXIT_CODES.ok, ended: "complete", problem: null };
-    return { value, problem, result: { exitCode, record, ended, answer: value ?? "", usage: readAgentRunSummary(folder, record, "idle").usage ?? null } };
+    const summary = readAgentRunSummary(folder, record, "idle");
+    const { exitCode, ended, problem } = value === null ? howItEnded(answer, record, summary.diagnostics?.at(-1)?.guidance.summary) : { exitCode: RUN_EXIT_CODES.ok, ended: "complete", problem: null };
+    return { value, problem, result: { exitCode, record, ended, answer: value ?? "", usage: summary.usage ?? null } };
   } finally {
     process.removeListener("SIGINT", stop); process.removeListener("SIGTERM", stop);
     try { await session?.close(); } finally { credentials.close(); }

@@ -134,8 +134,11 @@ test("an owner can set a weekly schedule and end it without making another copy"
   });
   copies.acts["copies-plan-ask"](null, null, api);
   expect(String(api.ask.mock.calls[0]![2])).toContain('data-act="copies-plan"');
+  const recovery = "If files go missing, AMC also keeps the newest copy with the fewest missing files for recovery.";
+  expect(api.ask.mock.calls[0]![1]).toContain(recovery);
   await copies.acts["copies-plan"](null, field, api);
   expect(lines()[1]?.text).toContain("Every week while AMC runs. It keeps the newest 3");
+  expect(lines()[1]?.text).toContain(recovery);
   copies.acts["copies-plan-ask"](null, null, api);
   expect(String(api.ask.mock.calls[1]![2])).toContain('data-act="copies-plan-end"');
   await copies.acts["copies-plan-end"](null, null, api);

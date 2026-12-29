@@ -108,10 +108,17 @@ export function liveBudgetRefusalCause(error: unknown): string | null {
   return own(error, "code") === "AMC_NATIVE_BUDGET_REFUSED" ? safeBudgetCause(own(error, "message")) : null;
 }
 
-/** Only fixed public wording is returned; raw exception messages never escape. */
-export function nativeFailureGuidance(code: unknown, status?: unknown): NativeFailureGuidance {
+// Admission uses stopOf(readAgentRules(...)). A terminal child sends the fixed summary.
+const INCOMPLETE = `Nothing runs for this agent. AMC cannot check the rules of this agent. Its store is not complete. Run amc verify all to see what is wrong. ${STORE_RECOVERY}`;
+export const DIFFERENT_RECORD: string = "The record of this folder is not the one that this computer remembers. It may be an older copy. AMC sends nothing to an AI until that is solved. Run amc session check.";
+
+/** Only fixed public wording is returned. Raw exception messages never escape. */
+export function nativeFailureGuidance(code: unknown, status?: unknown, detail?: unknown): NativeFailureGuidance {
   const known = typeof code === "string" && Object.hasOwn(GUIDANCE, code) ? code as keyof typeof GUIDANCE : null;
   const observed = httpStatus(status);
+  if (code === "AMC_AGENT_RULES_REFUSED" && (detail === INCOMPLETE || detail === DIFFERENT_RECORD)) {
+    return { code, httpStatus: observed, summary: DIFFERENT_RECORD, nextAction: "Check whether someone put an older copy of the folder back." };
+  }
   if (known) return { code: known, httpStatus: observed, summary: GUIDANCE[known][0], nextAction: GUIDANCE[known][1] };
   if (typeof code === "string" && /^HTTP_[1-5][0-9]{2}$/.test(code)) return {
     code, httpStatus: observed, summary: "The provider returned an unclassified HTTP failure.",
@@ -124,15 +131,16 @@ export function liveNativeFailureGuidance(error: unknown): NativeFailureGuidance
   if (recordsBusy(error)) return nativeFailureGuidance(RECORDS_BUSY);
   if (error instanceof DataFlowRefused) return nativeFailureGuidance(error.code);
   const code = own(error, "code");
-  if (code === "AMC_AGENT_RULES_REFUSED" || code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED" || code === "KILL_SWITCH_ACTIVE") return nativeFailureGuidance(code);
+  if (code === "AMC_AGENT_RULES_REFUSED") return nativeFailureGuidance(code, undefined, own(error, "message"));
+  if (code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED" || code === "KILL_SWITCH_ACTIVE") return nativeFailureGuidance(code);
   const failure = own(error, "failure");
   return own(failure, "code") === code && typeof code === "string"
     ? nativeFailureGuidance(code, own(failure, "status")) : nativeFailureGuidance("UNKNOWN");
 }
-export function renderNativeFailureGuidance(guidance: NativeFailureGuidance): string {
+export function renderNativeFailureGuidance(guidance: unknown): string {
   // Reconstruct fixed text even for a serialized child projection; never trust
   // its free-text summary/nextAction fields as terminal output or instructions.
-  const safe = nativeFailureGuidance(own(guidance, "code"), own(guidance, "httpStatus"));
+  const safe = nativeFailureGuidance(own(guidance, "code"), own(guidance, "httpStatus"), own(guidance, "summary"));
   return `${safe.code}${safe.httpStatus === null ? "" : ` (HTTP ${safe.httpStatus})`}: ${safe.summary}\n  Next: ${safe.nextAction}`;
 }
 
@@ -181,7 +189,7 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     if (!away && turn !== null) reached.add(turn);
     const known = valid ? recordedAiFailure(false, code, String(own(failure, "message"))) : null;
     rows.push({ eventId: event.id, source: "request-failure", turn, step,
-      guidance: nativeFailureGuidance(valid ? code : "METADATA_UNAVAILABLE", valid ? own(failure, "status") : undefined),
+      guidance: nativeFailureGuidance(valid ? code : "METADATA_UNAVAILABLE", valid ? own(failure, "status") : undefined, own(failure, "message")),
       ...(origin === null ? {} : { origin, ...(away ? { programAway: header!.providerId, ...(turn !== null && reached.has(turn) ? { begun: true as const } : {}) } : {}) }), ...(budgetCause === null ? {} : { budgetCause }),
       ...(valid && (code === "MODEL_UNAVAILABLE" || code === "HTTP_404") ? { asked: { provider: header!.providerId, model: header!.model } } : {}),
       ...(known === "KEY_PROGRAM" ? { keyProgram: true as const } : {}), ...(known === "SUMMARY_REFUSED" ? { summaryRefused: true as const } : {}), ...(residency === null ? {} : { residency }) });
@@ -216,8 +224,7 @@ export function renderNativeRunDiagnostics(value: unknown): string {
     }
     // JSON escaping prevents a recorded ID from injecting terminal controls.
     lines.push(`  ${source} ${JSON.stringify(eventId)} · turn ${turn ?? "unknown"} · step ${step ?? "unknown"}`);
-    const guidance = own(raw, "guidance");
-    lines.push(`  ${renderNativeFailureGuidance(nativeFailureGuidance(own(guidance, "code"), own(guidance, "httpStatus")))}`);
+    lines.push(`  ${renderNativeFailureGuidance(own(raw, "guidance"))}`);
     const origin = safeOrigin(own(raw, "origin")), cause = safeBudgetCause(own(raw, "budgetCause"));
     if (origin !== null) lines.push(`  address: ${origin}`);
     if (cause !== null) lines.push(`  why: ${cause}`);

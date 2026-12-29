@@ -1,20 +1,20 @@
-/**
- * Copies that AMC makes by itself while it runs (docs/BACKUPS.md). The plan and its password are one secret of the key
- * store, so nothing about it lies open. Of all copies, AMC deletes only the ones that a plan made.
- */
+/** Copies that AMC makes by itself (docs/BACKUPS.md). The plan and password share one secret in the key store.
+ * AMC deletes only copies that a plan made. */
 import { realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { DeletionDenied } from "../../residency/deletionGate.js";
+import { ArchiveTimeout } from "../../security/safeTarArchive.js";
 import { StepRefusal } from "../../studio/localOwner.js";
 import { deleteVaultSecret, getVaultSecret, setVaultSecret } from "../../vault/vault.js";
 import { isVaultLockedError } from "../../vault/vaultLockedError.js";
 import { appendOpsAuditEvent } from "../audit.js";
 import { withBackupDeletion } from "./backupDeletion.js";
-import { assertCopyPassword, copyFolder, listCopies, makeCopy } from "./copyDesk.js";
+import { backupReplacementTrust } from "./backupEngine.js";
+import { assertCopyPassword, copyFolder, listCopies, makeCopy, type CopyCard } from "./copyDesk.js";
+import { recoveryCopy } from "./copyWorker.js";
 
-const SECRET = "backup/copy-plan";
-const NOTHING = "Nothing was changed.";
+const SECRET = "backup/copy-plan", NOTHING = "Nothing was changed.";
 const DAY = 86_400_000, LOOK_EVERY = 10 * 60_000, AFTER_A_FAILURE = 60 * 60_000;
 export const planSchema = z.strictObject({ every: z.enum(["day", "week"]), keep: z.number().int().min(2).max(60), password: z.string().min(1).max(1024) });
 type Plan = z.infer<typeof planSchema>;
@@ -62,15 +62,15 @@ export function endPlan(workspace: string, userId: string): void {
   } catch (error) { throw locked(error); }
 }
 
-function tidy(workspace: string, keep: number): void {
-  const old = ownCopies(workspace).slice(keep);
+function tidy(workspace: string, folder: string, keep: number, earlier: CopyCard[], recovery: string | null): void {
+  // The copy just made takes one place, even if the clock moved back.
+  const old = earlier.slice(keep - 1).filter(copy => copy.file !== recovery);
   if (old.length === 0) return;
-  const folder = realpathSync(copyFolder());
   withBackupDeletion([realpathSync(workspace)], "backup.copy-plan-tidy", () => { for (const { file } of old) unlinkSync(join(folder, file)); });
   appendOpsAuditEvent({ workspace, auditType: "COPY_PLAN_TIDIED", payload: { removed: old.length, keep } });
 }
 
-async function look(workspace: string): Promise<void> {
+async function look(workspace: string, allowed: () => boolean): Promise<void> {
   const failed = attempts.get(workspace)?.failed;
   if (failed && Date.now() - failed.ts < AFTER_A_FAILURE) return;
   let last: PlanState["last"];
@@ -79,12 +79,25 @@ async function look(workspace: string): Promise<void> {
     if (!plan || nextOf(workspace, plan) > Date.now()) return;
     const made = await makeCopy(workspace, plan.password, true);
     last = { ts: made.madeTs, summary: made.summary };
-    attempts.set(workspace, { failed: null, last });
     // Only after a new one was read back. A hold keeps the old ones as well, and that is no failure.
-    try { tidy(workspace, plan.keep); } catch (error) { if (!(error instanceof DeletionDenied)) throw error; }
+    const copies = ownCopies(workspace);
+    if (copies.length > plan.keep && copies.some(copy => copy.file === made.file)) {
+      const folder = realpathSync(copyFolder()), earlier = copies.filter(copy => copy.file !== made.file);
+      const recovery = made.missing ? await recoveryCopy({
+        workspace, folder, files: earlier.map(copy => copy.file), missing: made.missing, trust: backupReplacementTrust(workspace)
+      }, true) : null;
+      if (!allowed() || read(workspace)?.keep !== plan.keep) return;
+      // Keep the latest result and leave all copies in place if the comparison is stale.
+      if (made.missing && (realpathSync(copyFolder()) !== folder || JSON.stringify(ownCopies(workspace)) !== JSON.stringify(copies))) {
+        throw new Error("The list of planned copies changed.");
+      }
+      try { tidy(workspace, folder, plan.keep, earlier, recovery); } catch (error) { if (!(error instanceof DeletionDenied)) throw error; }
+    }
+    attempts.set(workspace, { failed: null, last });
   } catch (error) {
     if (isVaultLockedError(error)) return; // The page says that AMC is locked.
-    const why = error instanceof StepRefusal ? error.message : last ? "AMC could not tidy up the older copies." : "AMC could not make the planned copy.";
+    const why = error instanceof ArchiveTimeout ? error.advice : error instanceof StepRefusal ? error.message
+      : last ? "AMC could not tidy up the older copies." : "AMC could not make the planned copy.";
     attempts.set(workspace, { ...(last && { last }), failed: { ts: Date.now(), why } });
   }
 }
@@ -92,7 +105,7 @@ async function look(workspace: string): Promise<void> {
 /** While AMC runs. `allowed` is false while it only reads or shuts down. The result ends it. */
 export function watchCopyPlan(folder: string, allowed: () => boolean): () => void {
   const workspace = realpathSync(folder);
-  const timer = setInterval(() => { if (allowed()) void look(workspace); }, LOOK_EVERY);
+  const timer = setInterval(() => { if (allowed()) void look(workspace, allowed); }, LOOK_EVERY);
   timer.unref();
   return () => clearInterval(timer);
 }

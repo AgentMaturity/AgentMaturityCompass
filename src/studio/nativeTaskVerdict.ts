@@ -5,6 +5,7 @@
  * and every throw or unexpected shape is "failed".
  */
 import { verifyAgentRun } from "../agent/runReport.js";
+import { DIFFERENT_RECORD, nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { monitorPinStep } from "../ledger/ledgerIssuanceVerdict.js";
 import { onlyClosedDetails } from "../ledger/sessionVerification.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
@@ -13,11 +14,18 @@ import type { NativeTaskView } from "./nativeTaskTypes.js";
 
 import type { Entry } from "./nativeTaskEntry.js";
 
-type NoticeState = Pick<Entry, "verification" | "verificationStoreHead" | "changedSince" | "pinOnlyMessage" | "error" | "projectionError">;
+type NoticeState = Pick<Entry, "verification" | "verificationStoreHead" | "changedSince" | "pinOnlyMessage" | "error" | "projectionError" | "projection">;
 
 /** Verification can finish before cleanup and before the next authenticated read. Recheck both on every display. */
 export function verificationNotice(state: NoticeState, displayedHead?: string): Pick<NativeTaskView, "verificationReason" | "error"> {
-  if (state.verification !== "failed" || !state.pinOnlyMessage) return { error: state.projectionError ?? state.error };
+  if (state.verification !== "failed" || !state.pinOnlyMessage) {
+    const { error, projection } = state;
+    if (projection?.differentRecord && !state.projectionError && state.changedSince === undefined && displayedHead === projection.storeHeadEventHash) {
+      const rules = nativeFailureGuidance("AMC_AGENT_RULES_REFUSED"), general = `${rules.summary} ${rules.nextAction}`;
+      if (error?.startsWith(general)) return { error: DIFFERENT_RECORD + error.slice(general.length) };
+    }
+    return { error: state.projectionError ?? error };
+  }
   if (state.changedSince === undefined && !state.projectionError && !state.error &&
       displayedHead !== undefined && state.verificationStoreHead === displayedHead) {
     return { error: state.pinOnlyMessage, verificationReason: "MONITOR_PIN_REQUIRED" };

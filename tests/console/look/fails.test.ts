@@ -16,6 +16,55 @@ const read = (fail: object) => String(failCard({ ai: CLAUDE, text: "My question"
 const presses = (fail: object) => [...String(failCard({ ai: CLAUDE, text: "My question", ...fail } as never)).matchAll(/class="btn[ "]/g)].length;
 
 describe("what a person reads when no answer came", () => {
+  const different = "The record of this folder is not the one that this computer remembers. It may be an older copy.";
+  test("a different record points to the check of the folder", () => {
+    const error = `${different} AMC sends nothing to an AI until that is solved. Run amc session check.`;
+    for (const kind of [kindOf({ message: error }, OLLAMA), endedBadly(view({ error })), endedBadly(view({ state: "released", error }))]) {
+      const card = read({ kind });
+      expect(card.startsWith(different)).toBe(true);
+      expect(card).toContain("AMC sends nothing to an AI until that is solved.");
+      expect(card).toContain("amc session check");
+      expect(card).not.toContain("the rules of this agent");
+    }
+  });
+
+  test.each(["COPY_REFUSED", "NATIVE_COPY_REFUSED"])("a chat in a copy distinguishes a different record from changed rules (%s)", code => {
+    const message = "AMC cannot check the rules of this agent. Its store is not complete. Run amc verify all to see what is wrong.";
+    const copy = (words: string) => kindOf({ code, status: 409, message: words }, OLLAMA);
+    for (const kind of [copy(message), endedBadly(view({ error: message }))]) {
+      expect(read({ kind })).toContain(different);
+      expect(read({ kind })).toContain("amc session check");
+    }
+    expect(copy(message.replace("not complete", "not readable"))).toBe("copy");
+    expect(copy(message.replace("not complete", "missing"))).toBe("copy");
+    expect(copy("AMC could not check the rules of this agent: the file was changed after an owner signed it.")).toBe("copy");
+  });
+
+  test.each([
+    ["NATIVE_COPY_REFUSED", "cannot use the copy of the folder"],
+    ["NATIVE_SCOPE_CHANGED", "The rules for this folder changed"],
+    ["NATIVE_WAY_REFUSED", "cannot work in this way"],
+    ["NATIVE_TOOLS_NOT_READY", "cannot use the folder right now"],
+    ["NATIVE_CREDENTIAL_LOCKED", "where AMC keeps your keys is locked"],
+    ["NATIVE_SETUP_CHANGED", "This set-up does not fit"],
+    ["NATIVE_MCP_CHANGED", "The tool programs of this chat changed"],
+    ["NATIVE_MCP_NEEDED", "A tool program did not come along"],
+    ["NATIVE_TASK_CLOSED", "This chat cannot go on"],
+    ["NATIVE_TASK_RECORD_FULL", "This chat is full"],
+    ["NATIVE_TASK_HISTORY_LIMIT", "no room for another chat"],
+    ["NATIVE_CAPACITY", "Four chats are being answered"],
+    ["NATIVE_INPUT_TOO_LARGE", "too much for one message"],
+    ["NATIVE_INPUT_INVALID", "did not send this message"],
+    ["NATIVE_VALUE_REFUSED", "cannot use a choice"],
+    ["NATIVE_SKILL_NOT_STARTED", "could not start this skill"],
+    ["NATIVE_WEB_BLOCKED", "Web search is off here"]
+  ])("a quoted record message leaves the reason for %s intact", (code, reason) => {
+    const message = `The text says "${different}"`;
+    const card = read({ kind: kindOf({ code, status: 409, message }, OLLAMA) });
+    expect(card).toContain(reason);
+    expect(card).not.toContain("amc session check");
+  });
+
   test("the page names another writer and reserves the no-send message for a busy start", () => {
     const start = turnFailureWords({ kind: "ai", revision: 1, code: "AMC_RECORDS_BUSY_BEFORE_SEND" });
     const early = read({ kind: endedBadly(view({ error: start, turnEndReason: null, history: { status: "not-started" } })) });

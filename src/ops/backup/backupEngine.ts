@@ -12,7 +12,7 @@ import { readVerifiedOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema
 import { currentTransparencyMerkleRoot } from "../../transparency/merkleIndexStore.js";
 import { transparencySealSigPath, appendTransparencyEntry, appendTransparencyEntryAsync } from "../../transparency/logChain.js";
 import { HEAD_ANCHOR_UNAVAILABLE } from "../../ledger/ledgerIssuanceVerdict.js";
-import { writeContained } from "../../utils/containedFs.js";
+import { readContained, writeContained } from "../../utils/containedFs.js";
 import { captureManifestSources, checkBackupSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
 import { isInfo, sealRestore } from "./sealRestore.js";
 import { checkOfflineDestination, commitRestore, restoreStage } from "./restoreCommit.js";
@@ -31,7 +31,7 @@ import type { SignedDigest } from "../../crypto/signing/signerTypes.js";
 import { canonicalSigningKey, signingKeyId } from "../../keys/algorithmPolicy.js";
 import { buildVerifierReport, checkDigestSignature, envelopePublicKey, untrustedReasons, verdictExitCode, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../../trust/index.js";
 import { boundedFile } from "../../standard/externalEvidenceFiles.js";
-import { createTarGzipArchive, readTarGzipFiles } from "../../security/safeTarArchive.js";
+import { ArchiveTimeout, createTarGzipArchive, readTarGzipFiles } from "../../security/safeTarArchive.js";
 import { backupFileState, captureBackupOutput, sameBackupFile } from "./backupOutput.js";
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../../keys/purposePublication.js";
 import { assertKeysetComplete, assertKeysetRestorable, boundProviderKey } from "../../keys/keyset.js";
@@ -572,23 +572,30 @@ function verifyManifestSignature(manifestBytes: Buffer, sigBytes: Buffer, candid
  */
 type VerifyBackupInput = { backupFile: string; pubkeyPath?: string; passphrase?: string; trust: TrustContext; checkpointWorkspace?: string };
 
-export function verifyBackup(params: VerifyBackupInput): {
-  ok: boolean;
-  errors: string[];
-  manifest: BackupManifest | null;
-  report: VerifierReportV1;
-} {
+export function verifyBackup(params: VerifyBackupInput): { ok: boolean; errors: string[]; manifest: BackupManifest | null; report: VerifierReportV1 } {
   const checkpointWorkspace = params.checkpointWorkspace && physicalPathWithMissingSuffix(params.checkpointWorkspace);
   const result = inspectBackup(checkpointWorkspace ? { ...params, checkpointWorkspace } : params).verification;
-  if (result.ok && result.manifest && checkpointWorkspace) {
-    recordRecoverySample(checkpointWorkspace, "backup", true, result.manifest.createdTs);
-  }
+  if (result.ok && result.manifest && checkpointWorkspace) recordRecoverySample(checkpointWorkspace, "backup", true, result.manifest.createdTs);
   return result;
 }
 
-export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "replacement" = "recovery") {
+export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "replacement" = "recovery"): ReturnType<typeof inspectBundle> {
+  return inspectBundle(params, purpose, boundedFile(params.backupFile, backupLimits.maxCompressedBytes));
+}
+
+/** The plan needs the signed count and the encrypted payload hash, never the password of an earlier copy. */
+export function plannedCopyMissing(workspace: string, folder: string, file: string, trust: TrustContext): number | null {
+  let bytes: Buffer;
+  try { bytes = readContained(folder, file, backupLimits.maxCompressedBytes); } catch (error) {
+    if (error instanceof Error && "code" in error && !["ENOENT", "EACCES", "EPERM", "ELOOP"].includes(String(error.code))) throw error;
+    return null;
+  }
+  const { verification: { ok, manifest } } = inspectBundle({ backupFile: join(folder, file), trust }, "plan", bytes);
+  return ok && manifest?.workspace.pathHint === workspace ? manifest.omittedRecordFiles?.missing ?? 0 : null;
+}
+
+function inspectBundle(params: VerifyBackupInput, purpose: "recovery" | "replacement" | "plan", bytes: Buffer) {
   const errors: string[] = [], signatures: IssuerAdmission[] = [];
-  const bytes = boundedFile(params.backupFile, backupLimits.maxCompressedBytes);
   let files: ReturnType<typeof readTarGzipFiles> | null = null;
   let manifest: BackupManifest | null = null;
   const finish = () => {
@@ -597,9 +604,9 @@ export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "
     return { verification: { ok: report.trusted, errors, manifest, report }, files };
   };
   let read: ReturnType<typeof loadBundle>;
-  try {
-    read = loadBundle(bytes);
-  } catch (error) {
+  try { read = loadBundle(bytes); } catch (error) {
+    if (purpose !== "recovery" && error instanceof ArchiveTimeout) throw error;
+    if (purpose === "plan" && error instanceof Error && error.cause !== undefined) throw error;
     errors.push(`backup bundle extract failed: ${String(error)}`);
     return finish();
   }
@@ -618,29 +625,22 @@ export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "
     const candidates = [params.pubkeyPath ? readUtf8(resolve(params.pubkeyPath)) : null, read("keys/auditor.pub")?.toString("utf8") ?? null];
     errors.push(...verifyManifestSignature(manifestBytes, sigBytes, candidates, params.trust, signatures, manifest.signing));
     const payloadSha = sha256Hex(encrypted);
-    if (payloadSha !== manifest.payload.payloadSha256) {
-      errors.push("payload sha mismatch");
-    }
-    const payloadShaFile = payloadDigest.toString("utf8").trim();
-    if (payloadShaFile !== payloadSha) {
-      errors.push("payload.sha256 file mismatch");
-    }
+    if (payloadSha !== manifest.payload.payloadSha256) errors.push("payload sha mismatch");
+    if (payloadDigest.toString("utf8").trim() !== payloadSha) errors.push("payload.sha256 file mismatch");
+    if (purpose === "plan") return finish();
     const passphrase = params.passphrase ?? backupPassphraseFromEnv();
     if (!passphrase || passphrase.length === 0) {
       errors.push("backup passphrase required for full verification");
       return finish();
     }
     try {
-      const decrypted = decryptBackupPayload({
-        encrypted,
-        passphrase,
-        envelope: manifest.payload.encryption as BackupEncryptionEnvelope
-      });
+      const decrypted = decryptBackupPayload({ encrypted, passphrase, envelope: manifest.payload.encryption as BackupEncryptionEnvelope });
       files = readTarGzipFiles(decrypted, "backup payload", backupLimits);
       errors.push(...verifyDecryptedFiles(files, manifest));
       // Comparing a prior output before replacement needs byte integrity only. Its checkpoint can have advanced.
       if (!errors.length && purpose === "recovery") errors.push(...verifyControlCheckpoints(files, params.checkpointWorkspace));
     } catch (error) {
+      if (purpose === "replacement" && error instanceof ArchiveTimeout) throw error;
       errors.push(`payload decrypt failed: ${String(error)}`);
     }
     return finish();

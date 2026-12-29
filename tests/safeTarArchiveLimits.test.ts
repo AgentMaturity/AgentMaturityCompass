@@ -2,7 +2,8 @@
  * safeTarArchive.ts limit and shape refusals, on small archives the system tar builds under os.tmpdir().
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +18,7 @@ vi.mock("node:child_process", async original => {
 
 const LIMITS: TarArchiveLimits = { maxEntries: 50, maxCompressedBytes: 1_000_000, maxEntryBytes: 100_000, maxTotalBytes: 200_000, maxPathBytes: 200 };
 let root = "";
-beforeEach(() => { root = mkdtempSync(join(tmpdir(), "amc-safe-tar-")); });
+beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), "amc-safe-tar-"))); });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 /** Build `<root>/<name>.tgz` from tar arguments run in `<root>/src`. */
@@ -58,12 +59,59 @@ describe("safe tar archive limits", () => {
     for (const call of tar.mock.calls) expect(call[2]).toMatchObject({ timeout: 60_000, killSignal: "SIGKILL" });
   });
 
-  it("reports a stalled archive tool even when the tool gave no text", () => {
+  it("allows more time for nested entries and the bytes in a large copy", () => {
+    const source = join(root, "source"), folder = join(source, "history"), file = join(folder, "data");
+    mkdirSync(folder, { recursive: true });
+    for (let i = 0; i < 198; i++) writeFileSync(join(folder, String(i)), "");
+    writeFileSync(file, "");
+    truncateSync(file, 2 * 1024 ** 3);
+    const tar = vi.mocked(spawnSync);
     const failure = Object.assign(new Error("interrupted"), { code: "ETIMEDOUT" });
-    vi.mocked(spawnSync).mockReturnValueOnce({
+    tar.mockReturnValueOnce({
       pid: 42, signal: "SIGKILL", output: [], status: null, error: failure, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0)
     });
-    expect(() => readTarGzipFiles(Buffer.from("fixture"), "backup", LIMITS)).toThrow(/backup.*timed out/i);
+    expect(() => createTarGzipArchive(source, join(root, "copy.tgz"))).toThrow("archive tool timed out after 1085 seconds");
+    expect(tar.mock.lastCall?.[2]).toMatchObject({ timeout: 1_085_000, killSignal: "SIGKILL" });
+  });
+
+  it("refuses a link in the source before starting the archive program", () => {
+    const source = join(root, "source");
+    mkdirSync(source);
+    symlinkSync(root, join(source, "link"));
+    const tar = vi.mocked(spawnSync);
+    tar.mockClear();
+    expect(() => createTarGzipArchive(source, join(root, "copy.tgz"))).toThrow("archive source contains an unsupported link");
+    expect(tar).not.toHaveBeenCalled();
+  });
+
+  it("uses packed bytes for both listings and extraction to memory and disk", () => {
+    const source = join(root, "source"), file = join(root, "copy.tgz"), destination = join(root, "out");
+    mkdirSync(source);
+    mkdirSync(destination);
+    const data = randomBytes(2 * 1024 ** 2);
+    writeFileSync(join(source, "data"), data);
+    for (let i = 0; i < 198; i++) writeFileSync(join(source, String(i)), "");
+    createTarGzipArchive(source, file);
+    const bytes = readFileSync(file);
+    const limits = { ...LIMITS, maxEntries: 200, maxCompressedBytes: bytes.length, maxEntryBytes: data.length, maxTotalBytes: data.length };
+    const tar = vi.mocked(spawnSync);
+    tar.mockClear();
+    expect(readTarGzipFiles(bytes, "fixture", limits).get("data")?.bytes.equals(data)).toBe(true);
+    extractValidatedTarGzipArchive({ file, label: "fixture", limits, destination });
+    expect(readFileSync(join(destination, "data")).equals(data)).toBe(true);
+    // The count is known after the first listing.
+    expect(tar.mock.calls.map(call => call[2])).toMatchObject(
+      [61, 62, 62, 61, 62, 62].map(seconds => ({ timeout: seconds * 1000, killSignal: "SIGKILL" }))
+    );
+  });
+
+  it("stops a stalled program and reports the archive deadline even without error text", async () => {
+    const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    const tar = vi.mocked(spawnSync);
+    tar.mockImplementationOnce((_command, _args, options) =>
+      actual.spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], { ...options, timeout: 100 }));
+    expect(() => readTarGzipFiles(Buffer.from("fixture"), "backup", LIMITS)).toThrow(/backup.*timed out after 60 seconds/);
+    expect(tar.mock.results.at(-1)?.value).toMatchObject({ signal: "SIGKILL", error: { code: "ETIMEDOUT" } });
   });
 
   it("treats ./ and ./. as the archive root", () => {

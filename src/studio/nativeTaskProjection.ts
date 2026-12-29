@@ -9,6 +9,7 @@ import { finalTurnCheck, taskCompletion } from "../agent/taskCompletion.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
 import { foldNativeRequestCosts, singleRequestPrice } from "../budgets/nativeCostProjection.js";
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
+import { DIFFERENT_RECORD, projectNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import { handedOver, type EndedAnswer, type HandedOver } from "./handedOver.js";
@@ -153,6 +154,8 @@ export interface NativeTaskProjection {
   readonly hosts: readonly string[];
   readonly endingId: string | null;
   readonly endingTurn: number | null;
+  /** The last turn names a different record. The task descriptor itself keeps only the refusal code. */
+  readonly differentRecord?: true;
   /** The limit that ended the last answer, or that kept the next one from beginning. */
   readonly stopCause?: StopCause;
   readonly lastCheck: TurnCheckRow | undefined;
@@ -312,7 +315,10 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const newest = history.stored.at(-1)!, validationOutputs = readNativeTaskValidationOutputs(workspace, rows, validation),
     handed = handedOver(workspace, rows, endings), kept = interrupted ? undefined : keptView(workspace, rows, said);
   const waiting = interrupted ? waitingOf(rows) : undefined;
+  const refusal = ending === "error" && endingTurn !== null && !interrupted
+    ? projectNativeRunDiagnostics(rows, sessionId).filter(row => row.turn === endingTurn).at(-1)?.guidance : undefined;
   return { writer: readSessionWriter(newest), ...(interrupted ? { interruptedAt: newest.ts } : {}),
+    ...(refusal?.code === "AMC_AGENT_RULES_REFUSED" && refusal.summary === DIFFERENT_RECORD ? { differentRecord: true } : {}),
     ...(requests.size || open.helpers.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now(), ...(foldersSha256 && { foldersSha256 }) } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, ...(history.long ? { long: true as const } : {}), message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
