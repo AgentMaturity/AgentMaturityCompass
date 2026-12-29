@@ -227,3 +227,38 @@ test.each(["some", "none", "unavailable", "usual", "agent"])("a reloaded copy fo
     }
   } finally { choice.mockRestore(); }
 });
+
+test.each(["some", "none", "new checks", "no storage", "none without storage", "none in set-up", "stale without storage"])("a new chat with a set-up keeps personal limits when folder rules change (%s)", async scenario => {
+  const { person } = tab();
+  await whoami();
+  const { rulesAgain } = await import("../../../src/console/assets/chat/record.js");
+  const { startOptions } = await import("../../../src/console/assets/chat/send.js");
+  const stale = scenario === "stale without storage";
+  const setup = { name: "Reports", fingerprint: "a".repeat(64), provider: "ollama", model: "desk", tools: "workspace",
+    ...(stale && { toolNames: ["fs.read", "ls", "fs.write"], toolsDigest: "old" }) };
+  const validation = { configSha256: "b".repeat(64), checkIds: ["notes"] };
+  const can = { providers: [{ id: "ollama", local: true }], scope: { ready: true, digest: "old", chatTools: ["fs.read", "ls", "fs.write"] }, validation };
+  const limits = { maxSteps: 5, maxTokens: 900 }, tune = { "chat.steps": 5, "chat.max-tokens": "short" };
+  const state = { ...stateFor({ can }, null), can, ai: setup, setup, tune, folder: "old", work: true, settings: { ...limits, validation, toolNames: ["fs.read", "ls"] } };
+  const set = (patch: object) => Object.assign(state, patch);
+  if (scenario.endsWith("storage")) vi.stubGlobal("sessionStorage", undefined);
+  keepChoices(state, null);
+  const none = scenario.startsWith("none"), chatTools = none && scenario !== "none in set-up" ? ["fs.write"] : ["fs.read", "fs.write"];
+  const signed = scenario === "none in set-up" ? { ...setup, toolsDigest: "new", toolNames: ["fs.write"] } : setup;
+  const next = { ...can, nativeCsrfToken: person.nativeCsrfToken, scope: { ready: true, digest: "new", chatTools },
+    validation: scenario === "new checks" ? { configSha256: "c".repeat(64) } : validation };
+  vi.stubGlobal("document", { getElementById: () => null });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.stubGlobal("fetch", async (url: string) => Response.json({ ok: true, data: url.includes("/options") ? next : { setups: [signed] } }));
+  await rulesAgain({ state, draw: set, set });
+  const sent = startOptions(state);
+  if (none) {
+    expect(state).toMatchObject({ setup: null, folder: null, work: false, notice: "The rules of the folder changed. Choose the folder again." });
+    expect(sent).toEqual({ tools: "none", ...limits, settings: tune });
+  } else {
+    if (stale) expect(state.notice).toContain("starts without the set-up");
+    expect(sent).toEqual({ tools: "workspace", ...(!stale && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), toolsDigest: "new",
+      toolNames: ["fs.read"], ...limits, settings: tune, ...(scenario !== "new checks" && { validation }) });
+  }
+});

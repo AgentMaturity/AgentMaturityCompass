@@ -84,3 +84,38 @@ test("the stop band closes while hidden and checks immediately on return", async
   show(true);
   expect(streams).toHaveLength(2);
 });
+
+test("new rules wait while the folder chat checks the record of its first question", async () => {
+  const { followOpen, leave, look, now } = await import("../../../src/console/assets/chat/flow.js");
+  const { rulesAgain } = await import("../../../src/console/assets/chat/record.js");
+  const { id, streams, get } = fixture(), note = { hidden: true };
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.stubGlobal("requestAnimationFrame", vi.fn());
+  Object.assign(document, { getElementById: (name: string) => name === "c-held" ? note : null });
+  const task = { taskId: id, revision: 7, state: "running", provider: "stub", toolsDigest: "old", toolNames: ["fs.read"] };
+  const sent = { open: id, ai: task, before: 0, text: "Check these", files: [{ name: "notes.txt" }, { bytes: 120, type: "image", mimeType: "image/png" }] };
+  const state = { open: id, chat: { task, events: [] }, times: [], chats: [task], work: true, sent, can: { scope: { digest: "old" } } };
+  const set = (patch: object) => Object.assign(state, patch), api = { state, draw: set, set, toast: vi.fn() };
+  try {
+    followOpen(api);
+    await rulesAgain(api);
+    expect(get).not.toHaveBeenCalled();
+    const source = streams[0]!;
+    source.dispatchEvent(new Event("open"));
+    source.dispatchEvent(new MessageEvent("held", { data: JSON.stringify({ turn: 7 }) }));
+    expect(note.hidden).toBe(false);
+    source.dispatchEvent(new MessageEvent("words", { data: JSON.stringify({ turn: 7, from: 0, text: "Reading" }) }));
+    expect(note.hidden).toBe(true);
+    source.dispatchEvent(new MessageEvent("end", { data: JSON.stringify({ turn: 7, matches: false }) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.toast).toHaveBeenCalledWith(expect.stringContaining("Check the finished answer"), { stay: true });
+    source.readyState = 2;
+    source.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(now(state).turns[0]).toMatchObject({ files: ["notes.txt"], pictures: [{ byteLength: 120, type: "image", mimeType: "image/png" }] });
+    get.mockResolvedValueOnce(Response.json({}, { status: 404 }));
+    await look();
+    await rulesAgain(api);
+    expect(state).toMatchObject({ stale: true, can: { scope: { digest: "old" } }, notice: "AMC could not confirm the chat. Refresh status." });
+  } finally { leave(); }
+});

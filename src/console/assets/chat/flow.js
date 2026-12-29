@@ -137,15 +137,16 @@ const RULES_COUNT = "The rules of the folder changed since you chose it. Your ch
 /** What this window kept for a new chat, as far as it still counts, under an AI that the person just chose on another page.
  *  Work after leaving is never brought back. The folder, or the copy of it, stays the place also when its rules changed meanwhile,
  *  and tools that the person took away stay away. */
-function begun(state) {
-  const { can } = state, kept = can.demo ? {} : keptChoices();
+function begun(state, setup) {
+  // A set-up on the page can have stricter choices even when this window cannot save them.
+  const { can } = state, kept = can.demo ? {} : setup ? state : keptChoices();
   const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, lastBegun(state), setupAi(state)), own = !kept.ai || ai && same(ai, kept.ai);
-  const left = kept.settings?.toolNames?.filter((name) => can.scope?.chatTools?.includes(name)), none = left?.length === 0;
+  const left = kept.settings?.toolNames?.filter((name) => can.scope?.chatTools?.includes(name) && (!setup?.toolNames || setup.toolNames.includes(name))), none = left?.length === 0;
   const first = startWith({ can }, ai), old = none || Boolean(kept.folder) && kept.folder !== can.scope?.digest;
   const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
   const chosen = kept.folder && !none && can.scope?.ready && offerOf(can, ai)?.tools !== false ? can.scope.digest : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
-  const { validation, ...settings } = staying(kept.settings, folder);
+  const { validation, detached, ...settings } = staying(kept.settings, folder);
   return {
     ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web,
     settings: { ...settings, ...(settings.toolNames && { toolNames: left }), ...(validation && validation.configSha256 === can.validation?.configSha256 && { validation }) },
@@ -155,8 +156,8 @@ function begun(state) {
 }
 
 /** The state for one chat, or for a new one. */
-export function stateFor(state, chat) {
-  const start = chat ? null : begun(state), ai = chat ? known(chat.task) : start.ai, open = chat?.task.taskId ?? "new";
+export function stateFor(state, chat, setup = null) {
+  const start = chat ? null : begun(state, setup), ai = chat ? known(chat.task) : start.ai, open = chat?.task.taskId ?? "new";
   return {
     open, chat, ai, offered: null, wishId: null, steering: false, steered: [], changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, tune: {}, servers: null, work: withWork(chat?.task), decisions: {}, notice: "",
@@ -220,7 +221,7 @@ export async function learnMore(api) {
 
 /** What the person has in hand for the next message of the open chat, as far as it is not what every chat begins with. */
 function inHand(state) {
-  const first = stateFor(state, state.chat), { files, change, tune, ai, way, beforePlan, web, declined } = state;
+  const first = stateFor(state, state.chat, state.setup), { files, change, tune, ai, way, beforePlan, web, declined } = state;
   return { typed: field()?.value ?? first.typed, files, change, tune, declined, ...(!same(ai, first.ai) && { ai }), ...(way !== first.way && { way, beforePlan }), ...(web !== first.web && { web }) };
 }
 
@@ -245,7 +246,11 @@ export async function openChat(api, id, how = "pushState", again = false, instea
   if (typed !== false) { keepDraft(id, typed); keepDraft(open, ""); }
   const hand = again && inHand(api.state);
   if (again.can) api.set({ can: again.can });
-  const next = { ...stateFor(api.state, chat), ...(typed !== false && { typed }), ...hand, ...again.start };
+  const start = again.start, first = stateFor(api.state, chat, start && (start.setup ?? api.state.setup));
+  // The set-up supplies the AI again. The rules decide which of the person's tools and checks can stay.
+  const next = { ...first, ...(typed !== false && { typed }), ...hand, ...start, ...(start?.setup && {
+    settings: staying(first.settings, start.folder), ...(start.folder && !first.folder && { setup: null, folder: null, work: false })
+  }) };
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   if (!again) write(""); // else the frame would carry the words into the next chat
