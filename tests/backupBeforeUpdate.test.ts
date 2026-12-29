@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { Command } from "commander";
@@ -9,12 +9,15 @@ import Database from "better-sqlite3";
 import { afterEach, expect, test, vi } from "vitest";
 import { readsBackupSource, registerCopyCommands } from "../src/cli-copy-commands.js";
 import { signHexDigest } from "../src/crypto/keys.js";
+import { highWaterPath, type HighWaterEntry } from "../src/keys/highWater.js";
 import { runMigrations } from "../src/ledger/ledgerSchema.js";
 import { acquireWorkspaceSetup } from "../src/lifecycle/restoreLock.js";
-import { inspectBackup, createBackupAsync } from "../src/ops/backup/backupEngine.js";
+import * as audit from "../src/ops/audit.js";
+import { inspectBackup, createBackupAsync, restoreBackup } from "../src/ops/backup/backupEngine.js";
 import { makeCopy } from "../src/ops/backup/copyDesk.js";
-import { defaultOpsPolicy, opsPolicyPath, opsPolicySigPath } from "../src/ops/policy.js";
+import { defaultOpsPolicy, loadOpsPolicy, opsPolicyPath, opsPolicySigPath, signOpsPolicy } from "../src/ops/policy.js";
 import { destinationRegistryPath } from "../src/residency/destinationRegistry.js";
+import { headScope, readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { chatProgram } from "../src/setup/nativeChatProgram.js";
 import { beforeCommandUpdate } from "../src/setup/updateNotice.js";
 import { updateMark, updateMessage } from "../src/setup/updateProbe.js";
@@ -28,7 +31,7 @@ import { sha256Hex } from "../src/utils/hash.js";
 import { rememberVaultPassphrase } from "../src/vault/passphraseStore.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { lockVault } from "../src/vault/vault.js";
-import { appendSession, checkpointWorkspace } from "./helpers/checkpointWorkspace.js";
+import { appendSession, breakRowSignatures, checkpointWorkspace } from "./helpers/checkpointWorkspace.js";
 import { cliProgram } from "./helpers/cliProgram.js";
 import { v1Workspace } from "./helpers/legacyVault.js";
 
@@ -125,12 +128,132 @@ function example(version: 9 | 17 | "current") {
   const pubkey = join(workspace, ".amc/keys/auditor_ed25519.pub");
   const monitor = sha256Hex(readFileSync(join(workspace, ".amc/keys/monitor_ed25519.pub")));
   const env = { ...process.env, AMC_HOME: join(home, "local"), CI: "", AMC_NO_AUTO_REBUILD: "1", AMC_EXPECTED_MONITOR_FINGERPRINT: monitor,
-    AMC_VAULT_PASSPHRASE: undefined, AMC_VAULT_PASSPHRASE_FILE: file };
+    AMC_VAULT_PASSPHRASE: undefined as string | undefined, AMC_VAULT_PASSPHRASE_FILE: file };
   const run = (args: string[], cwd = workspace, tty = false) => spawnSync(process.execPath,
     tty ? ["--input-type=module", "-e", 'Object.defineProperty(process.stdin,"isTTY",{value:true});await import(process.argv[1])', cli, ...args]
       : [cli, ...args], { cwd, env, encoding: "utf8", input: tty ? "Back\n" : "", timeout: 30_000 });
   return { workspace, home, password, pubkey, run, env, outFile: join(home, "before-update.amcbackup") };
 }
+
+test("opening and trying a copy first explain where to set up AMC", async () => {
+  const { workspace, home, outFile, run } = example("current");
+  await createBackupAsync({ workspace, outFile });
+  const empty = join(home, "empty");
+  mkdirSync(empty);
+  for (const action of ["open", "try"]) {
+    const result = run(["backup", action, outFile], empty, true);
+    expect.soft(result.status).toBe(1);
+    expect.soft(result.stderr).toContain(`AMC is not set up in ${empty}. Type amc init in an empty folder first, then this command there.`);
+    expect.soft(result.stdout + result.stderr).not.toMatch(/Is it yours|password of this copy|Missing public key/i);
+    expect(tree(empty)).toEqual([]);
+  }
+}, 60_000);
+
+test.each([9, 17] as const)("opening and trying a copy leave a version %i folder as it is", version => {
+  const { workspace, outFile, run } = example(version);
+  const before = tree(workspace);
+  expect(run(["backup", "create", "--out", outFile]).status).toBe(0);
+  for (const action of ["open", "try"]) {
+    const result = run(["backup", action, outFile], workspace, version === 9);
+    expect.soft(result.status).toBe(1);
+    expect.soft(result.stderr).toContain("This folder is from an earlier AMC. To read a copy, type this command in a folder that this AMC has set up.");
+    expect.soft(result.stdout + result.stderr).not.toMatch(/AMC will update|Go on|Is it yours|password of this copy/i);
+    expect(tree(workspace)).toEqual(before);
+  }
+}, 60_000);
+
+test.each([true, false])("only a restore keeps the computer's marks for a copy (encrypted blobs: %s)", async encrypted => {
+  const { workspace, home, outFile, run, pubkey, env } = example("current");
+  if (!encrypted) {
+    // A policy leaving the words open has its signature checked as soon as it is read.
+    const { opsPolicy } = loadOpsPolicy(workspace);
+    const encryption = { ...opsPolicy.encryption, blobEncryptionEnabled: false };
+    writeFileSync(opsPolicyPath(workspace), JSON.stringify({ opsPolicy: { ...opsPolicy, encryption } }));
+    signOpsPolicy(workspace);
+  }
+  await createBackupAsync({ workspace, outFile });
+  const tried = run(["backup", "try", outFile]);
+  expect(tried.status, tried.stderr).toBe(0);
+  expect(tried.stdout).toContain("is whole.");
+  const marks = () => (JSON.parse(readFileSync(highWaterPath(), "utf8")) as { entries: Record<string, HighWaterEntry> }).entries;
+  const before = marks(), prior = readStoreHead(workspace, "sqlite");
+  const opened = join(home, "opened");
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", "process.umask(0o022); await import(process.argv[1])",
+    cli, "backup", "open", outFile, "--to", opened], { cwd: workspace, env, encoding: "utf8", input: "", timeout: 30_000 });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("for reading");
+  expect(result.stderr).not.toContain(".amc-backup-scratch-");
+  const afterOpen = marks(), current = readStoreHead(workspace, "sqlite");
+  expect(Object.keys(afterOpen)).toEqual(Object.keys(before));
+  // Only the operator's ledger advances, by four hold checks and the signed result.
+  const changed = Object.keys(before).filter(name => JSON.stringify(afterOpen[name]) !== JSON.stringify(before[name]));
+  expect(changed).toEqual([expect.stringContaining(`ledger-head:sqlite:${headScope(workspace)}:`)]);
+  expect(current.count).toBe(prior.count + 5);
+  expect(afterOpen[changed[0]!]).toMatchObject({ sequence: current.count, sha256: current.last });
+  expect(existsSync(join(opened, "state/high-water.json"))).toBe(false);
+  expect(existsSync(join(opened, ledger))).toBe(true);
+  if (process.platform !== "win32") expect(statSync(opened).mode & 0o777).toBe(0o700);
+  // The staged restore signs a row of its own, in addition to the operator's record.
+  env.AMC_VAULT_PASSPHRASE = process.env.AMC_VAULT_PASSPHRASE;
+  const restore = run(["backup", "restore", outFile, "--workspace", workspace, "--to", join(home, "restored"), "--pubkey", pubkey]);
+  expect(restore.status, restore.stdout + restore.stderr).toBe(2);
+  expect(restore.stderr).toContain("This computer accepted the keys");
+  expect(Object.keys(marks()).filter(name => !Object.hasOwn(afterOpen, name))).toEqual(expect.arrayContaining([
+    expect.stringMatching(/^keyset-adopted:/), expect.stringMatching(/^revocation-list:keys:/)
+  ]));
+}, 60_000);
+
+test("reading a copy leaves the whole mark store unchanged between the operator's signed rows", async () => {
+  const { workspace, home, outFile, password } = example("current");
+  await createBackupAsync({ workspace, outFile });
+  const append = audit.appendOpsAuditEvent, digest = () => sha256Hex(readFileSync(highWaterPath()));
+  const rows: string[] = [];
+  let last = digest();
+  vi.spyOn(audit, "appendOpsAuditEvent").mockImplementation(input => {
+    expect(digest()).toBe(last);
+    const event = append(input);
+    rows.push(input.auditType);
+    last = digest();
+    return event;
+  });
+  const result = await restoreBackup({ workspace, backupFile: outFile, passphrase: password,
+    trust: workspaceSelfTrust(workspace), toDir: join(home, "read"), readingOnly: true });
+  expect(result.outcomeEventHash).toMatch(/^[a-f0-9]{64}$/);
+  expect(rows).toEqual(["DELETION_ALLOWED", "DELETION_ALLOWED", "DELETION_ALLOWED", "DELETION_ALLOWED", "BACKUP_RESTORE_RESULT"]);
+  expect(digest()).toBe(last);
+});
+
+test("reading a copy still checks its file, the remembered keys and the signed rows", async () => {
+  const { workspace, home, outFile, run, pubkey } = example("current");
+  await createBackupAsync({ workspace, outFile });
+  const other = join(home, "other"), target = join(home, "files");
+  mkdirSync(other);
+  checkpointWorkspace(roots, other);
+  closeAllSqlitePools();
+  const damaged = join(home, "damaged.amcbackup");
+  writeFileSync(damaged, readFileSync(outFile).subarray(0, 32));
+  const broken = run(["backup", "open", damaged, "--to", target]);
+  expect(broken.status).toBe(1);
+  expect(broken.stderr).toContain("damaged");
+  expect(existsSync(target)).toBe(false);
+  const wrongKey = run(["backup", "open", outFile, "--to", target, "--pubkey", join(other, ".amc/keys/auditor_ed25519.pub")], other);
+  expect(wrongKey.status).toBe(1);
+  expect(wrongKey.stderr).toContain("not-pinned");
+  expect(existsSync(target)).toBe(false);
+  const moved = join(home, "moved");
+  renameSync(other, moved);
+  const knownPath = run(["backup", "open", outFile, "--to", other]);
+  expect(knownPath.status).toBe(1);
+  expect(knownPath.stderr).toContain("FORK_DETECTED");
+  expect(existsSync(other)).toBe(false);
+  const altered = join(home, "altered.amcbackup");
+  breakRowSignatures(workspace, "first");
+  await createBackupAsync({ workspace, outFile: altered });
+  const rows = run(["backup", "open", altered, "--to", target, "--pubkey", pubkey], moved);
+  expect(rows.status).toBe(1);
+  expect(rows.stderr).toContain("RESTORE_WARNING.txt");
+  expect(readFileSync(join(target, ".amc/RESTORE_WARNING.txt"), "utf8")).toMatch(/ledger: .*signature/i);
+}, 60_000);
 
 test.each([17, 9] as const)("the command in the notice keeps the version %i folder and its records intact", version => {
   const { workspace, home, run, env, outFile, password, pubkey } = example(version);

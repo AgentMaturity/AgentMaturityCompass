@@ -1,4 +1,4 @@
-import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import YAML from "yaml";
 import { join, dirname, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -29,6 +29,7 @@ import { captureWorkspaceLogAuthority } from "../../transparency/asyncWorkspaceA
 import { merkleRootRowSchema } from "../../transparency/merkleRows.js";
 import type { SignedDigest } from "../../crypto/signing/signerTypes.js";
 import { canonicalSigningKey, signingKeyId } from "../../keys/algorithmPolicy.js";
+import { withEphemeralHighWater } from "../../keys/highWater.js";
 import { buildVerifierReport, checkDigestSignature, envelopePublicKey, untrustedReasons, verdictExitCode, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../../trust/index.js";
 import { boundedFile } from "../../standard/externalEvidenceFiles.js";
 import { ArchiveTimeout, createTarGzipArchive, readTarGzipFiles } from "../../security/safeTarArchive.js";
@@ -53,11 +54,10 @@ import { backupLimits, BackupReadError, checkBackupBytes, checkSelection } from 
 import { captureChatFiles, captureFiles } from "./chatSnapshot.js";
 import { checkBundle, packPayload } from "./copyWorker.js";
 
+/** A named file comes first, even if the environment also holds a password. */
 function backupPassphraseFromEnv(): string | null {
-  const file = process.env.AMC_BACKUP_PASSPHRASE_FILE;
-  if (file && file.trim().length > 0) {
-    return readUtf8(resolve(file.trim())).trim();
-  }
+  const file = process.env.AMC_BACKUP_PASSPHRASE_FILE?.trim();
+  if (file) return readUtf8(resolve(file)).trim();
   const direct = process.env.AMC_BACKUP_PASSPHRASE;
   return direct && direct.trim().length > 0 ? direct.trim() : null;
 }
@@ -694,9 +694,8 @@ export async function restoreBackup(params: {
   const { verification: verify, files } = inspectBackup({
     backupFile: params.backupFile, checkpointWorkspace, passphrase: params.passphrase, pubkeyPath: params.pubkeyPath, trust: params.trust
   }, params.readingOnly ? "replacement" : "recovery");
-  if (verdictExitCode(verify.report) === 1 || !verify.manifest || !files) {
-    throw new Error(`backup verify failed: ${untrustedReasons(verify.report).join("; ")}`);
-  }
+  const manifest = verify.manifest;
+  if (verdictExitCode(verify.report) === 1 || !manifest || !files) throw new Error(`backup verify failed: ${untrustedReasons(verify.report).join("; ")}`);
   if (isWithin(target, realpathSync(operator))) throw new Error("restore operator workspace must not be inside the restore target");
   const existed = pathExists(target);
   if (existed && !params.force) throw new Error(`restore target already exists: ${target} (use --force)`);
@@ -704,23 +703,24 @@ export async function restoreBackup(params: {
   assertStorageAdmission(target);
   const admit = params.readingOnly ? withOwnScratch : withBackupDeletion; // Files to read only go into a new folder and replace nothing.
   const scratch = makeScratch(operator, "backup.restore-scratch-admit", admit);
-  const stage = restoreStage(scratch, checkpointWorkspace);
-  let published = false;
-  let failure: { cause: unknown } | undefined;
+  const stage = restoreStage(params.readingOnly ? join(scratch, "copy") : scratch, checkpointWorkspace);
+  let published = false, failure: { cause: unknown } | undefined;
   try {
+    if (params.readingOnly) mkdirSync(stage, { recursive: true, mode: 0o700 });
     for (const [path, file] of files) writeFileAtomic(join(stage, path), file.bytes, file.mode);
     assertKeysetRestorable(target, stage);
-    const protectedLedger = protectedLedgerEnabled(target) || protectedLedgerEnabled(stage)
-      || files.has(PROTECTED_LEDGER_MARKER);
-    if (protectedLedger) {
-      if (!(params.passphrase ?? backupPassphraseFromEnv())?.trim()) throw new Error("protected restore requires a nonempty backup passphrase");
-      if (!hasProtectedLedgerMarker(stage)) throw new Error("protected restore refuses an unprotected backup");
-      assertProtectedBackupCopy(stage, params.trust, { now: verify.manifest.createdTs });
-    }
-    const { warnings, ledger, publishHead, copy, stagedEventHash } = sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection, params.readingOnly);
-    if (protectedLedger && (!ledger.ok || warnings.some(warning => !isInfo(warning)))) {
-      throw new Error(`protected restore verification failed: ${warnings.join("; ")}`);
-    }
+    const check = () => {
+      const protectedLedger = protectedLedgerEnabled(target) || protectedLedgerEnabled(stage) || files.has(PROTECTED_LEDGER_MARKER);
+      if (protectedLedger) {
+        if (!(params.passphrase ?? backupPassphraseFromEnv())?.trim()) throw new Error("protected restore requires a nonempty backup passphrase");
+        if (!hasProtectedLedgerMarker(stage)) throw new Error("protected restore refuses an unprotected backup");
+        assertProtectedBackupCopy(stage, params.trust, { now: manifest.createdTs });
+      }
+      const result = sealRestore(stage, target, verify.report, manifest, params.backupFile, params.trust, inspection, params.readingOnly);
+      if (protectedLedger && (!result.ledger.ok || result.warnings.some(warning => !isInfo(warning)))) throw new Error(`protected restore verification failed: ${result.warnings.join("; ")}`);
+      return result;
+    };
+    const { warnings, ledger, publishHead, copy, stagedEventHash } = params.readingOnly ? withEphemeralHighWater(scratch, check) : check();
     if (existed && !ledger.ok) {
       throw new Error(`Restore stopped before replacing the destination. Its evidence history could not be verified. ${ledger.errors.join(" ")}`);
     }
@@ -761,7 +761,7 @@ export async function restoreBackup(params: {
     try {
       outcomeEventHash = appendOpsAuditEvent({
         workspace: operator, auditType: "BACKUP_RESTORE_RESULT",
-        payload: { backupId: verify.manifest.backupId, target, stagedEventHash, disposition, ledger: ledger.status },
+        payload: { backupId: manifest.backupId, target, stagedEventHash, disposition, ledger: ledger.status },
         severity: disposition === "unverified" ? "HIGH" : "LOW"
       }).eventHash;
     } catch {
