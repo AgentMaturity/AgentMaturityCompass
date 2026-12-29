@@ -1,8 +1,9 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LIVE_FRAME_ENV } from "../src/llm/adapter/liveTextPreview.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { readTurnEndMeta } from "../src/session/turnLifecycleMeta.js";
@@ -23,7 +24,7 @@ import type { EvidenceEvent } from "../src/types.js";
 import YAML from "yaml";
 import { budgetUsageSnapshot, budgetsPath, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import { sha256Hex } from "../src/utils/hash.js";
-import { workspaceKeyPem } from "./helpers/trustContext.js";
+import { pinWorkspaceMonitor, workspaceKeyPem } from "./helpers/trustContext.js";
 
 /**
  * P3.2 stage 4 — the operator surface, and the composed path it runs on.
@@ -392,6 +393,77 @@ describe("amc agent-loop — the operator surface", () => {
         // leave a half-opened session behind for the verifier to report.
         expect(captured.failures.length, `${argv.join(" ")} did not fail`).toBe(1);
         expect(captured.errors.join("\n")).toContain(expected);
+      }
+    });
+
+    it.each([["SIGHUP", "signal:SIGHUP"], ["disconnect", "chat:gone"]] as const)(
+      "losing the terminal by %s cancels the answer and releases the chat", async (event, by) => {
+        process.chdir(dir);
+        const { program, captured } = programWith();
+        const before = new Set(process.listeners(event));
+        const outputs = [process.stdout, process.stderr].map(stream => ({ stream, earlier: new Set(stream.listeners("error")) }));
+        vi.stubEnv(LIVE_FRAME_ENV, "1");
+        // Call just this chat's new listener. The test runner has its own connection.
+        const timer = setInterval(() => {
+          const lost = process.listeners(event).find(listener => !before.has(listener));
+          if (lost) {
+            clearInterval(timer);
+            (lost as () => void)();
+          }
+        }, 5);
+        try {
+          await run(program, ["agent-loop", "run", "hello", "--credentials-home", home, "--think-ms", "500", "--keep-open", "--json"]);
+        } finally {
+          clearInterval(timer);
+          vi.unstubAllEnvs();
+          for (const { stream, earlier } of outputs) for (const fn of stream.listeners("error")) if (!earlier.has(fn)) stream.removeListener("error", fn);
+        }
+        expect(captured.failures).toEqual([]);
+        expect(new Set(process.listeners(event))).toEqual(before);
+        const summary = JSON.parse(captured.out.at(-1)!) as AgentRunSummary;
+        expect(summary.endings).toEqual([{ turn: 1, reason: "cancelled", cancelCause: "user", interrupted: false }]);
+        expect(summary.unsignedRows).toBe(0);
+        const rows = events(summary.sessionId);
+        expect(JSON.parse(rowsOf(rows, "loop/cancel")[0]!.meta_json)).toMatchObject({ requestedBy: by, phase: "running" });
+        expect(rowsOf(rows, "turn/seal")).toHaveLength(1);
+        expect(rows.at(-1)?.event_type).toBe("session/release");
+      }
+    );
+
+    it("the first request can be checked and saved while a chat waits to continue", async () => {
+      process.chdir(dir);
+      const { program, captured } = programWith();
+      await run(program, ["agent-loop", "run", "hello", "--credentials-home", home, "--keep-open", "--json"]);
+      expect(captured.failures).toEqual([]);
+      const { sessionId } = JSON.parse(captured.out.at(-1)!) as AgentRunSummary;
+      const before = events(sessionId), headers = rowsOf(before, "request/header");
+      expect(before.at(-1)?.event_type).toBe("session/release");
+      expect(headers).toHaveLength(2);
+
+      const { registerSessionCommands } = await import("../src/cli-session-commands.js");
+      const inspect = new Command(), saved = join(home, "first.json");
+      registerSessionCommands(inspect);
+      const output = vi.spyOn(console, "log").mockImplementation(() => {});
+      const problem = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exit = vi.spyOn(process, "exit").mockImplementation(code => { throw new Error("session exit " + code); });
+      try {
+        pinWorkspaceMonitor(dir);
+        await expect(run(inspect, ["session", "replay-request", sessionId, "--json", "--out", saved])).rejects.toThrow("session exit 0");
+        expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+        expect(problem).not.toHaveBeenCalled();
+        expect(output).toHaveBeenCalledOnce();
+        const first = readFileSync(saved);
+        const result = JSON.parse(output.mock.calls[0]![0] as string);
+        expect(result).toMatchObject({ sessionId, requests: headers.map(header => ({
+          headerEventId: header.id, status: "reconstructed", bytes: expect.any(Number), inconsistencies: []
+        })) });
+        expect(result.requests[0]).toMatchObject({ bytes: first.length, recordedDigest: sha256Hex(first) });
+        expect(events(sessionId).map(row => row.id)).toEqual(before.map(row => row.id));
+      } finally {
+        exit.mockRestore();
+        problem.mockRestore();
+        output.mockRestore();
+        vi.unstubAllEnvs();
       }
     });
   });
