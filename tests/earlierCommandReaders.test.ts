@@ -203,9 +203,11 @@ test.each([
 
 const TERMINAL = 'Object.defineProperty(process.stdin,"isTTY",{value:true});';
 // A command that reads, or one that asks first. "copying": the signal comes while AMC still copies the records.
+// "after another listener": that one, like the library of the questions, ends the command only when nobody else listens.
 const COMMAND = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; ${TERMINAL}
 const [module, path, moment, signal] = process.argv.slice(1), make = fs.mkdtempSync;
 if (moment === "copying") { fs.mkdtempSync = (...at) => { const folder = make(...at); process.kill(process.pid, signal); return folder; }; syncBuiltinESMExports(); }
+if (moment === "after another listener") process.on(signal, function other() { if (process.listenerCount(signal) === 1) { process.off(signal, other); process.kill(process.pid, signal); } });
 const { beforeCommandUpdate, readsEarlierWorkspace, withCommandUpdates } = await import(module);
 await withCommandUpdates(async () => {
   await beforeCommandUpdate(path, { args: [], optsWithGlobals: () => ({}) });
@@ -215,7 +217,7 @@ await withCommandUpdates(async () => {
 test.each([
   ["SIGINT", "at the question", "chat", "Go on [y]", 0], ["SIGHUP", "at the question", "chat", "Go on [y]", 0],
   ["SIGINT", "while it reads", "history", "It reads now.", 1], ["SIGTERM", "while it reads", "history", "It reads now.", 1], ["SIGHUP", "while it reads", "history", "It reads now.", 1],
-  ["SIGTERM", "copying", "history", null, 0], ["SIGTERM", "copying", "chat", null, 0]
+  ["SIGTERM", "after another listener", "history", "It reads now.", 1], ["SIGTERM", "copying", "history", null, 0], ["SIGTERM", "copying", "chat", null, 0]
 ] as const)("%s %s of amc %s leaves no copy of the records", async (signal, moment, path, words, copies) => {
   const { cwd, home, file, files } = earlier(), tmp = join(home, "tmp"), writer = new Database(file);
   mkdirSync(tmp);

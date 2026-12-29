@@ -84,7 +84,8 @@ function temporaryFault(error?: unknown): Error {
 
 function privateFolder(scope: CommandScope, workspace: string): string {
   const inside = realpathSync(workspace);
-  for (const signal of ENDS) if (!process.listeners(signal).includes(scope.interrupted)) process.on(signal, scope.interrupted);
+  // First in the row: another listener can end the command only when it finds nobody else there.
+  for (const signal of ENDS) if (!process.listeners(signal).includes(scope.interrupted)) process.prependListener(signal, scope.interrupted);
   try {
     const root = realpathSync(tmpdir());
     if (!isWithin(inside, root)) {
