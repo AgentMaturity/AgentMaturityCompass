@@ -7,7 +7,7 @@ import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stale, stillHere, workspace } from "../self/reads.js";
 import { dayWords, endOfDay, lasting, password, signInName } from "./facts.js";
-import { answers, editRoles, ends, forAgents, instructions, invite, more, rename, reset, stepOff, ticket } from "./forms.js";
+import { answers, editRoles, ends, forAgents, instructions, invite, more, named, rename, reset, stepOff, ticket } from "./forms.js";
 
 const show = (api, label, content) => api.show(content, { label, look: "ask" });
 const person = (api, name) => api.state.users.find(p => p.username === name);
@@ -83,7 +83,7 @@ async function create(_, form, api) {
   if (!result.firstPassword) {
     await refresh(api);
     return api.toast(again ? "The account is there but its first password did not reach this page. Set a new one on this page."
-      : `There is already someone called ${username}.`, { stay: true });
+      : html`There is already someone called ${named(username)}.`, { stay: true });
   }
   const address = new URL("./login", location.href).href;
   show(api, "The first password", ticket(result, undefined, address));
@@ -91,10 +91,10 @@ async function create(_, form, api) {
   void api.state.addressCheck.then(devices => {
     if (locationBox?.isConnected) fill(locationBox, instructions(devices, address));
   });
-  const name = result.user.fullName || username;
+  const name = named(result.user.fullName || username);
   const next = workspaceRoles.includes("OPERATOR") ? "They can sign in and open Chat."
-    : workspaceRoles.includes("VIEWER") ? "They can sign in and look around." : `Add ${name} to a job for plans and sign-offs.`;
-  api.set({ selected: username, message: `${name} is invited. ${next}` });
+    : workspaceRoles.includes("VIEWER") ? "They can sign in and look around." : html`Add ${name} to a job for plans and sign-offs.`;
+  api.set({ selected: username, message: html`${name} is invited. ${next}` });
   await refresh(api);
 }
 
@@ -114,7 +114,7 @@ async function savePassword(name, form, api) {
   field.value = code.value = "";
   await apiPost("/users/password", body);
   api.shut();
-  api.set({ message: passwordSavedText(name, person(api, name).roles.includes("OWNER")) });
+  api.set({ message: named(passwordSavedText(name, person(api, name).roles.includes("OWNER"))) });
   await refresh(api);
 }
 
@@ -128,15 +128,16 @@ async function saveRoles(name, form, api) {
   const key = JSON.stringify([username, fullName, roles, endsTs]);
   if (form.dataset.review !== key) {
     form.dataset.review = key;
-    form.querySelector('[type="submit"]').textContent = `${name ? "Replace roles for" : "Add"} ${fullName ? `${fullName} (${username})` : username} with ${rolesOf(roles)}${name ? " and end all their sign-ins" : endsTs ? ` until ${dayWords(endsTs)}` : ""}`;
-    api.say(form.querySelector('[type="submit"]').textContent);
+    const button = form.querySelector('[type="submit"]');
+    fill(button, html`${name ? "Replace roles for" : "Add"} ${named(fullName ? `${fullName} (${username})` : username)} with ${rolesOf(roles)}${name ? " and end all their sign-ins" : endsTs ? ` until ${dayWords(endsTs)}` : ""}`);
+    api.say(button.textContent);
     return;
   }
   const body = name ? { username, roles } : { username, fullName, roles, endsTs, password: fields.get("password") };
   if (!name) form.querySelector("#addPass").value = "";
   const { lentEnded } = await apiPost(name ? "/users/roles" : "/users/add", body);
   api.shut();
-  api.set({ message: `${username} now has these roles. ${rolesOf(roles)}.${lentEnded ? ` The lent rights of ${username} ended with it.` : ""}`, selected: username });
+  api.set({ message: html`${named(username)} now has these roles. ${rolesOf(roles)}.${lentEnded && html` The lent rights of ${named(username)} ended with it.`}`, selected: username });
   await refresh(api);
 }
 
@@ -200,7 +201,7 @@ export const acts = {
     code.value = "";
     await apiNativeRequest("/api/v1/account/second-step/off", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { username, oneTimeCode } });
     api.shut();
-    api.set({ message: `${username} has no second step any more. Every sign-in of ${username} has ended.` });
+    api.set({ message: html`${named(username)} has no second step any more. Every sign-in of ${named(username)} has ended.` });
     await refresh(api);
   }),
   rename: (name, _, api) => show(api, "Name for signatures", rename(person(api, name))),
@@ -211,7 +212,7 @@ export const acts = {
     code.value = "";
     const saved = await apiNativeRequest("/api/v1/account/name-for-signatures", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { username, fullName, oneTimeCode } });
     api.shut();
-    api.set({ message: `${username} signs as ${saved.fullName} from now on.` });
+    api.set({ message: html`${named(username)} signs as ${named(saved.fullName)} from now on.` });
     await refresh(api);
   }),
   more(name, _, api) {
@@ -222,16 +223,16 @@ export const acts = {
   saveEnds: write(async (username, form, api) => {
     const endsTs = chosenDay(new FormData(form));
     if (!endsTs) return api.toast("Choose a day first.");
-    await saveTimes(api, "ends", { username, endsTs }, `The account of ${username} ends after ${dayWords(endsTs)}.`);
+    await saveTimes(api, "ends", { username, endsTs }, html`The account of ${named(username)} ends after ${dayWords(endsTs)}.`);
   }),
-  endsNever: write((username, _, api) => saveTimes(api, "ends", { username, endsTs: null }, `The account of ${username} does not end by itself any more.`)),
+  endsNever: write((username, _, api) => saveTimes(api, "ends", { username, endsTs: null }, html`The account of ${named(username)} does not end by itself any more.`)),
   answers: (name, _, api) => show(api, "Who answers", answers(person(api, name), api.state.users.filter(p => p.status === "ACTIVE" && p.username !== name && !p.roles.includes("OWNER")))),
   saveAnswers: write(async (away, form, api) => {
     const fields = new FormData(form), username = fields.get("who"), untilTs = chosenDay(fields);
     if (!untilTs) return api.toast("Choose a day first.");
-    await saveTimes(api, "lent", { username, roles: fields.get("roles").split(","), untilTs, for: away }, `${username} answers for ${away} until ${dayWords(untilTs)}.`);
+    await saveTimes(api, "lent", { username, roles: fields.get("roles").split(","), untilTs, for: away }, html`${named(username)} answers for ${named(away)} until ${dayWords(untilTs)}.`);
   }),
-  lentEnd: write((username, _, api) => saveTimes(api, "lent", { username, end: true }, `${username} has only the own rights again.`)),
+  lentEnd: write((username, _, api) => saveTimes(api, "lent", { username, end: true }, html`${named(username)} has only the own rights again.`)),
   invite(_, button, api) {
     if (canName(api.state.me) && api.state.users.filter(row => row.status === "ACTIVE").length === 1) return askName(api, true);
     acts.openInvite(null, button, api);
@@ -264,14 +265,14 @@ export const acts = {
   async revoke(name, _, api) {
     const last = api.state.users.filter(p => p.status === "ACTIVE").length === 2;
     const agents = last && await apiNativeRequest("/api/v1/a4/inbox").then(({ items }) => items.length > 0, () => false);
-    api.ask(`Take ${name} out?`, `${name} can no longer sign in. This cannot be undone. AMC never gives this name to someone else. The records stay.${
+    api.ask("Take this person out?", `They can no longer sign in. This cannot be undone. AMC never gives this name to someone else. The records stay.${
       agents ? " The agents you have now go on as they are. The next change of a plan still needs a yes from somebody else." : ""}`,
-      html`${btn(`Take ${name} out`, { act: "remove", val: name })}${close(`Keep ${name}`)}`);
+      html`${btn(html`Take ${named(name)} out`, { act: "remove", val: name })}${close(html`Keep ${named(name)}`)}`);
   },
   remove: write(async (name, _, api) => {
     await apiPost("/users/revoke", { username: name });
     api.shut();
-    api.set({ message: `${name} is out.`, selected: api.me.username });
+    api.set({ message: html`${named(name)} is out.`, selected: api.me.username });
     await refresh(api);
   })
 };

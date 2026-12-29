@@ -47,19 +47,20 @@ function actions(p, s, bar) {
   return html`${!bar && btn("Change role", { act: "roles", val: name })}
     ${name !== s.me.username && !s.shared && btn("New password", { act: "reset", val: name })}
     ${more}
-    ${btn(bar ? `Take ${name} out` : "Take out", { act: "revoke", val: name, quiet: true })}`;
+    ${btn(bar ? html`Take <bdi data-named>${name}</bdi> out` : "Take out", { act: "revoke", val: name, quiet: true })}`;
 }
 
 function roster(s, active, chosen) {
   return html`${chosen && html`<section class="pane y-bar"><div class="y-who" role="group" aria-label="The people">
     ${active.map(p => html`<button type="button" data-act="who" data-val="${p.username}" aria-pressed="${String(p === chosen)}"
-    aria-label="${p.username === s.me.username ? "You, " : ""}${p.username}">${face(p.fullName || p.username, 44)}<span>${p.fullName || p.username}</span></button>`)}</div>
-    <p class="y-tell" data-tell><strong>${chosen.fullName || chosen.username}</strong> · ${rolesOf(counting(chosen))}${chosen.endsTs && `. Until ${dayWords(chosen.endsTs)}.`}</p>
+    aria-label="${p.username === s.me.username ? "You, " : ""}${p.username}">${face(p.fullName || p.username, 44)}<span data-named>${p.fullName || p.username}</span></button>`)}</div>
+    <p class="y-tell" data-tell><strong data-named>${chosen.fullName || chosen.username}</strong> · ${rolesOf(counting(chosen))}${chosen.endsTs && `. Until ${dayWords(chosen.endsTs)}.`}</p>
     <div class="y-do">${actions(chosen, s, true)}</div></section>`}
     <section class="block"><div class="head"><h2>Users</h2>
     ${!s.readOnly && owner(s.me) && btn("Add with several roles", { act: "add" })}</div><div class="card table-wrap">
     <table class="y-users"><thead><tr><th>Name for signing in</th><th>Name for signatures</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
-    <tbody id="userRows">${s.users.map(p => html`<tr><td>${p.username}</td><td>${p.fullName || "Not set"}</td><td>${rolesOf(p.roles)}${p.lent && html`<br><small>Also ${rolesOf(p.lent.roles)}${p.lent.for && ` for ${p.lent.for}`} until ${dayWords(p.lent.untilTs)}</small>`}</td>
+    <tbody id="userRows">${s.users.map(p => html`<tr><td data-named>${p.username}</td><td${p.fullName && html` data-named`}>${p.fullName || "Not set"}</td>
+    <td>${rolesOf(p.roles)}${p.lent && html`<br><small>Also ${rolesOf(p.lent.roles)}${p.lent.for && html` for <bdi data-named>${p.lent.for}</bdi>`} until ${dayWords(p.lent.untilTs)}</small>`}</td>
     <td>${p.ended ? `Ended on ${dayWords(p.endsTs)}` : p.status !== "ACTIVE" ? "Taken out" : html`${p.secondStep ? "Active, second step" : "Active"}${p.passwordFrom && html`<br><small>No own password yet</small>`}${p.endsTs && html`<br><small>Until ${dayWords(p.endsTs)}</small>`}`}</td><td><div class="y-do">${actions(p, s, false)}</div></td></tr>`)}</tbody></table>
     </div></section>`;
 }
