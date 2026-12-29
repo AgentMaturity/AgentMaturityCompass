@@ -62,6 +62,8 @@ export interface NativeRunDiagnostic {
   readonly origin?: string;
   /** For TRANSPORT: nothing listens at this address of this computer, so the program with this provider's AIs does not run. */
   readonly programAway?: string;
+  /** With programAway: an earlier request of this answer found its AI, so something was sent. */
+  readonly begun?: true;
   /** For MODEL_UNAVAILABLE and HTTP_404: the AI that AMC asked for, as the signed header names it. */
   readonly asked?: { readonly provider: string; readonly model: string };
   /** For AMC_NATIVE_BUDGET_REFUSED: AMC's own refusal text, which names the limit and the next step. */
@@ -135,7 +137,7 @@ export function renderNativeFailureGuidance(guidance: NativeFailureGuidance): st
 export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], sessionId: string): NativeRunDiagnostic[] {
   const headers = new Map<string, RequestHeaderMeta>();
   const invalidHeaders = new Set<string>();
-  const settled = new Set<string>(), failureTurns = new Set<number>();
+  const settled = new Set<string>(), failureTurns = new Set<number>(), reached = new Set<number>(); // reached: turns with a request that found its AI
   // Per turn, the protected-data refusal that ended its latest request attempt; a later request header clears it.
   const refusals = new Map<number, DataFlowRefused | null>();
   const managedRefusals = new Set<number>(); // HP-22: turns whose model request the organisation floor refused before any header
@@ -164,18 +166,20 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     const linked = header !== undefined && typeof headerId === "string" && !settled.has(headerId)
       && own(meta, "requestDigest") === header.requestDigest && own(meta, "providerId") === header.providerId;
     if (typeof headerId === "string") settled.add(headerId);
-    if (event.event_type !== "request/failure") continue;
     const turn = position(own(meta, "turn")), step = position(own(meta, "step"));
+    if (event.event_type !== "request/failure") { if (turn !== null) reached.add(turn); continue; }
     const failure = own(meta, "failure"), code = own(failure, "code");
     const valid = linked && own(meta, "outcome") === "failed" && typeof code === "string"
       && (own(meta, "finishReason") === "error" || own(meta, "finishReason") === "aborted");
     const origin = valid && (code === "TRANSPORT" || code === "TIMEOUT" || /^(?:PROXY|CERTIFICATE)_/.test(code)) ? safeOrigin(header?.physicalRoute?.baseUrl) : null;
     const budgetCause = valid && code === "AMC_NATIVE_BUDGET_REFUSED" ? safeBudgetCause(own(failure, "message")) : null;
     const residency = valid && code === "AMC_RESIDENCY_EGRESS_BLOCKED" ? safeResidency(own(meta, "residency")) : null;
+    const away = origin !== null && nobodyListens(origin, own(meta, "connectFailed"));
+    if (!away && turn !== null) reached.add(turn);
     const known = valid ? recordedAiFailure(false, code, String(own(failure, "message"))) : null;
     rows.push({ eventId: event.id, source: "request-failure", turn, step,
       guidance: nativeFailureGuidance(valid ? code : "METADATA_UNAVAILABLE", valid ? own(failure, "status") : undefined),
-      ...(origin === null ? {} : { origin, ...(nobodyListens(origin, own(meta, "connectFailed")) ? { programAway: header!.providerId } : {}) }), ...(budgetCause === null ? {} : { budgetCause }),
+      ...(origin === null ? {} : { origin, ...(away ? { programAway: header!.providerId, ...(turn !== null && reached.has(turn) ? { begun: true as const } : {}) } : {}) }), ...(budgetCause === null ? {} : { budgetCause }),
       ...(valid && (code === "MODEL_UNAVAILABLE" || code === "HTTP_404") ? { asked: { provider: header!.providerId, model: header!.model } } : {}),
       ...(known === "KEY_PROGRAM" ? { keyProgram: true as const } : {}), ...(known === "SUMMARY_REFUSED" ? { summaryRefused: true as const } : {}), ...(residency === null ? {} : { residency }) });
     if (turn !== null) failureTurns.add(turn);

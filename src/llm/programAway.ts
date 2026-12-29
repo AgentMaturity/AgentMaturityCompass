@@ -29,7 +29,7 @@ export const field = (row: unknown, name: string): unknown => row !== null && ty
 export function programAwayWords(row: unknown): string | null {
   const provider = field(row, "programAway"), address = field(row, "origin");
   if (typeof provider !== "string" || typeof address !== "string" || !URL.canParse(address)) return null;
-  return `${aiName(provider)} does not run at ${new URL(address).origin}, so nothing was sent. ${STARTS[provider] ?? "Start the program with this AI"}`;
+  return `${aiName(provider)} does not run at ${new URL(address).origin}${field(row, "begun") === true ? " now" : ", so nothing was sent"}. ${STARTS[provider] ?? "Start the program with this AI"}`;
 }
 
 /** That the AI of this name is not there, null when this is not the fault. Where the others stand depends on the place. */
