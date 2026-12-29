@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -177,3 +178,58 @@ test("readers include committed changes still in the earlier log without writing
     expect(files()).toEqual(before);
   } finally { writer.close(); }
 }, 30_000);
+
+const TERMINAL = 'Object.defineProperty(process.stdin,"isTTY",{value:true});';
+// A command that reads, or one that asks first. "copying": the signal comes while AMC still copies the records.
+const COMMAND = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; ${TERMINAL}
+const [module, path, moment, signal] = process.argv.slice(1), make = fs.mkdtempSync;
+if (moment === "copying") { fs.mkdtempSync = (...at) => { const folder = make(...at); process.kill(process.pid, signal); return folder; }; syncBuiltinESMExports(); }
+const { beforeCommandUpdate, readsEarlierWorkspace, withCommandUpdates } = await import(module);
+await withCommandUpdates(async () => {
+  await beforeCommandUpdate(path, { args: [], optsWithGlobals: () => ({}) });
+  process.stderr.write(readsEarlierWorkspace(process.cwd()) ? "It reads now." : "It goes on.");
+  await new Promise(resolve => setTimeout(resolve, 15_000));
+});`;
+test.each([
+  ["SIGINT", "at the question", "chat", "Go on [y]", 0], ["SIGHUP", "at the question", "chat", "Go on [y]", 0],
+  ["SIGINT", "while it reads", "history", "It reads now.", 1], ["SIGTERM", "while it reads", "history", "It reads now.", 1], ["SIGHUP", "while it reads", "history", "It reads now.", 1],
+  ["SIGTERM", "copying", "history", null, 0], ["SIGTERM", "copying", "chat", null, 0]
+] as const)("%s %s of amc %s leaves no copy of the records", async (signal, moment, path, words, copies) => {
+  const { cwd, home, file, files } = earlier(), tmp = join(home, "tmp"), writer = new Database(file);
+  mkdirSync(tmp);
+  try {
+    writer.exec("CREATE TABLE still_in_the_log(n INTEGER)");
+    const before = files();
+    const child = spawn(process.execPath, ["--input-type=module", "-e", COMMAND, resolve("dist/setup/updateNotice.js"), path, moment, signal],
+      { cwd, env: { ...process.env, CI: "", TMPDIR: tmp }, stdio: ["pipe", "ignore", "pipe"], timeout: 20_000, killSignal: "SIGKILL" });
+    const ended = once(child, "exit");
+    let said = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => { said += text; });
+    if (words !== null) {
+      await expect.poll(() => said, { timeout: 15_000 }).toContain(words);
+      expect(readdirSync(tmp), "the copies while the command waits").toHaveLength(copies);
+      child.kill(signal);
+    }
+    expect(await ended, said).toEqual([null, signal]);
+    expect(readdirSync(tmp)).toEqual([]);
+    expect(files()).toEqual(before);
+  } finally { writer.close(); }
+}, 40_000);
+
+test("the first question about an earlier folder stands in amc itself without a copy of the records", async () => {
+  const { cwd, home, file } = earlier(), tmp = join(home, "tmp"), writer = new Database(file);
+  mkdirSync(tmp);
+  try {
+    writer.exec("CREATE TABLE still_in_the_log(n INTEGER)");
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `${TERMINAL}await import(process.argv[1])`, resolve("dist/amc.js"), "up", "--no-open"],
+      { cwd, env: { ...process.env, CI: "", AMC_NO_AUTO_REBUILD: "1", TMPDIR: tmp }, stdio: ["pipe", "ignore", "pipe"], timeout: 20_000, killSignal: "SIGKILL" });
+    const ended = once(child, "exit");
+    let said = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => { said += text; });
+    await expect.poll(() => said, { timeout: 15_000 }).toContain("Go on [y]");
+    expect(readdirSync(tmp)).toEqual([]);
+    child.kill("SIGINT");
+    expect(await ended).toEqual([null, "SIGINT"]);
+    expect(readdirSync(tmp)).toEqual([]);
+  } finally { writer.close(); }
+}, 40_000);

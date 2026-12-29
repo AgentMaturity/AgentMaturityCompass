@@ -14,9 +14,12 @@ import { duplicate, isKnownCurrentStore, probeUpdate, readUpdateStore, updateMar
 const accepted = new Map<string,string>();
 const changed = "The records changed while you were reading. Run the command again.";
 
+const ENDS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
 interface CommandScope {
   reading: boolean;
   readonly copies: Map<string, string>;
+  readonly interrupted: (signal: NodeJS.Signals) => void;
   refusal?: string;
 }
 const commands = new AsyncLocalStorage<CommandScope>();
@@ -37,11 +40,15 @@ export function commandUpdateFailure(error: unknown, refusal = commands.getStore
 
 /** Only the CLI enters this scope. Readers in a service or the SDK keep their own admission rules. */
 export async function withCommandUpdates<T>(operation: () => Promise<T>): Promise<T> {
-  const scope: CommandScope = { reading: false, copies: new Map() };
-  const close = () => {
-    for (const folder of scope.copies.values()) rmSync(folder, { recursive: true, force: true });
-    scope.copies.clear();
-  };
+  const scope: CommandScope = { reading: false, copies: new Map(), interrupted: signal => {
+    try { dropCopies(scope); }
+    finally {
+      for (const name of ENDS) process.off(name, scope.interrupted);
+      // Another listener decides for itself what the signal does. Without one the signal ends the command.
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+    }
+  } };
+  const close = () => { dropCopies(scope); };
   process.once("exit", close);
   try { return await commands.run(scope, operation); }
   catch (error) {
@@ -54,12 +61,24 @@ export async function withCommandUpdates<T>(operation: () => Promise<T>): Promis
   }
 }
 
+/** Takes the private copy of one folder away, or every copy when the command ends. */
+function dropCopies(scope: CommandScope, workspaces: readonly string[] = [...scope.copies.keys()]): void {
+  for (const workspace of workspaces) {
+    const folder = scope.copies.get(workspace);
+    if (folder) rmSync(folder, { recursive: true, force: true });
+    scope.copies.delete(workspace);
+  }
+  // Node hands over a signal that came during a copy in the next turn, so the listeners stand until then.
+  setImmediate(() => { if (!scope.copies.size) for (const signal of ENDS) process.off(signal, scope.interrupted); });
+}
+
 /** Opening a live WAL read-only can write to shared memory. Keep those writes in a private folder. */
 function privateReader(scope: CommandScope, workspace: string): string {
   const previous = scope.copies.get(workspace);
   if (previous) return join(previous, "records");
   const root = realpathSync(tmpdir());
   if (isWithin(realpathSync(workspace), root)) throw new Error("Choose a temporary folder outside this workspace, then try again.");
+  for (const signal of ENDS) if (!process.listeners(signal).includes(scope.interrupted)) process.on(signal, scope.interrupted);
   const folder = mkdtempSync(join(root, "amc-reader-"));
   scope.copies.set(workspace, folder);
   const file = ".amc/evidence.sqlite", dest = join(folder, "records");
@@ -74,6 +93,8 @@ function privateReader(scope: CommandScope, workspace: string): string {
 function commandProbe(scope: CommandScope, workspace: string, chats: boolean): UpdateProbe {
   const privateStore = isKnownCurrentStore(workspace) ? undefined : () => privateReader(scope, workspace);
   const state = probeUpdate(workspace, chats, undefined, privateStore);
+  // A command that reads checks again at each step and reads an earlier folder from the copy. Nothing else needs it now.
+  if (!scope.reading || (state.store === "current" && state.marked)) dropCopies(scope, [workspace]);
   if (state.store === "unknown") throw new Error("AMC could not check the records. Check the folder and try again.");
   return state;
 }
@@ -159,7 +180,7 @@ export async function beforeCommandUpdate(path: string, command: Command): Promi
 /** A command that only looked until now is about to sign, so an earlier folder asks about its update here. True: that folder kept its keys closed at the start. */
 export async function updateBeforeSigning(workspace: string, path: string): Promise<boolean> {
   const earlier = readsEarlierWorkspace(workspace), scope = commands.getStore();
-  if (scope) scope.reading = false;
+  if (scope) { scope.reading = false; dropCopies(scope); }
   if (earlier && !await agreesToUpdate(path, {})) throw new Error("Nothing changed.");
   return earlier;
 }

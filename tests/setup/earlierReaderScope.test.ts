@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import Database from "better-sqlite3";
 import { Command } from "commander";
 import { afterEach, expect, test, vi } from "vitest";
@@ -112,6 +113,39 @@ test("a preview shares a private read of committed records and closes it at the 
   expect(probeUpdate(workspace, false).store).toBe("current");
   expect(isKnownCurrentStore(workspace)).toBe(true);
   await read(() => expect(readsEarlierWorkspace(workspace)).toBe(false));
+});
+
+test.each([["chat", "done\n", 0], ["history", "done\n", 0], ["history", "pending\n", 1]] as const)(
+  "amc %s in a new folder whose records still lie in the log, mark %j, holds %i copies of them", async (path, mark, count) => {
+  const { workspace, file } = example(), temporary = join(workspace, "../temporary"), turn = () => new Promise(resolve => setImmediate(resolve));
+  rmSync(file);
+  mkdirSync(temporary);
+  for (const name of ["CI", "AMC_CONTAINER", "KUBERNETES_SERVICE_HOST"]) vi.stubEnv(name, undefined);
+  vi.stubEnv("TMPDIR", temporary);
+  vi.spyOn(process, "cwd").mockReturnValue(workspace);
+  vi.spyOn(process, "stdin", "get").mockReturnValue(Object.assign(Readable.from([]), { isTTY: true }) as unknown as typeof process.stdin);
+  const writer = new Database(file);
+  try {
+    writer.pragma("journal_mode = WAL");
+    writer.pragma("wal_autocheckpoint = 0");
+    runMigrations(writer);
+    writeFileSync(join(workspace, updateMark), mark);
+    expect(isKnownCurrentStore(workspace), "the file alone says nothing yet").toBe(false);
+    await turn();
+    const before = process.listeners("SIGTERM");
+    await withCommandUpdates(async () => {
+      await beforeCommandUpdate(path, new Command());
+      expect(readsEarlierWorkspace(workspace)).toBe(false);
+      const copies = readdirSync(temporary);
+      expect(copies).toHaveLength(count);
+      expect(readsEarlierWorkspace(workspace)).toBe(false);
+      expect(readdirSync(temporary)).toEqual(copies);
+      expect(isKnownCurrentStore(workspace)).toBe(count === 0);
+    });
+    expect(readdirSync(temporary)).toEqual([]);
+    await turn();
+    expect(process.listeners("SIGTERM")).toEqual(before);
+  } finally { writer.close(); }
 });
 
 test("a preview that needs to record an event stops and gives the two commands", async () => {
