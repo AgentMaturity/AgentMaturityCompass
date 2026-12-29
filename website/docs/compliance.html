@@ -323,9 +323,12 @@ amc audit binder list
 <span class="comment"># Verify a binder, pinning the issuer's auditor key recorded outside the binder</span>
 amc audit binder verify binder.amcaudit --pubkey auditor.pub
 
-<span class="comment"># Export for external sharing (controlled access)</span>
-amc audit binder export-request --scope workspace --agent my-agent --out review.amcaudit
-amc audit binder export-execute --approval &lt;approvalId&gt;</code></pre>
+<span class="comment"># Prepare a file for somebody outside: sign in as an owner and ask</span>
+amc approvals login --username &lt;owner&gt; --token-file owner.session
+amc audit binder export-request --scope workspace --agent my-agent --out review.amcaudit --session-token-file owner.session
+
+<span class="comment"># Write the file after two other people, one of them an owner, said yes</span>
+amc audit binder export-execute --approval &lt;approvalId&gt; --session-token-file owner.session</code></pre>
 
       <div class="callout callout-green">
         <strong>Every Industry Pack names</strong> a suggested risk level, the rules its area works under and its main risks. Pack content is experimental and AI-drafted, not reviewed by a qualified expert, and not legal advice.

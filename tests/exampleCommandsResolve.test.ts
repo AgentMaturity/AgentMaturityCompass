@@ -115,7 +115,9 @@ function leftOut(required: Record<string, string[]>, text: string): string[] {
   while (names.length > 0 && !(names.join(" ") in required)) names.pop();
   /** The test of an agent stops until it knows which questions to ask. */
   if (names.join(" ") === "assurance run" && !["--all", "--pack", "--demo", "--station-questions"].some((option) => options.includes(option))) return ["--all or --pack"];
-  return (required[names.join(" ")] ?? []).filter((option) => !options.includes(option));
+  /** These act in the name of a signed-in person, and stop until they know who that is. */
+  const signedIn = /^audit (?:binder export-(?:request|execute)|request (?:create|approve))$/.test(names.join(" ")) ? ["--session-token-file"] : [];
+  return [...(required[names.join(" ")] ?? []), ...signedIn].filter((option) => !options.includes(option));
 }
 
 /** In a page and its scripts, a tag or a shown prompt stands where a guide has a back-tick. */
