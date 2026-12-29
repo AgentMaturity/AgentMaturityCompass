@@ -25,9 +25,7 @@ import { registerLintCommands } from "./lint/lintCli.js";
 import { passportBadgeCli } from "./passport/passportCli.js";
 import {
   packInstallCli, packPublishCli,
-  packSearchCli,
-  packInfoCli,
-  packUninstallCli,
+  packSearchCli, packInfoCli, packUninstallCli,
   packListCli,
   packInitCli,
   resolvePackEntryPath,
