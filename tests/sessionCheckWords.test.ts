@@ -28,7 +28,7 @@ vi.mock(import("../src/agent/runReport.js"), async original => ({
   ...await original(),
   verifyAgentRun: io.report
 }));
-vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: vi.fn(), recordNamed: (_workspace: string, typed: string) => typed }));
+vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: vi.fn(), readChats: io.list, recordNamed: (_workspace: string, typed: string) => typed }));
 vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "agent" }));
 vi.mock("../src/session/chatRows.js", async original => ({
   ...await original<object>(),

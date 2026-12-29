@@ -8,18 +8,27 @@ import { withContinuityChatOptions } from "../src/cli/agentLoopContinuityOptions
 import { recordNamed, registerSessionListCommands } from "../src/cli-session-list-commands.js";
 import { registerToldCommands } from "../src/cli-told-commands.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { SessionHistoryRefused } from "../src/session/sessionHistoryReader.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { lockVault } from "../src/vault/vault.js";
 import { chatMarks, markChats } from "../src/studio/nativeTaskLocalData.js";
 import { account, at, browserChat, COMPUTER_ACCOUNT, identity, ownFolder, terminalChat } from "./helpers/keptChats.js";
 
-const chat = vi.hoisted(() => vi.fn());
+const { chat, record } = vi.hoisted(() => ({ chat: vi.fn(), record: { grows: 0 } }));
 vi.mock("../src/setup/nativeInteractiveSession.js", async original => ({ ...await original<typeof import("../src/setup/nativeInteractiveSession.js")>(), runNativeInteractiveSession: chat }));
+// So often somebody else writes while AMC reads.
+vi.mock("../src/session/chatRows.js", async original => {
+  const real = await original<typeof import("../src/session/chatRows.js")>();
+  return { ...real, listChats: (...given: Parameters<typeof real.listChats>) => {
+    if (record.grows > 0) { record.grows -= 1; throw new SessionHistoryRefused("CHANGED", "History or trust changed during loading; quiesce writers and explicitly load a new snapshot."); }
+    return real.listChats(...given);
+  } };
+});
 
 ownFolder();
 const before = process.cwd();
 beforeEach(() => { process.chdir(at.folder); });
-afterEach(() => { process.chdir(before); process.exitCode = undefined; });
+afterEach(() => { process.chdir(before); process.exitCode = undefined; record.grows = 0; });
 
 let answer = "";
 const started: (readonly string[])[] = [];
@@ -74,6 +83,20 @@ it("amc chat and amc told take a chat by the letters in front of it in the list"
   await expect(typed("--session", "twin")).rejects.toThrow("Two chats begin with twin. Type more letters.");
   expect((await amc("told", mine.slice(0, 4))).out).toBe("AMC asked no AI for this question.");
   expect((await amc("told", "zzzz")).out).toContain("AMC does not find this chat.");
+});
+
+it("reads the list again while an answer is being written, and in the end says so in plain words", async () => {
+  const mine = terminalChat(["Write the March invoice"]);
+  record.grows = 2;
+  expect((await amc("sessions", "list")).out).toContain("Write the March invoice");
+  record.grows = 1;
+  expect((await amc("session", "open", mine.slice(0, 4))).starts).toEqual([["chat", "--agent", "default", "--session", mine]]);
+  for (const words of [["sessions", "list"], ["session", "open", mine]]) {
+    record.grows = 99;
+    expect(await amc(...words)).toMatchObject({ failed: true, starts: [], out: "Something was recorded while AMC read. Try this command again." });
+  }
+  record.grows = 99;
+  expect((await amc("sessions", "list", "--chats", "--json")).out, "a program gets the exact reason").toContain("CHANGED: ");
 });
 
 it("puts a chat away, shows it on request, and brings it back", async () => {

@@ -13,6 +13,7 @@ import { resolveAgentId } from "./fleet/paths.js";
 import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, LOCKED, nameStays, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { faultWords } from "./session/recordFaults.js";
+import { SessionHistoryRefused } from "./session/sessionHistoryReader.js";
 import { resumeSession } from "./session/sessionResume.js";
 import { holdsAnswer } from "./setup/nativeChatCopies.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
@@ -78,9 +79,20 @@ export function chatLines(list: ChatList, options: { readonly words?: string; re
     ...list.notes
   ];
 }
+/** While an answer is being written, the record can change under the reader. Then AMC reads it again, a few times. This waits in place, so it is for commands only. */
+export function readChats(workspace: string, agentId: string, json = false): ChatList {
+  for (let again = 4; ; again -= 1) {
+    try { return listChats(workspace, agentId); }
+    catch (error) {
+      if (!(error instanceof SessionHistoryRefused) || error.code !== "CHANGED") throw error;
+      if (again === 0) throw json ? error : new Error("Something was recorded while AMC read. Try this command again.", { cause: error });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
+}
 /** The chats, or null when the record of the folder does not check out and AMC said so. A program (`json`) gets the exact reason as an error. */
 export function chatsOrWhy(workspace: string, agentId: string, json = false): ChatList | null {
-  try { return listChats(workspace, agentId); }
+  try { return readChats(workspace, agentId, json); }
   catch (error) {
     if (json || !(error instanceof NoChatList)) throw error;
     console.error(chalk.red("AMC cannot show your chats, because the record of this folder does not check out."));
@@ -104,7 +116,7 @@ export async function openVaultForChats(workspace: string, ask = process.stdout.
 /** The record of a chat that the person names as in the list, for example by its first letters. Letters of two chats are refused. Anything else stays as it was typed. */
 export function recordNamed(workspace: string, typed: string, agent?: string): string {
   if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(typed)) return typed;
-  try { return chatBy(listChats(workspace, resolveAgentId(workspace, agent)).rows, typed).sessionId ?? typed; }
+  try { return chatBy(readChats(workspace, resolveAgentId(workspace, agent)).rows, typed).sessionId ?? typed; }
   catch (error) {
     if ((error as { code?: unknown }).code === "NATIVE_CHAT_AMBIGUOUS") throw error;
     return typed;

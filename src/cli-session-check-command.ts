@@ -6,10 +6,10 @@ import { join } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
 import { UNANCHORED_ERASURE, otherSessionOpen, soundBesideOpenSessions, targetSessionOpen, verifyAgentRun, waitingSessions, type AgentRunVerification } from "./agent/runReport.js";
-import { openVaultForChats } from "./cli-session-list-commands.js";
+import { openVaultForChats, readChats } from "./cli-session-list-commands.js";
 import { agentRunExitCode, trustFromFlags } from "./cli-trust-flags.js";
 import { resolveAgentId } from "./fleet/paths.js";
-import { assertChatPerson, chatBy, chatNames, listChats, NoChatList, type ChatRow } from "./session/chatRows.js";
+import { assertChatPerson, chatBy, chatNames, NoChatList, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { VERIFIED_WITH_QUARANTINE } from "./session/sessionOrphanDisposition.js";
 import { KEYS_CLOSED_FINDING } from "./ledger/sessionVerification.js";
 import { anchorNeedsPerson } from "./session/ledgerHeadAnchor.js";
@@ -125,7 +125,7 @@ function checkWords(chat: string, checked: Checked): CheckWords {
 }
 
 /** `amc review` names its record below the remarks. A review is no chat, so it stands in no list and is found by its number only. */
-function reviewBy(history: ReturnType<typeof listChats>["history"], typed: string | undefined): string | undefined {
+function reviewBy(history: ChatList["history"], typed: string | undefined): string | undefined {
   if (typed === undefined || !/^[0-9a-f][0-9a-f-]{7,}$/i.test(typed.trim())) return undefined;
   const found = history.events.filter(row => row.event_type === "session/open" && row.session_id.startsWith(typed.trim().toLowerCase()) && row.meta_json.includes(REVIEW_CASEBOOK));
   return found.length === 1 ? found[0]!.session_id : undefined;
@@ -145,7 +145,7 @@ export function registerSessionCheckCommand(session: Command): void {
         // A chat gives its passphrase to this check in the environment. The checks open the words with it one by one; opened once, the verdict knows it too.
         const given = vaultExists(workspace) && !vaultStatus(workspace).unlocked ? vaultPassphraseFromEnv() : null;
         if (given !== null && vaultOpensWith(workspace, given)) unlockVault(workspace, given);
-        const { rows, history } = listChats(workspace, resolveAgentId(workspace, agent)), review = reviewBy(history, typed);
+        const { rows, history } = readChats(workspace, resolveAgentId(workspace, agent)), review = reviewBy(history, typed);
         const row = review !== undefined ? { sessionId: review } : chatAsked(rows, typed);
         if (row === undefined) throw new Error(NO_CHAT);
         const id = row.sessionId, what = "name" in row ? chatName(row) : "the review";
