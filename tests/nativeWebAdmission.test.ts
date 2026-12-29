@@ -1,3 +1,8 @@
+import * as setupPlans from "../src/a4/planTools.js";
+import * as search from "../src/tools/webSearchService.js";
+import * as rules from "../src/governor/yesOutcomes.js";
+import { webOptions } from "../src/studio/nativeWeb.js";
+import { realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,4 +61,46 @@ test("options and service enforce account, company, and current house rules", as
     expect(await web()).toMatchObject({ available: false, message: expect.stringContaining("regulated project") });
     await expect(service.start(actor, start)).rejects.toMatchObject({ code: "NATIVE_WEB_BLOCKED" });
   } finally { await service.close(); }
+});
+
+const member = { principalId: "session:LOCAL_USER:owner", agentId: "desk", demo: false };
+const choices = [
+  { id: "stub", model: "fixed", local: true, credential: null },
+  { id: "gemini", model: "required", local: false, credential: null },
+  { id: "anthropic", model: "required", local: false, credential: { ref: "fixture", configured: true, source: "file" } }
+] as const;
+
+test.each([true, false])("Setup explains a chat without web search first, signed in: %s", signed => {
+  const plan = vi.spyOn(setupPlans, "planTools").mockReturnValue(["fs.read"]);
+  const state = vi.spyOn(search, "searchState");
+  const workspace = process.env.AMC_HOME!;
+  const options = webOptions(workspace, signed ? member : { ...member, thisComputer: true }, choices, true);
+  expect(plan).toHaveBeenCalledWith(workspace, "desk");
+  expect(state).not.toHaveBeenCalled();
+  for (const option of options) expect(option.web).toEqual({ available: false,
+    message: "The Setup of this agent does not name web search. Its chats do without it." });
+});
+
+test("an unreadable Setup gives every AI the same reason to leave the web off", () => {
+  vi.spyOn(setupPlans, "planTools").mockImplementation(() => { throw new Error("Cannot verify"); });
+  for (const option of webOptions(process.env.AMC_HOME!, member, choices, true)) {
+    expect(option.web).toEqual({ available: false, message: "AMC could not check the rules here, so web search is off." });
+  }
+});
+
+test.each([false, true])("Setup allows search at an AI company and through a workspace service when present: %s", present => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "web-plan-")));
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated", actionPolicy: false });
+  vi.spyOn(setupPlans, "planTools").mockReturnValue(["web_search"]);
+  if (present) {
+    vi.spyOn(search, "searchState").mockReturnValue({ address: "https://search.example.org", company: null, problem: "" });
+    vi.spyOn(rules, "kindOutcomes").mockReturnValue([{ actionClass: "NETWORK_EXTERNAL", outcome: "runs", afterYes: "runs",
+      reasons: [], peopleNeeded: null, peopleHere: null, tools: ["web_search"], sentence: "Yes" }]);
+  }
+  const [practice, external, company] = webOptions(workspace, member, choices, true);
+  expect(practice?.web?.available).toBe(false);
+  expect(company?.web).toMatchObject({ available: true, message: expect.stringContaining("Anthropic") });
+  expect(external?.web).toMatchObject(present ? { available: true, service: true, message: expect.stringContaining("search.example.org") }
+    : { available: false, message: expect.stringContaining(search.NO_SERVICE) });
 });

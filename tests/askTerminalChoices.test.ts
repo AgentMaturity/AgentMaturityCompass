@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import * as setupPlans from "../src/a4/planTools.js";
+import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
 import { afterEach, beforeEach, test, expect, vi } from "vitest";
@@ -62,7 +64,7 @@ vi.mock("../src/cli-agent-commands.js", async original => ({ ...await original<o
       .command("agent-loop")
       .command("run [args...]")
       .allowUnknownOption()
-      .action(() => io.loop(stream))
+      .action((args: string[]) => io.loop(stream, args))
 }));
 vi.mock("../src/cli/agentLoopOutputOptions.js", async original => ({ ...await original<object>(),
   readHeadlessPrompt: io.input,
@@ -98,7 +100,8 @@ let root: string;
 const host = { write: vi.fn(), exit: vi.fn(), readStdin: vi.fn(), setUp: vi.fn(), error: vi.fn() };
 const code = process.exitCode;
 beforeEach(() => {
-  root = mkdtempSync(join(process.env.AMC_HOME!, "ask-"));
+  root = realpathSync(mkdtempSync(join(process.env.AMC_HOME!, "ask-")));
+  writeFileSync(join(root, "diagram.png"), Buffer.from(IMAGE_PNG_BASE64, "base64"));
   mkdirSync(join(root, ".amc"));
   vi.resetAllMocks();
   vi.spyOn(process, "cwd").mockReturnValue(root);
@@ -106,7 +109,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
   io.operator.mockReturnValue({ ok: false });
   io.vault.mockReturnValue({ unlocked: true });
-  io.find.mockResolvedValue({ provider: "local", model: "model" });
+  io.find.mockResolvedValue({ provider: "anthropic", model: "model" });
   io.input.mockResolvedValue("why");
 });
 afterEach(() => {
@@ -222,4 +225,18 @@ test("the first-use guide explains a refused agent key without suggesting a new 
     "shop",
     expect.objectContaining({ credentialRef: "AGENT_KEY", baseUrl: "https://firm.example" })
   );
+});
+
+test.each([{ tools: [], expected: ["--tools", "none"] },
+  { tools: ["fs.read"], expected: ["--tools", "workspace", "--approval-mode", "plan"] }])("amc ask takes its default from the agent's Setup $tools", async ({ tools, expected }) => {
+  const plan = vi.spyOn(setupPlans, "planTools").mockReturnValue(tools);
+  io.loop.mockImplementationOnce((stream: AgentLoopCliIo) => stream.log(JSON.stringify({ type: "result", exitCode: 0 })));
+  await runAsk(["why"], {}, host);
+  expect(host.exit).toHaveBeenCalledWith(0);
+  expect(plan).toHaveBeenCalledWith(root, "shop");
+  expect(io.loop).toHaveBeenCalledTimes(1);
+  const args: string[] = io.loop.mock.calls[0]![1];
+  const offset = args.indexOf("--tools");
+  expect(args.slice(offset, offset + expected.length)).toEqual(expected);
+  expect(args.filter(arg => arg === "--tools")).toHaveLength(1);
 });

@@ -1,3 +1,8 @@
+import * as setupPlans from "../src/a4/planTools.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initBudgets } from "../src/budgets/budgets.js";
+import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -322,3 +327,36 @@ test("ending a permission requires a pending permission and leaves a running cha
   expect(view.pausedByPerson).toBeUndefined();
   expect(closed).toEqual([false]);
 }, 60_000);
+
+const person = { ...me, pageChat: true } as const;
+async function folderRequest() {
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY" }, { name: "glob", actionClass: "READ_ONLY" }
+  ] } });
+  initBudgets(workspace, "default");
+  initApprovalPolicy(workspace);
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  const { scope } = await service.configuration(person);
+  expect(scope.ready).toBe(true);
+  expect(scope.tools.map(({ name }) => name).sort()).toEqual(["fs.read", "glob"]);
+  return { ...request(), tools: "workspace" as const, toolsDigest: scope.digest! };
+}
+
+test.each([
+  { planned: ["fs.read"], choice: { toolNames: ["glob"] }, code: "NATIVE_SCOPE_CHANGED" },
+  { planned: [], choice: {}, code: "NATIVE_TOOLS_NOT_READY" },
+  { planned: ["fs.read"], choice: { mcp: ["user:calendar"] }, code: "NATIVE_PLAN_TOOLS" }
+])("Studio refuses a start outside the current Setup with $code", async ({ planned, choice, code }) => {
+  const start = await folderRequest();
+  vi.spyOn(setupPlans, "planTools").mockReturnValue(planned);
+  await expect(service.start(person, { ...start, ...choice })).rejects.toMatchObject({ statusCode: 409, code });
+  expect(AMCNativeClient.start).not.toHaveBeenCalled();
+});
+
+test("a copy under today's rules gets just the tools in the new Setup", async () => {
+  const parent = await service.start(person, await folderRequest());
+  await vi.waitFor(() => expect(service.poll(person, parent.taskId).task.state).toBe("idle"));
+  vi.spyOn(setupPlans, "planTools").mockReturnValue(["fs.read"]);
+  const copy = await service.fork(person, parent.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, whole: true, newTools: true });
+  expect(copy).toMatchObject({ forkedFrom: parent.taskId, tools: "workspace", toolNames: ["fs.read"] });
+});

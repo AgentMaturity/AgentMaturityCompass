@@ -1,3 +1,4 @@
+import * as setupPlans from "../src/a4/planTools.js";
 import { join } from "node:path";
 import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
@@ -156,4 +157,49 @@ test("two routes to one AI company count once in Vault", async () => {
   data.vault.mockReturnValue({ exists: true, unlocked: true });
   data.ais.mockReturnValue(["openai", "openai-responses"]);
   expect(await readVault(look())).toMatchObject({ brief: "1 AI key", facts: expect.arrayContaining([{ label: "Saved AI keys", value: "1 (openai)" }]) });
+});
+
+test.each(["built", "reviewed", "completion_approved"])("the project card counts a %s Setup separately from work still waiting", step => {
+  const row = { stage: "assemble", name: "Letters", project_id: "a", step, deployed_release_id: null } as A4ProjectRow;
+  const report = { ...look(), projects: () => [row] };
+  expect(readA4(report)).toMatchObject({ state: "good", brief: "1 set up", facts: [{ label: "Letters", value: "Set up" }, { label: "Finished", value: "0" }] });
+  expect(readA4({ ...report, sees: "counts" }).facts).toEqual([{ label: "Set up", value: "1" }, { label: "In the making", value: "0" }, { label: "Finished", value: "0" }]);
+});
+
+test.each(["all", "counts"] as const)("the rules card describes Setup with %s access", sees => {
+  const plan = vi.spyOn(setupPlans, "planTools").mockReturnValue(["fs.read"]);
+  data.own.mockReturnValue({ state: "none" });
+  data.rules.mockReturnValue({ rows: [{ on: true, sentence: "Yes, without a question", title: "Read" }] });
+  const projects = vi.fn(() => [{ agent_id: "desk", stage: "assemble", project_id: "p&1" } as A4ProjectRow]);
+  try {
+    const report = readEnforce({ ...look(), projects, sees, stopped: () => false, week: () => new Map() });
+    expect(report.facts[0]).toEqual({ label: "Its tools", value: "Read files" });
+    expect(plan).toHaveBeenCalledWith(at.project, "desk");
+    if (sees === "all") expect(report.steps[0]?.page).toBe("./a4Project?project=p%261");
+    else {
+      expect(projects).not.toHaveBeenCalled();
+      expect(report.steps.map(step => step.page)).toEqual(["./ai-rules"]);
+    }
+  } finally { plan.mockRestore(); }
+});
+
+test("the project card points to the next job before agents already set up", () => {
+  const built = { name: "Letters", stage: "assemble", step: "built", deployed_release_id: null, updated_ts: 3 } as A4ProjectRow;
+  const next: A4ProjectRow = { ...built, name: "Invoices", project_id: "open", step: "asked", updated_ts: 1 };
+  const card = readA4({ ...look(), projects: () => [built, next, { ...next, stage: "retired" }, { ...built, deployed_release_id: "live" }] });
+  expect(card.brief).toBe("1 in the making");
+  expect(card.facts.map(fact => fact.label)).toEqual(["Invoices", "Letters", "Finished"]);
+  expect(card.steps[0]?.page).toBe("./a4Project?project=open");
+});
+
+test("the rules card explains an advice-only agent and its stricter rules", () => {
+  const plan = vi.spyOn(setupPlans, "planTools").mockReturnValue([]);
+  data.rules.mockReturnValue({ rows: [{ on: true, sentence: "Yes, without a question", title: "Read" }] });
+  data.own.mockReturnValue({ state: "verified" });
+  try {
+    const card = readEnforce({ ...look(), projects: () => [], stopped: () => false, week: () => null });
+    expect(card.brief).toBe("Uses no tools");
+    expect(card.says).toContain("It gives advice only.");
+    expect(card.facts).toEqual([{ label: "Stricter rules of its own", value: "Yes" }, { label: "Refused in the last 7 days", value: "0 steps" }]);
+  } finally { plan.mockRestore(); }
 });

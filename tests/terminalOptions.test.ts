@@ -1,3 +1,4 @@
+import * as setupPlans from "../src/a4/planTools.js";
 import { Command } from "commander";
 import { afterEach, expect, test, vi } from "vitest";
 import { onlyTools } from "../src/cli/onlyTools.js";
@@ -131,4 +132,28 @@ test("a copy never prompts a pipe or asks twice when a file supplies its passwor
     if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
     else Reflect.deleteProperty(process.stdin, "isTTY");
   }
+});
+
+const deskRun = { agentId: "desk", toolMode: "workspace", preset: false, delegate: false, mcp: false, code: false };
+
+test.each([undefined, "fs.read"])("the terminal keeps the signed Setup choice with --only-tools %s", written => {
+  const plan = vi.spyOn(setupPlans, "planTools").mockReturnValue(["fs.read", "grep"]);
+  io.snapshot.mockReturnValue({ signatureValid: true, digestSha256: "signed" });
+  expect(onlyTools(root, written, deskRun)).toEqual({ names: ["fs.read"], digest: "signed" });
+  expect(plan).toHaveBeenCalledWith(root, "desk");
+});
+
+test("the terminal names the choice outside Setup and lists what this chat can have", () => {
+  vi.spyOn(setupPlans, "planTools").mockReturnValue(["fs.read"]);
+  io.snapshot.mockReturnValue({ signatureValid: true, digestSha256: "signed" });
+  expect(onlyTools(root, "bash", deskRun)).toBe("The Setup of this agent does not name bash. This chat can have: fs.read.");
+});
+
+test.each([{ names: [], why: "advice only" }, { names: ["grep"], why: "This folder offers none" }])("the terminal offers a chat without tools for $why", ({ names, why }) => {
+  vi.spyOn(setupPlans, "planTools").mockReturnValue(names);
+  io.snapshot.mockReturnValue({ signatureValid: true, digestSha256: "signed" });
+  const message = onlyTools(root, undefined, deskRun);
+  expect(message).toContain(why);
+  expect(message).toContain("Use --tools none.");
+  expect(onlyTools(root, undefined, { ...deskRun, toolMode: "none" })).toBeUndefined();
 });
