@@ -1,5 +1,5 @@
 // Questions for the three later parts. Only a confirmed paper contributes values to a write.
-import { choiceLabel, labelFor, missingToolMessage, toolLimits, toolWords, validToolAnswer } from "../a4Choices.js";
+import { choiceLabel, inRow, labelFor, missingToolMessage, toolLimits, toolWords, validToolAnswer } from "../a4Choices.js";
 import { companyOf, madeUp, modelOf, nameOf, ordered, PROGRAMS, recall } from "../chat/ais.js";
 import { html } from "../look/html.js";
 import { aiWords } from "./needs.js";
@@ -41,9 +41,11 @@ const acting = values => values.autonomy === "act_with_approval";
 const actions = { READ_ONLY: "Read only", WRITE_LOW: "Make small changes", WRITE_HIGH: "Make important changes",
   DEPLOY: "Put changes into use", SECURITY: "Change security settings", FINANCIAL: "Handle money",
   NETWORK_EXTERNAL: "Contact other services", DATA_EXPORT: "Send data out", IDENTITY: "Manage accounts" };
+/** "It must never send anything itself." is no work. It stands in the Job already, among what the agent never does. */
+const FORBIDS = /^((it|you|they|please|and|but|(the|this|my|our) \w+)\s+)*(never|nobody|no one|(must|may|can|should|shall|will|do|does|is|are)\s*(never|not|n['’]t)|(ca|wo)n['’]t)\b/i;
 function setup({ job = {}, values, options, scope, providers, start }) {
   const goals = list(job.goals);
-  const work = (goals.length ? goals : list(job.problem ?? job.job)).flatMap(g => g.split(/(?<=[.!?])\s+/));
+  const work = (goals.length ? goals : list(job.problem ?? job.job)).flatMap(g => g.split(/(?<=[.!?])\s+/)).filter(sentence => !FORBIDS.test(sentence));
   const tools = scope?.ready && Array.isArray(scope.tools) ? [...scope.tools].sort((a, b) => Number(b.actionClass === "READ_ONLY") - Number(a.actionClass === "READ_ONLY")) : [];
   const paths = options.choices?.assemble?.path ?? [];
   const act = acting(values);
@@ -185,7 +187,7 @@ export function papers(state) {
       : q.id === "autonomy" && acting(v) ? name(v.autonomy) + " · AMC, on this computer"
       : q.id === "leaseScopes" ? name(list(v[q.id]).join(","))
         : q.id === "modelAllowlist" ? [list(v.modelAllowlist).join(", "), "Test: " + list(v.stagingRoutes).join(", "), "Live: " + list(v.productionRoutes).join(", ")].join(" · ")
-          : list(v[q.id]).map(name).join(", ");
+          : inRow(list(v[q.id]).map(name));
     return [q.id, complete(q, v) ? text : ""];
   }));
 }

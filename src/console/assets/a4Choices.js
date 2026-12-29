@@ -184,12 +184,16 @@ export function choiceField(ctx, question, answer, label) {
 }
 
 /** Show the actual saved answer in ordinary language without changing its provenance or the stored value. */
+/** Several answers in one line: whole sentences keep their dots, everything else gets commas. */
+export const inRow = (values) => (values.some(value => /[.!?]$/.test(value))
+  ? values.map(value => (/[.!?]$/.test(value) ? value : value + ".")).join(" ") : values.join(", "));
+
 export function answerSummary(ctx, answer) {
   if (answer.value == null) return "No answer yet";
   const question = ctx.questions.find(row => row.id === answer.questionId);
   const spec = question && choices(ctx, question);
   if (spec && canDisplay(answer, spec)) return entries(answer.value).map(value => choiceLabel(question.id, value)).join(", ");
-  if (Array.isArray(answer.value) && answer.value.every(value => typeof value === "string")) return answer.value.join(", ");
+  if (Array.isArray(answer.value) && answer.value.every(value => typeof value === "string")) return inRow(answer.value);
   return shown(answer.value);
 }
 

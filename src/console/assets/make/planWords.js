@@ -4,7 +4,7 @@ import { clock, day as date } from "../look/dates.js";
 import { STAGE_SHORT as QUARTERS, itemTitle } from "../a4Plain.js";
 import { filesChanged, missingText } from "./partQuestions.js";
 import { retryMove } from "../a4PlanStep.js";
-import { answerSummary, choiceLabel, labelFor } from "../a4Choices.js";
+import { answerSummary, choiceLabel, inRow, labelFor } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
 import { FIELDS, fieldName, isStrict } from "./answers.js";
 import { aiWords, listed } from "./needs.js";
@@ -65,7 +65,7 @@ const SPOKEN = {
 export function answerWords(row, ctx = {}) {
   if (row.value != null && Object.hasOwn(SPOKEN, row.questionId)) return SPOKEN[row.questionId](row.value) || "none";
   if (list(ctx.questions).some(({ id }) => id === row.questionId)) return answerSummary({ ...ctx, answers: list(ctx.answers) }, row) || "none";
-  return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? row.value.join(", ") || "none" : answerText([row], row.questionId);
+  return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? inRow(row.value.map(String)) || "none" : answerText([row], row.questionId);
 }
 export const answerOf = (ctx, id) => list(ctx.answers).find((row) => row.questionId === id)?.value;
 export const UNWRITTEN = ["asked", "understood", "explained"];

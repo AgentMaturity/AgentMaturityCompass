@@ -4,7 +4,7 @@ import { planDecision, planStep } from "../a4PlanStep.js";
 import { startSwitch, switchActs } from "./switchBox.js";
 import { aiPaper } from "./switchView.js";
 import { onYourOwn, others, safetyWords } from "../a4Plain.js";
-import { ASKS, toolsInWords } from "../a4Choices.js";
+import { ASKS, inRow, toolsInWords } from "../a4Choices.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { chatWith } from "../home/facts.js";
 import { html } from "../look/html.js";
@@ -15,7 +15,7 @@ import { slip } from "../people/forms.js";
 import { chatRole } from "../self/facts.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
 import { originOf } from "./chatBrief.js";
-import { backTo, briefAddress, lead } from "./briefView.js";
+import { backTo, briefAddress, lead, sayWhy } from "./briefView.js";
 import { listed, named } from "./needs.js";
 import { CHAINS, KNOWN, QUARTERS, UNWRITTEN, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, heldBack, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, outOfDate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan, whoReads } from "./planWords.js";
 import { pic } from "./pics.js";
@@ -35,14 +35,21 @@ const MARK = html`<svg class="m-logo" viewBox="0 0 24 24" width="26" height="26"
 const says = (who, title, text) => html`<section class="m-says"><span class="m-who">${who ? face(who, 32) : MARK}</span><div><h3>${title}</h3><p dir="auto">${text}</p></div></section>`;
 const part = (label, value) => value && html`<i>${label}</i> ${value.replace(/[.\s]+$/, "")}. `;
 const small = (value) => (value ? value[0].toLowerCase() + value.slice(1) : "");
+/** A name keeps its capital, "My team" does not. */
+const whom = (value) => (/^(only|my|our|the|an?|people|every|everybody|all|each|some|any|no)\b/i.test(value) ? small(value) : value);
+/** Several answers as the end of one sentence: "it names the file it comes from and it says what it does not know". */
+const joined = (values, last = "and") => {
+  const all = values.map((value) => value.trim().replace(/[.\s]+$/, "")).filter(Boolean);
+  return all.length > 1 && all.some((value) => value.includes(` ${last} `)) ? `${all.slice(0, -1).join(", ")}, ${last} ${all.at(-1)}` : listed(all, last);
+};
 
 /** Everything the person confirms with the next press stands here, also what an older page or a command wrote. */
 function said(ctx) {
-  const { answers: a, rules } = answersFromPlan(list(ctx.answers)), older = !String(answerOf(ctx, "constraints")).includes("It may read "), more = (id) => list([answerOf(ctx, id)].flat()).filter((value) => value && value !== a.job).join(", ");
-  return html`${part("Its job:", a.job)}${part("The problem:", more("problem"))}${part("Its goals:", more("goals"))}${part("Today:", more("currentWorkflow"))}${
-    part("Its field:", fieldOf(ctx).join(", "))}${!older && part("It may read", a.read[0] === NOTHING ? "nothing yet" : a.read.join(", "))}${
-    part("Its answers go to", small(a.readers.split("\n").join(", ")))}${part("It must never", a.never.map(small).join(", "))}${
-    part("It must respect:", (older ? a.read : rules).join(", "))}${part("An answer is good when", small(a.good.split("\n").join(", ")))}`;
+  const { answers: a, rules } = answersFromPlan(list(ctx.answers)), older = !String(answerOf(ctx, "constraints")).includes("It may read "), more = (id) => list([answerOf(ctx, id)].flat()).filter((value) => value && value !== a.job), all = (id) => inRow(more(id));
+  return html`${part("Its job:", a.job)}${part("The problem:", all("problem"))}${part("Its goals:", all("goals"))}${part("Today:", all("currentWorkflow"))}${
+    part("Its field:", joined(fieldOf(ctx)))}${!older && part("It may read", a.read[0] === NOTHING ? "nothing yet" : joined(a.read))}${
+    part("Its answers go to", joined(a.readers.split("\n").map(whom)))}${part("It must never", joined(a.never.map(small), "or"))}${
+    part("It must respect:", inRow(older ? a.read : rules))}${part("An answer is good when", joined(a.good.split("\n").map(small)))}`;
 }
 function marked(ctx, at, words, { live, ok, now }) {
   const cls = `m-hot${ok[at] ? " m-ok" : ""}${words.gap && !ok[at] ? " m-gap" : ""}`;
@@ -128,10 +135,10 @@ function check(ctx, state) {
   if (at === 1) return isStrict(risk) && !alone && !ctx.agentKnown ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
     : question("Who approves?", alone ? `You are the only person here, so you may approve this plan yourself. The record shows that. ${onYourOwn(ctx.project.gateRules)}`
       : ctx.agentKnown ? KNOWN : "Somebody else in this workspace reads each part and decides.", "", right(1));
-  if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
+  if (places.length && !state.change) return question(`Does it work in ${listed(places.map(placeName))}?`, "The place decides which laws count.", "", right(2));
   const known = list(ctx.options?.catalogTerms?.jurisdictions);
   return question("Where does it work?", "AMC does not know this. The place decides which laws count.", html`${pills("m-land", known.map((id) => [id, bare(placeName(id))]), state.lands ?? places)}
-    <p class="tiny">AMC has law texts for these places only. For any other place it checks none.</p>`,
+    <p class="tiny">AMC has law texts for these places only. For any other place it checks none.</p>${sayWhy(state)}`,
   html`${btn("Save the place", { act: "m-saveland", go: true })}${btn("I do not know yet", { act: "m-noland", quiet: true })}`);
 }
 function rulesOf(ctx) {
@@ -340,7 +347,7 @@ export function dress(ctx, pieces) {
 }
 /** Draws the first part again from the last answers of the server, after a press that sends nothing. */
 function again(patch = {}) {
-  checks = { ...checks, ...patch };
+  checks = { ...checks, hint: "", ...patch };
   const top = document.querySelector(".m-top");
   if (!top || !last) return;
   const active = document.activeElement?.dataset?.act;
@@ -410,9 +417,9 @@ export const planActs = {
     const chosen = checks.lands ?? list(answerOf(last.ctx, "markets"));
     again({ lands: chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id] });
   },
-  "m-saveland"(_value, _button, api) {
+  "m-saveland"() {
     const chosen = checks.lands ?? list(answerOf(last.ctx, "markets"));
-    if (!chosen.length) return api.toast("Choose a place first.");
+    if (!chosen.length) return again({ hint: "Choose a place first." });
     checks = { ...checks, seen: tick(2, placesOf(chosen)), later: false, at: null, change: false, lands: undefined };
     send({ answers: landAnswers(last.ctx, chosen) });
   },
