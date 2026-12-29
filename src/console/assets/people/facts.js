@@ -28,9 +28,9 @@ export const where = host => !host ? "AMC cannot tell where this person can sign
   : ["127.0.0.1", "localhost", "::1"].includes(host) ? "On this computer, sign out from the menu behind your picture. Then sign in as the other person."
   : "Give them the sign-in address. Check that it opens on their computer.";
 
-/** The sign-in addresses for another computer. They work only while an owner lets its network in: `data` is what Settings knows about it. */
-export const addresses = ({ networks, chosen, now, waits }) => !now.on || waits ? [] :
-  networks.filter(({ cidr }) => chosen.includes(cidr)).map(({ address }) => `http://${address}:${now.port}/console/login`);
+/** The addresses of a page for another computer. They work only while an owner lets its network in: `data` is what Settings knows about it. */
+export const addresses = ({ networks, chosen, now, waits }, page = "/console/login") => !now.on || waits ? [] :
+  networks.filter(({ cidr }) => chosen.includes(cidr)).map(({ address }) => `http://${address}:${now.port}${page}`);
 
 // Discard the short tail so each character has the same chance.
 export function password() {

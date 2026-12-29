@@ -15,6 +15,11 @@ export function forAgents(items = []) {
     ${open && html`<p>Not finished yet: <strong>${open}</strong>. The next yes there comes from somebody else. AMC asks again where a question is open now.</p>`}`;
 }
 
+/** What each role may do. */
+const MAY = { OWNER: "Changes rules and accounts.", OPERATOR: "Chats with AIs and gives agents work.", APPROVER: "Says yes or no to plans and changes.", AUDITOR: "Reads records and checks the rules.", VIEWER: "Reads the pages. Changes nothing." };
+const INVITED = [["approver", "one", "Approver", MAY.APPROVER], ["operator", "operator", "Operator", MAY.OPERATOR], ["auditor", "audit", "Auditor", MAY.AUDITOR],
+  ["both", "both", "Approver and auditor", "Can also check the rules."], ["viewer", "look", "Viewer", MAY.VIEWER]];
+
 const older = "Every AMC that opens this folder must have this version. An older one drops the day when it saves the list of accounts.";
 const day = (label, { value, required } = {}) => html`<label>${label}<input id="yDay" name="until" type="date" min="${fieldDay(Date.now())}" max="${inAYear()}" ${value && html`value="${value}"`} ${required && html`required`}></label>`;
 const lastDay = html`${day("Last day of this account (optional)")}<small>The account ends by itself at the end of that day. ${older}</small>`;
@@ -25,17 +30,9 @@ export function invite() {
     <input id="yName" name="display" autocomplete="off" maxlength="128" autofocus></label>
     <small>AMC saves this name for signatures. Leave it blank to let them set it once.</small>
     <label>Name for signing in<input id="yLogin" name="username" autocomplete="off" maxlength="64"></label>
-    <fieldset><legend>What may this person do?</legend>
-    <label class="y-pick"><input type="radio" id="approver" name="role" value="one" checked><span><strong>Approver</strong>
-    <small>Says yes or no to plans and changes.</small></span></label>
-    <label class="y-pick"><input type="radio" id="operator" name="role" value="operator"><span><strong>Operator</strong>
-    <small>Chats with AIs and gives agents work.</small></span></label>
-    <label class="y-pick"><input type="radio" id="auditor" name="role" value="audit"><span><strong>Auditor</strong>
-    <small>Reads records and checks the rules.</small></span></label>
-    <label class="y-pick"><input type="radio" id="both" name="role" value="both"><span><strong>Approver and auditor</strong>
-    <small>Can also check the rules.</small></span></label>
-    <label class="y-pick"><input type="radio" id="viewer" name="role" value="look"><span><strong>Viewer</strong>
-    <small>Reads the pages. Changes nothing.</small></span></label></fieldset>${lastDay}${warning}
+    <fieldset><legend>What may this person do?</legend>${INVITED.map(([id, value, title, text]) => html`
+    <label class="y-pick"><input type="radio" id="${id}" name="role" value="${value}" ${id === "approver" && html`checked`}><span><strong>${title}</strong>
+    <small>${text}</small></span></label>`)}</fieldset>${lastDay}${warning}
     ${submit("Make the first password")}</form>`;
 }
 
@@ -43,10 +40,10 @@ const copied = (address) => html`<p><code>${address}</code></p>${btn("Copy the a
 // In a tab of its own: the first password stands here only now.
 const settings = (words) => html` <a class="link" href="./settings#devices" target="_blank" rel="noopener">${words}</a>`;
 
-/** `devices`: who reaches this AMC from another computer, as Settings knows it. Null where AMC does not say it: only its own computer may ask. `address`: the sign-in page as this window reaches it. */
+/** `devices`: who reaches this AMC from another computer, as Settings knows it. Null where AMC does not say it: only its own computer may ask. `address`: the sign-in page, or the page that waits behind it, as this window reaches it. */
 export function instructions(devices, address) {
   if (devices === undefined) return html`<p>Checking the address…</p>`;
-  const { hostname } = new URL(address), here = ["127.0.0.1", "localhost", "[::1]"].includes(hostname), far = devices ? addresses(devices) : [];
+  const { hostname, pathname, search } = new URL(address), here = ["127.0.0.1", "localhost", "[::1]"].includes(hostname), far = devices ? addresses(devices, pathname + search) : [];
   return html`<p>${where(here ? "localhost" : hostname)}</p>${!here && copied(address)}
     ${far.length > 0 ? html`<p>On another computer in your network they open this address. The way is not encrypted.</p>${far.map(copied)}
       ${devices.now.pairing && html`<p>A new device needs a code once.${settings("Make a code in Settings")}</p>`}`
@@ -121,7 +118,7 @@ export function ends(p) {
     <div class="actions"><button type="submit" class="btn go">Save the day</button>${p.endsTs && btn("Take the day off", { act: "endsNever", val: name })}${close("Not now")}</div></form>`;
 }
 
-const RIGHTS = [["APPROVER", "Approver", "Says yes or no to plans and changes."], ["AUDITOR", "Auditor", "Reads records and checks the rules."], ["APPROVER,AUDITOR", "Approver and auditor", "Can also check the rules."]];
+const RIGHTS = [["APPROVER", "Approver", MAY.APPROVER], ["AUDITOR", "Auditor", MAY.AUDITOR], ["APPROVER,AUDITOR", "Approver and auditor", "Can also check the rules."]];
 /** `others`: the active people who are no owners, because an owner has these rights already. */
 export function answers(p, others) {
   const name = p.username, may = role => p.roles.includes(role), first = may("AUDITOR") ? may("APPROVER") ? 2 : 1 : 0;
@@ -142,8 +139,8 @@ export function editRoles(user) {
     <label>First password (at least 12 characters)<input id="addPass" name="password" type="password" required minlength="12" autocomplete="new-password"></label>
     <small>At the first sign-in they choose one of their own.</small>${warning}`}
     <fieldset><legend>Choose all the roles this person will have</legend>
-    ${["OWNER","OPERATOR","APPROVER","AUDITOR","VIEWER"].map(role => html`<label class="y-pick">
-    <input type="checkbox" id="role-${role}" name="roles" value="${role}" ${(user?.roles ?? ["VIEWER"]).includes(role) && html`checked`}>${rolesOf([role])}</label>`)}</fieldset>${!user && lastDay}
-    <p>An owner can change rules and accounts. A second owner needs a step in the terminal to link a phone.</p>
+    ${Object.entries(MAY).map(([role, text]) => html`<label class="y-pick">
+    <input type="checkbox" id="role-${role}" name="roles" value="${role}" ${(user?.roles ?? ["VIEWER"]).includes(role) && html`checked`}><span><strong>${rolesOf([role])}</strong><small>${text}</small></span></label>`)}</fieldset>${!user && lastDay}
+    <p>A second owner needs a step in the terminal to link a phone.</p>
     ${submit("Review")}</form>`;
 }

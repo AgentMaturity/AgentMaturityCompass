@@ -1,17 +1,18 @@
 // The plan of an agent as a paper with one question beside it. a4.js reads, sends and draws again. It calls `dress` with
 // what it knows, and puts the result in place of its own first panel. The job checks stay local until one confirmation records them.
 import { planDecision, planStep } from "../a4PlanStep.js";
+import { apiNativeRequest } from "../api.js";
 import { startSwitch, switchActs } from "./switchBox.js";
 import { aiPaper } from "./switchView.js";
 import { onYourOwn, others, safetyWords } from "../a4Plain.js";
 import { ASKS, inRow, toolsInWords } from "../a4Choices.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { chatWith } from "../home/facts.js";
-import { html } from "../look/html.js";
+import { fill, html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { show } from "../look/boxes.js";
 import { btn, cmd, face } from "../look/kit.js";
-import { slip } from "../people/forms.js";
+import { instructions, slip } from "../people/forms.js";
 import { chatRole } from "../self/facts.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
 import { originOf } from "./chatBrief.js";
@@ -242,10 +243,12 @@ export function showFirstPassword(data, link) {
   const login = data?.user?.username;
   if (typeof data?.firstPassword !== "string" || !login) return false;
   show(html`<h2 tabindex="-1">${login} can say yes now</h2>${slip(login, data.firstPassword)}
-    <p>Write it down and tell it to them yourself. AMC shows it only now. If it gets lost, make a new one under People.</p>
-    <p>They open this plan on their own device, or in a private window on this one, and sign in. The question waits at the top.</p>
+    <p>Write it down and tell it to them yourself. At the first sign-in they choose one of their own. AMC shows this one only now. If it gets lost, make a new one under People.</p>
+    <h3>Where ${login} opens this plan</h3><div id="m-where" role="status">${instructions(undefined, link)}</div><p>The question waits at the top.</p>
     <div class="actions">${btn("I wrote it down", { act: "amc-shut", go: true })}${btn("Copy the link of this plan", { act: "amc-copy", val: link, icon: "copy", quiet: true })}</div>`,
   { label: "The first password", look: "ask" });
+  const at = document.getElementById("m-where");
+  void apiNativeRequest("/api/v1/account/network/devices").catch(() => null).then((devices) => { if (at.isConnected) fill(at, instructions(devices, link)); });
   return true;
 }
 
