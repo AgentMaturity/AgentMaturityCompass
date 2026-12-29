@@ -9,6 +9,7 @@
 import Database from "better-sqlite3";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, type BigIntStats } from "node:fs";
 import { dirname, join } from "node:path";
+import { checkBackupBytes } from "./backupLimits.js";
 
 const HEADER = Buffer.from("SQLite format 3\0", "binary");
 const SIDECAR = /-(wal|shm|journal)$/;
@@ -17,6 +18,7 @@ interface SQLiteSnapshot {
   bytes: Buffer;
   mode: number;
   identity: string;
+  references?: string[];
 }
 
 function identity(stat: BigIntStats): string {
@@ -89,7 +91,23 @@ export function snapshotSqliteFiles(workspace: string, files: string[], tempDir:
       db.close();
     }
     checkSource(source, expected);
-    snapshots.set(rel, { bytes: readFileSync(dest), mode: Number(opened.mode & 0o777n), identity: expected });
+    checkBackupBytes(lstatSync(dest).size);
+    const references = rel === ".amc/evidence.sqlite" ? retainedFiles(dest, !!privateSource) : undefined;
+    snapshots.set(rel, { bytes: readFileSync(dest), mode: Number(opened.mode & 0o777n), identity: expected, references });
   }
   return snapshots;
+}
+
+
+// The verifier still looks for archived files until pruning. Ask the snapshot, never the live connection.
+function retainedFiles(snapshot: string, earlier: boolean): string[] {
+  const db = new Database(snapshot, { readonly: true, fileMustExist: true });
+  try {
+    const beforeRetention = earlier && !db.prepare("SELECT 1 FROM pragma_table_info('evidence_events') WHERE name = 'payload_pruned'").get();
+    const paths = db.prepare(beforeRetention
+      ? "SELECT DISTINCT payload_path FROM evidence_events WHERE payload_inline IS NULL AND payload_path IS NOT NULL"
+      : "SELECT DISTINCT coalesce(payload_path, canonical_payload_path) AS file FROM evidence_events " +
+      "WHERE payload_pruned = 0 AND payload_inline IS NULL AND coalesce(payload_path, canonical_payload_path) IS NOT NULL");
+    return [...new Set((paths.pluck().all() as string[]).map(path => path.replaceAll("\\", "/")))];
+  } finally { db.close(); }
 }

@@ -2,11 +2,11 @@ import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node
 import YAML from "yaml";
 import { join, dirname, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { verifyDecryptedFiles, verifyControlCheckpoints } from "./verifyBackupPayload.js";
+import { verifyDecryptedFiles, verifyControlCheckpoints, type CheckedCopy } from "./verifyBackupPayload.js";
 import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
 import { readVerifiedOpsPolicy, opsPolicyPath, opsPolicySigPath, opsPolicySchema, verifyOpsPolicyBytes } from "../policy.js";
 import { currentTransparencyMerkleRoot } from "../../transparency/merkleIndexStore.js";
@@ -31,8 +31,7 @@ import type { SignedDigest } from "../../crypto/signing/signerTypes.js";
 import { canonicalSigningKey, signingKeyId } from "../../keys/algorithmPolicy.js";
 import { buildVerifierReport, checkDigestSignature, envelopePublicKey, untrustedReasons, verdictExitCode, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../../trust/index.js";
 import { boundedFile } from "../../standard/externalEvidenceFiles.js";
-import { createTarGzipArchive, readTarGzipFiles, type TarArchiveLimits } from "../../security/safeTarArchive.js";
-
+import { createTarGzipArchive, readTarGzipFiles } from "../../security/safeTarArchive.js";
 import { backupFileState, captureBackupOutput, sameBackupFile } from "./backupOutput.js";
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../../keys/purposePublication.js";
 import { assertKeysetComplete, assertKeysetRestorable, boundProviderKey } from "../../keys/keyset.js";
@@ -50,22 +49,9 @@ import { withPins, workspaceSelfTrust } from "../../trust/trustContext.js";
 import { assertProtectedBackupCopy } from "./protectedBackup.js";
 import { realWorkspace, withBackupDeletion, withOwnScratch } from "./backupDeletion.js";
 import { physicalPathWithMissingSuffix, isWithin } from "../../utils/pathSafety.js";
-
-/**
- * Extraction limits for AMC archives.
- *
- * Raw `tar -xzf` on an archive from outside the workspace is a path-traversal
- * and zip-bomb risk: a member named ../../etc/x escapes the destination, and a
- * small archive can expand without bound. These bounds mirror the ones the
- * passport and plugin verifiers already use.
- */
-const AMC_ARCHIVE_LIMITS: TarArchiveLimits = {
-  maxEntries: 10_000,
-  maxCompressedBytes: 128 * 1024 * 1024,
-  maxEntryBytes: 128 * 1024 * 1024,
-  maxTotalBytes: 512 * 1024 * 1024,
-  maxPathBytes: 1024,
-};
+import { backupLimits, BackupReadError, checkBackupBytes, checkSelection } from "./backupLimits.js";
+import { captureChatFiles, captureFiles } from "./chatSnapshot.js";
+import { checkBundle, packPayload } from "./copyWorker.js";
 
 function backupPassphraseFromEnv(): string | null {
   const file = process.env.AMC_BACKUP_PASSPHRASE_FILE;
@@ -101,6 +87,20 @@ function operatorWorkspace(workspace: string, beforeUpdate = false): string {
   return root;
 }
 
+/** Use the same file list for the manifest and the payload, including any rows committed during selection. */
+function selectedSnapshot(
+  workspace: string,
+  files: string[],
+  snapshots: ReturnType<typeof snapshotSqliteFiles>,
+  include: string[],
+  exclude: string[], live = true
+) {
+  const refs = snapshots.get(".amc/evidence.sqlite")?.references;
+  const chat = refs && captureChatFiles(workspace, files, include, exclude, refs, live);
+  checkSelection(workspace, chat?.files ?? files, snapshots);
+  return chat;
+}
+
 function makeScratch(workspace: string, executor: string, admit = withBackupDeletion): string {
   return admit([workspace], executor, () => mkdtempSync(join(workspace, ".amc-backup-scratch-")));
 }
@@ -120,10 +120,8 @@ function cleanupScratch(workspace: string, path: string, executor: string, failu
 
 /** `passphrase`: what a person typed for this copy. Without it AMC takes the one that the environment names. */
 export function createBackup(params: { workspace: string; outFile: string; operatorWorkspace?: string; passphrase?: string }): {
-  outFile: string;
-  manifestPath: string;
-  backupId: string;
-  beforeUpdate?: boolean;
+  outFile: string; manifestPath: string; backupId: string; beforeUpdate?: boolean;
+  readBack?: CheckedCopy;
 } {
   assertStorageAdmission(params.workspace);
   params = { ...params, workspace: workspacePathForKeys(params.workspace) };
@@ -138,12 +136,16 @@ export function createBackup(params: { workspace: string; outFile: string; opera
     throw new Error("AMC_BACKUP_PASSPHRASE_FILE (or AMC_BACKUP_PASSPHRASE) is required for encrypted backups");
   }
   const policySigner = describePolicySigner(params.workspace, "BACKUP_MANIFEST");
-  const files = withoutSqliteSidecars(collectFiles(params.workspace, policy.opsPolicy.backups.includePaths, policy.opsPolicy.backups.excludePaths));
+  const { includePaths, excludePaths } = policy.opsPolicy.backups;
+  let files = withoutSqliteSidecars(collectFiles(params.workspace, includePaths, excludePaths));
+  checkSelection(params.workspace, files);
   const sourceWorkspaces = captureManifestSources(params.workspace, files);
   const temp = makeScratch(operator, "backup.create-scratch-admit");
   let failure: { cause: unknown } | undefined;
   try {
   const snapshots = snapshotSqliteFiles(params.workspace, files, () => temp);
+  const chat = selectedSnapshot(params.workspace, files, snapshots, includePaths, excludePaths);
+  files = chat?.files ?? files;
   const payloadSrc = join(temp, "payload-src");
   const payloadTar = join(temp, "workspace.tar.gz");
   const bundleRoot = join(temp, "amc-backup");
@@ -152,14 +154,10 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   ensureDir(payloadSrc);
   ensureDir(payloadDir);
   ensureDir(keysDir);
-  copySelectedFiles({
-    sourceRoot: params.workspace,
-    destinationRoot: payloadSrc,
-    files,
-    snapshots
-  });
+  copySelectedFiles({ sourceRoot: params.workspace, destinationRoot: payloadSrc, files, snapshots, captured: chat?.captured });
   if (protectedLedger) assertProtectedBackupCopy(payloadSrc, workspaceSelfTrust(params.workspace), { localSource: true });
   createTarGzipArchive(payloadSrc, payloadTar);
+  checkBackupBytes(lstatSync(payloadTar).size);
   const payloadPlain = readFileSync(payloadTar);
   const encrypted = encryptBackupPayload(payloadPlain, passphrase ?? "");
   const encryptedPath = join(payloadDir, "workspace.tar.gz.enc");
@@ -181,9 +179,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
       nodeVersion: process.version
     },
     sourceWorkspaces,
-    policy: {
-      opsPolicySha256: policySha
-    },
+    policy: { opsPolicySha256: policySha },
     payload: {
       encryption: encrypted.envelope,
       payloadSha256: payloadSha
@@ -202,9 +198,9 @@ export function createBackup(params: { workspace: string; outFile: string; opera
       evidenceDbSha256: evidenceSnapshotSha(params.workspace, snapshots)
     },
     signing: {
-      algorithm: policySigner.algorithm,
-      auditorFingerprint: policySigner.fingerprint
-    }
+      algorithm: policySigner.algorithm, auditorFingerprint: policySigner.fingerprint
+    },
+    ...(chat?.omittedRecordFiles && { omittedRecordFiles: chat.omittedRecordFiles })
   });
   const manifestPath = join(bundleRoot, "manifest.json");
   writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 0o644);
@@ -231,9 +227,13 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   output.assertNoAlias(files.map(path => join(params.workspace, path)));
   const archive = join(temp, "prepared.amcbackup");
   createTarGzipArchive(bundleRoot, archive);
-  const archiveBytes = readFileSync(archive);
+  checkBackupBytes(lstatSync(archive).size);
+  const { verification } = inspectBackup({ backupFile: archive, passphrase: passphrase ?? "", trust: backupReplacementTrust(params.workspace) }, "replacement");
+  const archiveBytes = boundedFile(archive, backupLimits.maxCompressedBytes);
+  if (!verification.ok || verification.manifest?.backupId !== backupId || verification.report.artifact.sha256 !== sha256Hex(archiveBytes)) throw new BackupReadError();
   removeScratch(operator, temp, "backup.create-scratch");
   replaceBackup(params.workspace, outFile, passphrase, output.before !== null, () => {
+    chat?.assertIndex();
     checkBackupSources(params.workspace, files, snapshots, sourceWorkspaces);
     output.assertOriginal();
     writeFileAtomic(outFile, archiveBytes, output.before?.mode ?? 0o600);
@@ -241,12 +241,8 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   appendOpsAuditEvent({
     workspace: params.workspace,
     auditType: "BACKUP_CREATED",
-    payload: {
-      backupId,
-      outFile,
-      payloadSha256: payloadSha,
-      fileCount: manifest.files.length
-    }
+    payload: { backupId, outFile, payloadSha256: payloadSha,
+      fileCount: manifest.files.length }
   });
   appendTransparencyEntry({
     workspace: params.workspace,
@@ -336,7 +332,7 @@ class BackupInputDriftError extends Error {
 
 /** Maintained awaitable producer. Archive → synchronous ops audit → awaited transparency; failures retain publication truth. */
 export async function createBackupAsync(input: Parameters<typeof createBackup>[0],
-  { retryInputDrift = false, vaultPhrase }: { retryInputDrift?: boolean; vaultPhrase?: string } = {}): Promise<ReturnType<typeof createBackup>> {
+  { retryInputDrift = false, vaultPhrase, background }: { retryInputDrift?: boolean; vaultPhrase?: string; background?: boolean } = {}): Promise<ReturnType<typeof createBackup>> {
   admitBackupSource(input.workspace);
   const params = { ...input }, workspace = workspacePathForKeys(params.workspace), outFile = resolve(workspace, params.outFile);
   assertOwnerMode(workspace, "backup create");
@@ -378,7 +374,8 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
   let assertRetryInputs: (() => void) | undefined;
   const attempt = async () => {
     assertRetryInputs?.();
-    const files = withoutSqliteSidecars(collectFiles(workspace, policy.opsPolicy.backups.includePaths, exclude));
+    let files = withoutSqliteSidecars(collectFiles(workspace, policy.opsPolicy.backups.includePaths, exclude));
+    checkSelection(workspace, files);
     const sourceWorkspaces = captureManifestSources(workspace, files, earlier !== null);
     if (earlier?.needsLedger && !files.includes(".amc/evidence.sqlite")) throw new Error("The signed copy rules leave out the records. Ask the owner to include .amc/evidence.sqlite.");
     let snapshotDir: string | undefined;
@@ -387,6 +384,8 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
     try { snapshots = snapshotSqliteFiles(workspace, files, () => earlier ? privateFolder() : snapshotDir ??= makeScratch(operator, "backup.sqlite-scratch-admit", withOwnScratch), earlier?.sqlite); }
     catch (cause) { snapshotFailure = { cause }; throw cause; }
     finally { if (snapshotDir) cleanupScratch(operator, snapshotDir, "backup.sqlite-scratch", snapshotFailure, withOwnScratch); }
+    const chat = selectedSnapshot(workspace, files, snapshots, policy.opsPolicy.backups.includePaths, exclude, !earlier);
+    files = chat?.files ?? files;
     const temp = earlier ? privateFolder() : makeScratch(operator, "backup.create-async-scratch-admit", withOwnScratch);
     const progress: BackupAttemptProgress = { plannedPublication: null, archiveSha256: null, archiveWriteAttempted: false,
       archiveWriteReturned: false, opsAuditAttempted: false, opsAudit: null, transparencyAttempted: false, transparency: null };
@@ -395,26 +394,27 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
     const snapshotted = (path: string) => snapshots.has(relative(workspace, path).replaceAll("\\", "/"));
     const extras = [policyPath, policySigPath, join(workspace, "package.json"), merkleCurrentRootPath(workspace),
       merkleCurrentRootSigPath(workspace), transparencySealSigPath(workspace), join(workspace, ".amc", "evidence.sqlite")];
-    const original = new Map([...new Set([...files.map(path => join(workspace, path)), ...extras])].filter(path => !snapshotted(path)).map(path => [path, backupFileState(path)] as const));
+    const inputs = [...new Set([...files.map(path => join(workspace, path)), ...extras])].filter(path => !snapshotted(path));
+    const original = await captureFiles(inputs, chat?.captured ?? new Map(), !!background);
     if (!sameBackupFile(policyBytes, original.get(policyPath)!) || !sameBackupFile(policySigBytes, original.get(policySigPath)!)) throw new Error("backup inputs changed while preparing. Check the workspace configuration and backup policy.");
     const selectedSources = [...original.keys(), ...[...snapshots.keys()].map(path => join(workspace, path)), ...(passphraseFile?.trim() ? [resolve(passphraseFile.trim())] : [])];
     output.assertNoAlias(selectedSources);
     const selected = new Set(files);
-    const assertStableInputs = (): void => {
-      assertInputsCurrent(true); output.assertNoAlias(selectedSources);
-    };
+    const assertStableInputs = (): void => { assertInputsCurrent(true); output.assertNoAlias(selectedSources); };
     const assertInputsCurrent = (allowStudioDrift = false): void => {
       const current = withoutSqliteSidecars(collectFiles(workspace, policy.opsPolicy.backups.includePaths, exclude));
       const currentPaths = new Set(current);
       if (files.some(path => !currentPaths.has(path))) throw new Error("backup inputs changed while preparing. A selected file disappeared.");
       checkBackupSources(workspace, files, snapshots, sourceWorkspaces, earlier !== null);
-      const changed = current.filter(path => !selected.has(path));
+      chat?.assertIndex();
+      const changed = current.filter(path => !selected.has(path) && !chat?.later(path));
       const added = changed.some(path => !STUDIO_BACKUP_INPUT.test(path));
       for (const [path, before] of original) {
-        if (!sameBackupFile(before, backupFileState(path))) changed.push(relative(workspace, path).replaceAll("\\", "/"));
+        const rel = relative(workspace, path).replaceAll("\\", "/");
+        if (!chat?.checkedTogether(path) && !sameBackupFile(before, backupFileState(path)) && !chat?.later(rel)) changed.push(rel);
       }
       if (changed.length === 0) return;
-      if (!retryInputDrift || !changed.every(path => STUDIO_BACKUP_INPUT.test(path))) {
+      if (!retryInputDrift || changed.some(path => (chat && path.startsWith(".amc/blobs/")) || !STUDIO_BACKUP_INPUT.test(path))) {
         const reason = changed.some(path => path === "package.json" || [policyPath, policySigPath].includes(join(workspace, path)))
           ? "Check the workspace configuration and backup policy."
           : added ? "A selected file was added." : "A selected record changed. Check for other writers.";
@@ -432,26 +432,24 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
     let version = "unknown";
     try { const parsed = JSON.parse(packageBytes?.toString("utf8") ?? "null") as { version?: unknown } | null;
       if (typeof parsed?.version === "string") version = parsed.version; } catch { /* Preserve packageVersion's unknown fallback. */ }
-      const payloadSrc = join(temp, "payload-src"), payloadTar = join(temp, "workspace.tar.gz"), bundleRoot = join(temp, "amc-backup");
+      const payloadSrc = join(temp, "payload-src"), bundleRoot = join(temp, "amc-backup");
       ensureDir(payloadSrc); ensureDir(join(bundleRoot, "payload")); ensureDir(join(bundleRoot, "keys"));
-      for (const path of files) {
+      for (const [i, path] of files.entries()) {
+        if (background && i > 0 && i % 128 === 0) await setImmediate();
         const state = snapshots.get(path) ?? original.get(join(workspace, path));
         if (state === undefined || state === null) throw new Error("backup source disappeared while preparing");
         writeFileAtomic(join(payloadSrc, path), state.bytes, state.mode);
       }
       if (protectedLedger) assertProtectedBackupCopy(payloadSrc, workspaceSelfTrust(workspace), { localSource: true });
-      createTarGzipArchive(payloadSrc, payloadTar);
-      const encrypted = encryptBackupPayload(readFileSync(payloadTar), passphrase ?? ""), payloadSha = sha256Hex(encrypted.encrypted);
-      writeFileAtomic(join(bundleRoot, "payload", "workspace.tar.gz.enc"), encrypted.encrypted, 0o600);
-      writeFileAtomic(join(bundleRoot, "payload.sha256"), `${payloadSha}\n`, 0o644);
+      const { envelope, payloadSha } = await packPayload(temp, passphrase ?? "", background);
       const backupId = `bkp_${randomUUID()}`, seal = original.get(transparencySealSigPath(workspace)), db = snapshots.get(".amc/evidence.sqlite") ?? original.get(join(workspace, ".amc", "evidence.sqlite"));
       const manifest = backupManifestSchema.parse({
       v: 1, backupId, createdTs: Date.now(), workspace: { pathHint: realpathSync(workspace), amcVersion: version, nodeVersion: process.version },
       sourceWorkspaces,
-        policy: { opsPolicySha256: policyDigest }, payload: { encryption: encrypted.envelope, payloadSha256: payloadSha },
+        policy: { opsPolicySha256: policyDigest }, payload: { encryption: envelope, payloadSha256: payloadSha },
         files: files.map(path => { const bytes = (snapshots.get(path) ?? original.get(join(workspace, path)))!.bytes; return { path, sha256: sha256Hex(bytes), bytes: bytes.byteLength }; }),
         integrity: { transparencyRoot: root?.root ?? "", transparencySealSigSha256: sha256Hex(seal?.bytes ?? Buffer.alloc(0)), evidenceDbSha256: db === null || db === undefined ? null : sha256Hex(db.bytes) },
-        signing: { algorithm: policySigner.algorithm, auditorFingerprint: policySigner.fingerprint }
+        signing: { algorithm: policySigner.algorithm, auditorFingerprint: policySigner.fingerprint }, ...(chat?.omittedRecordFiles && { omittedRecordFiles: chat.omittedRecordFiles })
       });
       const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2)), digest = sha256Hex(manifestBytes);
       writeFileAtomic(join(bundleRoot, "manifest.json"), manifestBytes, 0o644);
@@ -462,9 +460,11 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
       const sig = backupManifestSigSchema.parse({ digestSha256: digest, signature: signed.signature, signedTs: signed.signedTs, signer: "auditor", envelope: signed.envelope });
       writeFileAtomic(join(bundleRoot, "manifest.sig"), JSON.stringify(sig, null, 2), 0o644);
       writeFileAtomic(join(bundleRoot, "keys", "auditor.pub"), policySigner.publicKeyPem, 0o644);
-      const archive = join(temp, "prepared.amcbackup"); createTarGzipArchive(bundleRoot, archive);
-      const archiveBytes = readFileSync(archive), mode = output.before?.mode ?? (lstatSync(archive).mode & 0o777);
+      const archive = join(temp, "prepared.amcbackup");
+      const checked = await checkBundle(temp, passphrase ?? "", workspace, backupReplacementTrust(workspace), background);
+      const archiveBytes = boundedFile(archive, backupLimits.maxCompressedBytes), mode = output.before?.mode ?? (lstatSync(archive).mode & 0o777);
       const publication = { outFile, manifestPath: `${outFile}#manifest.json`, backupId }, archiveSha256 = sha256Hex(archiveBytes);
+      if (checked.archiveSha256 !== archiveSha256 || checked.backupId !== backupId) throw new BackupReadError();
       progress.plannedPublication = publication; progress.archiveSha256 = archiveSha256;
       assertPreparing(signed);
       if (!earlier) removeScratch(operator, temp, "backup.create-async-scratch", withOwnScratch);
@@ -489,7 +489,8 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
           throw new BackupArchivePublicationError(publication, archiveSha256, progress.archiveWriteReturned, cause);
         }
       } });
-      if (earlier) return { ...publication, beforeUpdate: true };
+      if (earlier) return { ...publication, beforeUpdate: true, readBack: checked.readBack };
+      recordRecoverySample(workspace, "backup", true, checked.readBack.madeTs);
       // Own archive/audit/log progress must not be tested against the old whole-workspace input snapshot.
       const assertPublished = () => {
         assertPolicyCurrent(); authority.assertCurrent(signed); logAuthority.assertCurrent(); output.assertPathCurrent();
@@ -506,7 +507,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
         });
         assertPublished();
       } catch (cause) { throw new BackupPublicationIncompleteError(publication, archiveSha256, "transparency", progress.opsAudit, progress.transparencyAttempted, progress.transparency, cause); }
-      return publication;
+      return { ...publication, readBack: checked.readBack };
     } catch (cause) { failed = true; primary = cause; throw cause; }
     finally {
       try { if (!earlier) removeScratch(operator, temp, "backup.create-async-scratch", withOwnScratch); }
@@ -532,7 +533,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
 }
 
 function loadBundle(bytes: Buffer): (path: string) => Buffer | undefined {
-  const files = readTarGzipFiles(bytes, "backup bundle", AMC_ARCHIVE_LIMITS);
+  const files = readTarGzipFiles(bytes, "backup bundle", backupLimits);
   const root = files.has("manifest.json") ? "" :
     [...files.keys()].find(path => /^[^/]+\/manifest\.json$/.test(path))?.slice(0, -"manifest.json".length) ?? "";
   return path => files.get(root + path)?.bytes;
@@ -586,9 +587,8 @@ export function verifyBackup(params: VerifyBackupInput): {
 }
 
 export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "replacement" = "recovery") {
-  const errors: string[] = [];
-  const signatures: IssuerAdmission[] = [];
-  const bytes = boundedFile(params.backupFile, AMC_ARCHIVE_LIMITS.maxCompressedBytes);
+  const errors: string[] = [], signatures: IssuerAdmission[] = [];
+  const bytes = boundedFile(params.backupFile, backupLimits.maxCompressedBytes);
   let files: ReturnType<typeof readTarGzipFiles> | null = null;
   let manifest: BackupManifest | null = null;
   const finish = () => {
@@ -636,7 +636,7 @@ export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "
         passphrase,
         envelope: manifest.payload.encryption as BackupEncryptionEnvelope
       });
-      files = readTarGzipFiles(decrypted, "backup payload", AMC_ARCHIVE_LIMITS);
+      files = readTarGzipFiles(decrypted, "backup payload", backupLimits);
       errors.push(...verifyDecryptedFiles(files, manifest));
       // Comparing a prior output before replacement needs byte integrity only. Its checkpoint can have advanced.
       if (!errors.length && purpose === "recovery") errors.push(...verifyControlCheckpoints(files, params.checkpointWorkspace));
@@ -647,7 +647,7 @@ export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "
 }
 
 export function printBackup(bundleFile: string): BackupManifest {
-  const manifest = loadBundle(boundedFile(bundleFile, AMC_ARCHIVE_LIMITS.maxCompressedBytes))("manifest.json");
+  const manifest = loadBundle(boundedFile(bundleFile, backupLimits.maxCompressedBytes))("manifest.json");
   if (!manifest) throw new Error("manifest.json missing from backup bundle");
   return backupManifestSchema.parse(JSON.parse(manifest.toString("utf8")) as unknown);
 }

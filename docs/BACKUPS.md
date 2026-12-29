@@ -2,6 +2,8 @@
 
 AMC supports signed, encrypted, offline-verifiable workspace backups.
 
+A copy can hold 1,000,000 files and folders, with a limit of 2,147,483,647 bytes packed or unpacked.
+
 ## Commands
 - `amc backup preview [--workspace <source>]`
 - `amc backup create [--workspace <source>] [--out <file.amcbackup>]`
@@ -43,9 +45,11 @@ Sign in as an owner on the computer where AMC runs. Open **Settings** (`/console
 
 A copy holds what AMC keeps in the folder `.amc` of this workspace: records, chats, rules, tool programs that are saved for this folder, and the locked keys. The files of your project are not in it. What you saved for all your folders lies in the AMC home folder and is not in it either: keys of AI companies, skills, and tool programs that are only for you.
 
-The copy goes into the folder `AMC copies` in your home folder, always under a new name with the day and the time. A page cannot choose another place. To keep copies on another disk, make that folder a link to it yourself. AMC then opens the copy again and compares every file in it with its signed list. It says that the copy is ready only when all of them match. Until then the pages and the agents of this AMC wait: some seconds in a small workspace, longer in a large one.
+The copy goes into the folder `AMC copies` in your home folder, always under a new name with the day and the time. A page cannot choose another place. To keep copies on another disk, make that folder a link to it yourself. AMC opens the copy and compares every file with its signed list before giving it its final name. This also applies to `amc backup create --out`. You can keep using the page while AMC works. The copy includes the records at the time AMC took the snapshot. Later messages stay in the working folder.
 
 An operator sees when AMC last made a copy, and that it is older than the days in **When a copy is too old**. AMC makes no copy while it is locked, while it only reads, or while an AI agent runs the command. `GET` and `POST /api/v1/keeping/copies` answer the page.
+
+If the records name a missing file, AMC copies what remains. It counts missing files separately from files the signed copy rules leave out. Run `amc verify` in the original folder to see which records name missing files. Checking the signed copy confirms the files it contains. Restoring it cannot bring back an absent file. Rename an older planned copy that still holds the file so the plan keeps it.
 
 The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It changes nothing and says so when the password is wrong or the copy is damaged. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
 
@@ -59,7 +63,7 @@ A copy keeps the words that were there when it was made. When you delete the wor
 
 Press **Set it up** beside **Copies by themselves**. Choose every day or every week, how many of these copies to keep, and a password. AMC keeps the plan and its password in the key store of this workspace, and the page never shows the password again. Keep it yourself as well: when the computer is gone, only you have it.
 
-AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. Only then it deletes the oldest copies of the plan above the number that you chose. It deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that cannot be read back gets the ending `.broken`, and nothing counts it.
+AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. Only then it deletes the oldest copies of the plan above the number that you chose. It deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that AMC cannot read back stays off the list.
 
 ## How long records stay
 
@@ -87,7 +91,7 @@ With **Pro**, three more lines say how the records lie on the disk.
 
 `amc backup create` asks for a password twice, puts the copy into the folder `AMC copies` under a new name and reads it back. `amc backup list` shows the copies there. `amc backup try <name>` opens one and compares every file. All three work in the folder of your workspace.
 
-With `--out` you choose where to save the copy and AMC does not read it back. For an older folder, choose a new file outside that folder. Use `amc backup verify` to check it against a trusted signing key. This check also refuses a copy that predates the current rules.
+With `--out` you choose where to save the checked copy. For an older folder, choose a new file outside that folder. Use `amc backup verify` to check it against a trusted signing key. This check also refuses a copy that predates the current rules.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 

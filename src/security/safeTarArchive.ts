@@ -12,6 +12,7 @@ export interface TarArchiveLimits {
   maxEntryBytes: number;
   maxTotalBytes: number;
   maxPathBytes: number;
+  maxListingBytes?: number;
 }
 
 export interface TarArchiveInspection {
@@ -119,7 +120,7 @@ function inspectArchive(file: string, compressedBytes: number, input: { label: s
     throw new Error(`${input.label} compressed size exceeds the ${input.limits.maxCompressedBytes}-byte limit`);
   }
 
-  const members = runTar(["-tzf", file], `failed to list ${input.label}`, bytes).toString("utf8")
+  const members = runTar(["-tzf", file], `failed to list ${input.label}`, bytes, input.limits.maxListingBytes).toString("utf8")
     .split(/\r?\n/)
     .filter((entry) => entry.length > 0);
   if (members.length === 0 || members.length > input.limits.maxEntries) {
@@ -135,7 +136,7 @@ function inspectArchive(file: string, compressedBytes: number, input: { label: s
     throw new Error(`${input.label} contains duplicate member paths`);
   }
 
-  const rows = runTar(["-tvzf", file], `failed to inspect ${input.label}`, bytes).toString("utf8")
+  const rows = runTar(["-tvzf", file], `failed to inspect ${input.label}`, bytes, input.limits.maxListingBytes).toString("utf8")
     .split(/\r?\n/)
     .filter((entry) => entry.length > 0);
   if (rows.length !== members.length) {

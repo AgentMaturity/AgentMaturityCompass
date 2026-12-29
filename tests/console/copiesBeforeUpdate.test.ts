@@ -34,22 +34,42 @@ function settings(reply: object, role = "OWNER") {
 }
 
 test.each([true, false])("Settings tells the owner what records a copy made before an update (%s)", async beforeUpdate => {
-  const made = { ...card, files: 1250, ...(beforeUpdate && { beforeUpdate: true }) };
+  const made = { ...card, files: 1250, summary: "The copy is whole.", ...(beforeUpdate && { beforeUpdate: true }) };
   const { api, calls, field, first, again, lines } = settings({ ...list, made });
   copies.acts["copies-ask"](null, null, api);
   expect(String(api.ask.mock.calls[0]![2])).toContain('data-act="copies-make"');
   const making = copies.acts["copies-make"](null, field, api);
   expect(lines()[0]).toMatchObject({ result: expect.stringContaining("AMC makes a copy and reads it back.") });
+  expect(String(lines()[0]?.control)).toContain('aria-busy="true" disabled');
+  expect(api.say).toHaveBeenCalledWith(expect.stringContaining("AMC makes a copy"));
   expect(first.value.length + again.value.length).toBe(0);
   await making;
+  expect(String(lines()[0]?.control)).not.toContain("disabled");
   expect(calls).toEqual([`POST ${path}`, "GET /ops/backup/status"]);
   const result = String(api.state.data.copies.made);
   expect(lines()[0]).toMatchObject({ result });
+  expect(result).toContain(made.summary);
+  expect(result).not.toContain("missing");
   expect(result).toContain("AMC read all 1,250 files in it back.");
   expect(result).toContain(card.file);
   expect(result.includes(record)).toBe(beforeUpdate);
   expect(result.match(/The signed copy itself is the record\./g) ?? []).toHaveLength(beforeUpdate ? 1 : 0);
   expect(String(copies.more(api.state.data.copies))).toContain(`data-act="copies-trying" data-val="${card.file}"`);
+});
+
+test.each(["This folder was missing 1 file named in the records (see amc verify).", "The signed copy rules leave out 2 files named in the records."])
+("Settings gives the same result for a new, planned and reopened copy (%s)", async summary => {
+  const made = { ...card, files: 81, summary };
+  const plan = { every: "day", keep: 7, nextTs: Date.now(), last: { ts: made.madeTs, summary }, failed: null };
+  const { api, field, lines } = settings({ ...list, made, plan });
+  await copies.acts["copies-make"](null, field, api);
+  expect(api.say).toHaveBeenLastCalledWith(summary);
+  const check = settings({ ...made, current: true });
+  await copies.acts["copies-try"](card.file, check.field, check.api);
+  for (const line of [lines()[0]?.result, lines()[1]?.text, check.lines()[0]?.result]) {
+    expect(line).toContain(summary);
+    expect(line).not.toContain("whole");
+  }
 });
 
 test("Settings checks both entries locally and clears the progress message on a refused copy", async () => {
@@ -63,7 +83,19 @@ test("Settings checks both entries locally and clears the progress message on a 
   again.value = field.elements.namedItem("password").value;
   await expect(copies.acts["copies-make"](null, field, api)).rejects.toMatchObject({ code: "COPY_BUSY" });
   expect(lines()[0]).toMatchObject({ result: "" });
+  expect(String(lines()[0]?.control)).not.toContain("disabled");
   expect(calls).toEqual([`POST ${path}`]);
+});
+
+test("the plan reports the new copy alongside any trouble keeping the older ones", async () => {
+  const summary = "The signed copy rules leave out 2 files named in the records.";
+  const why = "AMC could not tidy up the older copies.";
+  const plan = { every: "day", keep: 3, nextTs: Date.now(), last: { ts: card.madeTs, summary }, failed: { ts: Date.now(), why } };
+  const { api } = settings({ ...list, plan });
+  const text = copies.lines(await copies.load(api.me), api)[1]?.text;
+  expect(text).toContain(summary);
+  expect(text).toContain(why);
+  expect(text).not.toContain("did not work");
 });
 
 test.each([true, false])("trying a copy explains whether its rules are current (%s)", async current => {

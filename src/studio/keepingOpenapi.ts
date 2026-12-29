@@ -2,8 +2,11 @@
 import { flag, full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const card = { file: text, madeTs: integer, bytes: integer, planned: { ...flag, description: "Made by the plan. AMC deletes only such copies." } };
+const summary = { ...text, description: "Whether the copy is whole, or how many files named in the records it leaves out and why." };
+const plan = object({ every: text, keep: integer, nextTs: integer, failed: { anyOf: [full({ ts: integer, why: text }), { type: "null" }] },
+  last: full({ ts: integer, summary }) }, ["every", "keep", "nextTs", "failed"]);
 const copies = { folder: { ...text, description: "Always the folder AMC copies in the home folder of the person who started AMC." }, copies: list(full(card)),
-  plan: { anyOf: [full({ every: text, keep: integer, nextTs: integer, failed: { anyOf: [full({ ts: integer, why: text }), { type: "null" }] } }), { const: "locked" }, { type: "null" }],
+  plan: { anyOf: [plan, { const: "locked" }, { type: "null" }],
     description: "The copies that AMC makes by itself, or locked when AMC cannot read its key store now. The password stands in no answer." } };
 const floor = { anyOf: [full({ days: integer, why: stringList }), { type: "null" }], description: "The smallest number of days and who asks for it. Null when nobody does." };
 const holds = full({ holds: list(full({ id: text, reason: text, by: text, sinceTs: integer, untilTs: { type: ["integer", "null"] },
@@ -17,10 +20,10 @@ export function keepingOperations(): Paths {
   return protectedEndpoints("Records and copies", [
     { method: "GET", path: "/keeping/copies", sessionOnly: true, summary: "List the copies of this workspace that AMC made here", data: full(copies), responses: refused },
     { method: "POST", path: "/keeping/copies", sessionOnly: true, nativeIntent: true, summary: "Make a locked copy of the workspace and read it back",
-      body: only({ password: { ...text, description: "Locks the copy. It stands in no answer and no record." } }), data: full({ made: object({ ...card, files: integer, beforeUpdate: flag }, [...Object.keys(card), "files"]), ...copies }),
+      body: only({ password: { ...text, description: "Locks the copy. It stands in no answer and no record." } }), data: full({ made: object({ ...card, files: integer, summary, beforeUpdate: flag }, [...Object.keys(card), "files"]), ...copies }),
       responses: { ...refused, "400": { description: "The password is too short." } } },
     { method: "POST", path: "/keeping/copies/try", sessionOnly: true, nativeIntent: true, summary: "Open a copy with its password and compare its files. Changes nothing", body: only({ file: text, password: text }),
-      data: full({ file: text, files: integer, madeTs: integer, current: { ...flag, description: "False when the copy is older than the rules and holds that count now. AMC then takes it out for reading only." } }),
+      data: full({ file: text, files: integer, madeTs: integer, summary, current: { ...flag, description: "False when the copy is older than the rules and holds that count now. AMC then takes it out for reading only." } }),
       responses: { ...refused, "404": { description: "No copy with this name in the folder." } } },
     { method: "POST", path: "/keeping/copies/plan", sessionOnly: true, nativeIntent: true, summary: "Make a copy by itself every day or every week while AMC runs", body: only({ every: { enum: ["day", "week"] }, keep: { type: "integer", minimum: 2, maximum: 60 }, password: text }),
       data: full(copies), responses: refused },

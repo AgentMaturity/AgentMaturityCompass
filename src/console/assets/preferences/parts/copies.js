@@ -36,13 +36,17 @@ async function make(_, field, api) {
   if (password === null) return;
   field.reset();
   api.shut();
-  note(api, "copies", { made: "AMC makes a copy and reads it back. This can take a while." });
+  const progress = "AMC makes a copy and reads it back. You can keep working.";
+  note(api, "copies", { making: true, made: progress });
+  api.say(progress);
   try {
     const { made, ...list } = await apiNativeRequest(PATH, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { password } });
     const last = await apiGet("/ops/backup/status").catch(() => null);
-    note(api, "copies", { ...list, last, made: `The copy is ready. AMC read all ${made.files.toLocaleString("en-GB")} files in it back. It is ${made.file} in the folder “AMC copies” in your home folder. Put a second one on another computer.${made.beforeUpdate ? " AMC kept the folder unchanged. The signed copy itself is the record." : ""}` });
+    const summary = made.summary ?? "The copy is ready.";
+    note(api, "copies", { ...list, last, making: false, made: `${summary} AMC read all ${made.files.toLocaleString("en-GB")} files in it back. It is ${made.file} in the folder “AMC copies” in your home folder. Put a second one on another computer.${made.beforeUpdate ? " AMC kept the folder unchanged. The signed copy itself is the record." : ""}` });
+    api.say(summary);
   } catch (error) {
-    note(api, "copies", { made: "" });
+    note(api, "copies", { making: false, made: "" });
     throw error;
   }
 }
@@ -52,7 +56,9 @@ function planned({ plan }) {
   if (plan === "locked") return "AMC is locked, so it makes no copy by itself.";
   if (!plan) return "Off. While AMC runs, it can make a copy every day or every week and read it back.";
   const kept = `${EVERY[plan.every]} while AMC runs. It keeps the newest ${plan.keep} of these copies.`;
-  return plan.failed ? `The last try on ${time(plan.failed.ts)} did not work. ${plan.failed.why}` : `${kept} The next one is due ${plan.nextTs <= Date.now() + 600_000 ? "within ten minutes" : `on ${time(plan.nextTs)}`}.`;
+  const last = plan.last ? `AMC made the last copy on ${time(plan.last.ts)}. ${plan.last.summary} ` : "";
+  if (plan.failed) return `${last || `The last try on ${time(plan.failed.ts)} did not work. `}${plan.failed.why}`;
+  return `${last}${kept} The next one is due ${plan.nextTs <= Date.now() + 600_000 ? "within ten minutes" : `on ${time(plan.nextTs)}`}.`;
 }
 const planForm = (plan) => html`<form class="s-form" data-act="copies-plan" autocomplete="off">
   <label for="copy-every">How often</label>
@@ -91,9 +97,9 @@ const passwordOf = (file) => html`<form class="s-form" data-act="copies-try" dat
 async function attempt(file, field, api) {
   const word = field.elements.namedItem("password"), password = word.value;
   word.value = "";
-  const { files, madeTs, current } = await apiNativeRequest(`${PATH}/try`, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { file, password } });
+  const { files, madeTs, current, summary } = await apiNativeRequest(`${PATH}/try`, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { file, password } });
   api.shut();
-  note(api, "copies", { made: `The copy of ${time(madeTs)} is whole. AMC opened it and compared all ${files.toLocaleString("en-GB")} files.${
+  note(api, "copies", { made: `${summary ?? "The copy opens."} AMC opened the copy of ${time(madeTs)} and compared all ${files.toLocaleString("en-GB")} files.${
     current ? "" : " It is older than the rules or holds that count now, so AMC gives its files back for reading only."}` });
   api.toast("The copy opens with this password.");
 }
@@ -106,16 +112,16 @@ export const copies = {
   },
   lines: (data, { me }) => [
     { title: "Copies", text: `${lastCopy(data, me)} Keep one on another computer.`, result: data?.made,
-      control: isOwner(me) ? btn("Make a copy", { act: "copies-ask", icon: "save" }) : btn("How to make a copy", { act: "copies-how" }), find: "backup restore save move export" },
+      control: isOwner(me) ? btn(data?.making ? "Making a copy…" : "Make a copy", { act: "copies-ask", icon: "save", busy: data?.making }) : btn("How to make a copy", { act: "copies-how" }), find: "backup restore save move export" },
     ...(isOwner(me) && data?.copies ? [{ title: "Copies by themselves", text: planned(data), find: "automatic backup schedule daily weekly plan", control: btn(data.plan ? "Change it" : "Set it up", { act: "copies-plan-ask", off: data.plan === "locked" }) }] : []),
     ...(canMeasure(me) ? [{ title: "Space for records", text: "This reads the stored files and can take a while.", result: data?.space, control: btn("Measure space", { act: "copies-measure" }), find: "disk size storage megabytes full" }] : [])
   ],
   more: (data) => html`${data?.copies?.length > 0 && listed(data)}${cmd("amc backup create", "Makes a locked copy. It asks for a password.")}
     ${cmd("amc backup try <name>", "Opens a copy and compares every file.")}${cmd("amc maintenance stats", "How much space AMC uses.")}`,
   acts: {
-    "copies-ask": (_, __, api) => api.ask("Make a copy", "The copy holds what AMC keeps in this folder: records, chats, rules and the locked keys. Your own files are not in it, and neither is what you saved for all your folders, such as keys of AI companies, skills and tool programs. To read the chats in it on another computer, you also need the passphrase of this workspace. The copy goes into the folder “AMC copies” in your home folder. While AMC makes it, the pages and your agents wait: some seconds, and longer when there are many records.", form),
+    "copies-ask": (_, __, api) => api.ask("Make a copy", "The copy holds what AMC keeps in this folder: records, chats, rules and the locked keys. Your own files are not in it, and neither is what you saved for all your folders, such as keys of AI companies, skills and tool programs. To read the chats in it on another computer, you also need the passphrase of this workspace. The copy goes into the folder “AMC copies” in your home folder. You can keep working while AMC makes the copy.", form),
     "copies-make": make,
-    "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", "While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way. While AMC makes one, the pages and your agents wait: some seconds, and longer when there are many records.", planForm(api.state.data.copies.plan)),
+    "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", "While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way. You can keep working while AMC makes a copy.", planForm(api.state.data.copies.plan)),
     "copies-plan": plan,
     "copies-plan-end": (_, __, api) => setPlan(api, "/end", {}, "AMC makes no more copies by itself. The ones that are there stay."),
     "copies-trying": (file, _, api) => api.ask("Try this copy", `AMC opens ${file} and compares every file in it. It changes nothing.`, passwordOf(file)),
