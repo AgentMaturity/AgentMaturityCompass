@@ -15,6 +15,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { checkpointRootInWorkspace } from "../catalog/compiler/activate.js";
 import { keysetAnchoring } from "../keys/keyset.js";
 import { broughtAis } from "../llm/workspaceAis.js";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
@@ -28,7 +29,7 @@ import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
-import { noteFolderInitialisedWithoutConsent, recordFolderConsent } from "./workspaceTrust.js";
+import { noteFolderInitialisedWithoutConsent, recordFolderConsent, workspaceTrustVerdict } from "./workspaceTrust.js";
 
 const SHOWN = 20, MAX_FILE_BYTES = 1024 * 1024;
 
@@ -78,6 +79,15 @@ export function trustPaper(workspace: string): readonly string[] {
   const counts = countsWithTrust(workspace);
   return ["This happens when you trust this folder:", ...(counts.length === 0 ? ["- It has no file for an AI at its top. One that comes later counts too."] : counts.map(line => `- ${line}`)),
     "- Files with instructions in the folders below count too, when the AI works there.", "- New skills, hooks and tool programs still wait for a yes of their own."];
+}
+
+/** Why AMC can write nothing into the records of this folder, said before the first question. Null: it can. */
+export const noRecordsHere = (workspace: string): string | null => checkpointRootInWorkspace(workspace)
+  ? "AMC keeps no records in a folder that holds AMC's own files, such as your home folder. Go to a folder that you work in, and type the same there." : null;
+/** Nothing in this folder was ever signed, by nobody, so AMC may make keys here for the first yes. A copy of somebody else's folder is never set up this way. */
+export function nothingSignedYet(workspace: string): boolean {
+  const verdict = workspaceTrustVerdict(workspace);
+  return verdict.state === "trusted" && verdict.reason === "no-signer" && noRecordsHere(workspace) === null;
 }
 
 export interface FolderTrustQuestion {

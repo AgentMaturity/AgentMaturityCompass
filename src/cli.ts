@@ -342,6 +342,7 @@ import { keepStoreKeyBeside } from "./credentials/rememberedStoreKey.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
+import { nothingSignedYet } from "./security/folderTrustPrompt.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table, title, warning } from "./cliFormat.js";
 import { coloursOff } from "./setup/terminalChoices.js";
@@ -2188,7 +2189,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // `amc bring` alone only lists. What it starts, and what somebody types to say yes to skills or tool programs, signs that yes in this folder.
   const { json, ...options } = actionCommand.opts<Record<string, unknown>>(), begins = path === "chat" || process.env.AMC_BRING_GOES_ON === "1" || (path === "mcp bring" && json !== true)
     || (path === "bring" && actionCommand.args.length > 0) || ((path === "trust workspace" || path === "skills review") && json !== true && Object.keys(options).length === 0);
-  if (begins && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot)) {
+  if (begins && interactiveOperator({workspace: commandRoot}).ok && (path === "chat" ? !isWorkspaceInitialized(commandRoot) : nothingSignedYet(commandRoot))) {
     const given = process.env.AMC_VAULT_PASSPHRASE;
     ensureInstantWorkspace(commandRoot, "default");
     if (path !== "chat") { // each of the others asks for the keys when it signs, and what it starts never inherits their passphrase

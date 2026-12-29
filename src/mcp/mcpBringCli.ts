@@ -5,6 +5,7 @@ import { askCodex, CODEX_ASKS } from "../importers/bringCodexTools.js";
 import { bringPlaces, findPrograms } from "../importers/bringFinder.js";
 import { planBring, type PlannedThing } from "../importers/bringPlan.js";
 import { PROGRAM_IDS, type ProgramId } from "../importers/bringTypes.js";
+import { noRecordsHere } from "../security/folderTrustPrompt.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { agentMarker, askBeforeSigning } from "../vault/operatorContext.js";
 import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
@@ -73,6 +74,8 @@ export function registerMcpBringCommand(mcp: Command): void {
         if (opts.json !== true) for (const one of listed) console.log(describe(one));
         if (names.length === 0) for (const note of notes) console.error(note);
         if (all.length === 0 && opts.json !== true) console.log("There are no tool programs to copy here.");
+        const closed = coming.length > 0 && (person || opts.yes === true) ? noRecordsHere(workspace) : null;
+        if (closed !== null) throw new McpScopeError(`${closed} ${NOTHING}`);
         let chosen = opts.yes === true ? coming : [];
         if (person && coming.length > 0) {
           chosen = (await inquirer.prompt<{ chosen: Listed[] }>([{ type: "checkbox", name: "chosen", message: "Which ones? The space bar ticks one, Enter goes on.",

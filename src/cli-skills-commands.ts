@@ -4,8 +4,8 @@ import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
 import { basename, resolve, sep } from "node:path";
 import type { Command } from "commander";
-import { checkpointRootInWorkspace } from "./catalog/compiler/activate.js";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
+import { noRecordsHere } from "./security/folderTrustPrompt.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
 import { acceptBatch, checkBatch } from "./skills/skillBatch.js";
 import { listSkillsForPage, sentence } from "./skills/skillDesk.js";
@@ -155,7 +155,8 @@ function showForReview(skill: NonNullable<HeldSkill["skill"]>, entry: GovernedSk
   console.log("----- its text, as it stands -----");
   console.log(clean(skill.body));
   console.log("----- end of its text -----");
-  console.log(scan === null ? "AMC looked for known tricks in this text and found none. It cannot see everything." : `AMC's scan found: ${findings}. Read those places first.`);
+  console.log(scan !== null ? `AMC's scan found: ${findings}. Read those places first.` : files.some(file => file.findings.length > 0) ? "AMC's scan found something in its files. Read those places first."
+    : "AMC looked for known tricks in this text and found none. It cannot see everything.");
   // Review L4: every file the digest covers, with its size and its own scan result.
   for (const file of files) console.log(`File ${clean(file.path)}: ${file.bytes} bytes, ${file.kind}${file.kind === "text" ? `, scan: ${file.findings.length === 0 ? "none" : file.findings}` : " (not scanned)"}`);
   const unread = files.map(file => file.path).filter(path => path !== basename(skill.sourcePath)), one = unread.length === 1;
@@ -168,9 +169,6 @@ const heldBack = (entry: HeldSkill): boolean => entry.state === "quarantined";
 /** A skill that stood on the screen, and what of it did not. */
 interface Shown { readonly entry: HeldSkill; readonly unread: readonly string[] }
 const personHere = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
-/** Why AMC can write no yes into the records of this folder, said before the first question. Null: it can. */
-export const noRecordsHere = (workspace: string): string | null => checkpointRootInWorkspace(workspace)
-  ? "AMC keeps no records in a folder that holds AMC's own files, such as your home folder. Go to a folder that you work in, and type the same there." : null;
 
 /** The answer to one skill that was shown. Null: the person stops here. */
 async function yesTo(entry: HeldSkill, more: boolean): Promise<boolean | null> {
