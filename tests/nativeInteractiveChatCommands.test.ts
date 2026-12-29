@@ -75,7 +75,7 @@ test("a command that fails says why, and the chat goes on", async () => {
 test("/help shows a short list in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "lock-for-test", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind", "worktree", "add-dir",
+  expect(names(false)).toEqual(["every", "clear", "fork", "resume", "rename", "exit", "model", "style", "mode", "research", "remember", "instructions", "trust", "diff", "rewind", "worktree", "add-dir",
     "help", "status", "copy", "browser", "export", "recap", "verify",
     "amc", "score", "shield", "enforce", "vault", "watch", "comply", "fleet", "passport", "a4", "mcp", "skills", "rules"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
@@ -230,7 +230,7 @@ test("Enter at the OpenAI key prompt leaves the command to save it and starts no
   const prompt = vi.spyOn(credentials, "readSecretFromStdinOrPrompt").mockResolvedValue("");
   try {
     const result = await talk(runNativeInteractiveSession, at, [], { provider: "openai", model: "gpt-5", env: {} });
-    expect(prompt).toHaveBeenCalledExactlyOnceWith("OPENAI_API_KEY");
+    expect(prompt).toHaveBeenCalledExactlyOnceWith("OPENAI_API_KEY", "Your key:");
     expect(result.runs).toEqual([]);
     expect(result.problems).toEqual(["failed"]);
     expect(result.said.match(/amc credentials set OPENAI_API_KEY/g)).toHaveLength(1);
