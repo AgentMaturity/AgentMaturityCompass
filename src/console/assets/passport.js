@@ -1,3 +1,4 @@
+import { applyRoleGates } from "./api.js";
 import { firstScreen } from "./chat/surfaces/first.js";
 import { renderPassportCard } from "./components/passportCard.js";
 import { renderBadgeChip } from "./components/badgeChip.js";
@@ -58,6 +59,7 @@ function found({ ok, signedHere, errors = [], report }) {
 function takeFiles(apiPost) {
   const pick = document.getElementById("passFile"), says = document.getElementById("passSays");
   if (!pick || pick.dataset.ready) return;
+  applyRoleGates(pick.parentElement);
   pick.dataset.ready = "yes";
   pick.addEventListener("change", async () => {
     const [file] = pick.files;

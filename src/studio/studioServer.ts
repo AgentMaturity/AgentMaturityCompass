@@ -4940,8 +4940,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           auditType: out.ok ? "PASSPORT_VERIFIED" : "PASSPORT_VERIFICATION_FAILED",
           severity: out.ok ? "LOW" : "MEDIUM",
           payload: {
-            ...(data === null ? { file: parsed.file } : { sha256: out.fileSha256 }),
-            ok: out.ok,
+            ...(data === null ? { file: parsed.file } : { sha256: out.fileSha256 }), ok: out.ok,
             errors: out.errors.map((row) => row.code)
           }
         });

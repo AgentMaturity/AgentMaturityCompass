@@ -1,6 +1,6 @@
 // The first screen of the pages Assurance and Passport: the question, the answer and the next step of the card beside the
 // chat (src/surfaces/read). Everything else of the page stands below it.
-import { apiGet } from "../../api.js";
+import { apiGet, applyRoleGates } from "../../api.js";
 import { fill, html } from "../../look/html.js";
 import { btn } from "../../look/kit.js";
 import { failed, runStep, RUNS } from "./runs.js";
@@ -18,6 +18,7 @@ export async function firstScreen(place, surface, agent, { to = {}, after }) {
         : link(step) && btn(step.label, { to: link(step), go: at === 0 }))}</div>
       <p class="s-note" role="status">${busy ? RUNS[busy].doing : note}</p></section>`);
     for (const button of place.querySelectorAll("[data-first]")) button.addEventListener("click", () => run(button.dataset.first));
+    applyRoleGates(place);
   };
   async function run(what) {
     if (busy) return;
