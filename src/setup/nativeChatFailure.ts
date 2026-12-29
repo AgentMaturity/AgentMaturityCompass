@@ -2,7 +2,7 @@
 import { nativeFailureGuidance, renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { aiWords, recordedAiFailure, type AiCode } from "../llm/aiFailures.js";
-import { programAwayWords } from "../llm/programAway.js";
+import { field, programAwayWords, unknownAiWords } from "../llm/programAway.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 
 /** Where the usual words name a page of the browser, the terminal has a command. */
@@ -15,7 +15,6 @@ const HERE: Partial<Record<AiCode, string>> = {
   DAY_LIMIT: "This workspace reached its limit for today. amc budgets status names the limit, and an owner can change it.",
   NO_PRICE: "This workspace has a limit in dollars, and AMC has no signed price for this AI. amc budgets status names the limit, and an owner can change it."
 };
-const field = (row: unknown, name: string): unknown => row !== null && typeof row === "object" && Object.hasOwn(row, name) ? (row as Record<string, unknown>)[name] : undefined;
 
 /**
  * Two or three sentences from the fixed codes of the record, never the words of the AI company. Null when the record names
@@ -26,12 +25,12 @@ export function whyNoAnswer(summary: NativeChatChildSummary, turn: number | unde
   if (row === undefined) return null;
   const named = field(row, "guidance"), { code, summary: what, nextAction } = nativeFailureGuidance(field(named, "code"), field(named, "httpStatus"));
   if (code === "UNKNOWN" || code === "METADATA_UNAVAILABLE") return null;
-  const cause = field(row, "budgetCause"), origin = field(row, "origin"), away = programAwayWords(row);
+  const cause = field(row, "budgetCause"), origin = field(row, "origin"), away = programAwayWords(row), unknown = unknownAiWords(row);
   if (away !== null) return away;
+  if (unknown !== null) return `${unknown} /model shows the others.`;
   if (typeof origin === "string" && URL.canParse(origin)) return `AMC got no whole answer from ${new URL(origin).origin}. When this AI runs on this computer, start its program. Otherwise look at your connection, and ask again.`;
   const known = field(row, "keyProgram") === true ? "KEY_PROGRAM" : field(row, "summaryRefused") === true ? "SUMMARY_REFUSED" : recordedAiFailure(false, code, typeof cause === "string" ? cause : "");
   if (known !== null) return HERE[known] ?? aiWords({ code: known }, false);
-  if (code === "MODEL_UNAVAILABLE") return "The AI company does not know this AI, or this account may not use it. /model shows the others.";
   if (code === "EMPTY_RESPONSE") return "The AI sent no answer. Ask again.";
   return `${what} ${nextAction}`;
 }

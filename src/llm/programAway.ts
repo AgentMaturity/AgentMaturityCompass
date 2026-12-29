@@ -1,4 +1,5 @@
-/** A program with AIs on this computer that does not run: a try more does not start it, and a person can. */
+/** An AI that is not there: its program on this computer does not run, or nobody has an AI of this name. A try more changes neither, and a person can. */
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { aiName } from "../you/aboutYouCompanies.js";
 import { isLoopbackHttp } from "./loopbackHttp.js";
 
@@ -21,11 +22,21 @@ export function nobodyListens(address: string | undefined, connectFailed: unknow
   return isLoopbackHttp(url) || url.hostname === "localhost";
 }
 
-const field = (row: unknown, name: string): unknown => row !== null && typeof row === "object" && Object.hasOwn(row, name) ? (row as Record<string, unknown>)[name] : undefined;
+/** One own field of a line that came as JSON. */
+export const field = (row: unknown, name: string): unknown => row !== null && typeof row === "object" && Object.hasOwn(row, name) ? (row as Record<string, unknown>)[name] : undefined;
 
 /** What a person does about it, null when this is not the fault. `row`: a fault as `projectNativeRunDiagnostics` tells it. */
 export function programAwayWords(row: unknown): string | null {
   const provider = field(row, "programAway"), address = field(row, "origin");
   if (typeof provider !== "string" || typeof address !== "string" || !URL.canParse(address)) return null;
   return `${aiName(provider)} does not run at ${new URL(address).origin}, so nothing was sent. ${STARTS[provider] ?? "Start the program with this AI"}`;
+}
+
+/** That the AI of this name is not there, null when this is not the fault. Where the others stand depends on the place. */
+export function unknownAiWords(row: unknown): string | null {
+  const asked = field(row, "asked"), provider = field(asked, "provider"), model = field(asked, "model");
+  if (typeof provider !== "string" || typeof model !== "string") return null;
+  const who = aiName(provider), name = escapeTerminalControls(model);
+  return field(field(row, "guidance"), "code") === "HTTP_404" ? `${who} does not have ${name} for this question.`
+    : `${who} does not know an AI with the name ${name}${programHere(provider) === null ? ", or your account may not use it" : ""}.`;
 }

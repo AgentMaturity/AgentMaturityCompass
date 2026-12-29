@@ -62,6 +62,8 @@ export interface NativeRunDiagnostic {
   readonly origin?: string;
   /** For TRANSPORT: nothing listens at this address of this computer, so the program with this provider's AIs does not run. */
   readonly programAway?: string;
+  /** For MODEL_UNAVAILABLE and HTTP_404: the AI that AMC asked for, as the signed header names it. */
+  readonly asked?: { readonly provider: string; readonly model: string };
   /** For AMC_NATIVE_BUDGET_REFUSED: AMC's own refusal text, which names the limit and the next step. */
   readonly budgetCause?: string;
   /** For MISSING_CREDENTIAL: this key comes from the person's password program, and it gave none. */
@@ -174,6 +176,7 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     rows.push({ eventId: event.id, source: "request-failure", turn, step,
       guidance: nativeFailureGuidance(valid ? code : "METADATA_UNAVAILABLE", valid ? own(failure, "status") : undefined),
       ...(origin === null ? {} : { origin, ...(nobodyListens(origin, own(meta, "connectFailed")) ? { programAway: header!.providerId } : {}) }), ...(budgetCause === null ? {} : { budgetCause }),
+      ...(valid && (code === "MODEL_UNAVAILABLE" || code === "HTTP_404") ? { asked: { provider: header!.providerId, model: header!.model } } : {}),
       ...(known === "KEY_PROGRAM" ? { keyProgram: true as const } : {}), ...(known === "SUMMARY_REFUSED" ? { summaryRefused: true as const } : {}), ...(residency === null ? {} : { residency }) });
     if (turn !== null) failureTurns.add(turn);
   }

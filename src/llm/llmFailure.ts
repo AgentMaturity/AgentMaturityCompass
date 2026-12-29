@@ -338,7 +338,7 @@ export function httpFailureCode(status: number, detail = ""): string {
   if (status === 429) return LLM_FAILURE_CODE.RATE_LIMIT;
   if (status === 400) {
     if (isContextWindowExceededDetail(detail)) return LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED;
-    return LLM_FAILURE_CODE.INVALID_REQUEST;
+    return namesMissingModel(detail) ? LLM_FAILURE_CODE.MODEL_UNAVAILABLE : LLM_FAILURE_CODE.INVALID_REQUEST;
   }
   if (status >= 500) return LLM_FAILURE_CODE.SERVER;
   if (status === 404 && namesMissingModel(detail)) return LLM_FAILURE_CODE.MODEL_UNAVAILABLE;
@@ -346,8 +346,9 @@ export function httpFailureCode(status: number, detail = ""): string {
 }
 
 /**
- * HL-49: whether a 404 body is a provider's own structured missing-model error, per provider shape:
- * - OpenAI chat and Responses: `error.code === "model_not_found"`;
+ * HL-49: whether the body of a 404 or 400 is a provider's own structured missing-model error, per provider shape:
+ * - OpenAI chat and Responses, LM Studio: `error.code === "model_not_found"`;
+ * - OpenRouter: `error.code === 400` with a message of the form `<id> is not a valid model ID`;
  * - Anthropic: `error.type === "not_found_error"` with a message of the form `model: <id>`;
  * - Gemini: `error.status === "NOT_FOUND"` with a message starting `models/<id> is not found`;
  * - DeepSeek: `error.message === "Model Not Exist"`;
@@ -363,6 +364,7 @@ function namesMissingModel(detail: string): boolean {
   const { code, type, message, status } = error as Record<string, unknown>;
   if (code === "model_not_found") return true;
   if (typeof message !== "string") return false;
+  if (code === 400) return /^[A-Za-z0-9._:@/~-]+ is not a valid model ID\.?$/.test(message);
   if (type === "not_found_error") return /^model: [A-Za-z0-9._:@/-]+$/.test(message);
   if (type === "NotFoundError") return /^The model `[A-Za-z0-9._:@/-]+` does not exist\.?$/.test(message);
   if (status === "NOT_FOUND") return /^models\/[A-Za-z0-9._-]+ is not found\b/.test(message);

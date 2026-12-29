@@ -4,7 +4,7 @@
  */
 import { stripVTControlCharacters } from "node:util";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
-import { LOADS_AFTER_MS, programAwayWords, programHere } from "../../llm/programAway.js";
+import { LOADS_AFTER_MS, programAwayWords, programHere, unknownAiWords } from "../../llm/programAway.js";
 import { STUB_PROVIDER_ID } from "../../agent/stubProvider.js";
 import { renderNativeVerifyHint } from "../../setup/nativeFirstUseGuide.js";
 import { aiAsTyped, aiInWords, type AskAi } from "./askAi.js";
@@ -90,7 +90,11 @@ export class AskAnswer {
     } else if (line.type === "update") this.update(line);
     else if (line.type === "error" && text(line.message) !== null) this.refusal = text(line.message);
     else if (line.type === "error") this.problem = PROBLEMS[text(line.code) ?? ""] ?? text(line.summary);
-    else if (line.type === "result") { this.last = line; this.problem = programAwayWords(Array.isArray(line.diagnostics) ? line.diagnostics.at(-1) : undefined) ?? this.problem; }
+    else if (line.type === "result") {
+      const why: unknown = Array.isArray(line.diagnostics) ? line.diagnostics.at(-1) : undefined, unknown = unknownAiWords(why);
+      this.last = line;
+      this.problem = programAwayWords(why) ?? (unknown === null ? this.problem : `${unknown} amc models list shows the others. Choose one with --ai.`);
+    }
   }
 
   private show(words: string): void {
