@@ -366,7 +366,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** Short when the next start finds every choice of this one by itself, else with every switch. */
     const commandsFor = (id: string): ReturnType<typeof shortCommands> => {
       const typedNow = [...passedFlags(), ...(planMode ? ["--plan"] : [])], short = shortCommands(cwd, guide.agentId, id, typedNow);
-      const comesBack = !options.set?.length && comesBackByItself([...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions)], typedNow, loadChatSettings(cwd, id));
+      const comesBack = !options.set?.some(one => one.split("=")[0]!.trim() !== "chat.helpers") && comesBackByItself([...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions)], typedNow, loadChatSettings(cwd, id));
       return comesBack ? short : { ...short, resume: resumeCommand(id, true) };
     };
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
