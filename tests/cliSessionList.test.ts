@@ -86,7 +86,7 @@ it("goes on with a chat of the terminal, and with a copy of one from the browser
   const copied = await amc("session", "open", web.sessionId);
   expect(copied.out).toContain("This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is.");
   expect(copied.starts).toEqual([["chat", "--agent", "default", "--fork-from", web.sessionId, "--provider", "anthropic", "--model", "claude-opus-5-6"]]);
-  expect(await amc("session", "open", "old work")).toMatchObject({ starts: [["chat", "--agent", "default", "--fork-from", closed]], out: expect.stringContaining("This chat is closed for good. Going on makes a copy of it here.") });
+  expect(await amc("session", "open", "old work")).toMatchObject({ starts: [["chat", "--agent", "default", "--fork-from", closed]], out: expect.stringContaining("This chat is finished. Going on makes a copy of it here. The old chat stays as it is.") });
 });
 
 it("says why it cannot go on with a chat, and starts nothing", async () => {
@@ -101,7 +101,7 @@ it("says why it cannot go on with a chat, and starts nothing", async () => {
   const refused = await amc("session", "open", "long file");
   expect(refused).toMatchObject({ failed: true, starts: [], out: expect.stringMatching(/an answer of an AI whose chats AMC cannot copy.* Go on with it in the browser\.$/) });
   const live = new SessionService(at.folder, openSessionEventStore(at.folder)); live.open(identity); live.startTurn({ trigger: "user" }); live.recordUserMessage("Being written"); live.endTurn({ reason: "complete" }); live.sealTurn();
-  try { expect(await amc("session", "open", "being written")).toMatchObject({ failed: true, starts: [], out: "This chat is open in another window. Close it there first." }); }
+  try { expect(await amc("session", "open", "being written")).toMatchObject({ failed: false, starts: [], out: "Being written\nThis chat is open in another window. Close it there, or go on in a copy of it here.\nNo chat was opened." }); }
   finally { live.releaseWithoutClosing(); }
   expect(await amc("session", "open", "zzzz")).toMatchObject({ failed: true, out: "No chat begins with these letters or has this name. To see your chats, type: amc sessions list" });
 });
@@ -127,7 +127,7 @@ it("finds the chats in which words were said, in the browser and in the terminal
   const me = account(COMPUTER_ACCOUNT), { taskId } = browserChat(me, [{ asked: "What shall I plant?", answered: "Plant basil beside the tomatoes." }]), id = terminalChat(["Write the March invoice", "Add the tomatoes"]);
   const { out, failed } = await amc("session", "find", "the", "TOMATOES");
   expect(failed).toBe(false);
-  expect(out).toMatch(new RegExp(`^ *${id.slice(0, 4)}  Write the March invoice .*\\n +Add the tomatoes\\n *${taskId.slice(0, 4)}  What shall I plant\\? .*\\n +Plant basil beside the tomatoes\\.$`));
+  expect(out).toMatch(new RegExp(`^ *${id.slice(0, 4)}  Write the March invoice .*\\n +Add the tomatoes\\n *${taskId.slice(0, 4)}  What shall I plant\\? .*\\n +Plant basil beside the tomatoes\\.\\nGo on with a chat: amc session open <number>$`));
   expect((await amc("session", "find", "holiday")).out).toBe("These words were not said in your chats. To look in the names, type: amc sessions list <words>");
   expect(await amc("session", "find", "x")).toMatchObject({ failed: true, out: expect.stringContaining("Type at least 2 letters.") });
   vi.stubEnv("CLAUDECODE", "1");
@@ -147,3 +147,29 @@ it("deletes a chat of the terminal after a yes, and says what it cannot delete",
   expect(out).toContain("How do I water tomatoes?");
   expect(out).not.toMatch(/invoice|were removed/);
 }, 60_000);
+
+it.each(["browser", "terminal"])("session rename explains where a %s name is kept in a shared folder", async kind => {
+  const me = account(COMPUTER_ACCOUNT);
+  account("another", ["OPERATOR"], false);
+  if (kind === "browser") browserChat(me, ["Garden seeds"]);
+  else terminalChat(["Garden seeds"]);
+  const result = await amc("session", "rename", "Garden seeds", "Planting");
+  expect(result.failed).toBe(false);
+  expect(result.out).toContain("Planting");
+  expect(result.out.includes("stand only in the terminal")).toBe(kind === "terminal");
+});
+
+it("the list labels each locked row and gives one explanation", async () => {
+  const rows = await import("../src/session/chatRows.js");
+  const { UNREADABLE } = await import("../src/studio/nativeTaskNames.js");
+  terminalChat(["Seeds for May"]);
+  terminalChat(["Water in June"]);
+  const list = rows.listChats(at.folder, "default");
+  const read = vi.spyOn(rows, "listChats").mockReturnValue({ ...list, notes: [rows.LOCKED], rows: list.rows.map(row => ({ ...row, name: UNREADABLE })) });
+  try {
+    const { out } = await amc("sessions", "list");
+    expect(out).not.toMatch(/Seeds for May|Water in June/);
+    expect(out.match(/The words of these chats are locked/g)).toHaveLength(1);
+    expect(out.split("\n").filter(line => line.includes("locked") && !line.includes("passphrase"))).toHaveLength(2);
+  } finally { read.mockRestore(); }
+});

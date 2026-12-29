@@ -62,3 +62,15 @@ test("/context names the tool behind a large encrypted result", async () => {
   expect(problems).toEqual([]);
   expect(said).toMatch(/The largest results: +3 KB +read/);
 });
+
+test("/context counts a short form copied without its delivery row as instructions", async () => {
+  const { recordHandoffNote } = await import("../src/session/handoffNote.js");
+  const recordUserMessage = vi.fn();
+  recordHandoffNote({ recordUserMessage, recordProjectedEvidence: vi.fn() }, "Pay in March", "first");
+  seedChat(at.project, "first", "What is due?", "A bill");
+  seedChat(at.project, "copy", String(recordUserMessage.mock.calls[0]![0]), "OK", { parent: "first" });
+  const { said, problems } = await chat("copy");
+  expect(problems).toEqual([]);
+  expect(said).toMatch(/Instructions and notes +[█░]+ +99%/);
+  expect(said).toMatch(/Your messages +[█░]+ +0%/);
+});
