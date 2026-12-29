@@ -251,14 +251,18 @@ it("cloud and unpriced calls keep their unknown cost beside local calls", async 
   }
 });
 
-it("an empty time window ends with the no-request sentence", async () => {
+it("an empty time window names the absence of requests and the key used to check records", async () => {
   process.chdir(ws);
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const command = new Command();
   registerUsageCommand(command);
   await command.parseAsync(["usage"], { from: "user" });
   const text = log.mock.calls.flat().join("\n").trim();
-  expect(text.endsWith("No request of AMC's own chats and tasks falls in this time.")).toBe(true);
+  expect(text.split("\n")).toEqual([
+    expect.stringMatching(/^Use of AI by day, from /),
+    "  No request of AMC's own chats and tasks falls in this time.",
+    "  AMC checked the signature of every record behind these numbers with the key in this folder. To compare that key with one that you wrote down elsewhere, use --expect-monitor."
+  ]);
   expect(text).not.toMatch(/Cost:|Not reported does not mean zero/);
 });
 
