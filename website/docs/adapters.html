@@ -104,28 +104,28 @@
       <div class="step">
         <div class="step-num">2</div>
         <div class="step-content">
-          <h4>Env vars injected</h4>
+          <h3>Env vars injected</h3>
           <p>The launcher passes a local gateway address and a temporary credential to the program. The client needs to use both.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-num">3</div>
         <div class="step-content">
-          <h4>Traffic proxied</h4>
+          <h3>Traffic proxied</h3>
           <p>The <strong>AMC gateway</strong> records the model calls that pass through it. Check for a request and response in Records.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-num">4</div>
         <div class="step-content">
-          <h4>Evidence captured</h4>
+          <h3>Evidence captured</h3>
           <p>The base path records process start, redacted stdout/stderr, and exit. Model events require verified gateway routing. Provider-native action events and decisions require a verified hook mode.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-num">5</div>
         <div class="step-content">
-          <h4>Tokens redacted</h4>
+          <h3>Tokens redacted</h3>
           <p>AMC removes the lease from captured output and applies your redaction rules. Arguments and logs may still contain private data. Use fictional inputs first.</p>
         </div>
       </div>
@@ -286,7 +286,7 @@ amc adapters run --agent default --adapter deepseek-harness -- <span class="stri
         <p>The SDK is not on PyPI yet (publication is pending). Install it from source; do not install a similarly named PyPI package, none is published by AMC.</p>
         <pre><code>pip install &quot;git+https://github.com/AgentMaturity/AgentMaturityCompass.git#subdirectory=sdk/python&quot;</code></pre>
         <p>The SDK drives AMC's native agent through <code>amc acp</code> and requires an AMC 1.2.x runtime, which is the current source build: it refuses the published 1.1.1 release. Initialize the workspace with <code>amc init</code> first.</p>
-        <h4>Programmatic Integration</h4>
+        <h3>Programmatic Integration</h3>
         <pre><code><span class="keyword">from</span> amc_sdk <span class="keyword">import</span> AmcAgent, export_proof
 
 <span class="comment"># "stub" is a local demonstration; choose a real provider, model and credential reference for model work</span>

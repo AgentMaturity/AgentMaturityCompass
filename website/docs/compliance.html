@@ -27,11 +27,11 @@
       min-width: 0;
       padding: 20px 24px; margin-bottom: 12px;
     }
-    .domain-card h4 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+    .domain-card h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
     .domain-card .stats { display: flex; gap: 16px; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 8px; }
     .domain-card .stats span { display: flex; align-items: center; gap: 4px; }
-    .framework-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
-    @media (max-width: 640px) { .framework-grid { grid-template-columns: minmax(0, 1fr); } .deadline-banner { flex-direction: column; text-align: center; } }
+    .framework-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 12px; margin-bottom: 24px; }
+    @media (max-width: 640px) { .deadline-banner { flex-direction: column; text-align: center; } }
   </style>
 <!-- site-head -->
 <link rel="icon" href="../look/needle.svg" type="image/svg+xml">
@@ -163,7 +163,7 @@ amc audit binder create --scope workspace --out binder.amcaudit</code></pre>
       <div class="step">
         <div class="step-num">2</div>
         <div class="step-content">
-          <h4>Apply domain packs</h4>
+          <h3>Apply domain packs</h3>
           <pre><code>amc domain list                              <span class="comment"># See all 7 domains + 41 packs</span>
 amc domain assess --domain health --agent my-agent  <span class="comment"># Run domain assessment</span></code></pre>
         </div>
@@ -171,7 +171,7 @@ amc domain assess --domain health --agent my-agent  <span class="comment"># Run 
       <div class="step">
         <div class="step-num">3</div>
         <div class="step-content">
-          <h4>Find compliance gaps</h4>
+          <h3>Find compliance gaps</h3>
           <pre><code>amc domain gaps --domain health --agent my-agent
 amc compliance report --framework EU_AI_ACT --window 30d</code></pre>
         </div>
@@ -179,7 +179,7 @@ amc compliance report --framework EU_AI_ACT --window 30d</code></pre>
       <div class="step">
         <div class="step-num">4</div>
         <div class="step-content">
-          <h4>Fix and verify</h4>
+          <h3>Fix and verify</h3>
           <pre><code>amc fix                         <span class="comment"># Write fix files for the gaps found</span>
 amc guide --compliance EU_AI_ACT  <span class="comment"># Map gaps to regulatory obligations</span></code></pre>
         </div>
@@ -187,7 +187,7 @@ amc guide --compliance EU_AI_ACT  <span class="comment"># Map gaps to regulatory
       <div class="step">
         <div class="step-num">5</div>
         <div class="step-content">
-          <h4>Export audit evidence</h4>
+          <h3>Export audit evidence</h3>
           <pre><code>amc audit binder create --scope workspace --out binder.amcaudit  <span class="comment"># Generate compliance binder</span>
 amc bundle export --run latest --out evidence.amcbundle  <span class="comment"># Portable evidence bundle</span></code></pre>
           <p>Both sign what they write, so they need your vault passphrase in that shell.</p>
@@ -219,7 +219,7 @@ amc domain report --domain environment --agent my-agent --output env.md  <span c
 
       <!-- Health -->
       <div class="domain-card" id="domain-health">
-        <h4>Health</h4>
+        <h3>Health</h3>
         <div class="stats">
           <span>9 packs</span>
           <span>161 questions</span>
@@ -231,7 +231,7 @@ amc domain report --domain environment --agent my-agent --output env.md  <span c
 
       <!-- Wealth -->
       <div class="domain-card" id="domain-wealth">
-        <h4>Wealth</h4>
+        <h3>Wealth</h3>
         <div class="stats">
           <span>5 packs</span>
           <span>89 questions</span>
@@ -242,7 +242,7 @@ amc domain report --domain environment --agent my-agent --output env.md  <span c
 
       <!-- Education -->
       <div class="domain-card" id="domain-education">
-        <h4>Education</h4>
+        <h3>Education</h3>
         <div class="stats">
           <span>5 packs</span>
           <span>87 questions</span>
@@ -253,7 +253,7 @@ amc domain report --domain environment --agent my-agent --output env.md  <span c
 
       <!-- Mobility -->
       <div class="domain-card" id="domain-mobility">
-        <h4>Mobility</h4>
+        <h3>Mobility</h3>
         <div class="stats">
           <span>6 packs</span>
           <span>94 questions</span>
@@ -264,7 +264,7 @@ amc domain report --domain environment --agent my-agent --output env.md  <span c
 
       <!-- Technology -->
       <div class="domain-card" id="domain-technology">
-        <h4>Technology</h4>
+        <h3>Technology</h3>
         <div class="stats">
           <span>5 packs</span>
           <span>97 questions</span>
@@ -275,7 +275,7 @@ amc domain report --domain environment --agent my-agent --output env.md  <span c
 
       <!-- Governance -->
       <div class="domain-card" id="domain-governance">
-        <h4>Governance</h4>
+        <h3>Governance</h3>
         <div class="stats">
           <span>5 packs</span>
           <span>91 questions</span>
@@ -295,17 +295,17 @@ amc domain report --domain environment --agent my-agent --output env.md  <span c
           <pre><code>amc compliance report --framework ISO_42001</code></pre>
         </div>
         <div class="card">
-          <h4>NIST AI RMF</h4>
+          <h3>NIST AI RMF</h3>
           <p>Risk management framework alignment for US federal and enterprise.</p>
           <pre><code>amc compliance report --framework NIST_AI_RMF</code></pre>
         </div>
         <div class="card">
-          <h4>SOC 2</h4>
+          <h3>SOC 2</h3>
           <p>Trust service criteria mapping for service organization controls.</p>
           <pre><code>amc compliance report --framework SOC2</code></pre>
         </div>
         <div class="card">
-          <h4>OWASP Top 10 for LLM Applications</h4>
+          <h3>OWASP Top 10 for LLM Applications</h3>
           <p>Lines up records against the ten risks of the OWASP Top 10 for LLM Applications 2025, which is community guidance rather than a law.</p>
           <pre><code>amc compliance report --framework OWASP_LLM</code></pre>
         </div>
