@@ -62,7 +62,8 @@ function otherFields(s, q, edit) {
   if (id === "providers") {
     const prefix = byName(q, value)?.value;
     return html`${s.providers && unavailable(s)}${prefix && oneOf(s, prefix, value.slice(prefix.length))}
-      ${!s.providers ? html`<p>AMC could not read the list of AIs.</p>` : !q.initial && !s.providers.some(p => p.credential?.configured || p.local && (p.models ?? s.ais?.[p.id + ":"]?.models)?.length && p.id !== "ondevice") &&
+      ${!s.providers ? html`<p>AMC could not read the list of AIs.</p>` : !q.choices.some(c => c.value !== "stub") &&
+        !s.providers.some(p => p.addressChange || p.credential?.configured) &&
         html`<p>No AI is connected yet. ${btn("Connect one", { to: "./connect", quiet: true })}</p>`}`;
   }
   if (id === "modelAllowlist") return html`${s.setup.providers === "stub" && html`<p>The practice AI has no route. Enter a real model and both routes here.</p>`}

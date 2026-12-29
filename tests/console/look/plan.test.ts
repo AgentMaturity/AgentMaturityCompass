@@ -32,6 +32,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
   const title = (page: Page, name: string) => box(page).getByRole("heading", { name }).waitFor();
   const press = (page: Page, name: string) => box(page).getByRole("button", { name, exact: true }).click();
 
+  test("before a request the reader sees both people needed to approve", async () => {
+    const world = structuredClone(worlds.written!);
+    const ready = world.replies[`/api/v1/a4/projects/${world.id}/readiness`]!.body.data!;
+    ready.nextGate = { gate: "direction", required: 2, eligible: 2 };
+    ready.deciders = { gate: "direction", gateId: null, count: 2, people: ["a4-owner", "bob"] };
+    await withLook(browser, async ({ page, console: at }) => {
+      await page.goto(`${at}/a4Project?project=${world.id}`);
+      await page.getByRole("heading", { level: 1, name: "The plan is ready. You and a4-owner have not been asked yet." }).waitFor();
+      expect(await box(page).innerText()).toContain("2 different people must say yes. a4-owner and you can decide.");
+    }, {}, { me: worlds.vote!.me, instead: inWorld(world) });
+  });
+
   for (const colorScheme of ["dark", "light"] as const) test(`three checks beside the plan, in ${colorScheme}`, () => open("checks", async ({ page, trouble }) => {
     await page.getByRole("heading", { level: 1, name: "This is how AMC understood you. Is it right?" }).waitFor();
     expect(await page.locator(".m-sheet").innerText()).toContain("Saved by you, ");
