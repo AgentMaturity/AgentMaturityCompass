@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -24,7 +24,7 @@ const identity = { agentId: "default", harnessVersion: "latest-test", compositio
 beforeEach(() => {
   vi.stubEnv("AMC_SESSION_STORE", undefined); vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-latest-session");
-  workspace = mkdtempSync(join(tmpdir(), "amc-latest-session-"));
+  workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-latest-session-")));
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
 });
 afterEach(() => { lockVault(workspace); vi.unstubAllEnvs(); rmSync(workspace, { recursive: true, force: true }); });
@@ -151,4 +151,154 @@ it("passes over a newer chat of the browser, and says how to go on with a copy o
   expect(continuedSession({ log: vi.fn(), error: line => said.push(line), fail: vi.fn() }, { workspace, agentId: "default" })).toBe("in-terminal");
   expect(said).toEqual([hint]);
   expect(resolveLatestSession({ workspace, agentId: "reviewer" })).not.toHaveProperty("newerInBrowser");
+});
+
+import { chatToContinue } from "../src/setup/nativeChatContinue.js";
+import { NOBODY_AT_TERMINAL } from "../src/vault/nobodyHere.js";
+import * as picker from "../src/setup/starterAi.js";
+import * as choices from "../src/setup/terminalChoices.js";
+
+it.each(["copy", "earlier", "no terminal", "script"])("continue handles a newer live chat with the choice %s", async choice => {
+  session("earlier").releaseWithoutClosing();
+  const live = session("newest"), io = { log: vi.fn(), error: vi.fn(), fail: vi.fn() };
+  const input = process.stdin.isTTY, output = process.stdout.isTTY;
+  try {
+    if (choice === "script") live.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: NOBODY_AT_TERMINAL } });
+    Object.assign(process.stdin, { isTTY: choice !== "no terminal" });
+    Object.assign(process.stdout, { isTTY: choice !== "no terminal" });
+    vi.spyOn(choices, "plainLines").mockReturnValue(false);
+    const choose = vi.fn(async () => choice);
+    vi.spyOn(picker, "rowPicker").mockReturnValue(choose as ReturnType<typeof picker.rowPicker>);
+    const chosen = await chatToContinue(io, {}, { workspace, agentId: "default" });
+    if (choice === "no terminal") {
+      expect(chosen).toBeNull();
+      expect(io.error).toHaveBeenCalledWith("Your newest chat is open in another window. Close it there first.");
+      expect(io.fail).toHaveBeenCalledOnce();
+    } else expect(chosen).toEqual(choice === "copy" ? { forkFrom: "newest", asBegun: true } : { session: "earlier" });
+    if (choice === "copy" || choice === "earlier") expect(choose).toHaveBeenCalledWith(expect.any(String), [
+      expect.objectContaining({ value: "copy" }), expect.objectContaining({ value: "earlier" })
+    ]);
+    else expect(choose).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(process.stdin, { isTTY: input }); Object.assign(process.stdout, { isTTY: output });
+    vi.restoreAllMocks();
+    live.releaseWithoutClosing();
+  }
+});
+
+it.each(["1234abcd", "unknown", "1234"])("session show uses a unique short number (%s)", async typed => {
+  const { clearAgentMarkersForTest } = await import("./helpers/agentMarkers.js");
+  clearAgentMarkersForTest();
+  const first = "1234abcd-015b-4898-8d0e-387a156fd7a1";
+  const { seedChat } = await import("./helpers/recordedChat.js");
+  seedChat(workspace, first, "Price?", "Four.");
+  seedChat(workspace, "1234efab-015b-4898-8d0e-387a156fd7a2", "When?", "Tomorrow.");
+  const cwd = process.cwd(), code = process.exitCode;
+  const out = vi.spyOn(console, "log").mockImplementation(() => {});
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    process.chdir(workspace);
+    const program = new Command().exitOverride();
+    registerSessionCommands(program);
+    await program.parseAsync(["session", "show", typed, "--json"], { from: "user" });
+    if (typed === "1234abcd") {
+      expect(error).not.toHaveBeenCalled();
+      expect(JSON.parse(String(out.mock.calls[0]?.[0]))).toMatchObject({ sessionId: first });
+    } else {
+      expect(out).not.toHaveBeenCalled();
+      expect(error.mock.calls.flat().join(" ")).toContain("No events found for session " + typed);
+      expect(process.exitCode).toBe(1);
+    }
+  } finally { process.chdir(cwd); process.exitCode = code; out.mockRestore(); error.mockRestore(); }
+});
+
+it("Enter leaves the numbered list of chats without opening one or asking for a passphrase", async () => {
+  const vault = await import("../src/setup/nativeChatVault.js");
+  const question = vi.fn(async () => ""), close = vi.fn(), password = vi.fn(async () => null);
+  const terminal = [process.stdin, process.stdout].map(stream => [stream, Object.getOwnPropertyDescriptor(stream, "isTTY")] as const);
+  const io = { log: vi.fn(), error: vi.fn(), fail: vi.fn() };
+  session("earlier").releaseWithoutClosing();
+  const live = session("newest");
+  try {
+    for (const [stream] of terminal) Object.defineProperty(stream, "isTTY", { configurable: true, value: true });
+    vi.spyOn(choices, "plainLines").mockReturnValue(true);
+    vi.spyOn(vault, "defaultChatVaultDeps").mockReturnValue({
+      ...vault.defaultChatVaultDeps(), env: {}, operator: () => true, remembered: () => null, local: () => null, ask: password
+    });
+    vi.doMock("node:readline/promises", async importOriginal => ({
+      ...await importOriginal<typeof import("node:readline/promises")>(), createInterface: () => ({ question, close })
+    }));
+    expect(await chatToContinue(io, {}, { workspace, agentId: "default" })).toBeNull();
+    expect(io.log).toHaveBeenCalledWith("1. Go on in a copy of it here");
+    expect(io.log).toHaveBeenCalledWith(expect.stringContaining("2. Go on with the chat before it:"));
+    expect(question).toHaveBeenCalledWith("What do you want to do? Type a number (Enter leaves): ");
+    expect(close).toHaveBeenCalledOnce();
+    expect(password).not.toHaveBeenCalled();
+    expect(io.log).toHaveBeenLastCalledWith("No chat was opened.");
+    expect(io.fail).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock("node:readline/promises");
+    vi.restoreAllMocks();
+    for (const [stream, before] of terminal) {
+      if (before) Object.defineProperty(stream, "isTTY", before);
+      else Reflect.deleteProperty(stream, "isTTY");
+    }
+    live.releaseWithoutClosing();
+  }
+});
+
+async function sessionCommand(...args: string[]) {
+  const program = new Command().exitOverride();
+  registerSessionCommands(program);
+  const lines: string[] = [], errors: string[] = [];
+  const cwd = process.cwd(), previous = process.exitCode;
+  const printed = vi.spyOn(console, "log").mockImplementation((...words) => { lines.push(words.join(" ")); });
+  const problem = vi.spyOn(console, "error").mockImplementation((...words) => { errors.push(words.join(" ")); });
+  const exit = vi.spyOn(process, "exit").mockImplementation(code => { throw new Error("session exit " + code); });
+  try {
+    process.chdir(workspace);
+    await program.parseAsync(["session", ...args], { from: "user" }).catch((error: unknown) => {
+      if (!(error instanceof Error) || error.message !== "session exit 0" || !exit.mock.calls.length) throw error;
+    });
+    expect(errors).toEqual([]);
+    return lines;
+  } finally {
+    process.chdir(cwd);
+    process.exitCode = previous;
+    exit.mockRestore();
+    problem.mockRestore();
+    printed.mockRestore();
+  }
+}
+
+it.each([false, true])("recovery adds no answer to a live or a finished chat (finished %s)", async finished => {
+  const id = "garden", writer = session(id, { seal: finished });
+  if (finished) writer.close({ reason: "completed" });
+  try {
+    const before = summarizeNativeSessions(workspace, "default");
+    const result = await sessionCommand("recover", id, "--stale-after", "600000", "--json");
+    expect(JSON.parse(result.join(""))).toMatchObject({
+      sessionId: id, verdict: finished ? "RECOVERED" : "INDETERMINATE", wonClaim: false, closed: finished,
+      syntheticTurnEnds: 0, syntheticStepEnds: 0,
+      reason: finished ? "session already closed" : expect.stringContaining("threshold 600000ms")
+    });
+    expect(summarizeNativeSessions(workspace, "default")).toEqual(before);
+  } finally { writer.disposeWithoutClosing(); }
+});
+
+it("a person can check a finished chat separately and continue the earlier open conversation", async () => {
+  const { pinWorkspaceMonitor } = await import("./helpers/trustContext.js");
+  pinWorkspaceMonitor(workspace);
+  session("earlier").releaseWithoutClosing();
+  const id = randomUUID(), done = session(id), file = join(workspace, "garden.amcproof.json");
+  done.close({ reason: "completed" });
+  done.disposeWithoutClosing();
+  expect((await sessionCommand("anchor", id)).join(" ")).toContain("Anchored session " + id);
+  const exported = await sessionCommand("proof", id, "--out", file);
+  expect(exported.join(" ")).toContain("Wrote " + file);
+  const fingerprint = exported.at(-1)!.trim();
+  expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  const checked = await sessionCommand("verify-proof", file, "--expect-auditor-key", fingerprint, "--json");
+  expect(JSON.parse(checked.join(""))).toMatchObject({ ok: true, sessionId: id });
+  expect(resolveLatestSession({ workspace, agentId: "default" })).toMatchObject({ ok: true, session: { sessionId: "earlier" } });
 });

@@ -251,14 +251,15 @@ it("cloud and unpriced calls keep their unknown cost beside local calls", async 
   }
 });
 
-it("an empty time window ends with the no-request sentence", async () => {
+it("an empty time window shows the no-request sentence before the key check", async () => {
   process.chdir(ws);
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const command = new Command();
   registerUsageCommand(command);
   await command.parseAsync(["usage"], { from: "user" });
   const text = log.mock.calls.flat().join("\n").trim();
-  expect(text.endsWith("No request of AMC's own chats and tasks falls in this time.")).toBe(true);
+  expect(text.split("\n").at(-2)?.trim()).toBe("No request of AMC's own chats and tasks falls in this time.");
+  expect(text.split("\n").at(-1)).toContain("--expect-monitor");
   expect(text).not.toMatch(/Cost:|Not reported does not mean zero/);
 });
 
@@ -307,4 +308,15 @@ describe("amc usage in the terminal", () => {
     expect(cli.logs).toEqual([]);
     expect(cli.errors).toEqual(["Usage unavailable: this folder does not use the key that --expect-monitor names, so AMC shows no numbers."]);
   });
+});
+
+it("groups long counts and names the verification key after the totals", () => {
+  const report = foldUsageReport([], { since: 0, until: 1000, by: "model" }, "signed-rows (unanchored)");
+  const bucket = { ...report.totals, key: "desk", requests: 12345, reportedRequests: 1000, unreportedRequests: 11345,
+    tokens: { ...report.totals.tokens, inputTokens: { observedTokens: 1234567, reportedRequests: 1000 } } };
+  const text = renderUsageReport({ ...report, buckets: [bucket], totals: { ...bucket, key: "Total" } });
+  expect(text).toContain("Requests: 12,345. The AI reported its tokens for 1,000 and not for 11,345.");
+  expect(text).toContain("Tokens in: 1,234,567 (1,000 requests)");
+  expect(text).toMatch(/desk[^]*Requests:[^]*Tokens in:[^]*Cost:[^]*Time for an answer:[^]*Total[^]*Web searches[^]*Not reported/);
+  expect(text.split("\n").at(-1)).toContain("--expect-monitor");
 });
