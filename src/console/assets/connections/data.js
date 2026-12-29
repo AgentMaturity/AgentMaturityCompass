@@ -178,11 +178,6 @@ export function mount(main, api) {
   change.observe(document.documentElement, { attributes: true, attributeFilter: ["data-depth"] });
   document.addEventListener("visibilitychange", visible);
   const timer = periodic(s) && setInterval(check, s.waitUntil ? 5000 : 60000);
-  const part = ["#web-search", "#firm-server"].includes(location.hash) && !s.jumped && main.querySelector(location.hash);
-  if (part) { // Find and the sheet for an AI lead to these parts
-    api.set({ jumped: true });
-    part.scrollIntoView({ block: "center" });
-  }
   if (s.view === "ai" && s.can && !s.opened && !s.can.demo) {
     api.set({ opened: true });
     main.querySelector('[data-act="choose"]')?.click();

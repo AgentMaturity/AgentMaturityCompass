@@ -13,7 +13,6 @@ import { agents } from "./agents/facts.js";
 
 const more = ["company", "options", "projects", "inventory", "tasks", "setup", "inbox", "assessment", "today", "reports", "usage", "runtime", "house"];
 let guide = new URLSearchParams(location.search).get("guide") === "1"; // the link "How AMC works" of Home and of the older pages
-let toCost = location.hash === "#cost"; // Find leads here
 void start({
   page: "home", title: "Home",
   load: api => load(api, "home", api.me.thisComputer ? ["tasks"] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
@@ -23,9 +22,6 @@ void start({
     void folderNote(api);
     if (guide) void helpActs["help-how"]();
     guide = false;
-    const cost = toCost && main.querySelector("#cost");
-    if (cost) cost.scrollIntoView({ block: "center" });
-    toCost &&= !cost;
     const home = main.querySelector("#homeStart");
     if (!home) return;
     const sample = demo(api.me);

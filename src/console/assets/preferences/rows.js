@@ -86,12 +86,15 @@ const from = (one, does) => ({
   workspace: !one.locked && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`
 })[one.from];
 
+/** A note that names the page People and roles leads to the choice there. */
+const inNote = (words) => { const [before, after] = words.split("People and roles"); return after === undefined ? words : html`${before}<a href="./users#sign-in-rules">People and roles</a>${after}`; };
+
 export function row(one, does = "set") {
   const name = nameOf(one.id);
   return html`<li class="s-row${WIDE.includes(one.control.kind) ? " wide" : ""}${one.pro ? " pro" : ""}" id="${name}-row" tabindex="-1">
     <div><h3 id="${name}-title">${one.title}</h3><p id="${name}-help">${one.help}</p>
       ${one.reads?.[one.value] && html`<details class="s-reads"><summary>Read the words</summary><p>${one.reads[one.value]}</p></details>`}
-      ${[one.careful, one.note, one.id === "look.own-letters" && fontNote(one.value)].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
+      ${[one.careful, one.note, one.id === "look.own-letters" && fontNote(one.value)].filter(Boolean).map((words) => html`<p class="s-note">${inNote(words)}</p>`)}
       ${one.own && one.from !== "ai" && html`<p class="s-note">${one.value === "own" && one.own.note} <a href="./about-you#v-way">${one.own.written ? "Change your own way" : "Write your own way"}</a></p>`}
       <p class="s-from">${from(one, does)}${one.file && html`<span>For everybody here</span>`}
         ${does === "set" && one.takesEffect !== "At once" && html`<span>${one.takesEffect}</span>`}<code class="pro">${one.id}</code></p></div>

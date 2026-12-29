@@ -77,6 +77,7 @@ export async function start({ page, title, place = page, load = async () => ({})
       leave?.();
       redraw(frame.page, render(state));
       leave = mount?.(frame.main, api);
+      toPart(frame.page);
     },
     show: (...args) => { if (!state.signedOut) show(...args); },
     ask: (...args) => { if (!state.signedOut) ask(...args); }, shut,
@@ -151,6 +152,15 @@ export async function start({ page, title, place = page, load = async () => ({})
   listen({ ...acts, ...frameActs(api, frame, keep ? () => location.reload() : begin) }, api);
   if (startReady && !await linkOpened(frame.page, keep)) return;
   await begin();
+}
+
+/** A link can lead to a part that the page draws later, like `./home#cost`. The page goes there once, as long as nobody scrolled. */
+let part = location.hash.slice(1);
+function toPart(page) {
+  const target = part && scrollY === 0 && document.getElementById(part);
+  if (!target || !page.contains(target)) return;
+  part = "";
+  target.scrollIntoView({ block: "center" });
 }
 
 async function linkOpened(page, keep) {
