@@ -63,7 +63,7 @@ amc ask "What is a lease?"    # one answer, then it ends
 amc sessions list             # your chats by name
 ```
 
-The first time you choose an AI from a list. After that `amc` opens the chat with the AI that you used last. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
+The first time you choose an AI from a list. After that `amc` begins with your usual AI, or with the one that your last new chat began with. An AI that you take with `/model` counts for that chat. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
 
 In the chat, type `/` for everything you can do and `/exit` to leave. `/model` changes the AI.
 
@@ -120,6 +120,7 @@ Type the names you know. On the page, `/` in an empty message opens a list, and 
 | `/mcp` | Your tool programs | The same |
 | `/diff`, `/rewind` | What a chat changed, and the way back | The changed lines, or the files put back |
 | `/compact` | Make this chat shorter | The same |
+| `/translate` | The last answer in another language | Ask for it in your own words |
 | `/clear` | A new chat. The old one is kept | The same. After a chat in a copy of the folder, the new one works in that copy too |
 | `/resume` | Find an earlier chat | Go on with an earlier chat. `/resume zoo` finds it by its name, or by a word that was said |
 | `/rename` | The menu of the chat | `/rename Zoo trip` gives this chat a name. `/rename ""` brings back its first words |

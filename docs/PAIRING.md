@@ -77,7 +77,7 @@ The computer that runs AMC needs no pairing code for itself. If a reverse proxy 
 Another device needs a pairing code:
 
 1. A signed-in owner opens **Your profile** and chooses **Create pairing code** under **Pair another device**, or **Make a code for a new device** in the settings. An owner can also run `amc pair create --ttl 10m` in the workspace. Give the ten-minute code privately to the person signing in.
-2. On the other device, open **Advanced: pairing code** on the sign-in page. Enter the code and your own account details. Choose **Sign in**.
+2. On the other device, open **More ways to sign in** on the sign-in page. Enter your username and password, and the code under **Pairing code**. Choose **Sign in**.
 3. AMC claims the code with `POST /pair/claim` and sets a pairing cookie before `/auth/login`.
 
 The code is single-use, its expiry is enforced, and it is never put in a QR payload. Claims are audited as `PAIR_CLAIMED` and `PAIR_EXPIRED`.
