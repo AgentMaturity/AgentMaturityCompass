@@ -39,12 +39,12 @@ const unreviewed = (input: McpAddReviewInput) => input.again ? `Nothing was allo
   : `Nothing was saved${existsSync(input.path) ? `; ${input.path} is unchanged` : ""}. `
   + `To try again: amc mcp add ${input.config.server.id} --scope ${input.scope}${existsSync(input.path) ? " --force" : ""} ...`;
 
-/** Only the word yes is a yes. Asked on the error stream, so an answer in JSON stays readable. */
+/** Only yes, or y, is a yes. Asked on the error stream, so an answer in JSON stays readable. */
 async function askYes(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: true });
   const controller = new AbortController();
   rl.on("SIGINT", () => controller.abort());
-  try { return (await rl.question(question, { signal: controller.signal })).trim().toLowerCase() === "yes"; }
+  try { return /^y(es)?$/i.test((await rl.question(question, { signal: controller.signal })).trim()); }
   catch { return false; } finally { rl.close(); }
 }
 /** The person's part of a sign-in, in a terminal. */
