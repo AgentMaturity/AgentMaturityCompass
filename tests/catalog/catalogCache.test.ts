@@ -79,6 +79,16 @@ test("the digest is calculated once for the same files and again for changed one
     writeFileSync(path, text);
     expect(shippedLockDigest()).toBe(first);
     expect(calculated).toHaveBeenCalledTimes(3);
+    // Nobody reads the rules here, so AMC hands out no copy of them.
+    const copied = vi.spyOn(globalThis, "structuredClone"), { reads } = copy;
+    try {
+      expect(shippedLockDigest()).toBe(first);
+      expect(copied).not.toHaveBeenCalled();
+    } finally { copied.mockRestore(); }
+    // A file that AMC cannot look at calls for a fresh read, also for the digest.
+    copy.unavailable = path;
+    expect(shippedLockDigest()).toBe(first);
+    expect(copy.reads).toBe(reads + 1);
   } finally { calculated.mockRestore(); }
 });
 
@@ -95,7 +105,9 @@ test("the next read sees edited, added, removed and linked files", () => {
   expect(loadCatalog().fixtures.has(key)).toBe(true);
   unlinkSync(extra);
   expect(loadCatalog().fixtures.has(key)).toBe(false);
+  expect(shippedLockDigest()).toMatch(/^sha256:/);
   symlinkSync(fixture, extra);
+  expect(() => shippedLockDigest()).toThrow("did not load cleanly");
   expect(loadCatalog().issues).toContainEqual(expect.objectContaining({ code: "CAT_STRAY_FILE", file: "fixtures/" + key }));
 });
 

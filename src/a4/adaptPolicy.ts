@@ -16,7 +16,7 @@ import { assertSignedPlan, planWeakenings, signPlan } from "../catalog/compiler/
 import type { CompiledPlan, DeploymentProfile, PlanDiff, SignedPlan } from "../catalog/compiler/types.js";
 import { digestOf } from "../catalog/digest.js";
 import { loadAdmittedCatalog } from "../catalog/admission/gate.js";
-import { lockDigestFor, type LoadedCatalog } from "../catalog/loader.js";
+import { storedLockDigest, type LoadedCatalog } from "../catalog/loader.js";
 import { buildCatalogLock } from "../catalog/lockfile.js";
 import { compileInputs } from "../catalog/compileInputs.js";
 import { loadApprovalConsumed } from "../approvals/approvalChainStore.js";
@@ -48,8 +48,12 @@ const hexOf = (digest: string): string => digest.replace(/^sha256:/, "");
  * ships (`plan.lockDigest`). The loader checks the files and admission again on each read.
  */
 export function shippedLockDigest(): string {
+  const digest = (cat: LoadedCatalog) => lockDigestOf(buildCatalogLock(cat));
   try {
-    return lockDigestFor(loadAdmittedCatalog(), cat => lockDigestOf(buildCatalogLock(cat)));
+    const stored = storedLockDigest(digest);
+    if (stored !== undefined) return stored;
+    const cat = loadAdmittedCatalog();
+    return storedLockDigest(digest) ?? digest(cat);
   } catch {
     throw fail(409, "RESOURCE_UNREADABLE", "plan.lockDigest: the shipped catalog did not load cleanly");
   }

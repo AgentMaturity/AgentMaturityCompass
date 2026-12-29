@@ -164,18 +164,11 @@ function emptyCatalog(root: string): LoadedCatalog {
 // The stored copy never leaves the loader. Freezing a Map would still allow set, delete and clear.
 interface Shipped { readonly stamps: string[]; readonly catalog: LoadedCatalog; lockDigest?: string }
 let shipped: Shipped | undefined;
-/** The stored copy behind each catalog that a reader got. */
-const storedFor = new WeakMap<LoadedCatalog, Shipped>();
-const handedOut = (cat: LoadedCatalog, stored: Shipped): LoadedCatalog => { storedFor.set(cat, stored); return cat; };
 
-/**
- * The lock digest of `cat` as the loader gave it. It stays beside the stored copy, so it is calculated once until the look
- * at the files, which every load makes, finds a change. It comes from the stored copy: what a reader changed in its own
- * never reaches it. A catalog that is not stored is calculated each time, also one whose admission changed a pack.
- */
-export function lockDigestFor(cat: LoadedCatalog, calculate: (cat: LoadedCatalog) => string): string {
-  const stored = storedFor.get(cat);
-  return stored === undefined ? calculate(cat) : stored.lockDigest ??= calculate(stored.catalog);
+/** Every file of a catalog folder, sorted. Throws when the folder cannot be read. */
+function sortedFiles(root: string, issues: CatalogIssue[]): string[] {
+  if (!lstatSync(root).isDirectory()) throw new Error("not a directory");
+  return listFiles(root, root, issues).sort();
 }
 
 /** Capture the sorted paths and nanosecond file identities before reading any content. */
@@ -193,6 +186,22 @@ function fileStamps(root: string, files: string[]): string[] | undefined {
   }
 }
 
+const unchanged = (stored: Shipped | undefined, root: string, stamps: string[] | undefined): stored is Shipped =>
+  stamps !== undefined && stored?.catalog.root === root && stamps.length === stored.stamps.length &&
+  stamps.every((stamp, i) => stamp === stored.stamps[i]);
+
+/**
+ * The lock digest of the stored copy. Each call looks at every file, as a load does, and AMC calculates the digest once
+ * until that look finds a change. Undefined when no copy of these files is stored, as with a pack that claims more than
+ * experimental support.
+ */
+export function storedLockDigest(calculate: (cat: LoadedCatalog) => string): string | undefined {
+  if (shipped === undefined) return undefined;
+  const root = defaultCatalogRoot(), issues: CatalogIssue[] = [], files = sortedFiles(root, issues);
+  if (issues.length > 0 || !unchanged(shipped, root, fileStamps(root, files))) return undefined;
+  return shipped.lockDigest ??= calculate(shipped.catalog);
+}
+
 /** The catalog as written; compile, activation, the OSCAL export and A4 read it through loadAdmittedCatalog (P1-33). */
 export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
   const root = opts.root ?? defaultCatalogRoot();
@@ -201,16 +210,14 @@ export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
   const read = (rel: string) => parseYaml(readFileSync(join(root, rel), "utf8"), rel, issues);
   let files: string[];
   try {
-    if (!lstatSync(root).isDirectory()) throw new Error("not a directory");
-    files = listFiles(root, root, issues).sort();
+    files = sortedFiles(root, issues);
   } catch (err) {
     if (opts.root === undefined) shipped = undefined;
     issues.push(issue("CAT_SCHEMA", ".", `catalog root ${root} cannot be read: ${(err as Error).message}`));
     return cat;
   }
   const stamps = opts.root === undefined && issues.length === 0 ? fileStamps(root, files) : undefined;
-  if (stamps && shipped?.catalog.root === root && stamps.length === shipped.stamps.length &&
-      stamps.every((stamp, i) => stamp === shipped?.stamps[i])) return handedOut(structuredClone(shipped.catalog), shipped);
+  if (unchanged(shipped, root, stamps)) return structuredClone(shipped.catalog);
   if (opts.root === undefined) shipped = undefined;
   const present = new Set(files);
   for (const required of ["catalog.yaml", "vocabulary.yaml", "producers.yaml", "publisher-hosts.yaml"]) {
@@ -266,7 +273,6 @@ export function loadCatalog(opts: { root?: string } = {}): LoadedCatalog {
   if (stamps && issues.length === 0 && [...cat.packs.values()].every(({ manifest }) =>
     manifest.support === "experimental" || manifest.support === "retired")) {
     shipped = { stamps, catalog: structuredClone(cat) };
-    return handedOut(cat, shipped);
   }
   return cat;
 }
