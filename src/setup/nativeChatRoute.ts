@@ -70,6 +70,8 @@ export interface ChatRoute {
   readonly validationArgs: readonly string[];
   /** What `--session` and `--continue` take over later (nativeChatInput.ts); the rest stays on the resume line. */
   readonly settings: ChatSettings;
+  /** The command that goes on from this chat in a copy without its limits. */
+  readonly freshCopy: (sessionId: string) => string;
 }
 
 export interface ChatRouteInput {
@@ -91,6 +93,8 @@ export interface ChatRouteInput {
   readonly servers: ChatServers | null | undefined;
   /** A preset brought its own list of tools. */
   readonly fixedTools: boolean;
+  /** The preset and what was typed beside it, as switches. */
+  readonly presetArgs?: readonly string[];
 }
 
 /** These tool servers, reviewed. The run child repeats the review against the forwarded pins before any server starts. */
@@ -113,17 +117,24 @@ const openChats = new WeakSet<ChatRouteInput["explicitApproval"]>();
 
 const inDollars = (condition: string): boolean => condition.startsWith("max-cost-usd:");
 
-/** The command for a copy of this chat that begins like a new one with this AI. Tools that the chat does not have stay away. */
-function freshCopy({ workspace, options, guide, savedTools }: ChatRouteInput, id: string): string {
-  const flags = [["--ai", `${guide.provider}/${guide.model}`], ["--agent", options.agentId], ["--tools", (options.tools ?? savedTools) === "none" ? "none" : undefined], ["--only-tools", options.onlyTools],
-    ["--base-url", options.baseUrl], ["--credential", options.credential], ["--credentials-file", options.credentialsFile], ["--credentials-home", options.credentialsHome]] as const;
-  return renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "chat", "--fork-from", id, ...flags.flatMap(([flag, value]) => value === undefined ? [] : [flag, value])] });
+/**
+ * The command for a copy of this chat that begins like a new one with this AI. Tools that the chat does not have stay away, and
+ * what the person typed about asking stays. An open chat goes on without its limits, a start with the ones that were typed for it.
+ */
+function freshCopy({ workspace, options, guide, savedTools, explicitApproval, own, presetArgs = [] }: ChatRouteInput, id: string): string {
+  const start = openChats.has(explicitApproval) ? undefined : own, tools = options.tools ?? savedTools;
+  const flags = [["--ai", guide.model === null ? guide.provider : `${guide.provider}/${guide.model}`], ["--agent", options.agentId], ["--tools", tools === "workspace" ? undefined : tools], ["--only-tools", options.onlyTools],
+    ["--approval-mode", options.approvalMode], ["--approve-tools", explicitApproval.tools], ["--approve-risk", explicitApproval.risk],
+    ["--base-url", options.baseUrl], ["--credential", options.credential], ["--credentials-file", options.credentialsFile], ["--credentials-home", options.credentialsHome],
+    ...(start?.stop ?? []).map(one => ["--stop", one] as const), ["--max-steps", start?.maxSteps]] as const;
+  const plan = start === undefined || options.plan === undefined ? [] : [options.plan ? "--plan" : "--no-plan"];
+  return renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "chat", "--fork-from", id, ...flags.flatMap(([flag, value]) => value == null ? [] : [flag, value]), ...plan, ...(options.mcp === false ? ["--no-mcp"] : []), ...presetArgs] });
 }
 
 /**
  * Which of these limits count. One in dollars needs an AI whose price AMC knows. An AI that costs nothing answers without it,
- * and `note` says so. When a chat goes on with any other one, nothing goes out before the person chose. A new chat, and a limit
- * that is typed with the AI at the start, stay as they are.
+ * and `note` says so. When a chat goes on with any other one, nothing goes out before the person chose. The first chat of a
+ * start, and a limit that is typed with the AI at the start, stay as they are.
  */
 function limitsThatCount(input: ChatRouteInput, stop: readonly string[] | undefined): Pick<ChatRoute, "stops"> & { readonly stop: readonly string[] | undefined; readonly note?: string } {
   const { workspace, options, guide, own, before } = input, provider = guide.provider!, model = guide.model!, open = openChats.has(input.explicitApproval);
@@ -242,5 +253,5 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     servers: mcp.kept.length === 0 ? undefined : mcp.kept
   }).filter(([, value]) => value !== undefined)) as ChatSettings;
   openChats.add(explicitApproval);
-  return { options, guide, goesTo: to.baseUrl, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, aiNotes: [note, usual.note].filter(line => line !== undefined), stops, args: argsWith(options.stop), argsWith, validationArgs, settings };
+  return { options, guide, goesTo: to.baseUrl, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, aiNotes: [note, usual.note].filter(line => line !== undefined), stops, args: argsWith(options.stop), argsWith, validationArgs, settings, freshCopy: id => freshCopy(input, id) };
 }

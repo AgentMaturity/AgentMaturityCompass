@@ -223,6 +223,27 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     } finally { server.closeAllConnections(); server.close(); }
   }, 120_000);
 
+  test("a limit in dollars that nobody can count ends the chat with a sentence, and the command that AMC names goes on without it", async () => {
+    const root = workspace(), { server, port, asked } = await slowAi();
+    try {
+      const { output, code } = await terminal(root, ["--provider", "ollama", "--model", "other:4b", "--base-url", `http://127.0.0.1:${port}`, "--tools", "none",
+        "--credentials-file", join(root, "credentials", "refs.yaml"), "--stop", "max-cost-usd:3"], [
+        { waitFor: "you> ", send: "begin\r" }, { waitFor: "/inspect shows it" }, { waitFor: "you> ", send: "again\r" }, { waitFor: "/inspect shows it" }, { waitFor: "you> ", send: "/exit\r" }
+      ]);
+      expect(code, output).toBe(0);
+      expect(asked).toHaveLength(1); // the second question goes to nobody
+      expect(output.replace(/\s+/g, " ").match(/AMC does not know what one step cost, so it cannot keep the limit of 3 dollars\. To go on in a copy /g)).toHaveLength(2);
+      expect(output).not.toMatch(/Run limit reached|loop\/cancel|has no recorded ending|Recorded session usage|Task completion is not established/);
+      const lines = [...new Set(output.split(/\r?\n/).filter(line => line.includes("amc chat --fork-from ")))];
+      expect(lines, output).toHaveLength(1);
+      const [copy] = parseShellCommandPlan(lines[0]!.trim()).segments;
+      const next = await terminal(root, copy!.argv.slice(1), [{ waitFor: "you> ", send: "go on\r" }, { waitFor: "reply recorded" }, { waitFor: "you> ", send: "/exit\r" }]);
+      expect(next.code, next.output).toBe(0);
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toContain("begin");
+    } finally { server.closeAllConnections(); server.close(); }
+  }, 220_000);
+
   test("plain lines for a screen reader: nothing moves the cursor between a question and the next one", async () => {
     const root = workspace();
     const result = await terminal(root, route(root), [

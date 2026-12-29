@@ -165,6 +165,8 @@ export function createChatDisplay(options: {
   readonly helpers?: () => boolean;
   /** The command that goes on with this chat, with what the person typed and AMC does not keep, such as an address. */
   readonly goOn?: (sessionId: string) => string;
+  /** The command that goes on from this chat in a copy without its limits. */
+  readonly freshCopy?: (sessionId: string) => string;
   /** A terminal that can redraw one line (not TERM=dumb). */
   readonly spinner: boolean;
 }): ChatDisplay {
@@ -273,6 +275,16 @@ export function createChatDisplay(options: {
       wrapLine(`${answer !== null ? `This answer reached ${answer}` : `This chat ${stop!.startsWith("max-turns:") ? "reached" : "went past"} ${chat}`}, the limit that it has.${
         about ? " A request that was stopped or failed counts by an estimate." : ""} To go on with it, type /exit, and then this:`, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
       out(`  ${options.goOn?.(id!) ?? `amc chat --session ${id}`} ${larger}\n`); // in one piece, so that it can be copied
+      return;
+    }
+    // Nobody could count, so a larger number does not help.
+    const uncounted = /^Run limit reached: (max-(?:tokens|cost-usd):[\d.]+) \(.*\)\. .*A larger number does not help\. /.exec(text)?.[1];
+    if (uncounted !== undefined) {
+      clear(); failure = RUN_LIMIT;
+      const command = record === null ? undefined : options.freshCopy?.(record);
+      wrapLine(`AMC does not know what one step ${uncounted.startsWith("max-cost-usd:") ? "cost" : "used"}, so it cannot keep the limit of ${stopsInWords([uncounted]).chat}.${
+        command === undefined ? "" : " To go on in a copy without the limits of this chat, type /exit, and then this:"}`, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
+      if (command !== undefined) out(`  ${command}\n`);
       return;
     }
     const notice = /^ {2}step \S+ automatic compaction: (.+)$/.exec(text);

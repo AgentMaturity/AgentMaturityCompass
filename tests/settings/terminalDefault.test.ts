@@ -12,6 +12,7 @@ vi.mock("node:readline", async original => (await import("../helpers/terminalCha
 vi.mock("node:child_process", async original => (await import("../helpers/terminalChat.js")).silentAi(await original()));
 
 import { initUsersConfig, usersConfigPath } from "../../src/auth/authApi.js";
+import { savePresets } from "../../src/presets/agentPresets.js";
 import { changeSettings } from "../../src/settings/settingsStore.js";
 import { chatCommandLimits, usualSteps, usualThinking } from "../../src/setup/nativeChatDefaults.js";
 import { SessionService } from "../../src/session/sessionService.js";
@@ -354,6 +355,25 @@ describe("amc chat", () => {
       expect(talked.questions).toEqual(["Paid", "Local", "Local again", "Paid again"]);
       const paid = ["max-cost-usd:2", "uncounted:about"];
       expect(stopsOf(talked)).toEqual([paid, [], [], paid]);
+      expect(talked.lines.filter(line => line === LEFT_OUT)).toHaveLength(1);
+    }, 60_000);
+
+    test("the command for the copy keeps what the person typed about tools, asking and limits", async () => {
+      savePresets(at.project, [{ id: "careful", description: "Asks first", providerId: "ollama", model: "a-model", tools: "workspace", approveTools: "WRITE_LOW", delegate: { enabled: true } }]);
+      trustFolderForTest(at.project);
+      const command = async (typed: Partial<NativeChatOptions>) => (await start({ session: "earlier" }, { ...NO_PRICE, tools: "workspace", ...typed }, "One")).problems[0];
+      const copy = "\n  amc chat --fork-from earlier --ai anthropic/claude-without-a-price --agent default", file = `--credentials-file ${join(at.home, "credentials.yaml")} --credentials-home ${at.home}`;
+      expect(await command({ approvalMode: "untrusted", plan: true, mcp: false, stop: ["max-turns:3"], maxSteps: "2" }))
+        .toContain(`${copy} --approval-mode untrusted ${file} --stop max-turns:3 --max-steps 2 --plan --no-mcp`);
+      expect(await command({ approveTools: "WRITE_LOW", approveRisk: "low", tools: "echo" })).toContain(`${copy} --tools echo --approve-tools WRITE_LOW --approve-risk low ${file}`);
+      expect(await command({ plan: false })).toContain(`${copy} ${file} --no-plan`);
+      expect(await command({ preset: "careful", delegate: false })).toContain(`${copy} ${file} --preset=careful --no-delegate`);
+    }, 60_000);
+
+    test("/new says it when the limit that began the chat does not count there", async () => {
+      const talked = await start({}, { ...OLLAMA, stop: ["max-cost-usd:2"] }, "One", "/new", "Two", "/new", "Three");
+      expect(talked.problems).toEqual([]);
+      expect(stopsOf(talked)).toEqual([["max-cost-usd:2", "uncounted:about"], [], []]);
       expect(talked.lines.filter(line => line === LEFT_OUT)).toHaveLength(1);
     }, 60_000);
 

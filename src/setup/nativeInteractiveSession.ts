@@ -104,10 +104,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   }
   const plain = plainLines(options.workspace);
   /** What the person allowed for a chat that has no record yet. It is written down as soon as the program names the chat, before the AI asks for its first step. */
-  let smallAhead: ((sessionId: string) => Promise<void>) | null = null, loads = (): string | null => null, goOn = (id: string): string => `amc chat --session ${id}`;
+  let smallAhead: ((sessionId: string) => Promise<void>) | null = null, loads = (): string | null => null, goOn = (id: string): string => `amc chat --session ${id}`, freshCopy = goOn;
   const chatDisplay = createChatDisplay({ named: id => { const give = smallAhead; smallAhead = null; if (give !== null) void give(id); },
     write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
-    columns: () => process.stdout.columns ?? null, spinner: !plain, loads: () => loads(), helpers: () => helped(), goOn: id => goOn(id) });
+    columns: () => process.stdout.columns ?? null, spinner: !plain, loads: () => loads(), helpers: () => helped(), goOn: id => goOn(id), freshCopy: id => freshCopy(id) });
   const plainIo = io;
   // What AMC says stands above the message box, once there is one. The name of a file or of a program can stand in it, so a control character shows and does nothing.
   let above = (write: () => void) => { write(); };
@@ -316,7 +316,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   filesAt = () => { const copy = folderCopy(); return copy === undefined ? cwd : copyTop(cwd, copy); };
   /** Tool programs and helpers would work in the folder itself, so a chat in a copy has none. */
   const inPlace = (choices: NativeChatOptions, copy: string | undefined): NativeChatOptions => copy === undefined ? choices : { ...choices, mcp: false, helpers: "none" };
-  const fixedTools = profile.presetSnapshot?.toolNames !== undefined;
+  const fixedTools = profile.presetSnapshot?.toolNames !== undefined, presetArgs = profile.presetId === null ? [] : nativeChatProfileArgv(profile, "chat");
   try {
     const guide: NativeFirstUseGuide = { ...setup.guide, provider: setup.provider as NativeFirstUseGuide["provider"] };
     if (guide.status !== "ready" || guide.nextAction === null) {
@@ -337,14 +337,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     try {
       told = toldOf(sessionId ?? forkFrom);
       await learnLocalModel(cwd, guide.provider!, guide.model, guide.baseUrl ?? options.baseUrl);
-      route = readChatRoute({ workspace: cwd, options: inPlace(typed, folderCopy()), guide, own, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && (!opening.copy || saved === null) ? undefined : saved?.servers ?? null });
+      route = readChatRoute({ workspace: cwd, options: inPlace(typed, folderCopy()), guide, own, savedTools: saved?.tools, explicitApproval, validation, fixedTools, presetArgs, servers: sessionId === null && (!opening.copy || saved === null) ? undefined : saved?.servers ?? null });
       if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, model: route.model, tools: route.tools, ...(opening.written && { written: true }) }, opening.instead ?? "Go on with it in the browser.");
       if (opening.browser && opening.written && forkCopy === "whole") forkCopy = "written";
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
     for (const note of route.notes) wrapLine(note, process.stdout.columns ?? null).forEach(part => { io.log(part); });
-    mcpNow = () => route.mcp; loads = () => programHere(route.provider); goOn = id => shortCommands(cwd, guide.agentId, id, passedFlags()).resume; helped = () => options.delegate === true || route.options.helpers !== undefined;
+    mcpNow = () => route.mcp; loads = () => programHere(route.provider); goOn = id => shortCommands(cwd, guide.agentId, id, passedFlags()).resume; freshCopy = id => route.freshCopy(id); helped = () => options.delegate === true || route.options.helpers !== undefined;
     // A chat is bound to the programs that it began with.
     if (route.mcp.copy && sessionId !== null) { forkFrom = sessionId; sessionId = null; }
     const planRefusal = () => chatPlanRefusal({ tools: route.tools, delegate: options.delegate === true && options.delegateScope !== "READ_ONLY", validating: validation !== undefined });
@@ -408,7 +408,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
     /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. `copy`: the one that the chat works in, undefined for the folder itself. `goesOn`: this chat goes on with these choices. */
     const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined, copy: string | undefined, goesOn = false): void => {
-      route = readChatRoute({ workspace: cwd, options: inPlace(choices, copy), guide: ai, own, savedTools, explicitApproval, validation, fixedTools, servers, ...(goesOn && { before: { id: chatId(), stops: route.stops } }) }); typed = choices;
+      route = readChatRoute({ workspace: cwd, options: inPlace(choices, copy), guide: ai, own, savedTools, explicitApproval, validation, fixedTools, presetArgs, servers, ...(goesOn && { before: { id: chatId(), stops: route.stops } }) }); typed = choices;
     };
     /** The address and the key that the person began with. They count only for that company. */
     const placeOf = (provider: string | null | undefined) => provider === guide.provider ? { baseUrl: options.baseUrl, credential: options.credential } : { baseUrl: undefined, credential: undefined };
@@ -482,7 +482,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       if (next.copy) goOnInCopy();
       if (next.copy === false && forkFrom !== null) back();
-      return [...(place === true && to !== undefined ? [inCopyWords(cwd, to)] : left === undefined ? [] : [`The new chat works in your folder itself, not in ${left}. This starts one there again: /worktree ${left}`]), ...(next.servers === undefined && next.chat === undefined ? [] : route.mcp.says)];
+      return [...(place === true && to !== undefined ? [inCopyWords(cwd, to)] : left === undefined ? [] : [`The new chat works in your folder itself, not in ${left}. This starts one there again: /worktree ${left}`]), ...(next.servers === undefined && next.chat === undefined ? [] : route.mcp.says), ...route.aiNotes.filter(note => !was.route.aiNotes.includes(note))];
     };
     const statusLines = (all: boolean): StatusLine[] => {
       const toolset = route.tools === "workspace" && folderCopy() === undefined ? toolsetNow() : null;
@@ -653,7 +653,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       repeats.answered(ending?.reason === "complete" && !outcome.truncated && !noAnswer);
       const check = checkEnd(summary, ending, outcome);
       check.lines.forEach(say);
-      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: changedUnchecked(cwd, summary, ending?.turn) }));
+      if (!limited || ending !== undefined) say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: changedUnchecked(cwd, summary, ending?.turn) }));
       const thought = chatDisplay.unseenThoughts();
       if (thought !== null) say(chalk.dim(`The AI thought for ${thought} second${thought === 1 ? "" : "s"}. ${process.env.TERM === "dumb" ? "/show thinking" : thinkingKey()} shows it.`));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
