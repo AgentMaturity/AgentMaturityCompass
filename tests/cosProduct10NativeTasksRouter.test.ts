@@ -1,5 +1,5 @@
 import { createServer, type ServerResponse } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -412,4 +412,24 @@ test("the command list names the commands that gave way for their owner", async 
   const hidden = await list();
   expect(hidden.status).toBe(404);
   expect(await hidden.text()).not.toContain(command.command);
+});
+
+test("the memory of a chat gives the same advice as the terminal for its own local AI", async () => {
+  const memory = await import("../src/studio/nativeTaskMemory.js");
+  const { littleRoom, rememberOne } = await import("../src/llm/modelAbilities.js");
+  const f = await fixture(), path = f.origin + "/api/v1/native-tasks/" + taskId + "/memory";
+  const parts = { told: 10, mine: 1, answers: 2, tools: 0, pictures: 0 };
+  const read = vi.spyOn(memory, "readChatMemory").mockReturnValue({ parts });
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-chat-room-")));
+  vi.stubEnv("AMC_HOME", home);
+  try {
+    rememberOne("lmstudio", "local", { levels: null, usual: null, longest: null, stops: null, reads: 4096 });
+    const advice = littleRoom("lmstudio", "local");
+    expect(advice).toContain("4,096 tokens");
+    for (const model of ["local", "other"]) {
+      f.service.poll.mockReturnValueOnce({ task: { ...view, provider: "lmstudio", model }, events: [], truncated: false });
+      expect(await (await fetch(path)).json()).toEqual({ ok: true, data: { parts, ...(model === "local" && { littleRoom: advice }) } });
+    }
+    expect(read).toHaveBeenCalledWith(expect.any(String), view.sessionId, "default", null);
+  } finally { vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true }); }
 });

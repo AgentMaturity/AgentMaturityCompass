@@ -1,5 +1,5 @@
 // The AIs that can answer, as a person sees them: a name, where the words go, and the choice that this browser remembers.
-// An AI is { provider, model, name, leaves, pictures }. `provider` is AMC's id for a company or a program. `leaves` is
+// An AI is { provider, model, name, leaves, pictures, reads? }. `provider` is AMC's id for a company or a program. `leaves` is
 // true when a program on this computer sends the words on into its cloud, false when it does not, null when nobody knows.
 import { store } from "../shell.js";
 
@@ -118,14 +118,32 @@ export const alike = (one, two) => same(one, two) || Boolean(one.model) && one.m
 /**
  * Puts an AI in front of the others: a new chat begins with it. One that was chosen for a chat that is open already, or for a plan,
  * counts there alone (`forNext` false). This browser knows it from then on, behind the first one.
- * @param {{ helperId?: string, provider?: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null }} chosen
+ * @param {{ helperId?: string, provider?: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null, reads?: number | null }} chosen
  */
 export function remember(chosen, forNext = true) {
   if (isHelper(chosen)) return chosen;
-  const { provider, model = null, name = "", leaves = null, pictures = null } = chosen;
-  const ai = { provider, model, name, leaves, pictures }, [first] = recall(), others = recall().filter((one) => !same(one, ai));
+  const { provider, model = null, name = "", leaves = null, pictures = null, reads } = chosen;
+  const ai = { provider, model, name, leaves, pictures, ...(Number.isInteger(reads) && Object.hasOwn(PROGRAMS, provider) && { reads }) };
+  const [first] = recall(), others = recall().filter((one) => !same(one, ai));
   store(KEPT, JSON.stringify((forNext || !first || same(first, ai) ? [ai, ...others] : [first, ai, ...others.slice(1)]).slice(0, MOST)));
   return ai;
+}
+
+/** A program can change how much an AI holds. Refresh only the AIs it listed, without changing the person's order.
+ * @param {{ provider: string, models: { id: string, reads?: number | null }[] | null }[]} programs
+ * @returns {void}
+ */
+export function updateReads(programs) {
+  const kept = recall();
+  const next = kept.map(ai => {
+    if (!Object.hasOwn(PROGRAMS, ai.provider)) return ai;
+    const program = programs.find(({ provider }) => provider === ai.provider);
+    const model = program?.models?.find(({ id }) => id === ai.model);
+    if (!model) return ai;
+    const reads = Number.isInteger(model.reads) && model.reads > 0 ? model.reads : undefined;
+    return reads === ai.reads ? ai : { ...ai, reads };
+  });
+  if (next.some((ai, i) => ai !== kept[i])) store(KEPT, JSON.stringify(next));
 }
 
 /** The AIs that a person put in order on Connections, first one first. */

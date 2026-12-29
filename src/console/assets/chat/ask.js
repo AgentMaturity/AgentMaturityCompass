@@ -3,7 +3,7 @@
 import { ALONE_TEXT_BYTES, composeNativeTaskInput, NATIVE_TEXT_ATTACHMENT_LIMIT } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
 import { inKB, RESTS, roomFor, searchRules, setupProblem, withWork } from "./setup.js";
-import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
+import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, PROGRAMS, readsPdf, recall, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor, setupAi } from "./flow.js";
@@ -64,8 +64,8 @@ export function pack(state, text, files, ai) {
 export async function withModel(ai, can) {
   if (ai.model || madeUp(ai)) return ai;
   const { models, suggested } = await modelsOf(ai.provider);
-  const { id: model, name, leaves, pictures } = models.find(({ id }) => id === suggested) ?? models[0];
-  return remember(forNew(can, { provider: ai.provider, model, name, leaves, pictures }));
+  const { id: model, name, leaves, pictures, reads } = models.find(({ id }) => id === suggested) ?? models[0];
+  return remember(forNew(can, { provider: ai.provider, model, name, leaves, pictures, reads }));
 }
 
 export function refuse(api, why) {
@@ -99,9 +99,10 @@ export const lastQuestion = () => last;
  * @param {boolean} [wish] one of the wishes under an answer
  * @param {boolean} [byItself] nobody pressed now: the question waited until the AI was free, or this page asks it for the person
  * @param {boolean} [changed] an earlier question in other words. The words before it go into a new chat, and the old chat stays
+ * @param {boolean} [keepField] the question came from outside the field, even if the person typed the same words again
  * @returns false when nothing went out. Then the words still stand in the field. With byItself they stay with who sent them.
  */
-export async function ask(api, words, files = [], upTo, wish = false, byItself = false, changed = false) {
+export async function ask(api, words, files = [], upTo, wish = false, byItself = false, changed = false, keepField = false) {
   // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
   // A message with another way starts the program anew by itself, so it needs no start before that. For a question that nobody
   // pressed for this page presses nothing: AMC starts the chat for it, unless its person paused it (src/studio/nativeTaskPause.ts).
@@ -119,7 +120,7 @@ export async function ask(api, words, files = [], upTo, wish = false, byItself =
   const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, ...(changed && { beside: true }), open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, servers: state.servers, setup: state.chat ? null : state.setup, way, wayBefore: beforeOf(state, way), newWay,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field. A question that nobody pressed for leaves the field alone.
-  const typed = field()?.value ?? "", sending = !byItself && clean(typed) === asked;
+  const typed = field()?.value ?? "", sending = !keepField && !byItself && clean(typed) === asked;
   if (sending) write("");
   if (text !== asked) wholeSent();
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
@@ -146,7 +147,11 @@ async function go(api, sent) {
       return;
     }
     const before = api.state.chat?.task;
-    if (!before && !setupAi(api.state)) remember(ai, false); // the menu shows the AIs that answered in this browser
+    if (!before && !setupAi(api.state)) {
+      // The local program may have reported a new limit since the person chose this AI.
+      const saved = Object.hasOwn(PROGRAMS, ai.provider) && recall().find(one => same(one, ai));
+      remember(saved ? { ...ai, reads: saved.reads } : ai, false);
+    }
     if (!before && !sent.mcp) sent = { ...sent, mcp: await takeAlong(api, { ...sent, ai }) };
     if (!stillHere(api, sent)) return;
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || sent.upTo === undefined && same(ai, before) && !webMoves(sent.web, before) && !tuned(sent.tune));

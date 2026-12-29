@@ -4,6 +4,7 @@ import { apiNativeRequest } from "../../api.js";
 import { chatWith, worksHere } from "../../home/facts.js";
 import { fill, html } from "../../look/html.js";
 import { line } from "../../look/kit.js";
+import { account } from "../../self/facts.js";
 import { nameOf } from "../ais.js";
 import { readAgents } from "../setup.js";
 import { agentName } from "../taskAddress.js";
@@ -45,6 +46,6 @@ export async function fillYours(api) {
   const { can, agents: had = [], agent } = api.state;
   if (can.demo) return;
   put(rows({ agent }, had));
-  const [agents, plans] = await Promise.all([readAgents(api.me), apiNativeRequest("/api/v1/a4/inbox").then((found) => found.items, () => [])]);
+  const [agents, plans] = await Promise.all([readAgents(api.me), account(api.me) ? apiNativeRequest("/api/v1/a4/inbox").then((found) => found.items, () => []) : undefined]);
   put(rows({ agent }, agents ?? had, plans));
 }

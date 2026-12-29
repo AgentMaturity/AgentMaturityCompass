@@ -1,5 +1,5 @@
 import { assertNativeTaskData, messageNumber, NATIVE_MESSAGE_BYTES, NATIVE_REQUEST_BYTES, wordsRefusal, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
-import { endsOf } from "../llm/modelAbilities.js";
+import { endsOf, littleRoom } from "../llm/modelAbilities.js";
 import { listedCosts } from "../llm/modelFacts.js";
 import { pricedOlderWay } from "../budgets/answerRoom.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
@@ -272,7 +272,9 @@ export async function handleNativeTasksRoute(
       if (task.sessionId === null) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "This chat has no record yet.");
       const { readChatMemory } = await import("../studio/nativeTaskMemory.js");
       if (context.revalidateAuthority?.() === false) return true;
-      apiSuccess(res, readChatMemory(context.workspace, task.sessionId, actor.agentId, short));
+      const memory = readChatMemory(context.workspace, task.sessionId, actor.agentId, short);
+      const advice = short === null && task.model && littleRoom(task.provider, task.model);
+      apiSuccess(res, advice ? { ...memory, littleRoom: advice } : memory);
       return true;
     }
     if (action === "output") {

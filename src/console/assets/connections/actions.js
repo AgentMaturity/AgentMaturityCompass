@@ -166,7 +166,7 @@ export const acts = {
   models: async (id,_,api) => api.draw({ models:await modelsOf(family(current(api).provider)), result:"" }),
   take: (index,_,api) => {
     const c = current(api), m = api.state.models.models[index];
-    return go(api,{ provider:c.provider, model:m.id, name:m.name, leaves:m.leaves, pictures:m.pictures });
+    return go(api,{ provider:c.provider, model:m.id, name:m.name, leaves:m.leaves, pictures:m.pictures, reads:m.reads });
   },
   app: (app,_,api) => api.draw({ app, programDir:"", agentId:"default", command:null, failure:"", drift:null, copiedAt:0, mode:"observe", dry:false, result:"", waitUntil:0 }),
   mode: (mode,_,api) => api.draw({ mode, result:"" }),

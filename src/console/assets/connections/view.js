@@ -1,4 +1,5 @@
 import { html } from "../look/html.js";
+import { roomAdvice } from "../chat/aiFacts.js";
 import { chatRole, connectionNote, owner } from "../self/facts.js";
 import { btn } from "../look/kit.js";
 import { accountView, macApp } from "../look/parts/account.js";
@@ -50,8 +51,12 @@ function one(s,data) {
     ${s.models && html`<section data-result><h2>Which model?</h2>
       ${s.models.complete === false && html`<p>AMC could only read part of this list.</p>`}
       ${!s.models.models.length && html`<p>No models found. Start the program and look again.</p>`}
-      <div class="actions">${s.models.models.map((m,i) => btn(`${m.name || m.id}${m.leaves === true ? " · Your words leave this computer" :
-        m.leaves === false ? " · Your words stay here" : ""}`, { act:"take", val:i }))}</div></section>`}
+      <div class="actions">${s.models.models.map((m,i) => {
+        const pickModel = btn(`${m.name || m.id}${m.leaves === true ? " · Your words leave this computer" :
+          m.leaves === false ? " · Your words stay here" : ""}`, { act:"take", val:i });
+        const advice = roomAdvice({ provider:c.provider, reads:m.reads });
+        return advice ? html`<div>${pickModel}<p>${advice}</p></div>` : pickModel;
+      })}</div></section>`}
     ${d.more}`;
 }
 

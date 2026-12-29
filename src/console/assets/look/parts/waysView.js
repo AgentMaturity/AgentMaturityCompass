@@ -2,6 +2,7 @@
 // thing that goes in (a key, the page of a company, an AI on this computer), on its front the words and the next step.
 // `sheet` is what ways.js knows about the open sheet. A key is never part of it.
 import { day } from "../dates.js";
+import { roomAdvice } from "../../chat/aiFacts.js";
 import { ruled, unavailable } from "./aiRules.js";
 import { COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, goesTo, nameOf, offerOf, stays } from "../../chat/ais.js";
 import { html } from "../html.js";
@@ -40,7 +41,8 @@ export const usualOf = ({ models, suggested }) => models.find(({ id }) => id ===
 /** What already runs here, by its name. It answers after one press. */
 const running = (found) => found.map((program) => {
   const usual = usualOf(program), ai = { provider: program.id, ...usual };
-  return way("computer", usual.name, ai.leaves ? goesTo(ai) : `${program.id === SMALL ? "It is part of AMC" : `${program.name} runs it`} on this computer. ${stays(ai) ? "Free, and your words stay here." : "It needs no key."}`, program.id, "way-found");
+  const where = ai.leaves ? goesTo(ai) : `${program.id === SMALL ? "It is part of AMC" : `${program.name} runs it`} on this computer. ${stays(ai) ? "Free, and your words stay here." : "It needs no key."}`;
+  return way("computer", usual.name, [where, roomAdvice(ai)].filter(Boolean).join(" "), program.id, "way-found");
 });
 
 /** Read on the companies' own pages. AMC never signs in with a Claude or a Google plan. */
@@ -189,7 +191,7 @@ const GET = html`<p class="u-get">None here yet? Ollama is a free program that r
 
 /** One program with its AIs. Where it has more than one, the person can take another. */
 function program(sheet, { id: provider, name: called, models }, ai, others) {
-  return html`${front(`AMC looked and found ${called}.`, `It needs no key. ${goesTo(ai)}`,
+  return html`${front(`AMC looked and found ${called}.`, [`It needs no key. ${goesTo(ai)}`, roomAdvice(ai)].filter(Boolean).join(" "),
     html`${atPlace(sheet, provider)}${models.length > 1 && html`<label class="u-field"><span>Which AI?</span>${pickOne(models, ai.id)}</label>`}`,
     html`${btn(`Use ${called}`, { act: "way-local", go: true })}${lookAgain(false)}${typeIt(sheet)}${
       others.map(({ id, name: other }) => btn(other, { act: "way-pick", val: id, quiet: true }))}`)}${

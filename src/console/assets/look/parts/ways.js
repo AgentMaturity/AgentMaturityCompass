@@ -115,12 +115,12 @@ function open(api, way, which = sheet.pick) {
 }
 
 /** An AI can answer: the sheet closes, and the page goes on with it. */
-function ready(api, { provider, id = null, name = "", leaves = null, pictures = null }) {
+function ready(api, { provider, id = null, name = "", leaves = null, pictures = null, reads }) {
   if (offerOf(sheet.can, { provider })?.refused) return api.toast(refused);
   const { done } = sheet;
   api.shut();
   sheet = null;
-  return done({ provider, model: id, name, leaves, pictures });
+  return done({ provider, model: id, name, leaves, pictures, ...(reads && Object.hasOwn(PROGRAMS, provider) && { reads }) });
 }
 
 /** Takes the usual AI of a company. Where there is none, or AMC cannot get the list, the person names one. */
