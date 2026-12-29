@@ -1,6 +1,6 @@
 import { FINE_NAMES } from "../llm/fineValues.js";
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { joinStops } from "../agent/runLimits.js";
 import { fileTypeForFilename, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
@@ -143,10 +143,13 @@ const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "onlyTools", "maxSt
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string; readonly servers?: ChatServers };
 
+const chatSessions = (amcHome: string): string => join(amcHome, "chat-sessions");
+/** Did a chat of the terminal get an answer on this computer before? */
+export const chattedBefore = (amcHome = resolveAmcHome()): boolean => existsSync(chatSessions(amcHome));
 function settingsDir(workspace: string, amcHome: string): string {
   let real: string;
   try { real = realpathSync(workspace); } catch { real = resolve(workspace); }
-  return join(amcHome, "chat-sessions", createHash("sha256").update(real).digest("hex").slice(0, 32));
+  return join(chatSessions(amcHome), createHash("sha256").update(real).digest("hex").slice(0, 32));
 }
 
 function settingsPath(workspace: string, sessionId: string, amcHome: string): string | null {

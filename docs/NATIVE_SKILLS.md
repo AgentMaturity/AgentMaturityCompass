@@ -309,7 +309,8 @@ digests), so `amc harness diff` shows when a skill was added, changed or reviewe
 ### Everything at once: `amc bring`
 
 `amc bring` shows what this folder and your home folder have from Claude Code, Codex and pi. Each kind has one line: how
-many there are, how they stand, and the command that goes on.
+many there are, how they stand, and the command that goes on. Until your first answer on this
+computer, `amc chat` names this command when Claude Code, Codex or pi has a folder in your home folder.
 
 ```text
 $ amc bring

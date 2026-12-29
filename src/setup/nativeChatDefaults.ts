@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { CAREFUL_STEPS } from "../agent/answerSteps.js";
 import { recordedLoopSteps } from "../agent/recordedSteps.js";
 import type { CommandLimitOptions } from "../agent/commandLimits.js";
@@ -11,6 +13,7 @@ import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { canSummarise } from "../llm/thinkingSummary.js";
 import { waitingMcp } from "../mcp/mcpForChat.js";
 import { hooksNote } from "../extensions/hooksLeftThere.js";
+import { bringPlaces } from "../importers/bringFinder.js";
 import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
 import { FINE_IDS } from "../settings/chat/fine.js";
@@ -21,10 +24,11 @@ import { assertOwnWay, settingsFrom, settingsOf, type Settings } from "../settin
 import { inWords } from "../settings/settingTypes.js";
 import { helpersRefusal } from "../studio/helpersOfChat.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
+import { stateRootHome } from "../utils/machineStateRoots.js";
 import { CHAT_ABOUT_YOU_ENV, chatAboutYouEnv } from "../you/aboutYouChat.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { OWN_WAY } from "../you/ownWay.js";
-import { loadChatSettings } from "./nativeChatInput.js";
+import { chattedBefore, loadChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
 
 /** How an AI answers in a chat, beside its level of thinking. */
@@ -206,13 +210,21 @@ export interface ChatTold {
   readonly aboutMe: boolean;
 }
 
+/** Until the first answer on this computer: where somebody who comes from another program finds what they have there. */
+function bringNote(): readonly string[] {
+  if (chattedBefore()) return [];
+  const { claude, codex } = bringPlaces(), there = ([["Claude Code", claude], ["Codex", codex], ["pi", join(stateRootHome(), ".pi")]] as const).flatMap(([name, path]) => existsSync(path) ? [name] : []);
+  return there.length === 0 ? [] : [`You have things of ${new Intl.ListFormat("en-GB").format(there)} on this computer. To see what AMC can use: amc bring`];
+}
+
 export const NOT_ABOUT_ME = "The AI gets nothing that AMC knows about you. The rules of this folder still count.";
 /** What a chat says at its start: a newer AMC, what its AI is told, and what the person could still add. */
 export function startNotes(workspace: string, tools: string, told: ChatTold, credentialsHome?: string): readonly string[] {
   const first = [...versionNote(workspace), ...(told.aboutMe ? [] : [NOT_ABOUT_ME])];
   if (tools !== "workspace") return first;
-  const waits = settingsOf(terminalPerson(workspace), { workspace }).get("start.tips") ? [...waitingMcp(workspace, credentialsHome), ...hooksNote(workspace)] : [];
-  return [...first, ...instructionNote(workspace), ...waits];
+  if (!settingsOf(terminalPerson(workspace), { workspace }).get("start.tips")) return [...first, ...instructionNote(workspace)];
+  const hooks = hooksNote(workspace); // it names `amc bring` too
+  return [...first, ...instructionNote(workspace), ...waitingMcp(workspace, credentialsHome), ...(hooks.length > 0 ? hooks : bringNote())];
 }
 /** What the program that asks the AI has to know of it. */
 export const aboutYouEnvOf = (told: ChatTold): ReturnType<typeof chatAboutYouEnv> => chatAboutYouEnv(told.aboutMe, told.style === OWN_WAY);
