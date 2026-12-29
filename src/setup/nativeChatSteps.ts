@@ -15,6 +15,7 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { wrapLine } from "../utils/terminalMarkdown.js";
 import type { EvidenceEvent } from "../types.js";
 import { callArguments, callTarget, commandEnds, readText, simulatedCall, simulatedReason } from "./nativeInteractiveResults.js";
+import { refusedWords } from "./refusedWords.js";
 
 /**
  * The steps of the AI, as the terminal chat shows them. The program that answers reads each step from the signed record and
@@ -39,7 +40,7 @@ export interface EndedStep {
   readonly ending: Ending;
   /** The reason of a refusal, or the first words of an output. */
   readonly said: string;
-  /** `said` is no line of the output, but what the end of the command means. */
+  /** `said` is no line of the output, but what the end of the command means, or why AMC did not let the step run. */
   readonly meant?: true;
   readonly lines: readonly string[];
   /** All lines, also those that are not in `lines`. */
@@ -147,14 +148,15 @@ export function createStepReader(workspace: string) {
         : end?.fine === true ? "done" : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? waits.has(id) ? "never-began" : "stopped" : "unknown";
       const lines = "problem" in read ? [] : linesOf(tool, text, callArguments(workspace, call?.event));
       const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
-      const said = "problem" in read ? read.problem : ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
+      const why = ending === "refused" && !open.has(id) ? refusedWords(hidden(text)) : null;
+      const said = "problem" in read ? read.problem : why !== null ? cut(why, 2000) : (ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
         : simulated ? cut(simulatedReason(text), 240)
         : end !== null ? end.fine ? end.words : `exit ${String(row.exitCode)}, and ${end.words}`
-        : ending === "done" && (CHANGES.has(tool) || READS.has(tool)) ? "" : `${row.timedOut === true ? "timed out: " : exit}${cut(lines.find(line => line.trim() !== "")?.trim() ?? "", 100)}`;
+        : ending === "done" && (CHANGES.has(tool) || READS.has(tool)) ? "" : `${row.timedOut === true ? "timed out: " : exit}${cut(lines.find(line => line.trim() !== "")?.trim() ?? "", 100)}`);
       return { kind: "ended", id, tool, target: call === undefined ? "" : callTarget(workspace, call.event, whole ? WHOLE_TARGET : undefined), at: call?.at ?? 0, ending, said,
         lines: whole ? [...lines, ...(spilled ? ["AMC kept only this part of a long output here."] : [])]
           : CHANGES.has(tool) && (ending === "done" || ending === "simulated") ? lines.slice(0, SHOWN_LINES).map(line => cut(line, MAX_LINE)) : [],
-        all: end === null ? lines.length : lines.filter(line => line.trim() !== "" && !/^\[?amc[\]:] /.test(line)).length, ...(end !== null && { meant: true as const }) };
+        all: end === null ? lines.length : lines.filter(line => line.trim() !== "" && !/^\[?amc[\]:] /.test(line)).length, ...((end ?? why) !== null && { meant: true as const }) };
     }
   };
 }
@@ -177,7 +179,7 @@ const SIGNS: Readonly<Record<Ending, () => string>> = { done: () => chalk.green(
 function headOf(step: EndedStep): string {
   const did = phrase(step.tool, step.target, 1), not = `Did not ${phrase(step.tool, step.target, 2)}`, said = escapeTerminalControls(step.said);
   const words = step.ending === "done" ? `${did}${said === "" ? "" : ` · ${said}`}` : step.ending === "failed" ? `${did} · failed${said === "" ? "" : `: ${said}`}`
-    : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? `${not} · refused${said === "" ? "" : `: ${said}`}`
+    : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? step.meant ? `${not}. ${said}` : `${not} · refused${said === "" ? "" : `: ${said}`}`
       : step.ending === "simulated" ? `${not} · only simulated${said === "" ? "" : `: ${said}`}` : step.ending === "never-began" ? `${not} · stopped` : step.ending === "stopped" ? `${did} · stopped` : `${did} · AMC does not know how it ended${said === "" ? "" : `: ${said}`}`;
   return `  ${SIGNS[step.ending]()} ${words}`;
 }

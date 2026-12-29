@@ -11,6 +11,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { commandEnd, type CommandEnd } from "../tools/commandEnd.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { EvidenceEvent } from "../types.js";
+import { refusedWords } from "./refusedWords.js";
 
 const OUTCOMES = new Set(["OK", "ERROR", "DENIED", "CANCELLED", "TOOL_OUTCOME_UNKNOWN"]);
 const MAX_RESULTS = 12;
@@ -139,8 +140,10 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       if (outcome === "OK" && simulated.has(String(meta.toolCallId))) return `  ${chalk.yellow("○")} ${head} · simulated, not run: ${short(simulatedReason(text), 240)}`;
       if (outcome === "OK") return `  ${chalk.green("✓")} ${head} · ${exit}${firstLine(text)}${spill}`;
       // A refusal is shown whole (UX-03): its reason, a hook's own words included, is what a person acts on.
-      if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}${
-        /^\[amc\] guard denied: daily tool budget exhausted for /.test(text) ? ". amc budgets status shows the numbers for a day. An owner can change them." : ""}`;
+      if (outcome === "DENIED") {
+        const said = redactSecrets(text, (type) => `[REDACTED:${type}]`).redacted;
+        return `  ${chalk.red("✗")} ${head} · denied: ${short(refusedWords(said) ?? said.replace(/^\[amc\] /, ""), 2000)}`;
+      }
       const end = ended.get(event.id);
       if (end !== undefined) return end.fine ? `  ${chalk.green("✓")} ${head} · ${end.words}${spill}` : `  ${chalk.red("✗")} ${head} · failed: exit ${String(meta.exitCode)}, and ${end.words}`;
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
