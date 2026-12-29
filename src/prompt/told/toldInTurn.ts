@@ -185,7 +185,7 @@ const onlyNamed = (piece: Piece): boolean => isUnchangedLine(piece.text) || piec
 function generalLength(said: string): number {
   if (said === NATIVE_DEFAULT_SYSTEM_PROMPT || said.startsWith(`${NATIVE_DEFAULT_SYSTEM_PROMPT}\n\n`)) return NATIVE_DEFAULT_SYSTEM_PROMPT.length;
   if (!said.startsWith("AMC Northstar Prompt")) return 0;
-  const last = said.indexOf("\nContinuous recurrence self-check:\n"), end = last < 0 ? -1 : said.indexOf("\n\n", last + 2);
+  const end = said.indexOf("\n\n", said.indexOf("\nContinuous recurrence self-check:\n") + 2);
   return end < 0 ? said.length : end;
 }
 

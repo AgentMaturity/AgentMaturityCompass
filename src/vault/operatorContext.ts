@@ -265,7 +265,8 @@ export async function confirmOperatorFactor(workspace: string, command: string, 
   const ask = io.ask ?? (async (message: string) => (await inquirer.createPromptModule({ input: process.stdin, output: process.stderr })<{ passphrase: string }>([
     { type: "password", name: "passphrase", mask: "*", message }])).passphrase);
   // Nobody ever saw a passphrase that AMC made for this folder, so the question alone would lead nowhere.
-  const kept = rememberedUnlockLocation(workspace);
+  const made = async (): Promise<string | null> => (await import("./localPassphrase.js")).loadLocalVaultPassphrase(workspace, { ...process.env, AMC_VAULT_PASSPHRASE: "" }).loaded ? ".amc/local-vault-passphrase" : null;
+  const kept = rememberedUnlockLocation(workspace) ?? await made();
   if (kept !== null) process.stderr.write(`AMC remembers the passphrase of this folder in ${kept}.\nLook it up there, or choose one that you know: amc vault passphrase\n`);
   const typed = await ask("Vault passphrase, typed for this command:");
   if (!vaultOpensWith(workspace, typed)) throw new Error(`The passphrase does not open this workspace's vault. ${command} changed nothing.`);

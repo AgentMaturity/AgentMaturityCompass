@@ -10,6 +10,8 @@ AMC enforces deterministic claim discipline through Northstar prompt constraints
 - secret/token/private-key patterns are blocked/redacted
 - output must match allowed structured contract when enforced
 
+In a workspace that AMC 2.0 made, an ordinary question gets an ordinary answer. There the AI follows these rules when a request asks for evidence, for an audit or for the format below, and in every answer when the signed prompt policy enforces them (`truth.enforcementMode: ENFORCE`). [PROMPT_POLICY.md](PROMPT_POLICY.md) names the versions of this instruction.
+
 Truthguard input contract (`amc.output.v1` style):
 
 ```json

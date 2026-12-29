@@ -90,7 +90,7 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
   const session = /Session ([0-9a-f-]{36}) ·/.exec((await chat(["/sessions all"])).said)![1]!;
   const on = await chat(["hello again", "/plan", "and a plan"], { session });
   expect(on.problems, on.said).toEqual([]);
-  expect(on.said).toContain(`Continuing chat ${session}`);
+  expect(on.said).toMatch(/Continuing .+ with its original settings\./);
 
   await f.amc(folder, "on", "notes", "--must");
   const stopped = await chat(["hello"]);

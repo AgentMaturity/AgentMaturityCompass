@@ -164,7 +164,7 @@ One step is one request to the AI, for example to read a file. An answer may tak
 
 A program that starts a chat through the API and names no number gets 8 (`limits.steps` in `GET /api/v1/native-tasks/options` is the number for a person, `limits.maxSteps` the most).
 
-A chat whose record holds more than 32 MiB cannot be opened any more. That is about 480 steps that each read a page. AMC then says "This chat has grown too long for AMC to open. Its record is whole. Go on in a new chat." In the API its `history` has `tooLong: true`, and a message or a copy is refused with `NATIVE_CHAT_TOO_LONG`.
+A chat whose record holds more than 32 MiB cannot be opened any more. That is about 480 steps that each read a page. AMC then says "This chat has grown too long for AMC to open. Its record is whole. Go on in a new chat." In the API its `history` has `tooLong: true`, and a message is refused with `NATIVE_CHAT_TOO_LONG`. AMC can still make a copy that begins with a short form or with the questions and answers, as long as the record holds at most 64 MiB. Above that a copy is refused with the same code.
 
 ### Other limits of an answer
 
