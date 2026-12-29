@@ -135,11 +135,14 @@ export function planInstruction(workspace: string, name: string, text: string, r
   } };
 }
 
-/** One more line at the end of AGENTS.local.md, for a person who says "remember this, only in this folder". */
+const withoutDash = (line: string): string => plainLine(line).replace(/^[-*+] /, "");
+
+/** One more line at the end of AGENTS.local.md, for a person who says "remember this, only in this folder". When it stands there already, `before` and `after` are the same. */
 export function planLine(workspace: string, words: string): PlannedInstruction {
   const [, name] = FIRST_FILES, line = plainLine(words), { before, amc, after, sha256 } = openInstruction(workspace, name);
   if (line === "") throw new StepRefusal(400, "FILE_NOT_SAVED", "There are no words to keep. Write one short sentence.");
-  const text = `${before}${amc ?? ""}${after}`.trimEnd();
+  const whole = `${before}${amc ?? ""}${after}`, text = whole.trimEnd();
+  if (sha256 !== null && whole.split("\n").some(one => withoutDash(one) === withoutDash(line))) return { name, before: sha256, after: sha256, run: () => undefined };
   return planInstruction(workspace, name, `${text}${text === "" ? "" : "\n"}- ${line}\n`, sha256);
 }
 
