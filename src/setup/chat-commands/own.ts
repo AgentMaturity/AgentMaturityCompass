@@ -61,6 +61,6 @@ export interface ChatOwn {
   /** Opens the vault again, for a record that the person signs here. */
   readonly openVault: () => void;
   readonly leave: () => void;
-  /** Gives the terminal to another command of AMC until it ends. Null when this terminal cannot be given away. */
-  readonly hand: (words: readonly string[]) => Promise<void> | null;
+  /** Runs `amc account` at this terminal until it ends. Null when this terminal cannot be given away. */
+  readonly makeAccount: () => Promise<void> | null;
 }

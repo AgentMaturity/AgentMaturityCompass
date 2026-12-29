@@ -19,7 +19,7 @@ export const browser: ChatCommand = {
       say("The page shows a chat of the terminal only to you, so you need an account of your own there first.");
       const { linkTerminal } = await import("../../cli-account-commands.js");
       if (linkTerminal(workspace) && (await question("Make it now? Type y (Enter leaves it): "))?.trim().toLowerCase() === "y") {
-        const made = own.hand(["account"]);
+        const made = own.makeAccount();
         if (made !== null) { await made; say("When you have your account, type /browser again. This chat then opens in the browser."); return; }
       }
       say("Type this in another terminal window to make one, then /browser again:");
