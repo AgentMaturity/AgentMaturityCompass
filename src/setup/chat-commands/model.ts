@@ -1,5 +1,6 @@
 import { nativeRouteDefaults } from "../../llm/nativeRouteDefaults.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../../llm/studioProviders.js";
+import { forNewChat } from "../../studio/chatNext.js";
 import { companyName, mainAi } from "../../you/aboutYouCompanies.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
@@ -19,7 +20,7 @@ async function fromList(chat: ChatCommandView, only?: string): Promise<Taken | n
   if (first !== null) {
     const taken = await first;
     if (taken === null || (taken !== "type" && taken.provider === "stub")) return null;
-    if (taken !== "type" && taken.model !== undefined) return { ...taken, model: taken.model };
+    if (taken !== "type" && taken.model !== undefined) return forNewChat(chat.workspace, chat.agentId)({ ...taken, model: taken.model });
     say("Type the company and the name of its AI, as in /model mistral mistral-large-latest.");
     return null;
   }
