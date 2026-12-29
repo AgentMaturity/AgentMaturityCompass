@@ -3,7 +3,7 @@
  * program in it can change and send nothing, each option is on the short list of that program, and each word that may be
  * a file lies in this folder, also behind a link, and is not closed. One word that AMC cannot place, and it asks.
  */
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { commandRulesCoverCommand, commandRuleWords, readShellCommand, type JudgedCommand, type ShellCommandReading } from "../enforce/shellCommandJudge.js";
 import { argumentReach, inProject, localProgram } from "../enforce/untrustedInputGuard.js";
@@ -12,11 +12,40 @@ import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns } from "../toolh
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { closedIn, LOOKING } from "./keptNames.js";
 
-/** They print names, or what stands in files. `git` is none of them: only its exact lines in LOOKING are. */
+/** They print names, or what stands in files. `git`, `find` and `sed` are none of them: only the lines in LOOKING, and those that the two functions below know. */
 export const LOOKING_PROGRAMS: readonly string[] = ["cat", "cmp", "cut", "diff", "du", "file", "grep", "head", "ls", "pwd", "stat", "tail", "wc", "which"];
 
 /** Whether this is such a program, with options that AMC knows. It changes and sends nothing, whatever its other words say. */
 export const readsOnly = ([program = "", ...rest]: readonly string[]): boolean => LOOKING_PROGRAMS.includes(basename(program)) && localProgram(program, rest);
+
+/** One example of each kind of line of these three that only looks, for the paper that a person signs. */
+export const LOOKING_LINES: readonly string[] = ["git log -5", "git show --stat", "git diff --stat", "git diff --name-only", "find src -name x", "sed -n 1,20p"];
+
+const GIT_NAMES = /^--(?:stat|shortstat|numstat|name-only|name-status)$/;
+const GIT_LOG = /^(?:-\d+|--(?:oneline|graph|all|reverse|merges|no-merges|first-parent|decorate|no-decorate|abbrev-commit|max-count=\d+))$/;
+/** Lines of Git that show names, numbers and the words of commits. No place, branch or other option stands in them: `git show main:.env` shows a file, and `-p` shows what changed in one. */
+function gitShowsNames(workspace: string, [program, verb, ...rest]: readonly string[]): boolean {
+  if (program !== "git") return false;
+  const words = rest.join(" ").replace(/(^| )-n (?=\d+(?: |$))/g, "$1-").split(" "), other = words.filter((word) => !GIT_NAMES.test(word)), names = other.length < words.length;
+  if (verb === "log") return words.some((word) => /^-(?:\d+|-max-count=\d+)$/.test(word)) && other.every((word) => GIT_LOG.test(word));
+  if (verb === "show") return names && other.every((word) => word === "--oneline");
+  return verb === "diff" && names && other.every((word) => word === "--cached" || word === "--staged") && (other.length > 0 || startsNoFilter(workspace));
+}
+/** Git gives each changed file to a filter that its settings name, and a filter is a program. AMC looks only at the settings of a usual folder. In doubt they name one. */
+function startsNoFilter(workspace: string): boolean {
+  const git = join(workspace, ".git");
+  try { return !/filter|include/i.test(readFileSync(join(git, "config"), "utf8")) && !existsSync(join(git, "config.worktree")); } catch { return false; }
+}
+
+const FIND_CHOOSES: ReadonlySet<string> = new Set(["-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-mindepth"]);
+/** `sed -n 3,20p file` shows lines of a file, and `find src -name x` shows names: the files and folders they name. Null for every other line of the two, because one more word can write, delete or start a program. */
+function placesOf([program, ...rest]: readonly string[]): readonly string[] | null {
+  if (program === "sed") return rest[0] === "-n" && /^\d+(?:,\d+)?p$/.test(rest[1] ?? "") && rest.length > 2 && !rest.slice(2).some((word) => word.startsWith("-")) ? rest.slice(2) : null;
+  if (program !== "find") return null;
+  const first = rest.findIndex((word) => /^[-(!]/.test(word)), tests = first === -1 ? [] : rest.slice(first);
+  for (let at = 0; at < tests.length; at += 2) if (!FIND_CHOOSES.has(tests[at]!) || tests[at + 1] === undefined) return null;
+  return first === -1 ? rest : rest.slice(0, first);
+}
 
 /** The commands of a line that AMC read whole. A command that another one starts (`env ls`) makes the reading longer than the line, and the end of a block (`fi`, `done`) makes it shorter. */
 export const wholeLine = ({ unread, commands, plan }: ShellCommandReading): readonly JudgedCommand[] =>
@@ -70,14 +99,16 @@ export function looksOf(workspace: string, list: ToolsConfig, commands: readonly
   const allOpen = (path: string): boolean => open(path) && (!isFolder(path) || open(join(path, "any")));
   const moves = commands.some(({ words: [program = ""] }) => ["cd", "pushd", "popd"].includes(program));
   return commands.map((command) => {
-    const [program = "", ...rest] = command.words;
-    if (isOwnProgram(workspace, program)) return false;
+    if (isOwnProgram(workspace, command.words[0] ?? "")) return false;
     if (LOOKING.some((line) => commandRulesCoverCommand([{ words: commandRuleWords(line) ?? [], exact: true }], command))) return true;
+    if (command.review === undefined && gitShowsNames(workspace, command.words)) return true;
+    // What `sed` and `find` name is judged like the words of `ls`.
+    const shown = placesOf(command.words), words = shown === null ? command.words : ["ls", ...shown], [program = "", ...rest] = words;
     // Where "Read files" is off, no command shows a file without a question either. The lines above show only names.
-    if (reads === undefined || moves || command.review !== undefined || !readsOnly(command.words) || !namesClearly(workspace, rest)) return false;
+    if (reads === undefined || moves || command.review !== undefined || !readsOnly(words) || !namesClearly(workspace, rest)) return false;
     const { outside, secret, folder } = argumentReach(workspace, rest);
     // `diff` follows links inside a folder, and no word names those.
-    return !outside && !secret && !(folder && basename(program) === "diff") && names(rest).every((word) => allOpen(resolve(workspace, word))) && !readsGit(workspace, command.words);
+    return !outside && !secret && !(folder && basename(program) === "diff") && names(rest).every((word) => allOpen(resolve(workspace, word))) && !readsGit(workspace, words);
   });
 }
 

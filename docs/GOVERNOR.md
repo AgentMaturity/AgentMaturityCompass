@@ -261,16 +261,22 @@ without a question**. Every other command asks, as before.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
 - **Let agents look around** covers all commands that only look, in one step: `cat`, `cmp`, `cut`, `diff`, `du`, `file`,
-  `grep`, `head`, `ls`, `pwd`, `stat`, `tail`, `wc` and `which`, and of Git the lines `git status`, `git status --short`,
-  `git log --oneline -20` and `git branch`. So `ls src`, `cat README.md` and `grep -n price src/cart.ts | head` run
-  without a question. They also show the AI what stands in files that are not closed.
+  `grep`, `head`, `ls`, `pwd`, `stat`, `tail`, `wc` and `which`, and of Git the lines `git status`, `git status --short`
+  and `git branch`. So `ls src`, `cat README.md` and `grep -n price src/cart.ts | head` run without a question. They also
+  show the AI what stands in files that are not closed.
+- Of three more programs it covers only lines of one kind. `sed -n 3,20p file` shows lines of a file. `find src -name x`
+  shows names, with `-name`, `-iname`, `-path`, `-ipath`, `-type`, `-maxdepth` and `-mindepth`. `git log -5`, with a number
+  and words such as `--oneline`, `--graph` or `--stat`, shows commits. `git diff --stat`, `git diff --name-only`, both also
+  with `--cached`, and `git show --stat` show which files changed. With any other word AMC asks, so also before `git diff`
+  alone, which shows what stands in the files.
 
 AMC lets a command look only when it can read the whole line and place each word in it. It asks when a file is closed or
 lies outside the folder, also behind a link, and when it does not know an option. It also asks before `grep -r` in a folder
 that holds Git's own folder, however deep, because an address in there can carry a password. A program in this folder can
-have a name such as `cat`, for example in `node_modules/.bin`. Where a command would start that one, AMC asks. While
-**Read files** is off, AMC asks before all of them but `ls`, `ls -la`, `pwd` and the lines of Git. An answer that only looked
-is no change for AMC, so your checks do not run after it.
+have a name such as `cat`, for example in `node_modules/.bin`. Where a command would start that one, AMC asks. It
+also asks before `git diff --stat` when the settings of the folder's own Git folder name a filter, because a filter is a
+program. While **Read files** is off, AMC asks before all of them but `ls`, `ls -la`, `pwd` and the lines of Git. An answer
+that only looked is no change for AMC, so your checks do not run after it.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
 another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
