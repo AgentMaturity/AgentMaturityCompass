@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { EVIDENCE_EVENT_TYPES } from "../src/contracts/v1/evidenceEvent.js";
-import { kindOf, sentenceFor, sentences, whoOf } from "../src/evidence/recordWords.js";
+import { refusedStep, kindOf, sentenceFor, sentences, whoOf } from "../src/evidence/recordWords.js";
 import { WITNESS_GROUPS } from "../src/transparency/configWitness.js";
 
 test("the number of audit names without words can only fall", () => {
@@ -100,4 +100,31 @@ test.each([
   [{ action: "sign-in-rules" }, "Ana changed the rules for signing in."]
 ] as const)("the record distinguishes account decisions for %j", (meta, words) => {
   expect(sentenceFor("USER_CHANGE", { ...meta, username: "Pat" }, "Ana", "seen")).toBe(words);
+});
+
+test.each([
+  ["tool/result", { denied: true }, true, true],
+  ["tool/result", { outcome: "DENIED" }, true, true],
+  ["approval/answer", { approvalControlSchemaVersion: 1, decision: "deny" }, false, true],
+  ["request", { controlSchemaVersion: 1, decision: "deny" }, false, true],
+  ["request", { controlSchemaVersion: 1, decision: "allow" }, false, false],
+  ["MANAGED_MODEL_REFUSED", {}, false, true],
+  ["MANAGED_MODEL_REFUSED", {}, true, false],
+  ["ACTION_DISPATCH_DENIED", {}, false, true],
+  ["ACTION_DISPATCH_DENIED", {}, true, false],
+  ["TOOL_CALL_DENIED", {}, true, false],
+  ["DELIVERY_BLOCKED", {}, false, false],
+  ["ASSURANCE_FAILED", {}, false, false],
+  ["MODEL_REFUSED", {}, false, false]
+] as const)("counts %s %j in chat %s as a refusal only for the deciding row", (type, fields, chat, expected) => {
+  expect(refusedStep(type, fields, chat)).toBe(expected);
+});
+
+test.each([
+  ["add", "a", "Ada made the account of Bea and its first password."],
+  ["password", "a", "Ada set a new password for Bea."],
+  ["password", "b", "Bea chose a password of their own. Ada had made the one before."]
+])("the account record names who made the password for %s by %s", (action, userId, words) => {
+  const row = { action, username: "Bea", userId: "b", passwordFrom: "Ada", actor: { kind: "session", userId } };
+  expect(sentenceFor("USER_CHANGE", row, "Ada", "seen")).toBe(words);
 });

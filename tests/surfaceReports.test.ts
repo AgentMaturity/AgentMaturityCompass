@@ -18,23 +18,37 @@ const data = vi.hoisted(() => ({
   measured: vi.fn(), reports: vi.fn(), seal: vi.fn(), passport: vi.fn(), signature: vi.fn(),
   rules: vi.fn(), own: vi.fn(), vault: vi.fn(), ais: vi.fn(), exports: vi.fn(() => [] as string[])
 }));
-vi.mock("../src/diagnostic/runReportResolution.js", () => ({
+vi.mock("../src/diagnostic/runReportResolution.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/diagnostic/runReportResolution.js")>(),
   latestDisplayRun: data.measured, runReportFilesIn: data.reports, readRunReportBytes: (_root: string, file: string) => readFileSync(file)
 }));
-vi.mock("../src/assurance/assuranceRunner.js", () => ({ assuranceReportsDir: () => "reports" }));
-vi.mock("../src/diagnostic/reportSeal.js", () => ({ sealedRunReportVerifies: data.seal }));
-vi.mock("../src/passport/passportStore.js", () => ({ listPassportExportFiles: data.exports }));
-vi.mock("../src/passport/passportVerifier.js", () => ({ verifyPassportArtifactFile: data.passport }));
-vi.mock("../src/trust/trustContext.js", () => ({ workspaceSelfTrust: () => ({}) }));
-vi.mock("../src/trust/monitorPin.js", () => ({ monitorPinStatus: () => ({ pinned: false }) }));
-vi.mock("../src/compliance/complianceMapPublication.js", () => ({ verifyComplianceMapsSignature: data.signature }));
-vi.mock("../src/compliance/complianceEngine.js", () => ({ loadVerifiedComplianceMaps: () => ({ complianceMaps: { mappings: [{ framework: "EU_AI_ACT" }, { framework: "EU_AI_ACT" }] } }) }));
-vi.mock("../src/rules/listView.js", () => ({ rulesView: data.rules }));
-vi.mock("../src/governor/agentRules.js", () => ({ readAgentRules: data.own }));
-vi.mock("../src/vault/vault.js", () => ({ vaultStatus: data.vault }));
-vi.mock("../src/leaves/leaves.js", () => ({ connectedAis: data.ais, companyOf: (name: string) => name === "openai-responses" ? "openai" : name }));
+vi.mock("../src/assurance/assuranceRunner.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/assurance/assuranceRunner.js")>(), assuranceReportsDir: () => "reports" }));
+vi.mock("../src/diagnostic/reportSeal.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/diagnostic/reportSeal.js")>(), sealedRunReportVerifies: data.seal }));
+vi.mock("../src/passport/passportStore.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/passport/passportStore.js")>(), listPassportExportFiles: data.exports }));
+vi.mock("../src/passport/passportVerifier.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/passport/passportVerifier.js")>(), verifyPassportArtifactFile: data.passport }));
+vi.mock("../src/trust/trustContext.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/trust/trustContext.js")>(), workspaceSelfTrust: () => ({}) }));
+vi.mock("../src/trust/monitorPin.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/trust/monitorPin.js")>(), monitorPinStatus: () => ({ pinned: false }) }));
+vi.mock("../src/compliance/complianceMapPublication.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/compliance/complianceMapPublication.js")>(), verifyComplianceMapsSignature: data.signature }));
+vi.mock("../src/compliance/complianceEngine.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/compliance/complianceEngine.js")>(), loadVerifiedComplianceMaps: () => ({ complianceMaps: { mappings: [{ framework: "EU_AI_ACT" }, { framework: "EU_AI_ACT" }] } }) }));
+vi.mock("../src/rules/listView.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/listView.js")>(), rulesView: data.rules }));
+vi.mock("../src/governor/agentRules.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/governor/agentRules.js")>(), readAgentRules: data.own }));
+vi.mock("../src/vault/vault.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/vault/vault.js")>(), vaultStatus: data.vault }));
+vi.mock("../src/leaves/leaves.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/leaves/leaves.js")>(), connectedAis: data.ais, companyOf: (name: string) => name === "openai-responses" ? "openai" : name }));
 vi.mock("../src/toolhub/toolhubValidators.js", async (original) => ({ ...await original<typeof import("../src/toolhub/toolhubValidators.js")>(), loadVerifiedToolsConfigSnapshot: () => ({ signatureValid: true, config: {} }) }));
-vi.mock("../src/rules/closedNames.js", () => ({ closedNames: () => ({ usual: ["private"], own: [], byHand: [], commands: "closed" }) }));
+vi.mock("../src/rules/closedNames.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/rules/closedNames.js")>(), closedNames: () => ({ usual: ["private"], own: [], byHand: [], commands: "closed" }) }));
 
 ownHome();
 const look = () => lookAt({ workspace: at.project, agentId: "desk", sees: "all" }, 1000);
@@ -156,4 +170,81 @@ test("two routes to one AI company count once in Vault", async () => {
   data.vault.mockReturnValue({ exists: true, unlocked: true });
   data.ais.mockReturnValue(["openai", "openai-responses"]);
   expect(await readVault(look())).toMatchObject({ brief: "1 AI key", facts: expect.arrayContaining([{ label: "Saved AI keys", value: "1 (openai)" }]) });
+});
+
+test.each([
+  ["ollama", "On this computer, free"],
+  ["openai", "At OpenAI, can cost money"]
+])("Shield identifies the %s destination before asking eight questions", (provider, where) => {
+  data.reports.mockReturnValue([]);
+  const chatAi = { provider, model: "chosen" };
+  const card = readShield({ ...look(), chatAi });
+  expect(card.steps[0]).toMatchObject({ run: "shield", ai: chatAi, command: expect.stringContaining("--ai " + provider + "/chosen") });
+  expect(card.facts).toMatchObject([{ value: expect.stringContaining("chosen") }, { value: where }, { value: "8, without tools or files" }]);
+});
+
+test("Shield offers the AI picker for an empty chat or an unavailable AI", () => {
+  data.reports.mockReturnValue([]);
+  for (const chatAi of [undefined, { provider: "stub", model: "example" }]) {
+    const card = readShield({ ...look(), chatAi });
+    expect(card.steps[0]).toMatchObject({ label: "Choose an AI", page: "./chat?agent=desk&surface=shield&ask=ai" });
+    expect(card.steps[0]).not.toHaveProperty("run");
+  }
+});
+
+test("Shield identifies the gateway model even beside a different AI", () => {
+  data.reports.mockReturnValue([]);
+  vi.stubEnv("AMC_ASSURANCE_MODEL", "pinned");
+  const card = readShield({ ...look(), chatAi: { provider: "ollama", model: "other" } });
+  expect(card.facts[0]?.value).toBe("pinned, through the gateway of AMC");
+  expect(card.steps[0]?.command).toBe("assurance run --agent desk --pack security-starter");
+});
+
+test("Shield leads an anonymous reader to Assurance without choosing a person's AI", () => {
+  data.reports.mockReturnValue([]);
+  const card = readShield({ ...look(), person: null });
+  expect(card.steps[0]?.page).toBe("./assurance?agent=desk");
+  expect(card.facts).toEqual([]);
+});
+
+test.each([true, false])("Enforce reflects helpers set to %s for this chat and links to its own rules", helpers => {
+  data.own.mockReturnValue({ state: "none" });
+  data.rules.mockReturnValue({ rows: [{ id: "helpers", on: true, sentence: "Yes, without a question", title: "Helpers" }] });
+  const card = readEnforce({ ...look(), helpers, stopped: () => false, week: () => new Map() });
+  expect(card.facts).toContainEqual({ label: helpers ? "Without a question" : "Off in this chat", value: "Helpers" });
+  expect(card.steps[1]?.page).toBe("./agent-rules?agent=desk#own");
+});
+
+test("a passport for information only shows no numeric level", () => {
+  writeFileSync(join(at.project, "desk.amcpass"), "fixture");
+  data.passport.mockReturnValue({ ok: true, errors: [], passport: { scope: { type: "AGENT", idHash: sha256Hex("AGENT:desk") },
+    generatedTs: 100, maturity: { overall: null }, status: { label: "INFORMATIONAL" } } });
+  expect(readPassport(look()).facts).toContainEqual({ label: "Level", value: "No level yet" });
+});
+
+test("Shield asks for another AI when the rules refuse the one in this chat", async () => {
+  const routes = await import("../src/studio/chatNext.js");
+  const refused = vi.spyOn(routes, "refusedChatRoutes").mockReturnValue(new Set(["ollama"]));
+  data.reports.mockReturnValue([]);
+  try {
+    const card = readShield({ ...look(), chatAi: { provider: "ollama", model: "local" } });
+    expect(card.steps[0]?.label).toBe("Choose an AI");
+    expect(card.says).toContain("AMC cannot test local.");
+    expect(card.steps[0]).not.toHaveProperty("run");
+  } finally { refused.mockRestore(); }
+});
+
+test("a card in a message tells when AMC checked it and leaves out empty next steps", async () => {
+  const { surfaceText } = await import("../src/surfaces/card.js");
+  data.measured.mockReturnValueOnce(null);
+  const card = { ...readScore(look()), surface: "score" as const, agentId: "desk", page: "./agent?agent=desk",
+    at: Date.UTC(2026, 8, 14, 7, 13), steps: [] };
+  const text = surfaceText(card);
+  expect(text).toContain("Measured: 2026-09-14 07:13 UTC");
+  expect(text).not.toContain("What a person can do next:");
+  const first = surfaceText({ ...card, at: null, steps: [
+    { label: "Choose an AI", page: "./settings" }, { label: "Check this agent", command: "run --score-only" }
+  ] });
+  expect(first).not.toContain("Measured:");
+  expect(first).toContain("What a person can do next:\n- Choose an AI\n- Check this agent (amc run --score-only)");
 });

@@ -474,3 +474,130 @@ describe("passport public API + sharing + comparison", () => {
     expect(verified.json.data.revoked).toBe(true);
   });
 });
+
+async function downloadPassport(ws: string) {
+  const path = "/api/v1/passports/file", { res, state } = mockRes();
+  const req = mockReq("GET", path + "?agentId=agent-a");
+  const end = res.end.bind(res);
+  let bytes: Buffer | undefined;
+  Object.assign(res, { end(chunk: Buffer | string) { bytes = Buffer.from(chunk); return end(chunk); } });
+  expect(await handleApiRoute(path, "GET", req, res, ws)).toBe(true);
+  return { status: state.statusCode, bytes };
+}
+
+test("the passport download serves the newest signed file and records each export", async () => {
+  const ws = workspace();
+  writeDiagnosticRun({ workspace: ws, agentId: "agent-a", runId: "run-a", ts: Date.now(), base: 3.1 });
+  const older = createAgentPassport(ws, "agent-a", "older.amcpass");
+  const { utimesSync } = await import("node:fs");
+  utimesSync(older.outFile, 1, 1);
+  const latest = createAgentPassport(ws, "agent-a");
+  const { openLedger } = await import("../src/ledger/ledger.js");
+  const exportsSoFar = () => {
+    const ledger = openLedger(ws, { readonly: true });
+    try { return ledger.db.prepare("SELECT count(*) FROM evidence_events WHERE json_extract(meta_json, '$.auditType')='PASSPORT_EXPORTED'").pluck().get() as number; }
+    finally { ledger.close(); }
+  };
+  const before = exportsSoFar();
+  for (const count of [1, 2]) {
+    expect(await downloadPassport(ws)).toEqual({ status: 200, bytes: readFileSync(latest.outFile) });
+    expect(exportsSoFar()).toBe(before + count);
+  }
+});
+
+test("the passport download distinguishes no file from a policy that fails verification", async () => {
+  const ws = workspace();
+  expect((await downloadPassport(ws)).status).toBe(404);
+  const { passportPolicyPath } = await import("../src/passport/passportStore.js");
+  const path = passportPolicyPath(ws);
+  writeFileSync(path, readFileSync(path, "utf8") + "\n# changed\n");
+  expect((await downloadPassport(ws)).status).toBe(503);
+});
+
+test("the newest passport that still checks out stays available until none do", async () => {
+  const ws = workspace();
+  const saved = createAgentPassport(ws, "agent-a", "saved.amcpass");
+  const next = createAgentPassport(ws, "agent-a");
+  writeFileSync(next.outFile, "not a passport");
+  expect(await downloadPassport(ws)).toEqual({ status: 200, bytes: readFileSync(saved.outFile) });
+  writeFileSync(saved.outFile, "not a passport");
+  expect((await downloadPassport(ws)).status).toBe(404);
+});
+
+test("a passport shared from the terminal keeps an unmeasured level open in JSON and PDF", async () => {
+  const ws = workspace();
+  const cli = await import("../src/passport/passportCli.js");
+  const { passportPolicyPath } = await import("../src/passport/passportStore.js");
+  const policy = await cli.passportInitCliAsync(ws);
+  expect(policy.signature.valid).toBe(true);
+  const file = passportPolicyPath(ws);
+  await cli.passportPolicyApplyCliAsync({ workspace: ws, file });
+  const input = { workspace: ws, scope: "agent" as const, id: "agent-a" };
+  const created = await cli.passportCreateCliAsync({ ...input, outFile: join(ws, "first.amcpass") });
+  expect(created.passport.maturity.overall).toBeNull();
+  const copy = await cli.passportExportLatestCliAsync({ ...input, outFile: join(ws, "sent.amcpass") });
+  copy.assertCurrent();
+  const agent = { workspace: ws, agentId: input.id };
+  const badge = await cli.passportBadgeCliAsync(agent);
+  expect(badge.result.badge).toContain("maturity=no level yet");
+  const json = await cli.passportShareCliAsync({ ...agent, format: "json" });
+  expect(json.result.passport).toMatchObject({ passportId: copy.result.passport.passportId, maturity: { overall: null } });
+  const pdf = await cli.passportShareCliAsync({ ...agent, format: "pdf", outFile: join(ws, "sent.pdf") });
+  expect(readFileSync(pdf.result.file!, "utf8")).toContain("Maturity Overall: No level yet");
+  writeFileSync(pdf.result.file!, "replaced");
+  expect(() => pdf.assertCurrent()).toThrow();
+});
+
+test("comparing two unmeasured agents gives no difference for any level", async () => {
+  const { passportCompareCliAsync } = await import("../src/passport/passportCli.js");
+  const input = { workspace: workspace(), agentA: "agent-a", agentB: "agent-b" };
+  const first = await passportCompareCliAsync(input);
+  expect(first.dimensions).toHaveLength(6);
+  for (const row of first.dimensions) expect(row).toMatchObject({ "agent-a": null, "agent-b": null, delta: null });
+  const cached = await passportCompareCliAsync(input);
+  expect(cached.agents).toEqual(first.agents);
+});
+
+test("the passport route labels translated scores as examples", async () => {
+  const ws = workspace(), pathname = "/api/v1/passport/trust-token/translate";
+  const translate = (body: object) => callApi({ workspace: ws, pathname, method: "POST", body });
+  expect((await translate({ scores: {} })).status).toBe(400);
+  const out = await translate({ scores: { governance: 3 }, sourceSystem: "amc", targetSystem: "nist_ai_rmf" });
+  expect(out.status).toBe(200);
+  expect(out.json.data).toMatchObject({ example: true, notice: expect.any(String), translations: { "GOVERN-1": { confidence: 0.9 } } });
+});
+
+test("an unmeasured passport explains its questions when the signed policy includes them", async () => {
+  const ws = workspace(), policy = defaultPassportPolicy();
+  const { pinWorkspaceMonitor } = await import("./helpers/trustContext.js");
+  const { runDiagnostic } = await import("../src/diagnostic/runner.js");
+  pinWorkspaceMonitor(ws);
+  savePassportPolicy(ws, { passportPolicy: { ...policy.passportPolicy,
+    contents: { ...policy.passportPolicy.contents, includeQuestionLevelScores: true } } });
+  const report = await runDiagnostic({ workspace: ws, agentId: "default", window: "1d" });
+  const { passport } = createAgentPassport(ws, "default");
+  expect(passport.maturity.overall).toBeNull();
+  expect(passport.maturity.questionScores).toHaveLength(report.questionScores.length);
+  expect(passport.maturity.questionExplainabilitySummary?.rowCount).toBe(report.questionScores.length);
+  expect(passport.maturity.questionExplainabilityHash).toBe(report.questionExplainability?.manifestHash);
+});
+
+test("the passport route issues a token for one agent and keeps the signing input private", async () => {
+  const ws = workspace();
+  const issue = (body: object) => callApi({ workspace: ws, pathname: "/api/v1/passport/trust-token/issue", method: "POST", body });
+  expect((await issue({ agentId: "desk" })).status).toBe(400);
+  const secret = crypto.randomUUID();
+  const issued = await issue({ agentId: "desk", displayName: "Desk", claims: [], ttlHours: 2, secret });
+  expect(issued.status).toBe(201);
+  const { data } = issued.json;
+  expect(data).toMatchObject({ issuer: { platform: "amc" }, subject: { agentId: "desk", displayName: "Desk" }, claims: [] });
+  expect(data.expiresAt - data.issuedAt).toBe(7_200_000);
+  expect(JSON.stringify(issued.json)).not.toContain(secret);
+});
+
+test.each(["/api/v1/passport/missing", "/api/v1/passport/missing/verify"])(
+  "a passport that is absent gives no result at %s", async pathname => {
+    expect(await callApi({ workspace: workspace(), pathname, method: "GET" })).toMatchObject({
+      status: 404, json: { error: "Passport not found" }
+    });
+  });
