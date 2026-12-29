@@ -364,14 +364,14 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
     vault.unlocked || passphraseInShell
       ? { id: "vault", status: "PASS", message: passphraseInShell ? "Vault passphrase available from AMC_VAULT_PASSPHRASE (or AMC_VAULT_PASSPHRASE_FILE); signing commands can run"
         : remembered ? `Vault unlocked with the passphrase remembered in ${remembered}; signing commands in this workspace use it too` : "Vault unlocked" }
+      : gate.ok ? { id: "vault", status: "INFO", message: "The keys of this folder are locked. A command that signs asks for them at this terminal." }
       : {
         id: "vault",
         status: "WARN",
         message: "Vault locked in this shell: signing commands (amc firewall enable, amc agent-loop run) will refuse with \"Vault locked\"",
         fixHint: "Run: export AMC_VAULT_PASSPHRASE='<your vault passphrase>' in this shell, or set AMC_VAULT_PASSPHRASE_FILE (amc vault unlock lasts only for its own command). "
           + `A passphrase \`amc up\` remembered is kept in ${rememberedStores()}; `
-          + (gate.ok ? "amc commands you run in this workspace from your own terminal unlock with it."
-            : `it is not used here because ${operatorRefusalText(gate)} (it unlocks only for commands you run from your own terminal, outside agent mode).`)
+          + `it is not used here because ${operatorRefusalText(gate)} (it unlocks only for commands you run from your own terminal, outside agent mode).`
       }
   );
 
