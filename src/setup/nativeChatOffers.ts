@@ -6,7 +6,7 @@ import { escapeTerminalControls } from "../utils/terminalEscape.js";
 const ASKS_FOR_HELPERS = /\b(?:use|send|start|ask|take|with|let|give)\b[^.?!\n]{0,40}\b(?:sub-?agents?|helpers?)\b(?!\s*(?:functions?|methods?|class(?:es)?|files?|modules?|scripts?))/i;
 const LONGEST = 60;
 
-export interface ChatOffers {
+interface ChatOffers {
   /** The lines under the answer to these words. */
   readonly under: (words: string) => readonly string[];
   /** The sentence that the person wants to keep, "" without one. */

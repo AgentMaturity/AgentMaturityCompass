@@ -18,7 +18,7 @@ export const commandRows = (commands: readonly ChatCommand[]): readonly MenuRow[
   ...commands.flatMap(one => (one.also ?? []).map(name => ({ name: `/${name}`, takes: one.words, words: one.description, later: true })))
 ];
 
-export interface ChatMenuOptions {
+interface ChatMenuOptions {
   /** What can stand here now, asked again each time the list opens. */
   readonly offers: () => readonly MenuRow[];
   readonly line: () => string;
