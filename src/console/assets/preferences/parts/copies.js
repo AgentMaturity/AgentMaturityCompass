@@ -43,7 +43,7 @@ async function make(_, field, api) {
     const { made, ...list } = await apiNativeRequest(PATH, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { password } });
     const last = await apiGet("/ops/backup/status").catch(() => null);
     const summary = made.summary ?? "The copy is ready.";
-    note(api, "copies", { ...list, last, making: false, made: `${summary} AMC read all ${made.files.toLocaleString("en-GB")} files in it back. It is ${made.file} in the folder “AMC copies” in your home folder. Put a second one on another computer.${made.beforeUpdate ? " AMC kept the folder unchanged. The signed copy itself is the record." : ""}` });
+    note(api, "copies", { ...list, last, making: false, made: html`${summary} AMC read all ${made.files.toLocaleString("en-GB")} files in it back. It is <bdi data-named>${made.file}</bdi> in the folder “AMC copies” in your home folder. Put a second one on another computer.${made.beforeUpdate ? " AMC kept the folder unchanged. The signed copy itself is the record." : ""}` });
     api.say(summary);
   } catch (error) {
     note(api, "copies", { making: false, made: "" });
@@ -86,7 +86,7 @@ async function setPlan(api, end, body, said) {
 const MOST = 5;
 /** The newest copies in the folder. Older ones stay there, and AMC deletes none of them. */
 const listed = ({ copies: all }) => html`${table(["Made", "Size", "Name", "What you can do"], all.slice(0, MOST).map(({ file, madeTs, bytes }) => [
-  time(madeTs), `${(bytes / 1_000_000).toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB`, html`<code>${file}</code>`,
+  time(madeTs), `${(bytes / 1_000_000).toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB`, html`<code data-named>${file}</code>`,
   html`${btn("Try it", { act: "copies-trying", val: file })} ${btn("Get it back", { act: "copies-back", val: file, quiet: true })}`]))}
   ${all.length > MOST && html`<p class="s-hidden">${all.length - MOST} older ${all.length - MOST === 1 ? "copy is" : "copies are"} in the folder.</p>`}`;
 
@@ -125,10 +125,10 @@ export const copies = {
     "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", `While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way. ${RECOVERY} You can keep working while AMC makes a copy.`, planForm(api.state.data.copies.plan)),
     "copies-plan": plan,
     "copies-plan-end": (_, __, api) => setPlan(api, "/end", {}, "AMC makes no more copies by itself. The ones that are there stay."),
-    "copies-trying": (file, _, api) => api.ask("Try this copy", `AMC opens ${file} and compares every file in it. It changes nothing.`, passwordOf(file)),
+    "copies-trying": (file, _, api) => api.ask("Try this copy", html`AMC opens <bdi data-named>${file}</bdi> and compares every file in it. It changes nothing.`, passwordOf(file)),
     "copies-try": attempt,
     "copies-back": (file, _, api) => api.ask("Get the files back", "In a terminal, in a folder where AMC works. AMC asks for the password of the copy and puts the files into a new folder, to read them. The words of the chats also need the passphrase of the workspace that was copied. Nothing here changes.",
-      html`${command(`amc backup open ${file}`, "The copy lies on this computer.")}${command("amc backup open path/to/copy.amcbackup", "Another place or another computer.")}${close()}`),
+      html`${command(`amc backup open ${file}`, "The copy lies on this computer.", true)}${command("amc backup open path/to/copy.amcbackup", "Another place or another computer.")}${close()}`),
     "copies-how": (_, __, api) => api.ask("Make a copy", "Only the owner can make one here. In a terminal, on the computer where AMC runs, AMC asks for the password.",
       html`${command("amc backup create", "Run in the workspace. This makes a locked copy.")}${command("amc backup list", "Shows the copies and their names.")}${close()}`),
     async "copies-measure"(_, __, api) {

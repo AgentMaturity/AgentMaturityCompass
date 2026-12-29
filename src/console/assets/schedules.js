@@ -124,7 +124,7 @@ function followForm(form, api) {
     const data = new FormData(form);
     const { files } = api.state, help = form.querySelector("#p-folder-help");
     fill(form.querySelector("#p-cost"), html`${costWords(api.state.form.ais[Number(data.get("ai"))])}`);
-    if (help) fill(help, html`${filesWords(files.folder, data.get("maxSteps") || files.usualSteps)}`);
+    if (help) fill(help, filesWords(files.folder, data.get("maxSteps") || files.usualSteps));
     fill(form.querySelector("#p-sum"), html`${promise(bodyOf(data, api.state.form))}`);
   };
   follow();

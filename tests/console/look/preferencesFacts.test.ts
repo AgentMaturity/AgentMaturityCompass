@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { backup, checks, locations } from "../../../src/console/assets/preferences/facts.js";
 import { acts } from "../../../src/console/assets/preferences/change.js";
 import { NEVER } from "../../../src/console/assets/preferences/never.js";
+import { commitName } from "../../../src/console/assets/preferences/parts/commitName.js";
 import { PARTS } from "../../../src/console/assets/preferences/parts.js";
 import { view, placeAt } from "../../../src/console/assets/preferences/view.js";
 import { settingsView } from "../../../src/settings/settingsView.js";
@@ -24,6 +25,13 @@ test("a check distinguishes warnings and failed checks from an unreadable result
   expect(checks([{ status: "WARN" }])).toBe("One check needs a look.");
   expect(checks([{ status: "WARN" }, { status: "FAIL" }, { status: "INFO" }])).toBe("2 of 3 checks need a look.");
   expect(locations({ workspace: "clinic", vault: { unlocked: false } }, "address").flat()).toContain("locked");
+});
+test("the name from Git stands on the page as a name, so that it can be covered", async () => {
+  const state: { data: Record<string, { sentence: unknown }> } = { data: {} };
+  vi.stubGlobal("window", { location: { pathname: "/console/settings" } });
+  vi.stubGlobal("fetch", async () => Response.json({ ok: true, data: { settings: [{ id: "code.chat-name", value: "Sam Fox <sam@example.org>" }] } }));
+  await commitName.acts["commit-name-take"](null, null, { me: { ...person, nativeCsrfToken: "visit" }, state, draw: (patch: object) => Object.assign(state, patch) });
+  expect(String(state.data["commit-name"]?.sentence)).toContain("commit as <bdi data-named>Sam Fox &lt;sam@example.org&gt;</bdi>.");
 });
 test("the controls and links of every part work without one of the reads", () => {
   const at = (part: string, state: object = {}) => ({ me: person, view: settingsView(null), kept: new SettingsStandIn().sharedView(), here: {}, at: { part, one: "" }, ...state });

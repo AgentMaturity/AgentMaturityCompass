@@ -47,11 +47,11 @@ test.each([true, false])("Settings tells the owner what records a copy made befo
   expect(String(lines()[0]?.control)).not.toContain("disabled");
   expect(calls).toEqual([`POST ${path}`, "GET /ops/backup/status"]);
   const result = String(api.state.data.copies.made);
-  expect(lines()[0]).toMatchObject({ result });
+  expect(String(lines()[0]?.result)).toBe(result);
   expect(result).toContain(made.summary);
   expect(result).not.toContain("missing");
   expect(result).toContain("AMC read all 1,250 files in it back.");
-  expect(result).toContain(card.file);
+  expect(result).toContain(`<bdi data-named>${card.file}</bdi>`);
   expect(result.includes(record)).toBe(beforeUpdate);
   expect(result.match(/The signed copy itself is the record\./g) ?? []).toHaveLength(beforeUpdate ? 1 : 0);
   expect(String(copies.more(api.state.data.copies))).toContain(`data-act="copies-trying" data-val="${card.file}"`);
@@ -66,7 +66,7 @@ test.each(["This folder was missing 1 file named in the records (see amc verify)
   expect(api.say).toHaveBeenLastCalledWith(summary);
   const check = settings({ ...made, current: true });
   await copies.acts["copies-try"](card.file, check.field, check.api);
-  for (const line of [lines()[0]?.result, lines()[1]?.text, check.lines()[0]?.result]) {
+  for (const line of [String(lines()[0]?.result), lines()[1]?.text, check.lines()[0]?.result]) {
     expect(line).toContain(summary);
     expect(line).not.toContain("whole");
   }

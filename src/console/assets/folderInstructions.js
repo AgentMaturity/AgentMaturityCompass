@@ -62,7 +62,7 @@ function above(s) {
     <p class="soft">This folder is a part of a larger repository. These files lie above it. Read one, then switch it on when it should count here too. The files of this folder win over it.</p>
     <ol class="f-list">${list.above.map(one => { const on = one.state === "counts"; return html`<li class="${!on && "is-out"}"><button type="button" class="f-row" data-act="f-open" data-val="${one.name}"
       aria-current="${String(s.file?.name === one.name)}"${(!s.owner || !one.sha256) && html` disabled`}>${ico(one.state === "changed" ? "alert" : "file")}
-      <span><strong>${one.name.slice(one.name.lastIndexOf("../") + 3)}</strong><small>${`In ${one.folder}. ${one.why ?? `${kb(one.bytes)}.`}`}</small></span>
+      <span><strong>${one.name.slice(one.name.lastIndexOf("../") + 3)}</strong><small>In <bdi data-named>${one.folder}</bdi>. ${one.why ?? `${kb(one.bytes)}.`}</small></span>
       ${!can(one) && html`<em class="chip ${!on && "wait"}">${on ? list.trusted ? "Counts" : "Waits" : "Off"}</em>`}</button>
       ${can(one) && html`<button type="button" class="s-sw" role="switch" id="f-on-${one.name}" data-act="f-switch" data-val="${one.name}" data-sum="${one.sha256}"
         aria-checked="${String(on)}" aria-label="${one.name} counts"><i></i>${!on ? "Off" : list.trusted ? "Counts" : "Will count"}</button>`}

@@ -1,6 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { sections } from "../../../src/console/assets/look/places.js";
+import { everyPage } from "./tourAnswers.js";
 import { clinic, withChat } from "./clinic.js";
 import { BUSY_MAC, withLook, startBrowser } from "./standIn.js";
 
@@ -182,16 +183,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
     ["./native-tasks", [".c-list .c-open strong"]],
     ["./agent-runs", [".r-working a bdi", ".r-pick > span > span"]],
     ["./old-chats", [".o-list strong"]],
-    ["./settings#records", ["#set-part td [data-named]"]],
+    ["./settings#records", ["#set-part td span[data-named]"]],
+    ["./settings#computer", []],
+    ["./folder-instructions", [".f-above small bdi"]],
+    ["./schedules?new=1", ["#p-folder-help bdi"]],
     ["./skills?new=1", [".q-slip strong"]]
   ]);
   for (const [to, labels] of namedPages) test(`the chat name changes to [name] under the cover on ${to}`, async () => {
+    const others = everyPage(name), folder = `/Users/maya/${name}`, copy = "Westfield-appointment-book-a1b2c3-2026-12-29-100000.amcbackup";
     for (const covered of [false, true]) await withLook(browser, async ({ page, console: base, answers }) => {
       const question = to === "./skills?new=1" ? name : "Check Friday.", answer = "Friday is free.";
       const { view } = answers.chat.add([question, answer], { title: name, state: to === "./agent-runs" ? "cancel-requested" : "idle" });
       const { taskId, agentId, revision } = view;
       answers.chat.settings.values = { "look.depth": "pro" };
-      answers.instead = path => {
+      answers.instead = (path, method) => {
         if (path === "/api/v1/keeping/holds") return { status: 200, body: { ok: true, data: { unknown: 0, chats: [{ number: taskId, name }],
           holds: [{ id: "lh_1", what: { kind: "chat", name }, reason: "Case 4711", by: "owner", sinceTs: 1, untilTs: null }] } } };
         if (path === "/api/v1/runtime/now") return { status: 200, body: { ok: true,
@@ -199,16 +204,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
         if (path === "/api/v1/a4/options") return { status: 200, body: { ok: true, data: { workspace: { readOnly: false } } } };
         if (path === `/api/v1/native-tasks/${taskId}/draft`) return { status: 200, body: { ok: true,
           data: { revision, firstQuestion: question, lastAnswer: answer } } };
-        return readOld(path);
+        return readOld(path) || others(path, method);
       };
       if (covered) await page.addInitScript(() => localStorage.setItem("amc-cover", String(Date.now() + 3_600_000)));
       const response = await page.goto(new URL(to, base + "/").href);
       expect(response?.ok(), to).toBe(true);
-      const check = async (selector: string) => {
+      const check = async (selector: string, words = name) => {
         const label = page.locator(selector);
         await label.waitFor();
-        expect(await label.textContent(), selector).toBe(covered ? "[name]" : name);
+        expect(await label.textContent(), selector).toBe(covered ? "[name]" : words);
       };
+      const press = (act: string) => page.locator(`button[data-act="${act}"]`).click();
       for (const selector of labels) await check(selector);
       if (covered) {
         expect(await page.title(), to).not.toContain(name);
@@ -217,13 +223,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
       if (to === "./skills?new=1") {
         await page.locator(".q-slip").click();
         await check(".q-by strong");
+        await check("#q-command", "/westfield-appointment-book");
+        expect(await page.locator("#q-file").textContent()).toMatch(covered ? /^\[name\]$/ : /westfield-appointment-book/);
+        for (const field of ["name", "about"]) await page.locator(`#q-${field}${covered ? "[data-cover]" : ":not([data-cover])"}`).waitFor();
+        await press("q-hole");
+        await press("q-holed");
+        await check(".q-try label bdi", "/westfield-appointment-book");
+        await press("q-keep");
+        await check("#pop p[data-named]", "westfield-appointment-book");
+      }
+      if (to === "./settings#computer") {
+        await check("#set-part td bdi", folder);
+        await press("here-check");
+        await check("#set-part .s-after bdi", folder);
+        await press("here-leave");
+        await check("#pop td bdi", folder + "/.amc");
       }
       if (to === "./settings#records") {
-        await page.locator('[data-act="holds-ask"]').click();
+        await check("#set-part td code", copy);
+        await press("copies-trying");
+        await check("#pop p bdi", copy);
+        await page.keyboard.press("Escape");
+        await press("copies-back");
+        await check("#pop code[data-named]", "amc backup open " + copy);
+        await page.keyboard.press("Escape");
+        await press("holds-ask");
         await page.locator("#hold-what").waitFor();
         expect(await page.locator("#hold-what option").allTextContents()).toEqual(["Everything here", covered ? "[name]" : `The chat “${name}”`]);
         await page.keyboard.press("Escape");
-        await page.locator('[data-act="holds-ending"]').click();
+        await press("holds-ending");
         await check("#pop p [data-named]");
       }
       if (to === "./old-chats") {
