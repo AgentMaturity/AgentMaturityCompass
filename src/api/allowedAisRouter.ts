@@ -16,7 +16,7 @@ import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { reviewedDeviceModel } from "../residency/deviceDestination.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { assertOwnerMode, getMode } from "../mode/mode.js";
-import { aiChanges, aiDeclarationsOf, aiRoute, AiRuleError, aisSchema, declaredAis, pageList } from "../residency/allowedAis.js";
+import { addressChanges, aiChanges, aiDeclarationsOf, aiRoute, AiRuleError, aisSchema, declaredAis, pageList } from "../residency/allowedAis.js";
 import { aiReplacement, approvedAis, listChanged as changed, requestAis, reviewOpen, useAiApproval, waitingForAis, withdrawStaleAiReview } from "../residency/aiReview.js";
 import { registryStatus } from "../residency/admissionWords.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
@@ -63,13 +63,15 @@ function view(ctx: ApiRouteContext, owner: boolean, known?: Awaited<ReturnType<t
   const snapshot = loadDestinationRegistrySnapshot(ctx.workspace);
   const registry = snapshot.state === "verified" ? snapshot.registry : null;
   const status = registryStatus(ctx.workspace);
-  const state = registry && !pageList(registry) ? "byHand" : status.held ? "held" : registry ? "ready" : "none";
+  const moved = registry ? addressChanges(ctx.workspace, registry) : null;
+  const state = registry && !pageList(registry) ? "byHand" : status.held || (registry && !moved) ? "held" : registry ? "ready" : "none";
   const canChange = owner && state === "ready" && getMode(ctx.workspace) === "owner";
-  const ais = !registry ? [] : state === "byHand" ? registry.destinations.filter(d => d.channels.includes("provider") && d.destinationId !== OFFLINE_REHEARSAL)
+  const ais = !registry || !moved ? [] : state === "byHand" ? registry.destinations.filter(d => d.channels.includes("provider") && d.destinationId !== OFFLINE_REHEARSAL)
     .map(d => ({ id: d.destinationId, name: d.destinationId, provider: null, place: d.region?.jurisdiction ?? null,
-      basisKind: d.transferBasis?.kind ?? null, onThisComputer: false })) : declaredAis(registry, canChange);
+      basisKind: d.transferBasis?.kind ?? null, onThisComputer: false })) : declaredAis(registry, canChange).map(ai =>
+        moved.has(ai.provider) ? { ...ai, addressChange: moved.get(ai.provider), onThisComputer: false } : ai);
   const ids = new Set([...(known?.ids ?? []), ...ais.map(a => a.provider).filter((id): id is string => !!id)]);
-  const routes = [...ids].flatMap(id => aiRoute(id) ?? []);
+  const routes = [...ids].flatMap(id => aiRoute(ctx.workspace, id) ?? []);
   const refused = refusedChatRoutes(ctx.workspace, routes.map(row => row.provider));
   return { state, vocabulary: catalogTerms()?.jurisdictions ?? [], place: registry ? placeOf(registry) : null, registrySha256: snapshot.state === "verified" ? snapshot.digestSha256 : null,
     deviceModel: registry && placeOf(registry) ? reviewedDeviceModel(registry, placeOf(registry)!) : null,
@@ -112,6 +114,7 @@ function change(ctx: ApiRouteContext, owner: string, input: z.infer<typeof updat
   if (snapshot.state !== "verified" || input.expectedRegistrySha256 !== snapshot.digestSha256) throw changed();
   const { registry } = snapshot;
   if (!pageList(registry)) throw new AiRuleError("AI_LIST_MANUAL", manual);
+  if (!addressChanges(workspace, registry)) throw new AiRuleError("AI_LIST_UNREADABLE", "AMC cannot check the AI addresses. Ask an owner to check Connections.");
   if (registryStatus(workspace).held) throw changed();
   const store = openA4Store(workspace);
   try {
@@ -122,8 +125,8 @@ function change(ctx: ApiRouteContext, owner: string, input: z.infer<typeof updat
       checkReviews(store, snapshot.digestSha256);
       const approved = "approvalRequestId" in input ? approvedAis(workspace, snapshot, input.approvalRequestId) : null;
       const ais = "ais" in input ? input.ais : approved!.payload.ais;
-      const next = aiReplacement(registry, ais, catalogTerms()?.jurisdictions ?? []);
-      const { added, changed: revised } = aiChanges(aiDeclarationsOf(registry), ais);
+      const next = aiReplacement(workspace, registry, ais, catalogTerms()?.jurisdictions ?? []);
+      const { added, changed: revised } = aiChanges(aiDeclarationsOf(registry), aiDeclarationsOf(next, ais));
       const needsYes = active !== null && (added.length > 0 || revised.length > 0);
       const record = (registrySha256: string, approvalRequestId: string | null) =>
         appendHumanActionEvent({ workspace, type: "ALLOWED_AIS_REQUESTED", username: user.username,

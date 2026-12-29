@@ -184,7 +184,7 @@ describe("real surfaces", () => {
     const amc = (...args: string[]) => spawnSync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "mcp", ...args], { cwd: workspace, encoding: "utf8", env });
     const added = amc("add", "fixture", "--scope", "project", "--action-class", "READ_ONLY", "--yes", "--", process.execPath, script, log);
     expect(added.status, added.stderr + added.stdout).toBe(0);
-    expect(added.stdout).toContain("the server's own words");
+    expect(added.stdout).toContain("The names and descriptions below are the words of the program, not of AMC.");
     expect(added.stderr).toMatch(/unconfined.*files.*network/i);
     expect(added.stdout).toContain("fixture is on in this folder. Start a chat: amc chat");
     expect(JSON.parse(amc("list", "--json").stdout).servers).toMatchObject([{ id: "fixture", reviewed: true, signatureValid: true, mountable: true }]);

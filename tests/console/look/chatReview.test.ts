@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { acts } from "../../../src/console/assets/chat/help.js";
 import { admissionActs, ask, halt, question } from "../../../src/console/assets/chat/ask.js";
 import { draft, keepDraft, sendOnEnter } from "../../../src/console/assets/chat/bar.js";
-import { catchUp, stateFor } from "../../../src/console/assets/chat/flow.js";
+import { catchUp, openChat, stateFor } from "../../../src/console/assets/chat/flow.js";
 import { follow } from "../../../src/console/assets/chat/live.js";
 import { leavesNow, take } from "../../../src/console/assets/chat/menus.js";
 import { options, read } from "../../../src/console/assets/chat/server.js";
@@ -72,6 +72,27 @@ test("a pending question and the next draft survive a lost reply together", asyn
   pending.resolve(Response.json({ code: "NATIVE_SHUTTING_DOWN" }, { status: 503 }));
   await sending;
   expect(draft(task.taskId)).toBe("First\n\nNext");
+});
+
+test("a copy keeps both questions for a reload while its record loads", async () => {
+  const api = page(), pending = deferred(), copy = { ...chat, task: { ...task, taskId: "b".repeat(64) } };
+  api.set({ copyingRules: task.taskId, sent: { text: "First", open: task.taskId }, fail: { kind: "newRules" } });
+  input.value = "Next";
+  keepDraft(task.taskId, "First\n\nNext");
+  vi.stubGlobal("fetch", async (path: string) => path.includes("/timeline?") ? pending.promise : response(copy));
+  const opening = openChat(api, copy.task.taskId, "replaceState", false, true);
+  try {
+    await vi.waitFor(() => expect(api.state.open).toBe(copy.task.taskId));
+    expect(api.state.typed).toBe("Next");
+    expect(draft(task.taskId)).toBe("");
+    expect(stateFor({ can }, copy).typed).toBe("First\n\nNext");
+    input.value = "Next";
+    expect(await ask(api, input.value)).toBe(false);
+    expect(draft(copy.task.taskId)).toBe("First\n\nNext");
+  } finally {
+    pending.resolve(response({ events: [] }));
+    await opening;
+  }
 });
 
 test("a late answer or Stop reply cannot replace the next chat", async () => {
@@ -374,8 +395,62 @@ test("a reader sees the new answers without a button for changing them", () => {
   expect(buttons).not.toContain("all-read");
 });
 
-import { recheck } from "../../../src/console/assets/chat/record.js";
+import { recheck, rulesAgain } from "../../../src/console/assets/chat/record.js";
+import { addTerminal } from "../../../src/console/assets/chat/whole.js";
 import { failCard } from "../../../src/console/assets/chat/fails.js";
+
+test.each(["announcement", "refresh", "signing"])("the list follows the current rules even if the first list arrives last (%s)", async how => {
+  const api = page(), pending = deferred(), other = { ...task, taskId: "b".repeat(64) };
+  const current = { ...chat, events: [...chat.events, { kind: "tool-update", status: "completed", readFolder: "prices" }] };
+  api.set({ chat: current, agent: "default", readFolders: { [task.taskId]: "old" }, said: { hits: [] } });
+  let first = true;
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.includes("/options?")) return response({ ...can, scope: { ready: true, digest: "new" } });
+    if (path.includes("/native-tasks?")) return response({ tasks: [] });
+    if (path.includes("/chats/terminal?")) {
+      if (first) { first = false; return pending.promise; }
+      return response({ chats: [], notes: [], readFolders: { [task.taskId]: "docs" } });
+    }
+    if (path.includes("/timeline?")) return response({ events: [] });
+    return response({ ...chat, task: other });
+  });
+  const old = addTerminal(api);
+  await openChat(api, other.taskId, "replaceState");
+  expect(api.state).toHaveProperty("readFolders", { [task.taskId]: "prices" });
+  if (how === "announcement") await rulesAgain(api);
+  else if (how === "refresh") await recheck(null, null, api);
+  else {
+    const { everyChatActs } = await import("../../../src/console/assets/chat/always.js");
+    api.set({ chat: { ...current, task: other }, ruled: { current: () => true, change: { ownYes: "on" }, seen: { weaker: [] } } });
+    await everyChatActs.sign("", undefined, api);
+  }
+  await vi.waitFor(() => expect(api.state).toHaveProperty("readFolders", { [task.taskId]: "docs" }));
+  pending.resolve(response({ chats: [{ number: "old", name: "Past", state: "idle", at: 1, messages: 1 }], notes: [], readFolders: { [task.taskId]: "old" } }));
+  await old;
+  expect((await server.allChats(null)).tasks).toEqual([]);
+  await openChat(api, "new", "replaceState");
+  expect(api.state).toHaveProperty("said", null);
+  expect(api.state).toHaveProperty("readFolders", { [task.taskId]: "docs" });
+});
+
+test("two announcements of the same rules keep the new list in an empty chat", async () => {
+  const api = page(), pending = deferred(), initial = { ...can, demo: true }, next = { ...initial, scope: { ready: true, digest: "new" } };
+  api.set({ ...stateFor({ can: initial }, null), can: initial });
+  let first = true;
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path.includes("/options?")) {
+      if (first) { first = false; return pending.promise; }
+      return response(next);
+    }
+    return response({ chats: [], notes: [], readFolders: { [task.taskId]: "docs" } });
+  });
+  const late = rulesAgain(api);
+  await rulesAgain(api);
+  await vi.waitFor(() => expect(api.state).toHaveProperty("readFolders", { [task.taskId]: "docs" }));
+  pending.resolve(response(next));
+  await late;
+  expect(api.state).toHaveProperty("readFolders", { [task.taskId]: "docs" });
+});
 
 test.each(["unknown", "restarted", "unsent", "complete"])("Refresh status preserves the last answer's outcome (%s)", async kind => {
   const api = page();
@@ -500,14 +575,17 @@ test.each([true, false])("the standing approval precedes the plan and the turn f
 
 test("a new chat asks for the folder again when all selected tools are gone", async () => {
   const api = page(), ready = { ...can, scope: { ready: true, digest: "old", chatTools: ["fs.read"] } };
-  api.set({ ...stateFor({ can: ready }, null), can: ready, ai, open: "new", folder: "old", settings: { toolNames: ["fs.read"] } });
+  api.set({ ...stateFor({ can: ready }, null), can: ready, ai, open: "new", folder: "old", settings: { toolNames: ["fs.read"] },
+    readFolders: { old: "prices" }, said: { hits: [] } });
+  const list = vi.spyOn(server, "terminalChats").mockResolvedValue({ tasks: [], notes: [], readFolders: { kept: "docs" } });
   const begin = vi.spyOn(await import("../../../src/console/assets/chat/admission.js"), "admit").mockRejectedValue({ code: "NATIVE_SCOPE_CHANGED", message: "Choose again.", status: 409 });
   const refresh = vi.spyOn(server, "options").mockResolvedValue({ ...can, scope: { ready: true, digest: "new", chatTools: ["bash"] } });
   try {
     await ask(api, "Read my notes");
     expect(begin, JSON.stringify([api.toast.mock.calls, api.state.fail])).toHaveBeenCalledOnce();
-    expect(api.state).toMatchObject({ folder: null, fail: { kind: "folder" } });
-  } finally { begin.mockRestore(); refresh.mockRestore(); }
+    expect(api.state).toMatchObject({ folder: null, fail: { kind: "folder" }, said: null });
+    expect(api.state).toHaveProperty("readFolders", { kept: "docs" });
+  } finally { begin.mockRestore(); refresh.mockRestore(); list.mockRestore(); }
 });
 
 test("choosing a folder in an open chat takes the typed question and files to a new one", async () => {

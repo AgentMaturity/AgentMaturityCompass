@@ -7,6 +7,7 @@ import { taskBehindDefinition } from "../agent/agentDefinitions.js";
 import { NOT_STARTED, STOPPED_BY_A_PERSON } from "../agent/subagentSpawn.js";
 import { EFFORT_WORDS } from "../llm/highestEffort.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
+import { FOLDER_TOOL } from "../toolhub/folderFields.js";
 import { authenticatedHistory, readNativeTaskProjection, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import type { CommandEnd } from "../tools/commandEnd.js";
 import type { NativeTaskEvent } from "./nativeTaskTypes.js";
@@ -20,7 +21,7 @@ export interface ChatHelper {
   /** Why it ended early, in the words of AMC. */
   readonly note?: string;
   readonly startedAt: number; readonly endedAt: number | null;
-  readonly lastStep: { readonly text: string; readonly status: string; readonly ended?: CommandEnd } | null;
+  readonly lastStep: { readonly text: string; readonly status: string; readonly ended?: CommandEnd; readonly readFolder?: string } | null;
   readonly tokens: number | null;
   /** How hard it thinks, in the words of the setting. Left out when the AI decides. */
   readonly thinks?: string;
@@ -56,7 +57,7 @@ function ending({ endedAt, settledAs, reason = "" }: HandOver, running: boolean)
   return settledAs === "cancelled" ? { state: "stopped", note: "It stopped with the chat." } : { state: "failed", note: "It ended without an answer." };
 }
 
-/** What a finished helper did does not change, so its record is checked once for the list. Opening it checks it again. */
+/** A finished helper can keep its step for the list unless a folder can close or open again. */
 const finished = new Map<string, ChatHelper>();
 
 /** Whether the record of a helper names a kind. The words of its task do not count: an AI wrote them. */
@@ -86,7 +87,8 @@ function seen(work: HandOver, { workspace, agentId, running }: ChatOfHelpers): {
   const name = [...steps].reverse().find(({ kind, toolCallId }) => kind === "tool" && toolCallId === last?.toolCallId) ?? last;
   return { events: record.events, helper: { ...base, ...(base.state === "working" && record.approvals.length > 0 ? { note: "It waits for a yes." } : {}),
     task: task.slice(0, TASK_LETTERS),
-    lastStep: last === undefined ? null : { text: name!.text, status: last.status ?? "", ...(last.ended && { ended: last.ended }) },
+    lastStep: last === undefined ? null : { text: name!.text, status: last.status ?? "", ...(last.ended && { ended: last.ended }),
+      ...(last.readFolder && { readFolder: last.readFolder }) },
     tokens: counts.length === 0 ? null : counts.reduce((sum, count) => sum + count, 0), ...(record.thinks && { thinks: EFFORT_WORDS[record.thinks] }) } };
 }
 
@@ -98,7 +100,7 @@ export function helpersOfChat(chat: ChatOfHelpers): ChatHelper[] {
     const key = `${workspace}\0${work.id}`, kept = work.endedAt === null ? undefined : finished.get(key);
     if (kept) return kept;
     const { helper } = seen(work, chat);
-    if (work.endedAt !== null && !helper.unchecked) {
+    if (work.endedAt !== null && !helper.unchecked && !helper.lastStep?.readFolder && helper.lastStep?.text !== FOLDER_TOOL) {
       if (finished.size >= KEPT) finished.delete(finished.keys().next().value!);
       finished.set(key, helper);
     }

@@ -89,7 +89,7 @@ export function setupProblem(view) {
   if (offer?.refused === "rules") return refused;
   const pin = task?.validationSelection ?? settings?.validation;
   if (stale) return "Refresh the chat before sending.";
-  if (changing) return "One moment. AMC is getting this chat ready.";
+  if (changing || view.heldQuestion) return "One moment. AMC is getting this chat ready.";
   if (over(task)) return "This chat is read-only.";
   if (task?.copyGone) return `The copy ${task.folderCopy} is gone, so this chat cannot go on. Start a new chat.`;
   if (task?.recovery?.state === "interrupted" && !resuming) return task.recovery.message;

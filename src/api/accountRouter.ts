@@ -43,7 +43,7 @@ async function companies({ nativeTasks }: OwnerRouteContext): Promise<AiCompanyI
 
 /** What the people who look after the network have to let through: made from what is set up here. */
 function addresses(workspace: string, ais: readonly AiCompanyId[]): { name: string; host: string }[] {
-  const rows = ais.flatMap((id) => { const route = aiRoute(id); return route === null ? [] : [{ name: route.name, host: route.host }]; });
+  const rows = ais.flatMap((id) => { const route = aiRoute(workspace, id); return route === null ? [] : [{ name: route.name, host: route.host }]; });
   try {
     for (const channel of loadIntegrationsConfig(workspace).integrations.channels) {
       if (!channel.enabled) continue;

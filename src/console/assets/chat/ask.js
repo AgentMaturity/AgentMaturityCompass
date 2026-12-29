@@ -6,7 +6,7 @@ import { inKB, RESTS, roomFor, searchRules, setupProblem, withWork } from "./set
 import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, PROGRAMS, readsPdf, recall, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
-import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor, setupAi } from "./flow.js";
+import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor, setupAi, takeRules } from "./flow.js";
 import { notPrivate } from "./private.js";
 import { wholeSent, withWhole } from "./forThisChat.js";
 import { firstWords } from "./list.js";
@@ -192,14 +192,15 @@ function takenBack(api, sent) {
 
 /** The rules of the folder are other ones than this page knew. It reads them first, so that the card can say how the words go out. */
 async function underNewRules(api, sent, error) {
-  const can = await options().catch(() => null), chat = can && api.state.chat && await read(sent.open, 0, api.state.chat).catch(() => null), begun = Boolean(api.state.chat);
+  const can = await options().catch(() => null), chat = can && api.state.chat && await read(sent.open).catch(() => null), begun = Boolean(api.state.chat);
   if (!can || begun && !chat) return failed(api, sent, "folder", { why: sentence(error) });
   if (!stillHere(api, sent)) return failed(api, sent, "newRules", {});
   // Tools and checks that the person chose from the old list are looked at by AMC again, and it knows this number already. When none
   // of these tools is left, the chat does not begin with all the others: the person chooses the folder again.
   const { toolNames, validation, ...settings } = sent.settings ?? {}, left = toolNames?.filter((name) => can.scope?.chatTools?.includes(name));
   const folder = !begun && sent.folder && can.scope?.ready && left?.length !== 0 ? can.scope.digest : null;
-  api.set({ can, ...(begun ? { chat } : { folder }) });
+  takeRules(api, can);
+  api.set(begun ? { chat } : { folder });
   if (!begun && !folder) return failed(api, sent, "folder", { why: sentence(error) });
   return failed(api, sent, "newRules", { begun }, begun ? sent : { ...sent, id: newNumber(), copy: newNumber(), folder,
     settings: { ...settings, ...(left && { toolNames: left }), ...(validation?.configSha256 === can.validation?.configSha256 && validation && { validation }) } });

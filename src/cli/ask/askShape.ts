@@ -5,6 +5,7 @@
  * It runs through `openAgentSession` and not through `LlmRuntime.structured`: that one checks the budget, the allowed AIs
  * and the address, but a hook that may refuse a question, a retired agent and an untrusted folder are checked before it.
  */
+import { BUSY_AT_START, busyWords, recordsBusy } from "../../ledger/recordsBusy.js";
 import { randomUUID } from "node:crypto";
 import { amcVersion } from "../../version.js";
 import { openAgentSession, type AgentPromptResult, type OrderedAgentSession } from "../../agent/agentSession.js";
@@ -129,7 +130,7 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
         route: { providerId: route.providerId, model, params: paramsFor(route.providerId, input.maxTokens, { ...(input.route.baseUrl === undefined ? {} : { baseUrl: input.route.baseUrl }), ...input.flags, model, workspace: folder, agentId }) },
         makeLlm: own => new LlmRuntime({ session: own, registry, credentials }),
         bindTools: ({ session: own }) => { writer = own; return seam; } });
-    } catch (error) { throw new AskRefusal(plainLine(error instanceof Error ? error.message : ENDED[1]!)); }
+    } catch (error) { throw new AskRefusal(recordsBusy(error) ? busyWords(BUSY_AT_START) : plainLine(error instanceof Error ? error.message : ENDED[1]!)); }
     process.on("SIGINT", stop); process.on("SIGTERM", stop);
     note(ANSWER_SHAPE, shapeNote(shape, folder));
     let answer = await session.prompt(input.question, images);

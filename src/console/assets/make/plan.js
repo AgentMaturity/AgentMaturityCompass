@@ -180,16 +180,18 @@ function editPart(ctx, go = false) {
 function setUp(ctx, move) {
   const chat = chatWith(ctx.project.agentId), rules = ctx.project.gateRules, last = others(rules, ["adapt", "activate"]), here = others(rules, ["assemble"]);
   const alone = ctx.readiness?.selfApprovalAllowed === true, may = ctx.allowed?.review?.allowed === true, advice = ctx.stageRevision?.spec?.session?.tools === "none";
+  const next = ctx.readiness?.nextGate;
+  const invite = move.people && (alone || next?.gate === "completion" && Number.isSafeInteger(next.eligible) && next.eligible < next.required);
   return html`${question("Give it something to do", advice ? "You ask in Chat, and AMC records what it answers. It gives advice only, so a chat with it opens no folder." : "You ask in Chat, and AMC records what it answers and does.", "",
     html`${btn("Talk to it", { to: chat, go: true, icon: "chat" })}${!advice && btn("Start a chat with a folder", { to: `${chat}&folder=1` })}${editPart(ctx)}`)}
     ${!alone && html`<p class="tiny">It stays set up as it is. A change of this plan needs a yes from somebody else.</p>`}
     <h3>What comes after that</h3>
     <p class="tiny">Rules finds the laws and limits that count for its work. Go live lets it work without you, on a server.
       ${last.replace(/^./, (first) => first.toUpperCase())} other people have to say yes to both, and before that ${last !== here && `${here} `}to the sign-off of Setup.</p>
-    ${!alone ? html`<div class="actions">${may && html`<button type="button" class="btn" data-a4-chain="${CHAINS.review.join(" ")}"><span>Ask for the sign-off</span></button>`}${btn("Open People", { to: "./users", quiet: true })}</div>`
-      : move.people ? html`<details class="m-fold" data-a4-open="invite"><summary>Invite someone</summary><div>
-      <p>With somebody else here, you can no longer say yes to your own plans. This agent stays set up. A change of its plan then needs their yes.</p>${slot("invite")}</div></details>`
-      : html`<div class="actions">${btn("Invite someone", { to: "./users", quiet: true })}</div>`}`;
+    ${!alone && html`<div class="actions">${may && html`<button type="button" class="btn" data-a4-chain="${CHAINS.review.join(" ")}"><span>Ask for the sign-off</span></button>`}${btn("Open People", { to: "./users", quiet: true })}</div>`}
+    ${invite ? html`<details class="m-fold" data-a4-open="invite"><summary>Invite someone</summary><div>
+      ${alone && html`<p>With somebody else here, you can no longer say yes to your own plans. This agent stays set up. A change of its plan then needs their yes.</p>`}${slot("invite")}</div></details>`
+      : alone && html`<div class="actions">${btn("Invite someone", { to: "./users", quiet: true })}</div>`}`;
 }
 /** Everything that is not one of the three checks: what the next step is, who decides, and the press. */
 function step(ctx, { move, plain }) {

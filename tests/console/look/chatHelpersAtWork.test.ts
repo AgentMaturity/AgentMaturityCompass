@@ -1,7 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ChatHelper } from "../../../src/studio/chatHelpers.js";
-import { headline } from "../../../src/console/assets/chat/helpers.js";
+import { followHelpers, headline, helperActs, helpers } from "../../../src/console/assets/chat/helpers.js";
 import { clinic, withChat } from "./clinic.js";
 import { cutOff, faint, outOfReach, tooSmall } from "./measure.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
@@ -15,6 +15,43 @@ test("the heading counts the helpers in words", () => {
   const working = one("a", "x"), done = one("b", "y", { state: "done" });
   expect([[working], [working, working, working], [working, done], [working, working, done], [done], [done, done], [done, one("c", "z", { state: "stopped", note: "A person stopped it." })]].map(headline))
     .toEqual(["1 helper works", "3 helpers work", "1 of 2 helpers works", "2 of 3 helpers work", "1 helper finished", "2 helpers finished", "2 helpers ended"]);
+});
+
+test.each([false, true])("a finished helper follows the current folder rules while its steps open (late reply %s)", async late => {
+  const task = { taskId: late ? "later" : "now", revision: 1, state: "idle", tools: "workspace" };
+  const turn = { steps: [{ text: "delegate" }] }, chat = { task, events: [{ kind: "tool", text: "delegate" }] };
+  const api = { state: { open: task.taskId, times: [], chat, can: { scope: { ready: true, digest: "before" } } } };
+  const box = { contains: () => false, querySelectorAll: () => [], querySelector: () => null };
+  const render = () => String(helpers({ task, readOnly: false, can: api.state.can }, turn));
+  let release!: () => void;
+  const held = new Promise<void>(done => { release = done; });
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("document", { getElementById: () => box });
+  vi.stubGlobal("fetch", async (path: string) => {
+    const name = api.state.can.scope.digest === "before" ? { readFolder: "docs" } : {};
+    const lastStep = { text: "folder_read", status: "completed", ...name };
+    const helper = one("child", "reader", { state: "done", endedAt: START + 1, lastStep });
+    if (!path.includes("/helpers/child")) return Response.json({ ok: true, data: { helpers: [helper] } });
+    if (late) await held;
+    return Response.json({ ok: true, data: { helper, events: [{ kind: "tool", text: "folder_read", toolCallId: "r" },
+      { kind: "tool-update", toolCallId: "r", text: "Read.", status: "completed", ...name }] } });
+  });
+  try {
+    followHelpers(api);
+    await vi.waitFor(() => expect(render()).toContain("Read in docs"));
+    const opening = helperActs["helper-open"]("child", null, api);
+    if (!late) {
+      await opening;
+      expect(render().match(/Read in docs/g)).toHaveLength(2);
+    }
+    api.state.can = { scope: { ready: true, digest: "after" } };
+    expect(render()).not.toContain("Read in docs");
+    followHelpers(api);
+    release();
+    await opening;
+    await vi.waitFor(() => expect(render()).toContain("Read in another folder"));
+    expect(render()).not.toContain("Read in docs");
+  } finally { release(); vi.unstubAllGlobals(); }
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("helpers at work under the answer", { timeout: BUSY_MAC }, () => {

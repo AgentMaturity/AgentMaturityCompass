@@ -1,4 +1,5 @@
 /** Every sentence of `amc ask`. A refusal says why, and what works instead. */
+import { BUSY_AT_START, busyWords, RECORDS_BUSY } from "../../ledger/recordsBusy.js";
 import { aiWords } from "../../llm/aiFailures.js";
 import { RECORD_DOES_NOT_CHECK_OUT } from "../../session/recordFaults.js";
 import { KEPT_FOLDER_WORDS } from "../../vault/keptFolder.js";
@@ -46,6 +47,7 @@ export const NOTHING_CHANGED = "The AI wanted to change something. Here it may o
 
 /** Why no answer came, by the code of the failure (src/agent/nativeFailureGuidance.ts). Every other code keeps its own sentence. */
 export const PROBLEMS: Readonly<Record<string, string>> = {
+  [BUSY_AT_START]: busyWords(BUSY_AT_START), [RECORDS_BUSY]: busyWords(RECORDS_BUSY),
   AUTH: "The AI company did not accept your key. Save a new one at a terminal: amc credentials set, and then its name, for example ANTHROPIC_API_KEY.",
   QUOTA: "The credit of your account at the AI company is used up.",
   RATE_LIMIT: aiWords({ code: "AI_BUSY" }, false),

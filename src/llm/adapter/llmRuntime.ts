@@ -66,6 +66,7 @@ import { dispatchWithTimeouts } from "./streamTimeouts.js";
 import type { HttpTransport } from "./transport.js";
 import { assertRequestCapabilities, assertRequiredCapabilities, LlmCapabilityError } from "./providerCapabilities.js";
 import { LiveTextPreview, type LiveTextPreviewEvent } from "./liveTextPreview.js";
+import { BUSY_AT_START, busyWords, RECORDS_BUSY, recordsBusy } from "../../ledger/recordsBusy.js";
 import { NativeBudgetRefusal, reserveNativeModelBudget } from "../../budgets/nativeBudgetAdmission.js";
 import { connectFailureCode } from "../../utils/connectFailure.js";
 import { BudgetEvidenceIntegrityError } from "../../budgets/nativeBudgetUsage.js";
@@ -421,6 +422,16 @@ export class LlmRuntime {
     } catch (error) {
       // AMC's own admission refused before dispatch; no provider was contacted, so this is never provider QUOTA (P0-59).
       // Evidence that fails verification is not a budget decision either: label it so an operator checks the ledger.
+      if (recordsBusy(error)) {
+        // A retry, a later step or a new runtime can share a question. Say nothing went out only for the first header.
+        let first = false;
+        try {
+          const headers = this.init.session.readStoredEvents().filter(row => row.event_type === "request/header");
+          first = headers.length === 1 && headers[0]!.id === prepared.headerEventId;
+        } catch { /* An unreadable record says nothing about earlier sends. */ }
+        const code = first ? BUSY_AT_START : RECORDS_BUSY;
+        throw settle(recorder.fail({ failure: { code, message: busyWords(code) }, kind: "error", httpStatus: null, cause: "records_busy" }));
+      }
       const integrity = error instanceof BudgetEvidenceIntegrityError;
       const code = integrity ? "AMC_EVIDENCE_INTEGRITY" : error instanceof NativeBudgetRefusal ? error.code : "AMC_NATIVE_BUDGET_REFUSED";
       throw settle(recorder.fail({ failure: { message: error instanceof Error ? error.message : "native budget admission failed", code }, kind: "error", httpStatus: null,
@@ -462,7 +473,7 @@ export class LlmRuntime {
 
       // One settlement per dispatch, and the flag is what enforces it across three
       // exits: a clean finish, a throw, and the consumer walking away mid-stream.
-      let recorded = false;
+      let recorded = false, completing = false;
       const preview = new LiveTextPreview({ sessionId: this.init.session.sessionId, headerEventId: prepared.headerEventId,
         secret, notify: spec.liveText === false ? undefined : this.init.onLiveText, now: this.now,
         // HP-27: the signed commitment each release waits for; an audit row, so it never enters model history.
@@ -493,6 +504,7 @@ export class LlmRuntime {
         }
         response.assertActive();
         if (limit) recordSearch(this.init.session, prepared.headerEventId, route.providerId, web, limit, prior, secret);
+        completing = true;
         const settled = recorder.complete(response.status);
         recorded = true;
         // An in-band terminal error — the adapter decoded a provider error event
@@ -504,6 +516,8 @@ export class LlmRuntime {
       } catch (error: unknown) {
         if (recorded) throw error;
         recorded = true;
+        // complete has already attempted the write. A second settlement would hide the lock behind a protocol error.
+        if (completing && recordsBusy(error)) throw error;
         const settled = recorder.fail({ ...this.decodeFailure(error, spec.signal), httpStatus: response.status });
         // A protocol violation is OUR bug, not the provider's, and it is rethrown
         // as itself so `instanceof` still tells the two apart. The row is written
@@ -611,6 +625,7 @@ export class LlmRuntime {
         cause: "aborted"
       };
     }
+    if (recordsBusy(error)) return { failure: { code: RECORDS_BUSY, message: busyWords(RECORDS_BUSY) }, kind: "error", httpStatus: null, cause: "records_busy" };
     if (isLlmStreamProtocolError(error)) {
       // The AMC_-prefixed code is carried through deliberately: it is in no
       // policy's retryable set, so a signed row can never invite a retry of an

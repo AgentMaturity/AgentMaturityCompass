@@ -125,7 +125,7 @@ test("closing one folder leaves the other open and closing the last removes the 
   expect(listText(dir)).not.toContain("folder_read");
 }, 60_000);
 
-test("a recorded read names just the folder that is still open to this agent", async () => {
+test("the list and search name the last successful read in a folder still open to this agent", async () => {
   clearAgentMarkersForTest();
   const { basename } = await import("node:path");
   const { SessionService } = await import("../src/session/sessionService.js");
@@ -135,9 +135,10 @@ test("a recorded read names just the folder that is still open to this agent", a
   const { readNativeTaskProjection } = await import("../src/studio/nativeTaskProjection.js");
   const { NativeTaskDescriptors, nativeTaskId } = await import("../src/studio/nativeTaskDescriptors.js");
   const { chatsEntrance, someone } = await import("./helpers/chatsEntrance.js");
-  const workspace = folder(), path = folder(), sessionId = "folder-reads";
+  const workspace = folder(), path = folder(), other = folder(), sessionId = "folder-reads";
   const { owner } = initUsersConfig({ workspace, username: "robin", password: PASSWORD });
   const change = (on: boolean) => sign(workspace, { folder: { path, agent: "default", on } });
+  await sign(workspace, { folder: { path: other, agent: "default", on: true } });
   const { listDigest } = await change(true);
   const session = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
   try {
@@ -151,8 +152,8 @@ test("a recorded read names just the folder that is still open to this agent", a
       ["list", "folder_read", { folder: path }, "OK"],
       ["implicit", "folder_read", {}, "OK"],
       ["other", "fs.read", { folder: path }, "OK"],
-      ["failed", "folder_read", { folder: path }, "ERROR"],
-      ["closed", "folder_read", { folder: path }, "DENIED"]
+      ["failed", "folder_read", { folder: other, file: "missing.md" }, "ERROR"],
+      ["closed", "folder_read", { folder: other }, "DENIED"]
     ] as const) {
       session.recordToolCall({ toolCallId, toolName, args: JSON.stringify(args), dispatch: "native", parentToken: null });
       session.recordToolResult({ toolCallId, outcome, exitCode: null, timedOut: false, denied: outcome === "DENIED", content: "another folder" });

@@ -1,7 +1,7 @@
 /** What a person sees of the helpers of a chat, and how one of them is stopped while the others go on. */
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { stopHelper } from "../src/acp/acpHelperStop.js";
 import type { AcpAgentSession } from "../src/acp/acpRuntimeContracts.js";
@@ -11,9 +11,11 @@ import { runtimeNow } from "../src/api/runtimeNowRouter.js";
 import type { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { letStudioAsk, stopChatHelper } from "../src/sdk/nativeSdkLaunch.js";
 import { helpersOfChat, stepsOfHelper, UNCHECKED_HELPER, type ChatHelper } from "../src/studio/chatHelpers.js";
+import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
 import { NativeTaskServiceError, type NativeTaskService } from "../src/studio/nativeTaskTypes.js";
+import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { textStep, toolStep, toolStepMulti } from "./helpers/agentLoopHarness.js";
-import { ask, chat, cleanUp, folder, helpers, rows } from "./helpers/chatWithHelpers.js";
+import { ALL, ask, chat, cleanUp, folder, helpers, rows } from "./helpers/chatWithHelpers.js";
 
 afterEach(cleanUp);
 const ME: SteeringOwner = { surface: "studio", principalRef: "session:LOCAL_USER:me" };
@@ -123,6 +125,35 @@ describe("the addresses of the page", () => {
     expect((await page.get(`${TASK}/helpers/${id}/stop`, "POST", '{"expectedRevision":1,"by":"somebody else"}')).status).toBe(400);
     expect(page.stop).toHaveBeenCalledTimes(2);
     await page.close(); go(); await answer; await session.close();
+  });
+
+  test("a finished helper names the folder it read while the folder stays open", async () => {
+    const path = folder(), workspace = folder(), { tools } = loadVerifiedToolsConfigSnapshot(workspace).config!;
+    const open = () => initToolsConfig(workspace, { tools: { ...tools, version: 4, allowedTools: [...tools.allowedTools,
+      { name: "folder_read", actionClass: "READ_ONLY", folders: [{ path, agent: "default" }] }] } });
+    open();
+    const { session } = await chat(workspace, [[toolStepMulti([ask("Read the notes.")]), textStep("Done.")],
+      [toolStep("read", "folder_read", JSON.stringify({ folder: path, file: "in.txt" })), textStep("Read.")]],
+      { helpers: helpers(), toolNames: [...ALL, "folder_read"] });
+    try { await session.prompt("Go"); } finally { await session.close(); }
+    const page = await asked(workspace, "idle");
+    try {
+      const list = async () => (await page.get(`${TASK}/helpers`)).data!.helpers![0]!;
+      const helper = await list(), step = { text: "folder_read", status: "completed", readFolder: basename(path) };
+      const details = () => page.get(`${TASK}/helpers/${helper.id}`), opened = await details();
+      expect(opened.data!.events).toContainEqual(expect.objectContaining({ kind: "tool-update", readFolder: step.readFolder }));
+      expect(helper).toMatchObject({ state: "done", lastStep: step });
+      expect(opened).toMatchObject({ status: 200, data: { helper: { lastStep: step } } });
+      initToolsConfig(workspace, { tools });
+      const closed = await details(), plain = { text: step.text, status: step.status };
+      expect((await list()).lastStep).toEqual(plain);
+      expect(closed).toMatchObject({ status: 200, data: { helper: { lastStep: plain } } });
+      expect(JSON.stringify(closed.data)).not.toContain("readFolder");
+      open();
+      expect((await list()).lastStep).toEqual(step);
+    } finally { await page.close(); }
+    expect(nativeTaskSchemas().ChatHelper).toMatchObject({ properties: { lastStep: { oneOf: [
+      { properties: { readFolder: { type: "string" } }, required: ["text", "status"] }, { type: "null" }] } } });
   });
 
   test("a chat without a record has none, and one that cannot be read says so", async () => {

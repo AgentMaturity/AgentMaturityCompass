@@ -2,6 +2,9 @@ import { expect, test, vi } from "vitest";
 import { states } from "./pageStates.js";
 import { view } from "../../../src/console/assets/run/rules.js";
 import { screen, ok } from "./runBrowser.js";
+import { fixture } from "./homeFixture.js";
+import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
+
 test("one summary and a compact table for simulated actions", () => {
   const kinds = ["READ_ONLY","WRITE_LOW","WRITE_HIGH","DEPLOY","SECURITY","FINANCIAL","NETWORK_EXTERNAL","DATA_EXPORT","IDENTITY"];
   const outcomes = kinds.map(actionClass => ({actionClass, outcome: actionClass === "READ_ONLY" ? "runs" : "dry run"}));
@@ -47,6 +50,39 @@ test("the rules for one agent show both sentences and the actual daily limits", 
   expect(page).toContain("20 a day");
   expect(page).toContain("0 a day");
 });
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the rule and daily limit stay ready for review when the next step arrives", async () => {
+  const browser = await startBrowser();
+  try {
+    await withLook(browser, async ({ page, answers, console: base }) => {
+      const f = fixture(), projectId = "a4p_" + "a".repeat(32);
+      const rule = { outcome: "asks a person", sentence: "One person checks.", aDay: 20 };
+      f.inventory.agents.push(f.agent);
+      f.data["/a4/projects"] = { projects: [{ projectId, agentId: "notes", stage: "aspire", step: "asked" }] };
+      f.data["/a4/inbox"] = { items: [{ projectId, blockers: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:agent"] }] }] };
+      f.data["/a4/projects/" + projectId + "/gates"] = { gates: [] };
+      f.data["/governor/outcomes"] = { agentId: "notes", policy: "signed", agentRules: true, outcomes: [] };
+      f.data["/policy/agent-rules"] = { agentId: "notes", state: "signed", kinds: [{ actionClass: "WRITE_LOW", house: rule, agent: rule }] };
+      answers.instead = f.answer;
+      let release!: () => void;
+      const held = new Promise<void>(done => { release = done; });
+      await page.route("**/api/v1/a4/inbox", async route => { await held; await route.fallback(); });
+      const choice = page.locator("#kind-WRITE_LOW"), limit = page.locator("#limit-WRITE_LOW");
+      try {
+        await page.goto(base + "/agent-rules?agent=notes");
+        await page.getByText("Rules for this agent").click();
+        await choice.selectOption("NEVER");
+        await limit.fill("7");
+        expect(await page.locator(".a-head .chip").innerText()).toBe("Reading its next step…");
+      } finally { release(); }
+      await page.locator(".a-head .chip").filter({ hasText: "Answer 1 question" }).waitFor();
+      expect(await choice.inputValue()).toBe("NEVER");
+      expect(await limit.inputValue()).toBe("7");
+      await page.getByRole("button", { name: "Review changes" }).click();
+      await page.getByRole("dialog").getByText("Write a small change · NEVER · 7").waitFor();
+    });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("agent-rules", async ({ page, answers, console: base }) => {
   const fallback = answers.instead;

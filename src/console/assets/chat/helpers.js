@@ -16,7 +16,8 @@ const LOOK_AGAIN = 4000; // milliseconds; AMC checks the whole record each time,
 const nothing = of => ({ of, list: null, open: false, done: false, steps: new Map(), drawn: "" });
 let last = nothing(""), timer = 0, asking = false;
 
-const keyOf = task => `${task.taskId} ${task.revision}`;
+// A finished helper can name a folder only while the current rules keep it open.
+const keyOf = (task, can) => `${task.taskId} ${task.revision} ${can?.scope?.digest} ${can?.scope?.ready}`;
 
 const minutes = ({ startedAt, endedAt }) => {
   const n = Math.floor(((endedAt ?? Date.now()) - startedAt) / 60_000);
@@ -45,8 +46,8 @@ const content = canStop => last.list?.length ? html`<details class="c-work"${las
   <ul>${last.list.map(helper => one(helper, last.steps.get(helper.id), canStop))}</ul></details>` : html``;
 
 /** Stands under the last answer, also while it is written. */
-export const helpers = ({ task, readOnly }, turn) => task && !task.helperId && !task.terminal && sentHelpers(turn) && html`<div id="c-helpers">${
-  last.of === keyOf(task) && content(!readOnly)}</div>`;
+export const helpers = ({ task, readOnly, can }, turn) => task && !task.helperId && !task.terminal && sentHelpers(turn) && html`<div id="c-helpers">${
+  last.of === keyOf(task, can) && content(!readOnly)}</div>`;
 
 /** What people write when they want a helper of the AI: a request to use one, or the word of programmers. Helpers of a summer party are
  *  something else, and so is "a helper function". */
@@ -82,12 +83,13 @@ const stepsIn = ({ events }) => turnsOf(events, {}).flatMap(turn => turn.steps);
 
 async function look(api) {
   clearTimeout(timer);
-  const { task, busy } = now(api.state), of = keyOf(task), start = performance.now();
+  const { task, busy, can } = now(api.state), of = keyOf(task, can), start = performance.now();
   const again = wait => { timer = setTimeout(() => { if (last.of === of && now(api.state).task?.taskId === task.taskId) void look(api); }, wait); };
   if (asking || document.hidden) return again(1000);
   asking = true;
   try {
     const { helpers: list } = await apiNativeRequest(address(task), { signal: AbortSignal.timeout(15_000) });
+    if (last.of !== of) return;
     const opened = await Promise.all([...last.steps.keys()].map(async id => [id, stepsIn(await apiNativeRequest(address(task, id), { signal: AbortSignal.timeout(15_000) }))]));
     if (last.of === of) {
       Object.assign(last, { list, done: !busy });
@@ -104,7 +106,7 @@ async function look(api) {
 export function followHelpers(api) {
   const { task, turns } = now(api.state), place = document.getElementById("c-helpers");
   if (!place || api.me?.thisComputer) return;
-  const of = keyOf(task);
+  const of = keyOf(task, api.state.can);
   if (last.of !== of) { clearTimeout(timer); last = nothing(of); }
   last.drawn = ""; // the whole page was drawn
   watch(place);
@@ -113,9 +115,10 @@ export function followHelpers(api) {
 
 export const helperActs = {
   async "helper-open"(id, _, api) {
-    if (last.steps.has(id)) last.steps.delete(id);
-    else last.steps.set(id, stepsIn(await apiNativeRequest(address(api.state.chat.task, id), { signal: AbortSignal.timeout(15_000) })));
-    show(api);
+    const here = last;
+    if (here.steps.has(id)) here.steps.delete(id);
+    else here.steps.set(id, stepsIn(await apiNativeRequest(address(api.state.chat.task, id), { signal: AbortSignal.timeout(15_000) })));
+    if (here === last) show(api);
   },
   async "helper-stop"(id, _, api) {
     const name = last.list?.find(helper => helper.id === id)?.name;

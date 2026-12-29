@@ -8,7 +8,7 @@ import { onWeb, setupProblem, withWork } from "./setup.js";
 import { planDone, writing } from "./live.js";
 import { act, options, read } from "./server.js";
 import { serverWords } from "./fails.js";
-import { failFor, leave, learnMore, now, openChat, put } from "./flow.js";
+import { failFor, leave, learnMore, now, openChat, put, sameScope, takeRules } from "./flow.js";
 import { requests } from "./requests.js";
 import { onlyPrograms } from "./servers.js";
 import { fromAddress } from "./setups.js";
@@ -221,10 +221,11 @@ export async function recheck(_, __, api) {
   api.set({ readingStatus: token });
   leave();
   try {
-    const can = await options(), next = chat && await read(open, 0, chat);
+    const can = await options(), next = chat && await read(open, 0, sameScope(can.scope, api.state.can?.scope) ? chat : null);
     if (api.state.readingStatus !== token || api.state.chat !== chat || api.state.open !== open || api.state.signedOut) return;
     if (next && (next.task.revision < chat.task.revision || next.task.updatedAt < chat.task.updatedAt || next.task.revision === chat.task.revision && next.task.nextCursor < chat.task.nextCursor)) throw new Error("Old status.");
-    api.draw({ can, chat: next, stale: false, changing: false, observed: Date.now(), decisions: Object.fromEntries(Object.entries(api.state.decisions ?? {}).filter(([, d]) => d.result || d.sending)), notice:
+    takeRules(api, can);
+    api.draw({ chat: next, stale: false, changing: false, observed: Date.now(), decisions: Object.fromEntries(Object.entries(api.state.decisions ?? {}).filter(([, d]) => d.result || d.sending)), notice:
       next && next.task.revision > chat.task.revision ? "Another window changed this chat. Review it before sending." : "",
       ...(next && { chats: put(api.state.chats, next.task, next.task.archived && !api.state.archived ? open : null)
         .filter(t => api.state.archived || !t.archived && !(t.trial?.approvedPlan && !t.sessionId && !t.pendingExampleStart)), times: [],
@@ -250,9 +251,10 @@ export async function rulesAgain(api) {
     return;
   }
   const { chat, setup, can: { scope: was } } = api.state, can = await options();
-  if (!free() || api.state.chat !== chat || can.scope?.digest === was?.digest && can.scope?.ready === was?.ready) return;
+  if (!free() || api.state.chat !== chat || sameScope(can.scope, was)) return;
   const start = !chat && setup ? await sameSetup(api, can, setup) : {};
-  if (free() && api.state.chat === chat && api.state.setup === setup) await openChat(api, api.state.open, "replaceState", { can, start: { ...start, readFolders: null, said: null } });
+  if (free() && api.state.chat === chat && api.state.setup === setup && sameScope(was, api.state.can.scope))
+    await openChat(api, api.state.open, "replaceState", { can, start });
 }
 /** A new chat keeps its set-up under the new rules, or AMC says why it cannot. What the person chose on top of it stays too. */
 async function sameSetup(api, can, { name }) {

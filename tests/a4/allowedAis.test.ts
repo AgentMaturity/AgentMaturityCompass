@@ -1,8 +1,16 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { decideApprovalForIntent } from "../../src/approvals/approvalEngine.js";
 import YAML from "yaml";
 import { aiDestinations, aisSchema } from "../../src/residency/allowedAis.js";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { AIS_FILE } from "../../src/llm/workspaceAis.js";
+import { changeKept, keptView } from "../../src/settings/keptSettings.js";
+import * as trust from "../../src/security/workspaceTrust.js";
+import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
+import { trustFolderForTest } from "../helpers/trustFolder.js";
+import { aiReviewWorkspace } from "./aiReviewFixture.js";
 import { AI_RULE_WORDS, residencyRouteWords } from "../../src/residency/admissionWords.js";
 import { checkEgress, compareProvider, EgressBlocked } from "../../src/residency/checkEgress.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -15,10 +23,106 @@ import { destinationRegistryPath, initDestinationRegistry, loadDestinationRegist
 import { a4, aspireAnswers, requestId } from "./a4Harness.js";
 import { ADAPT_ANSWERS, ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
 
-afterEach(cleanupGovernanceFixtures);
+afterEach(() => {
+  vi.unstubAllEnvs();
+  cleanupGovernanceFixtures();
+});
 const path = "/stages/adapt/storage";
 const anthropic = { provider: "anthropic", jurisdiction: "US" };
 const local = { provider: "ollama", jurisdiction: "US" };
+const studio = { provider: "lmstudio", jurisdiction: "US" } as const;
+const studioUrl = "http://127.0.0.1:45678";
+
+async function addresses(workspace: string, values: Record<string, string>) {
+  clearAgentMarkersForTest();
+  trustFolderForTest(workspace);
+  await changeKept({ workspace, ownerId: "owner", checkOwner: () => undefined, confirmed: true,
+    seen: keptView(workspace).files.find(file => file.file === AIS_FILE)!.seen, values: { "ai.addresses": values } });
+}
+
+const ownerList = (workspace: string, alice: { userId: string }) =>
+  (body?: object) => a4(workspace, alice, body ? "POST" : "GET", "/api/v1/policy/allowed-ais", body, { local: true,
+    router: (p, m, req, res, ctx) => handleAllowedAisRoute(p, m, req, res, { ...ctx, principalId: ctx.nativeTasks?.principalId,
+      browserOwnerId: alice.userId, roles: new Set(["OWNER"]) }) });
+
+test("an owner renews a moved AI at its new host with two other people's approval", async () => {
+  const { workspace, alice, bob, owner } = aiReviewWorkspace([studio]);
+  const rules = ownerList(workspace, alice);
+  const ask = (url: string) => checkEgress({ workspace, channel: "provider", providerId: "lmstudio", url: url + "/v1/chat/completions" });
+  const first = (await rules()).body.data!;
+  expect(first).toMatchObject({ state: "ready", canChange: true, ais: [{ onThisComputer: true }] });
+  expect(ask("http://127.0.0.1:1234").verdict).toBe("allowed");
+  await addresses(workspace, { lmstudio: studioUrl });
+  expect(ask(studioUrl).verdict).toBe("allowed");
+  expect(() => ask("http://127.0.0.1:1234")).toThrow(EgressBlocked);
+  const moved = "http://127.0.0.2:45678", expectedRegistrySha256 = first.registrySha256;
+  await addresses(workspace, { lmstudio: moved });
+  expect(() => ask(moved)).toThrow(EgressBlocked);
+  expect(() => ask(studioUrl)).toThrow(EgressBlocked);
+  const message = "LM Studio has a different address from the one on the list. An owner can renew the list.";
+  expect((await rules()).body.data).toMatchObject({ state: "ready", canChange: true, registrySha256: expectedRegistrySha256,
+    ais: [{ provider: "lmstudio", addressChange: message }], choices: [{ provider: "lmstudio", allowed: false }] });
+  const options = await a4(workspace, alice, "GET", "/api/v1/native-tasks/options", undefined, { local: true, router: handleNativeTasksRoute });
+  expect(options.body.data!.providers).toContainEqual(expect.objectContaining({ id: "lmstudio", refused: "rules", addressChange: message }));
+  const proposal = await rules({ clientRequestId: requestId(), expectedRegistrySha256, ais: [studio] });
+  expect(proposal.status).toBe(202);
+  const { approvalRequestId } = proposal.body.data!.waiting as { approvalRequestId: string };
+  expect(() => ask(moved)).toThrow(EgressBlocked);
+  for (const { userId } of [bob, owner]) decideApprovalForIntent({ workspace, approvalId: approvalRequestId,
+    agentId: "default", reviewerAuthentication: "authenticated", decision: "APPROVED", mode: "EXECUTE", reason: "Checked the address",
+    userId, userRoles: ["OWNER"], username: activeUserRecord(workspace, userId)!.username });
+  const use = () => rules({ clientRequestId: requestId(), expectedRegistrySha256, approvalRequestId });
+  await addresses(workspace, { lmstudio: "http://127.0.0.3:45678" });
+  expect((await use()).body.code).toBe("AI_LIST_CHANGED");
+  await addresses(workspace, { lmstudio: moved });
+  expect((await use()).status).toBe(200);
+  expect(ask(moved).verdict).toBe("allowed");
+  await addresses(workspace, { lmstudio: studioUrl });
+  expect(() => ask(studioUrl)).toThrow(EgressBlocked);
+  expect((await rules()).body.data).toMatchObject({ state: "ready", canChange: true, ais: [{ addressChange: message }] });
+  const expected = (await rules()).body.data!.registrySha256;
+  const renew = () => rules({ clientRequestId: requestId(), expectedRegistrySha256: expected, ais: [studio] });
+  expect((await renew()).status).toBe(202);
+  await addresses(workspace, { lmstudio: "http://127.0.0.3:45678" });
+  expect((await renew()).body.data?.waiting).toMatchObject({ status: "PENDING", yes: 0, needed: 2 });
+}, 120_000);
+
+test("an AI moved back to this computer needs fresh answers and two new votes", async () => {
+  const { workspace, alice } = aiReviewWorkspace();
+  const rules = ownerList(workspace, alice);
+  const expectedRegistrySha256 = (await rules()).body.data!.registrySha256;
+  const propose = (ai: object) => rules({ clientRequestId: requestId(), expectedRegistrySha256, ais: [ai] });
+  const remote = await propose({ provider: "openai", jurisdiction: "DE", basis: { kind: "contract", reference: "Terms", reviewedBy: "Lee" } });
+  expect(remote.status).toBe(202);
+  const pending = remote.body.data!.waiting as { approvalRequestId: string };
+  await addresses(workspace, { openai: studioUrl + " FIRM_AI_API_KEY" });
+  expect((await rules()).body.data!.waiting).toBeNull();
+  const fresh = await propose({ provider: "openai", jurisdiction: "US" });
+  expect(fresh.status).toBe(202);
+  expect(fresh.body.data!.waiting).toMatchObject({ status: "PENDING", yes: 0, needed: 2,
+    approvalRequestId: expect.not.stringMatching(pending.approvalRequestId), ais: [{ onThisComputer: true, place: "US" }] });
+  expect(compareProvider(workspace, "openai")).toBe(false);
+}, 60_000);
+
+test("a signed list needs trusted, readable workspace addresses before a real AI can answer", async () => {
+  const { workspace, alice } = aiReviewWorkspace([studio]);
+  const rules = ownerList(workspace, alice);
+  await addresses(workspace, { lmstudio: studioUrl });
+  const ask = () => checkEgress({ workspace, channel: "provider", providerId: "lmstudio", url: studioUrl + "/v1/chat/completions" });
+  vi.stubEnv("AMC_TRUST_WORKSPACE", "");
+  const verdict = vi.spyOn(trust, "workspaceTrustVerdict").mockReturnValue({ state: "refused", reason: "Folder not trusted" });
+  try {
+    expect(ask).toThrow(/ai_addresses_untrusted/);
+    expect(compareProvider(workspace, "lmstudio")).toBe(false);
+    expect((await rules()).body.data).toMatchObject({ state: "held", canChange: false });
+  } finally { verdict.mockRestore(); }
+  writeFileSync(join(workspace, AIS_FILE), "changed");
+  expect(ask).toThrow(/ai_addresses_unverifiable/);
+  expect(compareProvider(workspace, "lmstudio")).toBe(false);
+  const held = (await rules()).body.data!;
+  expect(held).toMatchObject({ state: "held", canChange: false });
+  expect((await rules({ clientRequestId: requestId(), expectedRegistrySha256: held.registrySha256, ais: [] })).status).toBe(409);
+}, 60_000);
 
 const declarations = { ...ADAPT_ANSWERS, primaryStation: "wealth", domains: ["technology.platforms-data"],
   jurisdictions: ["US"], roles: ["deployer"], entityTypes: ["non_bank_financial_institution"],
@@ -34,10 +138,11 @@ async function finance() {
 }
 
 test("shared hosts produce one unambiguous destination and require the same declaration", () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-ai-list-")));
   const rows = aisSchema.parse(["openai-responses", "openai"].map(provider => ({ provider, jurisdiction: "US" })));
-  expect(aiDestinations(rows, "US", [])).toMatchObject([{ destinationId: "a4-ai-openai.openai-responses" }]);
+  expect(aiDestinations(rows, "US", [], workspace)).toMatchObject([{ destinationId: "a4-ai-openai.openai-responses" }]);
   expect(() => aiDestinations([rows[0]!, { ...rows[1]!, jurisdiction: "CA",
-    basis: { kind: "contract", reference: "Agreement", reviewedBy: "Lee" } }], "US", [])).toThrow("share an address");
+    basis: { kind: "contract", reference: "Agreement", reviewedBy: "Lee" } }], "US", [], workspace)).toThrow("share an address");
 });
 
 test("a client without ais writes the original storage-only bytes", async () => {
@@ -95,7 +200,9 @@ test("a switched-on plan admits only the declared AIs, including a local program
   const j = await finance();
   const { workspace, alice } = j.t;
   const gate = await j.approve("adapt", "completion");
-  const input = { action: "inspect", jurisdiction: "US", allowOfflineProbe: true, ais: [anthropic, local] };
+  await addresses(workspace, { lmstudio: studioUrl, openai: "https://firm.example.org/ai FIRM_AI_API_KEY" });
+  const remote = { provider: "openai", jurisdiction: "DE", basis: { kind: "contract", reference: "Terms", reviewedBy: "Lee" } };
+  const input = { action: "inspect", jurisdiction: "US", allowOfflineProbe: true, ais: [anthropic, local, studio, remote] };
   const policy = "/api/v1/policy/allowed-ais";
   const rules = (who: typeof alice, body?: object) => a4(workspace, who, body ? "POST" : "GET", policy, body, { local: true,
     router: (p, m, req, res, ctx) => handleAllowedAisRoute(p, m, req, res, { ...ctx, principalId: ctx.nativeTasks?.principalId,
@@ -106,6 +213,8 @@ test("a switched-on plan admits only the declared AIs, including a local program
     expect((await j.p.post(alice, path, { ...input, ais })).status).toBe(400);
   }
   expect((await j.p.post(alice, path, { ...input, ais: [{ ...anthropic, jurisdiction: "DE" }] })).body.code).toBe("A4_AI_BASIS_REQUIRED");
+  expect((await j.p.post(alice, path, { ...input, ais: [{ provider: "openai" }] })).status).toBe(400);
+  expect((await j.p.post(alice, path, { ...input, ais: [{ ...remote, basis: undefined }] })).body.code).toBe("A4_AI_BASIS_REQUIRED");
   const review = await j.p.ok(alice, path, input);
   await j.p.ok(alice, path, { ...input, action: "prepare", reviewDigest: review.body.data!.reviewDigest, confirmLocalStorage: true });
   expect((await j.p.post(alice, "/stages/adapt/effects/a4.adapt.activate_plan/open",
@@ -113,19 +222,31 @@ test("a switched-on plan admits only the declared AIs, including a local program
   await j.openEffect("adapt", "completion", gate);
   const before = (await rules(alice)).body.data!;
   expect(before).toMatchObject({ state: "ready", place: "US", canChange: true });
+  expect(before.choices).toContainEqual(expect.objectContaining({ provider: "openai", onThisComputer: false }));
+  expect(before.choices).toContainEqual(expect.objectContaining({ provider: "lmstudio", onThisComputer: true }));
+  const signed = loadDestinationRegistrySnapshot(workspace);
+  if (signed.state !== "verified") throw new Error("missing signed list");
+  expect(signed.registry.destinations.find(row => row.destinationId === "a4-ai-openai")?.match.hosts).toEqual(["firm.example.org"]);
   const remove = { expectedRegistrySha256: before.registrySha256, ais: [local], clientRequestId: requestId() };
   expect((await rules(alice, remove)).body.code).toBe("AI_REVIEW_OPEN");
   expect((await j.complete("adapt", gate)).status).toBeLessThan(300);
   expect(compareProvider(workspace, "anthropic")).toBe(true);
-  expect(compareProvider(workspace, "openai")).toBe(false);
+  expect(compareProvider(workspace, "openai")).toBe(true);
+  expect(compareProvider(workspace, "openai-responses")).toBe(false);
   const options = await a4(workspace, alice, "GET", "/api/v1/native-tasks/options", undefined, { local: true, router: handleNativeTasksRoute });
   const providers = options.body.data!.providers as { id: string; refused?: string }[];
-  expect(providers.find(p => p.id === "openai")?.refused).toBe("rules");
-  for (const id of ["anthropic", "ollama", "stub"]) expect(providers.find(p => p.id === id)).not.toHaveProperty("refused");
+  expect(providers.find(p => p.id === "openai-responses")?.refused).toBe("rules");
+  for (const id of ["anthropic", "ollama", "stub", "lmstudio", "openai"]) expect(providers.find(p => p.id === id)).not.toHaveProperty("refused");
   expect(residencyRouteWords("provider", "destination_unregistered", "destination_unregistered", workspace)).toBe(AI_RULE_WORDS);
   const ask = (providerId: string, url: string) => checkEgress({ workspace, channel: "provider", providerId, url });
   expect(ask("anthropic", "https://api.anthropic.com/v1/messages").verdict).toBe("allowed");
   expect(ask("ollama", "http://127.0.0.1:11434/api/chat").verdict).toBe("allowed");
+  expect(ask("lmstudio", studioUrl + "/v1/chat/completions").verdict).toBe("allowed");
+  expect(() => ask("ollama", studioUrl + "/api/chat")).toThrow(EgressBlocked);
+  expect(() => ask("lmstudio", "http://127.0.0.1:11434/v1/chat/completions")).toThrow(EgressBlocked);
+  expect(ask("openai", "https://firm.example.org/ai/v1/chat/completions").verdict).toBe("allowed");
+  expect(() => ask("openai", "https://firm.example.org/other/v1/chat/completions")).toThrow(EgressBlocked);
+  expect(() => ask("openai-responses", "https://firm.example.org/ai/v1/responses")).toThrow(EgressBlocked);
   expect(() => ask("openai", "https://api.openai.com/v1/responses")).toThrow(EgressBlocked);
   expect(() => ask("lmstudio", "http://127.0.0.1:1234/v1/chat/completions")).toThrow(EgressBlocked);
   expect((await rules(j.t.audrey, remove)).status).toBe(403);
@@ -143,6 +264,7 @@ test("a switched-on plan admits only the declared AIs, including a local program
   const changed = await rules(alice, remove);
   expect(changed.body.data, String(changed.body.code)).toMatchObject({ ais: [{ provider: "ollama" }] });
   expect(ask("ollama", "http://127.0.0.1:11434/api/chat").verdict).toBe("allowed");
+  expect(compareProvider(workspace, "openai")).toBe(false);
   expect(() => ask("anthropic", "https://api.anthropic.com/v1/messages")).toThrow(EgressBlocked);
   expect((await rules(alice, remove)).status).toBe(409);
   const foreign = { ...anthropic, jurisdiction: "DE", basis: { kind: "contract", reference: "Terms", reviewedBy: "Alice" } };

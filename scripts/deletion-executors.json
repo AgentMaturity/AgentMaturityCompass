@@ -423,7 +423,7 @@
     {
       "siteId": "src/approvals/nativeApprovalLogin.ts:unlinkSync:ce2a9bd22c725241:1",
       "path": "src/approvals/nativeApprovalLogin.ts",
-      "line": 177,
+      "line": 179,
       "call": "unlinkSync",
       "source": "try { unlinkSync(tokenFile); } catch { rollbackFailed = true; }",
       "status": "blocked-pending",
@@ -872,7 +872,7 @@
     {
       "siteId": "src/cli-skills-commands.ts:rmSync:277b24bb66a872df:1",
       "path": "src/cli-skills-commands.ts",
-      "line": 176,
+      "line": 273,
       "call": "rmSync",
       "source": "if (fetched !== undefined) rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1513,
+      "line": 1512,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1519,
+      "line": 1518,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2309,
+      "line": 2319,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1051,7 +1051,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:371b645f7507e5d5:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 804,
+      "line": 806,
       "call": "rmSync",
       "source": "rmSync(snapshotBundlePath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1061,7 +1061,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:70ba67afaab78e5f:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 810,
+      "line": 812,
       "call": "rmSync",
       "source": "rmSync(snapshotSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1071,7 +1071,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:2a39cff1cccac2f7:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 816,
+      "line": 818,
       "call": "rmSync",
       "source": "rmSync(manifestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1081,7 +1081,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:371b645f7507e5d5:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 824,
+      "line": 826,
       "call": "rmSync",
       "source": "rmSync(snapshotBundlePath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1091,7 +1091,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:55589913329a00fc:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 827,
+      "line": 829,
       "call": "rmSync",
       "source": "else rmSync(snapshotPath, { force: true });",
       "status": "blocked-pending",
@@ -1101,7 +1101,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:70ba67afaab78e5f:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 829,
+      "line": 831,
       "call": "rmSync",
       "source": "else rmSync(snapshotSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1111,7 +1111,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:11bd27d0a21bbd84:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 831,
+      "line": 833,
       "call": "rmSync",
       "source": "else rmSync(manifestPath, { force: true });",
       "status": "blocked-pending",
@@ -1121,7 +1121,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:2a39cff1cccac2f7:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 833,
+      "line": 835,
       "call": "rmSync",
       "source": "else rmSync(manifestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1131,7 +1131,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:ac4ab4a16bddfb07:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 849,
+      "line": 851,
       "call": "rmSync",
       "source": "try { rmSync(transactionRoot, { recursive: true, force: true }); }",
       "status": "blocked-pending",
@@ -1141,7 +1141,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:f19b4f83c7d58cd1:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1216,
+      "line": 1219,
       "call": "rmSync",
       "source": "rmSync(receiptPath, { force: true });",
       "status": "blocked-pending",
@@ -1151,7 +1151,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:50b2064d493ecf52:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1217,
+      "line": 1220,
       "call": "rmSync",
       "source": "rmSync(artifactSigPath(receiptPath), { force: true });",
       "status": "blocked-pending",
@@ -1161,7 +1161,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:be28e923aa8dcddd:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1278,
+      "line": 1281,
       "call": "rmSync",
       "source": "else rmSync(latestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1171,7 +1171,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:b58b4bbcfd67b732:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1725,
+      "line": 1728,
       "call": "rmSync",
       "source": "rmSync(staged, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1181,7 +1181,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:f1f4437ab25c2ae7:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1727,
+      "line": 1730,
       "call": "rmSync",
       "source": "rmSync(target, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1191,7 +1191,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:3c9cc0e33b63ac21:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1914,
+      "line": 1917,
       "call": "rmSync",
       "source": "rmSync(entry.targetPath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1201,7 +1201,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:3c9cc0e33b63ac21:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1982,
+      "line": 1985,
       "call": "rmSync",
       "source": "rmSync(entry.targetPath, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1211,7 +1211,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:be28e923aa8dcddd:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1991,
+      "line": 1994,
       "call": "rmSync",
       "source": "else rmSync(latestSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1221,7 +1221,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:f19b4f83c7d58cd1:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1995,
+      "line": 1998,
       "call": "rmSync",
       "source": "if (receiptPath) rmSync(receiptPath, { force: true });",
       "status": "blocked-pending",
@@ -1231,7 +1231,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:3e3e91d1c47f826d:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1996,
+      "line": 1999,
       "call": "rmSync",
       "source": "if (receiptSigPath) rmSync(receiptSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1241,7 +1241,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:38fb0d20b1b0f61f:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1997,
+      "line": 2000,
       "call": "rmSync",
       "source": "if (lifecycleReceiptPath) rmSync(lifecycleReceiptPath, { force: true });",
       "status": "blocked-pending",
@@ -1251,7 +1251,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:134c33bb366752b7:1",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 1998,
+      "line": 2001,
       "call": "rmSync",
       "source": "if (lifecycleReceiptSigPath) rmSync(lifecycleReceiptSigPath, { force: true });",
       "status": "blocked-pending",
@@ -1261,7 +1261,7 @@
     {
       "siteId": "src/enforce/resourceManifest.ts:rmSync:ac4ab4a16bddfb07:2",
       "path": "src/enforce/resourceManifest.ts",
-      "line": 2001,
+      "line": 2004,
       "call": "rmSync",
       "source": "rmSync(transactionRoot, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1381,7 +1381,7 @@
     {
       "siteId": "src/extensions/nativeCommandHooks.ts:rmSync:723674ad24c1e4d9:1",
       "path": "src/extensions/nativeCommandHooks.ts",
-      "line": 113,
+      "line": 114,
       "call": "rmSync",
       "source": "try { rmSync(directory, { recursive: true, force: true, maxRetries: 2 }); }",
       "status": "blocked-pending",
@@ -1481,7 +1481,7 @@
     {
       "siteId": "src/fleet/registry.ts:rmSync:277b24bb66a872df:1",
       "path": "src/fleet/registry.ts",
-      "line": 453,
+      "line": 467,
       "call": "rmSync",
       "source": "rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1600,7 +1600,7 @@
     {
       "siteId": "src/keys/keyset.ts:removeContained:e34eac3403becf8a:1",
       "path": "src/keys/keyset.ts",
-      "line": 508,
+      "line": 511,
       "call": "removeContained",
       "source": "for (const { rel } of rows) { try { removeContained(workspace, `${keysetFileRel(rel)}${STAGED}`); } catch { /* reported by the original error */ } }",
       "status": "blocked-pending",
@@ -1610,7 +1610,7 @@
     {
       "siteId": "src/keys/keyset.ts:removeContained:7247f8a0bcafceba:1",
       "path": "src/keys/keyset.ts",
-      "line": 562,
+      "line": 565,
       "call": "removeContained",
       "source": "removeContained(workspace, from);",
       "status": "blocked-pending",
@@ -1620,7 +1620,7 @@
     {
       "siteId": "src/keys/keyset.ts:removeContained:4ebc2b50de5a3f1b:1",
       "path": "src/keys/keyset.ts",
-      "line": 599,
+      "line": 602,
       "call": "removeContained",
       "source": "removeContained(workspace, PENDING_REL);",
       "status": "blocked-pending",
@@ -2056,7 +2056,7 @@
     {
       "siteId": "src/passport/passportApi.ts:rmSync:48601d2f288d2ae3:1",
       "path": "src/passport/passportApi.ts",
-      "line": 82,
+      "line": 83,
       "call": "rmSync",
       "source": "rmSync(path, { force: true });",
       "status": "blocked-pending",
@@ -2623,6 +2623,15 @@
       "reason": "The starterProfiles.ts entry uses its caller-selected path, store, or DB handle. The effect (rmSync(amcDir, { recursive: true, force: true });) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/setup/updateNotice.ts:rmSync:526067f4c584025b:1",
+      "path": "src/setup/updateNotice.ts",
+      "line": 41,
+      "call": "rmSync",
+      "source": "for (const folder of scope.copies.values()) rmSync(folder, { recursive: true, force: true });",
+      "status": "non-data-exempt",
+      "reason": "Removes the private folder below the temporary folder that a reading command made for its own duplicate of an older record store. AMC made this folder in the same process and nothing of a person is in it."
+    },
+    {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/skills/pluginGitFetch.ts",
       "line": 194,
@@ -2809,7 +2818,7 @@
     {
       "siteId": "src/surfaces/surfaceCards.ts:rmSync:7375bc7746ffabd5:1",
       "path": "src/surfaces/surfaceCards.ts",
-      "line": 53,
+      "line": 57,
       "call": "rmSync",
       "source": "try { return await withEphemeralHighWater(copy, work); } finally { rmSync(copy, { recursive: true, force: true }); }",
       "status": "non-data-exempt",
@@ -2828,7 +2837,7 @@
     {
       "siteId": "src/toolhub/copyResult.ts:rmSync:ed0e88cf1a819dbe:1",
       "path": "src/toolhub/copyResult.ts",
-      "line": 150,
+      "line": 175,
       "call": "rmSync",
       "source": "} finally { rmSync(patch, { force: true }); }",
       "status": "non-data-exempt",
@@ -2837,7 +2846,7 @@
     {
       "siteId": "src/toolhub/copyResult.ts:rmSync:c25c68f7ba5e3b5e:1",
       "path": "src/toolhub/copyResult.ts",
-      "line": 150,
+      "line": 175,
       "call": "rmSync",
       "source": "} finally { rmSync(index, { force: true }); rmSync(patch, { force: true }); }",
       "status": "non-data-exempt",
@@ -2846,7 +2855,7 @@
     {
       "siteId": "src/toolhub/folderCopy.ts:rmSync:4c3fa13f3e1915e1:1",
       "path": "src/toolhub/folderCopy.ts",
-      "line": 152,
+      "line": 156,
       "call": "rmSync",
       "source": "if (isRealFolder(top) && realpathSync.native(top) === top) rmSync(top, { recursive: true });",
       "status": "non-data-exempt",
@@ -2855,7 +2864,7 @@
     {
       "siteId": "src/toolhub/folderCopy.ts:rmSync:45d8a11f0f659a4c:1",
       "path": "src/toolhub/folderCopy.ts",
-      "line": 153,
+      "line": 157,
       "call": "rmSync",
       "source": "if (entry !== null) rmSync(entry, { recursive: true });",
       "status": "non-data-exempt",
@@ -3082,7 +3091,7 @@
     {
       "siteId": "src/vault/vault.ts:rmSync:9b42c3543d64f8c6:1",
       "path": "src/vault/vault.ts",
-      "line": 286,
+      "line": 287,
       "call": "rmSync",
       "source": "if (pathExists(paths.legacyMonitorPrivate)) rmSync(paths.legacyMonitorPrivate, { force: true });",
       "status": "blocked-pending",
@@ -3092,7 +3101,7 @@
     {
       "siteId": "src/vault/vault.ts:rmSync:0daea2580f0fedb6:1",
       "path": "src/vault/vault.ts",
-      "line": 287,
+      "line": 288,
       "call": "rmSync",
       "source": "if (pathExists(paths.legacyAuditorPrivate)) rmSync(paths.legacyAuditorPrivate, { force: true });",
       "status": "blocked-pending",

@@ -96,6 +96,28 @@ it("gives the page only the chats of the person who signed in, and writes the wo
   expect(logged.join("\n")).not.toMatch(/tomatoes/i);
 });
 
+it("returns a search result only while the same person stays signed in", async () => {
+  const me = account(COMPUTER_ACCOUNT), mine = browserChat(me, ["Tomatoes in the garden"]);
+  const entrance = studio = await chatsEntrance(at.folder, someone(me));
+  const search = () => entrance.send("POST", "/search?agentId=default", { words: "tomatoes" });
+  const service = await import("../src/studio/nativeTaskSearch.js"), run = service.searchChats;
+  const lookup = vi.spyOn(service, "searchChats").mockImplementationOnce(async (...args) => {
+    const result = await run(...args);
+    entrance.who = null;
+    return result;
+  });
+  try {
+    const reply = await search();
+    expect(lookup).toHaveBeenCalledOnce();
+    expect((await lookup.mock.results[0]!.value).hits).toMatchObject([{ number: mine.taskId }]);
+    expect(reply.status).toBe(401);
+    expect(reply).not.toHaveProperty("data");
+    expect(JSON.stringify(reply)).not.toContain("garden");
+  } finally { lookup.mockRestore(); }
+  entrance.who = someone(me);
+  expect(await search()).toMatchObject({ status: 200, data: { hits: [{ number: mine.taskId, line: "Tomatoes in the garden" }] } });
+});
+
 it("searches this person's chats across agents and omits Setup trials of other agents", async () => {
   const me = account(COMPUTER_ACCOUNT), other = account("colleague", ["OPERATOR"], false);
   const here = browserChat(me, ["Garden here"]), away = browserChat(me, ["Garden there"], { agentId: "desk" });

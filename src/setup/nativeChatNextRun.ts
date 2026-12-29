@@ -1,6 +1,5 @@
 import type { ChildProcess } from "node:child_process";
 import type { Readable } from "node:stream";
-import { beginSignatureChecks } from "../ledger/signaturesAhead.js";
 
 /** Set on a program that the chat starts before the next question is there. */
 export const CHAT_NEXT_RUN_ENV = "AMC_CHAT_NEXT_RUN";
@@ -19,9 +18,8 @@ export async function questionHasCome(command: string, input: Readable = process
   if (input.readableLength === 0 && !input.readableEnded) {
     await new Promise<void>(come => { for (const event of ["readable", "end", "error", "close"]) input.once(event, () => { come(); }); });
   }
-  if (input.readableLength === 0) return false;
-  await beginSignatureChecks(process.cwd());
-  return true;
+  // The common agent-loop run hook starts signature work in the selected folder once the question is here.
+  return input.readableLength > 0;
 }
 
 export interface NextRun {

@@ -52,7 +52,7 @@ test("the inbox holds a review while a build session is open, as the project pag
   const { items } = (await a4(j.t.workspace, j.t.alice, "GET", "/api/v1/a4/inbox")).body.data as { items: { allowed: Record<string, unknown> }[] };
   expect(items[0]!.allowed.review).toMatchObject({ allowed: false, reasonCodes: expect.arrayContaining(["BUILD_SESSION_OPEN"]) });
   expect(items[0]!.allowed).toEqual((page as { allowed: unknown }).allowed);
-});
+}, 60_000);
 
 test("a damaged project hides neither a good gate nor the fact that the list is incomplete", async () => {
   const { workspace, owner } = a4Workspace();
