@@ -15,7 +15,7 @@ import { bindPresetProposal } from "./presetProposal.js";
 
 const tab = new URLSearchParams(location.search).get("tab") === "score";
 const main = ["kill", "freeze", "inventory", "projects"];
-const more = tab ? ["config", "sets", "options"] : ["config", "waiting", "options", "inbox", "assessment", "readiness", "gates", "limits", "rules",
+const more = tab ? ["config", "sets", "options", "inbox"] : ["config", "waiting", "options", "inbox", "assessment", "readiness", "gates", "limits", "rules",
   "revisions", "aspire", "assemble", "trials", "counts", "usage", "today", "runtime"];
 
 void start({

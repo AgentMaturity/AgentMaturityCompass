@@ -96,7 +96,7 @@ export function describe(s, row, project, inbox, requests = []) {
     stop: freeze?.incidents?.find(i => ids.includes(i.incidentId)), name: project?.name || row?.agentName || agentId,
     job: jobOf(row),
     making, field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? (making ? "On its way" : "At work"),
-    done: progress(project, inbox), way: wayOf(project, inbox, live), next: project && s.inbox === undefined ? "Reading its next step…" : nextStep(project, inbox, s.me), pending: pending && request(pending),
+    done: progress(project, inbox), way: wayOf(project, inbox, live), next: project && !s.inbox ? s.inbox === null ? "AMC could not read its next step" : "Reading its next step…" : nextStep(project, inbox, s.me), pending: pending && request(pending),
     price: s.usage?.known && Array.isArray(s.usage.agent) && !price ? "No calls counted" : cost(price) };
   return { ...a, say: state(a, s) };
 }
