@@ -161,8 +161,11 @@ test("AMC says what it could not look at, and never that it checked it", async (
 });
 
 test("a folder that never kept a record has nothing to lose", () => {
+  chat();
   closeAllSqlitePools();
-  for (const place of [join(at.project, store), blobs(), join(at.home, "state")]) rmSync(place, { recursive: true, force: true });
+  for (const place of [join(at.project, store), join(at.home, "state")]) rmSync(place, { recursive: true, force: true });
+  expect(checkRecords(look()).records, "the texts that are left show that there were rows").toBe("failed");
+  rmSync(blobs(), { recursive: true });
   expect(checkRecords({ ...look(), files: [] })).toEqual({ damaged: 0, unchecked: 0, records: "checked" });
 });
 
