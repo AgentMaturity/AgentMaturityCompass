@@ -263,3 +263,46 @@ test.each(["aspire", "assemble", "adapt", "activate"])("a changed resource calls
   expect(box.match(/class="btn go/g)).toHaveLength(1);
   expect(box).toContain("Change my answers");
 });
+
+test("Setup describes the tools and when the agent must ask", () => {
+  expect(answerWords({ questionId: "tools", value: ["fs.read", "fs.edit"] })).toBe("Read files, Edit files");
+  expect(answerWords({ questionId: "autonomy", value: "act_with_approval" })).toBe("Use tools, and ask before a change");
+  expect(answerWords({ questionId: "autonomy", value: "advise" })).toBe("Give advice only");
+});
+
+test("a pending plan names an empty list of eligible readers for this request", () => {
+  const ready = { ...waiting().readiness, deciders: { gate: "direction", gateId: "g", count: 0 } };
+  expect(headline(waiting({ readiness: ready }), {})).toEqual(["You asked for approval.", "Nobody can decide it yet."]);
+  const older = { ...ready, deciders: { ...ready.deciders, gateId: "another" } };
+  expect(headline(waiting({ readiness: older }), {})[1]).toBe("Someone else decides next.");
+});
+
+test("finished Setup offers a chat and separates sign-off from a change of plan", async () => {
+  const { dress } = await import("../../../src/console/assets/make/plan.js");
+  const ctx = base({ stage: "assemble", step: "built", agentId: "clinic", worksHere: true }, {
+    allowed: { review: { allowed: true } }, readiness: { items: [], gates: {}, selfApprovalAllowed: false },
+    stageRevision: { spec: { session: { provider: "stub", tools: "none" } } }
+  });
+  const page = String(dress(ctx, { move: { end: true }, state: "done", html: {} }));
+  expect(page).toContain("Talk to it");
+  expect(page).not.toContain("Start a chat with a folder");
+  expect(page).toContain("It stays set up as it is. A change of this plan needs a yes from somebody else.");
+  expect(page).toContain("Ask for the sign-off");
+  expect(page).toContain("Open People");
+});
+
+test("plan answers keep short lists together and give complete sentences their own stops", () => {
+  const answer = (value: string[]) => answerWords({ questionId: "goals", value });
+  expect(answer(["Draft", "Review"])).toBe("Draft, Review");
+  expect(answer(["Draft.", "Review", "Is it ready?"])).toBe("Draft. Review. Is it ready?");
+});
+
+test("the plan joins the people and actions of a job without repeating stops", async () => {
+  const { dress } = await import("../../../src/console/assets/make/plan.js");
+  const ctx = base({}, { understandingCurrent: true });
+  const answers = [...ctx.answers, { questionId: "audience", value: ["My team.", "Jo."] },
+    { questionId: "forbiddenActions", value: ["Write or delete files.", "Send mail."] }];
+  const page = String(dress({ ...ctx, answers }, { move: press("confirm"), state: "todo", html: {} })).replace(/<[^>]+>/g, "");
+  expect(page).toContain("Its answers go to my team and Jo.");
+  expect(page).toContain("It must never write or delete files, or send mail.");
+});
