@@ -175,6 +175,40 @@ test("an owner sees that a hand-written list stays, and reads again after a chan
   expect(listText(dir)).toBe(mine);
 });
 
+const ON_PAGE = "The terminal cannot make the rules of this folder less strict. An owner can choose Review working rules on the agent's rules page.";
+const secondOwner = (): void => { addUser({ workspace: dir, username: "ben", password: "another long password", roles: ["OWNER"] }); };
+test("where two owners work, the terminal shows the review and names the page where an owner signs", async () => {
+  enable();
+  initUsersConfig({ workspace: dir, username: "ana", password: PASSWORD });
+  secondOwner();
+  const before = [listText(dir), policy()], seen = JSON.parse(await cli("update", "--json"));
+  expect(seen).toMatchObject({ ok: false, code: "NOT_POSSIBLE", signed: false, digest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(seen.words).toContain("The AI may then read and search every file of this folder without a question, not only ./workspace/.");
+  expect(process.exitCode).toBe(1);
+  const lines = ["This happens when an owner signs:", ...seen.words, "Nothing changed.", ON_PAGE];
+  expect([await cli("update"), process.exitCode, seen.message]).toEqual([lines.join("\n"), 1, lines.join("\n")]);
+  terminal(true);
+  expect(await chat(() => { throw new Error("No question here."); })).toEqual(lines);
+  expect(prompt).not.toHaveBeenCalled();
+  expect([listText(dir), policy()]).toEqual(before);
+});
+
+test("where two owners work and the working rules count already, the terminal says so, and says who can go back", async () => {
+  enable();
+  initUsersConfig({ workspace: dir, username: "ana", password: PASSWORD });
+  await cli("update", "--yes", (await preview()).digest);
+  secondOwner();
+  const signed = [listText(dir), policy()], back = await preview("--back");
+  expect([await cli("update"), process.exitCode]).toEqual(["This folder already has the working rules.", undefined]);
+  expect(JSON.parse(await cli("update", "--json"))).toEqual({ ok: true, message: "This folder already has the working rules." });
+  const who = "The terminal cannot bring back the earlier rules of this folder, and no page has a button for it. docs/GOVERNOR.md shows an owner the request.";
+  expect(back.words.join(" ")).toContain("The earlier list of tools comes back.");
+  expect(await cli("update", "--back")).toBe(["This happens when an owner signs:", ...back.words, "Nothing changed.", who].join("\n"));
+  expect(process.exitCode).toBe(1);
+  expect(await cli("update", "--back", "--yes", back.digest)).toBe(who);
+  expect([listText(dir), policy()]).toEqual(signed);
+});
+
 test("the terminal checks the owner again when a second account joins", async () => {
   initUsersConfig({ workspace: dir, username: "ana", password: PASSWORD });
   const before = policy(), { digest } = await preview();

@@ -104,13 +104,14 @@ function registerRuleChanges(rules: Command): void {
   rules.command("update").description("Review and sign the working rules for this folder")
     .option("--back", "review and restore the earlier rules").option("--yes <digest>", "sign exactly the change you reviewed").option("--json", "JSON output")
     .action((options: Json & { back?: boolean; yes?: string }) => answer(options, async workspace => {
-      const { message, change } = await updateRules(workspace, { ...options, say, ...(process.stdin.isTTY && { ask }),
+      const { message, change, code } = await updateRules(workspace, { ...options, say, ...(process.stdin.isTTY && { ask }),
         open: async () => {
           if (await updateBeforeSigning(workspace, "rules update")) { unlockWithPassphraseFile(workspace); unlockWithRememberedPassphrase(workspace); }
           await askBeforeSigning(workspace, "rules update", NOT_SIGNED);
         } });
-      if (message === NOT_SIGNED) process.exitCode = 1;
-      return options.json ? json({ ok: message !== NOT_SIGNED, message, ...change }) : message;
+      const ok = message !== NOT_SIGNED && code === undefined;
+      if (!ok) process.exitCode = 1;
+      return options.json ? json({ ok, ...(code && { code }), message, ...change }) : message;
     }));
   words("try", "Ask whether a command, a file or a web address would run. Nothing starts")
     .action((text: string[], options: Json) => answer(options, (workspace) => options.json ? json(tryCall(workspace, { text: text.join(" "), agentId: process.env.AMC_AGENT_ID }))
