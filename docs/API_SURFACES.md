@@ -26,7 +26,7 @@ For `POST /passport/verify`, send `file` with a workspace path or `data` with th
 | Code or reason | What to do |
 | --- | --- |
 | `AMC_RECORDS_BUSY_BEFORE_SEND` | Another program is writing this folder’s records. AMC sent nothing to an AI for this request. Wait and retry. |
-| `AMC_RECORDS_BUSY` | Another program is writing the records. Check the chat record before asking again. |
+| `AMC_RECORDS_BUSY` | Another program is writing the records. The question may already have gone to the AI. Look on the page **Evidence** before asking again. |
 | `COPY_BUSY` | Wait for other work to finish. Check whether the copy already exists before making another. |
 | `COPY_TOO_LARGE` | Run `amc backup preview` and check the [copy limits](BACKUPS.md). |
 | `COPY_TIMEOUT` | The archive operation ran out of time. Retry when the disk is less busy. |

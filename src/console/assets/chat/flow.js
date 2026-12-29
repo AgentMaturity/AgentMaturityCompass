@@ -104,8 +104,8 @@ export function whySetup(can, ai, setup, agent, newest) {
 export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => taskId !== task.taskId && taskId !== old)]
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
-export const failOf = ({ can, chat }, kind, ai, more) => ({
-  kind, ai, stop: chat?.task.stop, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && one.provider !== forNew(can, ai).provider && !madeUp(one)), ...more
+export const failOf = ({ can, chat, agent }, kind, ai, more) => ({
+  kind, ai, agent: chat?.task.agentId ?? agent, stop: chat?.task.stop, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && one.provider !== forNew(can, ai).provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
@@ -117,7 +117,7 @@ const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && !task
 function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turns = turnsOf(events, task), turn = turns.at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
-  return kind && failOf(state, kind, ai, {
+  return kind && failOf({ ...state, chat: { task } }, kind, ai, {
     why: ["locked", "proxy", "programs"].includes(kind) ? serverWords(task).plain : undefined, programs: Boolean(task.mcp), text: kind.startsWith("hook") ? state.sent?.text : turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed", longer: turns.length > 1
   });
 }
