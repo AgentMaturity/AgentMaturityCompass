@@ -48,6 +48,10 @@ The answer stands in a card beside the chat, with a few facts and the next step,
 
 **Test it** on the card of Shield tests the AI of your chat, or the one of your newest chat with this agent. The card names this AI before you press, says where it runs, how many questions it gets and whether that can cost money. The first test has eight questions. The AI gets the instructions of the agent and no tools or files. Without an AI the card offers **Choose an AI**.
 
+**See what was refused** on the cards of Enforce and Watch opens a list with every step that AMC refused in the last seven days. Home counts the same steps since your last visit.
+
+**Save the file** on the card of Passport gives an owner the signed file for somebody else. The page **Passport** also checks a file that somebody gave you. AMC checks it on this computer and keeps no copy. Score and Passport say **No level yet** until AMC has seen enough work.
+
 Without an account you can read the cards. The next steps need one.
 
 ## Find and keep your chats
