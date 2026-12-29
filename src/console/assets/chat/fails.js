@@ -139,7 +139,7 @@ const FAILS = {
     `${KEPT} Write / alone to see what there is. The AI gets words that do not begin with /.`, CHANGE],
   choice: ({ why }) => [why || "AMC cannot use a choice that you made for this chat.", KEPT, ["Change it", { act: "tune" }]],
   webRefused: () => ["The AI company refused the web search.", "Check your key and search settings or ask without the web.", PLAIN],
-  newRules: ({ copy, begun }) => begun ? ["The rules for this folder changed since this chat began.", ...(copy ? [`${KEPT} The chat can go on in a copy, and they go out there. The copy takes its place in the list.`, ["Go on under the new rules", { act: "new-rules" }]] : [`${KEPT} A new chat can take them.`, NEW])]
+  newRules: ({ copy, begun, copyingRules }) => begun ? ["The rules for this folder changed since this chat began.", ...(copy ? [`${KEPT} The chat can go on in a copy, and they go out there. The copy takes its place in the list.`, ["Go on under the new rules", { act: "new-rules", busy: copyingRules === copy }]] : [`${KEPT} A new chat can take them.`, NEW])]
     : ["The rules for this folder changed since you chose it.", `${KEPT} Your chat begins with the new ones.`, ["Send them now", { act: "again" }]],
   folder: () => ["The AI cannot use the folder right now.", `${KEPT} They can go without the folder.`,
     ["Ask without the folder", { act: "ask-plain" }]],
@@ -254,7 +254,7 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, copy?: string | false, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, copy?: string | false, copyingRules?: string, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);

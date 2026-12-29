@@ -239,11 +239,13 @@ export async function openChat(api, id, how = "pushState", again = false, instea
   catch (error) { if (error?.code !== TOO_LONG) throw error; return tellFull(api, id); }
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
-  const { open } = api.state, typed = instead && open !== id && (draft(open) || field()?.value);
-  if (typed) { keepDraft(id, typed); keepDraft(open, ""); }
+  const { open, copyingRules } = api.state;
+  // A draft for a reload includes the refused question. Under new rules it goes out separately, even when the field was cleared.
+  const typed = instead && open !== id && (copyingRules === open ? field()?.value ?? api.state.typed ?? "" : draft(open) || field()?.value || false);
+  if (typed !== false) { keepDraft(id, typed); keepDraft(open, ""); }
   const hand = again && inHand(api.state);
   if (again.can) api.set({ can: again.can });
-  const next = { ...stateFor(api.state, chat), ...(typed && { typed }), ...hand, ...again.start };
+  const next = { ...stateFor(api.state, chat), ...(typed !== false && { typed }), ...hand, ...again.start };
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   if (!again) write(""); // else the frame would carry the words into the next chat

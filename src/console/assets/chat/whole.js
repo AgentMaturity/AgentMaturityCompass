@@ -98,7 +98,7 @@ const inCopy = (view) => `It can go on in a copy with ${stepsStay(view) ? "your 
 const whatChanged = ({ task, can }) => task.toolsDigest === can.scope.digest ? "The tools of this agent" : "The rules for this folder";
 export const newRules = (view) => !openNow(view) && rulesChanged(view) && (view.fail?.kind === "newRules" ? html`<p class="c-goes" id="roleGateNote">${whatChanged(view)} changed. Above stands how this chat goes on.</p>` : html`<p class="c-goes" id="roleGateNote">${whatChanged(view)} changed since this chat began.
   ${inCopy(view)}</p>
-  <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`);
+  <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing, busy: Boolean(view.copyingRules) && view.copyingRules === view.task.taskId })}</div>`);
 
 const LATER = "amc.long.";
 const later = ({ task: { taskId }, longLeft }) => { try { return longLeft === taskId || localStorage.getItem(LATER + taskId) !== null; } catch { return false; } };
@@ -120,10 +120,12 @@ export async function tellFull(api, id) {
 /** The chats of the terminal come after the others. Only an account on this computer gets them. */
 export async function addTerminal(api) {
   if (api.state.readOnly || !canForget(api.state.sorted)) return;
-  const { tasks, notes, problem } = await terminalChats().catch((error) => error.code === "NATIVE_TAMPERED" ? { tasks: [], notes: [], problem: error.message }
+  const digest = api.state.can?.scope?.digest;
+  const { tasks, notes, problem, readFolders } = await terminalChats().catch((error) => error.code === "NATIVE_TAMPERED" ? { tasks: [], notes: [], problem: error.message }
     : { tasks: [], notes: ["AMC could not read the chats of the terminal. Load the page again."] });
-  if (api.state.signedOut || (tasks.length + notes.length === 0 && !problem)) return;
-  api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes, terminalProblem: problem });
+  if (api.state.signedOut || (tasks.length + notes.length === 0 && !problem && !readFolders && !api.state.readFolders)) return;
+  api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes, terminalProblem: problem,
+    readFolders: digest === api.state.can?.scope?.digest ? readFolders : null });
 }
 
 /** Stands in place of the message bar below a chat of the terminal. */
@@ -153,17 +155,24 @@ export const wholeActs = {
     { replaces: true, next: "From here the chat goes on on this page." }),
   /** A question that AMC refused because of the new rules goes out in the copy, with what the person chose for it. What they typed since then stays in the field. */
   async "new-rules"(_, __, api) {
-    if (!rulesChanged(now(api.state))) return;
-    const { sent, fail, way, beforePlan, tune, web } = api.state, held = fail && sent && !sent.there && sent, rest = field()?.value ?? "";
-    const line = await copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." });
+    const { sent, fail, way, beforePlan, tune, web, open } = api.state, held = fail && sent && !sent.there && sent;
+    if (api.state.copyingRules || !rulesChanged(now(api.state))) return;
+    // The first redraw replaces the pressed button. Keep the busy mark until the copy opens.
+    api.set({ copyingRules: open });
+    const line = await copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." })
+      .finally(() => {
+        api.set({ copyingRules: null });
+        if (api.state.open === open) api.draw({});
+      });
     // What a set-up, or the person, left out for this chat alone stays out (hadAll in src/studio/nativeTaskTools.ts).
     const { can, chat } = api.state, fewer = line && can.scope.chatTools?.some((name) => !chat.task.toolNames?.includes(name));
     if (fewer) api.draw({ next: html`${line} This chat keeps fewer tools than a new one has.` });
     if (!line || !held) return;
-    const copy = api.state.open, type = (words) => { write(words); keepDraft(copy, words); api.set({ typed: words }); };
+    const copy = api.state.open, rest = field()?.value ?? api.state.typed ?? "", type = (words) => { write(words); keepDraft(copy, words); api.set({ typed: words }); };
     type(rest);
     api.set({ way, beforePlan, tune, web });
-    if (await ask(api, held.text, held.files) === false && api.state.open === copy) type([held.text, rest].filter(Boolean).join("\n\n"));
+    const went = await ask(api, held.text, held.files, undefined, false, false, false, true);
+    if (went === false && api.state.open === copy) type([held.text, rest].filter(Boolean).join("\n\n"));
   },
   "copy-long": (_, __, api) => copyWhole(api, (clientRequestId) =>
     act(api.state.chat.task, "fork", { clientRequestId, whole: true, replaces: true }), { replaces: true, next: "From here the chat goes on in this copy." }),
