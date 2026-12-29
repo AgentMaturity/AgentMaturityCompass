@@ -10,9 +10,10 @@ const open: { readonly terminal: Interface; readonly box: ChatBox }[] = [];
 beforeEach(() => { vi.stubEnv("TERM", "xterm-256color"); });
 afterEach(() => { vi.unstubAllEnvs(); for (const { terminal, box } of open.splice(0)) { box.close(); terminal.close(); } });
 
-function chat(more: { readonly earlier?: () => string[]; readonly writing?: () => "message" | "between" | null; readonly waiting?: string[]; readonly kept?: () => (() => void) | null; readonly withoutKeys?: boolean; readonly edit?: (words: string) => EditedWords; /** What Tab puts in place of these words. */ readonly tab?: Record<string, string>; readonly search?: (questions: readonly string[], signal: AbortSignal) => Promise<string | null> } = {}) {
+function chat(more: { readonly offers?: () => { name: string; words: string }[]; readonly rows?: number; readonly earlier?: () => string[]; readonly writing?: () => "message" | "between" | null; readonly waiting?: string[]; readonly kept?: () => (() => void) | null; readonly withoutKeys?: boolean; readonly edit?: (words: string) => EditedWords; /** What Tab puts in place of these words. */ readonly tab?: Record<string, string>; readonly search?: (questions: readonly string[], signal: AbortSignal) => Promise<string | null> } = {}) {
   const input = new PassThrough(), output = new PassThrough(), said: string[] = [];
   let raw = 0;
+  if (more.rows !== undefined) Object.assign(output, { rows: more.rows });
   let shown = "";
   output.on("data", (part: Buffer) => { shown += part.toString("utf8"); });
   const tab = (words: string) => more.tab?.[words] ?? words;
@@ -21,7 +22,7 @@ function chat(more: { readonly earlier?: () => string[]; readonly writing?: () =
   const box = createChatBox({ terminal, keys: () => FIRST_KEYS, output, writing: more.writing ?? (() => "message"),
     shown: on => { said.push(on ? "held" : "free"); }, kept: more.kept ?? (() => null), takeBack: () => more.waiting?.pop(), stop: () => { said.push("stop"); }, earlier: more.earlier ?? (() => []),
     search: (questions, signal) => { input.resume(); /* as the list does */ return more.search === undefined ? Promise.resolve(null) : more.search(questions, signal); }, setRaw: on => { if (on) raw += 1; },
-    edit: words => { input.resume(); return Promise.resolve(more.edit === undefined ? { text: null } : more.edit(words)); }, completes: words => tab(words) !== words, offers: () => [],
+    edit: words => { input.resume(); return Promise.resolve(more.edit === undefined ? { text: null } : more.edit(words)); }, completes: words => tab(words) !== words, offers: more.offers ?? (() => []),
     picture: text => text === "/pictures/cat.png" ? { path: text, name: "cat.png" } : null, clipboard: () => "There is no picture in the clipboard.",
     thoughts: () => { said.push("thoughts"); }, steps: () => { said.push("steps"); }, nextWay: () => { said.push("next way"); }, say: line => { said.push(line); } });
   open.push({ terminal, box });
@@ -300,4 +301,70 @@ test("while the AI works the editor waits, and Tab completes a name or lets the 
   await type("\t", "@no\t", "\r"); // the last keys arrive at once, as on a busy computer
   expect(sent).toEqual(["see @notes.txt", "@notes.txt"]);
   expect(said).toContain("The editor opens when the answer is there.");
+});
+
+const offers = () => [{ name: "/help", words: "Show commands" }, { name: "/hello", words: "Say hello" }, { name: "/new", words: "Start fresh" }];
+
+test("letters narrow the command list and arrows and Tab take one name", async () => {
+  const { type, terminal, shown, sent } = chat({ offers });
+  await type("/");
+  expect(shown()).toContain("Start fresh");
+  const start = shown().length;
+  await type("h");
+  expect(shown().slice(start)).toContain("Show commands");
+  expect(shown().slice(start)).not.toContain("Start fresh");
+  await type("\x1b[B", "\x1b[B");
+  expect(terminal.line).toBe("/hello");
+  await type("\x1b[A", "\t");
+  expect(terminal.line).toBe("/help ");
+  await type("files", "\r");
+  expect(sent).toEqual(["/help files"]);
+});
+
+test("Escape closes the command list and Enter sends the letters as typed", async () => {
+  const { type, terminal, shown, sent } = chat({ offers });
+  await type("/", "h");
+  expect(shown()).toContain("Show commands");
+  terminal.write(null, { name: "escape", meta: true, ctrl: false, shift: false });
+  const start = shown().length;
+  await type("e");
+  expect(shown().slice(start)).not.toContain("Show commands");
+  await type("\r");
+  expect(sent).toEqual(["/he"]);
+});
+
+test("Ctrl+C clears a typed command and the next question stands alone", async () => {
+  const { type, sent } = chat({ offers });
+  await type("/", "h", "\x03", "Hi", "\r");
+  expect(sent).toEqual(["Hi"]);
+});
+
+test.each(["earlier", "pasted", "short"])("a command list stays out of the way for %s input", async kind => {
+  const { type, shown } = chat({ offers, earlier: () => ["/h"], rows: kind === "short" ? 3 : 24 });
+  await type(kind === "earlier" ? "\x1b[A" : kind === "pasted" ? paste("/h") : "/h");
+  expect(shown()).not.toContain("Show commands");
+});
+
+test("printing above the input keeps the selected command", async () => {
+  const { type, box, shown, said, sent } = chat({ offers });
+  await type("/", "h", "\x1b[B", "\x1b[B");
+  const start = shown().length;
+  box.above(() => { said.push("Answer finished."); });
+  expect(shown().slice(start)).toContain("Say hello");
+  await type("\r");
+  expect(sent).toEqual(["/hello"]);
+});
+
+test("the list shows /exit first and offers /quit when its own letters are typed", async () => {
+  const { commandRows } = await import("../src/setup/nativeChatMenu.js");
+  const { exit } = await import("../src/setup/chat-commands/exit.js");
+  const { type, terminal, shown } = chat({ offers: () => [...commandRows([exit])] });
+  await type("/");
+  expect(shown()).toContain("/exit");
+  expect(shown()).not.toContain("/quit");
+  const start = shown().length;
+  await type("q");
+  expect(shown().slice(start)).toContain("/quit");
+  await type("\t");
+  expect(terminal.line).toBe("/quit ");
 });

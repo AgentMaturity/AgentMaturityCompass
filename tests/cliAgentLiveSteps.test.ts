@@ -189,3 +189,32 @@ test("the goal shows the last twenty output lines of the latest failed run with 
   expect(lines.join("\n")).not.toContain("first run");
   expect(lines.join("\n")).not.toContain(key);
 });
+
+import { changedUnchecked } from "../src/setup/nativeChatCheckEnd.js";
+import { callTarget } from "../src/setup/nativeInteractiveResults.js";
+
+test("the steps key shows only new steps until the next answer", () => {
+  const key = createStepsKey();
+  step("one", "fs.read", { path: "one" }, "first");
+  expect(key(workspace, sessionId)).toContain("    first");
+  expect(key(workspace, sessionId)).toEqual(["The steps stand above. /show all writes them again."]);
+  step("two", "fs.read", { path: "two" }, "second");
+  expect(key(workspace, sessionId)).toEqual(["2. ✓ Read two", "    second"]);
+  writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
+  writer.startTurn({ trigger: "user" }); writer.startStep();
+  step("three", "fs.read", { path: "one" }, "first");
+  expect(key(workspace, sessionId)).toEqual(["Steps of the last answer:", "1. ✓ Read one", "    first"]);
+});
+
+test.each(["read", "write", "missing"])("the unchecked change notice follows the record for %s", kind => {
+  step("one", "fs.read", { path: "one" }, "first");
+  if (kind === "write") step("two", "fs.write", { path: "two" }, "saved");
+  const summary = { sessionId, turnChecks: [{ turn: 1, status: "changed-unchecked", verifyOnStop: "no-checks", reason: "no-check" }] };
+  expect(changedUnchecked(kind === "missing" ? join(workspace, "absent") : workspace, summary as unknown as Parameters<typeof changedUnchecked>[1], 1)).toBe(kind !== "read");
+});
+
+test.each([[{ file: "note" }, "desk/note"], [{ search: "total" }, "total in desk"], [{}, "/reports/desk"]] as const)(
+  "an outside folder step identifies its target for %s", (extra, target) => {
+    step("outside", "folder_read", { folder: "/reports/desk", ...extra }, "done");
+    expect(callTarget(workspace, writer.readEvents().find(row => row.event_type === "tool/call"))).toBe(target);
+  });

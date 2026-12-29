@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { setMode } from "../src/mode/mode.js";
-import { sendBranch, UNSURE } from "../src/toolhub/sendBranch.js";
+import { pullRequest, sendBranch, UNSURE } from "../src/toolhub/sendBranch.js";
 import { at, ownHome } from "./settings/home.js";
 
 const git = vi.hoisted(() => ({
@@ -74,4 +74,18 @@ test.each(["addressError", "countError", "files", "owner", "valid", "agent"] as 
   else git[field] = true;
   await expect(send()).rejects.toThrow(/Nothing was sent/);
   expect(git.calls.some(args => args.includes("push") || args.includes("fetch"))).toBe(false);
+});
+
+test("sending a branch before a chat starts records no chat number", async () => {
+  await sendBranch({ workspace: at.project, sessionId: null, person: null },
+    { ...git.place, branch: git.branch, commit: git.commit }, undefined, async () => true);
+  expect(git.row).toHaveBeenCalledTimes(2);
+  for (const [row] of git.row.mock.calls) expect(row).not.toHaveProperty("subjectId");
+});
+
+test("a branch preview before the first question leaves the branch and the record alone", async () => {
+  const preview = await pullRequest(at.project, null);
+  expect(preview.send).toMatchObject({ commit: git.commit, there: false, problem: null });
+  expect(git.calls.some(args => args.includes("push"))).toBe(false);
+  expect(git.row).not.toHaveBeenCalled();
 });
