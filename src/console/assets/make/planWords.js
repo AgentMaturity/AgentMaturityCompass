@@ -4,7 +4,7 @@ import { clock, day as date } from "../look/dates.js";
 import { STAGE_SHORT as QUARTERS, itemTitle } from "../a4Plain.js";
 import { filesChanged, missingText } from "./partQuestions.js";
 import { retryMove } from "../a4PlanStep.js";
-import { answerSummary } from "../a4Choices.js";
+import { answerSummary, choiceLabel, labelFor } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
 import { FIELDS, fieldName, isStrict } from "./answers.js";
 import { aiWords, listed } from "./needs.js";
@@ -56,6 +56,9 @@ const SPOKEN = {
   markets: lands,
   jurisdictions: lands,
   stations: (value) => list(value).map(fieldName).join(", "),
+  autonomy: labelFor,
+  path: labelFor,
+  tools: (value) => list(value).map((name) => choiceLabel("tools", name, true)).join(", "),
   providers: aiWords
 };
 /** One answer in words: a choice by its name, a list without its brackets, and everything with a structure as a4View shows it. */
@@ -166,7 +169,7 @@ function atStep(ctx, move) {
     case "understood": case "explained": return ["AMC understood you.", whoReads(ctx)];
     case "proposed": case "reviewed":
       if (gate?.status === "PENDING") return PENDING(ctx, gate);
-      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
+      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, move.waits && !move.act?.press ? "Its maker goes on." : "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
         ? ["The work is signed off.", "It needs one more yes."] : ["The work is signed off.", `Now finish ${QUARTERS[stage]}.`];
       if (last) return CLOSED[last.status];
       if (move.open) return ["The plan is nearly ready.", move.open === 1 ? "AMC asks one more thing." : `AMC asks ${move.open} more things.`];

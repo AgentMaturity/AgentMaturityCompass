@@ -5,6 +5,8 @@ import { planUrl, workspaceStop } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
+import { ruleRow } from "../make/partQuestions.js";
+import { answerWords } from "../make/planWords.js";
 import { admin, changed, closed, digest, safeId, when } from "./facts.js";
 import { readable } from "./call.js";
 import { get, project } from "./read.js";
@@ -88,21 +90,32 @@ function tests(s) {
         html`${status[t.status] || "Unknown"}${t.checks?.map(c => html`<p>${c.kind} · ${c.passed ? "Passed" : "Did not pass"}</p>`)}`]))}</article>`;
 }
 
+/** The answers of this version, each with its question, in the words of the plan page. */
+function told({ gate: g, revision }) {
+  const answers = Array.isArray(revision?.spec?.answers) ? revision.spec.answers : [];
+  return answers.length > 0 && html`<dl class="d-facts">${answers.map(answer => {
+    const row = g.stage === "adapt" ? ruleRow(answer) : null;
+    return html`<div><dt>${row?.ask ?? QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId}</dt><dd dir="auto">${row?.answer ?? answerWords(answer)}</dd></div>`;
+  })}</dl>`;
+}
+
 export function gatePaper(s) {
   const { gate: g, head, revision } = s;
-  const who = head.members?.find(m => m.principalKey === head.revision?.createdByKey);
+  const who = head.members?.find(m => m.principalKey === head.revision?.createdByKey), words = told(s);
   return html`<article class="paper d-pad d-stack">
-    <header class="d-ph"><h2>Project version ${g.revisionNo}</h2>
-    ${who && head.revision.revisionNo === g.revisionNo && html`<p>Written by ${who.username} · ${when(head.revision.ts, s.now)}</p>`}</header>
-    ${s.previous && html`<h3>Changes since version ${s.previous.revisionNo}</h3>
-      ${!s.changes ? "AMC could not compare these versions." : !s.changes.length ? "No changes listed." :
-        table(["What changed", "Before", "Now"], s.changes.map(c => [c.path, c.from ?? "Not set", c.to ?? "Not set"]))}`}
-    ${revision?.spec && fields(revision.spec)}
-    ${g.boundItems?.length > 0 && html`<h3>What this review covers</h3><pre>${JSON.stringify(g.boundItems, null, 2)}</pre>`}
+    <header class="d-ph"><h2 dir="auto">${head.name}</h2>
+    <p>Project version ${g.revisionNo}${who && head.revision.revisionNo === g.revisionNo && html` · Written by ${who.username} · ${when(head.revision.ts, s.now)}`}</p></header>
+    ${words || g.gate !== "policy" && html`<p>AMC could not read the answers of this version. Open the plan to see them.</p>`}
     ${head.practiceActive && html`<p>This project is for practice.</p>`}
     ${g.gate === "policy" && safeId(g.projectId) && html`<code>amc a4 guide ${g.projectId}</code>`}
-    <p class="small">A change needs a new version.</p></article>${tests(s)}
-    ${btn("Open the project", { to: planUrl(g) })}
+    <p class="small">A change needs a new version.</p>
+    <details class="d-more"${!words && g.gate === "policy" && html` open`}><summary>Details for experts</summary>
+      ${s.previous && html`<h3>Changes since version ${s.previous.revisionNo}</h3>
+        ${!s.changes ? "AMC could not compare these versions." : !s.changes.length ? "No changes listed." :
+          table(["What changed", "Before", "Now"], s.changes.map(c => [c.path, c.from ?? "Not set", c.to ?? "Not set"]))}`}
+      ${revision?.spec && html`<h3>Everything in this version</h3>${fields(revision.spec)}`}
+      ${g.boundItems?.length > 0 && html`<h3>What this review covers</h3><pre>${JSON.stringify(g.boundItems, null, 2)}</pre>`}</details></article>${tests(s)}
+    ${btn("Open the plan", { to: planUrl(g) })}
     <div class="pro"><p>Request fingerprint ${g.bindingDigest}</p><p>Readiness fingerprint ${s.readiness.bindingDigest}</p>
     ${cmd("amc a4 list", "All projects")}${safeId(g.projectId) && cmd("amc a4 show " + g.projectId, "This project")}</div>`;
 }

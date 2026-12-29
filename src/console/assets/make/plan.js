@@ -325,7 +325,7 @@ function historyOf(ctx) {
 /** Pro: every answer with the name of the engine, and the command that shows the same. */
 const FROM = { user: "A person", inferred: "AMC", carried: "An earlier part" };
 const proPart = (ctx) => html`<section class="pro m-pro"><h2>All answers of this part</h2><div class="m-table"><table><thead><tr><th scope="col">Question</th><th scope="col">Name in the file</th><th scope="col">Answer</th><th scope="col">From</th></tr></thead>
-  <tbody>${list(ctx.answers).map((row) => html`<tr><td>${QUESTION_LABELS[row.questionId]?.[0] ?? row.questionId}</td><td><code>${row.questionId}</code></td><td dir="auto">${answerWords(row)}</td><td>${FROM[row.source] ?? row.source}</td></tr>`)}</tbody></table></div>
+  <tbody>${list(ctx.answers).map((row) => html`<tr><td>${QUESTION_LABELS[row.questionId]?.[0] ?? row.questionId}</td><td><code>${row.questionId}</code></td><td dir="auto">${row.questionId === "tools" ? list(row.value).join(", ") : answerWords(row)}</td><td>${FROM[row.source] ?? row.source}</td></tr>`)}</tbody></table></div>
   ${cmd(`amc a4 show ${ctx.project.projectId}`, "This plan, its votes and its open request")}</section>`;
 
 /** HTML of the first part of the page, for a4Start.renderStartHere. `pieces` are finished strings of a4.js. */

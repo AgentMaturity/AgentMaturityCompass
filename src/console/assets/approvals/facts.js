@@ -63,6 +63,7 @@ export function rowFacts(q, now, plans = {}, reader) {
   const r = request(q);
   const id = encodeURIComponent(q.id);
   const name = q.projectName || q.agentName || q.agentId;
+  const end = closed[q.status];
   let { title, to, button } = r;
   if (aiRequest(q)) {
     button = "Read the request";
@@ -72,7 +73,8 @@ export function rowFacts(q, now, plans = {}, reader) {
   } else if (q.kind === "gate") {
     const kind = { direction: "Plan", completion: "Sign-off", policy: "Approval rules" }[q.gate] || "Review";
     title = kind + " for " + name;
-    to = "./approvals?project=" + encodeURIComponent(q.projectId) + "&gate=" + id;
+    // An open question about a plan leads to the plan itself: it says in words what is asked, with the same answers beside it.
+    if (q.gate === "policy" || end) to = "./approvals?project=" + encodeURIComponent(q.projectId) + "&gate=" + id;
   } else if (activation(q) && q.status === "PENDING") {
     const verified = plans[q.id] === q.projectId && q.projectId;
     button = verified ? "Review plan and storage" : "Check the current plan";
@@ -81,7 +83,6 @@ export function rowFacts(q, now, plans = {}, reader) {
     to = q.projectId ? planUrl(q) : "./fleet";
     button = "Open the project";
   } else if (q.kind === "call" && q.you === "decide" && !q.stopped) button = "See the call to decide";
-  const end = closed[q.status];
   const times = [q.createdTs && "Asked " + when(q.createdTs, now) + ".", q.expiresTs && !end && "Ends " + when(q.expiresTs, now) + "."];
   return { ...r, title, to, button: end ? "Take a look" : button, left: end || deadline(q.expiresTs, now),
     times: times.filter(Boolean).join(" "), note: end ? "" : [q.askedBy?.you && q.kind !== "memory" && "You asked for this.",
