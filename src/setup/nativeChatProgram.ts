@@ -12,6 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import type { chatAboutYouEnv } from "../you/aboutYouChat.js";
+import { studioUpdateEnv } from "./updateNotice.js";
 import { CHAT_NEXT_RUN_ENV } from "./nativeChatNextRun.js";
 
 export interface ChatProgramDisplay {
@@ -65,7 +66,10 @@ export function chatProgram(args: readonly string[], { interactiveApprovals, ask
     delete env[MCP_NEEDS_ENV];
     if (needs !== null) env[MCP_NEEDS_ENV] = needs;
     // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
-    if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
+    if (args[0] === "agent-loop" && args[1] === "run") {
+      delete env[TRUST_WORKSPACE_ENV];
+      env.AMC_UPDATE_REVIEW = studioUpdateEnv(workspace).AMC_UPDATE_REVIEW;
+    }
     return spawn(process.execPath, command, { cwd: workspace, env, shell: false,
       stdio: [early || stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe", ...(ipc ? ["ipc" as const] : [])] });
   } };
