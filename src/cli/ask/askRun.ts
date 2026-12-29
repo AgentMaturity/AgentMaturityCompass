@@ -41,6 +41,7 @@ import { assertWayOut, earlierRecord, findAi, type AskAi } from "./askAi.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { askForShape, NO_PICTURES } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
+import { askedLines } from "./fileLines.js";
 import { RECORD_DOES_NOT_CHECK_OUT } from "../../session/recordFaults.js";
 import { SessionHistoryRefused } from "../../session/sessionHistoryReader.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
@@ -111,7 +112,7 @@ async function questionOf(words: readonly string[], opts: AskOptions, host: AskH
   const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-", home = process.cwd(), agentId = resolveAgentId(home);
   const attached = await attachAsTyped(typedIn, home, fromPipe ? "" : typed, opts.file, agentId);
   const away = [...await keptAwayByHooks(home, agentId, (opts.image ?? []).filter(file => existsSync(file)))].map(file => `Not attached: ${plainLine(relative(home, file))}. Your hook keeps this file away from the AI.`);
-  const missing = moved && attached.outside.length > 0 ? [MOVED(basename(home), attached.outside.map(plainLine))] : [], refused = [...attached.refused, ...away];
+  const missing = moved && attached.outside.length > 0 ? [MOVED(basename(home), attached.outside.map(name => [plainLine(askedLines(typedIn, name)?.file ?? name), plainLine(name)]))] : [], refused = [...attached.refused, ...away];
   if (refused.length > 0) {
     if (missing.length > 0) setUp(); // A folder that holds a file but no AMC would not be AMC's own the next time.
     throw new AskRefusal([...refused, ...missing].join("\n"));

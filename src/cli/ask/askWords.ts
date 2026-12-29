@@ -19,9 +19,11 @@ export const NOTHING_EARLIER = "There is no earlier question in this folder. Ask
 export const NO_RECORD = (id: string): string => `There is no record ${id} in this folder. See them all with: amc sessions list`;
 /** The exact copy of a record takes no steps of some AIs yet (src/session/forkConversation.ts). */
 export const NO_COPY = "AMC cannot copy this record with everything in it, so it cannot go on from here. Open the chat in AMC and go on there, or ask a new question.";
-/** In the home folder AMC works in a folder of its own, so a file beside it is not there. `names`: the ones that did not go along, as they were typed at home. */
-export const MOVED = (folder: string, names: readonly string[]): string =>
-  [`AMC works in ~/${folder} here, not in your home folder itself.`, ...names.map(name => `Put ${name} there and type ${folder}/${basename(name)}${name.endsWith("/") ? "/" : ""} instead.`)].join(" ");
+/** A name with a blank or a sign that a terminal reads in its own way works only in quotes. After @ they are allowed too. */
+const quoted = (name: string): string => /[\s()[\]&;|<>*?']/.test(name) ? `"${name}"` : name;
+/** In the home folder AMC works in a folder of its own, so a file beside it is not there. `names`: each file that did not go along, and what the person typed for it at home. */
+export const MOVED = (folder: string, names: readonly (readonly [file: string, typed: string])[]): string =>
+  [`AMC works in ~/${folder} here, not in your home folder itself.`, ...names.map(([file, typed]) => `Put ${quoted(file)} there and type ${quoted(`${folder}/${basename(typed)}${typed.endsWith("/") ? "/" : ""}`)} instead.`)].join(" ");
 export const NEW_FOLDER = "AMC does not work in this folder yet. Type amc --yes here once. It makes the folder .amc with the settings, the keys and the records.";
 /** `amc ask` alone can also do it on the way. */
 export const NEW_FOLDER_ASK = `${NEW_FOLDER} Or add --set-up to this command.`;

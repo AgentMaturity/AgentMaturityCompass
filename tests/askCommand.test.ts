@@ -318,14 +318,16 @@ describe("amc ask in a new folder", () => {
     expect(existsSync(join(home, ".amc", "amc.config.yaml"))).toBe(false);
   }, 60_000);
 
-  it.each([["--file", "hours.txt"], ["--file", "Documents/hours.txt:1-2"], ["@", "hours.txt"], ["@", "Documents/"]])("says at home which words take a file along, and they do (%s %s)", async (how, name) => {
-    const home = atHome(), folder = name === "Documents/", ask = (typed: string) => how === "@" ? here.ask(`What is in @${typed}`) : here.ask("What is in it?", { file: [typed] });
+  it.each([["--file", "hours.txt"], ["--file", "Documents/hours.txt:1-2"], ["--file", "my hours.txt"], ["--file", "hours(1).txt"], ["@", "hours.txt"], ["@", "Documents/"], ["@", "my hours.txt:2"]])("says at home which words take a file along, and they do (%s %s)", async (how, name) => {
+    const home = atHome(), folder = name === "Documents/", quoted = (word: string) => /[ (]/.test(word) ? `"${word}"` : word, bare = (word: string) => word.replaceAll('"', "");
+    // A shell takes the quotes of --file away. In a question they stay.
+    const ask = (typed: string) => how === "@" ? here.ask(`What is in @${typed}`) : here.ask("What is in it?", { file: [bare(typed)] });
     const at = folder ? "Documents" : name.replace(/:.*/, "");
     if (folder) writeFileSync(join(home, at, "hours.txt"), ""); else writeFileSync(join(home, at), "Mon 8\nTue 7\n");
-    const told = await ask(name), words = /not in your home folder itself\. Put (\S+) there and type (\S+) instead\.$/m.exec(told.errors);
+    const told = await ask(quoted(name)), words = /not in your home folder itself\. Put ("[^"]+"|\S+) there and type ("[^"]+"|\S+) instead\.$/m.exec(told.errors);
     expect(told.errors).toContain("AMC works in ~/AMC here, not in your home folder itself.");
     expect(told.code).toBe(how === "@" ? 0 : 1);
-    expect(words?.[1], told.errors).toBe(name);
+    expect(words?.[1], told.errors).toBe(quoted(folder ? name : at));
     process.chdir(home); // The person does what the words say.
     renameSync(join(home, at), join(home, "AMC", at.split("/").at(-1)!));
     const done = await ask(words![2]!);
