@@ -41,11 +41,11 @@ function counted(groups, one, many, to) {
 
 /** @param {{ from: number, answers: object[], ended: object[], changes: number, refused: number, scores: object[] }} data */
 function sinceLines({ from, answers, ended, changes, refused, scores }) {
-  const work = [changes > 0 && `Agents changed ${some(changes, "thing")}.`, refused > 0 && `${some(refused, "step was", "steps were")} refused.`].filter(Boolean);
   return [
     ...counted(answers, "answer is ready", "answers are ready", chatsOf),
     ...counted(ended, "request ran out of time", "requests ran out of time", requestsOf),
-    ...(work.length > 0 ? [{ text: work.join(" "), to: `./evidence?since=${from}` }] : []),
+    ...(changes > 0 ? [{ text: `Agents changed ${some(changes, "thing")}.`, to: `./evidence?since=${from}` }] : []),
+    ...(refused > 0 ? [{ text: `${some(refused, "step was", "steps were")} refused.`, to: `./evidence?kind=refused&since=${from}` }] : []),
     ...scores.map(({ agentId, name, before, now }) => ({ text: `The score of ${name}: ${before.toFixed(2)} before, ${now.toFixed(2)} now.`, to: agentUrl(agentId) }))
   ];
 }
