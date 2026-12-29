@@ -2,7 +2,7 @@
 
 The console, offline report and CLI use English. The language selector in the website playground applies to that playground alone.
 
-The engineering review took place on 2026-06-16. The [public accessibility statement](https://agentmaturity.co/accessibility.html) records a separate review on 2026-11-15.
+The engineering review took place on 2026-06-16. The [public accessibility statement](https://agentmaturity.co/accessibility.html) records a separate review on 2026-12-30.
 
 AMC aims to make the CLI, website, generated dashboard, and local Studio usable for keyboard-only users, screen-reader users, low-vision users, and users who disable terminal color.
 
