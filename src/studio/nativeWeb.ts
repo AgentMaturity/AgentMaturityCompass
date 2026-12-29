@@ -42,6 +42,10 @@ function unavailable(id: string): string {
   return unsupported;
 }
 
+/** A finished Setup that does not name this tool keeps the agent off the web, whatever search an owner adds later. */
+const notInPlan = (workspace: string, agentId: string, name: string, what: string): string | null =>
+  planTools(workspace, agentId)?.includes(name) === false ? `The Setup of this agent does not name ${what}. Its chats do without it.` : null;
+
 /**
  * Why a chat may not use the web here, or null. The search runs at the AI company: nothing runs on this computer and no
  * file goes along. So in an ordinary workspace a person's own choice in the chat is enough, unless a stop, the
@@ -56,7 +60,8 @@ export function webRefusal(workspace: string, agentId: string, name: "web_search
     if (managedFloorDenial(floor, { name, definition: null, declaredClass: actionClass, requestedMode: "EXECUTE" })
       || managedApprovalRequirement(floor, name, null, actionClass)) return `Your organisation keeps ${what} off.`;
     if (actionPolicyState(workspace) === "untrusted") return unchecked;
-    if (planTools(workspace, agentId)?.includes(name) === false) return `The Setup of this agent does not name ${what}. Its chats do without it.`;
+    const outside = notInPlan(workspace, agentId, name, what);
+    if (outside) return outside;
     if (ordinaryWorkspace(workspace)) return null;
     const plan = loadActiveCompiledPolicy(workspace);
     const planned = plan && (compiledApprovalClasses(plan).has(actionClass) || compiledPolicyDenial(plan, workspace, {
@@ -115,6 +120,9 @@ export function searchOption(workspace: string, agentId: string, saved: (company
 
 export function webOptions(workspace: string, actor: NativeTaskActor, providers: Providers, scopeReady = false): Providers {
   const person = isSignedIn(actor);
+  let outside: string | null;
+  try { outside = notInPlan(workspace, actor.agentId, "web_search", "web search"); } catch { outside = unchecked; }
+  if (outside) return providers.map(provider => ({ ...provider, web: { available: false, message: outside } }));
   let refused: string | null | undefined, service: WebOption | undefined, limits: Pick<WebOption, "most" | "closed"> = {};
   try { const { most, never } = readAis(workspace).file.ais.search; limits = { most, closed: never.length }; } catch { /* atOwnAddress says it, and the web is closed */ }
   return providers.map(provider => {
