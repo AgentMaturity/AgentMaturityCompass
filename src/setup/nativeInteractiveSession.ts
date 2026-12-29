@@ -33,7 +33,7 @@ import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type N
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import type { ChatAiChange } from "./chat-commands/own.js";
 import { chatCopyFor, copyEnd, copyFlags, nothingWasSent, recordBroken, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
-import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
+import { BROWSER_COPY, chatBegun, openingOf, STEPS_STAY, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { inputSign, mode } from "./chat-commands/mode.js";
@@ -339,7 +339,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       told = toldOf(sessionId ?? forkFrom);
       await learnLocalModel(cwd, guide.provider!, guide.model);
       route = readChatRoute({ workspace: cwd, options: inPlace(typed, folderCopy()), guide, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && !opening.copy ? undefined : saved?.servers ?? null });
-      if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, model: route.model, tools: route.tools }, "Go on with it in the browser.");
+      if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, model: route.model, tools: route.tools, ...(opening.written && { written: true }) }, opening.instead ?? "Go on with it in the browser.");
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { provider: route.provider, tools: route.tools, model: guide.model, workspace: cwd, agentId: guide.agentId, ownInstruction: told.style === null });
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
@@ -386,7 +386,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       extensions: extensions.list().map(item => item.id), checks: validation?.checks.map(check => check.title) ?? [], plan: !planMode ? null : planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON });
     factLines(facts(), pro).forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     route.mcp.says.forEach(say);
-    if (opening.words !== null) say(opening.words);
+    if (opening.words !== null) say(forkCopy === "written" ? `${opening.words} ${STEPS_STAY}` : opening.words);
     else if (forkFrom !== null) say("This chat goes on here in a copy. The old chat stays as it is.");
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
     let withoutRules = agentRulesNote(cwd, guide.agentId);

@@ -212,6 +212,8 @@ A chat that you began in the browser goes on in the terminal as a copy, because 
 
 `amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it. A chat whose window was closed in the middle of an answer goes on too, and AMC says that this answer is not complete. While another window has the chat open, AMC offers a copy up to the last finished answer, or the chat before it.
 
+With the name of another AI, for example `amc chat --continue --ai ollama/llama3.2` or `--model <name>`, the chat goes on in a copy at once, as after `/model`. One line names the chat and both AIs. The copy keeps the tools and the limits of its chat, and the chat until now stays as it is. `amc chat --session <id>` does the same.
+
 AMC shows you the browser chats of the account that has the same name as your account on this computer. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
 
 `--full` shows whole numbers for the other `amc session` commands. `--chats --json` gives the list to a program. `--json` alone gives the activity of other programs, as before.

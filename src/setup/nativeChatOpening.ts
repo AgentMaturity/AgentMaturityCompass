@@ -8,12 +8,16 @@ import { programOptions } from "../settings/chatSettings.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { isPrivate } from "../studio/nativeTaskPrivate.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { companyName, mainAi } from "../you/aboutYouCompanies.js";
+import { leaveUnfit } from "./nativeChatDefaults.js";
 import { loadChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
 import { companyNamed } from "./nativeFirstUseGuide.js";
 import { namedChats } from "./nativeInteractiveNavigation.js";
 
 export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
+/** What another AI does not get, when only the words of a chat go along. */
+export const STEPS_STAY = "The steps with tools stay in the chat until now, and so do pictures and PDFs.";
 
 /** The words of a private chat go when the person ends it on the page, so no command of a person makes a copy that stays. */
 export const PRIVATE_COPY = "This chat is private. Its words go when you end it, so AMC copies it only on the page.";
@@ -68,8 +72,12 @@ export interface ChatOpening {
   readonly options: NativeChatOptions;
   /** What the earlier chat brings along where the person typed nothing. */
   readonly saved: ChatSettings | null;
-  /** `--session` named a chat of the browser: its copy is chosen when the AI is known. */
+  /** `--session` named a chat of the browser, or the person named another AI: the copy is chosen when the AI is known. */
   readonly copy: boolean;
+  /** The person named another AI, so the words may go along alone. */
+  readonly written?: true;
+  /** What the person can do when there is no such copy. */
+  readonly instead?: string;
   readonly words: string | null;
 }
 
@@ -84,15 +92,34 @@ export function nameOf(workspace: string, sessionId: string): string {
   } catch { return `chat ${sessionId}`; }
 }
 
+/** What was chosen for the AI of one company says nothing about another's. What limits the chat stays. */
+const limitsOf = ({ tools, onlyTools, stop, helpers, servers }: ChatSettings): ChatSettings => ({ tools, onlyTools, stop, helpers, servers });
+
+const inSentence = (provider: string, model: string | undefined): string => provider === "stub" ? "made-up answers" : model === undefined ? companyName(provider) : `${escapeTerminalControls(model)} (${companyName(provider)})`;
+
+/** A chat keeps the AI that it began with. When the person names another one, it goes on in a copy at once, as after /model. */
+function withNamedAi(options: NativeChatOptions, begun: ChatSettings, own: string, workspace: string, sessionId: string): ChatOpening {
+  const named = options.provider === undefined ? own : companyNamed(options.provider) ?? options.provider, { model } = options;
+  // "openai" is the name of both ways to that company, and a chat goes on in its own.
+  const same = named === own || named === mainAi(own), provider = same ? own : named;
+  if (same && (model === undefined || model === begun.model)) return { options: { ...options, provider }, saved: begun, copy: false, words: null };
+  const { options: saved, notes } = same ? leaveUnfit(begun, provider, model!, { tools: begun.tools ?? "none", workspace, agentId: resolveAgentId(workspace) }) : { options: limitsOf(begun), notes: [] };
+  return { options: { ...options, provider, session: undefined, forkFrom: sessionId, asBegun: true }, saved, copy: true, written: true,
+    instead: `With its own AI it goes on as it is: amc chat --session ${sessionId}`,
+    words: [`${nameOf(workspace, sessionId)} goes on here in a copy, with ${inSentence(provider, model)}. The chat until now stays as it is, with ${inSentence(own, begun.model)}.`, ...notes].join(" ") };
+}
+
 /** The choices for a chat that the person named at the start. Read only after the folder is trusted. */
 export function openingOf(typed: NativeChatOptions, workspace: string): ChatOpening {
   const id = typed.session ?? typed.forkFrom;
   if (id === undefined) return { options: typed, saved: null, copy: false, words: null };
   const { settings, browser, sessionId, asks } = chatBegun(workspace, id), options = typedAsking(typed) ? typed : { ...typed, ...asks };
-  // What was chosen for the AI of one company says nothing about another's. What limits the chat stays.
-  const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings?.provider;
-  const kept = settings === null || same ? settings : { tools: settings.tools, onlyTools: settings.onlyTools, stop: settings.stop, helpers: settings.helpers, servers: settings.servers };
-  if (!browser) return options.session === undefined ? { options, saved: options.asBegun === true ? kept : null, copy: false, words: null }
-    : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
-  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: kept, copy: options.session !== undefined, words: BROWSER_COPY };
+  if (browser) {
+    const same = options.provider === undefined || (companyNamed(options.provider) ?? options.provider) === settings?.provider;
+    return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: settings === null || same ? settings : limitsOf(settings), copy: options.session !== undefined, ...(same ? {} : { written: true }), words: BROWSER_COPY };
+  }
+  // `--fork-from` begins like a new chat with the words of the old one.
+  if (options.session === undefined && options.asBegun !== true) return { options, saved: null, copy: false, words: null };
+  const opening = settings?.provider === undefined ? { options, saved: settings, copy: false, words: null } : withNamedAi(options, settings, settings.provider, workspace, sessionId);
+  return opening.copy || options.session === undefined || settings === null ? opening : { ...opening, words: `Continuing ${nameOf(workspace, sessionId)} with its original settings.` };
 }

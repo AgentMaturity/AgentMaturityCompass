@@ -4,6 +4,7 @@ import { forNewChat } from "../../studio/chatNext.js";
 import { companyName, mainAi } from "../../you/aboutYouCompanies.js";
 import { splitAi } from "../../llm/aiCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { STEPS_STAY } from "../nativeChatOpening.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
 import { aiList, inList, sameAi, type AiChoice } from "./aiList.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
@@ -61,7 +62,7 @@ export const model: ChatCommand = {
       const recorded = listChats(chat.workspace, chat.agentId).find(row => row.chat.sessionId === chat.sessionId)?.chat;
       // A copy also holds what was said before it.
       const what = stepsStay ? "your questions and the finished answers" : recorded === undefined || recorded.parentSessionId !== null ? "everything in it until now" : recorded.turns === 1 ? "its question and answer" : `its ${recorded.turns} questions and answers`;
-      const yes = await chat.question(`From now on this chat goes to ${companyName(next.provider)}, with ${what}. ${stepsStay ? "The text of a file that you attached is a part of your message, so it goes along. The steps with tools stay in the chat until now, and so do pictures and PDFs. " : ""}Go on? Type y (Enter cancels): `);
+      const yes = await chat.question(`From now on this chat goes to ${companyName(next.provider)}, with ${what}. ${stepsStay ? `The text of a file that you attached is a part of your message, so it goes along. ${STEPS_STAY} ` : ""}Go on? Type y (Enter cancels): `);
       if (yes?.trim().toLowerCase() === "y") return true;
       chat.say("Nothing was changed.");
       return false;
