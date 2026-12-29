@@ -113,6 +113,8 @@ function leftOut(required: Record<string, string[]>, text: string): string[] {
   if (options.includes("--help") || /\.\.\.|…/.test(text)) return [];
   const names = options.length === 0 ? [...words] : words.slice(0, words.findIndex((word) => word.startsWith("-")));
   while (names.length > 0 && !(names.join(" ") in required)) names.pop();
+  /** The test of an agent stops until it knows which questions to ask. */
+  if (names.join(" ") === "assurance run" && !["--all", "--pack", "--demo", "--station-questions"].some((option) => options.includes(option))) return ["--all or --pack"];
   return (required[names.join(" ")] ?? []).filter((option) => !options.includes(option));
 }
 
@@ -331,6 +333,8 @@ describe("documented commands resolve", () => {
     const copied = ["README.md", "CONTRIBUTING.md", ...guides].filter((file) => !["website/changelog.html", "docs/MIGRATION_RUNBOOK.md"].includes(file));
     expect(copied.flatMap((file) => copiedCommands(file).map((words) => ({ words, options: leftOut(required, words) }))
       .filter(({ options }) => options.length > 0).map(({ words, options }) => `${file}: amc ${words} needs ${options.join(" ")}`))).toEqual([]);
+    // The bare command opens a chat, so a guide that promises a score names the option for it.
+    expect(copied.filter((file) => /^amc +#[^\n]*scor|score again[^`]*```\w*\namc\n/im.test(readFileSync(file, "utf8")))).toEqual([]);
     const unknown = (domain: string): boolean => { try { parseDomain(domain); return false; } catch { return true; } };
     expect(copied.flatMap((file) => copiedCommands(file).flatMap((words) => /--domain[ =]([a-z][\w-]*)/.exec(words)?.[1] ?? [])
       .filter(unknown).map((domain) => `${file}: AMC has no domain ${domain}`))).toEqual([]);

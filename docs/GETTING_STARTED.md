@@ -202,14 +202,14 @@ Everything AMC does fits under one simple trust stack:
 
 ### The fastest path: Agent Guide
 
-The Agent Guide generates personalized guardrails from your score and applies them directly to your agent's config file:
+The Agent Guide turns your score into rules for your agent and adds them to its instruction file, such as `AGENTS.md` or `CLAUDE.md`:
 
 ```bash
-# One command — auto-detect framework, generate guardrails, apply to config
+# Find the framework, write the rules, add them to the instruction file
 amc guide --go
 ```
 
-This auto-detects your framework (LangChain, CrewAI, Claude Code, Cursor, etc.), generates severity-tagged guardrails (🔴 Critical / 🟡 High / 🔵 Medium), and applies them to your agent's config file.
+Each rule has a mark (🔴 Critical / 🟡 High / 🔵 Medium). Without an instruction file AMC writes nothing and names the command that creates one: `amc guide --go --apply AGENTS.md`.
 
 After your agent works with the new guardrails, run the full score again and see what improved:
 
@@ -384,7 +384,7 @@ Check whether the agent has records that count toward the score.
 ## Next Steps
 
 1. In a project folder with files, type `amc menu` and pick "Give an agent a job", "Watch Claude Code as it works" (or Codex), or "Score this folder" for your full baseline
-2. **Run `amc guide --go`** to generate and apply guardrails
+2. **Run `amc guide --go`** to add rules to the instruction file of your agent
 3. **Run `amc doctor`** to check your environment
 4. **Run `amc setup --demo`** to explore with sample data
 5. **Run `amc guide --diff`** to see what improved after your agent worked with guardrails

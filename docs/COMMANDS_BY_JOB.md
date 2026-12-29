@@ -301,8 +301,11 @@ AMC observes four pinned AEP `0.1` action types, stores only an encrypted redact
 
 ### Red-team your agent
 
+Name the AI that answers for your agent with `--ai`. Without it, AMC asks the AI of the agent's newest chat.
+
 ```bash
-amc assurance run --all                                  # every registered assurance pack
+amc assurance run --pack security-starter --ai ollama/llama3.2   # a first test with eight questions
+amc assurance run --all                                  # every pack, more than a thousand questions
 amc assurance run --pack injection                       # one pack
 amc assurance run --pack adversarial-robustness          # TAP, PAIR, Best-of-N
 amc assurance run --pack injection --format sarif        # export for security tools
@@ -458,7 +461,7 @@ amc mcp config --ide claude-code
 ```bash
 amc fix                          # generate guardrails + CI gate + governance docs
 amc fix --target-level L4        # target a specific level
-amc guide --go                   # detect framework → apply guardrails to config
+amc guide --go                   # find the framework, add rules to AGENTS.md or CLAUDE.md
 amc guide --watch                # continuous monitoring + auto-update
 ```
 
@@ -588,10 +591,11 @@ This image installs the published release 1.1.1 after a SHA-256 check, not this 
 ### Agent Guide
 | Command | What it does |
 |---------|-------------|
-| `amc guide --go` | Zero-friction: detect + generate + apply |
+| `amc guide --go` | Detect the framework, write guardrails and add them to the instruction file |
+| `amc guide --go --apply AGENTS.md` | The same, and create that file when there is none |
 | `amc guide --status` | One-line health check |
 | `amc guide --interactive` | Cherry-pick gaps to fix |
-| `amc guide --ci --target 3` | CI gate mode |
+| `amc guide --ci --target 2` | CI gate: ends with 1 below L2, the highest level today |
 | `amc guide --watch --apply` | Continuous monitoring |
 | `amc guide --diff` | Compare with previous run |
 | `amc guide --compliance EU_AI_ACT` | EU AI Act compliance guardrails |

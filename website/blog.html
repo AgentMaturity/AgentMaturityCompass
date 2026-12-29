@@ -225,7 +225,7 @@ pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</co
       <p><strong>Article 15</strong> → AMC: Shield (threat detection), Enforce (policy guardrails)</p>
     </div>
 
-    <p>Run <code>amc assurance run --pack euAiActArticle</code> to run AMC's checks for EU AI Act Articles 9, 10, 13, 14, 15 and 17. It does not show that you comply.</p>
+    <p>Run <code>amc compliance report --framework EU_AI_ACT</code> for a report by article. It lists what AMC recorded for each one and what is missing. It does not show that you comply.</p>
 
     <h2>Timeline</h2>
     <ul>
@@ -245,7 +245,7 @@ cd AgentMaturityCompass
 pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
     <p>Then type these two lines in the folder of your agent:</p>
     <pre><code>amc init
-amc assurance run --pack euAiActArticle</code></pre>
+amc compliance report --framework EU_AI_ACT</code></pre>
 
     <div class="share">
       <a href="https://twitter.com/intent/tweet?text=EU%20AI%20Act%20Compliance%20Checklist%20for%20AI%20Agents&url=https://agentmaturity.co/blog.html%23eu-ai-act-checklist" target="_blank">Share on X</a>

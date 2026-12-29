@@ -11,7 +11,7 @@ Works for ChatGPT/Claude/Gemini exports and generic JSON or text logs:
 ```bash
 amc ingest ./my-traces.json --type generic_json
 amc ingest ./chatgpt-export/ --type chatgpt
-amc                              # rescore with the new evidence
+amc --no-menu                    # rescore with the new evidence
 ```
 
 Verified example (any JSON array of messages works):
@@ -112,7 +112,7 @@ amc watch alerts --agent <id>  # live checks: cost spikes, error rates, leakage 
 ## Then prove it
 
 ```bash
-amc                           # rescore: watch evidence coverage climb
+amc --no-menu                 # rescore: watch evidence coverage climb
 amc bundle export --run <runId> --out evidence.amcbundle
 amc bundle verify evidence.amcbundle --pubkey <recorded-auditor.pub> --expect-monitor <recorded-monitor-sha256>   # anyone can verify offline with the recorded keys
 ```

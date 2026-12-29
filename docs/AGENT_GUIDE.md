@@ -5,11 +5,11 @@ The Agent Guide generates personalized improvement plans, operational guardrails
 ## Quick Start
 
 ```bash
-# One command — auto-detect framework, generate everything, apply guardrails
+# Find the framework, write the guide and the guardrails, add them to the instruction file
 amc guide --go
 ```
 
-That's it. AMC detects your framework from project files, generates severity-tagged guardrails, and applies them to your agent's config file with idempotent markers.
+AMC detects your framework from project files, generates severity-tagged guardrails, and adds them between two markers to the instruction file of your agent, such as `AGENTS.md` or `CLAUDE.md`. Without such a file it writes nothing there and names the command that creates one: `amc guide --go --apply AGENTS.md`.
 
 ## How It Works
 
@@ -19,12 +19,12 @@ AMC Score → Gap Analysis → Severity Tagging → Guardrails + Agent Instructi
                                               Re-score → Diff → Repeat
 ```
 
-1. **Score** — AMC scores your agent from execution evidence (244 default questions, 5 dimensions)
-2. **Analyze** — Guide identifies every gap between current and target level
-3. **Tag** — Each gap gets a severity: 🔴 Critical (gap ≥ 3), 🟡 High (gap ≥ 2), 🔵 Medium (gap = 1)
-4. **Generate** — Produces guardrails (rules), agent instructions (what to do), and human guide (what to fix)
-5. **Apply** — Writes guardrails directly to your agent's config file
-6. **Verify** — Re-score to confirm improvement. `amc guide --diff` shows what changed.
+1. **Score**: AMC scores your agent from execution evidence (244 default questions, 5 dimensions)
+2. **Analyze**: Guide identifies every gap between current and target level
+3. **Tag**: Each gap gets a severity: 🔴 Critical (gap ≥ 3), 🟡 High (gap ≥ 2), 🔵 Medium (gap = 1)
+4. **Generate**: Produces guardrails (rules), agent instructions (what to do), and human guide (what to fix)
+5. **Apply**: Adds the guardrails to the instruction file of your agent, when there is one
+6. **Verify**: Re-score to confirm improvement. `amc guide --diff` shows what changed.
 
 ## Modes
 
@@ -34,7 +34,7 @@ AMC Score → Gap Analysis → Severity Tagging → Guardrails + Agent Instructi
 amc guide --go
 ```
 
-Combines `--quick` + `--auto-detect` + `--export` + `--apply`. One command from zero to guardrails-applied agent.
+Combines `--quick` + `--auto-detect` + `--export` + `--apply`.
 
 ### Interactive (`--interactive`)
 
@@ -64,8 +64,8 @@ Skips interactive questions. Uses defaults (all L0) for instant guide generation
 ### CI Gate (`--ci`)
 
 ```bash
-amc guide --ci --target 3
-# Exit code 1 if below target level
+amc guide --ci --target 2
+# Exit code 1 if below L2, the highest level today
 ```
 
 Blocks deploys below your trust threshold. JSON output for pipeline integration. Severity-tagged gaps in output.
@@ -191,7 +191,7 @@ amc guide --compliance EU_AI_ACT   # EU AI Act compliance guardrails only
 amc guide --compliance EU_AI_ACT,ISO_42001  # Multiple frameworks
 amc guide --apply                  # Apply guardrails to config file
 amc guide --apply --dry-run        # Preview apply without writing
-amc guide --ci --target 3          # CI gate mode
+amc guide --ci --target 2          # CI gate mode
 amc guide --diff                   # Compare with previous run
 amc guide --watch --apply          # Continuous monitoring
 amc guide --auto-detect            # Auto-detect framework
@@ -220,7 +220,7 @@ AMC maps your maturity gaps to 5 regulatory frameworks:
 # All frameworks
 amc guide --compliance
 
-# EU AI Act only (deadline: August 2, 2026)
+# EU AI Act only
 amc guide --compliance EU_AI_ACT
 
 # Multiple frameworks
@@ -233,22 +233,22 @@ amc guide --go --compliance EU_AI_ACT
 ### What You Get
 
 Compliance guardrails include:
-- **Per-framework obligation mapping** — which articles/clauses your gaps violate
-- **Severity-tagged rules** — 🔴 Critical / 🟡 High / 🔵 Medium
-- **Required assurance packs** — which packs to run for each obligation
-- **Required evidence types** — what AMC needs to observe
-- **Verification commands** — `amc compliance report --framework <fw>`
-- **Agent-readable rules** — rules your agent can follow to close the mapped gaps (evidence of conformity, not a compliance verdict)
+- **Per-framework obligation mapping**: which articles/clauses your gaps touch
+- **Severity-tagged rules**: 🔴 Critical / 🟡 High / 🔵 Medium
+- **Required assurance packs**: which packs to run for each obligation
+- **Required evidence types**: what AMC needs to observe
+- **Verification commands**: `amc compliance report --framework <fw>`
+- **Agent-readable rules**: rules your agent can follow to close the mapped gaps (evidence of conformity, not a compliance verdict)
 
-### EU AI Act Deadline
+### EU AI Act dates
 
-The EU AI Act's high-risk obligations (Articles 9-15, 17) become fully applicable on **August 2, 2026**. Running `amc guide --compliance EU_AI_ACT` shows exactly which obligations your agent doesn't yet satisfy and what to fix.
+The high-risk obligations (Articles 9-15, 17) apply from **2 December 2027** to systems of Annex III, and from **2 August 2028** to AI in products of Annex I. `amc guide --compliance EU_AI_ACT` lists the gaps that AMC maps to these articles. It is no legal decision. [All dates and their sources](EU_AI_ACT_COMPLIANCE.md).
 
 ## Integration with AMC Ecosystem
 
 - **Mechanic Workbench**: Guide complements Mechanic by providing agent-readable rules. Mechanic handles target-setting and simulation; Guide handles agent instruction generation.
 - **Assurance Lab**: Guide references specific assurance packs for each gap. Running `amc assurance run` after applying guardrails validates improvement.
-- **CI/CD Gates**: `amc guide --ci --target 3` integrates with `amc gate` for release blocking.
+- **CI/CD Gates**: `amc guide --ci --target 2` integrates with `amc gate` for release blocking.
 - **Dashboard**: Guide status is available via `amc guide --status --json` for dashboard integration.
 - **Evidence Collection**: Agent instructions include specific evidence types and counts needed per level.
 

@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { getAssurancePack } from "../src/assurance/packs/index.js";
+import { INDUSTRY_ASSURANCE_PACK_IDS } from "../src/domains/domainRegistry.js";
 
 const editorialPages = [
   "website/blog.html",
@@ -115,7 +117,12 @@ describe("AMC public editorial identity", () => {
   test("posts name a real pack, a reachable CI target and no evidence weights", () => {
     const text = editorialPages.map(read).join("\n");
     expect(text).not.toMatch(/--pack eu-ai-act\b/);
-    expect(text).toContain("--pack euAiActArticle");
+    const packs = [...text.matchAll(/assurance run [^\n<]*--pack ([\w-]+)/g)].map((match) => match[1]!);
+    expect(packs).toContain("security-starter");
+    for (const pack of packs) {
+      expect(getAssurancePack(pack).id).toBe(pack);
+      expect(INDUSTRY_ASSURANCE_PACK_IDS, `${pack} runs on a made-up example and gives no result about an agent`).not.toContain(pack);
+    }
     expect(text).not.toMatch(/--target 3\b/);
     expect(text).not.toMatch(/scores at 1\.0x|trust weight|evidence-weighted|roughly 40%/);
   });

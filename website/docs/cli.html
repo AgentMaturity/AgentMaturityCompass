@@ -117,7 +117,7 @@
           <tr><td><code>amc setup --demo</code></td><td>Set up an example folder for practice</td><td><code>amc setup --demo</code></td></tr>
           <tr><td><code>amc doctor</code></td><td>Check runtime and workspace health</td><td><code>amc doctor</code></td></tr>
           <tr><td><code>amc fix</code></td><td>Score, explain the gaps, and write guardrails into your agent's config</td><td><code>amc fix --target-level L4</code></td></tr>
-          <tr><td><code>amc guide --go</code></td><td>Auto-detect framework and apply guardrails</td><td><code>amc guide --go</code></td></tr>
+          <tr><td><code>amc guide --go</code></td><td>Detect the framework and add guardrails to the instruction file, such as <code>AGENTS.md</code></td><td><code>amc guide --go</code></td></tr>
           <tr><td><code>amc up</code></td><td>Start Studio (gateway + dashboard)</td><td><code>amc up</code></td></tr>
           <tr><td><code>amc status</code></td><td>Show Studio and vault status</td><td><code>amc status</code></td></tr>
           <tr><td><code>amc evidence collect</code></td><td>Interactive evidence collection wizard</td><td><code>amc evidence collect</code></td></tr>
@@ -133,7 +133,7 @@
           <tr><td><code>amc evidence finding-proofs</code></td><td>Trace findings to evidence, resources, receipts, and recommendations</td><td><code>amc evidence finding-proofs list</code></td></tr>
           <tr><td><code>amc report</code></td><td>Render diagnostic report by run ID, alias, prefix, or latest</td><td><code>amc report q1-assessment --share --public-base-url https://reports.example.com/amc</code></td></tr>
           <tr><td><code>amc badge</code></td><td>Show a local passport summary</td><td><code>amc badge --agent my-agent</code></td></tr>
-          <tr><td><code>amc assurance run</code></td><td>Run red team assurance packs</td><td><code>amc assurance run --all</code></td></tr>
+          <tr><td><code>amc assurance run</code></td><td>Ask an AI questions that try to trick it</td><td><code>amc assurance run --pack security-starter --ai ollama/llama3.2</code></td></tr>
           <tr><td><code>amc compliance report</code></td><td>Generate compliance mapping report</td><td><code>amc compliance report --framework EU_AI_ACT</code></td></tr>
           <tr><td><code>amc domain assess</code></td><td>Assess against an industry domain</td><td><code>amc domain assess --domain health --agent my-agent</code></td></tr>
           <tr><td><code>amc vault init</code></td><td>Initialize encrypted key vault</td><td><code>amc vault init</code></td></tr>
@@ -535,9 +535,9 @@
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
             <tr><td><code>amc assurance init</code></td><td>Initialize assurance policy</td></tr>
-            <tr><td><code>amc assurance run --agent &lt;id&gt; --all</code></td><td>Run every assurance pack; <code>--pack &lt;id&gt;</code> runs one</td></tr>
-            <tr><td><code>amc assurance run --verbose</code></td><td>Full scenario detail with payloads</td></tr>
-            <tr><td><code>amc assurance run --format sarif</code></td><td>SARIF 2.1.0 export for security tools</td></tr>
+            <tr><td><code>amc assurance run --agent &lt;id&gt; --all</code></td><td>Run every assurance pack; <code>--pack &lt;id&gt;</code> runs one. <code>--ai &lt;company/model&gt;</code> names the AI that answers</td></tr>
+            <tr><td><code>amc assurance run --all --verbose</code></td><td>Full scenario detail with payloads</td></tr>
+            <tr><td><code>amc assurance run --all --format sarif</code></td><td>SARIF 2.1.0 export for security tools</td></tr>
             <tr><td><code>amc assurance runs</code></td><td>List past runs</td></tr>
             <tr><td><code>amc assurance show &lt;runId&gt;</code></td><td>Show run details</td></tr>
             <tr><td><code>amc shield confirm scope-write --file security-scope.json</code></td><td>Write a signed authorization scope for controlled exploit confirmation</td></tr>

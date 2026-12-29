@@ -175,7 +175,7 @@ amc compliance report --framework EU_AI_ACT</code></pre>
 <p>Once you have your baseline score, there are several paths forward:</p>
 
 <ul>
-  <li><strong>Run every attack test</strong>: <code>amc assurance run --agent my-agent --all</code> tests your agent against <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs</li>
+  <li><strong>Test the AI behind your agent</strong>: <code>amc assurance run --agent my-agent --pack security-starter --ai ollama/llama3.2</code> asks the AI that you name eight questions that try to trick it. <code>--all</code> takes all <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, more than a thousand questions</li>
   <li><strong>Apply domain-specific packs</strong>: <code>amc domain assess --domain health --agent my-agent</code> for healthcare, <code>--domain wealth</code> for finance</li>
   <li><strong>Generate a stakeholder report</strong>: <code>amc report &lt;id&gt; --html report.html</code> creates a styled report you can print to PDF</li>
   <li><strong>Print the passport badge line</strong>: <code>amc badge</code> shows only what AMC recorded for the agent; no level or score can be typed in</li>

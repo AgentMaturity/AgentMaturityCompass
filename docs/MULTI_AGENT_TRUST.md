@@ -34,7 +34,7 @@ amc fleet trust-edges                         # List all delegation edges
 amc fleet trust-report                        # Composite trust report
 amc fleet trust-receipts                      # Verify cross-agent receipt chains
 amc fleet dag                                 # Visualize delegation graph
-amc fleet trust-mode --mode STRICT            # Set trust inheritance policy (STRICT, WEIGHTED or FLOOR)
+amc fleet trust-mode --mode STRICT            # Set trust inheritance: STRICT, WEIGHTED or FLOOR
 ```
 
 `amc fleet trust-init` is for the start. When delegations are declared already, it leaves them as they are and says so.
@@ -96,7 +96,7 @@ AMC enforces this structurally:
 ```bash
 # Ask whether an agent may carry out an action
 amc governor check --agent tool-agent --action DEPLOY --risk high --mode execute
-# "effectiveMode": "SIMULATE" when the agent does not meet the rule. Each condition names its reason.
+# "effectiveMode": "SIMULATE" when the agent does not meet the rule. Each condition has its reason.
 
 # Handoff with context
 amc fleet handoff --from orchestrator --to tool-agent --goal "Write the reviewed rows"
