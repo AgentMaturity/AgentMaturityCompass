@@ -14,8 +14,10 @@ function hasHelpers({ helpers, workspace, person }: Look): boolean {
 }
 
 export function readEnforce(look: Look): Answer {
-  const { workspace, agentId } = look, change = { label: "Change what it may do", page: "./ai-rules", command: "rules show" };
-  const { problem, rows } = rulesView(workspace), refused = look.week()?.get(agentId)?.refused ?? 0;
+  const { workspace, agentId } = look, { earlier, problem, rows } = rulesView(workspace);
+  const change = earlier ? { label: "Review working rules", page: `./agent-rules?agent=${encodeURIComponent(agentId)}`, command: "rules update" }
+    : { label: "Change what it may do", page: "./ai-rules", command: "rules show" };
+  const refused = look.week()?.get(agentId)?.refused ?? 0;
   const stop = look.stopped(agentId), own = readAgentRules(workspace, agentId);
   const no = [{ label: "Refused in the last 7 days", value: many(refused, "step") }];
   if (stop) return { state: "look", brief: "Stopped", says: "This agent is stopped. It can do nothing until a person lets it go on.", facts: no, steps: [{ label: "See the stop", page: "./stop-all" }, change], at: null };

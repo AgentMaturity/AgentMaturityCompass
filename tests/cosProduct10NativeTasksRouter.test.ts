@@ -7,6 +7,9 @@ import { handleStudioApiDelegation, type StudioApiAuthContext } from "../src/stu
 import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { nativeTaskInputCapabilities } from "../src/studio/nativeTaskInput.js";
 import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
+import { initWorkspace } from "../src/workspace.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { view as readRules } from "./helpers/aiRules.js";
 import { studioExtensionPaths, studioExtensionSchemas } from "../src/studio/openapiExtensions.js";
 import { NativeTaskServiceError, type NativeTaskConfiguration, type NativeTaskService, type NativeTaskView } from "../src/studio/nativeTaskTypes.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
@@ -52,7 +55,7 @@ function fakeService() {
   } satisfies NativeTaskService;
 }
 async function fixture(auth: StudioApiAuthContext | null = human) {
-  const workspace = mkdtempSync(join(tmpdir(), "amc-p10-http-")), service = fakeService();
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-p10-http-"))), service = fakeService();
   let origin = "", executionAllowed = true;
   const json = (res: ServerResponse, status: number, value: unknown) => { res.statusCode = status; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(value)); };
   const server = createServer((req, res) => {
@@ -79,7 +82,7 @@ async function fixture(auth: StudioApiAuthContext | null = human) {
     for (const [name, value] of Object.entries(overrides)) { if (value === undefined) delete headers[name]; else headers[name] = value; }
     return fetch(origin + path, { method: "POST", headers, body });
   };
-  return { origin, service, rawPost, post: (path: string, body: unknown, headers?: Record<string, string | undefined>) => rawPost(path, JSON.stringify(body), headers),
+  return { origin, workspace, service, rawPost, post: (path: string, body: unknown, headers?: Record<string, string | undefined>) => rawPost(path, JSON.stringify(body), headers),
     readOnly: () => { executionAllowed = false; } };
 }
 const start = () => ({ clientRequestId: requestId, agentId: "default", provider: "gemini-audio", model: "fixture-model", tools: "none",
@@ -276,6 +279,19 @@ describe("P10 native media HTTP admission", () => {
     expect((await f.post("/api/v1/native-tasks", start())).status).toBe(403);
     expect((await f.post(`/api/v1/native-tasks/${taskId}/turn`, { clientRequestId: requestId, expectedRevision: 1, input: start().input })).status).toBe(403);
     expect(f.service.start).not.toHaveBeenCalled(); expect(f.service.turn).not.toHaveBeenCalled();
+  });
+
+  test("the chat options and rules page describe the same earlier folder to an operator", async () => {
+    const { workspace, origin } = await fixture();
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    const read = async () => (await (await fetch(origin + "/api/v1/native-tasks/options")).json()).data;
+    const off = await read();
+    expect(off.earlier).toBe("The AI cannot use tools here.");
+    expect(await readRules(workspace)).toMatchObject({ earlier: off.earlier });
+    writeRuntimeFirewallPolicy({ workspace, mode: "warn" });
+    const on = await read();
+    expect(on).toMatchObject({ earlier: "The AI can read files only in ./workspace/. AMC only tries out file changes.", earlierPaths: true });
+    expect(await readRules(workspace)).toMatchObject({ earlier: on.earlier });
   });
 
   test("options and OpenAPI discover media without contacting a provider or inventing model support", async () => {

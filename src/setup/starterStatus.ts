@@ -4,6 +4,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { listChats } from "../session/chatRows.js";
 import { resolveLatestSession } from "../session/latestSession.js";
 import { monthLine } from "../studio/personMonth.js";
+import { chatRuleNotice } from "../rules/workingNotice.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
 import type { ChatSettings } from "./nativeChatInput.js";
@@ -52,10 +53,11 @@ function filled(reading: ChatContextReading | null): string {
 }
 
 /** Where the tools of the AI may write, and whether it can run commands. Null without tools for the folder. */
-function limits(toolset: ToolsetReadiness | null): string | null {
+function limits(toolset: ToolsetReadiness | null, earlier: boolean): string | null {
   if (toolset === null) return null;
   const where = toolset.writeScope.length === 0 ? "It may change no file" : toolset.writeScope.some(path => ["**", "./**", "**/*", "./**/*"].includes(path)) ? "It may change files in this folder" : `It may change files only in ${toolset.writeScope.join(", ")}`;
-  return `${where}. ${!toolset.shell.offered ? "It cannot run commands here." : !toolset.commandsOn ? "Commands are off in this folder." : toolset.shell.boundary === null ? "Commands run outside the fence, with all your rights." : "Commands run inside a fence of your computer."}`;
+  const commands = !toolset.shell.offered ? "It cannot run commands here." : !toolset.commandsOn ? "Commands are off in this folder." : toolset.shell.boundary === null ? "Commands run outside the fence, with all your rights." : "Commands run inside a fence of your computer.";
+  return earlier ? commands : `${where}. ${commands}`;
 }
 
 export interface ShortStatus {
@@ -71,12 +73,13 @@ export interface ShortStatus {
 export type StatusLine = { readonly say: string } | { readonly copy: string };
 
 export function shortStatus({ facts, toolset, summary, context, commands }: ShortStatus): StatusLine[] {
-  const { workspace, route, plan } = facts, may = limits(toolset), month = monthLine(workspace, terminalPerson(workspace), route);
+  const { workspace, route, plan } = facts, { earlier } = chatRuleNotice(workspace, route.guide.agentId, route.tools);
+  const may = limits(toolset, earlier !== undefined), month = monthLine(workspace, terminalPerson(workspace), route);
   return [
     { say: `AI: ${aiInWords(route)}. ${whoGetsWords(facts)}` },
     { say: `Folder: ${workspace}` },
     ...(facts.folderCopy === undefined ? [] : [{ say: inCopyWords(workspace, facts.folderCopy) }]),
-    { say: `Your yes: ${plan ?? whoSaysYes(route)}` },
+    { say: `Your yes: ${plan ?? earlier ?? whoSaysYes(route)}` },
     ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
     { say: `How full: ${filled(context)}` },
     { say: `Used: ${summary === null ? "no answer yet" : usageInWords(summary.usage, costsNothing(workspace, route))}.${month === null ? "" : ` ${month}`}` },

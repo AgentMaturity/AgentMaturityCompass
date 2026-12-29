@@ -8,6 +8,7 @@ import { endOfModel } from "../llm/companyModels.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { IN_ITS_CLOUD, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { hostOf, ownPlace, usualBase } from "../llm/workspaceAis.js";
+import { chatRuleNotice, EARLIER_FOLDER, REVIEW_IN_CHAT } from "../rules/workingNotice.js";
 import { monthLine } from "../studio/personMonth.js";
 import { copyStands } from "../toolhub/folderCopy.js";
 import { companyName } from "../you/aboutYouCompanies.js";
@@ -83,13 +84,13 @@ function helperLines({ options: { helpers } }: ChatFacts["route"]): string[] {
   return [atOnce === "1" ? `The AI may send out one helper at a time, for ${time}. It only reads.` : `The AI may send out up to ${atOnce} helpers at once, for ${time} each. They only read.`];
 }
 
-function simpleLines(facts: ChatFacts): string[] {
+function simpleLines(facts: ChatFacts, earlier?: string): string[] {
   const { workspace, route, preset, extensions, checks, plan, unconfined } = facts, { agentId } = route.guide;
   const programs = [...route.namedMcp, ...route.mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1))];
   const month = monthLine(workspace, terminalPerson(workspace), route);
   return [
     `${aiInWords(route)} · folder ${basename(workspace)}${agentId === "default" ? "" : ` · agent ${agentId}`}`,
-    whoGetsWords(facts), ...(plan !== null ? [plan] : route.provider === "stub" ? [] : [whoSaysYes(route)]),
+    whoGetsWords(facts), ...(plan !== null ? [plan] : earlier || route.provider === "stub" ? [] : [whoSaysYes(route)]),
     ...(route.onlyTools === null ? [] : [`This chat only has these tools: ${route.onlyTools.join(", ")}.`]),
     ...(unconfined ? [UNCONFINED] : []),
     ...(preset === null ? [] : [`This chat follows the signed set-up ${preset}.`]),
@@ -120,8 +121,13 @@ function endLine({ provider, model }: Pick<ChatRoute, "provider" | "model">): st
   return [`${company} ${ends < new Date().toISOString().slice(0, 10) ? "switched" : "switches"} ${model} off on ${day}. /model takes another AI.`];
 }
 
-export const factLines = (facts: ChatFacts, pro: boolean): string[] => [...(pro ? proLines(facts) : simpleLines(facts)), ...endLine(facts.route),
-  ...(facts.folderCopy === undefined ? [] : [inCopyWords(facts.workspace, facts.folderCopy)])];
+export function factLines(facts: ChatFacts, pro: boolean): string[] {
+  const { workspace, route, folderCopy } = facts;
+  const { earlier, warning } = chatRuleNotice(workspace, route.guide.agentId, route.tools);
+  return [...(pro ? proLines(facts) : simpleLines(facts, earlier)),
+    ...(earlier ? [`${EARLIER_FOLDER} ${REVIEW_IN_CHAT}`, earlier] : warning ? [warning] : []), ...endLine(route),
+    ...(folderCopy === undefined ? [] : [inCopyWords(workspace, folderCopy)])];
+}
 
 /** How to type. `newLine`: the key of this person that starts a new line, or null in a terminal that cannot redraw a line. That one has fewer keys. */
 export function keyLines(pro: boolean, newLine: string | null): string[] {

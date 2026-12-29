@@ -131,7 +131,12 @@ async function show(chat: ChatCommandView, surface: Surface): Promise<string | v
     // An agent is made on the page. A few other steps already have a command in this chat.
     const command = surface === "a4" && taken.page !== undefined ? undefined : taken.command;
     if (command === "chat") { say("You are in a chat already. Type what the AI should do."); return; }
-    if (command === "rules show") return chat.own.commands.find(one => one.name === "rules")!.run("", chat);
+    if (command === "rules show" || command === "rules update") {
+      const rules = chat.own.commands.find(one => one.name === "rules")!;
+      if (command === "rules show") return rules.run("", chat);
+      const { runNativeInteractiveCommand } = await import("../nativeInteractiveCommandAudit.js");
+      return runNativeInteractiveCommand({ workspace, command: rules.name, sessionId: chat.sessionId }, () => rules.run("update", chat));
+    }
     if (surface === "shield" && command?.endsWith("--ai <company/name>")) { say("Type /model to choose an AI for this chat, then /shield to see which tests it can take."); return; }
     if (surface === "score" && taken.page?.startsWith("./score?")) return missingRecord(chat);
     if (command === "fleet status --inventory") return allAgents(chat);

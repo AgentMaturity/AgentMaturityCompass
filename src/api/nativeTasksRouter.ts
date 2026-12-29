@@ -3,6 +3,7 @@ import { endsOf, littleRoom } from "../llm/modelAbilities.js";
 import { listedCosts } from "../llm/modelFacts.js";
 import { pricedOlderWay } from "../budgets/answerRoom.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
+import { earlierRulesHere } from "../rules/workingNotice.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -129,6 +130,7 @@ export async function handleNativeTasksRoute(
         return { ...row, ...(refused.has(row.id) && { refused: "rules" }), ...(Object.keys(costs).length > 0 && { costs }), ...(Object.keys(ends).length > 0 && { ends }), ...(row.id === "openai" && olderOnly.length > 0 && { olderOnly }) };
       });
       apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
+        ...(!configuration.demo && earlierRulesHere(context.workspace, configuration.agentId)),
         pages: pageAccess(context.workspace, actorFor(context.workspace, native, params.get("agentId"))), shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined), pdfWords: readsPdfHere() });
       return true;
     }

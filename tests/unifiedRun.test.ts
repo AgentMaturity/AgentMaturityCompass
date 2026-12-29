@@ -206,7 +206,7 @@ describe("amc run in a folder before the first grade", () => {
     expect(text).toContain("Things to set up:");
     expect(text).toContain("1. Score: Confirm the key amc trust pin-monitor");
     expect(text).toContain("2. Shield: Choose an AI amc assurance run --agent default --pack security-starter --ai <company/name>");
-    expect(text).toContain("3. Enforce: Change what it may do amc rules show");
+    expect(text).toContain("3. Enforce: Review working rules amc rules update");
     expect(text).not.toContain("grade impact");
   }, 120_000);
 

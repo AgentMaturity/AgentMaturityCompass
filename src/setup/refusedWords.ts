@@ -1,4 +1,5 @@
 import { patternWords } from "../console/assets/aiRules/patternWords.js";
+import { earlierRulesHere, REVIEW_IN_CHAT } from "../rules/workingNotice.js";
 
 const RULES = "/rules shows the rules.", HOOKS = "/hooks shows them.";
 const USED_UP: Readonly<Record<string, string>> = { WRITE_LOW: "small changes", WRITE_HIGH: "commands" };
@@ -8,7 +9,7 @@ const USED_UP: Readonly<Record<string, string>> = { WRITE_LOW: "small changes", 
  * best. `text`: what the engine wrote for the AI and for the record, which stays as it is; /show opens it.
  * The page has the same in src/console/assets/chat/workFacts.js.
  */
-export function refusedWords(text: string): string | null {
+export function refusedWords(text: string, workspace?: string): string | null {
   const reason = /^\[amc\] guard denied: ([\s\S]+)$/.exec(text)?.[1];
   if (reason === undefined) return null;
   const rule = /^[^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |\n|$)/.exec(reason)?.[1];
@@ -18,7 +19,9 @@ export function refusedWords(text: string): string | null {
   }
   if (/^[^\n]*?a command in this line is not one of the allowed commands/.test(reason)) return `Only some commands may run in this folder, and this one is not on the list. ${RULES}`;
   if (/^[^\n]*?path '[^\n]*' blocked by denylist/.test(reason)) return `This file is closed. An AI cannot open it with any tool for files. ${RULES}`;
-  if (/^[^\n]*?path '[^\n]*' not in allowlist/.test(reason)) return `This place is not open to an AI here. ${RULES}`;
+  if (/^[^\n]*?path '[^\n]*' not in allowlist/.test(reason)) {
+    return `This place is not open to an AI here. ${workspace && earlierRulesHere(workspace).earlierPaths ? REVIEW_IN_CHAT : RULES}`;
+  }
   if (/^[^\n]*?path is outside the workspace: /.test(reason)) return "This place is outside this folder. /add-dir lets the AI read one more folder.";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason)?.[1];
   if (unread !== undefined) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;

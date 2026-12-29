@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
@@ -143,6 +146,22 @@ describe("native chat recorded tool results", () => {
     expect(receipt).toContain("command");
     expect(receipt?.includes("step failed")).toBe(!fine);
     expect(JSON.parse(result.meta_json)).toMatchObject({ outcome: "ERROR", exitCode });
+  });
+
+  it("a file refused by the earlier list points to a review in the live and recorded step", async () => {
+    const { openSteps } = await import("../src/setup/nativeChatSteps.js");
+    writeRuntimeFirewallPolicy({ workspace, mode: "warn" });
+    const session = start();
+    turn(session, "[amc] guard denied: path 'notes.txt' not in allowlist", "DENIED", 1, "fs.write", JSON.stringify({ path: "notes.txt" }));
+    finish(session);
+    const lines = () => [renderNativeInteractiveToolResults(workspace, "result-session"), openSteps(workspace, "result-session", "last")];
+    for (const result of lines()) expect(result.join(" ")).toMatch(/not open.*\/rules update/);
+    const { tools } = defaultToolsConfig();
+    initToolsConfig(workspace, { tools: { ...tools, allowedTools: tools.allowedTools.filter(tool => tool.name !== "bash") } });
+    for (const result of lines()) {
+      expect(result.join(" ")).toContain("/rules shows the rules");
+      expect(result.join(" ")).not.toContain("/rules update");
+    }
   });
 
   it.each(["OK", "DENIED"] as const)("amc ask and /show use the recorded ending %s for what looks like a refusal", async outcome => {

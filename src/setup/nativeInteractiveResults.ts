@@ -173,7 +173,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       // A refusal is shown whole (UX-03): its reason, a hook's own words included, is what a person acts on.
       if (outcome === "DENIED") {
         const said = redactSecrets(text, (type) => `[REDACTED:${type}]`).redacted;
-        return `  ${chalk.red("✗")} ${head} · denied: ${short(refusedWords(said) ?? said.replace(/^\[amc\] /, ""), 2000)}`;
+        return `  ${chalk.red("✗")} ${head} · denied: ${short(refusedWords(said, workspace) ?? said.replace(/^\[amc\] /, ""), 2000)}`;
       }
       const end = ended.get(event.id);
       if (end !== undefined) return end.fine ? `  ${chalk.green("✓")} ${head} · ${end.words}${spill}` : `  ${chalk.red("✗")} ${head} · failed: exit ${String(meta.exitCode)}, and ${end.words}`;

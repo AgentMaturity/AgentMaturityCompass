@@ -151,7 +151,7 @@ export function createStepReader(workspace: string) {
         : end?.fine === true ? "done" : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? waits.has(id) ? "never-began" : "stopped" : "unknown";
       const byRule = ranByRule(text), lines = "problem" in read ? [] : linesOf(tool, byRule?.output ?? text, callArguments(workspace, call?.event));
       const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
-      const why = ending === "refused" && !open.has(id) ? refusedWords(hidden(text)) : null;
+      const why = ending === "refused" && !open.has(id) ? refusedWords(hidden(text), workspace) : null;
       const said = "problem" in read ? read.problem : why !== null ? cut(why, 2000) : (ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
         : simulated ? cut(simulatedReason(text), 240)
         : end !== null ? end.fine ? end.words : `exit ${String(row.exitCode)}, and ${end.words}`
