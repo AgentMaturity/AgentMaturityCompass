@@ -92,7 +92,8 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
 - `--image picture.png` takes a picture along, and so do `@picture.png` and `--file picture.png`.
 - `--file report.pdf` and `@report.pdf` take a PDF along, up to 7 MB. Claude, Gemini and OpenAI Responses get the whole file,
   also its author and title, and a page can cost 1,500 to 3,000 tokens. Every other AI gets its words, up to 200 pages and
-  256 KB. A program of this computer reads them: PDFKit on a Mac, `pdftotext` on Linux when it is installed.
+  256 KB. A program of this computer reads them: PDFKit on a Mac, `pdftotext` on Linux when it and `bwrap` are
+  installed.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.
 
