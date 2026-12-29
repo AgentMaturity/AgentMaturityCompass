@@ -164,14 +164,60 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("I am showing my scree
       expect(await page.locator("main [data-named]").textContent()).toBe(name);
     }, appointments()));
 
-  for (const [section, pages] of sections()) test(`chat names stay covered throughout ${section}`, () =>
+  const namedPages = new Map([
+    ["./home", [".h-chat strong"]],
+    ["./chat", [".c-list .c-open strong", ".c-head h1 span"]],
+    ["./native-tasks", [".c-list .c-open strong"]],
+    ["./agent-runs", [".r-working a bdi", ".r-pick > span > span"]],
+    ["./old-chats", [".o-list strong"]],
+    ["./skills?new=1", [".q-slip strong"]]
+  ]);
+  for (const [to, labels] of namedPages) test(`the chat name changes to [name] under the cover on ${to}`, async () => {
+    for (const covered of [false, true]) await withLook(browser, async ({ page, console: base, answers }) => {
+      const question = to === "./skills?new=1" ? name : "Check Friday.", answer = "Friday is free.";
+      const { view } = answers.chat.add([question, answer], { title: name, state: to === "./agent-runs" ? "cancel-requested" : "idle" });
+      const { taskId, agentId, revision } = view;
+      answers.instead = path => {
+        if (path === "/api/v1/runtime/now") return { status: 200, body: { ok: true,
+          data: { tasks: [{ taskId, agentId, mine: true, helpers: [] }], actions: [], complete: true } } };
+        if (path === "/api/v1/a4/options") return { status: 200, body: { ok: true, data: { workspace: { readOnly: false } } } };
+        if (path === `/api/v1/native-tasks/${taskId}/draft`) return { status: 200, body: { ok: true,
+          data: { revision, firstQuestion: question, lastAnswer: answer } } };
+        return readOld(path);
+      };
+      if (covered) await page.addInitScript(() => localStorage.setItem("amc-cover", String(Date.now() + 3_600_000)));
+      const response = await page.goto(new URL(to, base + "/").href);
+      expect(response?.ok(), to).toBe(true);
+      const check = async (selector: string) => {
+        const label = page.locator(selector);
+        await label.waitFor();
+        expect(await label.textContent(), selector).toBe(covered ? "[name]" : name);
+      };
+      for (const selector of labels) await check(selector);
+      if (covered) {
+        expect(await page.title(), to).not.toContain(name);
+        expect(await page.locator("body").innerText(), to).not.toContain(name);
+      }
+      if (to === "./skills?new=1") {
+        await page.locator(".q-slip").click();
+        await check(".q-by strong");
+      }
+      if (to === "./old-chats") {
+        await page.locator(".o-list a").click();
+        await page.locator(".o-turns").waitFor();
+        await check("main h1");
+      }
+    });
+  });
+
+  for (const [section, pages] of sections()) test(`the other pages in ${section} open`, () =>
     withLook(browser, async ({ page, console: base }) => {
       await page.addInitScript(() => localStorage.setItem("amc-cover", String(Date.now() + 3_600_000)));
       for (const { to } of pages) {
+        if (namedPages.has(to)) continue;
         const response = await page.goto(new URL(to, base + "/").href);
         expect(response?.ok(), to).toBe(true);
-        await page.locator("main .wait-note").first().waitFor({ state: "detached" });
-        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        await page.locator("main:not(:has(.boot-note, .wait-note, .w-start, #app[inert]))").filter({ hasText: /\S/ }).waitFor();
         expect(await page.title(), to).not.toContain(name);
         expect(await page.locator("body").innerText(), to).not.toContain(name);
       }
