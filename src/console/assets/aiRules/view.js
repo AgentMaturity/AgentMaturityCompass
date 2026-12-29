@@ -1,7 +1,7 @@
 // The page says what the server says. It decides nothing itself, and words from files and servers are shown as text.
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
-import { trustFirst } from "../look/parts/facts.js";
+import { back as wayBack, trustFirst } from "../look/parts/facts.js";
 import { table } from "../look/parts/table.js";
 import { account, owner, rolesOf, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
@@ -136,11 +136,17 @@ function tryIt(s) {
       ${tried.roles.length > 0 && html`<p class="pro">These roles can say yes: ${rolesOf(tried.roles)}.</p>`}`}</div>`}</section>`;
 }
 
+/** A chat sent the person here, for example to choose a check for a goal. */
+function toChat() {
+  const from = new URLSearchParams(location.search), chat = from.get("chat"), agent = from.get("agent");
+  return chat && wayBack(`./chat?${new URLSearchParams({ ...(agent && { agent }), chat })}`, "Back to the chat");
+}
+
 export function view(s) {
   const pending = waiting(s, "What an AI may do");
   if (pending) return pending;
   const { rules } = s;
-  return html`${lead("What an AI may do", "These rules count for every AI in this folder.", owner(s.me) ? "" : "Only an owner can change them.")}
+  return html`${toChat()}${lead("What an AI may do", "These rules count for every AI in this folder.", owner(s.me) ? "" : "Only an owner can change them.")}
     ${s.message && html`<p class="y-said" data-result>${s.message}</p>`}
     ${!rules && html`<p role="alert">AMC could not read the rules now. Open the page again.</p>`}
     ${rules?.problem && html`<p role="alert">${rules.problem}</p>`}
