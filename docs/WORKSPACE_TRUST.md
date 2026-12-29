@@ -54,6 +54,8 @@ Consent comes only from the operator, never from a file in the workspace:
   It then says what counts now, and what still waits for a yes of its own,
   each with its command. In a folder without AMC it sets the folder up first,
   as `amc chat` does;
+- `/trust` in a terminal chat shows what would count, asks, and records the
+  same. The next answer of that chat reads the instructions of the folder;
 - `--trust-workspace` on `agent-loop run`, `agent-loop chat`, `amc acp` and
   `native-schedule run-due|watch`; `trustWorkspace: true` in the SDK client
   options (the SDK spawns `amc acp --trust-workspace`, so the record says
