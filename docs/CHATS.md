@@ -57,7 +57,7 @@ The small arrow beside **New chat** hides the list, so the chat has the window f
 
 ## Put two chats side by side
 
-Ask several questions at once in the same folder by starting separate chats. If another program is writing records and AMC says that it sent nothing, wait and ask again. Otherwise look into the chat before you ask again.
+Ask several questions at once in the same folder by starting separate chats. If another program is writing records and AMC says that it sent nothing, wait and ask again. Otherwise your question may already have gone to the AI. Look on the page **Evidence** before you ask again.
 
 Hold Cmd on a Mac, or Ctrl elsewhere, and press a chat in the list: it opens in a new window of the Mac app, or in a new tab of your browser. The middle button of a mouse does the same, and so does **Open in a new window** in the menu of the chat. Each window carries the name of its chat. The chat that you had open stays where it is.
 
