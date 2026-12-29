@@ -337,7 +337,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     try {
       told = toldOf(sessionId ?? forkFrom);
       await learnLocalModel(cwd, guide.provider!, guide.model, guide.baseUrl ?? options.baseUrl);
-      route = readChatRoute({ workspace: cwd, options: inPlace(typed, folderCopy()), guide, own, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && !opening.copy ? undefined : saved?.servers ?? null });
+      route = readChatRoute({ workspace: cwd, options: inPlace(typed, folderCopy()), guide, own, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && (!opening.copy || saved === null) ? undefined : saved?.servers ?? null });
       if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, model: route.model, tools: route.tools, ...(opening.written && { written: true }) }, opening.instead ?? "Go on with it in the browser.");
       if (opening.browser && opening.written && forkCopy === "whole") forkCopy = "written";
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
@@ -387,8 +387,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     factLines(facts(), pro).forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     route.mcp.says.forEach(say);
     if (opening.words !== null) say(forkCopy === "written" ? `${opening.words} ${STEPS_STAY}` : opening.words);
-    else if (forkFrom !== null) say("This chat goes on here in a copy. The old chat stays as it is.");
-    if (route.thinkingNote !== undefined) say(route.thinkingNote);
+    else if (forkFrom !== null) say(`This chat goes on here in a copy. The old chat stays as it is.${forkCopy === "written" ? ` ${STEPS_STAY}` : ""}`);
+    route.aiNotes.forEach(say);
     let withoutRules = agentRulesNote(cwd, guide.agentId);
     [...withoutRules, ...startNotes(cwd, route.tools, told, options.credentialsHome)].forEach(say);
     const old = options.session ?? options.forkFrom;
@@ -406,9 +406,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       before = null; if (chatId() !== was) repeats.otherChat(); // the chat before is another one: a question that comes again stays behind
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
-    /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. `copy`: the one that the chat works in, undefined for the folder itself. */
-    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined, copy: string | undefined): void => {
-      route = readChatRoute({ workspace: cwd, options: inPlace(choices, copy), guide: ai, own, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
+    /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. `copy`: the one that the chat works in, undefined for the folder itself. `goesOn`: this chat goes on with these choices. */
+    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined, copy: string | undefined, goesOn = false): void => {
+      route = readChatRoute({ workspace: cwd, options: inPlace(choices, copy), guide: ai, own, savedTools, explicitApproval, validation, fixedTools, servers, ...(goesOn && { before: { id: chatId(), stops: route.stops } }) }); typed = choices;
     };
     /** The address and the key that the person began with. They count only for that company. */
     const placeOf = (provider: string | null | undefined) => provider === guide.provider ? { baseUrl: options.baseUrl, credential: options.credential } : { baseUrl: undefined, credential: undefined };
@@ -441,7 +441,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       say(`${kept === null ? "AMC does not know which AI this chat was begun with. It" : "This chat"} goes on with ${aiNow()}${route.tools === "workspace" ? ` and the tools for this folder. AMC ${route.approvalMode === "refuse" ? "refuses what needs a yes" : `asks ${route.approvalMode === "untrusted" ? "before everything" : "as usual"}`} here` : ""}.`);
       if (itsCopy !== undefined) say(inCopyWords(cwd, itsCopy));
       if (planMode) say(planned ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
-      route.mcp.says.forEach(say);
+      [...route.mcp.says, ...route.aiNotes].forEach(say);
       if (!told.aboutMe) say(NOT_ABOUT_ME);
       showEnd(chat.sessionId, its !== null);
     };
@@ -452,15 +452,15 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
       const found = await guideFor(choices, next.baseUrl), pageChange = forkFrom !== null && (other || found.model !== route.model) && chatBegun(cwd, forkFrom).browser;
       const copy = id === null ? null : forkFrom !== null && (typeof forkCopy === "object" || forkCopy === "written") ? forkCopy : pageChange ? "written" : chatCopyFor(cwd, id, { provider, model: found.model, tools: route.tools, ...(agree && { written: true }) });
-      if (agree !== undefined && !await agree(copy === "written")) return false;
-      choose(choices.session === undefined || id === null ? choices : { ...choices, session: undefined, forkFrom: id, asBegun: true, maxSteps: route.maxSteps, stop: route.options.stop }, found, route.tools, route.servers, folderCopy());
+      choose(choices.session === undefined || id === null ? choices : { ...choices, session: undefined, forkFrom: id, asBegun: true, maxSteps: route.maxSteps, stop: route.stops }, found, route.tools, route.servers, folderCopy(), true); const chosen = { route, typed }; ({ route, typed } = was);
+      if (agree !== undefined && !await agree(copy === "written")) return false; ({ route, typed } = chosen); // what AMC refuses comes before the question
       // With another way of asking the tool programs can stay out, or come back.
       if (JSON.stringify(was.route.mcp.kept) !== JSON.stringify(route.mcp.kept)) route.mcp.says.filter(line => !line.startsWith("This chat began")).forEach(say);
       notes.forEach(say);
       const address = other ? otherAddress(route) : null;
       if (address !== null) say(address);
       if (id !== null) { copyOf(id, was, copy!); say(`Your next question goes on ${typeof copy === "object" ? "from the short form" : `in a copy${copy === "whole" ? "" : " of the words"} of this chat${copyEnd(cwd, id)}`}. The chat until now stays as it is.`); }
-      if (route.thinkingNote !== undefined && next.model !== undefined) say(route.thinkingNote);
+      route.aiNotes.filter(note => next.model !== undefined || !was.route.aiNotes.includes(note)).forEach(say);
       return true;
     };
     /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
@@ -469,7 +469,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const from = next.chat === null ? folderCopy() : undefined, to = place !== true ? place : from !== undefined && copyStands(cwd, from) ? from : undefined, left = to === undefined ? from : undefined, was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools, ...(next.copy === "written" && { written: true }) }) : null;
       const goOnInCopy = () => { if (sessionId !== null && copy !== null && forkFrom === null) copyOf(sessionId, was, copy); };
       if (next.servers !== undefined) {
-        choose({ ...typed, mcp: typed.mcp === false ? undefined : typed.mcp }, route.guide, route.tools, next.servers, folderCopy());
+        choose({ ...typed, mcp: typed.mcp === false ? undefined : typed.mcp }, route.guide, route.tools, next.servers, folderCopy(), true);
         if (JSON.stringify(was.route.mcp.kept) !== JSON.stringify(route.mcp.kept)) goOnInCopy();
       }
       if (next.plan !== undefined) planMode = next.plan;

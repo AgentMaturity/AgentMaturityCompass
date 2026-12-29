@@ -13,8 +13,10 @@ import { mcpWordsInChat } from "../mcp/mcpNeeds.js";
 import { McpKeptOff, mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { chatApprovalMode, chatCommandLimits, chatDefaults, chatHelpers, chatRoom, chatSummary, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
-import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
+import { renderNativeGuideCommand, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
+import { costsNothing } from "./starterWords.js";
+import { knowsPrice } from "../settings/chat/limits.js";
 import { assertMonth, monthStop, withMonth } from "../studio/personMonth.js";
 import { littleRoom } from "../llm/modelAbilities.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
@@ -57,7 +59,10 @@ export interface ChatRoute {
   readonly sees: boolean;
   /** Words for the person about this choice. */
   readonly notes: readonly string[];
-  readonly thinkingNote: string | undefined;
+  /** What of the choices for this chat does not count with this AI. */
+  readonly aiNotes: readonly string[];
+  /** Every limit of this chat, also one in dollars that does not count while its AI costs nothing. With a paid one it counts again. */
+  readonly stops: readonly string[] | undefined;
   /** The switches for each question, without those of `mcp`. */
   readonly args: readonly string[];
   /** The same with other limits (`--stop`): what is left of the person's month can be less. */
@@ -76,6 +81,8 @@ export interface ChatRouteInput {
   readonly savedTools: string | undefined;
   /** Explicit limits override the copied chat and the person's usual stops. */
   readonly own?: Pick<NativeChatOptions, "stop" | "maxSteps">;
+  /** An open chat that goes on with other choices: its number, null before its first answer, and its limits (`ChatRoute`). */
+  readonly before?: Pick<ChatRoute, "stops"> & { readonly id: string | null };
   /** What the person typed beside a mode, before the preset's values came in: refused there, a preset's is replaced. One object
    *  for the whole chat: a later read knows by it that the chat is open. */
   readonly explicitApproval: { readonly tools: string | undefined; readonly risk: string | undefined };
@@ -104,6 +111,32 @@ export function stopsThisMonth(workspace: string, { options, provider, model }: 
 /** The chats that have a route. They are open, so there a sentence names `/mcp` and not the command of the terminal. */
 const openChats = new WeakSet<ChatRouteInput["explicitApproval"]>();
 
+const inDollars = (condition: string): boolean => condition.startsWith("max-cost-usd:");
+
+/** The command for a copy of this chat that begins like a new one with this AI. Tools that the chat does not have stay away. */
+function freshCopy({ workspace, options, guide, savedTools }: ChatRouteInput, id: string): string {
+  const flags = [["--ai", `${guide.provider}/${guide.model}`], ["--agent", options.agentId], ["--tools", (options.tools ?? savedTools) === "none" ? "none" : undefined], ["--only-tools", options.onlyTools],
+    ["--base-url", options.baseUrl], ["--credential", options.credential], ["--credentials-file", options.credentialsFile], ["--credentials-home", options.credentialsHome]] as const;
+  return renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "chat", "--fork-from", id, ...flags.flatMap(([flag, value]) => value === undefined ? [] : [flag, value])] });
+}
+
+/**
+ * Which of these limits count. One in dollars needs an AI whose price AMC knows. An AI that costs nothing answers without it,
+ * and `note` says so. When a chat goes on with any other one, nothing goes out before the person chose. A new chat, and a limit
+ * that is typed with the AI at the start, stay as they are.
+ */
+function limitsThatCount(input: ChatRouteInput, stop: readonly string[] | undefined): Pick<ChatRoute, "stops"> & { readonly stop: readonly string[] | undefined; readonly note?: string } {
+  const { workspace, options, guide, own, before } = input, provider = guide.provider!, model = guide.model!, open = openChats.has(input.explicitApproval);
+  const id = options.session ?? (before === undefined ? options.forkFrom : before.id), dollars = stop?.find(inDollars) ?? (id ? before?.stops?.find(inDollars) : undefined);
+  if (dollars === undefined || knowsPrice({ provider, model }) || (!open && (!id || own?.stop?.some(inDollars)))) return { stop, stops: stop };
+  const usd = dollars.slice(dollars.indexOf(":") + 1), limit = `your limit of ${usd} dollar${usd === "1" ? "" : "s"}`, others = stop?.filter(one => !inDollars(one)) ?? [];
+  const free = provider === "stub" ? "Made-up answers cost nothing" : costsNothing(workspace, { provider, model, guide }) ? "This AI runs on this computer and costs nothing" : null;
+  if (free !== null) return { stop: others, stops: [dollars, ...others], note: `${free}, so ${limit} does not count here.` };
+  if (!id || options.session !== undefined) return { stop, stops: stop };
+  const [another, then] = open ? ["/model", ". Type /exit and then"] : ["--ai", ""];
+  throw new Error(`AMC knows no price for this AI, so it cannot keep ${limit}. Nothing was sent to it. Choose another AI with ${another}, or go on in a copy without the limits of this chat${then}:\n  ${freshCopy(input, id)}`);
+}
+
 /** Reads the route, or throws with the words that the person sees. */
 export function readChatRoute(input: ChatRouteInput): ChatRoute {
   const { workspace, guide, validation, explicitApproval } = input, provider = guide.provider!, model = guide.model!, notes: string[] = [];
@@ -119,7 +152,10 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if (!typedStops.ok) throw new Error(typedStops.reason);
   const ai = { provider, model: guide.model, tools, agentId: guide.agentId }, usual = usualThinking(workspace, input.options, ai);
   const commands = chatCommandLimits(workspace, input.options.asBegun ? input.options : { ...input.options, forkFrom: undefined });
-  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...commands, ...usualLimits(workspace, start, { ...ai, workspace }, copy === undefined ? undefined : input.options.stop) };
+  // A limit in dollars that was typed with --set began this chat, so it stands in `before`. Here it would only refuse an AI without a price.
+  const set = input.before?.id && !knowsPrice({ provider, model }) ? start.set?.filter(one => one.split("=")[0]!.trim() !== "chat.stop-usd") : start.set;
+  const limits = usualLimits(workspace, { ...start, set }, { ...ai, workspace }, copy === undefined ? undefined : input.options.stop), { stop, stops, note } = limitsThatCount(input, limits.stop);
+  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...commands, ...limits, stop };
   const helped = chatHelpers(workspace, input.options, tools);
   if (helped.note !== undefined) notes.push(helped.note);
   const little = littleRoom(provider, model);
@@ -202,9 +238,9 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, commandMinutes: options.commandMinutes, commandOutputKb: options.commandOutputKb, cacheRetention: options.cacheRetention,
     maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience, thinkingSummary: options.thinkingSummary, helpers: options.helpers, ...fineFlags(options),
     contextWindow: options.contextWindow, compactThreshold: options.compactThreshold, keepRecentSteps: options.keepRecentSteps,
-    autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined,
+    autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: stops?.length ? stops.join(" ") : undefined,
     servers: mcp.kept.length === 0 ? undefined : mcp.kept
   }).filter(([, value]) => value !== undefined)) as ChatSettings;
   openChats.add(explicitApproval);
-  return { options, guide, goesTo: to.baseUrl, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args: argsWith(options.stop), argsWith, validationArgs, settings };
+  return { options, guide, goesTo: to.baseUrl, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, aiNotes: [note, usual.note].filter(line => line !== undefined), stops, args: argsWith(options.stop), argsWith, validationArgs, settings };
 }
