@@ -100,7 +100,7 @@ export function shortStatus(status: ShortStatus): StatusLine[] {
     ...(facts.folderCopy === undefined ? [] : [{ say: inCopyWords(workspace, facts.folderCopy) }]),
     { say: `Your yes: ${plan ?? earlier ?? whoSaysYes(route)}` },
     ...(may === null ? [] : [{ say: `Limits: ${may}` }]),
-    ...chatLimitLines(route).map(say => ({ say })),
+    ...chatLimitLines(route, true).map(say => ({ say })),
     { say: `How full: ${filled(status)}` },
     { say: `Used: ${summary === null ? "no answer yet" : usageInWords(summary.usage, costsNothing(workspace, route))}.${month === null ? "" : ` ${month}`}` },
     ...(commands === null ? [{ say: "Nothing is recorded yet. The record begins with your first question." }]

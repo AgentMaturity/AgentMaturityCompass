@@ -208,8 +208,22 @@ describe("amc chat", () => {
       ["denials:1", "max-tokens:3130", "max-turns:9", "uncounted:about"], ["denials:1", "max-tokens:10000", "uncounted:about"]
     ]);
     expect(talked.said.match(/Limits per question: 1 step\./g)).toHaveLength(2);
-    expect(talked.said.match(/max-tokens:3130/g)).toHaveLength(2);
+    // The short /status says it in words, and /status all keeps the names that --stop takes.
+    expect(talked.said.match(/This chat stops at 3,130 tokens or 9 questions\. An answer stops after 1 refusal\./g)).toHaveLength(1);
+    expect(talked.said.match(/max-tokens:3130/g)).toHaveLength(1);
     expect(talked.said.match(/Limits per command: 2 minutes, 32 KB of output\./g)).toHaveLength(2);
+  }, 60_000);
+
+  test.each([
+    [["max-cost-usd:2", "max-tokens:9000", "max-turns:7", "timeout-ms:90000", "repeated-calls:3", "denials:2", "malformed-responses:2"],
+      ["This chat stops at 2 dollars, 9,000 tokens or 7 questions.", "An answer stops after 90 seconds, 3 equal steps, 2 refusals or 2 steps that AMC cannot read."]],
+    [["max-turns:1", "malformed-responses:1"], ["This chat stops at 1 question.", "An answer stops after 1 step that AMC cannot read."]],
+    [["max-cost-usd:0.123456"], ["This chat stops at 0.123456 dollars."]],
+    [["timeout-ms:1500"], ["An answer stops after 1.5 seconds."]]
+  ])("/status says the limits %j in words", async (stop, words) => {
+    const { lines, problems } = await talk(runNativeInteractiveSession, at, ["/status", "/status all"], { ...CLAUDE, model: "claude-haiku-5-5", stop });
+    expect(problems).toEqual([]);
+    expect(lines.filter(line => /stops a|max-|timeout-/.test(line))).toEqual([...words, `Run limits: ${stop.join(", ")}.`]);
   }, 60_000);
 
   test("a first question that does not fit blames AMC's own words only in a new chat, and the old answers in a copy", async () => {

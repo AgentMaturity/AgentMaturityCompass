@@ -4,7 +4,7 @@ import { join } from "node:path";
 import chalk from "chalk";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
+import { createChatDisplay, RUN_LIMIT } from "../src/setup/nativeChatDisplay.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings } from "../src/setup/nativeChatInput.js";
 import { chatUsageTotals, renderExitSummary, renderTurnFooter } from "../src/setup/nativeChatSummary.js";
 import { renderMarkdown, wrapLine } from "../src/utils/terminalMarkdown.js";
@@ -73,6 +73,7 @@ describe("chat display of a turn child's stderr", () => {
   it("renders the streamed reply as Markdown, in any chunking, and drops the child's setup lines", () => {
     const reply = "# Plan\n\n- first `item`\n1. step one\n\n```ts\nconst x = 1;\n```\nDone **now**.";
     const stream = ["turn 1 started\n", "  step 1.1 → model\n", "tool writes are scoped to: ./**\n", "action policy: signed\n",
+      "run limits: max-cost-usd:2, max-turns:7; a breach ends the run with a signed limit cause, and a stopped or failed request counts by an estimate\n",
       "File tools are limited by AMC's signed policy, not by the operating system; shell commands run inside the macos-seatbelt sandbox.\n",
       HEADER, reply, END, "  step 1.1 context: prompt 1200 tokens of 200000 (1%)\n", "turn 1 ended: complete\n"].join("");
     for (const size of [1, 3, 7, stream.length]) {
@@ -223,6 +224,15 @@ describe("chat display of a turn child's stderr", () => {
     expect(out()).toContain("AMC made the older part shorter and asks again.");
     expect(out()).toContain("Older pictures left the memory of the AI");
     expect(out() + err()).not.toMatch(/automatic compaction|declared tokens/);
+  });
+
+  it.each([
+    ["max-tokens:3000", "max-tokens:6000", "This chat went past 3,000 tokens"], ["max-cost-usd:1 (about: a stopped or failed request counts by an estimate)", "max-cost-usd:2", "This chat went past 1 dollar"],
+    ["max-turns:7", "max-turns:14", "This chat reached 7 questions"], ["timeout-ms:90000", "timeout-ms:180000", "This answer reached 90 seconds"]
+  ])("says in one sentence that the limit %s is reached, and how the chat goes on", (limit, more, words) => {
+    const { view, out, err } = display(null), about = limit.includes("about") ? " A request that was stopped or failed counts by an estimate." : "";
+    view.child(`Run limit reached: ${limit}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. To go on, use the session again with a larger limit: --session s-1 --stop ${more}\n`);
+    expect([out(), err(), view.failure()]).toEqual([`${words}, the limit that it has.${about} To go on with it, type /exit, and then this:\n  amc chat --session s-1 --stop ${more}\n`, "", RUN_LIMIT]);
   });
 
   it("shows a reply that imitates the end of the preview and AMC's own lines as model text, changing nothing", () => {
