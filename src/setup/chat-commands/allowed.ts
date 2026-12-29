@@ -11,7 +11,7 @@ export const allowed: ChatCommand = {
   pro: true,
   group: "ai",
   words: "[end 1]",
-  description: "See what runs without a question",
+  description: "What needs no question, and until when",
   changes: true,
   async run(words, { workspace, sessionId, copyWaits, say, log }) {
     const [verb, number, ...more] = words.trim().split(/\s+/);
@@ -33,6 +33,8 @@ export const allowed: ChatCommand = {
       say(`   ${escapeTerminalControls(record.givenBy.username)} allowed it at ${clock(Date.parse(record.from))}. It ends with the chat, or at ${clock(Date.parse(record.until))}.`);
     });
     if (steps.some(({ record }) => record.covers === "commands")) say("A command that deletes, moves or sends still asks, also as one of several in a line.");
+    say("It ends sooner when the rules of this folder change, or when the AI reads a text from the web.");
+    say("A copy of this chat asks again. /fork, /rewind, /model and /effort make one.");
     say("/allowed end 1 asks again before the first one.");
   }
 };

@@ -10,6 +10,8 @@ import { randomUUID } from "node:crypto";
 import { AFTER_YES } from "../../enforce/ownChatInput.js";
 import { readChatCommand, readShellCommand } from "../../enforce/shellCommandJudge.js";
 import { secretKinds } from "../../evidence/secretKinds.js";
+import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
+import { readNativeSessionEvents } from "../../session/readNativeSessionEvents.js";
 import { publishSignedRecord } from "../../governor/boundRecords.js";
 import { nativeShellReadiness } from "../../sandbox/nativeShellGate.js";
 import { callMatchesRequest, describeReportedCall, type ReportedCall } from "../../setup/nativeApprovalPreview.js";
@@ -247,9 +249,39 @@ function readingEndedYes(workspace: string, request: ApprovalRequestRecord, aske
   } catch { return false; }
 }
 
+const RULES_CHANGED = "The rules of this folder changed, so AMC asks again.", NEW_CHAT = "The new chat asks again.";
+/** The chat that this one goes on from, as a copy or from a short form, or null. */
+function chatBefore(workspace: string, sessionId: string): string | null {
+  for (const row of readNativeSessionEvents(workspace, sessionId)) {
+    if (row.event_type !== "session/open" && row.event_type !== "audit") continue;
+    const { parentSession, auditType, parentSessionId } = JSON.parse(evidenceWithOpenedMetadata(workspace, row).meta_json) as { parentSession?: { sessionId?: unknown }; auditType?: unknown; parentSessionId?: unknown };
+    const before = auditType === "HANDOFF_NOTE_ATTACHED" ? parentSessionId : parentSession?.sessionId;
+    if (typeof before === "string") return before;
+  }
+  return null;
+}
+/** The question that said why a yes is over, by the number of the yes. ponytail: in memory, so another start of AMC says it once more. */
+const saidAt = new Map<string, string>();
+/** A yes would cover this step, but the rules changed since then, or it stayed in the chat before this copy. The first question after such an end says so, and no other one. */
+function endedQuietly(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): string | null {
+  try {
+    if (listStandingYes(workspace).length === 0) return null;
+    const rulesSha256 = rulesFingerprint(workspace, request.agentId);
+    const wouldHold = (record: StandingYes): boolean => voteBeforeReading(workspace, { ...record, rulesSha256 }, request) !== null && refusalOf(record.covers, workspace, request, asked, record.givenBy) === null;
+    const here = yesesFor(workspace, request, asked).find((record) => record.rulesSha256 !== rulesSha256 && wouldHold(record)), before = here === undefined ? chatBefore(workspace, asked.sessionId) : null;
+    const over = here ?? (before === null ? undefined : yesesFor(workspace, request, { ...asked, sessionId: before }).find(wouldHold));
+    if (over === undefined) return null;
+    const first = saidAt.get(over.standingId + asked.sessionId) ?? request.approvalRequestId;
+    saidAt.set(over.standingId + asked.sessionId, first);
+    return first !== request.approvalRequestId ? null : here === undefined ? NEW_CHAT : RULES_CHANGED;
+  } catch { return null; }
+}
+
 /** Why AMC asks about this step although a person said yes for the whole chat, in words. Null: no such yes is in question. */
 export function whyAgain(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): string | null {
   if (readingEndedYes(workspace, request, asked)) return AFTER_YES;
+  const ended = endedQuietly(workspace, request, asked);
+  if (ended !== null) return ended;
   if (request.toolName !== "bash") return null;
   try {
     const held = standingYesNow(workspace, asked.sessionId).find(({ record }) => record.covers === "commands" && record.agentId === request.agentId);
