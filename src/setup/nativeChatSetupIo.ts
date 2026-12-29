@@ -7,13 +7,14 @@ import type { LocalCredentialsService } from "../credentials/localCredentialsSer
 import { resolveAgentId } from "../fleet/paths.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
-import { usualBase } from "../llm/workspaceAis.js";
+import { placeOf, usualBase } from "../llm/workspaceAis.js";
 import { chatStartOf } from "../studio/chatStart.js";
 import { goesAroundProxy } from "../studio/firmProxy.js";
 import { aiName } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { inspectNativeFirstUse, renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
 import { workspaceModelFamilies, type ChatSetupDeps, type UsualAi } from "./nativeChatSetup.js";
+import { addressesOf, noteAddress } from "./starterAddresses.js";
 import { chooseAi, rowPicker } from "./starterAi.js";
 import { plainLines } from "./terminalChoices.js";
 import { wrapLine } from "../utils/terminalMarkdown.js";
@@ -82,8 +83,11 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
             return true;
           }
         }, options.provider, options.baseUrl, asks);
-        if (chosen !== null && chosen !== "type" && chosen.baseUrl !== undefined && chosen.baseUrl !== usualBase(chosen.provider))
-          log(`To keep this address for the folder, type once: ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "models", "address", chosen.provider, chosen.baseUrl, "--yes"] })}`);
+        const at = chosen === null || chosen === "type" ? undefined : chosen.baseUrl ?? placeOf(workspace, chosen.provider)?.baseUrl, person = terminalPerson(workspace);
+        const known = addressesOf(person).some(({ baseUrl }) => baseUrl === at);
+        if (chosen !== null && chosen !== "type" && at !== undefined && at !== usualBase(chosen.provider) && chosen.model !== undefined) noteAddress(workspace, person, { provider: chosen.provider, baseUrl: at, model: chosen.model });
+        if (chosen !== null && chosen !== "type" && chosen.baseUrl !== undefined && !known && chosen.baseUrl !== usualBase(chosen.provider))
+          log(`AMC offers this address again in a terminal. For the page too, type once: ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "models", "address", chosen.provider, chosen.baseUrl, "--yes"] })}`);
         return chosen;
       } catch { return "type"; } // the questions for the names say what is wrong with this folder or this file
       finally { await store?.close(); }

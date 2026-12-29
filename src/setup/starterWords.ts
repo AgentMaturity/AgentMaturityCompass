@@ -55,7 +55,7 @@ export const costsNothing = (workspace: string, route: Pick<ChatRoute, "provider
 export function whoGetsWords({ workspace, route }: Pick<ChatFacts, "workspace" | "route">): string {
   if (route.provider === "stub") return "No AI runs. AMC repeats your words, so that you can look around. /model connects an AI.";
   const { here, host, otherAddress } = answersWhere(workspace, route), company = companyName(route.provider);
-  if (here) return `Your words go to ${company} on this computer. ${IN_ITS_CLOUD.test(route.model) ? `${company} sends them on into its cloud, which can cost money.` : "An AI that runs here costs nothing."}`;
+  if (here) return `Your words go to ${company} on this computer${otherAddress ? `, at ${host}` : ""}. ${IN_ITS_CLOUD.test(route.model) ? `${company} sends them on into its cloud, which can cost money.` : "An AI that runs here costs nothing."}`;
   return otherAddress ? `Your words go to ${host}. It can cost money there.` : `Your words go to ${company}, and ${company} may charge you.`;
 }
 

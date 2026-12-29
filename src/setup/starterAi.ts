@@ -2,6 +2,7 @@
  * `amc` and `amc chat` without the name of an AI: the AI of the last chat here, else a list of what can answer now. AMC looks only at the programs on this computer by
  * itself. It asks a company for its AIs after the person chose this company, and never a company whose key it lacks.
  */
+import { basename } from "node:path";
 import inquirer from "inquirer";
 import { AI_COMPANIES, type AiCompanyId } from "../llm/aiCompanies.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
@@ -17,6 +18,7 @@ import { terminalPerson } from "../you/aboutYouPerson.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
 import { listChats } from "./nativeInteractiveNavigation.js";
+import { addressesOf } from "./starterAddresses.js";
 
 export interface ChosenAi {
   readonly provider: string;
@@ -26,7 +28,7 @@ export interface ChosenAi {
   readonly baseUrl?: string;
 }
 type Local = (typeof STUDIO_LOCAL_PROVIDERS)[number];
-type Found = Pick<MyAis, "name" | "models"> & { readonly provider: Local; readonly baseUrl?: string };
+type Found = Pick<MyAis, "name" | "models"> & { readonly provider: Local; readonly baseUrl?: string; /** The folder where the person used this address; "" for one with the name of this folder. */ readonly folder?: string | undefined };
 
 interface Row<T> { readonly name: string; readonly value: T }
 export interface StarterAsk {
@@ -82,8 +84,8 @@ export async function readyAi(workspace: string): Promise<ReadyAi | null> {
   } catch { return null; }
 }
 
-const modelRows = ({ provider, name, models, baseUrl }: Found): Row<ChosenAi>[] => models.map(({ id, leaves }) =>
-  ({ name: `${id} · ${name}${baseUrl === undefined ? "" : ` at ${hostOf({ baseUrl })}`} · ${whereItRuns(leaves, name)}`, value: { provider, model: id, ...(baseUrl === undefined ? {} : { baseUrl }) } }));
+const modelRows = ({ provider, name, models, baseUrl, folder }: Found): Row<ChosenAi>[] => models.map(({ id, leaves }) =>
+  ({ name: `${id} · ${name}${baseUrl === undefined ? "" : ` at ${hostOf({ baseUrl })}`}${folder === undefined ? "" : folder === "" ? ", as last time" : `, as in the folder ${folder}`} · ${whereItRuns(leaves, name)}`, value: { provider, model: id, ...(baseUrl === undefined ? {} : { baseUrl }) } }));
 
 /** An address as people copy it from their program: with or without http://, with "localhost", with /v1 at the end. */
 const asAddress = (typed: string): string => typed.trim().replace(/^(?![a-z]+:\/\/)/i, "http://").replace(/^http:\/\/localhost(?=[:/]|$)/i, "http://127.0.0.1");
@@ -125,21 +127,34 @@ async function newKey(ask: StarterAsk, without: readonly AiCompanyId[]): Promise
   return await ask.keepKey(placeOf(ask.workspace, taken.id)!.keyName!) ? ofCompany(taken.id, ask) : null;
 }
 
-/** The AI of the newest chat here, when it is a real one and the rules allow it. `at`: it was asked at another address than the one that counts now. */
-function lastAi({ workspace, agentId }: StarterAsk, refused: ReadonlySet<string>): { readonly ai: { readonly provider: string; readonly model: string }; readonly at?: string } | null {
+/** `at`: it was asked at another address than the one that counts now. `folder`: where the person used that address, as in {@link Found}. */
+interface LastAi { readonly ai: { readonly provider: string; readonly model: string }; readonly at?: string; readonly folder?: string }
+
+/** The AI that the last new chat here began with, when it is a real one and the rules allow it. Another AI that a person took in a chat counts for that chat. */
+function lastAi({ workspace, agentId }: StarterAsk, refused: ReadonlySet<string>): LastAi | null {
   try {
-    const last = listChats(workspace, agentId).find(({ ai }) => ai !== null);
+    const last = listChats(workspace, agentId).map(({ ai, address, begun = { at: 0, ai, address } }) => ({ address: begun.address, ai: begun.ai ?? null, at: begun.at }))
+      .filter(({ ai }) => ai !== null).sort((one, other) => other.at - one.at)[0];
     if (last === undefined || last.ai === null || last.ai.provider === "stub" || refused.has(last.ai.provider)) return null;
     const now = last.address === undefined ? null : placeOf(workspace, last.ai.provider);
     return last.address === undefined || (now !== null && hostOf(now) === hostOf({ baseUrl: last.address })) ? { ai: last.ai } : { ai: last.ai, at: last.address };
   } catch { return null; }
 }
 
+/** The AI at the address on this computer that the person used last in another folder. An address that counts in this folder comes before it. */
+function lastElsewhere({ workspace }: StarterAsk, local: readonly Local[]): LastAi | null {
+  try {
+    const [used] = addressesOf(terminalPerson(workspace));
+    return used === undefined || !local.includes(used.provider) || placeOf(workspace, used.provider)?.baseUrl !== usualBase(used.provider) ? null
+      : { ai: { provider: used.provider, model: used.model }, at: used.baseUrl, folder: used.folder === basename(workspace) ? "" : escapeTerminalControls(used.folder) };
+  } catch { return null; }
+}
+
 /**
- * The program of the last chat at that other address, its AI of then first. A person presses it: an address out of a record is never taken by itself.
+ * The program of the last chat at that other address, its AI of then first.
  * Null, with the command said: that address is not on this computer, so AMC does not ask there before the person says so.
  */
-async function lastPlace({ workspace, log }: StarterAsk, last: ReturnType<typeof lastAi>, local: readonly Local[]): Promise<readonly Found[] | null> {
+async function lastPlace({ workspace, log }: StarterAsk, last: LastAi | null, local: readonly Local[]): Promise<readonly Found[] | null> {
   if (last?.at === undefined) return [];
   const { ai, at } = last, provider = local.find(id => id === ai.provider);
   if (provider === undefined || !isLoopbackHttp(new URL(at))) {
@@ -148,7 +163,7 @@ async function lastPlace({ workspace, log }: StarterAsk, last: ReturnType<typeof
     return null;
   }
   const first = ({ id }: { readonly id: string }): number => id === ai.model ? 0 : 1;
-  return (await aisHere(workspace, [provider], at)).map(found => ({ ...found, models: [...found.models].sort((one, other) => first(one) - first(other)) }));
+  return (await aisHere(workspace, [provider], at)).map(found => ({ ...found, folder: last.folder, models: [...found.models].sort((one, other) => first(one) - first(other)) }));
 }
 
 async function fromAddress(ask: StarterAsk, local: readonly Local[]): Promise<ChosenAi | null> {
@@ -182,12 +197,15 @@ export async function chooseAi(ask: StarterAsk, company?: string, address?: stri
     ask.log("Does it run already? Then name the AI too, for example: --ai lmstudio/<model>");
     return null;
   }
-  const allowed = AI_COMPANIES.filter(({ id }) => !refused.has(id)), last = lastAi(ask, refused);
+  const allowed = AI_COMPANIES.filter(({ id }) => !refused.has(id)), last = lastAi(ask, refused) ?? lastElsewhere(ask, local);
   const [there, usual] = await Promise.all([lastPlace(ask, last, local), aisHere(ask.workspace, local)]), here = [...there ?? [], ...usual];
-  if (!asks && last !== null && last.at === undefined && (here.some(({ provider, models }) => provider === last.ai.provider && models.some(({ id }) => id === last.ai.model)) || allowed.some(({ id }) => id === last.ai.provider && hasKey(id)))) return last.ai;
+  // An address out of a record counts by itself only when this person used it on this computer. One of another folder is always asked.
+  const mine = last !== null && last.folder === undefined && (last.at === undefined || addressesOf(terminalPerson(ask.workspace)).some(({ provider, baseUrl }) => provider === last.ai.provider && baseUrl === last.at));
+  if (!asks && mine && here.some(({ provider, baseUrl, models }) => provider === last.ai.provider && baseUrl === last.at && models.some(({ id }) => id === last.ai.model))) return last.at === undefined ? last.ai : { ...last.ai, baseUrl: last.at };
+  if (!asks && mine && last.at === undefined && allowed.some(({ id }) => id === last.ai.provider && hasKey(id))) return last.ai;
   sayClosed();
   const quiet = there === null || (last?.at === undefined ? usual : there).some(({ provider }) => provider === last?.ai.provider) ? undefined : local.find(id => id === last?.ai.provider);
-  if (last !== null && quiet !== undefined) ask.log(`${escapeTerminalControls(last.ai.model)} answered in your last chat here, but not now. Start ${aiName(quiet)}${last.at === undefined ? "" : ` at ${hostOf({ baseUrl: last.at })}`} and try again, or choose another AI.`);
+  if (last !== null && quiet !== undefined) ask.log(`${escapeTerminalControls(last.ai.model)} answered in your last chat${last.folder === undefined ? " here" : last.folder === "" ? "" : ` in the folder ${last.folder}`}, but not now. Start ${aiName(quiet)}${last.at === undefined ? "" : ` at ${hostOf({ baseUrl: last.at })}`} and try again, or choose another AI.`);
   else if (here.length === 0) ask.log("AMC finds no AI on this computer now. Ollama and LM Studio are free programs that run one here.");
   for (;;) {
     const keyed = allowed.filter(({ id }) => hasKey(id)), keyless = allowed.filter(({ id }) => !hasKey(id)).map(({ id }) => id);
