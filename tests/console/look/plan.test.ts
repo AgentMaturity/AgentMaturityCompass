@@ -166,7 +166,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     refusing(sent, page);
     await title(page, "Who says yes?");
     const people = box(page).locator(".a4-people li");
-    expect(await people.count()).toBe(2);
+    await expect.poll(() => people.count()).toBe(2);
     expect(await box(page).innerText()).toContain("Add who may decide on this plan.");
     expect(await box(page).getByLabel("Their user name").isVisible()).toBe(false);
     await picture(page, "plan-people-1440-dark");
