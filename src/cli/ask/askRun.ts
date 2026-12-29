@@ -223,7 +223,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const { flags } = usualThinking(folder, chosen, which), limits = usualLimits(folder, chosen, which), maxTokens = chatRoom(folder, agentId, ai, { ...flags, ...chosen });
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
-        flags, ...(images.length === 0 ? {} : { images }) });
+        flags: { ...flags, ...limits }, ...(images.length === 0 ? {} : { images }) });
       result = end;
       if (opts.json) host.write(askJson(ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
       if (problem !== null) host.error(problem);

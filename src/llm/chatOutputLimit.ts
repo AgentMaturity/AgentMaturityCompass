@@ -50,7 +50,7 @@ export function chatMaxTokens(provider: string, model: string | null, place?: An
   if (provider === "ondevice") return 1024;
   if (provider === "stub") return STAND_IN_TOKENS;
   if (model === null) return UNKNOWN_MODEL_TOKENS;
-  const said = abilitiesOf(provider, model), part = said?.reads ? Math.floor(said.reads / (CUT_THE_ANSWER.includes(provider) ? 2 : 4)) : Infinity;
+  const said = abilitiesOf(provider, model), part = said?.reads ? Math.max(1, Math.floor(said.reads / (CUT_THE_ANSWER.includes(provider) ? 2 : 4))) : Infinity;
   const longest = Math.min(said?.longest ?? lookupModelPrice(model)?.maxOutputTokens ?? byName(provider, model), part);
   const folder = place === undefined ? Infinity : roomInFolder(place.workspace, place.agentId, { provider, model }, USUAL_TOKENS);
   const chosen = hasOwnLength(provider) ? undefined : CHOSEN_TOKENS[String(place?.length)];
