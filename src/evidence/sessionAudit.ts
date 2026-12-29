@@ -221,7 +221,7 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
     else rows.push(row);
   }
   // The agent argument only decides `canResume`, which this list does not show; agents are filtered per request.
-  const readable: AuditSession[] = summarizeNativeSessions(workspace, "", history).filter((summary) => summary.source === "native").map((summary) => {
+  const readable: AuditSession[] = summarizeNativeSessions(workspace, "", history, { tests: true }).filter((summary) => summary.source === "native").map((summary) => {
     const rows = rowsBy.get(summary.sessionId) ?? [];
     const actions = actionsOf(workspace, summary.agentId, rows);
     const hooks = projectHookRuns(rows);
