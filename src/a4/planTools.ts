@@ -1,7 +1,7 @@
 /**
  * The tools that the finished Setup of an agent names. They are the most that a run of this agent gets, whoever starts it and from where:
  * `agentToolset` takes every other tool away, and Studio and the terminal say so before a chat begins. The signed list of the folder counts
- * as well, so a plan only takes away. The plan is read from its signed chain. One that does not check out gives no answer, and nothing starts.
+ * as well, so a plan only takes away. The plan is read from its signed chain. One that does not check out gives no answer, and no tool starts.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -41,6 +41,7 @@ function toolsOf(setup: string): readonly string[] | null {
 export function planTools(workspace: string, agentId: string): readonly string[] | null {
   if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) return null;
   const ledger = openLedger(workspace, { readonly: true });
+  let read = "";
   try {
     const { db } = ledger;
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'a4_transitions'").get()) return null;
@@ -50,6 +51,7 @@ export function planTools(workspace: string, agentId: string): readonly string[]
         UNION SELECT project_id FROM a4_transitions WHERE seq = 0 AND json_extract(body_json, '$.agentId') = @agentId)
         ORDER BY (SELECT MIN(ts) FROM a4_transitions WHERE project_id = id) DESC`).all({ agentId }) as Array<{ id: string }>;
       for (const { id } of mine) {
+        read = id;
         readA4Store(ledger).snapshot(id);
         const events = setupEvents(db, id), setup = finishedSetup(events) ?? events.filter(({ kind }) => kind === "STEP").at(-1)?.setup;
         if (setup) return toolsOf(setup);
@@ -57,7 +59,8 @@ export function planTools(workspace: string, agentId: string): readonly string[]
       return null;
     })();
   } catch (error) {
-    throw new Error("AMC could not check the plan of this agent, so nothing starts with its name. In a terminal, amc a4 verify says what is wrong.", { cause: error });
+    const how = /^a4p_[0-9a-f]{32}$/.test(read) ? ` In a terminal, amc a4 verify ${read} says what is wrong.` : ""; // the command needs the number of the plan
+    throw new Error(`AMC could not check the plan of this agent, so it gets no tools now.${how}`, { cause: error });
   } finally { ledger.close(); }
 }
 

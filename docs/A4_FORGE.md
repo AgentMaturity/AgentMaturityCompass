@@ -729,8 +729,8 @@ framework through a scaffold, connect instructions and a trace import.
 - **The plan is the limit.** Once Setup was carried out, a run of this agent gets the tools that its plan names, as far as
   the signed list of the folder has them too. This counts for a chat and its copy, a plan by the clock, `amc chat --agent`,
   `amc ask`, a chat in an editor and the helpers that the agent sends. An agent with **Give advice only** gets no tool: the
-  folder, the web and tool programs stay closed for it. AMC reads the limit from the signed plan when a run begins, and
-  starts nothing when that plan does not check out. A new plan can name more tools. They count as soon as the new Setup
+  folder, the web and tool programs stay closed for it. AMC reads the limit from the signed plan when a run begins. An
+  agent whose plan does not check out gets no tools. A new plan can name more tools. They count as soon as the new Setup
   is carried out.
 - **Where the plan is no limit.** It does not reach a program that works outside AMC, such as an agent that AMC only
   watches. An agent whose Setup was never carried out, or whose older plan names no tools, has the list of the folder. A

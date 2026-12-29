@@ -2,7 +2,6 @@
  * What stops a signed plan (src/studio/nativeWorkflow.ts), in words that a person can act on. The page Schedules asks before
  * an owner signs, and Studio asks again before each question. The box "Keep working after I leave" has a switch of its own.
  */
-import { planTools } from "../a4/planTools.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { acceptUnknownOption, budgetForAgent, budgetUsageSnapshot, loadVerifiedBudgetsConfig } from "../budgets/budgets.js";
@@ -16,7 +15,7 @@ import { monitorPinStatus } from "../trust/monitorPin.js";
 import { verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
-import { namesForPlan } from "./chatToolNames.js";
+import { namesForPlan, plannedHere } from "./chatToolNames.js";
 import { byActionAllowed } from "./folderChatApproval.js";
 import { isPersonOnlyProvider, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { assertMonth } from "./personMonth.js";
@@ -30,7 +29,8 @@ export function planReads(workspace: string, agentId: string): { readonly toolsD
   if (!list.signatureValid || list.digestSha256 === null) return { why: "The signature of the tool list does not fit, so a plan cannot open files. An owner has to look at the page What an AI may do." };
   if (!byActionAllowed(workspace)) return { why: "Here each step of an AI needs a yes, also when it only reads. So a plan cannot open files." };
   if (!namesForPlan(selectSupportedNativeTools(list).map(({ name }) => name)).includes("fs.read")) return { why: "The rules of this folder do not let an AI read files. An owner can change that on the page What an AI may do." };
-  if (planTools(workspace, agentId)?.includes("fs.read") === false) return { why: "The Setup of this agent names no tool that reads files, so it opens none by the clock either." };
+  const { planned } = plannedHere(workspace, agentId); // one that does not check out is a reason too, so the list of all plans can still be read
+  if (planned?.tools.includes("fs.read") === false) return { why: planned.tools.length ? "The Setup of this agent names no tool that reads files, so it opens none by the clock either." : planned.message };
   return { toolsDigest: list.digestSha256 };
 }
 /** The list may have new rules for commands only, as in a chat (src/toolhub/listFits.ts): a plan has no commands. */
