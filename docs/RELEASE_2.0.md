@@ -4,7 +4,14 @@ This is a source build. The published release is still 1.1.1.
 
 ## Before you update
 
-- **Make a copy first.** Stop work in the folder. If AMC asks about the update, choose **Back** and run the command it shows. You can also run `amc backup create --out ../before-update.amcbackup` in that folder. The new AMC can make this signed copy too, before it changes anything. [Check the copy](BACKUPS.md#before-you-update) and keep both passwords safe. Try the update on a separate copy. An earlier AMC cannot open the updated workspace. Even one new chat makes the whole chat list unreadable to it.
+**Keep a way back to 1.1.1 or a 1.2.0 source build.** Stop work and keep the earlier program and a private copy of the entire stopped folder. An earlier AMC cannot open the updated workspace. Even one new chat can keep it from reading the chat list.
+
+1. In the old folder, use the new AMC to inspect the rules with `amc rules show`. Run `amc backup preview` to see what the signed copy will include.
+2. When `amc up` asks, press **Enter** for **Back**. Run the command shown, for example `amc backup create --out ../before-update.amcbackup`. The new AMC makes the signed copy without updating the folder. An unattended start warns and continues, so make the copy beforehand.
+3. [Check the copy](BACKUPS.md#before-you-update) and keep both the copy password and the passphrase for the folder's keys. [Rehearse the return](MIGRATION_RUNBOOK.md#2-rehearse-the-return-before-updating) before choosing **Go on**. To go back, use the earlier program with its pre-update files. Later work stays in the updated folder.
+
+## Other changes to prepare for
+
 - **Every owner and every company administrator who signs in with a password must pair an authenticator.** Have the app ready at the next sign-in. Keep the recovery codes apart from the computer. Other people keep signing in with their password. A sole owner can use a saved code at the terminal with `amc user password <name> --spare-code`.
 - **HTTP requests can name files only inside the workspace.** Copy inputs there first. Read returned paths from that folder. A path outside it gets HTTP 400.
 - **Web search works with Claude and OpenAI keys.** Choose **The web** in Chat where the rules allow it. The AI company can charge for searches. A ChatGPT plan is a separate way to chat.
@@ -12,11 +19,11 @@ This is a source build. The published release is still 1.1.1.
 
 ## Start in Chat
 
-After the update, your folder keeps its signed rules. Choose **Review working rules** in Chat or run [`amc rules update`](GIVE_RULES.md#review-the-rules-after-an-update) to see what would change.
+The folder keeps its working rules until an owner reviews and signs new ones. Choose **Review working rules** in Chat or run [`amc rules update`](GIVE_RULES.md#review-the-rules-after-an-update) to see what would change. If you work alone in an ordinary folder, type `y` to sign or press **Enter** to keep the rules. In shared or regulated folders, an owner signs on the page.
 
-Open Home and type a question. You can get the first answer on this computer before making an AMC account. Choose a ChatGPT plan for personal use, a key, OpenRouter, an AI on this computer or Codex on a Mac. The practice option uses made-up data. When you type the address of an AI on this computer, AMC offers it again in the next folder.
+Open Chat and type a question. You can get the first answer on this computer before making an AMC account. Choose a ChatGPT plan for personal use, a key, OpenRouter or an AI on this computer. With a local account on a Mac you can also choose Codex. The practice option uses made-up data. When you type the address of an AI on this computer, AMC offers it again in the next folder.
 
-Add a PDF, a Word file or a table with **+**, and every AI can use its words. When an AI takes no PDF, AMC reads the words of the file on this computer. You can read them before you send. You can save an answer or a whole chat as a Word file. The page **Old chats** takes the ZIP file that ChatGPT or Claude sends you.
+Add a PDF, a Word file or a table with **+**. If an AI cannot read PDFs, AMC can extract the text on a Mac or Linux computer. You can review the text before sending it. You can save an answer or a whole chat as a Word file. The page **Old chats** takes the ZIP file that ChatGPT or Claude sends you.
 
 Give a chat a folder and the AI can read the files in it. Commands are off in a new folder. When the AI needs a command or a web page, it shows what it needs, and an owner reads the change and signs it in the chat. On the page that takes the owner's password each time. The chat goes on, and AMC asks before the command runs. `amc chat` gives the same chat in a terminal. See [Work in a folder](WORK_IN_A_FOLDER.md).
 
@@ -42,7 +49,7 @@ Share a case file and send its check code separately. The recipient can check th
 - A second `amc audit request approve` exits 1. The server refuses a browser approval if the person could not see the full call. Only an owner on this computer can send a test message.
 - `POST /api/v1/policy/ai-rules` needs the owner's password to switch commands on and answers 403 without it. A paper for a web site answers 409 when its list changed after the owner read it. `amc session check <chat>` exits 0 for a sound chat while other chats of the folder are open.
 - Every chat gets a short instruction from AMC: answer in the form the person asks for, say when something is not known, and claim only what a tool did. Your own `--system-prompt` takes its place. A signed prompt policy that names version 1 or 2 keeps that text. See [Prompt policy](PROMPT_POLICY.md).
-- AMC tells Ollama how much of a chat to hold, by the memory of this computer. A larger number needs more memory. **How much my own AIs can hold** in Settings, or `amc settings set ai.memory-size "qwen3:8b = 32000"`, sets another one.
+- When the size is known, AMC tells Ollama [how much of a chat to hold](NATIVE_PROVIDERS.md#room-for-thinking-and-the-answer). A larger number needs more memory. **How much my own AIs can hold** in Settings, or `amc settings set ai.memory-size "qwen3:8b = 32000"`, sets another one.
 - `amc status` and `amc usage` speak in sentences. A script reads `/readyz` and `amc usage --json`. `amc alerts test` exits 1 when the signed alert rules of a folder are gone.
 - Without a rule of an owner a sign-in lasts 8 hours at most. An owner can allow up to 30 days on **People and roles**.
 - At a terminal AMC makes a rule less strict only where one person owns the folder alone. Everywhere else an owner signs that on the page.

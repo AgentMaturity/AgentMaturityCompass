@@ -23,7 +23,9 @@ A copy can hold 1,000,000 files and folders, with a limit of 2,147,483,647 bytes
 
 ## Before you update
 
-Stop work in the older folder. If AMC asks about the update, press **Enter** for **Back**. Run the command it shows in that folder. The new AMC can make the copy without updating the folder. Run `amc backup preview` first to see which files AMC will copy.
+Stop work in the older folder. With the new AMC, you can inspect it before deciding whether to update. Try `amc rules show`, `amc history` or `amc trace list`. If a command needs newer records, AMC stops and tells you how to make a copy.
+
+When `amc up` asks about the update, press **Enter** for **Back**. Run `amc backup preview` to see which files AMC will copy. Then run the exact command AMC showed in that folder. The new AMC makes the copy without updating the folder. Unattended starts print the warning and continue, so make the copy before starting them.
 
 This example saves the copy beside the older folder. Use the file name from the notice if it differs. Replace `../auditor.pub` with the auditor public key you recorded separately.
 
@@ -51,9 +53,11 @@ An operator sees when AMC last made a copy, and that it is older than the days i
 
 If the records name a missing file, AMC copies what remains. It counts missing files separately from files the signed copy rules leave out. Run `amc verify` in the original folder to see which records name missing files. Checking the signed copy confirms the files it contains. Restoring it cannot bring back an absent file.
 
-The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It changes nothing and says so when the password is wrong or the copy is damaged. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
+The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It leaves the copy alone and reports a wrong password or a damaged copy. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
 
-**Get it back** shows the command `amc backup open <name>`. It asks for the password of the copy and puts the files into a new folder beside it, or into the one that `--to` names. It never writes over anything. It works in any folder where AMC is set up, so also on another computer. There AMC shows which key signed the copy and asks whether it is yours, or takes the key that you recorded with `--pubkey`. The files are for reading: do not start AMC in that folder. `amc backup list` names the copies on this computer.
+**Get it back** shows the command `amc backup open <name>`. Run it or `amc backup try <name>` from a folder set up by this AMC. AMC records the check there. An empty folder or one from an earlier AMC cannot do that. On another computer, run `amc init` in a separate empty folder first.
+
+`amc backup list` names the copies of this workspace. You can also give the path to a copy. For another workspace, compare the signing key with the one you saved or supply it with `--pubkey`. Enter the copy's password. **Open** puts the files in a new folder beside the copy, or where you specify with `--to`. It never writes over anything. Keep those files for reading. Do not start AMC there.
 
 The words of chats in a copy are locked twice, with the password of the copy and with the passphrase of the workspace. Keep both. `amc vault passphrase` sets a passphrase that you know when AMC made one for you. To put a whole workspace back into its place, use `amc backup restore` as described under [Scheduled recovery copies](#scheduled-recovery-copies).
 
@@ -63,7 +67,7 @@ A copy keeps the words that were there when it was made. When you delete the wor
 
 Press **Set it up** beside **Copies by themselves**. Choose every day or every week, how many of these copies to keep, and a password. AMC keeps the plan and its password in the key store of this workspace, and the page never shows the password again. Keep it yourself as well: when the computer is gone, only you have it.
 
-AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. It then keeps the number of recent planned copies you chose. If files go missing, AMC also keeps the newest copy with the fewest missing files for recovery. Once a new copy has no missing files, the usual limit applies again.
+AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. It then keeps the number of recent planned copies you chose. If files go missing, AMC also keeps the newest planned copy with the fewest missing files. For example, with a limit of three, a fourth copy can stay if it holds more of your history. Once a new copy has no missing files, the usual limit applies again.
 
 AMC deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that AMC cannot read back stays off the list.
 
@@ -91,7 +95,7 @@ With **Pro**, three more lines say how the records lie on the disk.
 
 ## In a terminal
 
-`amc backup create` asks for a password twice, puts the copy into the folder `AMC copies` under a new name and reads it back. `amc backup list` shows the copies there. `amc backup try <name>` opens one and compares every file. All three work in the folder of your workspace.
+`amc backup create` asks for a password twice, puts the copy into the folder `AMC copies` under a new name and reads it back. A chat can continue while AMC copies a long history. If other work keeps changing the files, wait a minute and try again. For a copy over the limit, check `amc backup preview` with the owner before changing what the copy includes.
 
 With `--out` you choose where to save the checked copy. For an older folder, choose a new file outside that folder. Use `amc backup verify` to check it against a trusted signing key. This check also refuses a copy that predates the current rules.
 
