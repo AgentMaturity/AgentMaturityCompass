@@ -166,7 +166,7 @@ const CLOSED = {
 };
 
 function atStep(ctx, move) {
-  const { project, stage } = ctx, gate = openGate(ctx), last = lastClosed(ctx);
+  const { project, stage } = ctx, gate = openGate(ctx), last = lastClosed(ctx), theirs = move.waits && !move.act?.press;
   if (move.end) return ["Your agent is set up.", "You can use it here."];
   switch (project.step) {
     case "asked": return !ctx.stageRevision && move.act?.press === "understand" ? [`${QUARTERS[stage]} comes next.`, "Start with what AMC knows."] : checksOpen(ctx) ? ["This is how AMC understood you.", "Is it right?"]
@@ -174,8 +174,8 @@ function atStep(ctx, move) {
     case "understood": case "explained": return ["AMC understood you.", whoReads(ctx)];
     case "proposed": case "reviewed":
       if (gate?.status === "PENDING") return PENDING(ctx, gate);
-      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, move.waits && !move.act?.press ? "Its maker goes on." : "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
-        ? ["The work is signed off.", "It needs one more yes."] : ["The work is signed off.", `Now finish ${QUARTERS[stage]}.`];
+      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, theirs ? "Its maker goes on." : "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
+        ? ["The work is signed off.", "It needs one more yes."] : ["The work is signed off.", theirs ? "Its maker goes on." : `Now finish ${QUARTERS[stage]}.`];
       if (last) return CLOSED[last.status];
       if (move.open) return ["The plan is nearly ready.", move.open === 1 ? "AMC asks one more thing." : `AMC asks ${move.open} more things.`];
       if (move.also) return ["The plan is ready.", "AMC needs one more word from you."];

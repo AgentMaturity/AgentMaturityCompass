@@ -361,9 +361,11 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 
    Go live shows ready, test and live as the records confirm each step. AMC never starts the agent itself. If you
    need a server, the page gives setup steps. Without one, an agent that runs on AMC itself still works in **Chat**
-   once its rules are signed off. For one person alone it works there as soon as **Setup** is built: the page says **Your
-   agent is set up**, and **Talk to it** opens a chat. **Agents** then says **Works here, in Chat**, and the first button opens a chat with it. Each release shows the agent’s qualifying unsafe tools test since
-   that release was made. This one test does not identify the package that ran.
+   once its rules are signed off. With a low or medium risk, or with your own recorded yes, it works there as soon as **Setup** is
+   built: the page says **Your agent is set up**, and **Talk to it** opens a chat. **Agents** then says **Works here, in Chat**,
+   and the first button opens a chat with it. It stays set up when an account is added or taken away later. Only the next
+   change of its plan asks the people that the rules name then. With others here, **Ask for the sign-off** goes on to Rules.
+   Each release shows the agent’s qualifying unsafe tools test since that release was made. This one test does not identify the package that ran.
 
    The button only moves to, or presses, the page's own control for that step; Studio checks every action again. When a
    step is not yours to take (an approver at Build, say), the panel says so instead. Errors are shown as sentences with
