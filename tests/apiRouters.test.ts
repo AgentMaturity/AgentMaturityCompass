@@ -610,7 +610,8 @@ vi.mock("../src/governor/policyCanary.js", () => ({
   generatePolicyCanaryReport: m.generatePolicyCanaryReport,
   renderPolicyCanaryMarkdown: m.renderPolicyCanaryMarkdown
 }));
-vi.mock("../src/ops/policy.js", () => ({
+vi.mock("../src/ops/policy.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/ops/policy.js")>(),
   initOpsPolicy: m.initOpsPolicy,
   verifyOpsPolicySignature: m.verifyOpsPolicySignature,
   loadOpsPolicy: m.loadOpsPolicy
