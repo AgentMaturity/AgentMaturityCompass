@@ -26,6 +26,7 @@ import { assertSessionOwnerAvailable, readSessionWriter } from "./sessionOwnersh
 import { assertSessionContinuationControls, SessionContinuationControlRefused } from "./sessionContinuationControls.js";
 import { extractEnvelope } from "./sessionTypes.js";
 import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
+import { NOBODY_AT_TERMINAL } from "../vault/nobodyHere.js";
 import type { EvidenceEvent } from "../types.js";
 
 type NativeSessionState = "released" | "active" | "sealed" | "interrupted" | "unknown";
@@ -93,8 +94,9 @@ export type LatestSessionResult =
       readonly skipped: readonly { readonly sessionId: string; readonly reason: string }[];
     };
 
-/** A helper of another chat. No person ever opened it. */
-function ofAnotherChat(history: SessionEventHistory, id: string): boolean {
+/** A helper of another chat, or what a script asks. No person has it open in a window. */
+function inNoWindow(history: SessionEventHistory, id: string): boolean {
+  if (history.events.some(row => row.session_id === id && row.event_type === "audit" && (JSON.parse(row.meta_json) as { auditType?: unknown }).auditType === NOBODY_AT_TERMINAL)) return true;
   try { assertSessionContinuationControls(history, id); return false; }
   catch (error) { return error instanceof SessionContinuationControlRefused && error.code === "DELEGATED_SESSION"; }
 }
@@ -137,7 +139,7 @@ export function resolveLatestSession(params: { readonly workspace: string; reado
   for (const row of summarizeNativeSessions(params.workspace, params.agentId, history)) {
     const inBrowser = ofBrowser.has(row.sessionId) && row.agentId === params.agentId;
     if (inBrowser && newer.newerInBrowser === undefined) newer = { ...newer, newerInBrowser: row.sessionId };
-    if (!inBrowser && newer.newerOpen === undefined && row.source === "native" && row.agentId === params.agentId && row.state === "active" && !ofAnotherChat(history, row.sessionId)) newer = { ...newer, newerOpen: row.sessionId };
+    if (!inBrowser && newer.newerOpen === undefined && row.source === "native" && row.agentId === params.agentId && row.state === "active" && !inNoWindow(history, row.sessionId)) newer = { ...newer, newerOpen: row.sessionId };
     const blocker = inBrowser ? "begun in the browser" : continuationBlocker(history, row, params.agentId, params.brokenOff === true);
     if (blocker === null) return { ok: true, session: row, ...(orphanCount ? { orphanCount } : {}), ...newer };
     if (skipped.length < 10) skipped.push({ sessionId: row.sessionId, reason: blocker });
