@@ -6,7 +6,7 @@ import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
 import { available, COMPANIES, inMenu, mine, PLAN, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, ordered, PDF, same, stays, takeNext, usable } from "./ais.js";
-import { draft, field, keepDraft, write } from "./bar.js";
+import { bringWords, draft, field, keepDraft, wordsAlong, write } from "./bar.js";
 import { endedBadly, serverWords } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
@@ -258,6 +258,7 @@ export async function openChat(api, id, how = "pushState", again = false, instea
   // A draft for a reload includes the refused question. Under new rules it goes out separately, even when the field was cleared.
   const typed = instead && open !== id && (copyingRules === open ? field()?.value ?? api.state.typed ?? "" : draft(open) || field()?.value || false);
   const heldQuestion = copyingRules === open && !original?.there && original?.text;
+  wordsAlong(id, api.state.chat?.task);
   if (typed !== false) {
     keepDraft(id, [heldQuestion, typed].filter(Boolean).join("\n\n"));
     keepDraft(open, "");
@@ -312,7 +313,7 @@ export async function refresh(api) {
     await openChat(api, "new", "replaceState");
     if (api.state.open !== "new") return; // the page waits for AMC and has said so
     keepDraft(open, "");
-    if (begun && field()?.value === "") { write(begun); keepDraft("new", begun); }
+    if (begun) bringWords(api, begun);
     api.toast("This chat was deleted in another window.", { stay: true });
   });
 }

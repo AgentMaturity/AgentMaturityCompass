@@ -9,7 +9,7 @@ import { owner } from "../self/facts.js";
 import {
   COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, houseName, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, PDF, pdfAsWords, pickName, readsPdf, remember, same, sees, stays, staysHere
 } from "./ais.js";
-import { allowed, field, keepDraft, write } from "./bar.js";
+import { allowed, bringWords, field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { canAside } from "./aside.js";
 import { inMenu, now, openChat } from "./flow.js";
@@ -291,8 +291,7 @@ async function newAccess(what, __, api) {
   api.draw({ ai, ...first, web: !first.folder && webFor(api.state.can, ai, api.state.web !== false) });
   if (value) {
     keepDraft(open, "");
-    write(value);
-    keepDraft("new", value);
+    bringWords(api, value);
   }
   if (files.length > 0) api.draw({ files });
   if (what === "folder") return use(what, null, api);

@@ -22,7 +22,7 @@ import { aboutScans } from "./officeFile.js";
 import { pageCard, pageWords } from "./pages.js";
 import { ownPicture } from "./pictures.js";
 import { surfacesPill } from "./surfaces/dock.js";
-import { busyButtons, busyLine, waitingList } from "./waiting.js";
+import { busyButtons, busyLine, moveList, waitingList } from "./waiting.js";
 import { changesLink } from "./workView.js";
 
 const TALLEST = 200; // pixels, as in chat.css
@@ -46,8 +46,10 @@ export function draft(open, page) {
     return ""; // no storage in this window
   }
 }
+const copies = new Map(); // the copy that takes the place of a chat, by the number of that chat, until the copy stands open here
 /** `page`: the address of the chat page, for another page that leaves words there. */
 export function keepDraft(open, text, page) {
+  if (copies.has(open)) keepDraft(copies.get(open), text, page);
   try {
     const id = key(open, page);
     if (!id) return;
@@ -55,6 +57,34 @@ export function keepDraft(open, text, page) {
   } catch {
     // The words still stand in the field.
   }
+}
+
+/* ---- words that go along: a chat that goes on in a copy, or that ended, has no place for them any more ---- */
+
+/** Two texts for one field: what stood there first, an empty line, and what comes now. The same words stand there once. */
+const both = (there, words) => (`\n\n${there}\n\n`.includes(`\n\n${words}\n\n`) ? there : [there, words].filter(Boolean).join("\n\n"));
+/** AMC made a copy of a chat. What stands in that chat, and what the person still types there, is the draft of the copy too: so the words are there however it opens. */
+export function goesOnIn(open, copy) {
+  copies.set(open, copy);
+  keepDraft(open, draft(open));
+}
+/** What stands in one chat, and the messages that wait there, go to another one. */
+export function moveWords(from, to) {
+  keepDraft(to, both(draft(to), draft(from)));
+  keepDraft(from, "");
+  moveList(from, to);
+}
+/** A chat opens. The words of the chat that goes on in it come along. `before`: the one that stood open. It says this itself after a reload, or when another window copied it. */
+export function wordsAlong(id, before) {
+  for (const [old, copy] of copies) if (copy === id) { copies.delete(old); moveWords(old, id); }
+  if (before?.continuedBy === id) moveWords(before.taskId, id);
+}
+/** Words come into the chat that stands open now. */
+export function bringWords(api, words) {
+  const typed = both(field()?.value ?? "", words);
+  write(typed);
+  keepDraft(api.state.open, typed);
+  api.set({ typed });
 }
 /** Puts words into the field. Its start value stays empty: so the frame takes them for typed words, and keeps them when it
  *  draws the page again. An empty field carries nothing on. */
