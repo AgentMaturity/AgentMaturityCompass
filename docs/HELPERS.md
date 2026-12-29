@@ -31,7 +31,7 @@ One helper at a time changes files. When a second one wants to, it hears that an
 
 **What changed** under an answer lists the files that the chat itself changed. It says when helpers worked too, and does not list or put back their files. Open the helper to see each change that it made.
 
-When the folder has signed checks, AMC runs them after an answer that used helpers, also when they only read. If a check needs a yes, the question shows its command.
+When the folder has signed checks, AMC runs them after an answer that used helpers that can change files. After helpers that only read it runs none. If a check needs a yes, the question shows its command.
 
 ## See them at work, and stop one
 

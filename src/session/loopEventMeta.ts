@@ -218,6 +218,8 @@ export interface LoopDelegationStartedRecord {
   readonly depth: number;
   /** The signed packet that authorised this child to exist. */
   readonly packetId: string;
+  /** Present only when true: AMC gives this child no tool that can change a file or start a process. */
+  readonly readsOnly?: true;
 }
 
 /**
@@ -289,7 +291,8 @@ export function buildLoopEventRow(record: LoopEventRecord): LoopEventRow {
           childSessionId: record.childSessionId,
           governedAs: record.governedAs,
           depth: record.depth,
-          packetId: record.packetId
+          packetId: record.packetId,
+          ...(record.readsOnly === true ? { readsOnly: true } : {})
         },
         payload: null
       };
