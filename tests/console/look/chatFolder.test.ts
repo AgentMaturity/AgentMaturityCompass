@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readAgents, fileReview, folderOptions, suggestions, taskSetup } from "../../../src/console/assets/chat/setup.js";
 import { record } from "../../../src/console/assets/chat/record.js";
 import { now, opensAfter } from "../../../src/console/assets/chat/flow.js";
@@ -6,6 +6,9 @@ import { copyActs } from "../../../src/console/assets/chat/copyFolder.js";
 import { use } from "../../../src/console/assets/chat/menus.js";
 import { startOptions } from "../../../src/console/assets/chat/send.js";
 import { allowed } from "../../../src/console/assets/chat/bar.js";
+
+beforeEach(() => { vi.stubGlobal("location", new URL("http://localhost/console/chat")); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const missing = "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable";
 test("a blocked folder offers owners the working rules review and tells others who can help", () => {
@@ -354,4 +357,14 @@ test.each(["default", "reports"])("the copy menu names the starting commit and c
     expect(request).toHaveBeenCalledWith("/api/v1/copies?" + (agent === "default" ? "" : "agentId=reports"));
     expect(String(show.mock.calls[0]![0])).toContain("The copy starts from the last commit, on a Git branch of its own. Your open changes stay in your folder.");
   } finally { request.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+test.each([
+  ["RUNNING", null, "AMC asks this by itself now, by your plan."],
+  ["FAILED", "sealed", "It got no whole answer."],
+  ["CANCELLED", "sealed", "It was stopped."],
+  ["FAILED", "unconfirmed", "AMC could not confirm that the worker stopped."]
+])("a scheduled chat explains the result for %s and %s", (state, teardown, text) => {
+  const task = { provider: "stub", history: { status: "authenticated" }, state: state === "RUNNING" ? "running" : "closed", queue: { plan: true, state, teardown } };
+  expect(String(record({ task, turns: [{}], work: true }))).toContain(text);
 });
