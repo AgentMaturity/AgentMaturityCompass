@@ -1,4 +1,6 @@
 /** Adding a tool program on the page: the form, the start in full, each tool in words that come from outside, and the yes. */
+import { readFileSync } from "node:fs";
+import { manyActs, waitingOf } from "../../../src/console/assets/connections/serverMany.js";
 import { describe, expect, test } from "vitest";
 import { acts } from "../../../src/console/assets/connections/actions.js";
 import { lineOf, wordsOf } from "../../../src/console/assets/connections/serverAdd.js";
@@ -186,4 +188,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Adding", { timeout: B
       }, { colorScheme: "light" }, { instead: (path, method, ...rest) => path === "/api/v1/mcp/servers" ? { status: 200, body: { ok: true, data: { servers: [], problems: [] } } } : answer(path, method, ...rest) });
     } finally { await browser.close(); }
   });
+});
+
+test("the tool programs page names the missing tick before starting any of the programs", async () => {
+  const messages: string[] = [], all = [{ ...start, id: "notes", fetches: true }, { ...start, id: "plans" }];
+  const state = { add: { step: "manyStart", all, marks: {} } };
+  const api = { state, me: base.me, set: (next: object) => Object.assign(state, next), toast: (line: string) => { messages.push(line); } };
+  expect(check(state.add)).toContain("notes fetches its program again");
+  const field = { value: "for this test" };
+  const press = () => manyActs.manyLook("", { querySelector: () => field }, api);
+  await press();
+  expect(messages).toEqual(["Tick the sentence beside notes first, or leave notes out."]);
+  state.add.marks = { "0-on": false, "1-on": false };
+  await press();
+  expect(messages.at(-1)).toBe("Tick at least one program first.");
+  expect(field.value).toBe("for this test");
+});
+
+test("only programs waiting for a look are offered together and at most ten at a time", () => {
+  const waiting = Array.from({ length: 12 }, (_, id) => ({ id: String(id), state: "changed" }));
+  const servers = [{ id: "closed", state: "not-trusted" }, { id: "done", state: "reviewed" }, ...waiting];
+  expect(waitingOf({ servers })).toEqual(waiting.slice(0, 10));
+  expect(readFileSync("src/console/assets/sw.js", "utf8")).toContain("assets/connections/serverMany.js");
+});
+
+test("the tools screen tells a person alone about the offer at the first call and a team about its house rules", () => {
+  const alone = check(tools({ alone: true }));
+  expect(alone).toContain("At the first call AMC offers you a paper");
+  expect(alone).not.toContain('href="./house-rules"');
+  expect(check(tools({ alone: false }))).toContain('href="./house-rules"');
 });

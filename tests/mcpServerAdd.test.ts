@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import { keepLook, seeLook, takeLook, type McpLook } from "../src/mcp/mcpLook.js";
 import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { lockVault, unlockVault } from "../src/vault/vault.js";
@@ -187,4 +188,16 @@ test("a word is good for ten minutes, one person, one folder and one use", () =>
   const now = keepLook("anna", look);
   takeLook(now, "anna", "/a");
   expect(() => takeLook(now, "anna", "/a")).toThrow("This look has ended");
+});
+
+test("the plan names a launcher that fetches a program before the page asks for the password", async () => {
+  const { post, workspace } = here();
+  const plan = (command: string, args: string[]) => post("plan", { name: "notes", scope: "project", command, args, keys: [] });
+  expect(await plan("npx", ["-y", "notes"])).toMatchObject({ status: 409, code: "FOLDER_NOT_TRUSTED" });
+  trustWorkspace(workspace, "command");
+  expect(await plan("npx", ["-y", "notes"])).toMatchObject({ status: 200, data: { fetches: true, id: "notes", saved: false } });
+  const local = await plan("node", ["notes.cjs"]);
+  expect(local).toMatchObject({ status: 200, data: { id: "notes", saved: false } });
+  expect(local.data).not.toHaveProperty("fetches");
+  expect(existsSync(join(workspace, "starts.log"))).toBe(false);
 });
