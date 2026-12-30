@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { STUB_PROVIDER_MODEL } from "../src/agent/stubProvider.js";
+import { acceptLabelsAsPerson } from "../src/eval/labelProvenance.js";
+import { loadEvalSuite } from "../src/eval/suiteLoader.js";
 import { ledgerDekPath } from "../src/ledger/encryption/dataKeys.js";
 import { destinationRegistryPath } from "../src/residency/destinationRegistry.js";
 import { legalHoldRegistryRoot } from "../src/residency/legalHoldRegistry.js";
@@ -110,15 +112,22 @@ test.each([
   expect(output).not.toMatch(/Vault locked|are locked|again and answer|amc vault unlock/);
 }, 120_000);
 
-test("the keys come before a question of the command, and before it writes a file", async () => {
+test("the keys come before the command writes a file", async () => {
   const results = join(root, "results.json"), baseline = join(root, "baseline.json"), yes = { waitFor: QUESTION.bare, send: "y\r" }, no = { waitFor: QUESTION.bare, send: "n\r" };
   await typed("bare", `eval suite run {suites}/stub-smoke/suite.yaml --out ${results}`, [yes]);
   expect((await typed("bare", `eval suite baseline ${results} --out ${baseline}`, [no])).output).toContain("To go on, type amc eval suite baseline again and answer y.");
   expect(existsSync(baseline)).toBe(false);
   expect((await typed("bare", `eval suite baseline ${results} --out ${baseline}`, [yes])).code).toBe(0);
-  const labels = sha256Hex(readFileSync(join(suites, "evaluator-demo", "labels", "style.yaml")));
-  const declined = await typed("bare", `eval suite calibrate {suites}/evaluator-demo/suite.yaml --accept-labels ${labels}`, [yes, { waitFor: "Type accept", send: "no\r" }]);
-  expect(declined.code).toBe(1);
+}, 180_000);
+
+test("a person who accepts labels types the passphrase there, so only a calibration alone asks for the keys", async () => {
+  const demo = "{suites}/evaluator-demo/suite.yaml", [labels] = loadEvalSuite(demo.replace("{suites}", suites)).labelSets.values();
+  const accepts = await typed("bare", `eval suite calibrate ${demo} --accept-labels ${labels!.sha256}`, [{ waitFor: "Type accept", send: "accept\r" }, { waitFor: "typed for this command", send: "wrong\r" }]);
+  expect(accepts.output).toContain("does not open this workspace's vault");
+  expect(accepts.output).not.toContain(QUESTION.bare);
+  await acceptLabelsAsPerson(labels!, 50, folder("bare"), async () => null, { env: shell() });
+  const alone = await typed("bare", `eval suite calibrate ${demo}`, [{ waitFor: QUESTION.bare, send: "n\r" }]);
+  expect(alone.output).toContain("To go on, type amc eval suite calibrate again and answer y.");
 }, 180_000);
 
 test("a loop that is measured, shown and exported opens the keys each time", async () => {

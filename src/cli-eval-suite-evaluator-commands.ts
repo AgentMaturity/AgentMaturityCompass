@@ -18,7 +18,7 @@ import type { RankedVariant } from "./eval/variantRanking.js";
 import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
 import { oneLineText } from "./utils/terminalEscape.js";
-import { unlockBeforeQuestions } from "./vault/operatorContext.js";
+import { isVaultLockedError } from "./vault/vaultLockedError.js";
 import { describeOrdinary } from "./cli-eval-suite-lines.js";
 
 type SuiteClaim = (producer: string, providerId: unknown) => ClaimEnvelope;
@@ -128,7 +128,6 @@ async function calibrateAction(suitePath: string, opts: CalibrateOptions, claim:
   const provider = selection(opts);
   const judges: Judge[] = loaded.suite.tasks.flatMap((task) => task.criteria.flatMap((criterion) => criterion.checks.flatMap((check) => check.type === "llm_judge" ? [{ task: task.id, criterion: criterion.id, check }] : [])));
   if (judges.length === 0) throw new Error("the suite has no llm_judge checks to calibrate");
-  await unlockBeforeQuestions(process.cwd(), "eval suite calibrate", "Nothing was recorded.");
   if (opts.acceptLabels !== undefined) await acceptLabels(loaded, opts.acceptLabels, person);
   const out = [];
   for (const judge of judges) out.push(await calibrateOne(loaded, judge, provider));
@@ -192,6 +191,7 @@ export function registerEvalSuiteEvaluatorCommands(suite: Command, claim: SuiteC
     .option("--json", "Output as JSON")
     .action(async (suitePath: string, opts: CalibrateOptions) => {
       try { await calibrateAction(suitePath, opts, claim, person); } catch (error) {
+        if (isVaultLockedError(error)) throw error; // a person at a terminal is asked for the key store (src/vault/operatorContext.ts)
         console.error(chalk.red(`eval suite calibrate failed: ${text(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }
