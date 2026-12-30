@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import * as audit from "../src/ops/audit.js";
 import { backupReplacementTrust, createBackup, createBackupAsync, inspectBackup, restoreBackup } from "../src/ops/backup/backupEngine.js";
 import type { BackupManifest } from "../src/ops/backup/backupSchema.js";
 import { recordsBeside } from "../src/ops/backup/copyWorker.js";
@@ -77,6 +78,17 @@ test.each(["sqlite", "jsonl"])("sound records make a whole copy, and its opening
   expect(Object.keys(manifest).at(-1)).toBe("recordCheck");
   expect(said).toMatchObject({ whole: true, lacks: 0, summary: "The copy is whole." });
   expect(opened).toEqual({ ok: true, status: "verified", errors: [], locked: texts().length, checkedBefore: true });
+}, 60_000);
+
+test("the signed result of opening a copy counts the texts that nobody checked", async () => {
+  chat();
+  const rows = vi.spyOn(audit, "appendOpsAuditEvent"), result = () => rows.mock.calls.map(([row]) => row).filter(row => row.auditType === "BACKUP_RESTORE_RESULT").at(-1)!.payload;
+  await copy();
+  expect(result()).not.toHaveProperty("notChecked");
+  // A copy from before AMC checked the records while it made one.
+  const { opened } = await copy(createBackup);
+  expect(opened.locked).toBeGreaterThan(0);
+  expect(result()).toMatchObject({ ledger: "verified", notChecked: opened.locked });
 }, 60_000);
 
 test("a file named only by a history outside SQLite counts too", async () => {

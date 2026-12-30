@@ -761,7 +761,7 @@ export async function restoreBackup(params: {
     try {
       outcomeEventHash = appendOpsAuditEvent({
         workspace: operator, auditType: "BACKUP_RESTORE_RESULT",
-        payload: { backupId: manifest.backupId, target, stagedEventHash, disposition, ledger: ledger.status },
+        payload: { backupId: manifest.backupId, target, stagedEventHash, disposition, ledger: ledger.status, ...(ledger.locked && !ledger.checkedBefore && { notChecked: ledger.locked }) },
         severity: disposition === "unverified" ? "HIGH" : "LOW"
       }).eventHash;
     } catch {
