@@ -3,7 +3,7 @@
  * workspace's initialised directory is refused and leaves that workspace's bytes unchanged.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -120,9 +120,12 @@ function lostFolder(deskPhrase = DESK_PHRASE) {
   cpSync(join(a, ".amc/keys/auditor_ed25519.pub"), key);
   closeAllSqlitePools();
   renameSync(a, away);
+  // A link to the desk folder, such as /tmp on a Mac: its keys open once for both names.
+  const desk = join(root, "desk");
+  symlinkSync(b, desk, process.platform === "win32" ? "junction" : "dir");
   const restore = (answers: (readonly [string, string | boolean])[] | null, env: NodeJS.ProcessEnv = {}, to = a, ...more: string[]) => {
     const run = spawnSync(process.execPath, [...(answers ? ["--input-type=module", "-e", PERSON] : []), resolve("dist/amc.js"),
-      "backup", "restore", file, "--workspace", b, "--to", to, "--pubkey", key, ...more], { cwd: root, encoding: "utf8", input: "", timeout: 120_000,
+      "backup", "restore", file, "--workspace", desk, "--to", to, "--pubkey", key, ...more], { cwd: root, encoding: "utf8", input: "", timeout: 120_000,
       env: { ...process.env, AMC_VAULT_REMEMBER: "0", AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1", TEST_ANSWERS: JSON.stringify(answers), TEST_QUESTIONS: pathToFileURL(createRequire(import.meta.url).resolve("inquirer")).href, ...env } });
     const said = `${run.stdout}${run.stderr}`;
     for (const secret of [FOLDER_PHRASE, deskPhrase, BACKUP_PASS]) expect(said).not.toContain(secret);

@@ -9,6 +9,7 @@ import { copyPassword, inspectable, newCopyPassword, nobodyToAsk } from "./cli/c
 import { copyFolder, listCopies, newPlace, openCopy, readBack, type OpenedCopy } from "./ops/backup/copyDesk.js";
 import { readContainedStream } from "./utils/containedFs.js";
 import { boundedRead } from "./utils/boundedRead.js";
+import { realWorkspace } from "./ops/backup/backupDeletion.js";
 import { BackupReadError, COPY_NOT_READ, couldNotLook } from "./ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "./security/safeTarArchive.js";
 import type { TrustContext } from "./trust/index.js";
@@ -36,6 +37,12 @@ function list(opts: { json?: boolean }): void {
 export const placeOf = (file: string): string => {
   const named = join(copyFolder(), file);
   return !existsSync(resolve(file)) && basename(file) === file && existsSync(named) ? named : resolve(file);
+};
+
+/** The folder that a command about copies works in. Its keys open under one name, so a link to it is no second one. */
+export const folderOf = (workspace?: string): string => {
+  const given = resolve(workspace ?? process.cwd());
+  return existsSync(given) ? realWorkspace(given) : given;
 };
 
 const LOCKED = "This folder is locked and nobody is at a terminal. Type the command in a terminal, or name a private file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
@@ -155,7 +162,7 @@ export const copiedPhrase = (workspace: string, toDir: string) => async (stage: 
 };
 
 async function create(opts: { workspace?: string; out?: string }): Promise<void> {
-  const workspace = resolve(opts.workspace ?? process.cwd());
+  const workspace = folderOf(opts.workspace);
   if (!vaultExists(workspace)) return wrong(`AMC is not set up in ${workspace}. Go to the folder of your workspace, or name it with --workspace <folder>.`);
   let vaultPhrase: string | undefined;
   if (keysetDeclared(workspace)) {
