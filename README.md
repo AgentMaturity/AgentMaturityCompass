@@ -141,7 +141,7 @@ Apple has not checked the Mac app (it is not notarized), and nobody has started 
 ## Take part
 
 [![Published release](https://img.shields.io/github/v/release/AgentMaturity/AgentMaturityCompass)](https://github.com/AgentMaturity/AgentMaturityCompass/releases)
-[![Test source files](https://img.shields.io/badge/test%20source%20files-4%2C077-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
+[![Test source files](https://img.shields.io/badge/test%20source%20files-4%2C078-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
 
 ```sh
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
@@ -151,7 +151,7 @@ corepack pnpm run build
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to change AMC and how to add checks, questions and adapters.
-The project has <!-- amc:count:testFiles -->4,077<!-- /amc:count --> test source files. [CI shows their results](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml).
+The project has <!-- amc:count:testFiles -->4,078<!-- /amc:count --> test source files. [CI shows their results](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml).
 Found a security problem? [Tell the project in private](SECURITY.md#responsible-disclosure).
 
 ## License
