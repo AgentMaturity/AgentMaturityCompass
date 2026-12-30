@@ -59,11 +59,14 @@ export async function opensKey(workspace: string): Promise<boolean> {
 }
 
 /** Why `amc backup restore` is no pass, and what the person can do in the folder that is there now. */
-export function restoredButOpen({ restoredTo, ledger }: { restoredTo: string; ledger: { status: string; older?: boolean } }): string {
+export function restoredButOpen({ restoredTo, ledger, warnings }: { restoredTo: string; ledger: { status: string; older?: boolean }; warnings: readonly string[] }): string {
   if (ledger.older) return `This computer saw newer records in that folder than the copy holds.\nDid you bring back an older copy yourself? Then go to ${restoredTo} and type: amc session accept-head --reason "I brought back an older copy"`;
-  return `The restored copy's ledger is not verified (${ledger.status}), so the restore is not a pass. ${ledger.status === "monitor-key-not-pinned"
-    ? `Nobody confirmed the key of this folder on this computer. To do it, go to ${restoredTo} and type: amc trust pin-monitor`
-    : "Inspect it; a person who accepts it can rerun with --accept-ledger-failure."}`;
+  // Confirming the key in the folder would first update records that keep their earlier format.
+  const step = ledger.status !== "monitor-key-not-pinned" ? "Inspect it; a person who accepts it can rerun with --accept-ledger-failure."
+    : warnings.some(line => line.includes("keep their earlier format"))
+      ? "Set AMC_EXPECTED_MONITOR_FINGERPRINT to the number of its monitor key that you saved, then restore the copy into a new folder."
+      : `Nobody confirmed the key of this folder on this computer. To do it, go to ${restoredTo} and type: amc trust pin-monitor`;
+  return `The restored copy's ledger is not verified (${ledger.status}), so the restore is not a pass. ${step}`;
 }
 
 /** What a whole copy shows as well: a chat that was still open while AMC made the copy. */

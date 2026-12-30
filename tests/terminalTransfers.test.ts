@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFile
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { registerCopyCommands } from "../src/cli-copy-commands.js";
+import { registerCopyCommands, restoredButOpen } from "../src/cli-copy-commands.js";
 import { COPY_NOT_READ } from "../src/ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "../src/security/safeTarArchive.js";
 import { registerSkillCarryCommands } from "../src/cli-skills-carry.js";
@@ -230,6 +230,14 @@ test("backup open requires a new directory and passes foreign key trust for read
   expect((await run("backup", "try", file)).trim()).toBe(COPY_NOT_READ);
   io.read.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
   expect((await run("backup", "try", file)).trim()).toBe("The archive tool timed out after 61 seconds. Try again when the computer is less busy.");
+});
+
+test("a restore whose key nobody confirmed names a step that leaves earlier records as they are", () => {
+  const restored = { restoredTo: "/back", ledger: { status: "monitor-key-not-pinned" } };
+  expect(restoredButOpen({ ...restored, warnings: [] })).toContain("go to /back and type: amc trust pin-monitor");
+  const earlier = restoredButOpen({ ...restored, warnings: ["INFO: The records keep their earlier format. The signed copy itself is the record."] });
+  expect(earlier).toContain("Set AMC_EXPECTED_MONITOR_FINGERPRINT");
+  expect(earlier).not.toContain("pin-monitor");
 });
 
 test("backup try asks before it reads the copy of another folder, and calls it damaged only when it is", async () => {
