@@ -10,7 +10,8 @@ import { join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
-import { createBackup, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
+import { createBackup, createBackupAsync, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
+import { writeEnforceResourceManifest } from "../src/enforce/resourceManifest.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { setMode } from "../src/mode/mode.js";
 import { readStoreHead } from "../src/session/ledgerHeadAnchor.js";
@@ -495,4 +496,23 @@ it("leaves the workspace unchanged when a write after the checks fails (--force 
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "not-the-vault-passphrase");
   await expect(restoreBackup({ workspace: a, backupFile: backup.outFile, toDir: c, force: true, passphrase: BACKUP_PASS, trust: workspaceKeyTrust(a) })).rejects.toThrow();
   expect(treeBytes(c)).toEqual(before);
+});
+
+it("a copy takes a snapshot of the rules that nobody could sign, and a real workspace in that place still counts as one", async () => {
+  const { root, a } = setup();
+  // amc without an open vault saves the snapshot with a key that is gone when the program ends.
+  vi.stubEnv("AMC_NO_SIGN", "1"); vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+  lockVault(a);
+  const { snapshotBundlePath } = writeEnforceResourceManifest({ workspace: a });
+  vi.stubEnv("AMC_NO_SIGN", undefined); vi.stubEnv("AMC_VAULT_PASSPHRASE", "restore-refusal-vault-passphrase");
+  const sources = async (name: string) => printBackup((await createBackupAsync({ workspace: a, outFile: join(root, name) })).outFile).sourceWorkspaces?.map(source => source.path);
+  expect(await sources("snapshot.amcbackup")).toEqual([realpathSync(a)]);
+  // Keys, holds and storage rules belong to a workspace, whatever the folder is called.
+  for (const own of ["keys", "residency", "compliance", "notes"]) {
+    const inside = join(snapshotBundlePath, "files", ".amc", own);
+    mkdirSync(inside);
+    writeFileSync(join(inside, "one.txt"), "one");
+    await expect(sources(`${own}.amcbackup`), own).rejects.toThrow(/Missing public key/);
+    rmSync(inside, { recursive: true });
+  }
 });
