@@ -21,6 +21,8 @@ const RUN_FIRST = /^No (?:verified )?diagnostic run (?:found )?for agent '/;
 const SAID_PLAINLY = /^Username must be /;
 const CHOOSE_FOR_TEST = "Nobody has chosen an AI for this agent yet, so there is nothing to test. Choose one in a chat, then press Test it in Shield.";
 const RUN_REPORT = /^\/runs\/[^/]+\/report$/;
+/** These open the file that the caller named before any other. */
+const OPENS_NAMED_FILE = new Set(["/bench/publish", "/passport/verify", "/federation/import"]);
 
 export function studioInputError(pathname: string, error: unknown): { status: 400 | 403 | 404 | 409; body: { error: string; code?: string } } | null {
   const problem = caseInputError(error);
@@ -42,10 +44,12 @@ export function studioInputError(pathname: string, error: unknown): { status: 40
   const refused = refusedNameWords(error);
   if (refused !== null) return { status: 400, body: { error: refused, code: "BAD_INPUT" } };
   if (BAD_INPUT.test(message)) return { status: 400, body: { error: `${message}. Pick roles from the list.`, code: "BAD_INPUT" } };
-  // A file the caller named that is not there: say so without the server's full path.
-  if (pathname === "/bench/publish" && (error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+  // A file the caller named that is not there, or that is a folder: say so without the server's full path.
+  const opens = OPENS_NAMED_FILE.has(pathname), code = (error as NodeJS.ErrnoException | null)?.code;
+  if ((opens && (code === "ENOENT" || code === "EISDIR")) || message.startsWith("Benchmark path not found: ")) {
     return { status: 400, body: { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" } };
   }
+  if (opens && message.startsWith("failed to list ")) return { status: 400, body: { error: "AMC cannot open this file as a package. Check the path and try again.", code: "BAD_INPUT" } };
   return null;
 }
 

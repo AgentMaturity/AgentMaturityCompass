@@ -22,12 +22,13 @@ describe("AMC-1464 provider control public boundary", () => {
   });
 
   test("publishes explicit observe and loopback control setup without claiming provider parity", () => {
-    for (const path of ["docs/COMMANDS_BY_JOB.md", "docs/GETTING_STARTED.md", "docs/QUICKSTART.md", "docs/SDK.md", "website/docs/adapters.html"]) {
+    for (const path of ["docs/COMMANDS_BY_JOB.md", "docs/QUICKSTART.md", "docs/SDK.md", "website/docs/adapters.html"]) {
       const body = readFileSync(path, "utf8");
       expect(body).toContain("--mode control");
       expect(body).toMatch(/loopback/i);
       expect(body).toMatch(/Gemini CLI.*ask|ask.*Gemini CLI/i);
     }
+    expect(readFileSync("docs/GETTING_STARTED.md", "utf8")).toContain("(COMMANDS_BY_JOB.md#watch-another-program-or-apply-rules)");
     const openApi = readFileSync("website/openapi.yaml", "utf8");
     expect(openApi).toContain("/bridge/hooks/control/v1:");
     expect(openApi).toContain("hook:control");

@@ -24,7 +24,7 @@ import { vaultExists, vaultStatus } from "../vault/vault.js";
 import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
 import { attachesNote } from "./handoffNote.js";
-import { summarizeNativeSessions, type NativeSessionSummary } from "./latestSession.js";
+import { summarizeNativeSessions, type LatestSessionResult, type NativeSessionSummary } from "./latestSession.js";
 import { parseRequestHeaderMeta } from "./requestHeaderMeta.js";
 import { loadListableSessionHistory, type SessionEventHistory } from "./sessionEventHistory.js";
 import { SessionHistoryRefused } from "./sessionHistoryReader.js";
@@ -78,7 +78,7 @@ export class NoChatList extends SessionHistoryRefused {
 /** `signedIn`: the person who is signed in to the page. Without it, the one at this terminal. */
 export interface ChatRowOptions { readonly amcHome?: string; readonly signedIn?: string }
 
-const OTHER_ACCOUNT = "The chats of the browser belong to another account. Your account in AMC needs the same name as your account on this computer.";
+const OTHER_ACCOUNT = "The chats of the browser belong to another account. Your account in AMC needs the same name as your account on this computer. To go on with them in the browser, type: amc up";
 const OWNER_ONLY = "The record of a terminal chat does not say who wrote it. With several accounts only an owner sees them.";
 const SEVERAL = "The record of a terminal chat does not say who wrote it. With several accounts these chats stand only in the terminal.";
 const NO_ACCOUNTS = "AMC cannot check the accounts of this folder, so it does not show whose chats these are. Type: amc doctor";
@@ -247,6 +247,23 @@ function chatsIn(workspace: string, agentId: string, history: Stored, options: C
   })].sort((a, b) => b.at - a.at || a.number.localeCompare(b.number));
   if (all.some(row => row.name === UNREADABLE) && vaultExists(workspace) && !vaultStatus(workspace).unlocked) notes.push(LOCKED);
   return { agentId, person: here.person, notes, rows: all };
+}
+
+/**
+ * What to say about the newest chat, for `amc chat --continue` and `amc session latest`. `newer`: a newer one of this person in the
+ * browser, with a command that opens it, or why the terminal shows none of them. Never a chat of somebody else. `reason`: why no chat goes on.
+ */
+export function newestWords(workspace: string, agentId: string, latest: LatestSessionResult): { readonly newer: string | null; readonly reason: string | null } {
+  const reason = latest.ok ? null : latest.reason, begun = "The newest chat was begun in the browser.";
+  if (latest.newerInBrowser === undefined) return { newer: null, reason };
+  let list: ChatList;
+  try { list = listChats(workspace, agentId); } catch { return { newer: `${begun} To see your chats, type: amc sessions list`, reason }; }
+  const row = list.rows.find(one => one.begun === "browser" && one.sessionId !== null && (!latest.ok || one.at > latest.session.updatedAt)), why = list.notes.find(note => note === OTHER_ACCOUNT || note === NO_ACCOUNTS);
+  return {
+    newer: row?.private ? "Your newest chat is a private one in the browser. To go on with it there, type: amc up"
+      : row ? `Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open ${row.sessionId}` : why === undefined ? null : `${begun} ${why}`,
+    reason: latest.ok || list.rows.length > 0 ? reason : "No chat here can go on in this terminal. To begin one, type: amc chat"
+  };
 }
 
 const LETTERS = 4;

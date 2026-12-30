@@ -457,6 +457,10 @@ blockquote {
   font-size: 0.75rem;
 }
 
+.timeline-text {
+  grid-column: 2;
+}
+
 .table-wrap {
   max-width: 100%;
   overflow-x: auto;

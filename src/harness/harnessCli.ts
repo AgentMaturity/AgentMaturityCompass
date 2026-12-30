@@ -145,7 +145,7 @@ function sessionWithHarness(workspace: string, digest: string): string | null {
 }
 
 /** L4: a file only in a path form (`./x`, absolute, or with an extension) or with --file; never shadowing a session or digest. */
-const pathForm = (ref: string): boolean => ref.startsWith("./") || ref.startsWith("../") || isAbsolute(ref) || extname(ref) !== "";
+export const pathForm = (ref: string): boolean => ref.startsWith("./") || ref.startsWith("../") || isAbsolute(ref) || extname(ref) !== "";
 
 /** A session id or a harness digest some session in this workspace recorded first; a file only in a path form or with `file`. */
 export async function resolveHarnessRef(workspace: string, ref: string, opts: { file?: boolean } = {}): Promise<ResolvedRecord> {

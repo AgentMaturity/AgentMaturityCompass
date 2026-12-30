@@ -141,7 +141,7 @@ Pro also sets the longest answer, the steps for one answer that reads files, the
 
 There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words. If the chat works with the files of a folder, the tick for the files is there too. In a chat with one of your agents, the plan asks that agent and names it.
 
-If the folder’s key still needs confirmation, **Schedules** shows three steps. [Check the key](WORKSPACE_TRUST.md#on-the-page), keep the file AMC names somewhere safe, then choose the times and sign. Your question waits while you do this. You will need the file again in a year.
+If the folder’s key still needs confirmation, begin with **Ask this at a set time** in a chat. **Schedules** then shows three steps. [Check the key](WORKSPACE_TRUST.md#on-the-page), keep the file AMC names somewhere safe, then choose the times and sign. Your question waits while you do this. You will need the file again in a year.
 
 ### A plan that reads files
 

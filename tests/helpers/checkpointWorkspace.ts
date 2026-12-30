@@ -27,12 +27,12 @@ export function checkpointWorkspace(roots: string[], path = mkdtempSync(join(tmp
   return path;
 }
 
-/** One sealed session with one inline event per line. */
-export function appendSession(root: string, sessionId: string, lines: readonly string[]): void {
+/** One sealed session with one event per line. Not `inline`: each line is a file of its own, locked with the keys of the folder. */
+export function appendSession(root: string, sessionId: string, lines: readonly string[], inline = true): void {
   const ledger = openLedger(root);
   try {
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "fixture" });
-    for (const line of lines) ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: line, inline: true });
+    for (const line of lines) ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: line, inline });
     ledger.sealSession(sessionId);
   } finally { ledger.close(); closeAllSqlitePools(); }
 }

@@ -257,7 +257,7 @@ export function changesOf(workspace: string, sessionId: string, rows: readonly E
     return { sessionId, answer, answers, files, otherSteps: otherStepsIn(asked, rows), copyOf: typeof parent === "string" ? parent : null };
   } catch (error) {
     if (error instanceof SessionRewindRefused && error.code === "UNREADABLE") {
-      throw new ChangesRefused("UNREADABLE", "AMC could not read the record of this chat, so no changes are shown. If this folder is locked, unlock it with: amc vault unlock");
+      throw new ChangesRefused("UNREADABLE", "AMC could not read the record of this chat, so no changes are shown. If this folder is locked, type amc session changes in a terminal, where AMC asks for the passphrase.");
     }
     throw error;
   }

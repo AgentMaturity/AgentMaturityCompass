@@ -10,9 +10,11 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { sayKeptToPlan } from "./cli-session-plan-command.js";
 import { resolveAgentId } from "./fleet/paths.js";
+import { ledgerDekPath } from "./ledger/encryption/dataKeys.js";
 import { assertChatPerson, chatBy, chatNames, chatsNamed, listChats, LOCKED, nameStays, NoChatList, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { faultWords } from "./session/recordFaults.js";
+import { SessionHistoryRefused } from "./session/sessionHistoryReader.js";
 import { resumeSession } from "./session/sessionResume.js";
 import { holdsAnswer } from "./setup/nativeChatCopies.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
@@ -20,13 +22,15 @@ import { isPrivateChat, PRIVATE_COPY } from "./setup/nativeChatOpening.js";
 import { WAITS } from "./setup/nativeInteractiveNavigation.js";
 import { plainLines } from "./setup/terminalChoices.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
+import { blobCurrentKeyPath } from "./storage/blobs/blobKeys.js";
 import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
 import { UNREADABLE } from "./studio/nativeTaskNames.js";
 import { noCopyWords } from "./studio/nativeTaskFork.js";
 import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { chatMarks, markChats } from "./studio/nativeTaskLocalData.js";
-import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
+import { isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
+import { pathExists } from "./utils/fs.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
 
@@ -57,7 +61,7 @@ function rowLine(row: ChatRow, number: string): string {
 /** Without a name the person takes a chat from the list, the newest first. Null when they take none. */
 async function chooseChat(workspace: string, list: ChatList, ask: AskPerson): Promise<ChatRow | null> {
   const rows = list.rows.filter(row => !row.away), short = shortNumbers(list.rows);
-  if (rows.length === 0) throw new Error("There is no chat here yet. Start one: amc chat");
+  if (rows.length === 0) throw new NativeTaskServiceError("CHAT_NOT_FOUND", 404, "There is no chat here yet. Start one: amc chat");
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Name the chat, by the letters in front of it or by its name: amc session open <chat>. To see them all: amc sessions list");
   const { rowPicker } = await import("./setup/starterAi.js");
   return rowPicker({ plain: plainLines(workspace), log: say, ask })("Go on with which chat?", rows.map(row => ({ name: rowLine(row, short.get(row.number)!), value: row })));
@@ -78,9 +82,20 @@ export function chatLines(list: ChatList, options: { readonly words?: string; re
     ...list.notes
   ];
 }
+/** While an answer is being written, the record can change under the reader. Then AMC reads it again, a few times. This waits in place, so it is for commands only. */
+export function readChats(workspace: string, agentId: string, json = false): ChatList {
+  for (let again = 4; ; again -= 1) {
+    try { return listChats(workspace, agentId); }
+    catch (error) {
+      if (!(error instanceof SessionHistoryRefused) || error.code !== "CHANGED") throw error;
+      if (again === 0) throw json ? error : new Error("Something was recorded while AMC read. Try this command again.", { cause: error });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
+}
 /** The chats, or null when the record of the folder does not check out and AMC said so. A program (`json`) gets the exact reason as an error. */
 export function chatsOrWhy(workspace: string, agentId: string, json = false): ChatList | null {
-  try { return listChats(workspace, agentId); }
+  try { return readChats(workspace, agentId, json); }
   catch (error) {
     if (json || !(error instanceof NoChatList)) throw error;
     console.error(chalk.red("AMC cannot show your chats, because the record of this folder does not check out."));
@@ -94,17 +109,25 @@ export function chatsOrWhy(workspace: string, agentId: string, json = false): Ch
 export const chatData = (list: ChatList, options: { readonly words?: string; readonly away?: boolean; readonly limit?: number }): readonly ChatRow[] =>
   (options.words ? chatsNamed(list.rows, options.words) : options.away ? list.rows.filter(row => row.away) : list.rows).slice(0, options.limit ?? 20);
 
-/** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question. */
-export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true): Promise<void> {
+/** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question.
+ *  Nothing is asked where the keys open no words, as in a folder that keeps none yet. In unsigned mode they open those inside the record, but no file.
+ *  A command that also `signs` asks in any case. */
+export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true, signs = false): Promise<void> {
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
+  const locks = [ledgerDekPath(workspace), ...(process.env.AMC_NO_SIGN === "1" ? [] : [blobCurrentKeyPath(workspace)])];
+  if (!signs && !locks.some(pathExists)) return;
   const deps = defaultChatVaultDeps("it opens the words of your chats"), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }
 
-/** The record of a chat that the person names as in the list, for example by its first letters. Anything else stays as it was typed. */
-export function recordNamed(workspace: string, typed: string): string {
+/** The record of a chat that the person names as in the list, for example by its first letters. Letters of two chats are refused. Anything else stays as it was typed. */
+export function recordNamed(workspace: string, typed: string, agent?: string): string {
   if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(typed)) return typed;
-  try { return chatBy(listChats(workspace, resolveAgentId(workspace)).rows, typed).sessionId ?? typed; } catch { return typed; }
+  try { return chatBy(readChats(workspace, resolveAgentId(workspace, agent)).rows, typed).sessionId ?? typed; }
+  catch (error) {
+    if ((error as { code?: unknown }).code === "NATIVE_CHAT_AMBIGUOUS") throw error;
+    return typed;
+  }
 }
 
 /** Why the terminal cannot copy this chat, or null. The copy itself checks all of it again. */
@@ -193,13 +216,15 @@ function awayOlder(workspace: string, list: ChatList, olderThan: string): string
 export function registerSessionListCommands(session: Command, start: StartAmc = startAmc, ask: AskPerson = askPerson): void {
   const withList = async (command: Command, act: (list: ChatList, workspace: string) => Promise<void> | void): Promise<void> => {
     const workspace = process.cwd(), { agent } = command.opts<{ agent?: string }>();
+    let list: ChatList | null = null;
     try {
       assertChatPerson(workspace);
       await openVaultForChats(workspace);
-      const list = chatsOrWhy(workspace, resolveAgentId(workspace, agent));
+      list = chatsOrWhy(workspace, resolveAgentId(workspace, agent));
       if (list !== null) await act(list, workspace);
     } catch (error) {
       console.error(chalk.red(oneLineText(error instanceof Error ? error.message : String(error), 1024)));
+      if ((error as { code?: unknown }).code === "NATIVE_CHAT_NOT_FOUND") for (const note of list?.notes ?? []) console.error(note);
       process.exitCode = 1;
     }
   };

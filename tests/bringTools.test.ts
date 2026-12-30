@@ -3,12 +3,16 @@ import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "no
 import { join } from "node:path";
 import { manyActs, manyStart, manyTools } from "../src/console/assets/connections/serverMany.js";
 import * as pageCalls from "../src/console/assets/mine/common.js";
+import { readWorkspaceAgentDefinitions } from "../src/agent/agentDefinitions.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { registerBringCommand, trustedWords } from "../src/cli-bring-command.js";
+import { catalogHere } from "../src/cli-skills-commands.js";
 import { programsToBring } from "../src/mcp/mcpBringCli.js";
-import { countsWithTrust, noRecordsHere, nothingSignedYet } from "../src/security/folderTrustPrompt.js";
+import { countsWithTrust, noRecordsHere, nothingSignedYet, trustPaper } from "../src/security/folderTrustPrompt.js";
+import { governedSkillCatalog } from "../src/skills/skillTiers.js";
+import { workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { folderContentVerdict } from "../src/security/workspaceTrust.js";
 import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import { trust } from "../src/setup/chat-commands/trust.js";
@@ -340,6 +344,7 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   const no = await speak();
   expect(no).toContain("instruction file AGENTS.md");
   expect(no).toContain("AMC may use the keys for AI companies that stand in its file .env.");
+  expect(no).toContain("- Its own skills and commands, in .amc and .agents, count at once, also ones that come later.\n- Hooks, tool programs and skills from other programs still wait for a yes of their own. So does a skill that comes or changes while a chat is open.");
   expect(no).toContain("Nothing was changed.");
   noKeyIn(no);
   expect(folderContentVerdict(folder).loaded).toBe(false);
@@ -348,6 +353,11 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   expect(yes).toContain("You trust this folder on this computer.");
   expect(yes).toContain("These wait for a yes of their own:");
   expect(folderContentVerdict(folder).loaded).toBe(true);
+  for (const place of [".amc", ".agents", ".claude"]) putFiles(folder, { [`${place}/skills/later-${place.slice(1)}/SKILL.md`]: `---\nname: later-${place.slice(1)}\ndescription: Came later.\n---\nWrite a note.\n` });
+  const { skills, held } = catalogHere(folder), later = (list: readonly { readonly name: string }[]): string[] => list.map(({ name }) => name).filter(name => name.startsWith("later")).sort();
+  expect([later(skills), later(held)], "what the words before the yes said").toEqual([["later-agents", "later-amc"], ["later-claude"]]);
+  for (const place of [".amc", ".agents", ".claude"]) putFiles(folder, { [`${place}/agents/helper-${place.slice(1)}.md`]: `---\nname: helper-${place.slice(1)}\ndescription: Came later.\n---\nRead the notes.\n` });
+  expect([...readWorkspaceAgentDefinitions(folder).definitions.keys()], "later helpers count in .amc only").toEqual(["helper-amc"]);
   expect(await speak()).not.toContain("This happens when");
   expect(ask).toHaveBeenCalledTimes(2);
 });
@@ -387,6 +397,25 @@ test("the question before trust names the address for AI questions without showi
   const counts = countsWithTrust(fresh);
   expect(counts).toEqual(["AMC may use the keys for AI companies that stand in its file .env.", "Questions for AIs, or web searches, go to: models.example.org."]);
   noKeyIn(counts.join("\n"));
+});
+
+test("the words before trust say which skills count at once and which wait, and that is what happens", () => {
+  const gift = f.temp("gift");
+  putFiles(gift, { ".amc/skills/notes/SKILL.md": simpleSkill, ".claude/skills/letters/SKILL.md": simpleSkill.replace("notes", "letters") });
+  ensureSigningKeys(gift);
+  const before = trustPaper(gift);
+  expect(before).toEqual(expect.arrayContaining([
+    "- An AI that works here gets these from the next question on: skill notes.",
+    "- Its own skills and commands, in .amc and .agents, count at once, also ones that come later.",
+    "- Hooks, tool programs and skills from other programs still wait for a yes of their own. So does a skill that comes or changes while a chat is open."
+  ]));
+  expect(before.join()).not.toContain("No chat answers here");
+  trustWorkspace(gift, "command");
+  putFiles(gift, { ".amc/skills/later/SKILL.md": simpleSkill.replace("notes", "later"), ".amc/hooks.json": "{}" });
+  const { skills, held } = governedSkillCatalog(workspaceSkillRoots(gift));
+  expect(skills.map(({ name }) => name)).toEqual(expect.arrayContaining(["notes", "later"]));
+  expect(held.map(({ name, state }) => [name, state])).toEqual([["letters", "unreviewed"]]);
+  expect(trustPaper(gift)).toContain("- This folder has hooks. No chat answers here until you read and accept them.");
 });
 
 function toolPrograms(...names: string[]) {

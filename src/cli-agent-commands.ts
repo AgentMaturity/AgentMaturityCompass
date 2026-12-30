@@ -158,7 +158,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         if (opts.session !== undefined || opts.forkFrom !== undefined) { io.error(chalk.red("--continue chooses the session itself; it cannot be combined with --session or --fork-from.")); io.fail(); return; }
         try { const goes = await (await import("./setup/nativeChatContinue.js")).chatToContinue(io, opts, { workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) }); if (goes === null) return; opts = goes; }
         catch (error) { if ((await import("./setup/nativeChatCopies.js")).recordBroken(io, error)) return; throw error; }
-      }
+      } else if (opts.session ?? opts.forkFrom) { const { recordNamed } = await import("./cli-session-list-commands.js"), whole = (typed?: string) => typed && recordNamed(process.cwd(), typed, agentId); opts = { ...opts, session: whole(opts.session), forkFrom: whole(opts.forkFrom) }; }
       await runNativeInteractiveSession({ ...opts, agentId, workspace: process.cwd(), question: question.join(" ") }, io);
     })));
 
@@ -267,7 +267,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // SH-SANDBOX-07: before anything the workspace signed is read (presets, extensions, skills, the tools policy).
       const trust = admitWorkspaceTrust(io, opts, process.cwd());
       if (trust === undefined) return;
-      await (await import("./cli-session-list-commands.js")).openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
+      await (await import("./cli-session-list-commands.js")).openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true, true);
       // Verify the signed preset before applying invocation flags.
       const explicitCompositionOptions = explicitPresetCompositionOptions(command);
       const explicitGate = opts.approveTools !== undefined;

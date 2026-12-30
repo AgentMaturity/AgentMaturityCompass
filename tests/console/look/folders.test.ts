@@ -19,7 +19,10 @@ test("the note counts what the folder brings in words, and names are text", () =
   expect(String(cardView(card))).toMatch(/Nothing of it counts until you trust the folder\.[^]*Trust it…[^]*Look only/);
   const box = String(trustView(card, { mayDecide: true, me: OWNER }));
   expect(box).toContain("&lt;b&gt;");
+  expect(box).toMatch(/<bdi>notes<\/bdi><\/strong><span>It works in new chats from then on\.<\/span>/);
   expect(box.indexOf("AGENTS.md"), "the list stands before the password").toBeLessThan(box.indexOf("Your password"));
+  expect(box.match(/It works in new chats from then on\./g), "each skill of the folder works from the yes on").toHaveLength(2);
+  expect(box).toContain("New instructions, skills, commands and helpers count then too.");
 });
 
 test("signed rules cannot be looked past, and a list that AMC cannot read says what to type", () => {

@@ -9,9 +9,9 @@ This is the go-live contract for AMC integration state.
 | Guided setup + lifecycle | `amc setup`, `amc up`, `amc down`, `amc status` | Signed bootstrap, running control plane, readiness report |
 | Bootstrap + config trust | `amc bootstrap`, `amc config print`, `amc config explain` | Deterministic config with source attribution and risk warnings |
 | Studio + runtime checks | `amc doctor --json`, `amc verify all --json --expect-monitor <monitor sha256>` | Pass/fail matrix for runtime, signatures, integrity, readiness; without the monitor pin the ledger check fails as UNANCHORED |
-| Gateway + lease controls | `amc gateway *`, `amc lease issue|verify|revoke` | Zero-key, lease-scoped routing with receipts |
+| Gateway + lease controls | `amc gateway *`, `amc lease issue`, `verify` and `revoke` | Zero-key, lease-scoped routing with receipts |
 | ToolHub governance | `amc tools *`, `amc workorder *`, `amc ticket *`, `amc approvals *` | Intent/execute boundaries, dual-control, signed approvals |
-| Adapters (SimpleClaw-style) | `amc adapters detect|configure|run|env|init-project` | One-liner agent execution with lease-as-api-key compatibility |
+| Adapters (SimpleClaw-style) | `amc adapters detect`, `configure`, `run`, `env` and `init-project` | One-liner agent execution with lease-as-api-key compatibility |
 | Org Compass + commitments | `amc org *` | Signed comparative scorecards and node-level E/O/C artifacts |
 | Transformation OS | `amc transform *`, `amc advisory *` | Evidence-checkpointed plans, tracker updates, attestations |
 | Forecasting | `amc forecast *` | Signed deterministic forecast artifacts + advisories |
@@ -22,7 +22,7 @@ This is the go-live contract for AMC integration state.
 | Trust boundary / Notary | `amc trust *`, `amc notary *` | Fail-closed signing boundary and runtime attestations |
 | Multi-workspace host mode | `amc host *`, `amc host workspace *` | Tenant isolation, host portfolio, workspace-scoped ops |
 | Enterprise identity | `amc identity *`, `amc scim *` | Signed IdP config, OIDC login (the standards-based path, tested with a local OpenID provider), compact signed-JSON sign-in (not SAML 2.0), SCIM provisioning |
-| End-to-end smoke | `amc e2e smoke --mode local|docker|helm-template --json` | Full-system go-live validation summary; runs from a built source checkout (`dist/cli.js`, `deploy/compose`, `deploy/helm/amc` under `--repo-root`, default the current directory), not from an installed package |
+| End-to-end smoke | `amc e2e smoke --mode local --json`, also with `docker` or `helm-template` | Full-system go-live validation summary; runs from a built source checkout (`dist/cli.js`, `deploy/compose`, `deploy/helm/amc` under `--repo-root`, default the current directory), not from an installed package |
 
 ## Console Capability Matrix
 

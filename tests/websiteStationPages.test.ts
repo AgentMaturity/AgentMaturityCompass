@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { renderWebsiteFiles } from "../scripts/gen-website-packs.mjs";
+import { industryStarters } from "../src/a4/industryStarters.js";
 import { complianceFrameworkFamilies } from "../src/compliance/frameworks.js";
 
 const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
@@ -37,16 +38,46 @@ describe("the industry pages", () => {
   });
 });
 
+describe("the ways into AMC that the website names", () => {
+  const assets = (...files: string[]) => files.map(file => read(`src/console/assets/${file}`)).join("\n");
+  const names = (html: string) => [...html.matchAll(/<(strong|b)>([^<]+)<\/\1>/g)].map(match => match[2]!);
+  const ideas = `All ${industryStarters().length} ideas`;
+
+  test("the steps of an industry page press the buttons of the five questions and look under its field", async () => {
+    const { fieldName } = await import("../src/console/assets/make/answers.js") as { fieldName: (id: string) => string };
+    const steps = [...renderWebsiteFiles()].filter(([name]) => name.startsWith("station-")).map(([name, html]) =>
+      [fieldName(name.slice("station-".length, -".html".length)), names(html.match(/<ol class="station-steps">[^]*?<\/ol>/)![0])] as const);
+    expect(steps).toHaveLength(7);
+    for (const [field, pressed] of steps) expect(pressed).toEqual(["Give an agent a job", ideas, field, "Write the plan", "Add this person"]);
+    const pages = assets("make/briefView.js", "make/plan.js", "a4View.js", "home/view.js");
+    for (const label of ["`All ${state.ideas.length} ideas`", "Write the plan", "Add this person"]) expect(pages).toContain(label);
+  });
+
+  test("the page about building an agent and the first page name what stands on Home and on a plan", () => {
+    const guided = ["More", "Try a guided example", "Find a pack"], page = read("website/a4.html");
+    const tries = [...page.slice(page.indexOf('<h2 id="try">')).matchAll(/<p>[^]*?<\/p>/g)].map(match => match[0]);
+    expect(names(tries[0]!)).toEqual(guided);
+    expect(names(read("website/index.html").match(/<summary>Use this example in AMC<\/summary>[^]*?<\/p>/)![0])).toEqual(guided);
+    expect(names(read("website/docs/adapters.html").match(/<h2 id="first-example">[^]*?<\/p>/)![0])).toEqual(["More", "Try a guided example"]);
+    const plan = tries.filter(text => /On Home choose|The page of a plan/.test(text)).flatMap(names);
+    expect(plan).toEqual(["Give an agent a job", ideas, "Write the plan", "Job", "Setup", "Rules", "Go live", "Change my answers", "Ask for approval", "Add this person"]);
+    const program = assets("home/view.js", "a4TrialView.js", "a4Plain.js", "make/briefView.js", "make/plan.js", "make/planWords.js", "a4View.js");
+    for (const label of [...guided, ...plan.filter(name => name !== ideas)]) expect(program, label).toContain(label);
+    // A reader cannot look up a number of the work plan, such as P2-40.
+    expect(page.match(/\b(?:P\d|D)-\d\d\b/g)).toBeNull();
+  });
+});
+
 test("current website copy states the per-question level reach", () => {
-  const pages = ["executive.html", "compliance.html", "lite.html", "vs-promptfoo.html", "llms.txt"];
-  const blogSummary = visible(read("website/blog.html").split("<!-- Article:")[0]);
-  const currentCopy = [...pages.map((page) => [page, visible(read(`website/${page}`))]), ["blog.html index", blogSummary]];
-  for (const [page, text] of currentCopy) {
+  const pages = ["executive.html", "compliance.html", "lite.html", "vs-promptfoo.html", "llms.txt", "blog.html",
+    ...["amc-philosophy", "eu-ai-act-agents", "langchain-scoring-tutorial", "the-84-point-gap"].map((post) => `blog/${post}.html`)];
+  for (const page of pages) {
+    const text = visible(read(`website/${page}`));
     expect(text, page).toContain("Four of the 244 default questions can reach L2.");
     expect(text, page).toContain(page === "lite.html"
       ? "Only one of those questions, AMC-5.29, can reach L3 through L5"
       : "Only AMC-5.29 can reach L3–L5");
-    expect(text, page).not.toMatch(/L2 is the highest|highest level[^.]*\bL2\b|\bL2 at most\b|no question can reach L3|not evaluated yet/i);
+    expect(text, page).not.toMatch(/L2 is the highest|highest level[^.]*\bL2\b|\bL2, the highest\b|\bL2 at most\b|no question can reach L3|not evaluated yet/i);
   }
 });
 

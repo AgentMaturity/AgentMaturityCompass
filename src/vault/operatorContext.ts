@@ -88,9 +88,9 @@ export function isGovernancePath(path: string): boolean {
 
 /** Governance paths that sign nothing (reads, checks, `down`): they run without the question (skeptic SK-6). */
 const READS = new Set(["sandbox sites", "sandbox servers", "rules folders", "rules show", "rules try", "rules propose", "vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
-  "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "trust status", "trust workspace", "identity verify",
+  "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "gateway verify-config", "trust status", "trust workspace", "trust freshness", "identity verify",
   "identity workload-trust show", "identity workload-trust verify", "policy controls", "policy simulate", "policy test", "policy pack list",
-  "policy pack describe", "policy pack diff", "policy scope list", "policy action verify", "policy action logic show", "policy approval verify",
+  "policy pack describe", "policy pack diff", "policy scope list", "policy scope compile", "policy action verify", "policy action logic show", "policy action logic compile", "policy approval verify",
   "workorder list", "workorder show", "workorder verify", "integrations source observe", "pass list"]);
 
 /** Governance paths that first look what is there. They ask when something will be signed (askBeforeSigning), so a look needs no keys. */
@@ -203,6 +203,7 @@ export async function opensAfterRefusal(error: unknown, workspace: string, path:
 /**
  * For a command that puts questions to a person and signs their answers at the end. One that stops at the lock starts again
  * from its beginning (opensAfterRefusal), so the passphrase comes before the first question. Without it nothing is asked.
+ * Also for a command that answers closed keys in its own words, because opensAfterRefusal never hears of those.
  */
 export async function unlockBeforeQuestions(workspace: string, path: string, unchanged: string): Promise<void> {
   const { env, stdin } = process;
@@ -210,6 +211,12 @@ export async function unlockBeforeQuestions(workspace: string, path: string, unc
   if (stdin.isTTY !== true || !vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
   if ((env.AMC_VAULT_PASSPHRASE ?? "") !== "" || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "" || env.AMC_NO_SIGN === "1") return;
   throw new Error(`${unchanged} ${saidNo ? answerYes(path) : `AMC signs it with the keys of this folder, and they are locked. Type amc ${path} again when you have the vault passphrase.`}`);
+}
+
+/** A measurement also works without keys, but then it shows no level. A person is asked once, and an empty answer goes on without. True: the keys are open. */
+export async function askBeforeMeasuring(workspace: string, path: string): Promise<boolean> {
+  await askForSigning(workspace, path, process.env);
+  return vaultStatus(workspace).unlocked;
 }
 
 /** The question for the keys at the moment when one of those commands (LATER) has something to sign. Once, and a no ends the command. */

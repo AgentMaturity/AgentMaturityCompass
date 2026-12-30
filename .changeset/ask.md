@@ -2,13 +2,13 @@
 "agent-maturity-compass": minor
 ---
 
-A question takes a pipe along now. `cat error.log | amc agent-loop run "Why did this fail?"` sends the question first and the text from the pipe after it. Before, AMC left the text out. A program that starts AMC with an open input that never says anything waits three seconds, and AMC then asks only the question.
+A question takes a pipe along. `cat error.log | amc agent-loop run "Why did this fail?"` sends the question first and the text from the pipe after it. A program that starts AMC with an open input that never says anything waits three seconds, and AMC then asks only the question.
 
 `amc ask "Your question"` sends one question to an AI and prints only the answer, at a terminal, in a script or behind a pipe. `--ai` names the AI, `--file` takes a file along, `--json` prints one object for a program and `--continue` goes on in a copy. `amc -p` is the short form. A folder that AMC set up by itself answers without a passphrase, and the signed record says that nobody was at a terminal. A step that needs a yes is refused at once then.
 
 `amc ask --shape invoice.json` makes the answer an object with the fields that a JSON schema names. AMC checks it on this computer, asks once more when it does not fit, and prints nothing after two wrong answers.
 
-`amc editor zed` and `amc editor jetbrains` print the text that puts AMC into the editor, with one entry for each of your AIs. An editor that sends its own tool servers can start a chat now: AMC starts none of them and names them in the chat and in the signed record. The editor lists the chats of the folder and can go on with one the next day (`amc acp --keep-chats`). When the key of the folder is locked, `amc acp` says so. Before, it said that the records had failed their check.
+`amc editor zed` and `amc editor jetbrains` print the text that puts AMC into the editor, with one entry for each of your AIs. An editor that sends its own tool servers can start a chat now: AMC starts none of them and names them in the chat and in the signed record. The editor lists the chats of the folder and can go on with one the next day (`amc acp --keep-chats`). When the key of the folder is locked, `amc acp` says so.
 
 `amc review` lets an AI look for mistakes in the changes of this folder. Each remark names a file, a line and a quote, and AMC leaves out a remark whose quote does not stand there. `--against main` takes everything since the branch began, and `--diff` a file. AMC cuts a long change into parts and says beforehand how many questions it asks. Files with names of keys are not sent. `amc eval cross-review` says now how much of a long text the reviewer read.
 

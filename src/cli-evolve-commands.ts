@@ -16,11 +16,15 @@ import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import type { EvolveReceiptBody } from "./evolve/evolveReceipt.js";
 import { registerEvolveLandingCommands } from "./cli-evolve-landing-commands.js";
 import { registerEvolveMetaCommand, showMeta } from "./cli-evolve-meta-commands.js";
+import { openVaultForChats } from "./cli-session-list-commands.js";
+import { interactiveOperator, unlockBeforeQuestions } from "./vault/operatorContext.js";
 
 interface RunOptions { suite: string; safetySuite: string; personaFile?: string; preset?: string; loopId?: string; provider: string; model?: string; baseUrl?: string;
   credential?: string; maxTokens?: string; maxSteps?: string; attempts: string; generations: string; population: string; json?: boolean }
 
 const t = (value: unknown): string => oneLineText(String(value), 400);
+/** They sign what they write. `show` only reads, but the records that it checks are locked with the same keys. A review of a proposal needs neither. */
+const SIGNS: ReadonlySet<string> = new Set(["run", "meta", "export"]);
 /** A persona is at most 16 KiB (src/evolve/evolvePatch.ts), so a persona file is too. */
 const MAX_BASELINE_BYTES = 16 * 1024;
 
@@ -151,7 +155,12 @@ async function showAction(loopId: string, opts: { json?: boolean; baselineFile?:
 }
 
 export function registerEvolveCommands(program: Command): void {
-  const evolve = program.command("evolve").description("Measure persona changes on held-out cases, and land an improved one only through version approval (docs/AGENT_EVOLUTION.md)");
+  const evolve = program.command("evolve").description("Measure persona changes on held-out cases, and land an improved one only through version approval (docs/AGENT_EVOLUTION.md)")
+    .hook("preAction", async (_evolve, command) => {
+      const name = command.name(), workspace = process.cwd(), { approval, json } = command.opts<{ approval?: string; json?: boolean }>();
+      if (name === "show" && approval === undefined) await openVaultForChats(workspace, !json && process.stdout.isTTY === true);
+      else if (SIGNS.has(name) && process.env.AMC_NO_SIGN !== "1" && interactiveOperator({ workspace }).ok) await unlockBeforeQuestions(workspace, `evolve ${name}`, "Nothing changed.");
+    });
   evolve.command("run").description("Run an evolution loop in an evaluation workspace and write a signed verdict receipt")
     .requiredOption("--suite <file>", "eval suite whose cases are split into train, select and test")
     .requiredOption("--safety-suite <file>", "safety suite every candidate must pass (deterministic checks only)")

@@ -12,6 +12,8 @@ export interface RecordedChat {
   readonly settings?: ChatSettings;
   readonly provider?: string;
   readonly model?: string;
+  /** Where its AI was asked, when that is no usual address. */
+  readonly address?: string;
   /** `active` leaves it open, as in another window; the test closes what comes back. */
   readonly end?: "released" | "active" | "sealed";
   /** The AI thought before it answered. */
@@ -32,7 +34,9 @@ export function seedChat(project: string, sessionId: string, question: string, a
   session.startTurn({ trigger: "user" }); session.startStep();
   session.recordUserMessage(question);
   if (more.contextNote) recordDeliveredContext(session, session.recordUserMessage(more.contextNote), { turn: 1, step: 1 });
-  session.recordRequestHeader({ providerId: more.provider ?? "anthropic", model: more.model ?? "claude-opus-5", params: {}, encoderId: "anthropic-messages", encoderVersion: 1, systemPromptEventId: "prompt", toolSchema: null,
+  const route = { providerId: more.provider ?? "anthropic", model: more.model ?? "claude-opus-5", encoderId: "anthropic-messages", encoderVersion: 1 };
+  session.recordRequestHeader({ ...route, params: {}, systemPromptEventId: "prompt", toolSchema: null,
+    ...(more.address === undefined ? {} : { physicalRoute: { ...route, schemaVersion: 1 as const, protocol: "anthropic-messages", baseUrl: more.address, adapterId: route.providerId, adapterVersion: 1, routeConfigDigest: "a".repeat(64) } }),
     projectionCutoffEventId: "cutoff", projectionDigest: "projection", sourceEventIds: [], requestBytes: "bytes" });
   if (more.thought !== undefined) session.recordAssistantBlock({ blockIndex: 0, blockKind: "thinking", stopReason: null, content: more.thought });
   if (more.result !== undefined) {

@@ -224,6 +224,8 @@ describe("C-04, C-08, C-17: refusals are 4xx with words", () => {
     const missing = studioInputError("/bench/publish", Object.assign(new Error("ENOENT: no such file, stat '/private/x'"), { code: "ENOENT" }));
     expect(missing?.status).toBe(400);
     expect(missing?.body.error).not.toContain("/private");
+    for (const path of ["/passport/verify", "/federation/import"]) expect(studioInputError(path, Object.assign(new Error("ENOENT: no such file, open '/private/x'"), { code: "ENOENT" }))).toEqual(missing);
+    expect(studioInputError("/benchmarks/ingest", new Error("Benchmark path not found: /private/x"))).toEqual(missing);
     expect(studioInputError("/other", Object.assign(new Error("ENOENT"), { code: "ENOENT" }))).toBeNull();
     expect(studioInputError("/x", new Error("database is locked"))).toBeNull();
   });

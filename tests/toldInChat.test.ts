@@ -32,6 +32,7 @@ const source = vi.hoisted(() => ({
   managed: vi.fn(),
   latest: vi.fn()
 }));
+vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: async () => undefined, recordNamed: (_workspace: string, typed: string) => typed }));
 vi.mock("../src/managed/managedPolicy.js", () => ({ loadManagedState: source.managed }));
 vi.mock("../src/agent/compaction/summaryPrompt.js", () => ({ compactionSummaryRows: () => () => false }));
 vi.mock("../src/llm/request/requestSources.js", () => ({ parseToolSchemas: () => [{ name: "read", description: "Read file" }] }));

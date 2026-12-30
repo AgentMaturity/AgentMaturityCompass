@@ -11,6 +11,7 @@ import { envelopeForSyntheticExample, envelopeForUnboundResult } from "./claims/
 import { emitClaimResult, unverifiedClaim } from "./cli/claimOutput.js";
 import { renderClaimLabel } from "./claims/eligibility/render.js";
 import { sha256Hex } from "./utils/hash.js";
+import { unlockBeforeQuestions } from "./vault/operatorContext.js";
 import type { LoadedSuite } from "./eval/suiteLoader.js";
 import type { LoadedVariant } from "./eval/variantFile.js";
 import type { EvalResults } from "./eval/suiteRunner.js";
@@ -117,6 +118,7 @@ async function runAction(suitePath: string, opts: RunOptions): Promise<void> {
   const maxSteps = opts.maxSteps === undefined ? undefined : parseBounded("--max-steps", opts.maxSteps, 1, 1024);
   const loaded = loadEvalSuite(suitePath);
   const variant = opts.variant === undefined ? undefined : (await import("./eval/variantFile.js")).loadVariantFile(opts.variant);
+  if (process.env.AMC_NO_SIGN !== "1") await unlockBeforeQuestions(process.cwd(), "eval suite run", "Nothing was run.");
   const { results, json, resultsSha256 } = await runEvalSuite(runSelection(opts, loaded, attempts, maxSteps, variant));
   if (opts.out !== undefined) writeFileSync(resolve(opts.out), json);
   const claim = suiteClaim("eval-suite:run", results.provider.providerId);
@@ -229,6 +231,7 @@ async function baselineAction(resultsPath: string, opts: { out: string }): Promi
   const baseline = baselineFromResults(resultsJson);
   const json = JSON.stringify(baseline, null, 2);
   const digest = sha256Hex(json);
+  if (!recorded.baselines.has(digest)) await unlockBeforeQuestions(process.cwd(), "eval suite baseline", "Nothing was written.");
   // File first, then the record; recording is idempotent, so a retry after a failed write never hits a duplicate session id.
   writeFileSync(resolve(opts.out), json);
   if (!recorded.baselines.has(digest)) recordBaseline(process.cwd(), baseline, digest);

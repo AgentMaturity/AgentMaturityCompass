@@ -10,6 +10,7 @@ import { tryFence } from "./sandbox/fenceTry.js";
 import { FenceStop } from "./sandbox/writeGrant.js";
 import { SessionHistoryRefused } from "./session/sessionHistoryReader.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { isVaultLockedError } from "./vault/vaultLockedError.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
 
 const MARK = { worked: "ok", stopped: "ok", "not-stopped": "NOT STOPPED", unknown: "unknown" } as const;
@@ -96,9 +97,9 @@ export function registerFenceCommands(sandbox: Command): void {
     });
 }
 
-/** A refusal is one plain line. Every other error goes on. */
+/** A refusal is one plain line. Every other error goes on, and so do closed keys: a person at a terminal is asked for them (src/vault/operatorContext.ts). */
 function refused(error: unknown): void {
-  if (!(error instanceof FenceStop || error instanceof ListRefusal)) throw error;
+  if (!(error instanceof FenceStop || error instanceof ListRefusal) || isVaultLockedError(error.cause)) throw error;
   console.error(escapeTerminalControls(error.message));
   process.exitCode = 1;
 }

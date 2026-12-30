@@ -5,7 +5,8 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 import { resolveAgentId } from "./fleet/paths.js";
-import { newerInBrowserText, resolveLatestSession } from "./session/latestSession.js";
+import { newestWords } from "./session/chatRows.js";
+import { resolveLatestSession } from "./session/latestSession.js";
 import { sessionOrphanWarning } from "./session/sessionOrphanDisposition.js";
 import { escapeTerminalControls } from "./tools/builtin/askUserTool.js";
 
@@ -20,7 +21,8 @@ export function registerSessionContinuityCommands(session: Command): void {
       const latest = resolveLatestSession({ workspace, agentId });
       const warning = latest.ok ? sessionOrphanWarning(latest.orphanCount ?? 0) : null;
       if (warning !== null) console.error(warning);
-      if (latest.newerInBrowser !== undefined) console.error(escapeTerminalControls(newerInBrowserText(latest.newerInBrowser)));
+      const { newer, reason } = newestWords(workspace, agentId, latest);
+      if (newer !== null) console.error(escapeTerminalControls(newer));
       if (opts.json) { console.log(escapeTerminalControls(JSON.stringify({ agentId, ...latest }, null, 2))); if (!latest.ok) process.exitCode = 1; return; }
       if (latest.ok) {
         const row = latest.session;
@@ -29,7 +31,7 @@ export function registerSessionContinuityCommands(session: Command): void {
         console.log(chalk.dim("continue it with: amc agent-loop run --continue \"<prompt>\" (the original run's flags are required)"));
         return;
       }
-      console.error(chalk.red(escapeTerminalControls(latest.reason)));
+      console.error(chalk.red(escapeTerminalControls(reason!)));
       for (const row of latest.skipped) console.error(chalk.dim(escapeTerminalControls(`  ${row.sessionId}: ${row.reason}`)));
       process.exitCode = 1;
     });

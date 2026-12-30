@@ -28,7 +28,7 @@ export function registerSessionChangesCommand(session: Command): void {
         }
         if (opts.answer !== undefined && !/^(last|[1-9][0-9]{0,8})$/.test(opts.answer)) throw new Error("--answer takes the number of an answer, or last.");
         const { sessionChanges } = await import("./session/sessionRewindChanges.js");
-        const id = chat ?? await newestChat(process.cwd());
+        const id = await chatNamed(process.cwd(), chat);
         const changes = sessionChanges(process.cwd(), id, opts.answer === undefined ? {} : { answer: opts.answer === "last" ? "last" : Number(opts.answer) });
         print(changesView(changes, "amc session changes --git", `amc session changes ${id}`), changes);
       } catch (error) {
@@ -50,7 +50,7 @@ export function registerSessionCommitCommand(session: Command, readLine?: (promp
         const { commitInTerminal } = await import("./setup/chat-commands/commit.js");
         const { readTypedLine } = await import("./setup/codingAdoption.js");
         const say = (line: string): void => { console.log(escapeTerminalControls(line)); };
-        await commitInTerminal(opts.message ?? "", { workspace: process.cwd(), sessionId: chat ?? await newestChat(process.cwd()), say, log: say, question: readLine ?? (prompt => readTypedLine(prompt)) });
+        await commitInTerminal(opts.message ?? "", { workspace: process.cwd(), sessionId: await chatNamed(process.cwd(), chat), say, log: say, question: readLine ?? (prompt => readTypedLine(prompt)) });
       } catch (error) {
         console.error(chalk.red(escapeTerminalControls(error instanceof Error ? error.message : "No commit was made.")));
         process.exitCode = 1;
@@ -68,7 +68,7 @@ export function registerSessionChecksCommand(session: Command): void {
       try {
         const { checksInTerminal } = await import("./setup/chat-commands/checks.js");
         const say = (line: string): void => { console.log(escapeTerminalControls(line)); };
-        if (!await checksInTerminal({ workspace: process.cwd(), sessionId: chat ?? await newestChat(process.cwd()), say, log: say })) process.exitCode = 1;
+        if (!await checksInTerminal({ workspace: process.cwd(), sessionId: await chatNamed(process.cwd(), chat), say, log: say })) process.exitCode = 1;
       } catch (error) {
         console.error(chalk.red(escapeTerminalControls(error instanceof Error ? error.message : "No check was started.")));
         process.exitCode = 1;
@@ -76,7 +76,9 @@ export function registerSessionChecksCommand(session: Command): void {
     });
 }
 
-async function newestChat(workspace: string): Promise<string> {
+/** The chat that the person names as in `amc sessions list`, or the newest one. */
+async function chatNamed(workspace: string, typed: string | undefined): Promise<string> {
+  if (typed !== undefined) return (await import("./cli-session-list-commands.js")).recordNamed(workspace, typed);
   const [{ resolveAgentId }, { summarizeNativeSessions }] = await Promise.all([import("./fleet/paths.js"), import("./session/latestSession.js")]);
   const agent = resolveAgentId(workspace);
   const none = new Error("There is no chat in this folder yet. Start one with: amc");

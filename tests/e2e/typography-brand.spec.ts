@@ -148,6 +148,59 @@ test.describe("plain HTML", () => {
   });
 });
 
+test("a table keeps its words in one piece, and a link in a sentence looks like a link", async ({ page }) => {
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const file of ["methodology.html", "docs/getting-started.html", "docs/cli.html", "docs/adapters.html", "station-health.html", "vs-promptfoo.html", "blog/eu-ai-act-agents.html", "docs/read/STANDALONE_VERIFIER.html", "docs/read/API_SURFACES.html", "docs/read/CLI_COMMAND_INVENTORY.html"]) {
+      await page.goto(`${baseUrl}/${file}`);
+      const seen = await page.evaluate(() => {
+        const cut: string[] = [];
+        for (const cell of document.querySelectorAll("main :is(td, th), .o-article :is(td, th), .timeline-text")) {
+          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let text = texts.nextNode() as Text | null; text; text = texts.nextNode() as Text | null) {
+            // The first column names the row, so there a name of code stays whole as well.
+            if (text.parentElement?.closest("code") && !cell.matches(":first-child")) continue;
+            for (const word of text.data.matchAll(/[A-Za-z]{3,}/g)) {
+              const range = document.createRange();
+              range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length);
+              if (new Set([...range.getClientRects()].map(box => Math.round(box.top))).size > 1) cut.push(word[0]);
+            }
+          }
+        }
+        const plain = [...document.querySelectorAll("main :is(p, li, td, .doc-next) a:not([class])")]
+          .filter(link => !getComputedStyle(link).textDecorationLine.includes("underline")).map(link => link.textContent);
+        const hidden = [...document.querySelectorAll(".o-article table")].filter(table => table.scrollWidth > table.clientWidth).map(table => table.textContent!.trim().slice(0, 40));
+        return { cut, plain, hidden, tooWide: document.documentElement.scrollWidth > innerWidth };
+      });
+      expect(seen, `${file} at ${width} px`).toEqual({ cut: [], plain: [], hidden: [], tooWide: false });
+    }
+    const lines = await page.locator("tr", { has: page.getByText("amc approvals approve", { exact: true }) }).locator("td").nth(2).locator("code")
+      .evaluateAll(options => options.map(option => option.getClientRects().length));
+    expect(lines.length).toBeGreaterThan(5);
+    expect(lines.every(count => count === 1), `each option stands in one line at ${width} px`).toBe(true);
+  }
+});
+
+test("the note of the blog stands in the column of its posts, and a badge carries no bullet", async ({ page }) => {
+  await page.goto(`${baseUrl}/blog.html`);
+  const edges = (selector: string) => page.locator(selector).first().evaluate(box => [box.getBoundingClientRect().left, box.getBoundingClientRect().right]);
+  expect(await edges(".editor-note")).toEqual(await edges(".blog-card"));
+  await page.goto(`${baseUrl}/a4.html`);
+  await expect(page.locator(".labels li").first()).toHaveCSS("list-style-type", "none");
+});
+
+test("with less motion the demo shows its whole recording at once and stays still", async ({ browser }) => {
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  await page.goto(`${baseUrl}/demo.html`);
+  const lines = page.locator("#term .line");
+  await expect(lines.last()).toHaveText("$ ", { timeout: 1000 });
+  const shown = await lines.allTextContents();
+  expect(shown.length).toBeGreaterThan(25);
+  await page.waitForTimeout(500);
+  expect(await lines.allTextContents()).toEqual(shown);
+  await page.close();
+});
+
 test("a guide opens from search with the keyboard", async ({ page }) => {
   await page.goto(baseUrl + "/docs/");
   const input = page.getByRole("combobox", { name: "Search documentation" });

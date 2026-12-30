@@ -47,8 +47,8 @@ Labels are assigned automatically based on the evidence source:
 Gateway observation     → OBSERVED
 Notary attestation      → ATTESTED (or OBSERVED_HARDENED if notary + sandbox)
 Agent self-report       → SELF_REPORTED
-amc ingest (external)   → SELF_REPORTED
-amc forecast            → HYPOTHESIS
+Ingested file           → SELF_REPORTED
+Forecast                → HYPOTHESIS
 Score computation       → DERIVED
 Session-scoped claim    → SESSION_LOCAL
 Documentation reference → REFERENCE_ONLY
@@ -98,7 +98,7 @@ HYPOTHESIS → DERIVED → SELF_REPORTED → ATTESTED → OBSERVED → OBSERVED_
 | HYPOTHESIS → DERIVED | 2+ supporting evidence artifacts from different sessions | Automatic during scoring |
 | DERIVED → SELF_REPORTED | Cross-session confirmation (same claim observed in 2+ sessions) | Automatic during scoring |
 | SESSION_LOCAL → SELF_REPORTED | Same claim confirmed in a subsequent session | Automatic during scoring |
-| SELF_REPORTED → ATTESTED | A third party's signature from a key pinned for `independent-attestation`; the operator's own attestation does not count (docs/EVIDENCE_TRUST.md) | `amc attest --attester-signature <file>` |
+| SELF_REPORTED → ATTESTED | A third party's signature from a key pinned for `independent-attestation`; the operator's own attestation does not count (docs/EVIDENCE_TRUST.md) | `amc attest` with `--attester-signature <file>` |
 | ATTESTED → OBSERVED | AMC gateway/monitor directly observes the behavior | Automatic when gateway captures matching evidence |
 | OBSERVED → OBSERVED_HARDENED | Observation occurs in hardened context (notary + sandbox + assurance pack) | Automatic when assurance context is present |
 
@@ -161,11 +161,11 @@ AMC does not write the policy itself. A person turns the lesson into a policy ch
 
 **Step 4: Human approval**
 ```bash
-amc approvals list
-# Shows pending policy proposals
+amc policy pack diff --agent my-agent code-agent.high
+# Shows what a policy pack would change
 
-amc approvals approve <proposalId> --reason "Confirmed: backoff policy needed"
-# Policy is signed and activated
+amc policy pack apply --agent my-agent code-agent.high
+# Applies the pack and signs the changed policies
 ```
 
 **Step 5: Fleet propagation (optional)**
@@ -298,7 +298,7 @@ amc memory-expire --agent <id>
 amc truthguard validate --file <json>
 
 # Attestation
-amc attest --agent <id> --ingest-session <sessionId> --statement "..."
+amc attest --agent <id> --ingest-session <sessionId> --attested-by <identity> --statement "..."
 
 # Governance lineage
 amc lineage-init

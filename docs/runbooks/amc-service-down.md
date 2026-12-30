@@ -63,7 +63,7 @@ Recover AMC when Studio/API is unavailable or readiness fails.
 
    ```bash
    amc backup verify .amc/backups/latest.amcbackup --pubkey <recorded-auditor.pub>
-   amc backup restore .amc/backups/latest.amcbackup --to /tmp/amc-restore --force --pubkey <recorded-auditor.pub>
+   amc backup restore .amc/backups/latest.amcbackup --workspace <operator-workspace> --to /tmp/amc-restore --force --pubkey <recorded-auditor.pub>
    cd /tmp/amc-restore
    amc verify all --json --expect-monitor <monitor sha256>
    ```

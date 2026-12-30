@@ -245,6 +245,24 @@ describe("amc assurance run", () => {
     } finally { process.stdin.isTTY = tty; }
   });
 
+  it.each(["settings-fixture", ""])("asks a person at a terminal for the keys and goes on only when they open: %j", async passphrase => {
+    lockVault(at.project);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+    const ask = vi.fn().mockResolvedValue({ passphrase });
+    vi.spyOn(inquirer, "createPromptModule").mockReturnValue(ask as unknown as ReturnType<typeof inquirer.createPromptModule>);
+    const tty = process.stdin.isTTY;
+    try {
+      process.stdin.isTTY = true;
+      expect(await selected("--ai", "unknown/model")).toBeNull();
+      expect(ask).not.toHaveBeenCalled(); // nothing can be tested, so no key is needed
+      const chosen = selected("--ai", "ollama/here");
+      if (passphrase === "") await expect(chosen).rejects.toThrow("Nothing was sent. AMC signs it with the keys of this folder, and they are locked.");
+      else expect(await chosen).toMatchObject({ ai: { provider: "ollama", model: "here" } });
+      expect(ask).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ type: "password", message: "amc assurance run signs with the vault keys. Vault passphrase:" })]);
+    } finally { process.stdin.isTTY = tty; }
+  });
+
   it("--model uses the port of the running gateway for the chosen model", async () => {
     const sent: unknown[] = [];
     const server = await startFakeAgentServer({

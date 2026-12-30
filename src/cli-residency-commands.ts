@@ -12,6 +12,7 @@ import type { Command } from "commander";
 import YAML from "yaml";
 import { registryStatus, residencyRefusalWords } from "./residency/admissionWords.js";
 import { destinationRegistrySchema, initDestinationRegistry } from "./residency/destinationRegistry.js";
+import { isVaultLockedError } from "./vault/vaultLockedError.js";
 
 const MAX_FILE_BYTES = 1_048_576;
 
@@ -102,6 +103,7 @@ export function registerResidencyCommands(program: Command): void {
         initDestinationRegistry(workspace, parsed.data);
         console.log("Wrote and signed .amc/residency/destinations.yaml.");
       } catch (error) {
+        if (isVaultLockedError(error)) throw error; // a person at a terminal is asked for the key store (src/vault/operatorContext.ts)
         console.error(chalk.red(error instanceof Error ? error.message : String(error)));
         process.exitCode = 1;
         return;

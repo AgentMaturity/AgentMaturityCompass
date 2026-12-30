@@ -146,15 +146,17 @@ const workspacePaths = publicPaths({
   "/api/v1/policy/ai-rules": { get: studio["/api/v1/policy/ai-rules"].get },
   ...Object.fromEntries([
     "/api/v1/console/house-rules", "/api/v1/chats/terminal", "/api/v1/chats/terminal/{session}",
-    "/api/v1/chats/search", "/api/v1/copies/take-over", "/api/v1/keeping/copies",
+    "/api/v1/chats/search", "/api/v1/copies/work", "/api/v1/copies/take-over", "/api/v1/keeping/copies",
     "/api/v1/keeping/copies/try", "/api/v1/keeping/copies/plan", "/api/v1/keeping/copies/plan/end"
   ].map(route => [route, studio[route]]))
 });
 for (const route of ["/auth/me", "/passport/verify"]) workspacePaths[route].servers = experimentServers;
 output = publishBlock(output, "PATHS", workspacePaths, 2, appendPaths, "WORKSPACE");
 
-// Keep the score paths in their original sections and retain the public report envelope.
+// Keep these paths in their original sections and retain the public report envelope.
 const scores = publicPaths(withClaimResponses(scoreOperations(), API_RESULT_ROUTES, true));
+scores["/assurance/run"] = publicPaths({ "/assurance/run": studio["/assurance/run"] })["/assurance/run"];
+Object.assign(scores["/assurance/run"].post, { tags: ["assurance"], servers: experimentServers }); // beside the other assurance requests
 for (const [route, methods] of Object.entries(scores)) {
   for (const operation of Object.values(methods)) {
     const schema = operation.responses["200"]?.content?.["application/json"]?.schema;

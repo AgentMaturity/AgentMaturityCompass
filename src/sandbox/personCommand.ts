@@ -70,7 +70,7 @@ export function assertCanSign(workspace: string): void {
     getSigningKey(workspace, "ledger-row");
     if (boundProviderKey(workspace, "receipt") === null) getSigningKey(workspace, "receipt"); // a key service answers for itself
   }
-  catch { throw new PersonCommandRefused("AMC cannot sign a record now, so nothing ran. Unlock its keys with amc vault unlock, then try again."); }
+  catch (cause) { throw Object.assign(new PersonCommandRefused("AMC cannot sign a record now, so nothing ran. Try again and open its keys with the passphrase of this folder."), { cause }); }
 }
 
 /** What stands in the row about any run: how it ended, and the limits that held. Never a word of the command or of its output. */

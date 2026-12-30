@@ -43,9 +43,9 @@
   <h1>AMC Blog</h1>
   <p>Insights on AI agent trust, evaluation, and compliance.</p>
 </div>
-<aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of these posts are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The current way to install AMC is the source build; the one-line installer gives the older 1.1.1 release. <a href="methodology.html">How the score works today</a>.</aside>
 
 <div class="container">
+  <aside class="warning-box editor-note"><strong>Editor’s note.</strong> Parts of these posts are out of date. Four of the 244 default questions can reach L2. Only AMC-5.29 can reach L3–L5. Self-reported records reach L1 at most; a record’s source is not a score weight. The install line below builds the current source; the older <code>install.sh</code> gives the 1.1.1 release. <a href="methodology.html">How the score works today</a>.</aside>
 
   <!-- Blog Index -->
   <div class="blog-index" id="blog-index">
@@ -104,11 +104,11 @@
     <p>If the command says the address is not found, build by hand instead:</p>
     <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+    <p>Then type <code>amc --no-menu</code> in the folder of your agent.</p>
 
     <div class="highlight">
-      <strong>The key insight:</strong> Where a record came from caps how high a question can go: self-reported records reach L1 at most, and only records AMC observed itself can reach L2, the highest level today. The scoring system rewards real evidence over claims.
+      <strong>The key insight:</strong> Where a record came from caps how high a question can go: self-reported records reach L1 at most, and only records AMC observed itself can reach L2. The scoring system rewards real evidence over claims.
     </div>
 
     <h2>What to Do This Week</h2>
@@ -225,7 +225,7 @@ amc</code></pre>
       <p><strong>Article 15</strong> → AMC: Shield (threat detection), Enforce (policy guardrails)</p>
     </div>
 
-    <p>Run <code>amc assurance run --pack euAiActArticle</code> to run AMC's checks for EU AI Act Articles 9, 10, 13, 14, 15 and 17. It does not show that you comply.</p>
+    <p>Run <code>amc compliance report --framework EU_AI_ACT</code> for a report by article. It lists what AMC recorded for each one and what is missing. It does not show that you comply.</p>
 
     <h2>Timeline</h2>
     <ul>
@@ -242,8 +242,10 @@ amc</code></pre>
     <p>If the command says the address is not found, build by hand instead:</p>
     <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc init && amc assurance run --pack euAiActArticle</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+    <p>Then type these two lines in the folder of your agent:</p>
+    <pre><code>amc init
+amc compliance report --framework EU_AI_ACT</code></pre>
 
     <div class="share">
       <a href="https://twitter.com/intent/tweet?text=EU%20AI%20Act%20Compliance%20Checklist%20for%20AI%20Agents&url=https://agentmaturity.co/blog.html%23eu-ai-act-checklist" target="_blank">Share on X</a>
@@ -293,13 +295,13 @@ amc init && amc assurance run --pack euAiActArticle</code></pre>
 
     <ol>
       <li><strong>Self-reported evidence reaches L1 at most.</strong> Claim whatever you want: above L1 only records AMC observed itself count.</li>
-      <li><strong>Only records AMC observed itself can reach L2, the highest level today.</strong> Each record is signed (Ed25519) and chained, so a later change shows up when it is checked.</li>
+      <li><strong>Only records AMC observed itself can reach L2.</strong> Each record is signed (Ed25519) and chained, so a later change shows up when it is checked.</li>
       <li><strong>Evidence decays.</strong> Old evidence is worth less. You can't coast on a good assessment from 6 months ago.</li>
       <li><strong>Anti-gaming.</strong> Temporal consistency prevents overnight jumps. Cross-reference validation catches inconsistencies.</li>
     </ol>
 
     <div class="highlight">
-      <strong>The result:</strong> AMC scores reflect what agents actually do, not what they claim. An L2 in AMC, the highest level it gives today, rests on records AMC observed and signed, not on a bullet point in a README.
+      <strong>The result:</strong> AMC scores reflect what agents actually do, not what they claim. An L2 in AMC rests on records AMC observed and signed, not on a bullet point in a README.
     </div>
 
     <h2>Try It Yourself</h2>
@@ -308,8 +310,8 @@ amc init && amc assurance run --pack euAiActArticle</code></pre>
     <p>If the command says the address is not found, build by hand instead:</p>
     <pre><code>git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
 cd AgentMaturityCompass
-pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link
-amc</code></pre>
+pnpm install --frozen-lockfile &amp;&amp; pnpm run build &amp;&amp; npm link</code></pre>
+    <p>Then type <code>amc --no-menu</code> in the folder of your agent.</p>
 
     <p>The gap might be uncomfortable. But knowing your real score is the first step to closing it.</p>
 

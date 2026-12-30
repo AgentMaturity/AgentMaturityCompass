@@ -3,7 +3,7 @@ import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { chatHistory, filesTouched, otherStepsIn } from "../session/sessionRewindChanges.js";
 import { sessionWaits } from "../studio/handedOver.js";
 import { readSessionTodo } from "../tools/builtin/todoTool.js";
-import { oneLineText } from "../utils/terminalEscape.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { seesEveryChat, sentWords } from "./nativeChatHistory.js";
 import { fileWords, NOT_COUNTED } from "./nativeChatReceipt.js";
 import { when } from "./nativeInteractiveNavigation.js";
@@ -39,5 +39,5 @@ export function whereItStands(workspace: string, sessionId: string, now = Date.n
   const day = when(last.ts, now), waits = sessionWaits(workspace, events);
   const facts = [filesLine(workspace, sessionId), listWords(workspace, sessionId)].filter(Boolean).join(", ");
   return { away: now - last.ts > AWAY,
-    line: [`${day[0]!.toUpperCase()}${day.slice(1)}: you asked "${oneLineText(last.words, 100)}".`, `${facts[0]!.toUpperCase()}${facts.slice(1)}.`, ...(waits === undefined ? [] : [WAITING[waits]])].join(" ") };
+    line: [`${day[0]!.toUpperCase()}${day.slice(1)}: you asked "${escapeTerminalControls(last.words.replace(/\s+/g, " ").slice(0, 100))}".`, `${facts[0]!.toUpperCase()}${facts.slice(1)}.`, ...(waits === undefined ? [] : [WAITING[waits]])].join(" ") };
 }

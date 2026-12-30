@@ -21,6 +21,7 @@ import { changeSettings, settingsOf } from "../src/settings/settingsStore.js";
 import { chatView, settingsView } from "../src/settings/settingsView.js";
 import { deleteChatWords } from "../src/studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../src/studio/nativeTaskDescriptors.js";
+import { nativeTaskSchemas } from "../src/studio/nativeTaskOpenapi.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import type { NativeTaskActor, NativeTaskService, NativeTaskStart } from "../src/studio/nativeTaskTypes.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -106,6 +107,12 @@ test("an ordinary chat is not private, also not by a usual choice", async () => 
   leave({ ...PRIVATE }); // a file that another program wrote
   expect(settingsOf(PERSON).get("chat.private")).toBe(false);
   for (const { settings } of [settingsView(PERSON), chatView(PERSON, { ...CLAUDE, tools: "none" }, at.project)]) expect(settings.map(({ id }) => id)).not.toContain("chat.private");
+});
+
+test("an ordinary chat has every field that the contract calls required", async () => {
+  const { taskId } = await start({ settings: {} });
+  const sent = JSON.parse(JSON.stringify(service.poll(me, taskId).task)) as object;
+  expect(Object.keys(sent)).toEqual(expect.arrayContaining((nativeTaskSchemas().NativeTask as { readonly required: string[] }).required));
 });
 
 test("a copy of a private chat is private, whatever the request says, and a chat cannot become private later", async () => {

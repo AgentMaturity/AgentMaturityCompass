@@ -59,7 +59,7 @@ describe("cliUx", () => {
 
   it("builds a source-of-truth command inventory from Commander", () => {
     const program = new Command();
-    program.command("run").description("Run the full lifecycle").option("--json", "json output");
+    program.command("run").description("Run the full lifecycle").option("--json", "json output").option("--mode <dev|prod>", "where it runs");
     const resource = program.command("resource").description("Govern resources");
     resource.command("validate").description("Validate resource drift");
     resource.command("apply").alias("accept").description("Accept resource drift");
@@ -71,6 +71,7 @@ describe("cliUx", () => {
 
     const markdown = renderCommandInventoryMarkdown(inventory);
     expect(markdown).toContain("`amc resource validate`");
+    expect(markdown).toContain("| `amc run` | Run the full lifecycle | `--json`<br>`--mode <dev\\|prod>` | - |");
     expect(markdown).toContain("Generated from the live Commander command registry");
   });
 

@@ -8,16 +8,20 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import inquirer from "inquirer";
+import YAML from "yaml";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { runVerifyRepair } from "../src/cli-verify-repair.js";
+import { closeLedgerDataKeys } from "../src/ledger/encryption/dataKeys.js";
+import { encryptExistingLedger } from "../src/ledger/encryption/encryptMigration.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { checkpointWorkspaceIdMismatch } from "../src/ledger/sealRefusals.js";
 import { planVerifyRepair } from "../src/ledger/verifyRepair.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import { checkpointsDir } from "../src/time/checkpoint.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
-import { checkpointedWorkspace, freshHome, removeSessions } from "./helpers/checkpointWorkspace.js";
+import { appendSession, checkpointedWorkspace, freshHome, removeSessions } from "./helpers/checkpointWorkspace.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 const roots: string[] = [];
@@ -202,11 +206,30 @@ test("the plan follows no link under the checkpoint and anchor folders, survives
   expect(lines.some(line => line.includes("odd\\nname\\n"))).toBe(true);
 });
 
-test.each(["person", "agent", "script"])("a repair plan asks only a person to open the words (%s)", async who => {
+/** What the keys of the folder lock: a file of its own, a line in the record, or nothing. */
+const LOCKS: Record<"file" | "line" | "nothing", (root: string) => unknown> = {
+  file: root => appendSession(root, "words", ["a line of a chat"], false),
+  line: async root => {
+    const config = loadOpsPolicy(root);
+    config.opsPolicy.encryption.ledgerEncryptionEnabled = true;
+    writeFileSync(opsPolicyPath(root), YAML.stringify(config));
+    signOpsPolicy(root);
+    await encryptExistingLedger(root);
+    closeLedgerDataKeys(root);
+  },
+  nothing: () => undefined
+};
+
+test.each([
+  ["person", "file", "signed", 1], ["agent", "file", "signed", 0], ["script", "file", "signed", 0], ["person", "line", "signed", 1], ["person", "nothing", "signed", 0],
+  ["person", "file", "unsigned", 0], ["person", "line", "unsigned", 1] // without signing, the keys open no file
+] as const)("a repair plan asks only a person, and only for words that the keys open (%s, %s, %s)", async (who, locked, mode, times) => {
   const root = await checkpointedWorkspace(roots);
+  await LOCKS[locked](root);
   lockVault(root);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
   vi.stubEnv("AMC_VAULT_REMEMBER_FILE", join(root, "empty-store"));
+  vi.stubEnv("AMC_NO_SIGN", mode === "unsigned" ? "1" : "0");
   for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, undefined);
   if (who === "agent") vi.stubEnv(AGENT_ENV_MARKERS[0]!, "yes");
   const streams = [process.stdin, process.stdout] as const;
@@ -215,11 +238,12 @@ test.each(["person", "agent", "script"])("a repair plan asks only a person to op
   try {
     for (const stream of streams) Object.defineProperty(stream, "isTTY", { value: who !== "script", configurable: true });
     const { lines } = await repairPlanText(root);
-    expect(prompt).toHaveBeenCalledTimes(who === "person" ? 1 : 0);
-    if (who === "person") {
+    expect(prompt).toHaveBeenCalledTimes(times);
+    if (mode === "unsigned") return; // here only the question counts
+    if (times === 1 || locked === "nothing") {
       expect(lines.join(" ")).toContain("Integrity check passed; nothing to repair.");
       expect(lines.join(" ")).not.toContain("Not evaluated:");
-    }
+    } else expect(lines.join(" ")).toContain("Not evaluated:");
     expect(lines.join(" ")).not.toMatch(/before the fault|type archive first/);
   } finally {
     streams.forEach((stream, index) => {

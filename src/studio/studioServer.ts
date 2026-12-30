@@ -4923,7 +4923,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const parsed = body ? (JSON.parse(body) as { file?: unknown; data?: unknown }) : {};
         const data = typeof parsed.data === "string" && parsed.data.length > 0 ? parsed.data : null;
         if (data === null && (typeof parsed.file !== "string" || parsed.file.trim().length === 0)) {
-          json(res, 400, { error: "file is required" });
+          json(res, 400, { error: "file or data is required" });
           return;
         }
         // P0-09: the server operator's trust context decides; a request cannot add pins or allow flags.

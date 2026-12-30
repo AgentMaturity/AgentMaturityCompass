@@ -80,6 +80,13 @@ function operation(summary: string, responseSchema: string, write = false, reque
   };
 }
 
+/** The statuses that this request has beside the ones of every request here. */
+const alsoAnswers = (request: OpenApiOperation, more: Record<string, string>): OpenApiOperation =>
+  ({ ...request, responses: { ...request.responses, ...Object.fromEntries(Object.entries(more).map(([status, about]) => [status, json(about, ref("NativeTaskError"))])) } });
+/** A request of a signed-in person only, never of an admin token. The browser then always sends its proof and its origin. */
+const onlySignedIn = (request: OpenApiOperation): OpenApiOperation =>
+  ({ ...request, security: [{ sessionCookie: [] }], parameters: mutationHeaders.map(header => ({ ...header, required: true })) });
+
 /** The one route here that answers with an event stream; what it refuses, it refuses as JSON before the stream begins. */
 function liveWords(): OpenApiOperation {
   const { responses, ...rest } = operation("Follow the words of an answer while it is written", "NativeTaskError", false, undefined, "200", [taskParameter, agentParameter]);
@@ -99,13 +106,15 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     [`${prefix}/{taskId}/draft`]: personal("Read your verified question and last finished answer on this computer. CHAT_UNREADABLE if incomplete.", "NativeTaskDraftResponse"),
     [`${prefix}/{taskId}/next`]: personal("Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.", "NativeTaskNextResponse"),
-    [`${prefix}/{taskId}/output`]: { get: { ...operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
+    [`${prefix}/{taskId}/output`]: { get: alsoAnswers(operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
       "NativeTaskOutputResponse", false, undefined, "200", [taskParameter, agentParameter,
-        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]) } },
-    [`${prefix}/open-page`]: { post: { ...operation("Read one page that this person pasted, and return its words marked as untrusted. AMC opens only http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. PAGE_OFF until an owner sets web.open-pages. PAGE_MOVED with detail.to if the page is on another site now.",
-      "NativeTaskPageResponse", true, "NativeTaskPageRequest", "200", []), security: [{ sessionCookie: [] }] } },
-    [`${prefix}/pdf-words`]: { post: { ...operation("Read the words of one PDF for an AI that takes no PDF: at most 7 MB, 200 pages and 10 seconds. A program of this computer reads it inside a fence without network, and AMC keeps nothing of the file. With pictures the pages of a scan come back as JPEG. PDF_NO_WORDS, PDF_UNREADABLE or PDF_NO_READER says why it did not work.",
-      "NativeTaskPdfResponse", true, "NativeTaskPdfRequest", "200", []), security: [{ sessionCookie: [] }] } },
+        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]),
+    { "410": "OUTPUT_GONE: AMC does not keep the rest any more.", "415": "OUTPUT_BINARY: the result is not text." }) },
+    [`${prefix}/open-page`]: { post: alsoAnswers(onlySignedIn(operation("Read one page that this person pasted, and return its words marked as untrusted. AMC opens only http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. NATIVE_PAGE_OFF until an owner sets web.open-pages. NATIVE_PAGE_MOVED with detail.to if the page is on another site now.",
+      "NativeTaskPageResponse", true, "NativeTaskPageRequest")),
+    { "422": "The page is too large, moved, empty or not text, or its site is unknown. The code says which.", "502": "AMC could not reach the page or check its certificate.", "504": "NATIVE_PAGE_SLOW: the page did not answer in time." }) },
+    [`${prefix}/pdf-words`]: { post: alsoAnswers(onlySignedIn(operation("Read the words of one PDF for an AI that takes no PDF: at most 7 MB, 200 pages and 10 seconds. A program of this computer reads it inside a fence without network, and AMC keeps nothing of the file. With pictures the pages of a scan come back as JPEG. NATIVE_PDF_NO_WORDS, NATIVE_PDF_UNREADABLE or NATIVE_PDF_NO_READER says why it did not work.",
+      "NativeTaskPdfResponse", true, "NativeTaskPdfRequest")), { "422": "NATIVE_PDF_NO_WORDS or NATIVE_PDF_UNREADABLE. NATIVE_PDF_NO_READER is a 409." }) },
     [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed, COPY_GONE if the copy is not there any more.",
       "NativeTaskFilesResponse", false, undefined, "200", [agentParameter,
         { name: "copy", in: "query", required: false, schema: string, description: "The copy of the folder that the chat works in. Without it the names are those of the folder itself." }]), security: [{ sessionCookie: [] }] } },
@@ -131,9 +140,9 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/live`]: { get: liveWords() },
     [`${prefix}/{taskId}/helpers`]: { get: operation("List the helpers of the last answer of a chat, with what each one does now", "ChatHelpersResponse", false, undefined, "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/helpers/{helperId}`]: { get: operation("Read the steps of one helper of this chat", "ChatHelperStepsResponse", false, undefined, "200", [taskParameter, helperParameter, agentParameter]) },
-    [`${prefix}/{taskId}/helpers/{helperId}/stop`]: { post: operation("Stop one helper of the running answer. The answer goes on. HELPER_FINISHED if it is not at work any more", "ChatHelperStopResponse", true, "NativeTaskControl", "200", [taskParameter, helperParameter, agentParameter]) },
+    [`${prefix}/{taskId}/helpers/{helperId}/stop`]: { post: operation("Stop one helper of the running answer. The answer goes on. NATIVE_HELPER_FINISHED if it is not at work any more", "ChatHelperStopResponse", true, "NativeTaskControl", "200", [taskParameter, helperParameter, agentParameter]) },
     [`${prefix}/{taskId}/background`]: { get: operation("List the commands of a chat that run on in the background, with the end of what each one printed. For a chat that rests: what became of them, until its next message", "ChatBackgroundResponse", false, undefined, "200", [taskParameter, agentParameter]) },
-    [`${prefix}/{taskId}/background/stop`]: { post: operation("Stop one command in the background. The chat and its answer go on. COMMAND_FINISHED if it does not run any more", "ChatBackgroundResponse", true, "ChatBackgroundStop", "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/background/stop`]: { post: operation("Stop one command in the background. The chat and its answer go on. NATIVE_COMMAND_FINISHED if it does not run any more", "ChatBackgroundResponse", true, "ChatBackgroundStop", "200", [taskParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
@@ -336,7 +345,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "copyGone", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson"]),
+    }, undefined, ["cleanup", "settings", "setup", "fast", "asking", "failure", "waiting", "leftOut", "rulesOut", "hosts", "plans", "way", "wayBefore", "folderCopy", "copyGone", "handed", "kept", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "stepsStayed", "tookOver", "wentByItself", "pausedByPerson", "stop", "near"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

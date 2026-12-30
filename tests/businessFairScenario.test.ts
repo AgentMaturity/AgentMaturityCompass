@@ -116,7 +116,7 @@ describe("business FAIR-style scenario analysis", () => {
     expect(readProjectFile("docs/API_REFERENCE.md")).toContain("#### `amc business fair-scenario`");
     expect(readProjectFile("docs/COMMANDS_BY_JOB.md")).toContain("amc business fair-scenario --scenario claims-ai-data-leak");
     expect(readProjectFile("docs/QUICKSTART.md")).toContain("amc business fair-scenario --scenario claims-ai-data-leak");
-    expect(readProjectFile("docs/GETTING_STARTED.md")).toContain("Run a FAIR-style calibrated scenario distribution");
+    expect(readProjectFile("docs/COMMANDS_BY_JOB.md")).toContain("Run a FAIR-style calibrated scenario distribution");
 
     const audit = readProjectFile("docs/archive/AUDIT_50_AGENTS_BATCH5.md");
     expect(audit).toContain("FAIR-style scenario loss distribution — ✅ Resolved 2026-06-16");

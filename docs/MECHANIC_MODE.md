@@ -34,7 +34,7 @@ amc transform status --agent <agentId>
 amc transform track --agent <agentId>
 
 # renewal loop
-amc loop run --agent <agentId>
+amc loop run --agent <agentId> --days 14
 amc forecast refresh --scope agent --id <agentId>
 ```
 

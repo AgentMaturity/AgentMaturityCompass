@@ -203,7 +203,7 @@ async function applyPlan(workspace: string, plan: RepairPlan, yes: boolean): Pro
 
 export async function runVerifyRepair(opts: { apply: boolean; yes: boolean; expectedMonitorFingerprint?: string }): Promise<number> {
   const workspace = process.cwd();
-  await openVaultForChats(workspace); // a person types the passphrase here. A program names it in its environment
+  await openVaultForChats(workspace, undefined, opts.apply); // a person types the passphrase here. A program names it in its environment
   const plan = planVerifyRepair(workspace, opts.expectedMonitorFingerprint ? { expectedMonitorFingerprint: opts.expectedMonitorFingerprint } : {});
   let code: number;
   if (plan.verified && plan.payloadsNotEvaluated) {

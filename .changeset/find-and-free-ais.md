@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Search **Find** with everyday words such as “forgot my password”, “backup” or “PDF”. You can find chat commands from other pages too. Search for “teacher” or “restaurant” to see an example for your industry. You can also open this month’s costs from Find.
+Search **Find** with everyday words such as “forgot my password”, “backup” or “PDF”. You can find chat commands from other pages too. Search for “teacher” or “restaurant” to see an example for your industry. Search for “cost” to open what your chats cost this month.
 
 **Connections** and **Agents** show **No cost** for local AIs and AIs covered by a plan. An Ollama cloud model can cost money, so its price may be unknown. Check Codex itself to see who pays for a Codex chat.
 

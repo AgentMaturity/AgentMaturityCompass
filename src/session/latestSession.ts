@@ -124,10 +124,6 @@ function browserSessions(workspace: string): ReadonlySet<string | null> {
 
 const NO_CHAT = "There is no chat in this folder yet. To begin one, type: amc chat";
 
-/** What to say when the newest chat of all is one from the browser. */
-export const newerInBrowserText = (sessionId: string): string =>
-  `Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open ${sessionId}`;
-
 /**
  * The newest session this agent can continue in this workspace, or a refusal that names what was skipped. `newerInBrowser`
  * is a chat of the browser that is newer than the chosen one, `newerOpen` one that another window has open. `brokenOff`: also one

@@ -86,7 +86,7 @@ it("knows the only person of a folder before the account has a name, and says wh
 it("shows no browser chat to an account with another name, and says why", () => {
   browserChat(account("asha"), ["Asha's question"]); terminalChat(["In the terminal"]);
   expect(names()).toEqual(["In the terminal"]);
-  expect(list().notes).toEqual(["The chats of the browser belong to another account. Your account in AMC needs the same name as your account on this computer."]);
+  expect(list().notes).toEqual(["The chats of the browser belong to another account. Your account in AMC needs the same name as your account on this computer. To go on with them in the browser, type: amc up"]);
 });
 
 it("shows chats of the terminal only to an owner when the folder has several accounts", () => {

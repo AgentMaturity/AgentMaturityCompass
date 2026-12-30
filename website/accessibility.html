@@ -53,9 +53,9 @@
     <div class="container">
       <p class="label">accessibility</p>
       <h1>You should be able to use AMC without relying on color or a mouse<span class="accent">.</span></h1>
-      <p>Last reviewed: 2026-11-15. This statement covers the website, the browser playground, the dashboard AMC generates, AMC in the browser and the command-line output.</p>
+      <p>Last reviewed: 2026-12-30. This statement covers the website, the browser playground, the dashboard AMC generates, AMC in the browser and the command-line output.</p>
 
-      <h2>What we aim for</h2>
+      <h2>What AMC aims for</h2>
       <ul>
         <li>Website and generated dashboard: checks based on WCAG 2.2 AA for contrast, visible keyboard focus, skip links, and chart names.</li>
         <li>Generated dashboard: Settings includes a high-contrast theme, and the onboarding dialog traps keyboard focus while open.</li>
@@ -67,6 +67,7 @@
       <h2>What works today</h2>
       <ul>
         <li>Static pages have skip links and a visible keyboard focus.</li>
+        <li>Each page of the website has a dark and a light look. It follows your device until you choose one at the top.</li>
         <li>Decorative canvases are hidden from assistive technology.</li>
         <li>Charts in the playground and the generated console have names that screen readers can read.</li>
         <li>The generated dashboard's secondary text has more contrast, after an audit flagged it.</li>
@@ -75,9 +76,8 @@
       </ul>
 
       <h2>Known limits</h2>
-      <p>Our Studio workflow signs in with Chromium and runs axe on every console route. It checks serious and critical findings, landmark names and heading order. On a 375-pixel screen it also checks the size of tap targets on Home, Users, Records and Build an agent. The website suite checks the home page, playground and Lite page. These checks do not establish WCAG conformance.</p>
+      <p>The Studio workflow signs in with Chromium and runs axe on every console route. It checks serious and critical findings, landmark names and heading order. On a 375-pixel screen it also checks the size of tap targets on Home, Users, Records and Build an agent. The website suite runs axe on the home page and the playground. On every page it checks the contrast of the words in both looks. These checks do not establish WCAG conformance.</p>
       <ul>
-        <li>The main website uses a dark theme. The browser playground also offers a light theme.</li>
         <li>Interactive terminal prompts depend on terminal and screen-reader support.</li>
         <li>Dense generated reports still need a person to review them with a screen reader and realistic data.</li>
         <li>Automated axe checks do not replace testing by hand with a keyboard and assistive technology.</li>

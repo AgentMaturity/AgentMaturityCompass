@@ -9,9 +9,11 @@ vi.mock("node:child_process", async original => (await import("./helpers/termina
 
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import type { SessionService } from "../src/session/sessionService.js";
+import { changeAis } from "../src/cli/modelsAddress.js";
 import * as display from "../src/setup/nativeChatDisplay.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { lastChatName, listChats, renderChatRow } from "../src/setup/nativeInteractiveNavigation.js";
+import { noteAddress } from "../src/setup/starterAddresses.js";
 import { initWorkspace } from "../src/workspace.js";
 import { seedChat, type RecordedChat } from "./helpers/recordedChat.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
@@ -19,6 +21,7 @@ import { amcEnds, amcPrints, asTerminal, flagIn, talk } from "./helpers/terminal
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
+const OWN = "http://127.0.0.1:51234";
 let at: { readonly project: string; readonly home: string }, open: SessionService[];
 beforeEach(() => {
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "a-passphrase-of-this-test");
@@ -59,11 +62,31 @@ test("/status counts the open chat before and after the first answer in a copy a
   } finally { start.mockRestore(); }
 }, 60_000);
 
+test("a question after a reached limit gets the reason in plain words and no report", async () => {
+  const make = display.createChatDisplay;
+  const start = vi.spyOn(display, "createChatDisplay").mockImplementationOnce(options => {
+    const view = make(options);
+    let asked = 0;
+    amcPrints(argv => {
+      if (argv.includes("run") && ++asked === 2) view.child("Run limit reached: max-turns:1. The signed loop/cancel row names it; queued work was dropped and no more is admitted. To go on, use the session again with a larger limit: --session session-1 --stop max-turns:2\n");
+      return undefined;
+    });
+    amcEnds(argv => argv.includes("run") && asked === 2 ? 4 : undefined);
+    return view;
+  });
+  try {
+    const talked = await chat("Hello", "And now?");
+    expect(talked.lines.filter(line => line.includes("reply recorded")), "only the first question has an answer").toHaveLength(1);
+    expect(talked.said).toContain("Stopped. What was done until here is recorded. /inspect shows it.");
+    expect(talked.said).not.toMatch(/Recorded session usage|Task completion|no recorded ending/);
+  } finally { start.mockRestore(); }
+}, 60_000);
+
 test("a chat is found by a word of its name, shows its last words, and goes on", async () => {
-  seed("letters", "Write a letter to the bank", "Dear bank,"); seed("invoice", "The March invoice\u001b[2J is wrong", "It says **12**.");
+  seed("letters", "Write a letter to the bank", "Dear bank,"); seed("invoice", "The March invoice\u001b[2J\n\n  is \"wrong\"", "It says **12**.");
   const talked = await chat("/resume INVOICE march", "And now?");
   expect(flagIn(talked, "--session")).toEqual(["invoice"]);
-  expect(talked.said).toContain("You asked: The March invoice\\u001b[2J is wrong");
+  expect(talked.said).toContain('You asked: The March invoice\\u001b[2J is "wrong"');
   expect(talked.said).toContain("It says 12.");
   expect(talked.said).toContain("/inspect shows all of it.");
   expect(talked.said).not.toContain("Dear bank");
@@ -90,6 +113,39 @@ test("an old chat of another company goes on with its AI, its company, its limit
   expect(flagIn(talked, "--session")).toEqual(["old", undefined]);
   expect(talked.runs.flat().join(" ")).not.toContain("127.0.0.1");
   expect(talked.said).toContain("This chat goes on with deepseek-v4-flash (DeepSeek).");
+}, 60_000);
+
+test.each([
+  ["asks at the address on this computer that its AI has", true, null, {}, OWN],
+  ["asks another AI of the same program there too", true, null, { model: "made-up-large:8b" }, OWN],
+  ["takes no address out of its record alone", false, null, {}, undefined],
+  ["asks at the address that the folder names now", true, "http://127.0.0.1:52525", {}, undefined],
+  ["asks where the person says", true, null, { baseUrl: "http://127.0.0.1:53535" }, "http://127.0.0.1:53535"],
+  ["leaves its address when the person names another company", true, null, { provider: "anthropic", model: "claude-opus-5" }, undefined]
+])("a chat that goes on %s", async (_how, used, folder, typed, asks) => {
+  clearAgentMarkersForTest();
+  const ai = { provider: "ollama", model: "made-up-small:4b" };
+  seed("own", "Plan the garden", "Roses", { ...ai, address: OWN, settings: { ...ai, tools: "none" } });
+  if (used) expect(noteAddress(at.project, "this-computer", { ...ai, baseUrl: OWN })).toBe(true);
+  if (folder !== null) await changeAis(at.project, "ai.addresses", "ollama", folder);
+  const talked = await talk(runNativeInteractiveSession, at, ["And then?"], { session: "own", ...typed });
+  expect(flagIn(talked, "--base-url")).toEqual([asks]);
+  expect(talked.said).toContain(asks === undefined ? "amc chat" : `--base-url ${asks}`);
+}, 60_000);
+
+test.each([
+  ["at the address on this computer that its AI has", OWN, true, { provider: "anthropic", model: "claude-opus-5" }, OWN],
+  ["at its address, and not at the one of the chat before", OWN, true, { provider: "ollama", model: "made-up-small:4b", baseUrl: "http://127.0.0.1:53535" }, OWN],
+  ["at the usual address when it was begun there", "http://127.0.0.1:11434", false, { provider: "ollama", model: "made-up-small:4b", baseUrl: "http://127.0.0.1:53535" }, "http://127.0.0.1:11434"],
+  ["and takes no address out of its record alone", OWN, false, { provider: "ollama", model: "made-up-small:4b" }, undefined]
+])("/resume goes on %s", async (_how, address, used, now, asks) => {
+  clearAgentMarkersForTest();
+  const ai = { provider: "ollama", model: "made-up-small:4b" };
+  seed("own", "Plan the garden", "Roses", { ...ai, address, settings: { ...ai, tools: "none" } });
+  if (used) expect(noteAddress(at.project, "this-computer", { ...ai, baseUrl: address })).toBe(true);
+  const talked = await talk(runNativeInteractiveSession, at, ["/resume garden", "And then?"], now);
+  expect(flagIn(talked, "--session")).toEqual(["own"]);
+  expect(flagIn(talked, "--base-url")).toEqual([asks]);
 }, 60_000);
 
 test("without the key of its company the old chat is not taken, and the chat of now goes on", async () => {

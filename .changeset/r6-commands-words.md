@@ -10,4 +10,4 @@ An approval for commands in one chat can cover `npm run lint && npm test`. Comma
 
 If a rule or hook stops a step, the terminal tells you why. A hook can also keep files out of `@` attachments and `amc ask --file` or `--image`. AMC names the files it left out.
 
-When a command needs a server or a missing setting, Chat directs you to the setting. If a website is out of reach, check `/rules reach`.
+When a command needs a server or a missing setting, Chat directs you to the setting. If a command cannot reach a website, `/rules` shows what the rules allow. `/rules reach <site>` opens one more.

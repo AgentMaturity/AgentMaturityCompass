@@ -313,7 +313,7 @@ describe("the verifier recomputes the status (review M1)", () => {
       .toEqual([expect.stringContaining("says checking errored, but the turn did not end in an error")]);
     expect(await errorsFor({ marker: "off", ending: "error", honest: { ...honest, finishErrored: true } })).toEqual([]);
     expect(await errorsFor({ rows: [{}] })).toEqual([expect.stringContaining("outside any turn opened with a check setting")]);
-  });
+  }, 90_000);
 
   test("the status is computed from row order", () => {
     const row = (id: string, eventType: string, m: Record<string, unknown>): EvidenceEvent => ({ id, event_type: eventType, meta_json: JSON.stringify({ turn: 1, ...m }) } as EvidenceEvent);

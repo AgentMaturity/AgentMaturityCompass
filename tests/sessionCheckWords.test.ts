@@ -28,7 +28,7 @@ vi.mock(import("../src/agent/runReport.js"), async original => ({
   ...await original(),
   verifyAgentRun: io.report
 }));
-vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: vi.fn() }));
+vi.mock("../src/cli-session-list-commands.js", () => ({ openVaultForChats: vi.fn(), readChats: io.list, recordNamed: (_workspace: string, typed: string) => typed }));
 vi.mock("../src/fleet/paths.js", () => ({ resolveAgentId: () => "agent" }));
 vi.mock("../src/session/chatRows.js", async original => ({
   ...await original<object>(),
@@ -125,7 +125,7 @@ test.each([
   [{ trustRoot: { anchored: false }, unanchoredErasureRecords: ["a"] }, "who deleted", 1],
   [{ ok: false, status: "restored-after-erasure", restoredAfterErasure: ["a"] }, "there again", 3],
   [{ integrityOk: false, requests: [{ status: "payload-pruned" }] }, "were deleted", 1],
-  [{ payloadsNotEvaluated: ["x"] }, "vault unlock", 3],
+  [{ payloadsNotEvaluated: ["x"] }, "Type the command in a terminal, where AMC asks for the passphrase", 3],
   [{ trustRoot: { anchored: false } }, "Half checked", 1],
   [{ status: "verified-with-quarantine", quarantinedSessions: ["second"], scope: "ledger-with-quarantined-sessions" }, "set them aside", 3],
   [{ integrityOk: false }, "Do not rely", 1],

@@ -1,16 +1,16 @@
 import { readFileSync } from "node:fs";
+import { menuOptions } from "../../dist/setup/frontDoor.js";
 import { hall, seal } from "./art.mjs";
 import { page, repo } from "./frame.mjs";
 const read = name => readFileSync(new URL("../../" + name, import.meta.url), "utf8");
 const version = JSON.parse(read("website/publication-status.json")).channels.githubRelease.version;
-const front = read("src/setup/frontDoor.ts");
-export const labels = [
-  "Chat with an AI in my browser", "Try made-up answers (no account or key needed)",
-  "Give an agent a job", "Open AMC in my browser", "Score this folder (no score yet)"
-];
-for (const text of ["What do you want to do?", ...labels]) {
-  if (!front.includes(text)) throw new Error("Check the first menu in frontDoor.ts");
-}
+if (!read("src/setup/frontDoor.ts").includes("What do you want to do?")) throw new Error("Check the first menu in frontDoor.ts");
+/** The lines of `amc menu` in a new folder. */
+const menu = menuOptions({ signIn: [], providerKeys: [], studioRunning: false, hasRun: false, lastChoice: null, coding: "can-set-up" });
+export const labels = menu.map(({ name }) => name);
+const named = choice => menu.find(({ value }) => value === choice).name;
+/** The one line that a new folder does not show. */
+export const oneMore = "The menu also has <strong>Open AMC in my browser</strong> while AMC is running, or when you set <strong>How much you see</strong> to <strong>Pro</strong> in the settings.";
 const systems = [
   ["mac", "Mac", "Open Terminal, paste this line and press Return.", "A download for this version is not ready yet. Today one line builds it on your computer."],
   ["win", "Windows", "Open PowerShell, paste this line and press Enter.", "This preview has not been tested on a real Windows machine."],
@@ -54,15 +54,16 @@ ${systems.map(paste).join("\n")}
 …
 ${systems[0].prompt}</pre></div>
 <h3>Paste the line.</h3><p>AMC builds itself on your computer. That takes a few minutes. On Mac and Linux, press Return at the prompt to start AMC.</p></li>
-<li><div class="o-step" aria-hidden="true"><b>2</b><pre class="o-shell"><b>$ amc</b>
+<li><div class="o-step" aria-hidden="true"><b>2</b><pre class="o-shell"><b>$ amc menu</b>
 What do you want to do?
-${labels.map(t=>t === labels[1] ? `<em>› ${t}</em>` : t).join("\n")}</pre></div>
-<h3>Type amc.</h3><p>If Chat is already open, go to the next step. Otherwise, type <code>amc</code> in a new terminal. In a project folder, choose <strong>${labels[0]}</strong>. Your menu depends on your setup.</p></li>
+${labels.map((label, i) => i === 0 ? `<em>› ${label}</em>` : label).join("\n")}</pre></div>
+<h3>Open a chat.</h3><p>Type <code>amc</code> to chat in the terminal. For a browser chat, type <code>amc menu</code> in your project folder and choose <strong>${named("browser-chat")}</strong>. ${oneMore}</p></li>
 <li><div class="o-step" aria-hidden="true"><b>3</b><div class="paper"><p class="small soft">Your first answer</p><p><strong>Made-up answers</strong></p>${seal({size:300,made:true,text:"DEMO CHAT · MADE-UP DATA · NO AI RAN ·",label:"Demo"})}</div></div>
-<h3>Ask your first question.</h3><p>In Chat, choose an AI, type “Our meeting is on Tuesday. What detail is missing?” and press Send. Does it ask what time? To try the stand-in model instead, choose <strong>${labels[1]}</strong> in the terminal menu.</p></li>
+<h3>Ask your first question.</h3><p>In Chat, choose an AI, type “Our meeting is on Tuesday. What detail is missing?” and press Send. Does it ask what time? To try the stand-in model instead, choose <strong>${named("demo-chat")}</strong> in the terminal menu.</p></li>
 </ol></section>
 <section class="o-band"><h2>Before you install</h2>
 <p>Both commands download and run a script. It adds the command to your path so you can type <code>amc</code> in any folder. Running it again updates the build. Only a finished build replaces the old one.</p>
+<p>Updating an older folder? When AMC asks, choose <strong>Back</strong> and run the copy command it shows. <a href="docs/read/BACKUPS.html">Check the copy</a> before going on. Your working rules stay in place until an owner signs a change.</p>
 <p>If the command says the address is not found, build by hand as shown in <a href="docs/getting-started.html#install">Getting started</a>. The public installer addresses have not been checked for this build.</p>
 <details><summary>Install a fixed version or remove AMC</summary>
 <p>Mac and Linux</p><code>${systems[0].command} -s -- --ref &lt;commit&gt;</code>

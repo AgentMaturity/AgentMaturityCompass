@@ -6,7 +6,7 @@ The settings page makes a copy of the workspace with one button. An owner types 
 
 The same page sets how long the words of chats and calls stay, when records move into the archive, and how long the notes of checks stay. It names the law or the organisation that asks for more days, counts what would go, and tidies up only after a second press. The settings are `records.words-days`, `records.archive-days` and `records.checks-days`.
 
-The page lists the copies on this computer. "Try it" opens one and compares every file, and `amc backup open` takes the files out of a copy into a new folder to read them, on this or another computer.
+The page lists the copies of this workspace. "Try it" opens one and compares every file, and `amc backup open` takes the files out of a copy into a new folder to read them, on this or another computer.
 
 AMC can make a copy by itself every day or every week while it runs. It reads each one back, keeps as many as you choose and deletes only copies that it made this way.
 

@@ -2,19 +2,34 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js";
-import { withContinuityChatOptions } from "../src/cli/agentLoopContinuityOptions.js";
+import { continuedSession, withContinuityChatOptions } from "../src/cli/agentLoopContinuityOptions.js";
+import { registerSessionContinuityCommands } from "../src/cli-session-continuity-commands.js";
 import { recordNamed, registerSessionListCommands } from "../src/cli-session-list-commands.js";
+import { registerToldCommands } from "../src/cli-told-commands.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { SessionHistoryRefused } from "../src/session/sessionHistoryReader.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { lockVault } from "../src/vault/vault.js";
 import { chatMarks, markChats } from "../src/studio/nativeTaskLocalData.js";
 import { account, at, browserChat, COMPUTER_ACCOUNT, identity, ownFolder, terminalChat } from "./helpers/keptChats.js";
 
+const { chat, record } = vi.hoisted(() => ({ chat: vi.fn(), record: { grows: 0 } }));
+vi.mock("../src/setup/nativeInteractiveSession.js", async original => ({ ...await original<typeof import("../src/setup/nativeInteractiveSession.js")>(), runNativeInteractiveSession: chat }));
+// So often somebody else writes while AMC reads.
+vi.mock("../src/session/chatRows.js", async original => {
+  const real = await original<typeof import("../src/session/chatRows.js")>();
+  return { ...real, listChats: (...given: Parameters<typeof real.listChats>) => {
+    if (record.grows > 0) { record.grows -= 1; throw new SessionHistoryRefused("CHANGED", "History or trust changed during loading; quiesce writers and explicitly load a new snapshot."); }
+    return real.listChats(...given);
+  } };
+});
+
 ownFolder();
 const before = process.cwd();
 beforeEach(() => { process.chdir(at.folder); });
-afterEach(() => { process.chdir(before); process.exitCode = undefined; });
+afterEach(() => { process.chdir(before); process.exitCode = undefined; record.grows = 0; });
 
 let answer = "";
 const started: (readonly string[])[] = [];
@@ -25,7 +40,10 @@ async function amc(...args: string[]): Promise<{ readonly out: string; readonly 
   vi.spyOn(process.stdout, "write").mockImplementation(text => { said.push(String(text).trimEnd()); return true; });
   started.length = 0; process.exitCode = undefined;
   const program = new Command().exitOverride();
-  registerSessionListCommands(program.command("session"), async command => { started.push(command); return 0; }, async () => answer);
+  const session = program.command("session");
+  registerSessionListCommands(session, async command => { started.push(command); return 0; }, async () => answer);
+  registerSessionContinuityCommands(session);
+  registerToldCommands(program);
   registerLateStageCliCommands({ program, activeAgent: () => undefined, demo: program.command("demo"), dashboard: program.command("dashboard"),
     watch: program.command("watch"), monitor: program.command("monitor"), integrations: program.command("integrations"), openExternalUrl: () => false });
   try { await program.parseAsync(args, { from: "user" }); } catch (error) { said.push((error as Error).message); process.exitCode = 1; }
@@ -49,6 +67,39 @@ it("lists chats by name, finds them by words, and gives a program the same", asy
   expect((await amc("sessions", "list", "--limit", "1")).out).toContain("1 more. To see them, type: amc sessions list --limit 2");
   expect(JSON.parse((await amc("sessions", "list", "tomatoes", "--json")).out)).toEqual([expect.objectContaining({ number: taskId, name: "How do I water tomatoes?", begun: "browser", messages: 2 })]);
   expect(JSON.parse((await amc("sessions", "list", "--chats", "--json")).out)).toHaveLength(2);
+});
+
+it("amc chat and amc told take a chat by the letters in front of it in the list", async () => {
+  const mine = terminalChat(["Write the March invoice"]), theirs = terminalChat(["Another agent"], { agentId: "helper" });
+  terminalChat(["One"], { sessionId: "twin-1" }); terminalChat(["Two"], { sessionId: "twin-2" });
+  const typed = async (...words: string[]): Promise<unknown> => {
+    chat.mockClear();
+    const program = new Command().exitOverride();
+    registerAgentCommands(program);
+    await program.parseAsync(["chat", ...words], { from: "user" });
+    return chat.mock.calls[0]?.[0];
+  };
+  expect(await typed("--session", mine.slice(0, 4), "Go on")).toMatchObject({ session: mine, question: "Go on" });
+  expect(await typed("--fork-from", mine.slice(0, 4))).toMatchObject({ forkFrom: mine });
+  expect(await typed("--agent", "helper", "--session", theirs.slice(0, 4))).toMatchObject({ session: theirs });
+  expect(await typed("--session", "zzzz"), "the chat says that it does not know it").toMatchObject({ session: "zzzz" });
+  await expect(typed("--session", "twin")).rejects.toThrow("Two chats begin with twin. Type more letters.");
+  expect((await amc("told", mine.slice(0, 4))).out).toBe("AMC asked no AI for this question.");
+  expect((await amc("told", "zzzz")).out).toContain("AMC does not find this chat.");
+});
+
+it("reads the list again while an answer is being written, and in the end says so in plain words", async () => {
+  const mine = terminalChat(["Write the March invoice"]);
+  record.grows = 2;
+  expect((await amc("sessions", "list")).out).toContain("Write the March invoice");
+  record.grows = 1;
+  expect((await amc("session", "open", mine.slice(0, 4))).starts).toEqual([["chat", "--agent", "default", "--session", mine]]);
+  for (const words of [["sessions", "list"], ["session", "open", mine]]) {
+    record.grows = 99;
+    expect(await amc(...words)).toMatchObject({ failed: true, starts: [], out: "Something was recorded while AMC read. Try this command again." });
+  }
+  record.grows = 99;
+  expect((await amc("sessions", "list", "--chats", "--json")).out, "a program gets the exact reason").toContain("CHANGED: ");
 });
 
 it("puts a chat away, shows it on request, and brings it back", async () => {
@@ -126,11 +177,43 @@ it("says why it cannot go on with a chat, and starts nothing", async () => {
   expect(await amc("session", "open", "zzzz")).toMatchObject({ failed: true, out: "No chat begins with these letters or has this name. To see your chats, type: amc sessions list" });
 });
 
-it("tells an account that does not fit why chats are missing", async () => {
-  browserChat(account("asha"), ["Asha's question"]);
+/** What `amc chat --continue` says about the newest chat, and the one that it goes on with. */
+function goesOn(): { readonly said: readonly string[]; readonly with: string | null } {
+  const said: string[] = [];
+  return { with: continuedSession({ log: vi.fn(), error: line => said.push(line), fail: vi.fn() }, { workspace: at.folder, agentId: "default" }), said };
+}
+
+it("tells an account that does not fit why chats are missing, and where they go on", async () => {
+  const { sessionId } = browserChat(account("asha"), ["Asha's question"]);
+  const why = "The chats of the browser belong to another account. Your account in AMC needs the same name as your account on this computer. To go on with them in the browser, type: amc up";
   const { out } = await amc("sessions", "list");
-  expect(out).toContain("The chats of the browser belong to another account.");
+  expect(out).toContain(why);
   expect(out).not.toContain("Asha's question");
+  for (const words of [["open"], ["open", sessionId], ["rename", sessionId, "Garden"]]) {
+    const { out: said, failed, starts } = await amc("session", ...words);
+    expect({ said: said.split("\n").at(-1), failed, starts }).toEqual({ said: why, failed: true, starts: [] });
+  }
+  const newest = [`The newest chat was begun in the browser. ${why}`, "No chat here can go on in this terminal. To begin one, type: amc chat", `  ${sessionId}: begun in the browser`];
+  expect(goesOn()).toEqual({ said: newest, with: null });
+  expect((await amc("session", "latest")).out).toBe(newest.join("\n"));
+});
+
+it("names a newer chat of the browser with a command that opens it, and no chat of somebody else", async () => {
+  const me = account(COMPUTER_ACCOUNT), before = terminalChat(["Write the March invoice"], { at: Date.now() - 60_000 });
+  const { sessionId } = browserChat(me, ["How do I water tomatoes?"], { at: Date.now() - 40_000 });
+  const hint = `Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open ${sessionId}`;
+  expect(goesOn()).toEqual({ said: [hint], with: before });
+  expect((await amc(...hint.split(" amc ")[1]!.split(" "))).starts).toEqual([expect.arrayContaining(["--fork-from", sessionId])]);
+  const asha = account("asha", ["OPERATOR"], false);
+  browserChat(asha, ["Asha's question"], { at: Date.now() - 30_000 });
+  expect(goesOn(), "mine is the one before it").toEqual({ said: [hint], with: before });
+  const later = terminalChat(["And April?"], { at: Date.now() - 20_000 });
+  browserChat(asha, ["Asha asks again"], { at: Date.now() - 10_000 });
+  expect(goesOn()).toEqual({ said: [], with: later });
+  browserChat(me, ["Only for me"], { at: Date.now(), more: { settings: { "chat.private": true } } });
+  expect(goesOn().said).toEqual(["Your newest chat is a private one in the browser. To go on with it there, type: amc up"]);
+  writeFileSync(join(at.folder, ".amc", "mode.json"), JSON.stringify({ mode: "agent" }));
+  expect(goesOn().said).toEqual(["The newest chat was begun in the browser. To see your chats, type: amc sessions list"]);
 });
 
 it("answers an agent process with a refusal only", async () => {

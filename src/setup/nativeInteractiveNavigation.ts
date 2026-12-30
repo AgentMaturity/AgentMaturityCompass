@@ -130,7 +130,7 @@ export function lastWords(workspace: string, sessionId: string, columns: number 
   const words = at < asked || at < 0 ? null : readEventPayload(workspace, events[at]!); // an older answer is none to this question
   const answer = words?.status === "ok" && sha256Hex(words.bytes) === said!.part.sha256 ? words.bytes.toString("utf8") : null;
   const stands = whereItStands(workspace, sessionId);
-  return [...(question === null ? [] : wrapLine(stands?.away ? stands.line : `You asked: ${oneLineText(question, 300)}`, columns)), ...(answer === null ? [] : renderMarkdown(answer, columns)), ...noEnd];
+  return [...(question === null ? [] : wrapLine(stands?.away ? stands.line : `You asked: ${escapeTerminalControls(question.replace(/\s+/g, " ").slice(0, 300))}`, columns)), ...(answer === null ? [] : renderMarkdown(answer, columns)), ...noEnd];
 }
 
 export function renderNativeInteractiveSession(row: NativeInteractiveSessionSummary): string {
