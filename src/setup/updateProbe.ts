@@ -105,7 +105,8 @@ function inspectStore(workspace: string, runtime?: string, privateStore?: () => 
   } finally { db.close(); }
 }
 
-function freeName(workspace: string): string | null {
+/** A name beside the folder that no file has yet. */
+export function freeName(workspace: string): string | null {
   let timestamp = 0;
   for (let i = 1; i <= 1000; ++i) {
     const name = "../before-update" + (i === 1 ? "" : "-" + i) + ".amcbackup";

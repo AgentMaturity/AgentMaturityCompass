@@ -7,7 +7,7 @@ A copy can hold up to 1,000,000 files and folders and about 2 GB, packed or unpa
 ## Commands
 - `amc backup preview [--workspace <source>]`
 - `amc backup create [--workspace <source>] [--out <file.amcbackup>]`
-- `amc backup list`, `amc backup try <name>` and `amc backup open <name> [--to <folder>]` for the copies on this computer
+- `amc backup list`, `amc backup try <name>` and `amc backup open <name> [--to <folder>]` for the copies of this workspace
 - `amc backup verify <file.amcbackup> [--pubkey <path>] [--checkpoint-workspace <original-path>]`
 - `amc backup print <file.amcbackup>`
 - `amc backup restore <file.amcbackup> --workspace <operator-workspace> --to <dir> --pubkey <recorded-auditor.pub> [--force]`
@@ -27,11 +27,12 @@ Stop work in the older folder. With the new AMC, you can inspect it before decid
 
 When `amc up` asks about the update, press **Enter** for **Back**. Run `amc backup preview` to see which files AMC will copy. Then run the exact command AMC showed in that folder. The new AMC makes the copy without updating the folder. Unattended starts print the warning and continue, so make the copy before starting them.
 
-This example saves the copy beside the older folder. Use the file name from the notice if it differs. Replace `../auditor.pub` with the auditor public key you recorded separately.
+This example saves the copy beside the older folder. Use the file name from the notice if it differs. The third line saves the public key of the folder. The last line checks the copy with it. Keep the key file as well: it shows later who signed the copy.
 
 ```sh
 amc backup preview
 amc backup create --out ../before-update.amcbackup
+cp .amc/keys/auditor_ed25519.pub ../auditor.pub
 amc backup verify ../before-update.amcbackup --pubkey ../auditor.pub --checkpoint-workspace "$PWD"
 ```
 

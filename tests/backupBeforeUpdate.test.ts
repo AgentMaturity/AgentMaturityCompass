@@ -155,6 +155,9 @@ test.each([9, 17] as const)("opening and trying a copy leave a version %i folder
   const { workspace, outFile, run } = example(version);
   const before = tree(workspace);
   expect(run(["backup", "create", "--out", outFile]).status).toBe(0);
+  const taken = run(["backup", "create", "--out", outFile]);
+  expect(taken.status).toBe(1);
+  expect(taken.stderr).toContain("Choose a new file outside this folder with --out, for example --out ../before-update-2.amcbackup.");
   for (const action of ["open", "try"]) {
     const result = run(["backup", action, outFile], workspace, version === 9);
     expect.soft(result.status).toBe(1);

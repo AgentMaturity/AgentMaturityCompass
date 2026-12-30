@@ -91,7 +91,7 @@ async function signerOf(backupFile: string, workspace: string, unasked: string, 
 
 async function open(file: string, opts: { to?: string; pubkey?: string }): Promise<void> {
   const backupFile = placeOf(file), workspace = process.cwd();
-  if (!existsSync(backupFile)) return wrong(`There is no file ${backupFile}. To see the copies on this computer: amc backup list`);
+  if (!existsSync(backupFile)) return wrong(`There is no file ${backupFile}. To see the copies of this folder: amc backup list`);
   const signer = await signerOf(backupFile, workspace, "Name its public key with --pubkey <file>.", opts.pubkey);
   if (!signer || nobodyToAsk() || !await opensKey(workspace)) return;
   const { restoreBackup } = await import("./ops/backup/backupEngine.js"), { trust } = signer;
@@ -193,7 +193,7 @@ function say(back: OpenedCopy, own = true): void {
 
 async function tryOne(file: string): Promise<void> {
   const place = placeOf(file), workspace = process.cwd();
-  if (!existsSync(place)) return wrong(`There is no file ${place}. To see the copies on this computer: amc backup list`);
+  if (!existsSync(place)) return wrong(`There is no file ${place}. To see the copies of this folder: amc backup list`);
   const signer = await signerOf(place, workspace, "Check it with its public key: amc backup verify <copy> --pubkey <file>");
   if (!signer || nobodyToAsk() || !await opensKey(workspace)) return;
   const passphrase = await copyPassword();

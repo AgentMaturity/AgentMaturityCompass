@@ -9,7 +9,7 @@ import { assertNoParentRestore, assertNoRestore } from "../../lifecycle/restoreL
 import { assertOwnerMode } from "../../mode/mode.js";
 import { holdVerdict } from "../../residency/legalHoldRegistry.js";
 import { assertStorageAdmission, checkStorageForCopy } from "../../residency/checkEgress.js";
-import { duplicate, isKnownCurrentStore, probeUpdate } from "../../setup/updateProbe.js";
+import { duplicate, freeName, isKnownCurrentStore, probeUpdate } from "../../setup/updateProbe.js";
 import { trustConfigPath, trustConfigSigPath } from "../../trust/trustConfig.js";
 import { containedExists, readContainedOrNull, readContainedStream, writeContained } from "../../utils/containedFs.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
@@ -96,7 +96,7 @@ export function prepareEarlierCopy(workspace: string, outFile: string, privateFo
   const needsLedger = state !== "missing";
   check();
   if (isWithin(realpathSync.native(workspace), physicalPathWithMissingSuffix(outFile)) || lstatSync(outFile, { throwIfNoEntry: false })) {
-    throw new Error("Choose a new file outside this folder with --out, for example --out ../before-update.amcbackup.");
+    throw new Error(`Choose a new file outside this folder with --out, for example --out ${freeName(workspace) ?? "<new file>"}.`);
   }
   if (holdVerdict({ workspace }).verdict === "unknown") throw new Error("AMC cannot read the list of holds. Check Do not delete before copying.");
   const source = describePolicySigner(workspace, "BACKUP_MANIFEST");
