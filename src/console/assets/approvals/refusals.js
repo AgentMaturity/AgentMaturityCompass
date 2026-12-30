@@ -24,6 +24,7 @@ const messages = {
   COMMAND_UNAVAILABLE: "AMC can no longer confirm this command. Check the work order and ask for a fresh request.",
   PROJECT_PLAN_REVIEW_REQUIRED: "This plan needs a project review. Open Agent projects to check the plan and storage.",
   TERMINAL_REQUIRED: "Open a terminal on this computer and sign in to review this erasure.",
+  UPDATE_REQUIRED: "This folder comes from an earlier AMC and needs an update first. Type amc up in the folder, then answer again.",
   SIGNER_REQUIRED: "Sign in with your own workspace account to sign this answer.",
   SIGNING_DISABLED: "Signing is off. Ask an owner to turn it on before you sign.",
   SIGNING_REFUSED: "AMC could not sign this answer. Check the signing requirements and review the statement again.",

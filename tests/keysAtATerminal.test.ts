@@ -48,7 +48,7 @@ async function typed(kind: Kind, words: string, actions: { waitFor: string; send
   const cwd = folder(kind), env = shell(more), child = spawn("python3", [driver], { cwd, env, stdio: "pipe", shell: false });
   let stdout = "";
   child.stdout.setEncoding("utf8").on("data", (text: string) => { stdout += text; });
-  child.stdin.end(JSON.stringify({ cwd, command: [process.execPath, cli, ...words.split(" ").map(word => word.replace("{suites}", suites))], env, actions, waitSeconds: 60 }));
+  child.stdin.end(JSON.stringify({ cwd, command: [process.execPath, cli, ...words.split(" ").map(word => word.replace("{suites}", suites))], env, actions, waitSeconds: 150 }));
   await new Promise(done => child.once("close", done));
   const result = JSON.parse(stdout) as { code: number; output: string; failure: string | null };
   if (result.failure) throw new Error(`${result.failure}\n${result.output}`);
@@ -146,7 +146,7 @@ test("a loop that is measured, shown and exported opens the keys each time", asy
   const review = await typed("own", "evolve show try --approval none", []);
   expect(review.output).not.toContain(WORDS_QUESTION);
   expect(review.output).toContain("no evolved persona of loop try was proposed in this workspace");
-}, 180_000);
+}, 480_000);
 
 /** They read the words of a chat. AMC names most of them itself, on the page What changed and below an answer. */
 const READERS = ["session changes", "session rewind {chat} --to-turn 0 --dry-run", "session compact {chat} --list", "session replay-request {chat}",

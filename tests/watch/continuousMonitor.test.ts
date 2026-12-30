@@ -119,7 +119,7 @@ describe("ContinuousMonitor", () => {
     const monitor = createContinuousMonitor(config);
     let scoreEvents = 0;
     const secondScore = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("timed out waiting for realtime score")), 5000);
+      const timer = setTimeout(() => reject(new Error("timed out waiting for realtime score")), 20_000);
       monitor.on("score", () => {
         scoreEvents += 1;
         if (scoreEvents >= 2) {

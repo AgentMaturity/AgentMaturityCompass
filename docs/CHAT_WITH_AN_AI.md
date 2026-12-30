@@ -73,7 +73,7 @@ amc sessions list             # your chats by name
 
 The first time you choose an AI from a list. After that `amc` begins with your usual AI, or with the one that your last new chat began with. An AI that you take with `/model` counts for that chat. In a script, or without a terminal, `amc` gives the score of the folder. `amc menu` shows what else you can do in a folder.
 
-To go on with a chat whose AI has an address of its own, use the command that AMC prints when you leave it.
+A chat with an AI on this computer goes on at the address where it was begun. For an address elsewhere that you typed, use the command that AMC prints when you leave the chat.
 
 Type `/` to show the commands. Use the arrows to choose, Tab to complete a command and Enter to send it. Escape closes the list. `/model` changes the AI. Type `/exit`, `exit` or `quit` to leave.
 

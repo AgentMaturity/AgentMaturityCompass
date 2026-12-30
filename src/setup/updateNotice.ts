@@ -125,7 +125,7 @@ function commandProbe(scope: CommandScope, workspace: string, chats: boolean): U
   if (!scope.reading || (state.store === "current" && state.marked)) dropCopies(scope, [workspace]);
   if (state.store === "unknown") {
     const link = /^(.+) is a symlink; refusing to follow it$/.exec(state.reason ?? "")?.[1];
-    throw new Error(escapeTerminalControls(link ? `${link} is a link. AMC keeps its records only in a real folder. Put the folder itself there, then try again.`
+    throw new Error(escapeTerminalControls(link ? `${link} is a link. AMC keeps its records only in real files and folders. Put the original there, then try again.`
       : state.reason ?? "AMC could not check the records. Check the folder and try again."));
   }
   return state;

@@ -192,7 +192,7 @@ test("a link in place of the records is named as the reason", async () => {
   const { read, file } = example();
   renameSync(file, file + ".moved");
   symlinkSync(file + ".moved", file);
-  await expect(read(() => readsEarlierWorkspace(resolve(file, "../..")))).rejects.toThrow(`${file} is a symlink; refusing to follow it`);
+  await expect(read(() => readsEarlierWorkspace(resolve(file, "../..")))).rejects.toThrow(`${file} is a link. AMC keeps its records only in real files and folders.`);
 });
 
 test.each([

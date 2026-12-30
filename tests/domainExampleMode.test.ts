@@ -544,7 +544,7 @@ describe("example report output cannot become AMC state", () => {
     const rootBefore = treeHash(dir);
     const result = runCli(dir, ["domain", "report", "--agent", "a", "--domain", "health", "--example", "--json", "--output", "sibling-alias/new-parent/example.md"]);
     expect(result.status, result.stderr).toBe(1);
-    expect(result.stderr).toContain(".amc is a link. AMC keeps its records only in a real folder.");
+    expect(result.stderr).toContain(".amc is a link. AMC keeps its records only in real files and folders.");
     expect(existsSync(join(external, "new-parent"))).toBe(false);
     expect(treeHash(external)).toBe(before);
     expect(treeHash(dir)).toBe(rootBefore);
