@@ -1,4 +1,4 @@
-import { typeDuringReplacement } from "./clinic.js";
+import { drafts, holdReplacement, typeDuringReplacement } from "./clinic.js";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CLAUDE, GPT, QWEN, SHORT, clinic, withChat } from "./clinic.js";
@@ -123,5 +123,32 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("words typed while taking 
       await typeDuringReplacement(page, old, () => take.click());
       await page.getByText("You took GPT's answer. GPT goes on from here.").waitFor();
     }, { chats });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["Table of stock orders", "New chat"])("words typed while the second answer is taken stand in its chat, also when the person leaves first (%s)", async leave => {
+  const browser = await startBrowser(), chats = clinic({ say: () => ({ text: OTHER }) }), typed = "And the opening hours on Friday?";
+  try {
+    await withChat(browser, async ({ page, trouble }) => {
+      const old = [...chats.chats.keys()].at(-1)!, field = page.locator("#c-in");
+      await askToo(page, "GPT-5.5");
+      const take = last(page).getByRole("button", { name: "Take GPT's answer" });
+      await take.waitFor();
+      const { reading, release } = await holdReplacement(page, old);
+      let next: string;
+      try {
+        await take.click();
+        next = await reading;
+        await field.fill(typed);
+        await page.locator(".c-list").getByRole("button", { name: leave }).first().click();
+        await expect.poll(() => field.inputValue()).toBe("");
+      } finally { release(); }
+      await expect.poll(() => chats.chats.get(old)!.view.archived).toBe(true);
+      expect(await page.getByText("You took GPT's answer. GPT goes on from here.").count()).toBe(0); // that line belongs to the other chat
+      expect(await drafts(page, old, next)).toEqual(["", typed]);
+      await page.locator(`.c-list .c-open[data-native-task-id="${next}"]`).click();
+      await expect.poll(() => field.inputValue()).toBe(typed);
+      expect(trouble).toEqual([]);
+    }, { chats, options: { viewport: { width: 1440, height: 900 } } });
   } finally { await browser.close(); }
 }, BUSY_MAC);

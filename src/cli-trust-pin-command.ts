@@ -5,6 +5,7 @@ import { monitorPinStep } from "./ledger/ledgerIssuanceVerdict.js";
 import { workspaceIsNew } from "./transparency/configWitness.js";
 import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_DAYS, PinDeclined, pinMonitorKey, type MonitorPinStatus, type PinMonitorResult } from "./trust/monitorPin.js";
 import { day, yesEnded } from "./trust/yesEnded.js";
+import { toErrorMessage } from "./utils/errors.js";
 import { ownSentence } from "./utils/terminalMarkdown.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { promptPassphrase } from "./vault/vaultCli.js";
@@ -96,7 +97,7 @@ export function registerTrustPinCommand(trust: Command): void {
           io: { ask: askPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } }));
         console.log("To check your newest chat, type: amc session check");
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = toErrorMessage(error);
         if (error instanceof PinDeclined) console.log(message); else console.error(chalk.red(message));
         // Refused only for want of a person at a terminal (confirmOperatorFactor's refusal): name the unattended route.
         if (status.admission === "not-pinned" && message.includes("must be run at an interactive terminal")) console.log(chalk.yellow(monitorPinStep(status.fingerprint)));
@@ -137,7 +138,7 @@ export async function offerMonitorPin(workspace: string, canPrompt: boolean, com
   delete process.env.AMC_VAULT_PASSPHRASE;
   try { sayConfirmed(await pinMonitorKey(workspace, { shown: status.fingerprint, io: { ask: askPassphrase } })); }
   catch (error) {
-    console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+    console.error(chalk.red(toErrorMessage(error)));
     console.log(LATER);
   }
 }

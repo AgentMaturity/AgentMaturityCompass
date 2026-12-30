@@ -34,19 +34,28 @@ body.reading,body.reading.clean-theme{
 .reading .o-top .o-get{color:var(--ground)}
 .reading .o-foot nav a{color:var(--ink-2)}
 .reading .o-foot{padding:0;background:#060807}
-.reading main{min-width:0;overflow-wrap:anywhere}.reading main th{overflow-wrap:normal}
+.reading main{min-width:0;overflow-wrap:anywhere}
+.reading main :is(th,td){overflow-wrap:break-word}.reading main :is(th,td) code{overflow-wrap:anywhere}
+.reading main :is(th,td):first-child code{overflow-wrap:break-word}
 .reading main :is(h1,h2,h3){font-family:var(--font);text-transform:none;letter-spacing:-.025em;text-wrap:balance}
 .reading main h1{margin:0 0 .6em;font-size:clamp(34px,5vw,84px);line-height:1.04;white-space:normal;font-weight:500}
 .reading main :is(pre,.table-region){max-width:100%;overflow:auto}
+/* A command begins below its Copy button, so the button never lies on its words. */
+.reading main pre:has(>.copy-btn){padding-top:48px}
 .reading main :is(p,ul,ol){margin-block:.8em}
 .reading main :is(ul,ol){padding-left:1.35em;list-style:revert}
 .reading main :is(code,pre,kbd){font-family:var(--mono)}
 .reading main pre .note{color:var(--ink-3)}
 .reading .station-hero-plain{min-height:0;padding-top:clamp(48px,9vw,130px);background:none}
 .reading .station-hero :is(.station-hero-overlay,.station-hero-blocks){display:none}
+.reading .station-cta{padding:clamp(48px,9vw,130px) 0;background:none}.reading .station-cta .container{padding-bottom:0}
 .reading .station-nav-item{border-color:var(--line-2);border-radius:12px;background:var(--solid);color:var(--ink-2);backdrop-filter:none}
 .reading .station-nav-item:is(:hover,.station-nav-active){border-color:var(--lit);color:var(--lit)}
+/* A button takes its ground from base.css, so its words take their colour there too, not from the old look of the page. */
+body.reading main .btn:not(.btn-outline,.go){color:var(--ink)}
 .reading main a:not(.btn){text-underline-offset:.2em}
+.reading main :is(p,li,td,.doc-next) a:not([class]){text-decoration:underline}
+.reading .doc-next{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 .reading .gs{opacity:1!important;transform:none!important}
 .reading .blink-cursor,.reading .gradient-cta-line,.reading .gradient-cta-watermark{display:none}
 .reading .layout{display:grid;grid-template-columns:260px minmax(0,1fr);align-items:start;gap:2vw;margin:28px auto;padding:0 var(--g);max-width:1560px}

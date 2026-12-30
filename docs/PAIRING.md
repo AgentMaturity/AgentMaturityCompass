@@ -86,4 +86,4 @@ The code is single-use, its expiry is enforced, and it is never put in a QR payl
 
 ## Installable app (PWA)
 
-AMC can be installed and opened offline (`src/console/assets/manifest.json`, `src/console/assets/sw.js`). It caches the static console assets and the last-known signed `/console/snapshot`; it never caches secrets, tokens, leases or approval payloads.
+AMC can be installed and opened offline (`src/console/assets/manifest.json`, `src/console/assets/sw.js`). Any page of AMC sets this up in your browser when you are signed in. On the computer where AMC runs, you need no account for it. It caches the static console assets and the last-known signed `/console/snapshot`; it never caches secrets, tokens, leases or approval payloads.

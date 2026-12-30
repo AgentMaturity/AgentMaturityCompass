@@ -84,8 +84,8 @@ Follow the explicit stub/echo command it prints. This exercises local recording,
 
 A new workspace starts with signed rules for its tools (`--tools workspace`). `fs.read`,
 `ls` and `glob` run on their own inside the folder, and so does `skill.load`, which reads
-skills that a person accepted. `fs.write` and `fs.edit` ask first and
-run after one person says yes. There is no shell and no network tool, and files that
+skills that a person accepted, or that a trusted folder brings. `fs.write` and `fs.edit` ask
+first and run after one person says yes. There is no shell and no network tool, and files that
 usually hold secrets stay closed. See [Starting rules](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#starting-rules). A
 workspace made by an earlier version denies every workspace tool call with
 `missing-policy` until `amc firewall enable` has signed its Runtime Firewall policy.
@@ -382,12 +382,12 @@ amc eval status
 amc guide --go
 ```
 
-This auto-detects your framework (LangChain, CrewAI, Claude Code, Cursor, OpenClaw, etc.), generates severity-tagged guardrails (🔴 Critical / 🟡 High / 🔵 Medium), and applies them to your agent's config.
+This auto-detects your framework (LangChain, CrewAI, Claude Code, Cursor, OpenClaw, etc.), generates severity-tagged guardrails (🔴 Critical / 🟡 High / 🔵 Medium), and adds them to the instruction file of your agent, such as `AGENTS.md` or `CLAUDE.md`. Without such a file it writes nothing and names the command that creates one.
 
 Run the full score again to see improvement:
 
 ```bash
-amc
+amc --no-menu
 amc guide --diff    # Shows closed gaps, new gaps, level changes
 ```
 
@@ -460,7 +460,7 @@ amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 | Score the default questions | `amc run --score-only` |
 | Include lifecycle questions | `amc run --question-set lifecycle` |
 | EU AI Act compliance check | `amc compliance report --framework EU_AI_ACT` |
-| Red-team your agent | `amc assurance run --all` |
+| Red-team your agent | `amc assurance run --pack security-starter --ai ollama/llama3.2` |
 | Check that governed resources did not drift | `amc resource snapshot` / `amc resource validate` |
 | Protect live traffic | `amc firewall enable --mode block` / `amc firewall events` |
 | Inspect effective guardrails | `amc guardrails list` / `amc guardrails enable prompt-injection-detection` |
@@ -484,11 +484,11 @@ amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 | Inspect decision observability | `amc evidence observability list` / `amc evidence observability inspect <run>` |
 | Write governed reasoning memory | `amc memory writeback <episode>` / `amc memory show <id> --accept <digest>` / `amc memory retrieve --consumer studio` |
 | Name a diagnostic run | `amc run-alias set q1-assessment latest` |
-| Review uncertainty gates | `amc report <run|alias|latest>` / Studio low-confidence filters |
+| Review uncertainty gates | `amc report <run>`, also with an alias or `latest` / Studio low-confidence filters |
 | Mine recurring trace failures | `amc trace index` / `amc trace failures` |
 | Generate governed fix RCA | `amc mechanic rca run <run>` / `amc mechanic rca list` |
 | Compare governed fix candidates | `amc experiment optimize --rca latest` / `amc experiment optimizer-list` |
-| CI/CD release gate | `amc guide --ci --target 3` |
+| CI/CD release gate | `amc run --score-only --ci --fail-below regression`. [Prepare the folder first](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GITHUB_ACTION.md) |
 | Auto-fix gaps | `amc fix` |
 | HTML report for stakeholders | `amc report q1-assessment --html report.html` |
 | Shareable report URL | `amc report q1-assessment --share --public-base-url https://reports.example.com/amc` |

@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Six new things a person can do:
+Get the newest version of a skill or a plugin, and make a hook once for all folders. AMC can ask your password program for a key each time.
 
 - Get the newest version of a skill or a plugin from its address, look at what changed, and take it: `amc skills update`, `amc plugin update`, or "Look for a newer version" on its page.
 - Make a hook once for all folders. It stands on the page Hooks under "Yours, in all folders", and one folder can switch it off for itself.

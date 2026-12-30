@@ -65,7 +65,8 @@ const childFixture = () => Object.assign(new EventEmitter(), { exitCode: null, s
 
 async function review(f: ReturnType<typeof fixture>, args: CallArguments, typed: string | null, words: string[] = [""], event: { helper?: string; harnessCheck?: string } = {}, spawnargs: string[] = []) {
   const child = Object.assign(childFixture(), { spawnargs }), logs: string[] = [], errors: string[] = [];
-  const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (prompt: string) => prompt.includes("Press Enter for nothing.") ? words.shift() ?? null : "cancel");
+  const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (prompt: string) => prompt.includes("Press Enter for nothing.") ? words.shift() ?? null
+    : prompt.startsWith("Approval:") ? typed : null);
   const leave = vi.fn();
   const helper = createNativeInteractiveApprovals({ child, workspace: f.workspace, entry: "unused-cli.js", question, answer, leave,
     log: line => logs.push(line), error: line => errors.push(line) });
@@ -185,7 +186,9 @@ describe("terminal approval at the chat terminal", () => {
     expect(cut.answer).not.toHaveBeenCalled();
     expect(advice).not.toHaveBeenCalled();
     expect(cut.logs).not.toContain("Set the rule here.");
-    expect(cut.question.mock.calls[0]?.[0]).toContain("approve, deny, or cancel");
+    expect(cut.question.mock.calls.map(([prompt]) => prompt)).toEqual([expect.stringContaining("approve, deny, or cancel")]);
+    expect(cut.errors, "y is no answer here").toEqual(["AMC needs a yes or a no, so it stopped this turn."]);
+    expect(cut.child.kill).toHaveBeenCalledWith("SIGINT");
     expect(cut.rows).toEqual([]);
   });
 

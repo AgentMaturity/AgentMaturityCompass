@@ -92,15 +92,60 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     expect(trouble).toEqual([]);
   }));
 
-  test("when AMC has stopped, Chat still opens for a person who was here before, and says what is wrong", () => withStudio(async (page, base) => {
+  test("a page keeps AMC in the browser once, when it stands, and only for a person who signed in", () => withStudio(async (page, base) => {
+    const asked: string[] = [];
+    await page.exposeFunction("asksToKeep", (line: string) => { asked.push(line); });
+    await page.addInitScript(() => {
+      Object.defineProperty(Notification, "permission", { get: () => "granted" }); // notices need the same worker
+      navigator.serviceWorker.register = (script, { scope } = {}) => {
+        const early = document.querySelector(".wait-note, #app[inert]");
+        return (window as unknown as { asksToKeep(line: string): Promise<never> }).asksToKeep(`${location.pathname.split("/").at(-1)}: ${script} for ${scope}${early ? ", too early" : ""}`);
+      };
+    });
+    /** What a page asked for until it was quiet. */
+    const open = async (name: string, end = name) => {
+      asked.length = 0;
+      await page.goto(`${base}/console/${name}`);
+      await page.waitForURL(`${base}/console/${end}`);
+      await page.waitForLoadState("networkidle");
+      return asked;
+    };
+    for (const name of ["home", "chat", "evidence", "score.html", "evolve"]) expect(await open(name)).toEqual([`${name}: ./assets/sw.js for ./`]);
+
+    // "Try again" opens the same page once more. The browser was asked already.
+    await page.route("**/api/v1/folders", route => route.fulfill({ status: 500, json: { error: "made up" } }), { times: 1 });
+    await open("folders");
+    await page.locator(".trouble").getByRole("button", { name: "Try again" }).click();
+    await page.getByRole("heading", { level: 1, name: "Folders" }).waitFor();
+    await page.locator(".trouble").waitFor({ state: "detached" });
+    await page.waitForLoadState("networkidle");
+    expect(asked).toEqual(["folders: ./assets/sw.js for ./"]);
+
+    // In a new browser the usual page only leads to the one that this person chose to begin with.
+    await page.evaluate(() => { localStorage.clear(); });
+    await page.route("**/auth/me", async route => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...await answer.json(), settings: { "start.page": "approvals" } } });
+    });
+    expect(await open("", "approvals")).toEqual(["approvals: ./assets/sw.js for ./"]);
+
+    await page.context().clearCookies();
+    for (const [name, there] of [["chat", "#shellNotice"], ["score.html", "#shellNotice"], ["login", "#loginUser"]] as const) {
+      expect(await open(name), name).toEqual([]);
+      expect(await page.locator(there).isVisible(), name).toBe(true);
+    }
+  }));
+
+  test("when AMC has stopped, Chat still opens for a person who opened nothing else before, and says what is wrong", () => withStudio(async (page, base) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${base}/console/home`);
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-    await page.goto(`${base}/console/chat`);
+    await page.goto(`${base}/console/`);
+    await page.waitForURL(`${base}/console/chat?chat=new`);
     await page.locator("#c-in").waitFor();
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 20_000 }).toBe("activated");
     await page.context().setOffline(true);
     await page.reload();
     await page.getByText("AMC is not running.").waitFor();
+    expect([await page.title(), await page.locator(".nav [aria-current=page]").innerText()]).toEqual(["Chat · AMC", "Chat"]);
     expect(await page.locator(".nav").getByRole("link").count()).toBe(6);
     await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });
     await picture(page, "studio-stopped-1440-light");

@@ -10,7 +10,7 @@ const PATH = "/api/v1/keeping/holds";
 const isOwner = (me) => me.roles?.includes("OWNER") === true;
 const send = (api, path, body) => apiNativeRequest(path, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body });
 
-const whatOf = ({ what }) => what.kind === "everything" ? "Everything here" : what.kind === "chat" ? `The chat “${what.name}”` : "A part of the records";
+const whatOf = ({ what }) => what.kind === "everything" ? "Everything here" : what.kind === "chat" ? html`The chat “<span data-named>${what.name}</span>”` : "A part of the records";
 function state(data) {
   if (data === undefined) return "Looking…";
   if (!data?.holds) return "AMC cannot read what must not be deleted now. Until it can, it deletes nothing.";
@@ -21,7 +21,7 @@ function state(data) {
 
 const form = ({ chats }) => html`<form class="s-form" data-act="holds-place" autocomplete="off">
   <label for="hold-what">What must stay</label>
-  <select id="hold-what" name="chat"><option value="">Everything here</option>${chats.map(({ number, name }) => html`<option value="${number}">The chat “${name}”</option>`)}</select>
+  <select id="hold-what" name="chat"><option value="">Everything here</option>${chats.map(({ number, name }) => html`<option data-named value="${number}">The chat “${name}”</option>`)}</select>
   <label for="hold-why">Why</label>
   <input id="hold-why" name="reason" required minlength="3" maxlength="500" placeholder="Case 4711, asked for by the auditors" aria-describedby="hold-why-note">
   <p id="hold-why-note">Your name, the day and this reason go into the signed list.</p>
@@ -67,7 +67,7 @@ export const holds = {
     "holds-place": place,
     "holds-ending": (id, _, api) => {
       const one = api.state.data.holds.holds.find((hold) => hold.id === id);
-      api.ask("End this?", `${whatOf(one)} can be deleted again afterwards. Reason until now: ${one.reason}`, ending(id));
+      api.ask("End this?", html`${whatOf(one)} can be deleted again afterwards. Reason until now: ${one.reason}`, ending(id));
     },
     "holds-end": end
   }

@@ -55,7 +55,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     await field(page).pressSequentially("Look @");
     await search(page).waitFor();
     await page.mouse.click(3, 3);
-    await search(page).waitFor({ state: "detached" });
+    await page.locator("#c-names").waitFor({ state: "detached" }); // hidden at once, taken out when the message has its caret back
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("c-in");
     await page.keyboard.type("home");
     expect(await words(page)).toBe("Look @home");

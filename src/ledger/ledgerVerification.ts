@@ -204,9 +204,9 @@ export interface LedgerVerifyOptions {
   /**
    * B1: an encrypted blob payload whose vaulted key a locked vault holds is listed in payloadsNotEvaluated instead of
    * failing (verifyEvidencePayload). Only for a caller that reports payloadsNotEvaluated as not verified (the CLI verify
-   * commands); every other caller still fails such a row.
+   * commands); every other caller still fails such a row. "closed" lists every payload file without opening it.
    */
-  blobKeyOptional?: boolean;
+  blobKeyOptional?: boolean | "closed";
   /** Workspace-facing verdict that reports a signed acknowledgment of missing lifecycle evidence. */
   sessionQuarantine?: boolean;
   /** Selected verification must reject a quarantined subject regardless of the workspace verdict. */
@@ -433,7 +433,8 @@ export function verifyLedgerIntegrity(
 }
 
 /** Verify the bytes and keys in staging against the history of their final path, before publication. */
-export function verifyLedgerForRestore(stage: string, destination: string, options: Pick<LedgerVerifyOptions, "now" | "trust">): VerifyResult {
+export function verifyLedgerForRestore(stage: string, destination: string,
+  options: Pick<LedgerVerifyOptions, "now" | "trust" | "blobKeyOptional" | "sessionQuarantine" | "legacyStaleAfterMs">): VerifyResult {
   return verifyLedger(stage, { ...options, headAnchor: true }, undefined, destination);
 }
 
@@ -546,7 +547,8 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     let alternate: ReturnType<typeof resolveSessionOrphanDispositions> = { findings: [], warnings: [], rollbackChecked: false };
     chainErrors.push(...verifyAlternateBackendEvidence(workspacePath, expectedFingerprint, options.trust, liveness,
       options.sessionQuarantine ? result => { alternate = result; } : undefined, status => { alternateSealStatus = status; },
-      marks ? history => { anchorSeen.jsonl = inspectStoreHead(marks, "jsonl", history); } : undefined));
+      marks ? history => { anchorSeen.jsonl = inspectStoreHead(marks, "jsonl", history); } : undefined,
+      options.blobKeyOptional === "closed" ? payloadsNotEvaluated : undefined));
     if (ledger) {
       const scope = jsonlBackend ? undefined : continuation && options.isolateSessionOrphans ? "continuation" : options.sessionQuarantine ? "workspace" : undefined;
       const selected = ledger;
@@ -558,7 +560,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
         chainErrors.push(...receiptLedgerProblems(selected, options.trust));
         verifyEvents(selected.getAllEvents(), workspacePath, chainErrors, options.externallyAuthenticatedPayloads, payloadsNotEvaluated, audits, options.blobKeyOptional);
         auditsRead = audits !== undefined;
-        verifySessionChains(selected, chainErrors, { trust: options.trust, externallyAuthenticatedPayloads: options.externallyAuthenticatedPayloads });
+        verifySessionChains(selected, chainErrors, { trust: options.trust, externallyAuthenticatedPayloads: options.externallyAuthenticatedPayloads, blobKeyOptional: options.blobKeyOptional });
         sessionLifecycle = verifySessions({ workspace: workspacePath, events: selected.getAllEvents(), sessions: selected.getAllSessions() }, chainErrors, staleAfterMs, liveness, continuation, scope);
         verifyRuns(selected, workspacePath, chainErrors);
         verifyOutcomeEvents(selected, workspacePath, chainErrors);

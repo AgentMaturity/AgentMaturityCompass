@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,13 +13,17 @@ function workspace(): string {
 }
 
 /** A first-run user has no vault passphrase: the suite's own (tests/setup/vaultPassphrase.ts) is removed. */
-function runCli(cwd: string, args: string[]) {
+function firstRunEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
   delete env.AMC_VAULT_PASSPHRASE;
   delete env.AMC_VAULT_PASSPHRASE_FILE;
+  return env;
+}
+
+function runCli(cwd: string, args: string[]) {
   return spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...args], {
     cwd,
-    env,
+    env: firstRunEnv(),
     encoding: "utf8"
   });
 }
@@ -104,6 +108,20 @@ describe("first-run evidence capture", () => {
     // P0-55: an unsigned capture lives in the unsigned store, so the next step scores that store.
     expect(result.stdout).toContain("Next: AMC_NO_SIGN=1 amc quickscore --auto");
     expect(existsSync(join(dir, ".amc", "unsigned", "evidence.sqlite"))).toBe(true);
+  });
+
+  test.each([["evidence", "collect", "--first-run", "--runtime", "any"], ["wrap", "any"]])("%s %s ends with the program, while the input stays open as at a terminal", { timeout: 40_000 }, async (...command) => {
+    const child = spawn(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...command, "--", process.execPath, "-e", "console.log('the program ended')"],
+      { cwd: workspace(), env: { ...firstRunEnv(), AMC_NO_SIGN: "1" }, stdio: ["pipe", "pipe", "pipe"] });
+    let said = "";
+    child.stdout.on("data", (chunk: Buffer) => { said += chunk.toString("utf8"); });
+    const end = await new Promise<number | string | null>((settle) => {
+      const late = setTimeout(() => { child.kill(); settle("still running after 20 seconds"); }, 20_000);
+      child.on("exit", (code) => { clearTimeout(late); settle(code); });
+    });
+    expect(said).toContain("the program ended");
+    expect(said).toContain("Session sealed:");
+    expect(end).toBe(0);
   });
 
   test("keeps onboarding docs and UX audit aligned with the first-run capture path", () => {

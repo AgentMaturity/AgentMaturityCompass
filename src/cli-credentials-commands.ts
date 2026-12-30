@@ -28,6 +28,7 @@ import type { CredentialsPathsInput } from "./credentials/credentialsPaths.js";
 import { keyProgram, PASSWORD_PROGRAMS, programName } from "./credentials/keyProgram.js";
 import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
+import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { wrapLine } from "./utils/terminalMarkdown.js";
 import { vaultExists, vaultStatus } from "./vault/vault.js";
@@ -163,7 +164,7 @@ function reportError(io: CredentialsCliIo, error: unknown): void {
   if (error instanceof CredentialsError) {
     io.error(chalk.red(`${error.code}: ${error.message}`));
   } else {
-    for (const line of wrapLine(error instanceof Error ? error.message : String(error), process.stderr.columns ?? null)) io.error(chalk.red(line));
+    for (const line of wrapLine(toErrorMessage(error), process.stderr.columns ?? null)) io.error(chalk.red(line));
   }
   io.fail();
 }

@@ -62,10 +62,10 @@ export const network = {
   lines: (data, { me }) => [{ title: "Company network", text: owns(me) ? status(data) : "Only an owner changes this.", find: "proxy certificate firewall vpn https_proxy pac network",
     control: owns(me) && data && btn("Set it up", { act: "network-open" }) }],
   more: (data) => data?.addresses && html`<div class="pro block"><h3>For the people who look after your network</h3>
-    <p>AMC needs these addresses for what is set up here. All of them use port 443.</p>
-    ${data.addresses.length > 0 ? html`${table(["What", "Address"], data.addresses.map(({ name, host }) => [name, host]))}
-      ${btn("Copy the list", { act: "amc-copy", val: data.addresses.map(({ name, host }) => `${name}: ${host}, port 443`).join("\n"), icon: "copy" })}`
-      : html`<p>Nothing here needs the internet yet. Connect an AI first.</p>`}
+    ${data.addresses.length > 0 ? html`<p>AMC needs these addresses for what is set up here.${data.addresses.every(({ port }) => port === 443) && " All of them use port 443."}</p>
+      ${table(["What", "Address", "Port"], data.addresses.map(({ name, host, port }) => [name, host, port]))}
+      ${btn("Copy the list", { act: "amc-copy", val: data.addresses.map(({ name, host, port }) => `${name}: ${host}, port ${port}`).join("\n"), icon: "copy" })}`
+      : html`<p>Nothing here needs the internet yet.</p>`}
     ${cmd("export HTTPS_PROXY=http://proxy.example.org:8080", "For the commands in your terminal. A name in the shell counts first.")}</div>`,
   acts: {
     "network-open": (_, __, api) => api.show(form(api.state.data.network), { label: "Company network", look: "ask" }),

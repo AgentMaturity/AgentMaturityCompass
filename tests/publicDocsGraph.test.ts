@@ -82,6 +82,24 @@ describe("AMC public Docs graph", () => {
     expect(missing).toEqual([]);
   });
 
+  test("every table row of a guide has the cells of its header", () => {
+    // A bar inside a cell starts a new cell, also inside `code`, unless a backslash stands before it. The page drops the rest.
+    const cells = (row: string) => row.trim().replace(/\\\|/g, "").replace(/^\||\|$/g, "").split("|").length;
+    const broken: string[] = [];
+    for (const source of [...publicDocs, "../README"]) {
+      const markdown = readFileSync(resolve(docsRoot, `${source}.md`), "utf8");
+      const lines = markdown.replace(/^( *)(```|~~~)[\s\S]*?^\1\2/gm, block => block.replace(/[^\n]/g, "")).split("\n");
+      lines.forEach((line, rule) => {
+        const header = lines[rule - 1];
+        if (!header?.includes("|") || !/^ *\|? *:?-{2,}:? *(?:\| *:?-{2,}:? *)+\|? *$/.test(line)) return;
+        for (let row = rule + 1; lines[row]?.includes("|"); row++) {
+          if (cells(lines[row]!) !== cells(header)) broken.push(`${source}.md:${row + 1}`);
+        }
+      });
+    }
+    expect(broken).toEqual([]);
+  });
+
   test("every local guide edge resolves to another promoted guide", () => {
     const defects: Array<{ source: string; href: string; target: string }> = [];
 

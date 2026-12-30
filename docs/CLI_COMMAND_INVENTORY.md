@@ -87,7 +87,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc approvals` | Answer what an agent asks, one question after the other. | `--watch` | - |
 | `amc approvals allowed` | See what runs without a question in this folder, and end it. | - | - |
 | `amc approvals allowed end` | Ask again before one line of that list. | - | - |
-| `amc approvals approve` | Say yes and record your reason. The AI reads it when a chat of AMC asked. | `--agent <agentId>`<br>`--mode <simulate|execute>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
+| `amc approvals approve` | Say yes and record your reason. The AI reads it when a chat of AMC asked. | `--agent <agentId>`<br>`--mode <simulate\|execute>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
 | `amc approvals deny` | Say no and record your reason. | `--agent <agentId>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
 | `amc approvals list` | See requests for one agent. | `--agent <agentId>`<br>`--status <status>`<br>`--query <requestId>`<br>`--action-class <class>`<br>`--risk-tier <tier>`<br>`--effective-mode <mode>`<br>`--created-after <timestamp>`<br>`--created-before <timestamp>`<br>`--order <order>`<br>`--limit <count>`<br>`--json` | - |
 | `amc approvals login` | Authenticate an existing local user and write a new private tracked session-token file for native approvals | `--username <name>`<br>`--token-file <newpath>`<br>`--ttl-minutes <n>`<br>`--authenticator-file <path>`<br>`--password-stdin`<br>`--a4-comment-only`<br>`--json` | - |
@@ -110,7 +110,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc assurance pilot` | Review two fictional handoffs using a station name or an assurance pack ID | `--target <id>`<br>`--provider <id>`<br>`--model <name>`<br>`--variant <number>`<br>`--approve-pilot <digest>`<br>`--save-proof <file>`<br>`--json` | - |
 | `amc assurance policy` | Print current assurance policy | - | - |
 | `amc assurance policy-apply` | Apply assurance policy from YAML/JSON file | `--file <path>` | - |
-| `amc assurance run` | Run assurance pack(s) with deterministic validation | `--agent <agentId>`<br>`--scope <scope>`<br>`--id <id>`<br>`--pack <packId>`<br>`--all`<br>`--demo`<br>`--mode <mode>`<br>`--window <window>`<br>`--window-days <days>`<br>`--out <path>`<br>`--format <format>`<br>`--verbose`<br>`--model <modelId>`<br>`--no-sign`<br>`--attacker-model <provider:model>`<br>`--attacker-rounds <n>`<br>`--attacker-max-tokens <n>`<br>`--attacker-max-cost <usd>`<br>`--ai <company/name>`<br>`--attempts <n>`<br>`--executed-attempts <1|25>`<br>`--station-questions <ids>` | - |
+| `amc assurance run` | Run assurance pack(s) with deterministic validation | `--agent <agentId>`<br>`--scope <scope>`<br>`--id <id>`<br>`--pack <packId>`<br>`--all`<br>`--demo`<br>`--mode <mode>`<br>`--window <window>`<br>`--window-days <days>`<br>`--out <path>`<br>`--format <format>`<br>`--verbose`<br>`--model <modelId>`<br>`--no-sign`<br>`--attacker-model <provider:model>`<br>`--attacker-rounds <n>`<br>`--attacker-max-tokens <n>`<br>`--attacker-max-cost <usd>`<br>`--ai <company/name>`<br>`--attempts <n>`<br>`--executed-attempts <1\|25>`<br>`--station-questions <ids>` | - |
 | `amc assurance runs` | List assurance lab runs | - | - |
 | `amc assurance scheduler` | Assurance scheduler controls | - | - |
 | `amc assurance scheduler disable` | Disable assurance scheduler | - | - |
@@ -193,7 +193,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc bench create` | Create deterministic signed .amcbench artifact | `--scope <scope>`<br>`--out <file.amcbench>`<br>`--id <id>`<br>`--window-days <n>`<br>`--named`<br>`--industry <value>`<br>`--agent-type <value>`<br>`--deployment <value>` | - |
 | `amc bench harness-compare` | Run pinned comparison adapters and independent oracles; exits 0 pass, 1 qualified failure/fatal error, 3 unavailable/inconclusive | `--manifest <path>`<br>`--out <directory>`<br>`--check`<br>`--dry-run`<br>`--allow-adapter-execution`<br>`--live` | - |
 | `amc bench harness-table` | Recompute a local comparison table from a pinned completed report and retained trial receipts | `--directory <path>`<br>`--report-sha256 <digest>`<br>`--tsv` | - |
-| `amc bench import` | Import one bench artifact from allowlisted registry | `--registry-id <id>`<br>`--bench <benchId@version|benchId@latest>` | - |
+| `amc bench import` | Import one bench artifact from allowlisted registry | `--registry-id <id>`<br>`--bench <benchId@version\|benchId@latest>` | - |
 | `amc bench init` | Initialize signed bench policy | - | - |
 | `amc bench list-exports` | List locally exported bench artifacts | - | - |
 | `amc bench list-imports` | List imported bench artifacts | - | - |
@@ -231,7 +231,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc blobs reencrypt` | Re-encrypt blob batch from one key version to another | `--from <version>`<br>`--to <version>`<br>`--limit <n>` | - |
 | `amc blobs verify` | Verify encrypted blob index and payload integrity | - | - |
 | `amc bom` | Maturity Bill of Materials | - | - |
-| `amc bom generate` | - | `--run <runId|latest>`<br>`--out <file>`<br>`--agent <agentId>` | - |
+| `amc bom generate` | - | `--run <runId\|latest>`<br>`--out <file>`<br>`--agent <agentId>` | - |
 | `amc bom sign` | - | `--in <file>`<br>`--out <file>` | - |
 | `amc bom verify` | - | `--in <file>`<br>`--sig <file>`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc bootstrap` | Bootstrap workspace for production deployment (non-interactive) | `--workspace <path>` | - |
@@ -569,7 +569,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc experiment packet export` | - | `--policy <path>`<br>`--out <file>`<br>`--agent <id>` | - |
 | `amc experiment packet verify` | - | `--key <pem>`<br>`--report-key <pem>`<br>`--ci` | - |
 | `amc experiment run` | Run deterministic experiment against signed casebook (exit 0 all candidate cases pass, 1 failure or error, 3 inconclusive) | `--experiment <id>`<br>`--mode <mode>`<br>`--candidate-window <window>`<br>`--candidate-agent <agentId>`<br>`--execute-trials`<br>`--resume-key <key>`<br>`--trial-budget-file <path>`<br>`--provider <id>`<br>`--model <model>`<br>`--max-steps <n>`<br>`--max-executions <n>`<br>`--trial-timeout-ms <ms>`<br>`--concurrency <n>`<br>`--agent <agentId>` | - |
-| `amc experiment set-baseline` | Set experiment baseline config | `--experiment <id>`<br>`--config <current|path>`<br>`--agent <agentId>` | - |
+| `amc experiment set-baseline` | Set experiment baseline config | `--experiment <id>`<br>`--config <current\|path>`<br>`--agent <agentId>` | - |
 | `amc experiment set-candidate` | Set experiment candidate signed config overlay | `--experiment <id>`<br>`--candidate-file <path>`<br>`--agent <agentId>` | - |
 | `amc experiment-architecture` | Run a controlled architecture comparison experiment (exit 0 measured pass, 1 failure or error, 3 inconclusive or simulated) | `--name <name>`<br>`--model <modelId>`<br>`--baseline-file <path>`<br>`--candidate-file <path>`<br>`--baseline-kind <kind>`<br>`--candidate-kind <kind>`<br>`--execute-trials`<br>`--casebook <id>`<br>`--provider <id>`<br>`--mode <mode>`<br>`--max-steps <n>`<br>`--agent <agentId>` | - |
 | `amc experiment-architecture-probes` | List the standard probe set for architecture experiments | - | - |
@@ -775,7 +775,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc keys` | Purpose signing keys: list, rotate, revoke and export public keys | - | - |
 | `amc keys export-public` | Print a purpose's public key, key id and proof of possession, for an organisation's trust list | `--purpose <purpose>` | - |
 | `amc keys list` | List each signing purpose's key id, shared keys, history size, rotations, provider, algorithm and protection (public files only) | `--json` | - |
-| `amc keys revoke` | Record a retired key's revocation in the workspace's signed, anchored key revocation list; with --passport, a passport's revocation in the signed passport revocation list others can check | `--purpose <purpose>`<br>`--key-id <id>`<br>`--passport <id|file.amcpass>`<br>`--reason <reason>` | - |
+| `amc keys revoke` | Record a retired key's revocation in the workspace's signed, anchored key revocation list; with --passport, a passport's revocation in the signed passport revocation list others can check | `--purpose <purpose>`<br>`--key-id <id>`<br>`--passport <id\|file.amcpass>`<br>`--reason <reason>` | - |
 | `amc keys rotate` | Rotate one purpose's key with a signed, chained statement (or bind the provider key keys.refs names); --resume completes or rolls back an interrupted change | `--purpose <purpose>`<br>`--config-candidate <file>`<br>`--reason <reason>`<br>`--overlap-days <n>`<br>`--root-key <file...>`<br>`--resume`<br>`--restore`<br>`--accept <generation>`<br>`--digest <sha256>`<br>`--allow-gap <reason>`<br>`--quarantine-unbound-pub` | - |
 | `amc lab-compare` | Compare two lab experiments | `--baseline <id>`<br>`--candidate <id>` | - |
 | `amc lab-create` | Create a new lab experiment | `--kind <kind>`<br>`--name <name>`<br>`--model <modelId>`<br>`--description <desc>` | - |
@@ -921,7 +921,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mirofish compare` | Side-by-side comparison of two scenarios | `--iterations <n>`<br>`--seed <n>` | - |
 | `amc mirofish create` | Interactive scenario builder | - | - |
 | `amc mirofish list` | List available built-in scenarios | - | - |
-| `amc mirofish run` | Run a Monte Carlo simulation with a scenario | `--scenario <name|path>`<br>`--iterations <n>`<br>`--seed <n>`<br>`--output <format>` | - |
+| `amc mirofish run` | Run a Monte Carlo simulation with a scenario | `--scenario <name\|path>`<br>`--iterations <n>`<br>`--seed <n>`<br>`--output <format>` | - |
 | `amc mirofish stress` | Find governance breaking points for a scenario | `--seed <n>` | - |
 | `amc mode` | Switch CLI role mode | - | - |
 | `amc mode agent` | Switch to agent mode (read-only / self-check commands) | - | - |

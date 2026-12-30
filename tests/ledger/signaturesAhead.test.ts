@@ -2,9 +2,11 @@ import { describe, expect, test, vi } from "vitest";
 import * as monitor from "../../src/crypto/keys.js";
 import * as policy from "../../src/keys/algorithmPolicy.js";
 import { openLedger } from "../../src/ledger/ledger.js";
+import { verifyLedgerIntegrity } from "../../src/ledger/ledgerVerification.js";
 import * as ahead from "../../src/ledger/signaturesAhead.js";
 import { verifySessionSealSignature } from "../../src/persistence/sessionRecordVerification.js";
 import { decodeSessionSeal, sessionSealDigest } from "../../src/trust/sessionSealFormat.js";
+import { workspaceSelfTrust } from "../../src/trust/trustContext.js";
 import * as kept from "../../src/vault/keptFolder.js";
 import { askFolder } from "../helpers/askFolder.js";
 import { at } from "../settings/home.js";
@@ -37,6 +39,27 @@ describe("checks before a command reads its records", () => {
         expect(verifySessionSealSignature("another", hash, signature, keys, id === "empty")).toBe(false);
       }
     } finally { ledger.close(); }
+  });
+
+  test.each([
+    ["a row", "evidence_events", "writer_sig", "protect_evidence_immutable", /^Event \S+ writer signature invalid$/],
+    ["a seal", "sessions", "session_seal_sig", "protect_sessions_sealed_immutable", /^Session one seal signature invalid$/]
+  ] as const)("one changed letter in the signature of %s is refused, also after the checks ahead", async (_, table, column, guard, reason) => {
+    const ledger = openLedger(at.project);
+    try {
+      ledger.startSession({ sessionId: "one", runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+      ledger.appendEvidence({ sessionId: "one", runtime: "unknown", eventType: "stdout", payload: "one", inline: true });
+      ledger.sealSession("one");
+      const { sig } = ledger.db.prepare(`SELECT ${column} AS sig FROM ${table} WHERE session_id = 'one' ORDER BY rowid DESC LIMIT 1`).get() as { sig: string };
+      const from = sig.lastIndexOf(":") + 1; // a seal names its form first
+      ledger.db.exec(`DROP TRIGGER ${guard}`);
+      ledger.db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(sig.slice(0, from) + (sig[from] === "A" ? "B" : "A") + sig.slice(from + 1), sig);
+    } finally { ledger.close(); }
+    const started = vi.spyOn(policy, "verifyAhead");
+    await ahead.signaturesFor("verify", at.project);
+    expect(started.mock.results.some(({ value }) => value !== null)).toBe(true);
+    const { errors } = await verifyLedgerIntegrity(at.project, { trust: workspaceSelfTrust(at.project) });
+    expect(errors).toEqual([expect.stringMatching(reason)]);
   });
 
   test("other question commands try the current monitor first, even after rotation", async () => {

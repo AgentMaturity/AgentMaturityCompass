@@ -25,17 +25,17 @@ Choose **You and your settings** beside **Find**. Under **Look**, choose **Light
 
 The menu shows your name, your roles and the name of the folder where AMC works. The bar shows the folder too, unless it is the usual one, `~/AMC`. Open **Your profile**, **About you**, **What leaves this computer**, **Skills**, **Bring your things**, **People and roles**, **House rules**, **Folders**, **Settings** or **All tools**. **Help** opens the guide of the page in front of you, how AMC works in four steps, the words of AMC, what is new and the way to report a fault. Choose **Lock AMC** when you leave your desk for a while: [your password opens it again](RBAC.md#stay-signed-in-and-lock-amc). Choose **Sign out** when you finish.
 
-Before you share your screen, open the same menu and choose **I am showing my screen**, or type "screen" in **Find**. For one hour the pages of this browser show `[name]` in place of your name, of mail addresses and of the workspace, and `~` in place of a home folder. The names of your chats and projects are covered too, because the name of a patient or a client can stand in them. This holds for the list of chats, for **Home** and **Find**, and for the title of the window. On **People and roles**, AMC also covers the names people use to sign in and sign records. A field with such a word shows dots. The bar says until when. A press there ends it, and every open tab follows.
+Before you share your screen, open the same menu and choose **I am showing my screen**, or type "screen" in **Find**. For one hour the pages of this browser show `[name]` in place of your name, of mail addresses and of the workspace, and `~` in place of a home folder. The names of your chats and projects are covered too, because the name of a patient or a client can stand in them. This holds for the list of chats, for **Home** and **Find**, and for the title of the window. On **People and roles**, AMC also covers the names people use to sign in and sign records. It covers them in the messages at the top of a page too. A field with such a word shows dots. The bar says until when. A press there ends it, and every open tab follows.
 
 While names are covered nobody can answer a question or change anything, because nobody could read what the yes is for. You can still start a chat without a folder, write in an open one, search and sort your chats, stop an answer, stop agents, change your own settings, and sign in or out. Look before you share. Other people’s names can still appear in **Evidence** and elsewhere. Open chats, files, pictures, agent names and the address line stay visible. The cover leaves the terminal and other programs as they are. In the covered list each chat still shows its AI and its time. A search still finds a chat by its name or its words, but the line that it found does not show. The pages about traces show true names, but they send no answer either until you uncover. What you copy with a button in a chat has the true words. No record changes.
 
 ## Which AIs may answer
 
-When a signed list limits which AIs may answer, it applies to Chat, `amc ask` and `amc review`. An owner can include [an AI at its own address](NATIVE_PROVIDERS.md#an-ai-at-its-own-address). If it moves to a different host, Chat offers **Open House rules**. Check the new destination in **Connections** first.
+When a signed list limits which AIs may answer, it applies to Chat, `amc ask` and `amc review`. An owner can include [an AI at its own address](NATIVE_PROVIDERS.md#an-ai-at-its-own-address). If it moves to another server, port or path, Chat and **Connections** offer **Open House rules**. Check the new address in **Connections** first. An AI on this computer can move to another port without a new list.
 
 **For a team plan.** After sign-off, the box on the plan asks **Switch these rules on?** Choose **Answer three questions**, then check the place and each AI on the paper before you ask the others. The list of AIs counts for every chat and agent as soon as you save it.
 
-Open **House rules → AIs that may be asked** to see the list. Choose **Change** as a local owner. To renew the list, check where the AI now answers and give the reason and reviewer when asked. Removing an AI takes effect immediately and ends any request about the old list. With a plan on, adding an AI or changing its host, place, reason or reviewer needs at least two other people to say yes. Choose **I checked this. Ask them**. They read the list in **Approvals**. An owner then chooses **Use the new list** under **House rules**. Without an active plan, one owner decides. A vote to switch on a plan holds its settings. An AI marked **Not allowed by the rules here** cannot be picked. A refused chat sends nothing. Once the new list takes effect, open the list of AIs again. A connection still needs its own key or local program.
+Open **House rules → AIs that may be asked** to see the list. Choose **Change** as a local owner. To renew the list, check where the AI now answers and give the reason and reviewer when asked. Removing an AI takes effect immediately and ends any request about the old list. With a plan on, adding an AI or changing its address, place, reason or reviewer needs at least two other people to say yes. Choose **I checked this. Ask them**. They read the list in **Approvals**. It names the address of an AI where that is not the usual one, and after a move the earlier address too. An owner then chooses **Use the new list** under **House rules**. Without an active plan, one owner decides. A vote to switch on a plan holds its settings. An AI marked **Not allowed by the rules here** cannot be picked. A refused chat sends nothing. Once the new list takes effect, open the list of AIs again. A connection still needs its own key or local program.
 
 ## Stop work
 
@@ -140,17 +140,15 @@ For unattended use, open the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `
 
 ### Names and sign-ins
 
-An owner can include your full name when adding your account. If it is blank, you can set it once through `POST /users/full-name`. Check the spelling first. AMC uses it on signatures. Choose a name different from anyone else's full name or sign-in name.
+An owner can include your full name when adding your account. If it is blank, open **Your profile** and press **Set my name for signatures**. Check the spelling first: you can set it once, and later only an owner can correct it. AMC uses it on signatures. Choose a name different from anyone else's full name or sign-in name.
 
-When signed in to a workspace, `GET /auth/sessions` lists your sign-ins by start and expiry time, with the browser and where it ran: "Chrome on this computer", "Safari on another computer". AMC keeps these words beside the sign-in and never a network address. The one you are using has `here: true`. Send a listed `id` to `POST /auth/logout` to end that sign-in. Send `{"everywhere":true}` to end the others and stay signed in here. `amc account --sign-out` in the terminal ends all of them, in every browser. Each folder has a sign-in of its own, so you can have two projects open in one browser. This leaves separate company dashboard sign-ins and API keys in place.
+**Where you are signed in**, on the same page, lists your sign-ins: since when, until when, the browser and where it ran ("Chrome on this computer", "Safari on another computer"). AMC keeps these words beside the sign-in and never a network address. The one you are using is **This window**. **End it** ends one sign-in. **End all the others** keeps you signed in here. `amc account --sign-out` in the terminal ends all of them, in every browser. Each folder has a sign-in of its own, so you can have two projects open in one browser. This leaves separate company dashboard sign-ins and API keys in place.
 
 ### Change a house rule
 
 Open **House rules** from your picture. Press a daily number to change [limits](BUDGETS.md). Under **Who must say yes**, select an action, choose **Preview change** and review the differences before **Save this rule**. **See who decides what** opens [People and roles](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#people-and-programs).
 
-Read `GET /api/v1/console/house-rules` to check which files AMC could verify. When saving limits, send the `digest` from the original `GET /budgets` as `expectedDigest` alongside the edited `config` to `POST /budgets/apply`. If someone else saved first, open the limits again and review their changes before editing.
-
-Owners can preview one approval rule through `POST /api/v1/policy/approval/edit`. Check the old and new values and read any warnings. To save, repeat the request with the preview's `previewDigest` as `confirmDigest`. A weaker rule also needs `confirmWeaker: true`. AMC refuses changes that would take a two-person rule down to one. In agent mode it refuses the preview and the save.
+If someone else saved first, open the limits again and review their changes before editing. A weaker approval rule shows a warning, and you confirm each one before you save. AMC refuses changes that would take a two-person rule down to one. In agent mode it refuses the preview and the save.
 
 ### Sign out of a company workspace
 
@@ -170,8 +168,6 @@ Lost your phone? Enter your password and choose **Use a recovery code**. A valid
 Finish sign-in in one tab. If you change accounts before entering the code, reopen sign-in for the account you want. Local Studio checks the previous tracked session. The company dashboard and hosted workspace check the session cookies that the browser sends to that page. A changed browser session ends the older challenge before AMC accepts a code.
 
 For an owner at a terminal, `amc approvals login` and `amc user password` prompt for a code after checking your password. A non-interactive operator can supply `--authenticator-file`. Never automate with the permanent setup key. Use scoped service credentials for unattended agent work. The pairing command accepts `--out <new-private-file> --json` on systems with file permissions. JSON contains only file metadata. The private setup code lasts ten minutes.
-
-Clients using the HTTP API must handle `202` with `check: true`. The temporary `amc_owner_check` cookie only completes sign-in. On the same origin, GET `/auth/owner-check` and follow its `link`, `enroll` or `code` step. POST a JSON object there with `ownerSetup`, `oneTimeCode` or `recoveryCode` as appropriate. Treat the pairing response and all cookies as secrets. An enrolled owner can submit a fresh `oneTimeCode` with the original username and password. The host portfolio uses `/host/api/owner-check` and an individual hosted workspace uses `/w/<id>/auth/owner-check`. Each challenge works only on the route that started it. Use HTTPS for remote access.
 
 Authenticator codes help when a password leaks. They can still be phished. An administrator who controls local storage, the process and the signing keys can change the trust boundary. Separate those privileges in production. A signature alone cannot tell you who held a device.
 
@@ -313,30 +309,13 @@ Sign in as an owner on the computer running AMC. On **Evidence**, choose **Make 
 
 AMC reads the records again when it makes the file. Review the saved copy before sharing it. **Check it again** checks its seal. To create a local copy from the terminal, use `amc audit binder create --scope workspace --out case.amcaudit`.
 
-### Save the exact preview through the API
-
-Use the Studio API on the computer running AMC. Both requests need the signed-in owner's session cookie, the matching Origin and the session's `x-amc-native-csrf` header. Use the console's `apiPost` helper for these requests.
-
-1. Send `POST /audit/binder/preview` with the selection below. Choose a workspace, agent or node and give its ID. The reader can be a board, auditor or authority. Leave out any of `agent`, `job`, `rules`, `decisions`, `tests` and `actions` by listing them in `omit`.
-2. Check the papers, omissions, names, settings, results and fingerprints. The response includes the exact files as Base64, including the public key. AMC will add its seal and pack these files. To change anything, make a new preview.
-3. Within 15 minutes, send only `reviewId`, `digest` and the same `externalShare` choice to `POST /audit/binder/export`. A changed selection needs a fresh preview. If AMC finds private text, leave that paper out or correct the source. Required results must be corrected at the source.
-
-```json
-{"scopeType":"WORKSPACE","scopeId":"workspace","reader":{"kind":"auditor","name":"Inspector"},"omit":[],"externalShare":false}
-```
-
-The default period ends at preparation and covers 30 days. To choose a period, give both `fromTs` and `throughTs` as UTC milliseconds since 1970. Both endpoints count. A custom period leaves the latest report in place. Current settings and rules describe preparation time. Historical rules may be unavailable.
-
-The signed audit policy controls free text. Under `privacy.allowFreeTextFields`, the field names for the papers are `preparedBy.name`, `agent.name`, `job.job`, `decisions.by.name` and `decisions.reason`. They are withheld by default. Even permitted fields must pass the privacy check. The reader label, stable identifiers and fingerprints are public. Use a short reader label without contact details.
-
 ### Choose who can save a copy
 
-- **Keep it on this computer** with `externalShare: false`. The local owner can save even a damaged file for inspection. Always check the seal and code.
-- **Send it outside** with `externalShare: true`. Two other people must agree first, including an owner. Set up signed approval rules before preparing this copy. Eligible reviewers read `GET /audit/binder/reviews/{approvalRequestId}` and use its `requestDigestSha256` as `expectedRequestDigestSha256` when deciding. An owner then posts only `approvalRequestId` to the export route. AMC saves the file and sends no email.
+Without the tick at **Someone who is not at this computer must be able to load it here**, only the owner at this computer can save the file. That owner can save even a damaged file for inspection. Always check the seal and code.
 
-Use `GET /audit/binders` to find the file number and `GET /audit/binders/{binderId}/file` to save the complete archive. An auditor or an owner connecting from elsewhere needs approval for those exact bytes on every download. Earlier approvals without a reviewed copy do not grant this access. Anyone with control of the computer can still copy local files or backups.
+With the tick, two other people must agree first, including an owner. Set up signed approval rules before preparing this copy. AMC saves the file and sends no email. An auditor or an owner connecting from elsewhere needs approval for those exact bytes on every download. Earlier approvals without a reviewed copy do not grant this access. Anyone with control of the computer can still copy local files or backups.
 
-Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's trust in the signing key separately. A 422 response can mean a whole file with an untrusted key. Check `report.integrity`, `report.issuerAdmission` and `ownKey` before drawing conclusions. Send the file. Give the code another way, using a contact the reader knows. See [Check a case file offline](START_HERE.md#check-a-case-file-offline).
+Send the file. Give the code another way, using a contact the reader knows. See [Check a case file offline](START_HERE.md#check-a-case-file-offline). A program makes a case file through [the HTTP API](API_SURFACES.md#case-files).
 
 ## Device Access
 
@@ -347,11 +326,11 @@ Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's tr
 
 Open **Connections**. For Claude Code or Codex, choose **Connect something**, **An agent I already have** and the program. [Review the files first](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex). **A tool for agents** shows [terminal instructions](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PLUGINS.md#connect-a-tool-or-message-channel). To set up Teams, choose [Messages to people](APPROVALS.md#lifecycle-delivery).
 
-A direct local owner session can list saved MCP servers with `GET /api/v1/mcp/servers`: their granted tool names and kinds of action, whether each one is on in this folder, what AMC starts or calls, and the names of its saved keys. This check starts no server. The page shows them under **Tool programs**, where the owner at this computer adds, tries, switches or removes one ([NATIVE_MCP.md](NATIVE_MCP.md#see-try-switch-and-remove-on-the-page)). `GET /api/v1/watch/hooks` checks all four programs together. Results can be ten seconds old.
+**Tool programs** lists your saved MCP servers: their granted tool names and kinds of action, whether each one is on in this folder, what AMC starts or calls, and the names of its saved keys. Opening the list starts no server. The owner at this computer adds, tries, switches or removes one there ([NATIVE_MCP.md](NATIVE_MCP.md#see-try-switch-and-remove-on-the-page)).
 
-`GET /leases` lists unexpired passes with issuance evidence and reports revocations. AMC cannot list every older pass. Check the permissions and expiry separately before relying on a pass.
+**Passes** says how many passes ended early. **End a pass early** offers those that still count. AMC cannot list every older pass. Check the permissions and the expiry before you rely on one.
 
-Choose one enabled channel to test from Studio. The test requires the local owner. Check `lastDeliveredTs` in `GET /integrations/status` for the last successful delivery. A blank time means AMC found no success. See [connector setup](CONNECTORS.md) for the review steps.
+Under **Messages to people**, choose a channel that is on and press **Send a test message**. Only the owner at this computer can do that. **Last message** then shows the time of the last delivery. Without it, AMC found no successful one. See [connector setup](CONNECTORS.md) for the review steps.
 
 ### One agent at work
 

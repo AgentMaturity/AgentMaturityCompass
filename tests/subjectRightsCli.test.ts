@@ -11,6 +11,7 @@ import * as workflow from "../src/vault/dsarWorkflow.js";
 import { searchSessionSubjects } from "../src/session/sessionSubjectSearch.js";
 import { AGENT_ENV_MARKERS, askToUnlockForSigning } from "../src/vault/operatorContext.js";
 import * as vaultState from "../src/vault/vault.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 vi.mock("../src/vault/dsarWorkflow.js");
 vi.mock("../src/session/sessionSubjectSearch.js");
@@ -87,6 +88,17 @@ test("a private search writes omissions to JSON without printing the query and e
   expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toMatchObject({ complete: false, omissions: ["history-limit"] });
   expect(JSON.stringify(output.mock.calls)).not.toContain(query);
   expect(error).not.toHaveBeenCalled();
+  expect(process.exitCode).toBe(1);
+});
+
+test("a private question without an answer is named as that, and searches nothing", async () => {
+  const { cli } = program();
+  registerSessionCommands(cli);
+  const { error, prompt } = operator();
+  prompt.mockReturnValue((() => Promise.reject(unanswered())) as unknown as ReturnType<typeof inquirer.createPromptModule>);
+  await cli.parseAsync(["node", "amc", "session", "search", "-"]);
+  expect(error.mock.calls.flat()).toEqual([UNANSWERED]);
+  expect(searchSessionSubjects).not.toHaveBeenCalled();
   expect(process.exitCode).toBe(1);
 });
 

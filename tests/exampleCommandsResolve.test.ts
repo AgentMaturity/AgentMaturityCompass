@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import YAML from "yaml";
 import { asAmcCalls } from "../src/cli/otherNames.js";
+import { parseDomain } from "../src/domains/domainRegistry.js";
 import { plannedVersion } from "../scripts/release-notes.mjs";
 
 /**
@@ -88,6 +89,52 @@ function unknownPart(tree: CommandNode, text: string): string | null {
     }
   }
   return null;
+}
+
+/** The options without which each command stops, by its path: read from the running program just before it would answer. */
+const REQUIRED_OPTIONS = `data:text/javascript,${encodeURIComponent(`
+  import { createRequire } from "node:module";
+  const { Command } = createRequire(process.cwd() + "/package.json")("commander");
+  Command.prototype.parse = Command.prototype.parseAsync = function () {
+    const rows = {};
+    const walk = (command, path) => {
+      rows[path.join(" ")] = command.options.filter((option) => option.mandatory && option.defaultValue === undefined).map((option) => option.long);
+      for (const child of command.commands) walk(child, [...path, child.name()]);
+    };
+    walk(this, []);
+    process.stdout.write(JSON.stringify(rows), () => process.exit(0));
+  };
+`)}`;
+
+/** The required options that these words leave out. "…" says that something is left out on purpose. */
+function leftOut(required: Record<string, string[]>, text: string): string[] {
+  const words = asAmcCalls(text.replace(/^--agent[ =]\S+\s+/, "").split(/\s+/));
+  const options = words.filter((word) => word.startsWith("--")).map((word) => /^--[\w-]*/.exec(word)![0]);
+  if (options.includes("--help") || /\.\.\.|…/.test(text)) return [];
+  const names = options.length === 0 ? [...words] : words.slice(0, words.findIndex((word) => word.startsWith("-")));
+  while (names.length > 0 && !(names.join(" ") in required)) names.pop();
+  /** The test of an agent stops until it knows which questions to ask. */
+  if (names.join(" ") === "assurance run" && !["--all", "--pack", "--demo", "--station-questions"].some((option) => options.includes(option))) return ["--all or --pack"];
+  /** These stop only while they run: until they know which person is signed in, or which run to read. */
+  const running = /^audit (?:binder export-(?:request|execute)|request (?:create|approve))$/.test(names.join(" ")) ? ["--session-token-file"]
+    : names.join(" ") === "indices" ? ["--run"] : [];
+  return [...(required[names.join(" ")] ?? []), ...running].filter((option) => !options.includes(option));
+}
+
+/** In a page and its scripts, a tag or a shown prompt stands where a guide has a back-tick. */
+const asGuide = (page: string): string => page.replace(/<[^<>\n]*>|'\$ /g, "`").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+
+/** The commands that a person copies: each one in a code block, and those with an option in a table or on a page. Without an option they only name a command there. */
+function copiedCommands(file: string): string[] {
+  const text = readFileSync(file, "utf8").replace(/\\\n\s*/g, " ");
+  const page = /\.(?:html|js)$/.test(file);
+  return (page ? text.split(/<\/?pre\b[^<>]*>/).map(asGuide) : text.split("```")).flatMap((raw, index) => {
+    const block = index % 2 === 1;
+    /** A name to fill in, such as <low|high>, is one word. */
+    const part = raw.replace(/<[^<>\n`]*>/g, (name) => name.replace(/[|\s]+/g, "-"));
+    return shownCommands(block || page ? part : part.split("\n").filter((line) => /^\s*\|/.test(line)).join("\n"))
+      .map(({ words }) => words.trim()).filter((words) => block || words.includes(" --"));
+  });
 }
 
 /** Every `amc …` in a code span or at the start of a code line or a comment line of a guide, with its line number. */
@@ -276,13 +323,40 @@ describe("documented commands resolve", () => {
       .flatMap((dir) => walk(join(process.cwd(), dir))).map((path) => relative(process.cwd(), path))
       .filter((file) => (/\.(?:md|ya?ml)$/.test(file) || /^website\/.*\.(?:html|js)$/.test(file)) && !notAGuide.test(file));
     expect(guides.length).toBeGreaterThan(200);
-    /** In a page and its scripts, a tag or a shown prompt stands where a guide has a back-tick. */
-    const read = (file: string): string => /\.(?:html|js)$/.test(file) ? readFileSync(file, "utf8").replace(/<[^<>\n]*>|'\$ /g, "`") : readFileSync(file, "utf8");
+    const read = (file: string): string => /\.(?:html|js)$/.test(file) ? asGuide(readFileSync(file, "utf8")) : readFileSync(file, "utf8");
     const wrong = ["README.md", ...guides].flatMap((file) => shownCommands(read(file))
       .filter(({ words }) => !saysSo[file]?.test(words.trim()))
       .map(({ line, words }) => ({ line, unknown: unknownPart(tree, words) }))
       .filter(({ unknown }) => unknown !== null).map(({ line, unknown }) => `${file}:${line}: no ${unknown}`));
     expect(wrong).toEqual([]);
+
+    const required = JSON.parse(execFileSync(process.execPath, ["--import", REQUIRED_OPTIONS, dist, "commands"], { encoding: "utf8" })) as Record<string, string[]>;
+    expect(required["firewall export"]).toEqual(["--out"]);
+    /** The notes of each version name one new option and not a whole command. The runbook begins with commands of an earlier AMC. */
+    const copied = ["README.md", "CONTRIBUTING.md", ...guides].filter((file) => !["website/changelog.html", "docs/MIGRATION_RUNBOOK.md"].includes(file));
+    expect(copied.flatMap((file) => copiedCommands(file).map((words) => ({ words, options: leftOut(required, words) }))
+      .filter(({ options }) => options.length > 0).map(({ words, options }) => `${file}: amc ${words} needs ${options.join(" ")}`))).toEqual([]);
+    // The bare command opens a chat, so a guide that promises a score names the option for it.
+    expect(copied.filter((file) => /^amc +#[^\n]*scor|score again[^`]*```\w*\namc\n/im.test(readFileSync(file, "utf8")))).toEqual([]);
+    const unknown = (domain: string): boolean => { try { parseDomain(domain); return false; } catch { return true; } };
+    expect(copied.flatMap((file) => copiedCommands(file).flatMap((words) => /--domain[ =]([a-z][\w-]*)/.exec(words)?.[1] ?? [])
+      .filter(unknown).map((domain) => `${file}: AMC has no domain ${domain}`))).toEqual([]);
+    /** `amc guide` counts typed answers, and those reach L1 at most: a build that asks it for more never passes. Without a target it asks for L3. */
+    expect(copied.flatMap((file) => shownCommands(read(file)).filter(({ words }) => /^\s*guide\b.*--ci\b/.test(words) && !/--target[ =]1\b/.test(words))
+      .map(({ line, words }) => `${file}:${line}: amc${words} never passes`))).toEqual([]);
+  });
+
+  it("the command page names the options, variables and end codes that AMC has", () => {
+    const page = readFileSync("website/docs/cli.html", "utf8");
+    const named = (id: string): string[] => [...page.split(`id="${id}"`)[1]!.split("<h2")[0]!.matchAll(/<tr><td><code>([^<&\s]+)/g)].map((match) => match[1]!);
+    expect(named("global-flags").sort()).toEqual([...GLOBAL_OPTIONS].sort());
+    const read = new Set(walk(join(process.cwd(), "src")).filter((file) => file.endsWith(".ts")).flatMap((file) => readFileSync(file, "utf8").match(/\bAMC_[A-Z_]+\b/g) ?? []));
+    expect(named("env-vars").length).toBeGreaterThan(5);
+    expect(named("env-vars").filter((variable) => !read.has(variable))).toEqual([]);
+    const help = execFileSync(process.execPath, [dist, "ask", "--help"], { encoding: "utf8" }).replace(/\s+/g, " ");
+    const codes = [...help.split("End codes: ")[1]!.split(".")[0]!.matchAll(/(\d+) /g)].map((match) => match[1]!);
+    expect(codes).toContain("6");
+    expect(named("exit-codes")).toEqual(["0", "1", "2", ...codes]);
   });
 
   it("the pytest plugin's guides use the options that it has and install it from this repository", () => {

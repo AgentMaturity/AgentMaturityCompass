@@ -61,6 +61,8 @@ export interface GitChange {
   readonly paths?: readonly string[];
   /** Enough characters: nobody needs more of the text than this. */
   readonly enough: number;
+  /** AMC's own folder above this one: it stays closed as the one in this folder does. */
+  readonly readDeny?: readonly string[];
   /** For tests. */
   readonly backend?: SandboxBackend;
 }
@@ -69,7 +71,7 @@ export interface GitChange {
 export async function changeFromGit(folder: string, wanted: GitChange): Promise<ChangeText> {
   let started: Git | undefined;
   const ask = async (...args: readonly string[]): Promise<GitAnswer> => {
-    try { return await (started ??= await gitIn(folder, wanted.backend === undefined ? {} : { backend: wanted.backend }))(...args); } catch (error) {
+    try { return await (started ??= await gitIn(folder, { ...(wanted.readDeny && { readDeny: wanted.readDeny }), ...(wanted.backend && { backend: wanted.backend }) }))(...args); } catch (error) {
       if (error instanceof GitRefused) throw new ReviewRefusal(error.message === NO_FENCE ? NO_FENCE_HERE : error.message);
       throw error;
     }

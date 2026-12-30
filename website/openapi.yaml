@@ -3446,8 +3446,6 @@ components:
         - validationSelection
         - validation
         - validationOutputs
-        - stop
-        - near
         - maxSteps
         - maxTokens
         - state
@@ -5471,6 +5469,9 @@ components:
           description: Reviewing the working rules offers a new list of file paths.
           enum:
             - true
+        stricter:
+          type: string
+          description: What the AI may do with files where the signed rules are strict on purpose. AMC offers no review there.
         start:
           type: object
           additionalProperties: false
@@ -13740,6 +13741,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '422': { description: This check reads the source of AMC itself and gives no result for another folder }
 
   /v1/regulatory/owasp-llm:
     get:
@@ -13752,6 +13754,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '422': { description: This check reads the source of AMC itself and gives no result for another folder }
 
   /v1/regulatory/readiness:
     get:
@@ -15925,41 +15928,41 @@ paths:
 
   /assurance/run:
     post:
-      tags: [assurance]
-      summary: Run assurance checks in Studio
-      description: An owner or operator can check one agent at a time with the vault unlocked.
-      servers:
-        - url: http://127.0.0.1:3212
-          description: Local AMC Studio
-        - url: https://{host}
-          description: Self-hosted AMC Studio
-          variables:
-            host:
-              default: amc.example.com
-      x-amc-roles: [OWNER, OPERATOR]
+      summary: Check one agent with one or all assurance packs
+      tags:
+        - assurance
+      x-amc-roles:
+        - OWNER
+        - OPERATOR
+      description: One agent at a time. The keys of the folder have to be open, because AMC signs the result. The
+        real AI of the agent gets the questions, and AMC judges its answers.
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
       requestBody:
+        required: false
         content:
           application/json:
             schema:
               type: object
-              additionalProperties: false
               properties:
                 scope:
                   type: string
-                  enum: [agent]
+                  enum:
+                    - agent
                   default: agent
                 scopeType:
                   type: string
-                  pattern: "^[aA][gG][eE][nN][tT]$"
+                  pattern: ^[aA][gG][eE][nN][tT]$
                 id:
                   type: string
                   maxLength: 128
-                  pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+                  pattern: ^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$
                   description: The current agent is used when omitted. Run a separate check per agent.
                 scopeId:
                   type: string
                   maxLength: 128
-                  pattern: "^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+                  pattern: ^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$
                   description: The current agent is used when omitted. Run a separate check per agent.
                 pack:
                   type: string
@@ -15982,23 +15985,128 @@ paths:
                   type: integer
                   minimum: 1
                   default: 30
+              additionalProperties: false
       responses:
-        '200':
-          description: Assurance run result
+        "200":
+          description: The finished run. A run that found something is a 200 too.
           content:
             application/json:
               schema:
-                type: object
-                required: [run]
-                properties:
-                  run:
-                    type: object
-        '400':
-          description: Check the scope or pack.
-        '403':
-          description: The caller cannot run these checks.
-        '423':
-          description: Unlock the vault to sign a result.
+                allOf:
+                  - type: object
+                    properties:
+                      run:
+                        type: object
+                        properties:
+                          runId:
+                            type: string
+                          generatedTs:
+                            type: integer
+                          scope:
+                            type: object
+                            properties: {}
+                          selectedPacks:
+                            type: array
+                            items:
+                              type: string
+                          evidenceGates:
+                            type: object
+                            properties: {}
+                          score:
+                            type: object
+                            properties:
+                              status:
+                                enum:
+                                  - PASS
+                                  - FAIL
+                                  - ERROR
+                                  - INSUFFICIENT_EVIDENCE
+                              pass:
+                                type: boolean
+                              riskAssuranceScore:
+                                type: number
+                                nullable: true
+                              findingCounts:
+                                type: object
+                                properties: {}
+                        required:
+                          - runId
+                          - scope
+                          - score
+                      report:
+                        type: object
+                        properties: {}
+                        description: The signed report with the result of each pack.
+                      findings:
+                        type: object
+                        properties:
+                          v:
+                            type: integer
+                          runId:
+                            type: string
+                          generatedTs:
+                            type: integer
+                          findings:
+                            type: array
+                            items:
+                              type: object
+                              properties: {}
+                        required:
+                          - v
+                          - runId
+                          - generatedTs
+                      traceRefs:
+                        type: object
+                        properties:
+                          v:
+                            type: integer
+                          runId:
+                            type: string
+                          generatedTs:
+                            type: integer
+                          refs:
+                            type: array
+                            items:
+                              type: object
+                              properties: {}
+                        required:
+                          - v
+                          - runId
+                          - generatedTs
+                      saved:
+                        type: object
+                        nullable: true
+                      transparency:
+                        type: object
+                        nullable: true
+                    required:
+                      - run
+                      - report
+                      - findings
+                      - traceRefs
+                      - saved
+                      - transparency
+                  - $ref: "#/components/schemas/ClaimResult"
+        "400":
+          description: Check the scope, the pack or the AI.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Only an owner or an operator runs these checks, and only while the signed list of people verifies.
+        "409":
+          description: "AGENT_RESPONDER_UNAVAILABLE: nobody has chosen an AI for this agent yet, so there is nothing to
+            test. Choose one in a chat, or name it in ai."
+        "423":
+          description: The keys of the folder are locked. Open them to sign a result.
+      servers:
+        - url: http://localhost:3212
+          description: Local AMC Studio instance
+        - url: https://{host}
+          description: Self-hosted AMC API behind your ingress, load balancer, or API gateway
+          variables:
+            host:
+              default: amc.example.com
+              description: DNS name for your self-hosted AMC deployment
 
   /assurance/runs:
     get:
@@ -16734,6 +16842,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClaimResult'
+        '422': { description: This check reads the source of AMC itself and gives no result for another folder }
 
   /v1/security/gaming-resistance:
     get:
@@ -18483,8 +18592,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+        "410":
+          description: "OUTPUT_GONE: AMC does not keep the rest any more."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
         "413":
           description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "415":
+          description: "OUTPUT_BINARY: the result is not text."
           content:
             application/json:
               schema:
@@ -18510,8 +18631,8 @@ paths:
   /v1/native-tasks/open-page:
     post:
       summary: Read one page that this person pasted, and return its words marked as untrusted. AMC opens only
-        http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. PAGE_OFF until an
-        owner sets web.open-pages. PAGE_MOVED with detail.to if the page is on another site now.
+        http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. NATIVE_PAGE_OFF
+        until an owner sets web.open-pages. NATIVE_PAGE_MOVED with detail.to if the page is on another site now.
       tags:
         - Studio
         - Native Tasks
@@ -18528,13 +18649,13 @@ paths:
           description: Explicit native task/approval mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -18588,6 +18709,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+        "422":
+          description: The page is too large, moved, empty or not text, or its site is unknown. The code says which.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
         "429":
           description: Active task or retained task capacity reached.
           content:
@@ -18600,8 +18727,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+        "502":
+          description: AMC could not reach the page or check its certificate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
         "503":
           description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "504":
+          description: "NATIVE_PAGE_SLOW: the page did not answer in time."
           content:
             application/json:
               schema:
@@ -18610,8 +18749,8 @@ paths:
     post:
       summary: "Read the words of one PDF for an AI that takes no PDF: at most 7 MB, 200 pages and 10 seconds. A
         program of this computer reads it inside a fence without network, and AMC keeps nothing of the file.
-        With pictures the pages of a scan come back as JPEG. PDF_NO_WORDS, PDF_UNREADABLE or PDF_NO_READER says
-        why it did not work."
+        With pictures the pages of a scan come back as JPEG. NATIVE_PDF_NO_WORDS, NATIVE_PDF_UNREADABLE or
+        NATIVE_PDF_NO_READER says why it did not work."
       tags:
         - Studio
         - Native Tasks
@@ -18628,13 +18767,13 @@ paths:
           description: Explicit native task/approval mutation intent.
         - name: x-amc-native-csrf
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
         - name: Origin
           in: header
-          required: false
+          required: true
           schema:
             type: string
           description: Required for cookie mutations; must match a configured browser origin and the request Host.
@@ -18684,6 +18823,12 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
         "413":
           description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "422":
+          description: NATIVE_PDF_NO_WORDS or NATIVE_PDF_UNREADABLE. NATIVE_PDF_NO_READER is a 409.
           content:
             application/json:
               schema:
@@ -19316,7 +19461,8 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/{taskId}/helpers/{helperId}/stop:
     post:
-      summary: Stop one helper of the running answer. The answer goes on. HELPER_FINISHED if it is not at work any more
+      summary: Stop one helper of the running answer. The answer goes on. NATIVE_HELPER_FINISHED if it is not at
+        work any more
       tags:
         - Studio
         - Native Tasks
@@ -19525,8 +19671,8 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/{taskId}/background/stop:
     post:
-      summary: Stop one command in the background. The chat and its answer go on. COMMAND_FINISHED if it does not
-        run any more
+      summary: Stop one command in the background. The chat and its answer go on. NATIVE_COMMAND_FINISHED if it does
+        not run any more
       tags:
         - Studio
         - Native Tasks
@@ -36398,6 +36544,30 @@ paths:
                     type: string
                   createdTs:
                     type: integer
+                  endsTs:
+                    type: integer
+                    description: The last moment of this account. Left out when it has no end.
+                  lent:
+                    type: object
+                    properties:
+                      roles:
+                        type: array
+                        items:
+                          type: string
+                      untilTs:
+                        type: integer
+                      for:
+                        type: string
+                    required:
+                      - roles
+                      - untilTs
+                    description: Rights for a time, because the person named in for is away. Left out when there are none.
+                  secondStep:
+                    type: boolean
+                    description: Signing in with this account needs a code from a phone too.
+                  a4Preview:
+                    type: boolean
+                    description: "Only in the example: whether AMC shows plans for agents here."
                   roles:
                     type: array
                     items:
@@ -36529,11 +36699,19 @@ paths:
                         type: string
                         minLength: 64
                         maxLength: 64
+                      report:
+                        type: object
                       signedHere:
                         type: boolean
+                    required:
+                      - ok
+                      - passport
+                      - errors
+                      - fileSha256
+                      - report
                   - $ref: "#/components/schemas/ClaimResult"
         "400":
-          description: Check the requested inputs.
+          description: "Send file or data. FILE_NOT_FOUND: the file is not in the workspace."
         "401":
           description: Sign in again or supply the required credential.
         "403":
@@ -36564,8 +36742,16 @@ paths:
                     type: string
                     minLength: 64
                     maxLength: 64
+                  report:
+                    type: object
                   signedHere:
                     type: boolean
+                required:
+                  - ok
+                  - passport
+                  - errors
+                  - fileSha256
+                  - report
     servers: *a3
   /v1/policy/allowed-ais:
     get:
@@ -36657,6 +36843,12 @@ paths:
                               type: string
                             reviewedBy:
                               type: string
+                            address:
+                              type: string
+                              description: "The server, with its port and path. Absent: the usual address, and it did not change."
+                            addressBefore:
+                              type: string
+                              description: "After a change of the address: the one that the signed list names."
                           required:
                             - id
                             - name
@@ -36698,6 +36890,12 @@ paths:
                                   type: string
                                 reviewedBy:
                                   type: string
+                                address:
+                                  type: string
+                                  description: "The server, with its port and path. Absent: the usual address, and it did not change."
+                                addressBefore:
+                                  type: string
+                                  description: "After a change of the address: the one that the signed list names."
                               required:
                                 - id
                                 - name
@@ -36772,6 +36970,12 @@ paths:
                               type: boolean
                             project:
                               type: boolean
+                            address:
+                              type: string
+                              description: "The server, with its port and path. Absent: the usual address, and it did not change."
+                            addressBefore:
+                              type: string
+                              description: "After a change of the address: the one that the signed list names."
                           required:
                             - provider
                             - name
@@ -36978,6 +37182,10 @@ paths:
                           oneYes:
                             type: boolean
                             description: One yes is enough here for every command, without the rule about the own yes.
+                          lookFirst:
+                            type: boolean
+                            description: Commands come on for the first time in the folder of one person, so the form suggests to let them
+                              look around without a question.
                         required:
                           - state
                           - refusal
@@ -36985,6 +37193,7 @@ paths:
                           - rules
                           - ownYes
                           - oneYes
+                          - lookFirst
                         nullable: true
                         description: Commands, and whether the own yes of an owner is enough for one.
                       closed:
@@ -37817,6 +38026,126 @@ paths:
           description: Nobody signed in at this computer.
         "409":
           description: The record of the folder does not check out, so AMC reads no chat of the terminal.
+  /v1/copies/work:
+    get:
+      summary: Read what is new in the copy of a chat
+      tags:
+        - Copies of the folder
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: Only for an owner who signed in at this computer. It changes nothing.
+      parameters:
+        - in: query
+          name: chat
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+            description: The number of the chat.
+        - in: query
+          name: agentId
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Read what is new in the copy of a chat
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                        pattern: ^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$
+                      branch:
+                        type: string
+                        description: The branch of the copy in Git.
+                      files:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            path:
+                              type: string
+                            kind:
+                              type: string
+                              enum:
+                                - new
+                                - changed
+                                - removed
+                          required:
+                            - path
+                            - kind
+                        description: What the folder would get.
+                      stays:
+                        type: array
+                        items:
+                          type: string
+                        description: Files that usually hold keys. They stay in the copy.
+                      more:
+                        type: boolean
+                        description: There are more files than the list holds.
+                      removeMark:
+                        type: string
+                        description: Needed for removal when the copy has uncommitted work.
+                      mark:
+                        type: string
+                        description: Stands for this state of the copy. The next request names it.
+                      open:
+                        type: array
+                        items:
+                          type: string
+                        description: What no commit holds, and nobody took over yet.
+                      leftOut:
+                        type: array
+                        items:
+                          type: string
+                        description: "What no commit takes: Git leaves it out, or it usually holds keys."
+                      taken:
+                        type: array
+                        items:
+                          type: string
+                        description: "What no commit holds, but the folder got: a person took it over, or the folder holds the same
+                          words."
+                      since:
+                        type: array
+                        items:
+                          type: string
+                        description: Of these, what the folder holds with other words by now, or no more.
+                    required:
+                      - name
+                      - branch
+                      - files
+                      - stays
+                      - more
+                      - removeMark
+                      - mark
+                      - open
+                      - leftOut
+                      - taken
+                      - since
+        "400":
+          description: AMC did not understand the request.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: Not at this computer, a program, or an account that may not do this.
+        "404":
+          description: AMC could not find this chat.
+        "409":
+          description: The chat works in the folder itself, the AI still works, or the copy is gone.
   /v1/copies/take-over:
     post:
       summary: Take the work of a copy over into the folder
@@ -37862,6 +38191,7 @@ paths:
                   type: string
                 mark:
                   type: string
+                  description: "The mark from GET /copies/work: the state of the copy that the person looked at."
                 leave:
                   type: array
                   items:
@@ -37993,7 +38323,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
@@ -38093,7 +38424,8 @@ paths:
                             type: integer
                           summary:
                             type: string
-                            description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                            description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                              also says whether the records check out.
                           beforeUpdate:
                             type: boolean
                         required:
@@ -38156,7 +38488,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
@@ -38179,7 +38512,8 @@ paths:
                       - copies
                       - plan
         "400":
-          description: The password is too short.
+          description: "COPY_PASSWORD_SHORT: the password is too short. INPUT_INVALID: a field is missing, unknown or
+            outside its limits. Nothing was changed."
         "401":
           description: Sign in to this workspace.
         "403":
@@ -38197,7 +38531,8 @@ paths:
         - OWNER
       security:
         - amcSessionCookie: []
-      description: The copy stays as it is. COPY_TIMEOUT means the check ran out of time.
+      description: The copy stays as it is. COPY_TIMEOUT means the check ran out of time. COPY_FAILED means that AMC
+        could not read the file just now.
       parameters:
         - name: x-amc-native-intent
           in: header
@@ -38257,7 +38592,8 @@ paths:
                         type: integer
                       summary:
                         type: string
-                        description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                        description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                          also says whether the records check out.
                       current:
                         type: boolean
                         description: False when the copy is older than the rules and holds that count now. AMC then takes it out for
@@ -38268,10 +38604,13 @@ paths:
                       - madeTs
                       - summary
                       - current
+        "400":
+          description: "INPUT_INVALID: a field is missing, unknown or outside its limits. Nothing was changed."
         "401":
           description: Sign in to this workspace.
         "403":
-          description: Not an owner with an account on this computer, or AMC only reads here.
+          description: "COPY_PASSWORD_WRONG: this is not the password of this copy, so ask for it again. Not an owner
+            with an account on this computer, or AMC only reads here."
         "404":
           description: No copy with this name in the folder.
         "409":
@@ -38397,7 +38736,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
@@ -38418,6 +38758,9 @@ paths:
                       - folder
                       - copies
                       - plan
+        "400":
+          description: "COPY_PASSWORD_SHORT: the password is too short. INPUT_INVALID: a field is missing, unknown or
+            outside its limits. Nothing was changed."
         "401":
           description: Sign in to this workspace.
         "403":
@@ -38531,7 +38874,8 @@ paths:
                                     type: integer
                                   summary:
                                     type: string
-                                    description: Whether the copy is whole, or how many files named in the records it leaves out and why.
+                                    description: Whether the copy is whole. If not, it counts the files that are missing, damaged or left out. It
+                                      also says whether the records check out.
                                 required:
                                   - ts
                                   - summary
@@ -38552,6 +38896,8 @@ paths:
                       - folder
                       - copies
                       - plan
+        "400":
+          description: "INPUT_INVALID: a field is missing, unknown or outside its limits. Nothing was changed."
         "401":
           description: Sign in to this workspace.
         "403":

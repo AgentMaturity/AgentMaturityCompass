@@ -20,7 +20,7 @@ import { guardCheck } from "./guardrails/guardEngine.js";
 import { openLedger, verifyLedgerIntegrity } from "./ledger/ledger.js";
 import { recordsHoldInMovedFolder } from "./ledger/ledgerVerification.js";
 import { recordRecoverySample } from "./ops/metrics/recoveryMetrics.js";
-import { startMonitor, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
+import { startMonitor, stopReadingInput, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { compareRuns, compareModels, explainDiagnosticReportStatus, generateReport, loadRunReport, resolveRunReport, runDiagnostic } from "./diagnostic/runner.js";
 import { aliasesForRun, listRunAliases, removeRunAlias, saveRunAlias } from "./diagnostic/runAliases.js";
@@ -1210,7 +1210,7 @@ async function wrapWithBridgeToken(params: {
     child.on("error", rejectPromise);
     child.on("close", (code) => resolvePromise(code ?? 1));
   }).finally(() => {
-    process.stdin.off("data", stdinHandler);
+    stopReadingInput(stdinHandler);
   });
   stdoutLines.flush();
   stderrLines.flush();
@@ -1991,12 +1991,10 @@ async function runInstantFullScoreForAgent(params: { workspace: string; agentId:
 
 function normalizeCliErrorMessage(error: unknown): string {
   const message = toErrorMessage(error);
-  // Ctrl+C in any prompt (pack run, quickscore, setup); vault-setup advice would be unrelated to most of them.
-  if (/User force closed the prompt/i.test(message)) return "Interactive prompt aborted.";
   // Publication errors wrap the actual refusal; show its cause chain so the reason is not hidden.
   const causes: string[] = [], seen = new Set<unknown>();
   for (let cause = error instanceof Error ? error.cause : undefined; cause instanceof Error && !seen.has(cause) && causes.length < 8; cause = cause.cause) {
-    seen.add(cause); causes.push(`  cause: ${cause.message}`);
+    seen.add(cause); causes.push(`  cause: ${toErrorMessage(cause)}`);
   }
   return [message, ...causes].join("\n");
 }

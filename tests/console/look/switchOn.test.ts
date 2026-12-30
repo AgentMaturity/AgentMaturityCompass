@@ -31,6 +31,11 @@ test("an optional plan, the computer, the chosen AI and exactly the declaration 
   expect(matchesPaper(valid, review)).toBe(true);
   expect(matchesPaper(valid, { ...review, ais: [] })).toBe(false);
   expect(matchesPaper(valid, { ...review, allowOfflineProbe: false })).toBe(false);
+  // The address on the paper and the one that AMC would sign are the same.
+  const ownAddress = changeAnswer(valid, "anthropic", "address", "ai.example.org"), signs = (address: string) => ({ ...review, ais: [{ ...review.ais[0], address }] });
+  expect(matchesPaper(ownAddress, signs("ai.example.org"))).toBe(true);
+  for (const other of [review, signs("other.example.org")]) expect(matchesPaper(ownAddress, other)).toBe(false);
+  expect(matchesPaper(valid, signs("ai.example.org"))).toBe(false);
 });
 test("existing settings stay put, and an empty workspace keeps a way forward", () => {
   const start = firstAnswers({ ...setup, choices: [] });

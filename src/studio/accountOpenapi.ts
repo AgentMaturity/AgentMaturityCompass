@@ -14,7 +14,7 @@ const network = full({
   shell: { ...orNull({ type: "object" }, "The name in the shell that counts instead of the saved proxy."), properties: { name: text, proxy: orNull(text, "Host and port.") } },
   shellCertificate: { ...flag, description: "NODE_EXTRA_CA_CERTS in the shell names a certificate file. That one counts." },
   now: orNull(text, "Host and port of the proxy that AMC uses now."), waits: { ...flag, description: "What is saved counts from the next start." },
-  ais: list(full({ id: company, name: text, here: flag })), addresses: { ...list(full({ name: text, host: text })), description: "What this workspace needs from the network. Always port 443." },
+  ais: list(full({ id: company, name: text, here: flag })), addresses: { ...list(full({ name: text, host: text, port: { type: "integer" } })), description: "What this workspace needs from the network. An address on this computer is not on it." },
   mac: { ...orNull({ type: "object" }, "The proxy of this Mac. Null on another computer."), properties: { proxy: orNull(text, "Its address."), direct: stringList, script: flag } }
 });
 const cidrs = { ...stringList, description: "For example 192.168.1.0/24. Only networks of this computer. None: this computer only." };

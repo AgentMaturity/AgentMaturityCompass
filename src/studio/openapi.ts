@@ -19,7 +19,7 @@ import type { OpenApiOperation } from "./openapiTypes.js";
 import { runtimeOperations } from "./runtimeOpenapi.js";
 import { evidenceOperations, assuranceOperations } from "./evidenceOpenapi.js";
 import { sourceOperations } from "./sourceOpenapi.js";
-import { assuranceRequest, assuranceRunOperations, adapterOperations, firstApprovalOperations, incidentRecordOperations, benchmarkOperations } from "./workflowOpenapi.js";
+import { assuranceRequest, assuranceRunOperations, assuranceRunRequest, adapterOperations, firstApprovalOperations, incidentRecordOperations, benchmarkOperations } from "./workflowOpenapi.js";
 import { trustClaimOperations, privacyDemoOperations } from "./trustOpenapi.js";
 import { consoleReportOperations } from "./consoleReportsOpenapi.js";
 import { resourceOperations } from "./resourceOpenapi.js";
@@ -161,23 +161,7 @@ function studioEndpoints(): Record<string, Record<string, OpenApiOperation>> {
         },
       },
     },
-    "/assurance/run": {
-      post: {
-        summary: "Check one agent with one or all assurance packs",
-        "x-amc-roles": ["OWNER", "OPERATOR"],
-        tags: ["Studio", "Assurance"],
-        security: [{ adminToken: [] }, { sessionCookie: [] }],
-        requestBody: {
-          required: false,
-          content: { "application/json": { schema: { $ref: "#/components/schemas/AssuranceRunRequest" } } },
-        },
-        responses: {
-          "200": jsonResponse("Assurance run results", "#/components/schemas/StudioAssuranceResult"),
-          "423": errJson("Unlock the vault to sign a result."),
-          "400": errJson("Invalid request"),
-        },
-      },
-    },
+    "/assurance/run": { post: assuranceRunRequest },
     "/assurance/runs": {
       get: {
         summary: "List assurance run history",
@@ -1716,9 +1700,6 @@ function studioSchemas(): Record<string, unknown> {
     },
     AssuranceRunRequest: assuranceRequest,
 
-    StudioAssuranceResult: {
-      type: "object", required: ["run"], properties: { run: { type: "object" } }
-    },
     StudioGraphBuild: {
       type: "object", required: ["graph"], properties: { graph: { $ref: "#/components/schemas/CgxGraphResponse" } }
     },

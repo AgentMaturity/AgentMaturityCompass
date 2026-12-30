@@ -20,7 +20,7 @@ async function begin(name: string, chat: ChatCommandView): Promise<void> {
   const { workspace, agentId, sessionId, say, log, tools, servers } = chat;
   assertPerson(workspace, NO_COPY);
   if (tools !== "workspace") throw new Error(`This chat works without your folder, so it needs no copy. Start one with your folder: amc chat --tools workspace. ${NO_COPY}`);
-  const why = whyNoCopy(workspace) ?? whyNotInCopy(workspace, agentId);
+  const why = whyNotInCopy(workspace, agentId) ?? whyNoCopy(workspace);
   if (why !== null) throw new Error(`${why} ${NO_COPY}`);
   if (servers.named.length > 0 || chat.switches().some(one => BESIDE.includes(one.split("=", 1)[0]!))) {
     throw new Error(`This chat was started with helpers, checks, a set-up or tool programs, and those work in the folder itself. Start amc chat without them. ${NO_COPY}`);

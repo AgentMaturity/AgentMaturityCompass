@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 /**
  * `amc trust pin-monitor` and the pin offered at the end of `amc init`: what the operator is told, what is passed to the
@@ -97,6 +98,9 @@ describe("amc trust pin-monitor", () => {
     pin.pinMonitorKey.mockRejectedValue("plain refusal");
     await run();
     expect(err.at(-1)).toBe("plain refusal");
+    pin.pinMonitorKey.mockRejectedValue(unanswered());
+    await run();
+    expect(err.at(-1)).toBe(UNANSWERED);
   });
 
   it("without a terminal, the refusal names the unattended route and the fingerprint to compare", async () => {
@@ -251,11 +255,10 @@ describe("offerMonitorPin at the end of amc init and amc up", () => {
 
   it("says the pin was not made and still prints the command when the pin fails", async () => {
     pin.prompt.mockResolvedValue({ answer: "yes" });
-    pin.pinMonitorKey.mockRejectedValueOnce(new Error("no terminal")).mockRejectedValueOnce("refused");
-    await offerMonitorPin("/ws", true);
-    await offerMonitorPin("/ws", true);
-    expect(err).toEqual(["no terminal", "refused"]);
-    expect(out.filter((entry) => entry === later)).toHaveLength(2);
+    pin.pinMonitorKey.mockRejectedValueOnce(new Error("no terminal")).mockRejectedValueOnce("refused").mockRejectedValueOnce(unanswered());
+    for (let times = 0; times < 3; times++) await offerMonitorPin("/ws", true);
+    expect(err).toEqual(["no terminal", "refused", UNANSWERED]);
+    expect(out.filter((entry) => entry === later)).toHaveLength(3);
   });
 });
 

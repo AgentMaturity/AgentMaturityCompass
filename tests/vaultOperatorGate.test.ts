@@ -349,7 +349,10 @@ it.each([
   ["user init", ["--username", "tom"]],
   ["user password", ["tom"]],
   ["workorder create", ["--title", "Review", "--risk", "low", "--mode", "simulate"]],
-  ["target set", ["--name", "review"]]
+  ["target set", ["--name", "review"]],
+  ["pass make", ["--name", "report"]],
+  ["vault dsar open", ["access"]],
+  ["compliance init", []]
 ] as const)("%s stops at a no to the saved keys", async (path, args) => {
   const { workspace, file } = rememberedWorkspace(), cwd = process.cwd();
   const operator = await freshModules();
@@ -404,10 +407,13 @@ it("plans stay readable after a no and commands that need signed answers stop", 
     await expect(operator.askToUnlockForSigning(workspace, path, env)).rejects.toThrow(`type amc ${path} again and answer y.`);
   }
   for (const path of ["user revoke", "studio lan enable", "studio lan disable", "backup create", "backup open",
-    "backup restore", "keys rotate", "keys revoke", "vault rotate-keys", "vault passphrase"]) {
+    "backup restore", "keys rotate", "keys revoke", "vault rotate-keys", "vault passphrase", "pass make", "pass end", "budgets sign",
+    "tools sign", "compliance init", "compliance regulatory-check", "watch profiler-start",
+    ...["open", "search", "review", "request-erasure-approval", "export", "erase", "rectification-note", "close"].map(name => `vault dsar ${name}`)]) {
     await expect(operator.askToUnlockForSigning(workspace, path, env)).rejects.toThrow(`type amc ${path} again and answer y.`);
   }
-  await operator.askToUnlockForSigning(workspace, "policy pack apply", env);
+  for (const path of ["policy pack apply", "pass list", "budgets verify", "tools verify", "compliance report", "compliance regulatory-gap", "watch profiler-status", "vault dsar report"])
+    await operator.askToUnlockForSigning(workspace, path, env);
   expect(prompt).toHaveBeenCalledOnce();
   expect(operator.vaultStatus(workspace).unlocked).toBe(false);
 });

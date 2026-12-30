@@ -19,14 +19,16 @@ const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
 const WITHOUT = ["Ask without tool programs", { act: "ask-plain" }];
 const HOUSE = ["Open House rules", { to: "./house-rules" }], HOOKS = ["Open Hooks", { to: "./hooks" }];
 const NETWORK = ["Set up the company network", { to: "./settings#computer" }];
+/** The records of the agent that this chat belongs to. */
+const evidence = (words, agent = "default") => [words, { to: `./evidence?agent=${encodeURIComponent(agent)}` }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
 
-/** kind: ({ ai, other, text, why, returnsAt, pictures, closed, longer }) => [what happened, what is true now and what to do, the one
+/** kind: ({ ai, agent, other, text, why, returnsAt, pictures, closed, longer }) => [what happened, what is true now and what to do, the one
  *  press that helps] */
 const FAILS = {
   busyStart: () => [WRITING, `For this request, AMC sent nothing to an AI. ${KEPT}`, AGAIN],
-  busyRecords: () => [WRITING, "Check the chat record first. Try again when the other program finishes.", AGAIN],
+  busyRecords: ({ agent }) => [WRITING, `${KEPT} Your question may already have gone to the AI. Look on the page Evidence first. Try again when the other program finishes.`, evidence("Open Evidence", agent)],
   aiRules: ({ owner }) => [rulesNotice, KEPT, owner ? HOUSE : CHOOSE],
   amc: () => ["AMC does not answer.", `${KEPT} AMC may have stopped, or it is starting again.`, AGAIN],
   out: () => ["You are signed out.", `${KEPT} Sign in, and send them then.`,
@@ -110,8 +112,7 @@ const FAILS = {
   planRules: () => ["AMC cannot read the rules of this agent.", `${KEPT} Nothing was sent, because this chat may not start without them. The plan of the agent writes them anew when it is carried out: Job first, then Rules.`, ["Open Agents", { to: "./fleet" }]],
   hook: () => ["One of your hooks refused this question.", "Look at it on the page Hooks. Nothing was sent.", HOOKS],
   hooksWait: () => ["AMC cannot use the hooks here as they are now.", "Look at them on the page Hooks. Nothing was sent.", HOOKS],
-  rule: () => ["A rule of this workspace stopped the answer.", "The record says which rule it was.",
-    ["Open the record", { to: "./evidence?agent=default" }]],
+  rule: ({ agent }) => ["A rule of this workspace stopped the answer.", "The record says which rule it was.", evidence("Open the record", agent)],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
     `${KEPT} Another AI can answer them.`, other(at)],
   proxyUnreadable: ({ owner }) => ["AMC cannot use the proxy that this computer names.", html`${KEPT} Nothing was sent. In the terminal, <code>amc doctor</code> says why.`, owner ? NETWORK : AGAIN],
@@ -267,7 +268,7 @@ export function endedBadly(task, turn) {
 /** The one sentence that says what happened. */
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
-/** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
+/** @param {{ kind: string, ai: object, agent?: string, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
  *  closed?: boolean, longer?: boolean, programs?: boolean, owner?: boolean, copy?: string | false, copyingRules?: string, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
@@ -281,5 +282,5 @@ export function failCard(fail, more = "") {
       ${btn(CHOOSE[0], { act: "who", quiet: true })}${shorter}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${shorter}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}${second && btn(...second)}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${shorter}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["busyRecords", "choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}${second && btn(...second)}</div>${more}</div></div>`;
 }

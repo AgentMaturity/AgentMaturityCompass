@@ -44,6 +44,11 @@ test("the run asks the person as the chat does, and cannot be steered", async ()
   expect(said).toContain("AMC works on it now, 3 rounds at most. Ctrl+C stops it.");
 }, 60_000);
 
+test("the plan of a goal says which limits of the chat hold over all of its rounds", async () => {
+  const stopsAt = async (...stop: string[]) => /after each: All tests\.(?: (It stops at .+?)\.(?= [A-Z]))?/.exec((await chat(["/goal it works", "no"], { model: "claude-haiku-5-5", stop })).said)?.[1];
+  expect([await stopsAt("max-cost-usd:1", "max-tokens:9000", "denials:2"), await stopsAt("denials:2")]).toEqual(["It stops at 1 dollar or 9,000 tokens", undefined]);
+}, 60_000);
+
 test("Enter starts five rounds and leaves the next line for the chat", async () => {
   const { runs, questions } = await chat(["/goal it works", "", "Hello"]);
   expect(questions).toEqual(["it works", "Hello"]);

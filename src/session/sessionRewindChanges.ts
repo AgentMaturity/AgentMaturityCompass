@@ -187,7 +187,7 @@ function linesOfFile(record: ChatRecord, path: string, mine: readonly Change[], 
 export function chatHistory(workspace: string, sessionId: string): readonly EvidenceEvent[] {
   try { return loadSessionEventHistory({ workspace, sessionId }).events.map((row) => evidenceWithOpenedMetadata(workspace, row)); } catch (error) {
     if (error instanceof SessionHistoryRefused && error.code === "MISSING" && /no persisted events|no events/.test(error.message)) {
-      throw new ChangesRefused("UNKNOWN", "AMC has no chat with this number in this folder. See your chats with: amc sessions list");
+      throw new ChangesRefused("UNKNOWN", "AMC has no chat with this number in this folder. To see the whole number of each chat, type: amc sessions list --full");
     }
     if (error instanceof SessionHistoryRefused && error.code === "CHANGED") throw new ChangesRefused("CHANGED", "The record of this chat grew while AMC read it. Try again.");
     throw new ChangesRefused("UNREADABLE", "AMC could not check the record of this chat, so it shows and changes nothing. In a terminal, amc session check shows why.");

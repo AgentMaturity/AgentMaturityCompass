@@ -1,5 +1,6 @@
 import { AUTHENTICATOR_FILE, ownerCodeReader } from "../auth/ownerProofCli.js";
 import type { Command } from "commander";
+import { promptAborted, toErrorMessage } from "../utils/errors.js";
 import { loginNativeApprovals, NATIVE_APPROVAL_PASSWORD_BYTES, NATIVE_APPROVAL_TTL_MINUTES, NativeApprovalLoginError } from "./nativeApprovalLogin.js";
 
 export interface NativeApprovalLoginCliIo {
@@ -72,7 +73,7 @@ export function registerNativeApprovalLoginCommands(approvals: Command, io: Nati
         }
       } catch (error) {
         const code = error instanceof NativeApprovalLoginError ? error.code : "LOGIN_FAILED";
-        const message = error instanceof NativeApprovalLoginError ? error.message : "Approval login failed; password and token details are withheld.";
+        const message = error instanceof NativeApprovalLoginError || promptAborted(error) ? toErrorMessage(error) : "Approval login failed; password and token details are withheld.";
         if (opts.json) io.log(JSON.stringify({ ok: false, code, message }, null, 2));
         else io.error(message);
         io.fail();

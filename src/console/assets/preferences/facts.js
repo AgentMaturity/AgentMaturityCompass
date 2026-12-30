@@ -1,3 +1,4 @@
+import { html } from "../look/html.js";
 import { time } from "../self/facts.js";
 
 export const canMeasure = me => me.roles?.some(role => ["OWNER", "OPERATOR"].includes(role));
@@ -18,7 +19,7 @@ export function checks(rows) {
 
 export function locations(config, origin, studio) {
   const unlocked = config?.vault?.unlocked;
-  const rows = [["Workspace", config?.workspace || "Not known", ""], ["Files and records", ".amc", "In the workspace"],
+  const rows = [["Workspace", config?.workspace ? html`<bdi data-named>${config.workspace}</bdi>` : "Not known", ""], ["Files and records", ".amc", "In the workspace"],
     ["Keys for signing", ".amc/vault.amcvault", typeof unlocked === "boolean" ? unlocked ? "open" : "locked" : "Not known"],
     ["This app", origin, ""]];
   if (studio?.host && studio.gatewayPort) rows.push(["Where agents ask an AI", `${studio.host}:${studio.gatewayPort}`, "Host and port"]);

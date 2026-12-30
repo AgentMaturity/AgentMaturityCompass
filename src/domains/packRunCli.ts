@@ -20,10 +20,7 @@ export function packLevelChoices(q: IndustryPackQuestion): Array<{ name: string;
   ];
 }
 
-/** True for Ctrl-C in an inquirer prompt. */
-export function promptAborted(error: unknown): boolean {
-  return error instanceof Error && (error.name === "ExitPromptError" || /User force closed the prompt/i.test(error.message));
-}
+export { promptAborted } from "../utils/errors.js";
 
 /**
  * After Ctrl-C: writes the answers given so far to `<pack>-answers.json` in `dir` (never over an existing file) and

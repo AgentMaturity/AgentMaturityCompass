@@ -16,7 +16,7 @@ AMC changes no file, and the AI gets no tools. It reads only the lines of the ch
 
 ## What it looks at
 
-Without a name, AMC reviews the folder where you typed the command, even when you choose a folder above.
+Without a name, AMC reviews the folder where you typed the command, even when you choose a folder above. The folder above then brings the AI and the key, and keeps the records. This also holds for a project with its own Git.
 
 | Command | What the AI gets |
 |---|---|

@@ -59,6 +59,23 @@ describe("over HTTP", () => {
     await refused("/federation/import", { path: "../elsewhere.amcfed" });
     expect(existsSync(join(f.workspace, "one.amcplug"))).toBe(false);
   });
+  test("a file that is not in the folder is a 400 that says so, without a full path", async () => {
+    for (const [path, body] of [["/passport/verify", { file: "gone.amcpass" }], ["/federation/import", { path: "gone.amcfed" }], ["/benchmarks/ingest", { path: "gone.amcbench" }]] as const) {
+      const answer = await f.post(path, body);
+      expect([answer.status, JSON.parse(answer.text)], path).toEqual([400, { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" }]);
+    }
+    // A folder is no file, and a file of another kind is no package.
+    mkdirSync(join(f.workspace, "letters"), { recursive: true });
+    writeFileSync(join(f.workspace, "letters", "letter.txt"), "a letter");
+    const folder = await f.post("/passport/verify", { file: "letters" });
+    expect([folder.status, JSON.parse(folder.text)]).toEqual([400, { error: "That file was not found in the workspace. Check the path and try again.", code: "FILE_NOT_FOUND" }]);
+    for (const path of ["letters", "letters/letter.txt"]) {
+      const answer = await f.post("/federation/import", { path });
+      expect([answer.status, JSON.parse(answer.text)], path).toEqual([400, { error: "AMC cannot open this file as a package. Check the path and try again.", code: "BAD_INPUT" }]);
+    }
+    const nothing = await f.post("/passport/verify", {});
+    expect([nothing.status, JSON.parse(nothing.text)]).toEqual([400, { error: "file or data is required" }]);
+  });
   test("nothing is written outside the workspace, or over AMC's own records and keys", async () => {
     const before = readdirSync(f.scratch);
     const policy = readFileSync(join(f.workspace, ".amc", "tools.yaml"), "utf8");

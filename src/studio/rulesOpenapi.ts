@@ -9,8 +9,10 @@ export const aiDeclarations = { ...list({ ...object({ provider, jurisdiction: { 
   basis: only({ kind: { ...text, enum: ["contract", "decision", "other"] }, reference: { ...text, minLength: 1, maxLength: 200 },
     reviewedBy: { ...text, minLength: 1, maxLength: 120 } }) }, ["provider", "jurisdiction"]), additionalProperties: false }),
   maxItems: 16, description: "Each AI at most once. A company in another place needs a basis. AMC supplies the address." };
+const addresses = { address: { ...text, description: "The server, with its port and path. Absent: the usual address, and it did not change." },
+  addressBefore: { ...text, description: "After a change of the address: the one that the signed list names." } };
 const aiRows = list(object({ id: text, name: text, provider: nullableText, place: nullableText, basisKind: nullableText,
-  onThisComputer: flag, addressChange: text, reference: text, reviewedBy: text }, ["id", "name", "provider", "place", "basisKind", "onThisComputer"]));
+  onThisComputer: flag, addressChange: text, reference: text, reviewedBy: text, ...addresses }, ["id", "name", "provider", "place", "basisKind", "onThisComputer"]));
 const approvalRequestId = { ...text, pattern: "^apprreq_[a-f0-9]{32}$" };
 const pins = { expectedRegistrySha256: digest, clientRequestId: { ...text, pattern: "^[A-Za-z0-9_-]{8,128}$" } };
 const waiting = { ...full({ approvalRequestId, askedBy: text, ais: aiRows, added: stringList, removed: stringList,
@@ -18,7 +20,7 @@ const waiting = { ...full({ approvalRequestId, askedBy: text, ais: aiRows, added
 const allowed = full({ state: { ...text, enum: ["none", "ready", "byHand", "held"] }, place: nullableText,
   registrySha256: { ...digest, nullable: true }, vocabulary: stringList, practice: flag, deviceModel: nullableText, canChange: flag,
   ais: aiRows, waiting, needsYes: flag,
-  choices: list(full({ provider, name: text, allowed: flag, onThisComputer: flag, project: flag })) });
+  choices: list(object({ provider, name: text, allowed: flag, onThisComputer: flag, project: flag, ...addresses }, ["provider", "name", "allowed", "onThisComputer", "project"])) });
 const pending = { description: "The current list still applies. Read waiting for the request and votes.",
   content: jsonContent(full({ ok: { const: true }, data: allowed })) };
 const LOCKED = { "423": { description: "The vault is locked. Unlock it, then try again." } };
@@ -45,7 +47,9 @@ export function rulesOperations(): Paths {
       responses: { "400": { description: "Check the project name." }, "409": { description: "Could not read these settings." } } },
     { method: "POST", path: "/policy/allowed-ais", summary: "Replace the AIs on a list signed in Studio",
       description: "A direct local owner may remove AIs immediately. With a plan active, additions or changes need at least two other people. After approval, send the request ID and the original registry digest. The storage place, practice AI and built-in example stay unchanged.",
-      sessionOnly: true, nativeIntent: true, requireOrigin: true, body: { oneOf: [only({ ...pins, ais: aiDeclarations }),
+      sessionOnly: true, nativeIntent: true, requireOrigin: true, body: { oneOf: [{ ...object({ ...pins, ais: aiDeclarations,
+        addresses: perKind(text, "By AI: the address that the last answer gave for it. Leave out an AI without one. When an AI stands elsewhere by now, AMC saves nothing.") },
+        [...Object.keys(pins), "ais"]), additionalProperties: false },
         only({ ...pins, approvalRequestId })] }, data: allowed,
       responses: { "202": pending, "400": { description: "Invalid declaration or missing transfer basis." },
         "409": { description: "AI_LIST_CHANGED, AI_LIST_MANUAL, AI_REVIEW_OPEN, AI_REVIEW_REQUIRED or an unconfirmed change." }, ...LOCKED } },

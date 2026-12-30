@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { getAssurancePack } from "../src/assurance/packs/index.js";
+import { INDUSTRY_ASSURANCE_PACK_IDS } from "../src/domains/domainRegistry.js";
+import { ciWorkflowContent } from "../src/guide/oneClickFix.js";
 
 const editorialPages = [
   "website/blog.html",
@@ -80,6 +83,8 @@ describe("AMC public editorial identity", () => {
       const html = read(path);
       const byHand = html.split("git clone https://github.com/AgentMaturity/AgentMaturityCompass.git").length - 1;
       expect(html.split("curl -fsSL https://agentmaturity.co/install-source.sh | sh").length - 1, path).toBe(byHand);
+      // The bare command opens a chat, so a post that promises a score names the option for it.
+      expect(html, path).not.toMatch(/npm link\s+amc\s*<|<pre><code>amc<\/code>/);
     }
     expect(read("website/blog/the-84-point-gap.html")).toContain("Documentation Inflation Gap");
   });
@@ -92,6 +97,14 @@ describe("AMC public editorial identity", () => {
       expect(html, path).toContain('name="twitter:card" content="summary_large_image"');
       expect(html, path).toMatch(/<link rel="canonical" href="https:\/\/agentmaturity\.co\//);
     }
+  });
+
+  test("a shared link to the EU AI Act post names the dates of its text", () => {
+    const post = read("website/blog/eu-ai-act-agents.html");
+    const shared = post.match(/property="og:description" content="([^"]*)"/)?.[1] ?? "";
+    for (const date of ["December 2027", "August 2028"]) expect(shared).toContain(date);
+    // Who checks a system depends on its class (Art. 43), so no post says that somebody else always has to.
+    expect(post).not.toMatch(/deadline approaching|verification mandatory/i);
   });
 
   test("uses semantic landmarks and bounded mobile content primitives", () => {
@@ -113,8 +126,16 @@ describe("AMC public editorial identity", () => {
   test("posts name a real pack, a reachable CI target and no evidence weights", () => {
     const text = editorialPages.map(read).join("\n");
     expect(text).not.toMatch(/--pack eu-ai-act\b/);
-    expect(text).toContain("--pack euAiActArticle");
+    const packs = [...text.matchAll(/assurance run [^\n<]*--pack ([\w-]+)/g)].map((match) => match[1]!);
+    expect(packs).toContain("security-starter");
+    for (const pack of packs) {
+      expect(getAssurancePack(pack).id).toBe(pack);
+      expect(INDUSTRY_ASSURANCE_PACK_IDS, `${pack} runs on a made-up example and gives no result about an agent`).not.toContain(pack);
+    }
     expect(text).not.toMatch(/--target 3\b/);
+    // The workflow that `amc fix --ci` writes keeps a score and stops no build, so a post says that and no more.
+    expect(ciWorkflowContent(2)).not.toMatch(/--fail|--ci --|exit 1/);
+    for (const path of editorialPages) for (const near of read(path).split("amc fix --ci").slice(1)) expect(near.slice(0, 200), path).toContain("workflow that keeps the score of each change");
     expect(text).not.toMatch(/scores at 1\.0x|trust weight|evidence-weighted|roughly 40%/);
   });
 

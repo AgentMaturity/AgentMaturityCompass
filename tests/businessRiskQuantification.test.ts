@@ -91,7 +91,7 @@ describe("business risk quantification", () => {
     const inventory = readProjectFile("docs/CLI_COMMAND_INVENTORY.md");
     const apiReference = readProjectFile("docs/API_REFERENCE.md");
     const quickstart = readProjectFile("docs/QUICKSTART.md");
-    const gettingStarted = readProjectFile("docs/GETTING_STARTED.md");
+    const commands = readProjectFile("docs/COMMANDS_BY_JOB.md");
     const audit = readProjectFile("docs/archive/AUDIT_50_AGENTS_BATCH5.md");
 
     expect(source).toContain('.command("risk")');
@@ -99,7 +99,7 @@ describe("business risk quantification", () => {
     expect(inventory).toContain("| `amc business risk` |");
     expect(apiReference).toContain("#### `amc business risk`");
     expect(quickstart).toContain("amc business risk --maturity 3 --baseline-frequency 4 --incident-cost 50000 --json");
-    expect(gettingStarted).toContain("amc business risk --maturity 3 --baseline-frequency 4 --incident-cost 50000 --risk-appetite 75000");
+    expect(commands).toContain("amc business risk --maturity 3 --baseline-frequency 4 --incident-cost 50000 --risk-appetite 75000");
     expect(audit).toContain("Financial risk quantification — ✅ Resolved 2026-06-16");
     expect(audit).not.toContain("No \"expected annual loss\" or \"risk in dollar terms\" output.");
   });

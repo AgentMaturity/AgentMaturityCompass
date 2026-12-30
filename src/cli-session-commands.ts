@@ -13,6 +13,7 @@ import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import chalk from "chalk";
+import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { artifactClaim, printClaimResult, withClaimFields } from "./cli/claimOutput.js";
 import { registerSessionCompactionCommands } from "./cli-session-compaction-commands.js";
@@ -102,7 +103,7 @@ async function runOrphanCommand(workspace: string, opts: VerifySessionOptions): 
       printClaimResult(claim, {});
     }
   } catch (error) {
-    console.error(chalk.red(`Session repair refused: ${oneLineText(error instanceof Error ? error.message : String(error), 1024)}`));
+    console.error(chalk.red(`Session repair refused: ${oneLineText(toErrorMessage(error), 1024)}`));
     process.exitCode = 1;
   }
 }

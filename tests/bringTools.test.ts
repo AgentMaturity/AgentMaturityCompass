@@ -3,10 +3,12 @@ import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "no
 import { join } from "node:path";
 import { manyActs, manyStart, manyTools } from "../src/console/assets/connections/serverMany.js";
 import * as pageCalls from "../src/console/assets/mine/common.js";
+import { readWorkspaceAgentDefinitions } from "../src/agent/agentDefinitions.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { registerBringCommand, trustedWords } from "../src/cli-bring-command.js";
+import { catalogHere } from "../src/cli-skills-commands.js";
 import { programsToBring } from "../src/mcp/mcpBringCli.js";
 import { countsWithTrust, noRecordsHere, nothingSignedYet, trustPaper } from "../src/security/folderTrustPrompt.js";
 import { governedSkillCatalog } from "../src/skills/skillTiers.js";
@@ -15,7 +17,7 @@ import { folderContentVerdict } from "../src/security/workspaceTrust.js";
 import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
 import { trust } from "../src/setup/chat-commands/trust.js";
 import { mcp } from "../src/setup/chat-commands/mcp.js";
-import { answerAtTerminal } from "./helpers/terminalAnswers.js";
+import { answerAtTerminal, UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { handleBringRoute } from "../src/api/bringRouter.js";
 import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
@@ -125,6 +127,15 @@ test("the ones of the open folder stay in this folder, and only a trusted folder
   expect([existsSync(join(folder, ".amc", "mcp", "mine.json")), existsSync(join(f.home, "mcp", "all.json"))]).toEqual([false, false]);
   expect((await copy("folder")).data).toMatchObject({ brought: 1 });
   expect(saved(join(folder, ".amc"), "team").url).toBe("https://team.example.com/mcp");
+}, 60_000);
+
+test("amc mcp bring copies nothing when its question gets no answer", async () => {
+  claudeAndFolder(); trustWorkspace(folder, "command");
+  vi.spyOn(process, "stdin", "get").mockReturnValue({ isTTY: true } as never);
+  const ask = vi.spyOn(inquirer, "prompt").mockRejectedValue(unanswered());
+  expect(await f.amc(folder, "bring", "mine")).toMatchObject({ code: 1, err: UNANSWERED });
+  expect(ask).toHaveBeenCalledOnce();
+  expect(existsSync(join(folder, ".amc", "mcp"))).toBe(false);
 }, 60_000);
 
 test("amc mcp bring shows what is there, and copies only after a yes", async () => {
@@ -333,6 +344,7 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   const no = await speak();
   expect(no).toContain("instruction file AGENTS.md");
   expect(no).toContain("AMC may use the keys for AI companies that stand in its file .env.");
+  expect(no).toContain("- Its own skills and commands, in .amc and .agents, count at once, also ones that come later.\n- Hooks, tool programs and skills from other programs still wait for a yes of their own. So does a skill that comes or changes while a chat is open.");
   expect(no).toContain("Nothing was changed.");
   noKeyIn(no);
   expect(folderContentVerdict(folder).loaded).toBe(false);
@@ -341,6 +353,11 @@ test("/trust says what counts before the yes, leaves a no alone and asks only fo
   expect(yes).toContain("You trust this folder on this computer.");
   expect(yes).toContain("These wait for a yes of their own:");
   expect(folderContentVerdict(folder).loaded).toBe(true);
+  for (const place of [".amc", ".agents", ".claude"]) putFiles(folder, { [`${place}/skills/later-${place.slice(1)}/SKILL.md`]: `---\nname: later-${place.slice(1)}\ndescription: Came later.\n---\nWrite a note.\n` });
+  const { skills, held } = catalogHere(folder), later = (list: readonly { readonly name: string }[]): string[] => list.map(({ name }) => name).filter(name => name.startsWith("later")).sort();
+  expect([later(skills), later(held)], "what the words before the yes said").toEqual([["later-agents", "later-amc"], ["later-claude"]]);
+  for (const place of [".amc", ".agents", ".claude"]) putFiles(folder, { [`${place}/agents/helper-${place.slice(1)}.md`]: `---\nname: helper-${place.slice(1)}\ndescription: Came later.\n---\nRead the notes.\n` });
+  expect([...readWorkspaceAgentDefinitions(folder).definitions.keys()], "later helpers count in .amc only").toEqual(["helper-amc"]);
   expect(await speak()).not.toContain("This happens when");
   expect(ask).toHaveBeenCalledTimes(2);
 });

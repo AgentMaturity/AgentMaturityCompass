@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { Marked } from "marked";
+import { Marked, Renderer } from "marked";
 import { page } from "./frame.mjs";
 import { ico } from "./icons.mjs";
 
@@ -69,7 +69,8 @@ ${links.join("\n")}</details>`;
 }
 
 // Render the same allowlist as the in-browser reader. Raw HTML and images in
-// Markdown cannot start requests. Never copy a referenced file into the site.
+// Markdown cannot start requests: they stand as text, apart from a line break.
+// Never copy a referenced file into the site.
 export function writeGuides(output, publicDocs, headings) {
   const published = new Set(publicDocs);
   for (const id of publicDocs) {
@@ -77,15 +78,21 @@ export function writeGuides(output, publicDocs, headings) {
     const root = "../".repeat(2 + id.split("/").length - 1);
     const md = readFileSync(join(output,"docs/content",id+".md"),"utf8");
     const parser = new Marked({renderer: {
-      html({text}) { return text.startsWith("<!--") ? "" : escape(text); },
+      html({text}) { return text.startsWith("<!--") ? "" : text === "<br>" ? text : escape(text); },
       image({text}) { return escape(text); },
+      // In a table a chain such as a/b/c may break after a slash, and a name of code after _ . and : too. Its column stays in view.
+      tablecell(cell) {
+        return Renderer.prototype.tablecell.call(this, cell).replace(/(?<=[a-z0-9][_.:])(?=[a-z0-9_][^<>]*<\/code>)/gi, "<wbr>")
+          .replace(/(?<=[a-z]\/)(?=[a-z][^<>]*<)/gi, "<wbr>");
+      },
       link({href, tokens}) {
         const label = this.parser.parseInline(tokens);
         const url = new URL(href, "https://docs.invalid/docs/"+id+".md");
         if (!["https:", "http:", "mailto:"].includes(url.protocol)) return label;
         if (url.origin !== "https://docs.invalid") {
-          if (url.hostname === "agentmaturity.co") return label;
-          return `<a href="${escape(url.href)}">${label}</a>`;
+          // A page of this site: the link stays inside it, also in a copy at another address.
+          const here = url.hostname === "agentmaturity.co" ? root + url.pathname.slice(1) + url.search + url.hash : url.href;
+          return `<a href="${escape(here)}">${label}</a>`;
         }
         const doc = decodeURIComponent(url.pathname.slice(6,-3));
         if (!url.pathname.startsWith("/docs/") || !url.pathname.endsWith(".md") || !published.has(doc)) return label;

@@ -8,24 +8,54 @@ import type { BackupManifest } from "./backupSchema.js";
 
 export interface CheckedCopy {
   whole: boolean;
-  missing: number;
+  /** What an earlier copy may still hold (copyLacks). Zero when the signed rules or a shared database leave it out of every copy. */
+  lacks: number | null;
   summary: string;
   current: boolean;
   files: number;
   madeTs: number;
 }
 
+const RECORDS = {
+  checked: null,
+  failed: "AMC copied what is here. The records do not check out (see amc verify).",
+  unlisted: "AMC copied what is here. The signed list of the saved texts does not check out (see amc blobs verify).",
+  unchecked: "AMC could not check the records when it made this copy.",
+  excluded: "The signed copy rules leave out the records.",
+  shared: "The records are in a shared database, so the copy does not hold them."
+} as const;
+
+/** To find the most complete of several copies. The rows weigh more than any number of files. Null when nobody looked: AMC made the copy before it checked this. */
+export function copyLacks({ omittedRecordFiles, recordCheck: found }: BackupManifest): number | null {
+  if (!found) return null;
+  const { missing = 0, excluded = 0 } = omittedRecordFiles ?? {};
+  return missing + excluded + found.damaged + found.unreadable + found.unchecked + (found.records === "checked" ? 0 : 1e9);
+}
+
+/** What a person has to know about the records in this copy, one sentence for each thing. None for a whole copy. */
+function shortcomings({ omittedRecordFiles, recordCheck: found }: BackupManifest): string[] {
+  const { missing = 0, excluded = 0 } = omittedRecordFiles ?? {}, { damaged = 0, unreadable = 0, unchecked = 0 } = found ?? {};
+  const count = (n: number) => `${n} ${n === 1 ? "file" : "files"} named in the records`, are = (n: number) => n === 1 ? "is" : "are";
+  const said: (string | false | null)[] = [
+    missing > 0 && excluded > 0
+      ? `Of the files named in the records, ${missing} ${missing === 1 ? "was" : "were"} missing here (see amc verify) and signed copy rules excluded ${excluded}.`
+      : missing > 0 ? `This folder was missing ${count(missing)} (see amc verify).`
+        : excluded > 0 && `The signed copy rules leave out ${count(excluded)}.`,
+    damaged > 0 && `${count(damaged)} ${are(damaged)} damaged (see amc verify). The copy holds ${damaged === 1 ? "it as it is" : "them as they are"}.`,
+    unreadable > 0 && `AMC may not read ${count(unreadable)}, so the copy leaves ${unreadable === 1 ? "it" : "them"} out (see amc blobs verify).`,
+    unchecked > 0 && `AMC could not check ${count(unchecked)}.`,
+    found ? RECORDS[found.records] : "AMC did not check the records when it made this copy."
+  ];
+  return said.filter((line): line is string => Boolean(line));
+}
+
 /** Only after comparing the archive with its signed list. A valid archive can hold part of the records. */
 export function checkedCopy(manifest: BackupManifest, files: ReturnType<typeof readTarGzipFiles>, workspace: string): CheckedCopy {
-  const { missing = 0, excluded = 0 } = manifest.omittedRecordFiles ?? {};
-  const count = (n: number) => `${n} ${n === 1 ? "file" : "files"} named in the records`;
-  let summary = "The copy is whole.";
-  if (missing && excluded) {
-    summary = `Of the files named in the records, ${missing} ${missing === 1 ? "was" : "were"} missing here (see amc verify) and signed copy rules excluded ${excluded}.`;
-  } else if (missing) summary = `This folder was missing ${count(missing)} (see amc verify).`;
-  else if (excluded) summary = `The signed copy rules leave out ${count(excluded)}.`;
-  return { whole: !missing && !excluded, missing, summary, current: verifyControlCheckpoints(files, workspace).length === 0,
-    files: manifest.files.length, madeTs: manifest.createdTs };
+  const said = shortcomings(manifest), found = manifest.recordCheck;
+  const lost = (manifest.omittedRecordFiles?.missing ?? 0) + (found ? found.damaged + found.unreadable + found.unchecked : 0) > 0
+    || ["failed", "unlisted", "unchecked"].includes(found?.records ?? "");
+  return { whole: said.length === 0, lacks: found && !lost ? 0 : copyLacks(manifest), summary: said.join(" ") || "The copy is whole.",
+    current: verifyControlCheckpoints(files, workspace).length === 0, files: manifest.files.length, madeTs: manifest.createdTs };
 }
 
 export function verifyDecryptedFiles(files: ReturnType<typeof readTarGzipFiles>, manifest: BackupManifest): string[] {

@@ -193,7 +193,7 @@ Promotion requires D-14's three named experts, independent human domain/legal/ri
 | C49 | Unverifiable allowlist denies | `src/tools/guards/policyGuards.ts` | `An unverifiable allowlist is not an empty allowlist.` |
 | C50 | Deny-by-default for unlisted tools | `src/tools/guards/policyGuards.ts` | `snapshot.config.tools.denyByDefault` |
 | C51 | Native sandbox admission | `src/sandbox/nativeSandboxBinding.ts` | `export function admitNativeSandboxPolicy` |
-| C52 | Admission requires Linux, or macOS for a kind other than linux-bwrap | `src/sandbox/nativeSandboxBinding.ts` | `return process.platform === "linux" || (process.platform === "darwin"` |
+| C52 | Admission requires Linux, or macOS for a kind other than linux-bwrap | `src/sandbox/nativeSandboxBinding.ts` | `return process.platform === "linux" \|\| (process.platform === "darwin"` |
 | C53 | bubblewrap backend | `src/sandbox/bwrapBackend.ts` | `export function bwrapBackend` |
 | C54 | seatbelt backend | `src/sandbox/seatbeltBackend.ts` | `export function seatbeltBackend` |
 | C55 | Docker sandbox argument builder | `src/sandbox/sandbox.ts` | `export function buildSandboxDockerArgs` |

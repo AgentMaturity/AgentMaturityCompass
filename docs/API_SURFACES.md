@@ -6,32 +6,37 @@ For TypeScript package imports, see [Public package API reference](PACKAGE_API_R
 
 ## Chat, rules and copies
 
-Studio serves its full contract at `/openapi.yaml`. The [downloadable contract](https://agentmaturity.co/openapi.yaml) uses `/api` as the base for `/v1` paths. Use the Studio root for `/auth/me`, `/passport/verify` and `/assurance/run`.
+The [downloadable contract](https://agentmaturity.co/openapi.yaml) has the public paths and uses `/api` as the base for `/v1` paths. Studio serves a contract of its own at `/openapi.yaml` after you sign in. Each of them has paths that the other one leaves out. Use the Studio root for `/auth/me`, `/passport/verify` and `/assurance/run`.
 
 These response fields are optional. Check for each field before displaying it.
 
 | Request | What a client can show |
 | --- | --- |
 | `GET /auth/me` | `osUser` names the computer account running AMC. It appears for an owner signed in on that computer. |
-| `GET /api/v1/native-tasks/options` | `earlier` describes permissions in an older folder. `earlierPaths: true` means the review offers new file paths. |
+| `GET /api/v1/native-tasks/options` | `earlier` describes permissions in an older folder. `earlierPaths: true` means the review offers new file paths. `stricter` describes permissions where the signed rules are strict on purpose, so offer no review there. |
 | `GET /api/v1/policy/ai-rules` | `earlier` explains what the AI can do until an owner signs the working rules. |
-| `GET /api/v1/policy/allowed-ais` | `ais[].addressChange` means the AI now uses another host. Task options show the same warning in `providers[].addressChange`. Ask an owner to check and renew the signed list. |
+| `GET /api/v1/policy/allowed-ais` | `address` names an address that is not the usual one, and `addressBefore` the one on the signed list after a move. `ais[].addressChange` means the AI now uses another address than the list names. Task options show the same warning in `providers[].addressChange`. Ask an owner to check and renew the signed list. A `POST` with new `ais` sends back in `addresses` each address that the page showed. AMC saves nothing when one of them has changed by then. |
 | `GET /api/v1/console/house-rules` | `noRuleSet: true` means the checked record shows no rule set was used. A null `ruleSet` alone leaves that question open. |
 | `GET /api/v1/chats/terminal/{session}` and native tasks | Each row of `memory.answersLeftOut` names a `message` and a `count` of earlier answers omitted. With `shortForm: true`, AMC omitted the summary and the count can be zero. The record keeps the full chat. |
 | Chat lists, search and helpers | `readFolders` maps chat numbers to folder names. Search hits and a helper’s `lastStep` can include `readFolder` while access remains open. |
-| `GET /api/v1/keeping/copies` | `plan.last.summary` reports missing files separately from files excluded by the rules. Creating or trying a copy also returns a summary. |
+| `GET /api/v1/keeping/copies` | `plan.last.summary` says whether the copy is whole. If not, it counts missing, damaged and excluded files separately and says whether the records check out. Creating or trying a copy also returns a summary. |
 
 For `POST /passport/verify`, send `file` with a workspace path or `data` with the file in base64. An approval number alone cannot identify a file. For `POST /assurance/run` and `POST /api/v1/assurance`, an optional `ai` object names both `provider` and `model`.
 
 | Code or reason | What to do |
 | --- | --- |
 | `AMC_RECORDS_BUSY_BEFORE_SEND` | Another program is writing this folder’s records. AMC sent nothing to an AI for this request. Wait and retry. |
-| `AMC_RECORDS_BUSY` | Another program is writing the records. Check the chat record before asking again. |
+| `AMC_RECORDS_BUSY` | Another program is writing the records. The question may already have gone to the AI. Look on the page **Evidence** before asking again. |
 | `COPY_BUSY` | Wait for other work to finish. Check whether the copy already exists before making another. |
 | `COPY_TOO_LARGE` | Run `amc backup preview` and check the [copy limits](BACKUPS.md). |
 | `COPY_TIMEOUT` | The archive operation ran out of time. Retry when the disk is less busy. |
+| `COPY_PASSWORD_WRONG` | The copy has another password. Ask for it again. The person does not have to sign in again. |
+| `FILE_NOT_FOUND` | The file you named is not in the workspace. Check its path. |
+| `AGENT_RESPONDER_UNAVAILABLE` | Nobody has chosen an AI for this agent yet. Choose one in a chat, or name it in `ai`. |
 | `UPDATE_REQUIRED` | [Make a copy](BACKUPS.md#before-you-update) before updating the folder. Then try the project again. |
 | `store_busy` | AMC refused deletion because it could not check the records while another program was writing. Wait and repeat the check. |
+
+The code of a chat stands in `failure.code` of the task. A refusal by HTTP has `NATIVE_` before the code. A new chat answers 202 first. If it then ends as `failed` without a code, the sentence in `error` says whether AMC sent anything.
 
 ## 1) Lightweight Module API (`/api/v1/*`)
 
@@ -661,6 +666,41 @@ Claim labels (P0-23):
 - the console shows those claims in a strip on each result page, with the kind and result in a pill, the five dimensions in its tooltip and a collapsed legend below the pills; "not evaluated" is a neutral state with its reason, never 0
 - Studio's `/industry-packs/*` success responses add `entitlementNote`: Industry Packs are free, and access never changes a result, a trust tier or a verification outcome. Claim fields never depend on a licence
 - `/industry-packs/:id` refuses inherited names such as `__proto__` and `constructor` as pack ids
+
+### Accounts and house rules
+
+[AMC in your browser](CONSOLE.md#accounts) describes the same for a person on the page.
+
+- `POST /users/full-name` sets a blank full name once. AMC uses it on signatures.
+- `GET /auth/sessions` lists your sign-ins by start and expiry time, with the browser and where it ran. The one in use has `here: true`. Send a listed `id` to `POST /auth/logout` to end that sign-in, or `{"everywhere":true}` to end the others.
+- `GET /api/v1/console/house-rules` says which files AMC could verify.
+- To save limits, send the `digest` from the original `GET /budgets` as `expectedDigest` alongside the edited `config` to `POST /budgets/apply`.
+- `POST /api/v1/policy/approval/edit` previews one approval rule for an owner. To save, repeat the request with the preview's `previewDigest` as `confirmDigest`. A weaker rule also needs `confirmWeaker: true`.
+- `GET /api/v1/mcp/servers` lists the saved MCP servers for a direct local owner session and starts none. `GET /api/v1/watch/hooks` checks all four programs that AMC can watch. Results can be ten seconds old.
+- `GET /leases` lists unexpired passes with issuance evidence and reports revocations.
+- `lastDeliveredTs` in `GET /integrations/status` is the last successful delivery of a channel.
+
+A client must handle `202` with `check: true`. The temporary `amc_owner_check` cookie only completes sign-in. On the same origin, GET `/auth/owner-check` and follow its `link`, `enroll` or `code` step. POST a JSON object there with `ownerSetup`, `oneTimeCode` or `recoveryCode` as appropriate. Treat the pairing response and all cookies as secrets. An enrolled owner can submit a fresh `oneTimeCode` with the original username and password. The host portfolio uses `/host/api/owner-check` and an individual hosted workspace uses `/w/<id>/auth/owner-check`. Each challenge works only on the route that started it. Use HTTPS for remote access.
+
+### Case files
+
+Make the calls on the computer running AMC. Both requests below need the signed-in owner's session cookie, the matching Origin and the session's `x-amc-native-csrf` header. Use the console's `apiPost` helper for these requests.
+
+1. Send `POST /audit/binder/preview` with the selection below. Choose a workspace, agent or node and give its ID. The reader can be a board, auditor or authority. Leave out any of `agent`, `job`, `rules`, `decisions`, `tests` and `actions` by listing them in `omit`.
+2. Check the papers, omissions, names, settings, results and fingerprints. The response includes the exact files as Base64, including the public key. AMC will add its seal and pack these files. To change anything, make a new preview.
+3. Within 15 minutes, send only `reviewId`, `digest` and the same `externalShare` choice to `POST /audit/binder/export`. A changed selection needs a fresh preview. If AMC finds private text, leave that paper out or correct the source. Required results must be corrected at the source.
+
+```json
+{"scopeType":"WORKSPACE","scopeId":"workspace","reader":{"kind":"auditor","name":"Inspector"},"omit":[],"externalShare":false}
+```
+
+The default period ends at preparation and covers 30 days. To choose a period, give both `fromTs` and `throughTs` as UTC milliseconds since 1970. Both endpoints count. A custom period leaves the latest report in place. Current settings and rules describe preparation time. Historical rules may be unavailable.
+
+The signed audit policy controls free text. Under `privacy.allowFreeTextFields`, the field names for the papers are `preparedBy.name`, `agent.name`, `job.job`, `decisions.by.name` and `decisions.reason`. They are withheld by default. Even permitted fields must pass the privacy check. The reader label, stable identifiers and fingerprints are public. Use a short reader label without contact details.
+
+With `externalShare: true`, two other people must agree first, including an owner. Eligible reviewers read `GET /audit/binder/reviews/{approvalRequestId}` and use its `requestDigestSha256` as `expectedRequestDigestSha256` when deciding. An owner then posts only `approvalRequestId` to the export route.
+
+Use `GET /audit/binders` to find the file number and `GET /audit/binders/{binderId}/file` to save the complete archive. `GET /audit/binders/{binderId}/verify` checks the seal and the server's trust in the signing key separately. A 422 response can mean a whole file with an untrusted key. Check `report.integrity`, `report.issuerAdmission` and `ownKey` before drawing conclusions.
 
 ## 3) Public Bridge Surface (`/bridge/*`)
 

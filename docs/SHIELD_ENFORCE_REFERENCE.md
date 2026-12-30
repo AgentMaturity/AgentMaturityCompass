@@ -187,12 +187,12 @@ Check if an action is allowed for an agent.
 ```bash
 amc governor check --agent my-agent --action DEPLOY --risk high --mode execute
 ```
-Output: `ALLOW`, `DENY`, or `SIMULATE` with reasoning.
+The answer is JSON: `allowed`, `effectiveMode` (`SIMULATE` or `EXECUTE`) and a reason for each condition.
 
 ### `amc governor explain`
-Explain the enforcement classification for an agent.
+Show the rule for one kind of action.
 ```bash
-amc governor explain --agent my-agent
+amc governor explain --agent my-agent --action DEPLOY
 ```
 
 ### `amc governor report`
@@ -229,8 +229,8 @@ Manage execution approval inbox.
 ```bash
 amc approvals list --agent my-agent --status pending
 amc approvals list --agent my-agent --action-class DEPLOY --risk-tier high --effective-mode execute --created-after 2026-07-01T00:00:00Z --limit 50 --json
-amc approvals approve --agent my-agent <approvalId> --mode execute --reason "approved"
-amc approvals deny --agent my-agent <approvalId> --reason "too risky"
+amc approvals approve --agent my-agent <approvalId> --mode execute --reason "approved" --username <reviewer> --roles <roles>
+amc approvals deny --agent my-agent <approvalId> --reason "too risky" --username <reviewer> --roles <roles>
 ```
 The list command is a read-only, fail-closed projection of the existing signed approval chain. It searches only stable request IDs, exposes privacy-safe filters, and returns no rows if any canonical request, decision, consumption record, or detached signature is malformed, tampered, misbound, or orphaned.
 
@@ -352,7 +352,7 @@ amc drift report --agent my-agent --out ./drift.md
 Execution freeze controls (triggered by drift/budget breach).
 ```bash
 amc freeze status --agent my-agent
-amc freeze lift --agent my-agent --incident <incidentId>
+amc freeze lift --agent my-agent --incident <incidentId> --reason "checked"
 ```
 
 ### `amc alerts init|verify|test`
@@ -395,7 +395,7 @@ Short-lived signed leases for gateway access.
 ```bash
 amc lease issue --agent my-agent --ttl 60m --scopes gateway:llm --routes /openai --rpm 60
 amc lease verify <leaseToken>
-amc lease revoke <leaseId>
+amc lease revoke --lease-id <leaseId> --reason "no longer needed"
 ```
 
 ---

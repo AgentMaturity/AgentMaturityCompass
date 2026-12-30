@@ -142,7 +142,7 @@ export function declaredStorageHtml(view) {
     <details data-a4-open="storage-record"><summary>Check destinations and fingerprint</summary>
       <ul>${view.destinations.map(row => `<li>${esc(row.id)} · ${esc(row.jurisdiction ?? "Location unknown")} ·
         ${esc(row.region ?? "Region unknown")} · ${row.channels.map(esc).join(", ")}
-        ${row.hosts ? `<br>Hosts · <code>${row.hosts.map(esc).join(", ")}</code>
+        ${row.hosts ? `<br>Hosts · <code>${row.hosts.map(esc).join(", ")}</code>${row.port ? `<br>Port · <code>${esc(row.port)}</code>` : ""}
           <br>Paths · <code>${row.pathPrefixes.map(path => path === "/" ? "All paths" : esc(path)).join(", ")}</code>` : ""}</li>`).join("")}</ul>
       <p>Registry SHA-256<br><code>${esc(view.registrySha256)}</code></p>
     </details>
