@@ -123,7 +123,11 @@ function commandProbe(scope: CommandScope, workspace: string, chats: boolean): U
   const state = probeUpdate(workspace, chats, undefined, privateStore);
   // A command that reads checks again at each step and reads an earlier folder from the copy. Nothing else needs it now.
   if (!scope.reading || (state.store === "current" && state.marked)) dropCopies(scope, [workspace]);
-  if (state.store === "unknown") throw new Error(escapeTerminalControls(state.reason ?? "AMC could not check the records. Check the folder and try again."));
+  if (state.store === "unknown") {
+    const link = /^(.+) is a symlink; refusing to follow it$/.exec(state.reason ?? "")?.[1];
+    throw new Error(escapeTerminalControls(link ? `${link} is a link. AMC keeps its records only in a real folder. Put the folder itself there, then try again.`
+      : state.reason ?? "AMC could not check the records. Check the folder and try again."));
+  }
   return state;
 }
 
