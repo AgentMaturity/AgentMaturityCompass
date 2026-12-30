@@ -9,8 +9,11 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, expect, it, vi } from "vitest";
-import { createBackup, createBackupAsync, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
+import { backupReplacementTrust, createBackup, createBackupAsync, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
+import { openCopy } from "../src/ops/backup/copyDesk.js";
+import { loadTrustContext } from "../src/trust/trustContext.js";
 import { writeEnforceResourceManifest } from "../src/enforce/resourceManifest.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { setMode } from "../src/mode/mode.js";
@@ -515,4 +518,19 @@ it("a copy takes a snapshot of the rules that nobody could sign, and a real work
     await expect(sources(`${own}.amcbackup`), own).rejects.toThrow(/Missing public key/);
     rmSync(inside, { recursive: true });
   }
+});
+
+it("a copy of another folder opens after a yes without its key, and only a changed byte makes it a damaged one", () => {
+  const { root, a, b, backup } = setup(), trust = loadTrustContext({ allowUnpinned: true });
+  const look = (backupFile: string, context = trust, passphrase = BACKUP_PASS) => openCopy({ workspace: b, backupFile, passphrase, trust: context });
+  expect(look(backup.outFile)).toMatchObject({ files: expect.any(Number), madeTs: expect.any(Number) });
+  expect(look(backup.outFile, trust, "another password")).toEqual({ whole: false, wrongPassword: true });
+  // Without the yes a copy that this folder did not sign stays closed.
+  expect(look(backup.outFile, backupReplacementTrust(b))).toEqual({ whole: false, wrongPassword: false });
+  expect(look(backup.outFile, backupReplacementTrust(a))).toMatchObject({ files: expect.any(Number) });
+  const bytes = readFileSync(backup.outFile), changed = join(root, "changed.amcbackup");
+  const middle = gunzipSync(bytes);
+  middle[Math.floor(middle.length / 2)]! ^= 1;
+  writeFileSync(changed, gzipSync(middle));
+  expect(look(changed)).toEqual({ whole: false, wrongPassword: false });
 });

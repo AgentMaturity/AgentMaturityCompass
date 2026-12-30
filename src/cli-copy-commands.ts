@@ -6,11 +6,12 @@ import inquirer from "inquirer";
 import { openKey } from "./cli/ask/askRun.js";
 import { AskRefusal } from "./cli/ask/askWords.js";
 import { copyPassword, inspectable, newCopyPassword, nobodyToAsk } from "./cli/copyPassword.js";
-import { copyFolder, listCopies, newPlace, readBack } from "./ops/backup/copyDesk.js";
+import { copyFolder, listCopies, newPlace, openCopy, readBack, type OpenedCopy } from "./ops/backup/copyDesk.js";
 import { readContainedStream } from "./utils/containedFs.js";
 import { boundedRead } from "./utils/boundedRead.js";
 import { BackupReadError, COPY_NOT_READ, couldNotLook } from "./ops/backup/backupLimits.js";
 import { ArchiveTimeout } from "./security/safeTarArchive.js";
+import type { TrustContext } from "./trust/index.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
 import { keysetDeclared } from "./keys/keyset.js";
@@ -61,26 +62,32 @@ export function restoredButOpen({ restoredTo, ledger }: { restoredTo: string; le
 /** What a whole copy shows as well: a chat that was still open while AMC made the copy. */
 const EXPECTED = /^Session \S+ missing seal$/;
 
+/** Whose key signed the copy. Null when nothing more happens: AMC said why. */
+async function signerOf(backupFile: string, workspace: string, unasked: string, pubkey?: string): Promise<{ own: boolean; trust: TrustContext } | null> {
+  const { printBackup, backupReplacementTrust } = await import("./ops/backup/backupEngine.js");
+  const { loadTrustContext } = await import("./trust/trustContext.js");
+  let manifest: ReturnType<typeof printBackup>;
+  try { manifest = printBackup(backupFile); }
+  catch (error) { wrong(couldNotLook(error) ? COPY_NOT_READ : "This file is not a copy that AMC made, or it is damaged."); return null; }
+  const key = manifest.signing.auditorFingerprint;
+  if (manifest.workspace.pathHint === realpathSync(workspace)) {
+    const trust = backupReplacementTrust(workspace);
+    if (trust.explicitPins.some(pin => pin.keyId === key)) return { own: true, trust }; // A folder that somebody set up again in this place has other keys.
+  }
+  if (pubkey) return { own: false, trust: loadTrustContext({ pubkey: { path: resolve(pubkey), purposes: ["artifact-seal"] } }) };
+  if (!process.stdin.isTTY) { wrong(`Another workspace signed this copy. ${unasked}`); return null; }
+  out(`Another workspace signed this copy, with the key ${key}. AMC cannot tell whose it is.`);
+  const { go } = await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", default: false, message: "Is it yours, and do you want to read it?" }]);
+  if (!go) { out("AMC took nothing out of the copy."); return null; }
+  return { own: false, trust: loadTrustContext({ allowUnpinned: true }) };
+}
+
 async function open(file: string, opts: { to?: string; pubkey?: string }): Promise<void> {
   const backupFile = placeOf(file), workspace = process.cwd();
   if (!existsSync(backupFile)) return wrong(`There is no file ${backupFile}. To see the copies on this computer: amc backup list`);
-  const { printBackup, restoreBackup, backupReplacementTrust } = await import("./ops/backup/backupEngine.js");
-  const { loadTrustContext } = await import("./trust/trustContext.js");
-  let signedHere: boolean, key: string;
-  try {
-    const manifest = printBackup(backupFile);
-    signedHere = manifest.workspace.pathHint === realpathSync(workspace); key = manifest.signing.auditorFingerprint;
-  } catch (error) { return wrong(couldNotLook(error) ? COPY_NOT_READ : "This file is not a copy that AMC made, or it is damaged."); }
-  let trust = signedHere ? backupReplacementTrust(workspace)
-    : loadTrustContext(opts.pubkey ? { pubkey: { path: resolve(opts.pubkey), purposes: ["artifact-seal"] } } : {});
-  if (!signedHere && !opts.pubkey) {
-    if (!process.stdin.isTTY) return wrong("Another workspace signed this copy. Name its public key with --pubkey <file>.");
-    out(`Another workspace signed this copy, with the key ${key}. AMC cannot tell whose it is.`);
-    const { go } = await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", default: false, message: "Is it yours, and do you want to read it?" }]);
-    if (!go) { out("AMC took nothing out of the copy."); return; }
-    trust = loadTrustContext({ allowUnpinned: true });
-  }
-  if (nobodyToAsk() || !await opensKey(workspace)) return;
+  const signer = await signerOf(backupFile, workspace, "Name its public key with --pubkey <file>.", opts.pubkey);
+  if (!signer || nobodyToAsk() || !await opensKey(workspace)) return;
+  const { restoreBackup } = await import("./ops/backup/backupEngine.js"), { trust } = signer;
   const passphrase = await copyPassword();
   const toDir = resolve(opts.to ?? join(dirname(backupFile), `${basename(backupFile).replace(/\.amcbackup$/i, "")}-files`));
   if (existsSync(toDir)) return wrong(`${toDir} is there already. AMC writes over nothing. Name a new folder with --to <folder>.`);
@@ -168,20 +175,23 @@ async function create(opts: { workspace?: string; out?: string }): Promise<void>
   say(back);
 }
 
-function say(back: ReturnType<typeof readBack>): void {
-  if ("wrongPassword" in back) return wrong(back.wrongPassword ? "This is not the password of this copy." : "AMC cannot read this copy back: it is damaged, or another workspace signed it. Do not count on it.");
+function say(back: OpenedCopy, own = true): void {
+  if ("wrongPassword" in back) return wrong(back.wrongPassword ? "This is not the password of this copy." : "AMC cannot read this copy back: it is damaged. Do not count on it.");
   const date = new Date(back.madeTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
   out(back.whole ? `The copy of ${date} is whole.` : back.summary);
   out(`AMC opened it and compared all ${back.files} files.`);
-  if (!back.current) out("It is older than the rules or holds that count now, so AMC gives its files back for reading only: amc backup open <name>");
+  if (!own) out("AMC could not check whose key signed the copy.");
+  else if (!back.current) out("It is older than the rules or holds that count now, so AMC gives its files back for reading only: amc backup open <name>");
 }
 
 async function tryOne(file: string): Promise<void> {
-  const place = placeOf(file);
+  const place = placeOf(file), workspace = process.cwd();
   if (!existsSync(place)) return wrong(`There is no file ${place}. To see the copies on this computer: amc backup list`);
-  if (nobodyToAsk() || !await opensKey(process.cwd())) return;
-  const password = await copyPassword();
-  try { say(readBack(process.cwd(), place, password)); }
+  const signer = await signerOf(place, workspace, "Check it with its public key: amc backup verify <copy> --pubkey <file>");
+  if (!signer || nobodyToAsk() || !await opensKey(workspace)) return;
+  const passphrase = await copyPassword();
+  // What this folder remembers about its own copies says nothing about the copy of another one.
+  try { say(signer.own ? readBack(workspace, place, passphrase) : openCopy({ workspace, backupFile: place, passphrase, trust: signer.trust }), signer.own); }
   catch (error) { wrong(error instanceof ArchiveTimeout ? error.advice : couldNotLook(error) ? COPY_NOT_READ : inspectable(error)); }
 }
 

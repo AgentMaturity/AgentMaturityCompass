@@ -11,7 +11,7 @@ import { StepRefusal } from "../../studio/localOwner.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../../utils/pathSafety.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { isVaultLockedError } from "../../vault/vaultLockedError.js";
-import type { TrustContext } from "../../trust/index.js";
+import { verdictExitCode, type TrustContext } from "../../trust/index.js";
 import { recordRecoverySample } from "../metrics/recoveryMetrics.js";
 import { backupReplacementTrust, BackupPublicationIncompleteError, createBackupAsync, inspectBackup } from "./backupEngine.js";
 import { BACKUP_BUSY, backupBusy, BackupReadError, BackupSizeError, COPY_NOT_READ, couldNotLook } from "./backupLimits.js";
@@ -51,7 +51,7 @@ export function listCopies(workspace: string): CopyCard[] {
 
 export type OpenedCopy = CheckedCopy | { whole: false; wrongPassword: boolean };
 /**
- * Opens a copy of this workspace and compares every file in it with its signed list. `current` is false for a whole copy that
+ * Opens a copy and compares every file in it with its signed list. `current` is false for a whole copy of this workspace that
  * is older than the rules and holds that count now: AMC gives such a copy back for reading only.
  */
 export function openCopy({ workspace, backupFile, passphrase, trust }: { workspace: string; backupFile: string; passphrase?: string; trust: TrustContext }): OpenedCopy {
@@ -61,8 +61,8 @@ export function openCopy({ workspace, backupFile, passphrase, trust }: { workspa
     if (couldNotLook(error)) throw error;
     return { whole: false, wrongPassword: false };
   }
-  const { verification: { ok, errors, manifest }, files } = opened;
-  if (!ok || !manifest || !files) return { whole: false, wrongPassword: errors.length === 1 && errors[0]!.startsWith("payload decrypt failed") };
+  const { verification: { errors, manifest, report }, files } = opened;
+  if (verdictExitCode(report) === 1 || !manifest || !files) return { whole: false, wrongPassword: errors.length === 1 && errors[0]!.startsWith("payload decrypt failed") };
   return checkedCopy(manifest, files, workspace);
 }
 

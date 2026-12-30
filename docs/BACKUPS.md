@@ -59,7 +59,7 @@ The page lists the newest five copies in that folder. **Try it** opens one with 
 
 **Get it back** shows the command `amc backup open <name>`. Run it or `amc backup try <name>` from a folder set up by this AMC. AMC records the check there. An empty folder or one from an earlier AMC cannot do that. On another computer, run `amc init` in a separate empty folder first.
 
-`amc backup list` names the copies of this workspace. You can also give the path to a copy. For another workspace, compare the signing key with the one you saved or supply it with `--pubkey`. Enter the copy's password. **Open** puts the files in a new folder beside the copy, or where you specify with `--to`. It never writes over anything. Keep those files for reading. Do not start AMC there.
+`amc backup list` names the copies of this workspace. You can also give the path to a copy. When another workspace signed it, both commands show its signing key and ask whether the copy is yours. Compare the key with the one you saved, or name the key file for `open` with `--pubkey`. Enter the copy's password. **Open** puts the files in a new folder beside the copy, or where you specify with `--to`. It never writes over anything. Keep those files for reading. Do not start AMC there.
 
 **Open** checks the records in the new folder. If some do not fit together, it names the file that lists them and exits 1. The words of the chats stay locked, so AMC cannot check them there. It says whether it checked them when it made the copy.
 

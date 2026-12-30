@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -13,6 +13,8 @@ const io = vi.hoisted(() => ({
   vault: vi.fn(),
   list: vi.fn(),
   read: vi.fn(),
+  foreign: vi.fn(),
+  go: vi.fn(),
   folder: vi.fn(),
   make: vi.fn(),
   manifest: vi.fn(),
@@ -39,17 +41,17 @@ vi.mock("../src/cli/copyPassword.js", async importOriginal => ({
   copyPassword: vi.fn(),
   newCopyPassword: io.password
 }));
-vi.mock("../src/ops/backup/copyDesk.js", () => ({ copyFolder: io.folder, listCopies: io.list, newPlace: () => "new", readBack: io.read }));
+vi.mock("../src/ops/backup/copyDesk.js", () => ({ copyFolder: io.folder, listCopies: io.list, newPlace: () => "new", openCopy: io.foreign, readBack: io.read }));
 vi.mock("../src/ops/backup/backupEngine.js", () => ({
   createBackupAsync: io.make,
   printBackup: io.manifest,
   restoreBackup: io.restore,
-  backupReplacementTrust: () => "local"
+  backupReplacementTrust: () => ({ explicitPins: [{ keyId: "ours" }] })
 }));
 vi.mock("../src/trust/trustContext.js", () => ({ loadTrustContext: (value: unknown) => value }));
 vi.mock("../src/vault/vault.js", () => ({ vaultExists: io.vault }));
 vi.mock("../src/vault/operatorContext.js", () => ({ interactiveOperator: () => ({ ok: false }) }));
-vi.mock("inquirer", () => ({ default: { prompt: async () => ({ go: false }) } }));
+vi.mock("inquirer", () => ({ default: { prompt: async () => ({ go: io.go() === true }) } }));
 vi.mock("../src/credentials/credentialsPaths.js", () => ({ resolveAmcHome: () => process.env.AMC_HOME }));
 vi.mock("../src/ops/audit.js", () => ({ appendOpsAuditEvent: io.audit }));
 vi.mock("../src/skills/gitAddress.js", () => ({ readAddress: () => ({ host: "example.org", url: "fixture", commit: "" }) }));
@@ -221,12 +223,44 @@ test("backup open requires a new directory and passes foreign key trust for read
   });
   expect(await run("backup", "open", file, "--pubkey", file)).toContain("RESTORE_WARNING");
   expect(process.exitCode).toBe(1);
+  io.manifest.mockReturnValue({ workspace: { pathHint: realpathSync(root) }, signing: { auditorFingerprint: "ours" } });
   io.read.mockReturnValue({ whole: false, wrongPassword: true });
   expect(await run("backup", "try", file)).toContain("not the password");
   io.read.mockImplementationOnce(notNow);
   expect((await run("backup", "try", file)).trim()).toBe(COPY_NOT_READ);
   io.read.mockImplementationOnce(() => { throw new ArchiveTimeout(61); });
   expect((await run("backup", "try", file)).trim()).toBe("The archive tool timed out after 61 seconds. Try again when the computer is less busy.");
+});
+
+test("backup try asks before it reads the copy of another folder, and calls it damaged only when it is", async () => {
+  const file = join(root, "archive.amcbackup"), here = realpathSync(root);
+  writeFileSync(file, "dummy");
+  const terminal = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  const onATerminal = (value: boolean) => Object.defineProperty(process.stdin, "isTTY", { value, configurable: true });
+  try {
+    // The second one is from a folder that somebody set up again in the same place: its keys are others.
+    for (const pathHint of ["other", here]) {
+      io.manifest.mockReturnValue({ workspace: { pathHint }, signing: { auditorFingerprint: "theirs" } });
+      onATerminal(false);
+      expect((await run("backup", "try", file)).trim()).toBe("Another workspace signed this copy. Check it with its public key: amc backup verify <copy> --pubkey <file>");
+      onATerminal(true);
+      expect(await run("backup", "try", file)).toMatch(/signed this copy, with the key theirs\.[\s\S]*AMC took nothing out of the copy\.\n$/);
+      expect(io.foreign).not.toHaveBeenCalled();
+      io.go.mockReturnValueOnce(true);
+      io.foreign.mockReturnValueOnce({ whole: true, current: false, madeTs: 0, files: 4 });
+      const said = await run("backup", "try", file);
+      expect(said).toMatch(/is whole\.\nAMC opened it and compared all 4 files\.\nAMC could not check whose key signed the copy\.\n$/);
+      expect(said).not.toMatch(/damaged|older than the rules/);
+      expect(io.foreign).toHaveBeenCalledWith(expect.objectContaining({ workspace: root, backupFile: file, trust: { allowUnpinned: true } }));
+      io.go.mockReturnValueOnce(true);
+      io.foreign.mockReturnValueOnce({ whole: false, wrongPassword: false });
+      expect(await run("backup", "try", file)).toContain("AMC cannot read this copy back: it is damaged.");
+      io.foreign.mockClear();
+    }
+    expect(io.read).not.toHaveBeenCalled();
+  } finally {
+    if (terminal) Object.defineProperty(process.stdin, "isTTY", terminal); else delete (process.stdin as { isTTY?: boolean }).isTTY;
+  }
 });
 
 test.each([
