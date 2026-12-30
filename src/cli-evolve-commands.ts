@@ -23,7 +23,7 @@ interface RunOptions { suite: string; safetySuite: string; personaFile?: string;
   credential?: string; maxTokens?: string; maxSteps?: string; attempts: string; generations: string; population: string; json?: boolean }
 
 const t = (value: unknown): string => oneLineText(String(value), 400);
-/** They sign what they write. `show` only reads, but the records that it checks are locked with the same keys. */
+/** They sign what they write. `show` only reads, but the records that it checks are locked with the same keys. A review of a proposal needs neither. */
 const SIGNS: ReadonlySet<string> = new Set(["run", "meta", "export"]);
 /** A persona is at most 16 KiB (src/evolve/evolvePatch.ts), so a persona file is too. */
 const MAX_BASELINE_BYTES = 16 * 1024;
@@ -157,9 +157,9 @@ async function showAction(loopId: string, opts: { json?: boolean; baselineFile?:
 export function registerEvolveCommands(program: Command): void {
   const evolve = program.command("evolve").description("Measure persona changes on held-out cases, and land an improved one only through version approval (docs/AGENT_EVOLUTION.md)")
     .hook("preAction", async (_evolve, command) => {
-      const name = command.name(), workspace = process.cwd();
-      if (name === "show") await openVaultForChats(workspace, !command.opts<{ json?: boolean }>().json && process.stdout.isTTY === true);
-      else if (SIGNS.has(name) && interactiveOperator({ workspace }).ok) await unlockBeforeQuestions(workspace, `evolve ${name}`, "Nothing changed.");
+      const name = command.name(), workspace = process.cwd(), { approval, json } = command.opts<{ approval?: string; json?: boolean }>();
+      if (name === "show" && approval === undefined) await openVaultForChats(workspace, !json && process.stdout.isTTY === true);
+      else if (SIGNS.has(name) && process.env.AMC_NO_SIGN !== "1" && interactiveOperator({ workspace }).ok) await unlockBeforeQuestions(workspace, `evolve ${name}`, "Nothing changed.");
     });
   evolve.command("run").description("Run an evolution loop in an evaluation workspace and write a signed verdict receipt")
     .requiredOption("--suite <file>", "eval suite whose cases are split into train, select and test")

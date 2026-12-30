@@ -133,6 +133,10 @@ test("a loop that is measured, shown and exported opens the keys each time", asy
     expect(output, words).toContain(done);
     expect(code, words).toBe(0);
   }
+  // What a reviewer sees of a proposal stands in no locked record.
+  const review = await typed("own", "evolve show try --approval none", []);
+  expect(review.output).not.toContain(WORDS_QUESTION);
+  expect(review.output).toContain("no evolved persona of loop try was proposed in this workspace");
 }, 180_000);
 
 /** They read the words of a chat. AMC names most of them itself, on the page What changed and below an answer. */
