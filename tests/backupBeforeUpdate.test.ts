@@ -199,8 +199,12 @@ test.each([true, false])("only a restore keeps the computer's marks for a copy (
   env.AMC_VAULT_PASSPHRASE = process.env.AMC_VAULT_PASSPHRASE;
   const restore = run(["backup", "restore", outFile, "--workspace", workspace, "--to", join(home, "restored"), "--pubkey", pubkey]);
   expect(restore.status, restore.stdout + restore.stderr).toBe(2);
-  expect(restore.stderr).toContain("This computer accepted the keys");
-  expect(Object.keys(marks()).filter(name => !Object.hasOwn(afterOpen, name))).toEqual(expect.arrayContaining([
+  const kept = marks();
+  // The private folder of the check is gone again. The notice comes with the first command in the folder that stays.
+  expect(restore.stderr).not.toContain("This computer accepted the keys");
+  const used = run(["keys", "list"], join(home, "restored"));
+  expect(used.stderr).toContain(`This computer accepted the keys in "${join(home, "restored")}" for the first time.`);
+  expect(Object.keys(kept).filter(name => !Object.hasOwn(afterOpen, name))).toEqual(expect.arrayContaining([
     expect.stringMatching(/^keyset-adopted:/), expect.stringMatching(/^revocation-list:keys:/)
   ]));
 }, 60_000);

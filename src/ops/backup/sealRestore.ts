@@ -12,9 +12,22 @@ import type { BackupManifest } from "./backupSchema.js";
 import { openedRecords } from "./recordCheck.js";
 import { appendOpsAuditEvent } from "../audit.js";
 import { untrustedReasons, type TrustContext, type VerifierReportV1 } from "../../trust/index.js";
+import { lockVault, unlockVault, vaultExists } from "../../vault/vault.js";
+import { keysetDeclared } from "../../keys/keyset.js";
 
 /** An informational restore note (an open session in the copy): kept in the warnings, never a reason to distrust the restore. */
 export const isInfo = (warning: string): boolean => warning.startsWith("INFO: ");
+
+/**
+ * Opens the keys in the staged folder while `work` checks and signs there: they open the texts of the copy, and the row of
+ * the restore is signed with them. `phraseFor` gives the passphrase of the copied folder, which is not the password of the
+ * copy. Keys from before the key set need an update first, so nobody is asked for their passphrase here.
+ */
+export async function withCopiedKeys<T>(stage: string, phraseFor: ((stage: string) => Promise<string>) | undefined, work: () => T): Promise<T> {
+  if (!phraseFor || !vaultExists(stage) || !keysetDeclared(stage)) return work();
+  unlockVault(stage, await phraseFor(stage));
+  try { return work(); } finally { lockVault(stage); }
+}
 
 /**
  * Verifies the staged workspace and writes its restore warning, audit row and transparency entry, all inside `stage`.
@@ -43,7 +56,10 @@ export function sealRestore(stage: string, target: string, report: VerifierRepor
   // The verdict stops at the first reason. What stayed closed is said beside it, so it does not hide the others.
   const verdict = ledgerIssuanceVerdict(opened?.rows ?? checked, { requireHeadAnchor: checked.headAnchor?.status === "mark-unreadable" });
   const faults = opened?.faults ?? [], sound = verdict.ok && faults.length === 0;
+  // Nothing is wrong with the records of the copy itself: this computer only saw later ones in that place.
+  const older = checked.headAnchor?.status === "store-shorter" && checked.errors.length === 1 && faults.length === 0;
   const ledger = { ok: sound, status: sound ? "verified" : faults.length > 0 ? "failed" : verdict.notClean ?? "failed", errors: [...verdict.errors, ...faults],
+    ...(older && { older }),
     ...(opened && { locked: opened.locked, checkedBefore: opened.checkedBefore }) };
   if (checked.headAnchor?.status === "copy") {
     warnings.push("INFO: This machine has the original at another path. Keep this copy offline and verify its history before use.");

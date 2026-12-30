@@ -3,16 +3,18 @@
  * workspace's initialised directory is refused and leaves that workspace's bytes unchanged.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { createBackup, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { setMode } from "../src/mode/mode.js";
 import { readStoreHead } from "../src/session/ledgerHeadAnchor.js";
-import { closeSqlitePool } from "../src/storage/sqlitePool.js";
+import { closeAllSqlitePools, closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { JsonlSessionEventStore } from "../src/persistence/jsonl/jsonlSessionEventStore.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { acquireWorkspaceSetup, withRestoreLock, withWriterAdmission } from "../src/lifecycle/restoreLock.js";
@@ -20,9 +22,11 @@ import { checkOfflineDestination } from "../src/ops/backup/restoreCommit.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { lockVault } from "../src/vault/vault.js";
+import { changeVaultPassphrase } from "../src/vault/vaultCli.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initWorkspaceAsync } from "../src/workspaceInitializationAsync.js";
 import { withControlFileLockAsync } from "../src/lifecycle/controlFileLock.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { workspaceKeyTrust } from "./helpers/trustContext.js";
 
 const cleanupFault = vi.hoisted(() => ({ operator: "", attempts: 0 }));
@@ -75,6 +79,124 @@ function setup() {
   const backup = createBackup({ workspace: a, outFile: join(root, "a.amcbackup") });
   return { root, a, b, backup };
 }
+
+/** A person at a terminal: each question gets the next answer that fits it, a refused answer gets the one after it, and without one the person stops. */
+const PERSON = `Object.defineProperty(process.stdin, "isTTY", { value: true });
+const { default: inquirer } = await import(process.env.TEST_QUESTIONS), left = JSON.parse(process.env.TEST_ANSWERS);
+const prompt = async ([question]) => {
+  for (;;) {
+    process.stderr.write("? " + question.message + "\\n");
+    const at = left.findIndex(([part]) => question.message.includes(part));
+    if (at < 0) throw Object.assign(new Error("User force closed the prompt with SIGINT"), { name: "ExitPromptError" });
+    const [[, answer]] = left.splice(at, 1), fits = question.validate ? await question.validate(answer) : true;
+    if (fits === true) return { [question.name]: answer };
+    process.stderr.write(fits + "\\n");
+  }
+};
+Object.assign(inquirer, { prompt, createPromptModule: () => prompt });
+await import(process.argv[1]);`;
+
+const FOLDER_PHRASE = "phrase-of-the-copied-folder", DESK_PHRASE = "phrase-of-the-desk-folder";
+
+/** Two folders with passphrases of their own, as AMC makes them, and a copy of the first, which is out of its place. */
+function lostFolder(deskPhrase = DESK_PHRASE) {
+  clearAgentMarkersForTest();
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-restore-place-")));
+  roots.push(root);
+  const [a, b] = [["a", FOLDER_PHRASE], ["b", deskPhrase]].map(([name, phrase]) => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", phrase);
+    const place = join(root, name!);
+    mkdirSync(place);
+    initWorkspace({ workspacePath: place, trustBoundaryMode: "isolated" });
+    return place;
+  }) as [string, string];
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  const file = createBackup({ workspace: a, outFile: join(root, "a.amcbackup"), passphrase: BACKUP_PASS }).outFile;
+  const key = join(root, "a.pub"), away = join(root, "a-before");
+  cpSync(join(a, ".amc/keys/auditor_ed25519.pub"), key);
+  closeAllSqlitePools();
+  renameSync(a, away);
+  const restore = (answers: (readonly [string, string | boolean])[] | null, env: NodeJS.ProcessEnv = {}, to = a, ...more: string[]) => {
+    const run = spawnSync(process.execPath, [...(answers ? ["--input-type=module", "-e", PERSON] : []), resolve("dist/amc.js"),
+      "backup", "restore", file, "--workspace", b, "--to", to, "--pubkey", key, ...more], { cwd: root, encoding: "utf8", input: "", timeout: 120_000,
+      env: { ...process.env, AMC_VAULT_REMEMBER: "0", AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1", TEST_ANSWERS: JSON.stringify(answers), TEST_QUESTIONS: pathToFileURL(createRequire(import.meta.url).resolve("inquirer")).href, ...env } });
+    const said = `${run.stdout}${run.stderr}`;
+    for (const secret of [FOLDER_PHRASE, deskPhrase, BACKUP_PASS]) expect(said).not.toContain(secret);
+    return { status: run.status, said, asked: said.split("\n").filter(line => line.startsWith("? ")) };
+  };
+  const nothingChanged = () => {
+    expect(existsSync(a)).toBe(false);
+    expect(readdirSync(b).filter(name => name.startsWith(".amc-backup-scratch-"))).toEqual([]);
+  };
+  return { root, a, b, away, file, restore, nothingChanged };
+}
+
+it("amc backup restore opens the keys of the folder in --workspace first, and asks each thing once", () => {
+  const { restore, nothingChanged } = lostFolder();
+  const { status, asked, said } = restore([["assphrase of this folder", DESK_PHRASE], ["Password of this copy", "not-the-password"]]);
+  expect(asked, said).toEqual([expect.stringContaining("assphrase of this folder"), expect.stringContaining("Password of this copy")]);
+  expect(said).not.toMatch(/registry_unreadable|Vault locked/);
+  expect(status).toBe(1);
+  nothingChanged();
+}, 120_000);
+
+it("amc backup restore asks for the passphrase of the copied folder and puts it back into its place", () => {
+  const { a, away, restore } = lostFolder();
+  const before = treeBytes(away);
+  const { status, asked, said } = restore([["assphrase of this folder", DESK_PHRASE], ["Password of this copy", BACKUP_PASS],
+    ["copied folder", "not-the-passphrase"], ["copied folder", FOLDER_PHRASE]]);
+  expect(asked, said).toHaveLength(4);
+  expect(said).toContain("That passphrase does not open the copied folder.");
+  expect(said).not.toMatch(/Vault locked|amc-backup-scratch/);
+  // This computer saw the rows that AMC wrote about the copy itself, so a person has to say that the older records count.
+  expect(said).toContain(`The folder is back in its place: ${a}\n`);
+  expect(said).toContain(`Then go to ${a} and type: amc session accept-head --reason "I brought back an older copy"`);
+  expect(said).not.toMatch(/Keep this copy offline|--accept-ledger-failure/);
+  expect(status).toBe(1);
+  expect(readFileSync(join(a, ".amc/vault.amcvault"))).toEqual(readFileSync(join(away, ".amc/vault.amcvault")));
+  const ledger = openLedger(a, { readonly: true });
+  try { expect(ledger.getAllEvents().filter(event => event.meta_json.includes("BACKUP_RESTORED"))).toHaveLength(1); } finally { ledger.close(); }
+  expect(treeBytes(away)).toEqual(before);
+  // A folder that is still there keeps everything, and AMC says how the copy gets into its place.
+  const there = treeBytes(a), again = restore([["assphrase of this folder", DESK_PHRASE], ["Password of this copy", BACKUP_PASS], ["copied folder", FOLDER_PHRASE]], {}, a, "--force");
+  expect(again.said).toContain(`AMC put nothing back. ${a} is still there, and this computer saw newer records in it than the copy holds. Give that folder another name first`);
+  expect(again.status).toBe(1);
+  expect(treeBytes(a)).toEqual(there);
+}, 120_000);
+
+it("a copy from before a change of the passphrase stays out of its place on this computer, and AMC says why", async () => {
+  const { a, b, backup } = setup(), trust = workspaceKeyTrust(a);
+  changeVaultPassphrase(a, process.env.AMC_VAULT_PASSPHRASE!, "another-vault-passphrase");
+  closeAllSqlitePools();
+  const params = { workspace: b, backupFile: backup.outFile, toDir: a, passphrase: BACKUP_PASS, trust };
+  await expect(restoreBackup({ ...params, force: true })).rejects.toThrow(/keys of .* changed on this computer after this copy was made, .*To read the copy, type: amc backup open <copy>$/);
+  renameSync(a, `${a}-before`);
+  await expect(restoreBackup(params)).rejects.toThrow(/changed on this computer after this copy was made/);
+  expect(existsSync(a)).toBe(false);
+});
+
+it("without the passphrase of the copied folder a restore changes nothing and says what is missing", () => {
+  const { root, a, restore, nothingChanged } = lostFolder(), file = join(root, "desk.txt");
+  const stopped = restore([["assphrase of this folder", DESK_PHRASE], ["Password of this copy", BACKUP_PASS], ["copied folder", "not-the-passphrase"]]);
+  expect(stopped.said).toContain("AMC put nothing back. The copied folder stayed locked.");
+  expect(stopped).toMatchObject({ status: 1, asked: { length: 4 } });
+  nothingChanged();
+  writeFileSync(file, DESK_PHRASE, { mode: 0o600 });
+  const script = restore(null, { AMC_VAULT_PASSPHRASE_FILE: file, AMC_BACKUP_PASSPHRASE: BACKUP_PASS });
+  expect(script.said.trim()).toBe("AMC put nothing back. AMC_VAULT_PASSPHRASE_FILE does not open the copied folder, and nobody is at a terminal. "
+    + "Type the command in a terminal, or use a --workspace folder with the same passphrase as the copied one.");
+  expect(script.status).toBe(1);
+  nothingChanged();
+  expect(existsSync(a)).toBe(false);
+}, 120_000);
+
+it("one named passphrase for both folders is enough for a script", () => {
+  const { root, a, restore } = lostFolder(FOLDER_PHRASE), file = join(root, "both.txt");
+  writeFileSync(file, FOLDER_PHRASE, { mode: 0o600 });
+  const { said } = restore(null, { AMC_VAULT_PASSPHRASE_FILE: file, AMC_BACKUP_PASSPHRASE: BACKUP_PASS });
+  expect(said).toContain(a);
+  expect(existsSync(join(a, ".amc/vault.amcvault")), said).toBe(true);
+}, 120_000);
 
 it("amc backup restore asks for the owner of the workspace it names, also when it starts in another folder", () => {
   const { root, a, backup } = setup(), target = join(root, "c"), elsewhere = join(root, "elsewhere");

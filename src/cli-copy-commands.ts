@@ -17,7 +17,7 @@ import { keysetDeclared } from "./keys/keyset.js";
 import { previewBackup } from "./ops/backup/beforeUpdate.js";
 import { defaultChatVaultDeps } from "./setup/nativeChatVault.js";
 import { vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { vaultExists } from "./vault/vault.js";
+import { vaultExists, vaultOpensWith } from "./vault/vault.js";
 
 const out = (line: string): void => { console.log(escapeTerminalControls(line)); };
 const wrong = (line: string): void => { console.error(escapeTerminalControls(line)); process.exitCode = 1; };
@@ -39,7 +39,7 @@ export const placeOf = (file: string): string => {
 
 const LOCKED = "This folder is locked and nobody is at a terminal. Type the command in a terminal, or name a private file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
 /** AMC writes into its records what it does with a copy, and signs that with the key of this folder. */
-async function opensKey(workspace: string): Promise<boolean> {
+export async function opensKey(workspace: string): Promise<boolean> {
   try {
     await openKey(workspace, interactiveOperator({ workspace }).ok, () => { throw new AskRefusal(LOCKED); });
     return true;
@@ -48,6 +48,14 @@ async function opensKey(workspace: string): Promise<boolean> {
     wrong(error.message);
     return false;
   }
+}
+
+/** Why `amc backup restore` is no pass, and what the person can do in the folder that is there now. */
+export function restoredButOpen({ restoredTo, ledger }: { restoredTo: string; ledger: { status: string; older?: boolean } }): string {
+  if (ledger.older) return `This computer saw newer records in that folder than the copy holds.\nDid you bring back an older copy yourself? Then go to ${restoredTo} and type: amc session accept-head --reason "I brought back an older copy"`;
+  return `The restored copy's ledger is not verified (${ledger.status}), so the restore is not a pass. ${ledger.status === "monitor-key-not-pinned"
+    ? `Nobody confirmed the key of this folder on this computer. To do it, go to ${restoredTo} and type: amc trust pin-monitor`
+    : "Inspect it; a person who accepts it can rerun with --accept-ledger-failure."}`;
 }
 
 /** What a whole copy shows as well: a chat that was still open while AMC made the copy. */
@@ -102,23 +110,42 @@ export function readsBackupSource(path: string, workspace: string): boolean {
   return path === "backup preview" || path === "backup verify" || (path === "backup create" && !keysetDeclared(workspace));
 }
 
+/** A saved passphrase that opens the keys in `folder`, after an explicit yes, else what the person types. `place`: where the folder stands, or will stand. */
+async function phraseOf(folder: string, place: string, deps: ReturnType<typeof defaultChatVaultDeps>, use: string): Promise<string | null> {
+  const opens = (phrase: string) => deps.opensWith(folder, phrase);
+  const saved = deps.remembered(place);
+  const remembered = saved !== null && opens(saved);
+  const phrase = remembered ? saved : readContainedStream(folder, ".amc/local-vault-passphrase", (fd, stat) => {
+    if (process.platform !== "win32" && ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())) return null;
+    return boundedRead(fd, 4096).toString("utf8").trim();
+  });
+  if (!phrase || (!remembered && !opens(phrase))) return deps.ask(folder, opens);
+  const where = remembered ? "this computer" : ".amc/local-vault-passphrase";
+  const { useSaved } = await inquirer.prompt<{ useSaved: boolean }>([{ type: "confirm", name: "useSaved", default: false,
+    message: `Use the passphrase from ${where} to ${use}?` }]);
+  return useSaved ? phrase : null;
+}
+
 /** Older vaults have no machine keyset. A saved phrase may sign only this private copy, after an explicit yes. */
 async function earlierPhrase(workspace: string): Promise<string | null> {
   const deps = defaultChatVaultDeps("AMC signs this copy");
   if (!deps.operator(workspace)) return null;
-  const opens = (phrase: string) => deps.opensWith(workspace, phrase);
-  const saved = deps.remembered(workspace);
-  const remembered = saved !== null && opens(saved);
-  const phrase = remembered ? saved : readContainedStream(workspace, ".amc/local-vault-passphrase", (fd, stat) => {
-    if (process.platform !== "win32" && ((stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.())) return null;
-    return boundedRead(fd, 4096).toString("utf8").trim();
-  });
-  if (!phrase || (!remembered && !opens(phrase))) return deps.ask(workspace, opens);
-  const where = remembered ? "this computer" : ".amc/local-vault-passphrase";
-  const { useSaved } = await inquirer.prompt<{ useSaved: boolean }>([{ type: "confirm", name: "useSaved", default: false,
-    message: `Use the passphrase from ${where} to sign this copy?` }]);
-  return useSaved && deps.operator(workspace) ? phrase : null;
+  const phrase = await phraseOf(workspace, workspace, deps, "sign this copy");
+  return deps.operator(workspace) ? phrase : null;
 }
+
+/** For `amc backup restore`: the keys in the copy open with the passphrase that the copied folder had then, not with that of the folder in --workspace. */
+export const copiedPhrase = (workspace: string, toDir: string) => async (stage: string): Promise<string> => {
+  const given = vaultPassphraseFromEnv(), person = interactiveOperator({ workspace });
+  if (given !== null && vaultOpensWith(stage, given)) return given;
+  if (!person.ok) {
+    throw new Error(`AMC put nothing back. ${process.env.AMC_VAULT_PASSPHRASE ? "AMC_VAULT_PASSPHRASE" : "AMC_VAULT_PASSPHRASE_FILE"} does not open the copied folder, and nobody is at a terminal. `
+      + "Type the command in a terminal, or use a --workspace folder with the same passphrase as the copied one.");
+  }
+  const phrase = await phraseOf(stage, resolve(toDir), defaultChatVaultDeps("not the password of the copy", "the copied folder"), "open the copied folder");
+  if (phrase === null) throw new Error("AMC put nothing back. The copied folder stayed locked.");
+  return phrase;
+};
 
 async function create(opts: { workspace?: string; out?: string }): Promise<void> {
   const workspace = resolve(opts.workspace ?? process.cwd());

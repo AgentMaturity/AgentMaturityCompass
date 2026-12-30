@@ -14,7 +14,7 @@ import { transparencySealSigPath, appendTransparencyEntry, appendTransparencyEnt
 import { HEAD_ANCHOR_UNAVAILABLE } from "../../ledger/ledgerIssuanceVerdict.js";
 import { readContained, writeContained } from "../../utils/containedFs.js";
 import { captureManifestSources, checkBackupSources, collectFiles, copySelectedFiles, evidenceSnapshotSha, packageVersion } from "./backupInputs.js";
-import { isInfo, sealRestore } from "./sealRestore.js";
+import { isInfo, sealRestore, withCopiedKeys } from "./sealRestore.js";
 import { checkOfflineDestination, commitRestore, restoreStage } from "./restoreCommit.js";
 import { withRestoreLock, withWriterAdmission } from "../../lifecycle/restoreLock.js";
 import { snapshotSqliteFiles, withoutSqliteSidecars } from "./sqliteSnapshot.js";
@@ -663,6 +663,8 @@ export async function restoreBackup(params: {
   toDir: string;
   force?: boolean;
   passphrase?: string;
+  /** Finds the passphrase of the copied folder (withCopiedKeys). Without it only AMC_VAULT_PASSPHRASE opens the keys in the copy. */
+  phraseFor?: (stage: string) => Promise<string>;
   pubkeyPath?: string;
   /** The operator's pins for the backup's auditor key (P0-09); --allow-unpinned restores an integrity-only backup. */
   trust: TrustContext;
@@ -698,7 +700,7 @@ export async function restoreBackup(params: {
   if (verdictExitCode(verify.report) === 1 || !manifest || !files) throw new Error(`backup verify failed: ${untrustedReasons(verify.report).join("; ")}`);
   if (isWithin(target, realpathSync(operator))) throw new Error("restore operator workspace must not be inside the restore target");
   const existed = pathExists(target);
-  if (existed && !params.force) throw new Error(`restore target already exists: ${target} (use --force)`);
+  if (existed && !params.force) throw new Error(`restore target already exists: ${target}. Give that folder another name first, or replace its records with --force`);
 
   assertStorageAdmission(target);
   const admit = params.readingOnly ? withOwnScratch : withBackupDeletion; // Files to read only go into a new folder and replace nothing.
@@ -720,10 +722,8 @@ export async function restoreBackup(params: {
       if (protectedLedger && (!result.ledger.ok || result.warnings.some(warning => !isInfo(warning)))) throw new Error(`protected restore verification failed: ${result.warnings.join("; ")}`);
       return result;
     };
-    const { warnings, ledger, publishHead, copy, stagedEventHash } = params.readingOnly ? withEphemeralHighWater(scratch, check) : check();
-    if (existed && !ledger.ok) {
-      throw new Error(`Restore stopped before replacing the destination. Its evidence history could not be verified. ${ledger.errors.join(" ")}`);
-    }
+    const { warnings, ledger, publishHead, copy, stagedEventHash } = params.readingOnly ? withEphemeralHighWater(scratch, check) : await withCopiedKeys(stage, params.phraseFor, check);
+    if (existed && !ledger.ok) throw new Error(ledger.older ? `AMC put nothing back. ${target} is still there, and this computer saw newer records in it than the copy holds. Give that folder another name first, then type the command again. Its evidence history stays in it.` : `Restore stopped before replacing the destination. Its evidence history could not be verified. ${ledger.errors.join(" ")}`);
     const warnAfterCommit = (issue: string) => {
       warnings.push(issue);
       try { writeContained(target, ".amc/RESTORE_WARNING.txt", issue + "\n", 0o600, "create"); }

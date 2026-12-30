@@ -14,7 +14,7 @@
  * forward when every staged file is intact, else rolls back from `.amc/keys/rotations/gen-<N>/`, which holds the bytes
  * of every file the generation replaced; what the generation had written is kept in `gen-<N>/discarded/`, never deleted.
  */
-import { lstatSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { assertOwnerMode } from "../mode/mode.js";
@@ -178,7 +178,7 @@ export function keysetCommittedMark(workspace: string): { sequence: number; sha2
 /** Files every P1-08 key set comes with: one of them without keyset.json means the key set was removed. */
 const PURPOSE_FILES = [...LOCAL_PURPOSES.map(purpose => `.amc/keys/${purpose}.pub`), ".amc/keys/revocations.signed.json"];
 const adoptedKey = (workspace: string) => highWaterKey("keyset-adopted", workspaceScope(workspace));
-const warnedAdoptions = new Map<string, string>();
+const warnedAdoptions = new Map<string, { readonly workspace: string; readonly line: string }>();
 const adoptionNotes: string[] = [];
 
 /**
@@ -191,11 +191,12 @@ function adoptUnanchored(workspace: string, keyset: Keyset): void {
   if (hasEphemeralHighWater()) return;
   const note = `${workspaceScope(workspace)}#${keyset.generation}`;
   if (warnedAdoptions.has(note)) return;
-  // Printed when the process exits, after any verdict, so a verifier's first stderr line stays its verdict.
-  if (warnedAdoptions.size === 0) process.once("exit", () => { for (const line of warnedAdoptions.values()) console.warn(line); });
-  warnedAdoptions.set(note, `[amc] This computer accepted the keys in "${oneLineText(workspace, workspace.length)}" for the first time. `
+  // Printed when the process exits, after any verdict, so a verifier's first stderr line stays its verdict. A folder that is
+  // gone by then was a private one of AMC (a restore checks the copy there): nobody can look into it.
+  if (warnedAdoptions.size === 0) process.once("exit", () => { for (const { workspace: folder, line } of warnedAdoptions.values()) if (existsSync(folder)) console.warn(line); });
+  warnedAdoptions.set(note, { workspace, line: `[amc] This computer accepted the keys in "${oneLineText(workspace, workspace.length)}" for the first time. `
     + "Someone who can edit this folder could have replaced them. "
-    + "Run `amc keys list` here and in a copy you trust. Check that the keys match.");
+    + "Run `amc keys list` here and in a copy you trust. Check that the keys match." });
   adoptionNotes.push(`[amc] key set generation ${keyset.generation} of ${workspace} adopted unanchored (trust on first use): this machine never committed it, `
     + "so a workspace writer could have replaced it. Pin keys (a trust list, --pubkey, --expect-monitor) for a verdict that must not depend on it.");
 }
@@ -309,6 +310,10 @@ export function assertKeysetRestorable(target: string, incoming: string): void {
     if (next === null || next.generation > mark.sequence) {
       throw new AntiRollbackError(next === null ? "ROLLBACK_DETECTED" : "FORK_DETECTED", `${key}: this machine accepted generation ${mark.sequence} at ${target}; `
         + `the backup's key set ${next === null ? "is missing" : `generation ${next.generation} was never accepted here`}. Restore into a new directory`);
+    }
+    if (next.generation < mark.sequence) {
+      throw new AntiRollbackError("ROLLBACK_DETECTED", `the keys of ${target} changed on this computer after this copy was made, for example with amc vault passphrase. `
+        + "AMC does not put earlier keys back here. To read the copy, type: amc backup open <copy>");
     }
     compareHighWater(key, mark, next.generation, sha256Hex(canonicalize(next)));
   }

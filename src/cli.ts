@@ -257,7 +257,7 @@ import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js"
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
 import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
-import { placeOf, readsBackupSource, registerCopyCommands } from "./cli-copy-commands.js";
+import { copiedPhrase, opensKey, placeOf, readsBackupSource, registerCopyCommands, restoredButOpen } from "./cli-copy-commands.js";
 import { copyPassword } from "./cli/copyPassword.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
@@ -2177,13 +2177,13 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     process.exit(1);
   }
   const explicit = /^connect hooks (install|remove|status|health)$/.test(path) ? actionCommand.opts<{workspace?: string}>().workspace : undefined;
-  const commandRoot = explicit ?? (/^backup (create|preview)$/.test(path) ? resolve(actionCommand.opts<{ workspace?: string }>().workspace ?? process.cwd()) : process.cwd());
+  const commandRoot = explicit ?? (/^backup (create|preview|restore)$/.test(path) ? resolve(actionCommand.opts<{ workspace?: string }>().workspace ?? process.cwd()) : process.cwd());
   if (explicit !== undefined) {
     const { liveWorkspace } = await import("./adapters/watchChange.js");
     await liveWorkspace(explicit);
   }
   // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
-  if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
+  if (path.length > 0 && path !== "bootstrap") for (const root of path === "backup restore" ? [process.cwd(), commandRoot] : [commandRoot]) assertCommandAllowed(root, path);
   await beforeCommandUpdate(path, actionCommand);
   // `amc bring` alone only lists. What it starts, and what somebody types to say yes to skills or tool programs, signs that yes in this folder.
   const { json, ...options } = actionCommand.opts<Record<string, unknown>>(), begins = path === "chat" || process.env.AMC_BRING_GOES_ON === "1" || ((path === "mcp bring" || path === "mcp review") && json !== true)
@@ -9411,10 +9411,9 @@ withTrustFlags(backup
       console.error(chalk.red(`--accept-ledger-failure needs a person at a terminal, and ${operatorRefusalText(person)}. Run amc backup restore yourself in your own terminal.`));
       process.exit(1);
     }
+    if (!await opensKey(opts.workspace)) return;
     const restored = await backupRestoreCli({
-      workspace: opts.workspace,
-      backupFile: placeOf(file),
-      passphrase: await copyPassword(),
+      workspace: opts.workspace, backupFile: placeOf(file), passphrase: await copyPassword(), phraseFor: copiedPhrase(opts.workspace, opts.to),
       toDir: opts.to,
       inspectionSource: opts.inspectionSource,
       force: opts.force,
@@ -9423,7 +9422,7 @@ withTrustFlags(backup
     });
     const summary = restored.disposition === "recovered" ? chalk.green(`Backup restored to ${restored.restoredTo}`)
       : restored.disposition === "offline-copy" ? chalk.yellow(`Verified offline copy at ${restored.restoredTo}. Do not start this copy.`)
-      : chalk.yellow(`Backup files extracted to ${restored.restoredTo}. Keep this copy offline.`);
+      : chalk.yellow(restored.ledger.older ? `The folder is back in its place: ${restored.restoredTo}` : `Backup files extracted to ${restored.restoredTo}. Keep this copy offline.`);
     console.log(summary + (restored.replacedTo ? `\nThe replaced workspace files are kept in ${restored.replacedTo}` : ""));
     if (restored.outcomeEventHash) console.log(`Restore outcome in the operator ledger: ${restored.outcomeEventHash}`);
     if (restored.warnings.length > 0) {
@@ -9438,7 +9437,7 @@ withTrustFlags(backup
       process.exit(2);
     }
     if (!restored.ledger.ok && !opts.acceptLedgerFailure) {
-      console.error(chalk.red(`The restored copy's ledger is not verified (${restored.ledger.status}), so the restore is not a pass. Inspect it; a person who accepts it can rerun with --accept-ledger-failure.`));
+      console.error(chalk.red(restoredButOpen(restored)));
       process.exit(1);
     }
     exitIfUntrusted(restored.report);

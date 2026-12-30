@@ -39,7 +39,7 @@ Keep the passphrase for the folder's keys and the password for the copy. A scrip
 
 The copy keeps every record in its earlier format. AMC adds no entry to the older folder. The signed copy itself is the record. If copying fails, the folder stays unchanged. Check the message and try again with a new file outside the folder.
 
-Check the copy before choosing **Go on**. Use a separate, current workspace to run `amc backup restore` or `amc backup open`. Both keep the earlier records in their original format. A verified restore of those records gives you an **offline copy** and exits 2. Keep it offline. Use `open` for reading the files. The new AMC still asks before updating those records in a terminal. See [Scheduled recovery copies](#scheduled-recovery-copies) for the checks on the original path and the saved checkpoints.
+Check the copy before choosing **Go on**. Use a separate, current workspace to run `amc backup restore` or `amc backup open`. Both keep the earlier records in their original format. For a restore, save the number that `shasum -a 256 .amc/keys/monitor_ed25519.pub` shows in the older folder, and set `AMC_EXPECTED_MONITOR_FINGERPRINT` to it. The restore of those records then gives you an **offline copy** and exits 2. Without the number it exits 1. Keep the copy offline. Use `open` for reading the files. The new AMC still asks before updating those records in a terminal. See [Scheduled recovery copies](#scheduled-recovery-copies) for the checks on the original path and the saved checkpoints.
 
 ## Make a copy on the settings page
 
@@ -63,7 +63,7 @@ The page lists the newest five copies in that folder. **Try it** opens one with 
 
 **Open** checks the records in the new folder. If some do not fit together, it names the file that lists them and exits 1. The words of the chats stay locked, so AMC cannot check them there. It says whether it checked them when it made the copy.
 
-The words of chats in a copy are locked twice, with the password of the copy and with the passphrase of the workspace. Keep both. `amc vault passphrase` sets a passphrase that you know when AMC made one for you. To put a whole workspace back into its place, use `amc backup restore` as described under [Scheduled recovery copies](#scheduled-recovery-copies).
+The words of chats in a copy are locked twice, with the password of the copy and with the passphrase of the workspace. Keep both. `amc vault passphrase` sets a passphrase that you know when AMC made one for you. To put a whole workspace back into its place, see [Put a folder back into its place](#put-a-folder-back-into-its-place).
 
 A copy keeps the words that were there when it was made. When you delete the words of a chat later, or end a private chat, older copies still hold them. Delete those copies yourself.
 
@@ -104,6 +104,36 @@ With **Pro**, three more lines say how the records lie on the disk.
 With `--out` you choose where to save the checked copy. For an older folder, choose a new file outside that folder. Use `amc backup verify` to check it against a trusted signing key. This check also refuses a copy that predates the current rules.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
+
+## Put a folder back into its place
+
+A copy brings back what AMC keeps in a folder: chats, records, rules and keys. It does not hold the files of your project.
+
+Save these things outside the folder before you need them:
+
+- The copy and its password.
+- A passphrase for the keys of the folder that you know. AMC may have made one for you. `amc vault passphrase` sets your own. Make a new copy after that. On the same computer AMC does not put a copy with earlier keys back into its place.
+- The file `.amc/keys/auditor_ed25519.pub`. It shows who signed the copy.
+- The number that `shasum -a 256 .amc/keys/monitor_ed25519.pub` shows. It shows who wrote the records.
+- For another computer: the folder `~/.amc/control-checkpoints` with everything in it, also the hidden files. AMC compares the rules in the copy with it. Save it again after each change of your rules.
+
+To put the folder back:
+
+1. Stop AMC. When the old folder is still there, give it another name. Keep it until everything works.
+2. Go to another folder where you use AMC. AMC writes down there that you put a copy back. If you have none, run `amc init` in an empty folder.
+3. Type the command there. `--to` names the place where the folder was.
+
+   ```sh
+   amc backup restore ../my-folder.amcbackup --workspace . --to ../my-folder --pubkey ../auditor.pub
+   ```
+
+4. AMC asks for three things, and shows none of them: the passphrase of the folder you are in, the password of the copy, and the passphrase that the copied folder had when you made the copy. A passphrase that does not open the copied folder changes nothing.
+5. On the same computer AMC has seen newer records than the copy holds. The files are back, but the command exits 1, and AMC sends nothing to an AI from there. Go to the folder and say that you brought back the older copy yourself: `amc session accept-head --reason "I brought back an older copy"`.
+6. Copy the files of your project from the folder with the other name. `amc sessions list` shows your chats.
+
+On another computer, first put `control-checkpoints` into the folder `.amc` of your home folder there. The folder needs the same path as before. Set `AMC_EXPECTED_MONITOR_FINGERPRINT` to the number that you saved, or compare that number later with `amc trust pin-monitor` in the restored folder. Until you did one of the two, the command exits 1.
+
+A script is never asked. `AMC_VAULT_PASSPHRASE_FILE` names one passphrase, so the folder in `--workspace` needs the same one as the copied folder. When it does not fit, AMC changes nothing and says so.
 
 ## Scheduled recovery copies
 
