@@ -1866,7 +1866,6 @@
     {"id":"08964ff7f410aac53bfacc99725afd6379f7f70784698f041b1fc98f1a148535","file":"src/forecast/robustStats.ts","kind":"exports"},
     {"id":"36f289f7d48b3d28b42aa179bf60fe9b09e38248f69c5b2e1ced3558814c0930","file":"src/forecast/robustStats.ts","kind":"exports"},
     {"id":"f13cec4376c56f9a4844d02b5b51c21723132957e5cec0465c66cae3ccf12669","file":"src/gateway/requestFieldGuard.ts","kind":"types"},
-    {"id":"c5075e0c9472dabfb476e118b890e07bada7ef592df145b699987a3fccedf2f2","file":"src/gateway/upstreamAuth.ts","kind":"exports"},
     {"id":"9e17ea44db51ea9e27e12472c1ad5e1a985c2a3c8a049e2e3ace81cf600f5005","file":"src/governor/governorReport.ts","kind":"types"},
     {"id":"85c93e1577133dd4f754aa9e3ff0ceecf996a5264a83c69778f0f2dca6669230","file":"src/governor/policyCanaryMode.ts","kind":"exports"},
     {"id":"b2fb467946d0a2c968dcdf716e1e94641b6a2d3ee26a9d59982e4f2f9082671d","file":"src/governor/policyCanaryMode.ts","kind":"exports"},
