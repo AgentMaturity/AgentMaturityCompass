@@ -31,7 +31,10 @@ const io = vi.hoisted(() => ({
   allow: vi.fn(),
   keep: vi.fn(),
   forget: vi.fn(),
-  password: vi.fn()
+  password: vi.fn(),
+  renewable: vi.fn(),
+  newer: vi.fn(),
+  renew: vi.fn()
 }));
 vi.mock("../src/cli/ask/askRun.js", () => ({ openKey: io.open }));
 vi.mock("../src/cli/ask/askWords.js", () => ({ AskRefusal: class extends Error {} }));
@@ -63,6 +66,12 @@ vi.mock("../src/skills/skillFetch.js", () => ({
   refuseTaking: vi.fn(),
   skillCards: () => [],
   skillFolders: vi.fn()
+}));
+vi.mock("../src/skills/skillNewer.js", () => ({
+  skillsFromAddresses: io.renewable,
+  skillToRenew: (_folder: string, name: string, version = "") => ({ entry: { card: { name } }, source: { host: "example.org", url: "fixture", commit: version }, pick: [] }),
+  lookAtNewer: io.newer,
+  planNewer: io.renew
 }));
 vi.mock("../src/skills/skillGive.js", () => ({
   packSkill: () => ({ file: "sample.zip", bytes: Buffer.from("sample"), warnings: ["inspect"], row: { auditType: "save", payload: {} } })
@@ -306,7 +315,12 @@ test("skill previews require a separate decision for taking only the chosen file
   expect(preview).toContain(`Version ${version}, made on 2026-12-22`);
   expect(preview).toContain("Say which ones");
   await expect(run("skills", "get", "source", "bad")).rejects.toThrow("Nothing was changed");
+  io.look.mockReturnValueOnce({ version, date: "", skills: [], more: 0 });
+  await expect(run("skills", "get", "source")).rejects.toThrow("There is nothing in it that AMC can take.");
   expect(io.plan).not.toHaveBeenCalled();
+  io.plan.mockReturnValueOnce({ taken: [], left: [{ name: "one", why: "Already here." }] });
+  await expect(run("skills", "get", "source", "one")).rejects.toThrow("one stays there. Already here.");
+  expect(io.apply).not.toHaveBeenCalled();
   io.plan.mockReturnValue({
     taken: [{ name: "one", notes: [], step: { row: { auditType: "take", payload: {} }, run: io.apply } }],
     left: []
@@ -315,6 +329,35 @@ test("skill previews require a separate decision for taking only the chosen file
   expect(io.plan).toHaveBeenCalledWith({}, expect.objectContaining({ folder: "sub", commit: version }), ["one"], root);
   expect(io.ask.mock.calls.at(-1)?.[1]).toBe("take");
   expect(io.audit).toHaveBeenLastCalledWith(expect.objectContaining({ auditType: "take", payload: { by: "terminal", username: null } }));
+  expect(io.apply).toHaveBeenCalledOnce();
+});
+
+test("a newer skill shows what is different and comes only after a second yes", async () => {
+  io.fetch.mockImplementation((_: unknown, _home: string, _folder: string, read: (f: unknown) => unknown) => read({}));
+  io.renewable.mockReturnValueOnce([]).mockReturnValue(["gone", "one", "same"]);
+  await expect(run("skills", "update")).rejects.toThrow("Take one with: amc skills get");
+  io.ask.mockResolvedValueOnce("blocked");
+  await expect(run("skills", "update")).rejects.toThrow("blocked");
+  expect(io.fetch).not.toHaveBeenCalled();
+  const version = "b".repeat(40), newer = { version, date: "2026-12-22T08:30:00.000Z", digest: "seen", text: "--- here\n+++ there\n-old\n+new", notes: ["It holds a program."],
+    changed: [{ path: "SKILL.md", how: "changed" }, { path: "more.md", how: "new" }, { path: "old.md", how: "gone" }] };
+  io.newer.mockImplementation(({ entry }: { entry: { card: { name: string } } }) => {
+    if (entry.card.name === "gone") throw new Error("The address has no such skill any more.");
+    return entry.card.name === "same" ? { ...newer, digest: null } : newer;
+  });
+  io.renew.mockReturnValue({ step: { row: { auditType: "renew", payload: {} }, run: io.apply } });
+  io.ask.mockResolvedValueOnce(null).mockResolvedValueOnce("blocked");
+  await expect(run("skills", "update", "one")).rejects.toThrow("blocked");
+  expect(io.renew).not.toHaveBeenCalled();
+  const said = await run("skills", "update", "one");
+  for (const part of ["one: version bbbbbbbbbbbb, made on 2026-12-22", "changed  SKILL.md", "new      more.md", "gone     old.md", "-old\n", "+new\n", "It holds a program.", "waits for your reading"]) expect(said).toContain(part);
+  expect(io.ask.mock.calls.slice(-2).map(call => call[1])).toEqual(["look", "take"]);
+  expect(io.renew).toHaveBeenCalledWith(expect.objectContaining({ source: expect.objectContaining({ commit: version }) }), {}, "seen");
+  expect(io.audit).toHaveBeenLastCalledWith(expect.objectContaining({ auditType: "renew", payload: { by: "terminal", username: null } }));
+  // One skill that cannot be renewed does not hold up the others.
+  io.renew.mockImplementationOnce(() => { throw new Error("Other files came the second time."); });
+  await expect(run("skills", "update")).rejects.toThrow("gone: The address has no such skill any more.\none: Other files came the second time.");
+  expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("same: you have the newest version.");
   expect(io.apply).toHaveBeenCalledOnce();
 });
 
