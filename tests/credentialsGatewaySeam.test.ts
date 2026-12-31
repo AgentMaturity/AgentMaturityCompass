@@ -12,6 +12,7 @@ import { credentialRef } from "../src/credentials/credentialRef.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import {
   applyUpstreamAuth,
+  envCredentialResolver,
   missingUpstreamAuthRefs,
   seamCredentialResolver,
   upstreamCredentials
@@ -292,6 +293,17 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
  */
 describe("upstream credential resolution rules", () => {
   const authBearer = { type: "bearer_env", env: REF_NAME } as const;
+
+  it("reads the current environment for a named header and a query parameter", () => {
+    const resolve = envCredentialResolver(), headers: Record<string, string> = {};
+    const url = new URL("http://127.0.0.1/v1?key=old");
+    vi.stubEnv(REF_NAME, TOKEN_BEFORE);
+    expect(applyUpstreamAuth(url, headers, { type: "header_env", header: "X-Api-Key", env: REF_NAME }, resolve)).toEqual({ ok: true });
+    expect(headers).toEqual({ "x-api-key": TOKEN_BEFORE });
+    vi.stubEnv(REF_NAME, TOKEN_AFTER);
+    expect(applyUpstreamAuth(url, headers, { type: "query_env", param: "key", env: REF_NAME }, resolve)).toEqual({ ok: true });
+    expect(url.searchParams.getAll("key")).toEqual([TOKEN_AFTER]);
+  });
 
   it("treats a blank environment value as absent rather than as a credential", () => {
     const credentials = new LocalCredentialsService({

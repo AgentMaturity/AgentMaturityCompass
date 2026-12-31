@@ -7,6 +7,7 @@ import { nativeMcpSignIns } from "../src/setup/nativeMcpConfig.js";
 import { nativeMcpOAuthGrantRef } from "../src/mcp/oauth/tokenStore.js";
 import { openCredentialDocument } from "../src/credentials/credentialsVault.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
+import { asStored } from "../src/credentials/keyProgram.js";
 import { EmptyCredentialValueError, ShadowedWriteError } from "../src/credentials/credentialsErrors.js";
 import { CredentialsFileParseError } from "../src/credentials/credentialsStoreErrors.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
@@ -128,6 +129,15 @@ describe("credentials store — precedence, rotation and the write path", () => 
       await expect(store.load(issuer, resource)).rejects.toThrow(/folder where your AIs work/);
       expect(() => statSync(marker)).toThrow(/ENOENT/);
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("reserves the store key name and refuses a pasted password program as a key", async () => {
+    const service = open(), reserved = credentialRef("AMC_CREDENTIALS_STORE_KEY");
+    await expect(service.set(reserved, "fixture")).rejects.toThrow(/reserved/);
+    await expect(service.unset(reserved)).rejects.toThrow(/reserved/);
+    const text = asStored({ from: "own", argv: ["/bin/echo", "fixture"] });
+    await expect(service.set(KEY, ` ${text}\n`)).rejects.toThrow("This is not a key.");
+    expect(() => statSync(file)).toThrow(/ENOENT/);
   });
 
   it("keeps password store names out of all layers and lets a person remove a saved entry", async () => {
