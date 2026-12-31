@@ -14,6 +14,8 @@ import { verifyHexDigestAny } from "../crypto/keys.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
+import { verifyEvidencePayload } from "../ledger/retentionVerification.js";
+import { vaultStatus } from "../vault/vault.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -111,6 +113,17 @@ export function startRefusalFinding(error: unknown): string | undefined {
 
 const KEYS_CLOSED_NEXT_STEP = "Type the command yourself in a terminal: AMC then opens the keys of this folder, or asks for the passphrase. "
   + "For a script, name a file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
+
+export const closedKeysAdvice = (): string => `${KEYS_CLOSED_FINDING} ${KEYS_CLOSED_NEXT_STEP}`;
+
+/** After a failed read, use the verifier's distinction between a closed key and a missing or changed file. */
+export function closedRecordWords(workspace: string, rows: readonly EvidenceEvent[]): string | null {
+  const { exists, unlocked } = vaultStatus(workspace);
+  if (!rows.length || !exists || unlocked || process.env.AMC_VAULT_PASSPHRASE) return null;
+  const faults: string[] = [], closed: string[] = [];
+  for (const row of rows) verifyEvidencePayload(row, workspace, faults, undefined, undefined, closed, true);
+  return closed.length === rows.length && !faults.length ? closedKeysAdvice() : null;
+}
 
 /** The AMC home trust list stops every session start until it is renewed; damaged evidence is not the cause. */
 export const TRUST_LIST_NEXT_STEP = "AMC starts no chat on this computer until its list of trusted keys (<AMC home>/trust/amc-trust-list.json) is good again. "

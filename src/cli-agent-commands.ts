@@ -90,7 +90,7 @@ import {
   activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectOption, commandLimitsOf, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withReasoningAndRouteOptions,
   type AgentLoopCliIo, type RunOptions
 } from "./cli-agent-options.js";
-import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
+import { readHeadlessPrompt, RUN_EXIT_CODES, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
 import { collectMcp, prepareMcpPromptForRun, reportMcpPromptRefused, withMcpPromptRunOptions, withoutMcp } from "./cli/nativeMcpPromptOptions.js";
 import type { ContextPlugin } from "./prompt/context/contextTypes.js"; import { USUAL_IDENTITY } from "./prompt/promptTemplates.js";
 import type { ShadowRun } from "./cli/agentShadowRun.js";
@@ -267,7 +267,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // SH-SANDBOX-07: before anything the workspace signed is read (presets, extensions, skills, the tools policy).
       const trust = admitWorkspaceTrust(io, opts, process.cwd());
       if (trust === undefined) return;
-      await (await import("./cli-session-list-commands.js")).openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true, true);
+      if (await (await import("./cli-session-list-commands.js")).openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true, true) === "cancelled") return io.exit?.(RUN_EXIT_CODES.cancelled);
       // Verify the signed preset before applying invocation flags.
       const explicitCompositionOptions = explicitPresetCompositionOptions(command);
       const explicitGate = opts.approveTools !== undefined;

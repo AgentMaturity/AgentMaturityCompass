@@ -9,6 +9,8 @@ import { extname, isAbsolute, resolve } from "node:path";
 import { runErasureRefusal, runErasureStatusName, verifyAgentRun } from "../agent/runReport.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
+import { closedKeysAdvice, closedRecordWords } from "../session/startRefusal.js";
+import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -107,7 +109,22 @@ async function sessionRecord(workspace: string, sessionId: string): Promise<Reso
   if (erasure !== undefined) {
     throw new HarnessCliError(`Session ${sessionId} reads as ${runErasureStatusName(report)}, not verified: ${erasure} Its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
   }
-  if (!report.integrityOk) throw new HarnessCliError(`Session ${sessionId} does not verify, so its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
+  if (!report.integrityOk) {
+    if (!report.unsignedRowIds.length && !report.sessionChainErrors.length && report.ledgerErrors.length) {
+      const failed = new Set(report.ledgerErrors.filter(line => line !== KEYS_CLOSED_FINDING));
+      if (!failed.size) throw new HarnessCliError(closedKeysAdvice(), 3);
+      // The verifier checks the whole ledger. A different session can have a file that does not match.
+      if ([...failed].every(line => /^Event \S+ payload authentication failed$/.test(line))) {
+        const ledger = openLedger(workspace, { readonly: true });
+        try {
+          const rows = ledger.getAllEvents().filter(event => failed.has(`Event ${event.id} payload authentication failed`));
+          const closed = rows.length === failed.size && closedRecordWords(workspace, rows);
+          if (closed) throw new HarnessCliError(closed, 3);
+        } finally { ledger.close(); }
+      }
+    }
+    throw new HarnessCliError(`Session ${sessionId} does not verify, so its harness record is not used. Check it with: amc agent-loop verify ${sessionId}`);
+  }
   if (report.payloadsNotEvaluated?.length) {
     throw new HarnessCliError(`Session ${sessionId} is not evaluated, so not verified: ${report.payloadsNotEvaluated.length} payload(s) could not be read (the vault holding their key is locked). Its harness record is not used. Unlock the vault and check it with: amc agent-loop verify ${sessionId}`, 3);
   }

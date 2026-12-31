@@ -27,6 +27,7 @@ import { SessionService } from "../session/sessionService.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { closedRecordWords } from "../session/startRefusal.js";
 import { parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { amcVersion } from "../version.js";
@@ -220,6 +221,10 @@ function stageRows(workspace: string, sessionId: string): { rows: StageRow[]; ha
     const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
     if (meta.kind !== "improvement/stage" || row.event_type !== "audit") return [];
     const payload = readEventPayload(workspace, row);
+    if (payload.status === "missing") {
+      const closed = closedRecordWords(workspace, [row]);
+      if (closed) throw new Error(closed);
+    }
     if (payload.status !== "ok" || sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error("a journal stage payload does not verify");
     return [{ meta, value: parseCanonicalJson(payload.bytes) as Record<string, unknown> }];
   });

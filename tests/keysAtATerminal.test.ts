@@ -14,6 +14,7 @@ import { loadEvalSuite } from "../src/eval/suiteLoader.js";
 import { ledgerDekPath } from "../src/ledger/encryption/dataKeys.js";
 import { destinationRegistryPath } from "../src/residency/destinationRegistry.js";
 import { legalHoldRegistryRoot } from "../src/residency/legalHoldRegistry.js";
+import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { blobCurrentKeyPath } from "../src/storage/blobs/blobKeys.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -66,11 +67,42 @@ test("nobody is asked without a terminal or under an agent, and nothing is opene
   }
 }, 120_000);
 
+test("one Ctrl+C at the passphrase stops an agent run", async () => {
+  const { output, code } = await typed("own", `agent-loop run hello --provider stub --model ${STUB_PROVIDER_MODEL}`, [{ waitFor: WORDS_QUESTION, send: "\u0003" }]);
+  expect(output).not.toContain(QUESTION.own);
+  expect(output).not.toContain("agent-loop verify");
+  expect(code).toBe(3);
+}, 180_000);
+
+function checkClosed(words: string, more?: NodeJS.ProcessEnv): void {
+  const { status, stderr } = spawnSync(process.execPath, [cli, ...words.split(" ")], { cwd: folder("own"), encoding: "utf8", input: "", env: shell(more) });
+  expect.soft(stderr, words).toContain("The keys of this folder are closed");
+  expect.soft(stderr, words).toContain("AMC_VAULT_PASSPHRASE_FILE");
+  expect.soft(stderr, words).not.toMatch(/TAMPERED|does not verify|does not match its evidence/);
+  expect.soft(status, words).toBe(words.startsWith("harness") ? 3 : 1);
+}
+
 test("a folder without words has nothing to open, so only the command that signs asks", async () => {
   expect([blobCurrentKeyPath(folder("own")), ledgerDekPath(folder("own"))].filter(existsSync)).toEqual([]);
   for (const words of ["verify", "session verify", "told", "sessions list"]) expect((await typed("own", words, [])).output, words).not.toContain(WORDS_QUESTION);
   const { output } = await typed("own", `agent-loop run hello --provider stub --model ${STUB_PROVIDER_MODEL}`, [{ waitFor: WORDS_QUESTION, send: `${OWN}\r` }]);
   expect(output).toContain("agent-loop verify");
+  const id = /agent-loop verify ([0-9a-f-]{36})/.exec(output)?.[1] ?? "";
+  checkClosed(`harness verify ${id}`);
+  const next = await typed("own", `agent-loop run again --provider stub --model ${STUB_PROVIDER_MODEL}`, [{ waitFor: WORDS_QUESTION, send: `${OWN}\r` }]);
+  const second = /agent-loop verify ([0-9a-f-]{36})/.exec(next.output)?.[1] ?? "";
+  checkClosed(`harness verify ${second}`);
+  // A second, different file in place of a signed one must still stop the check as a mismatch.
+  const paths = readNativeSessionEvents(folder("own"), id).flatMap(row => row.payload_path ? [join(folder("own"), row.payload_path)] : []);
+  const last = paths[paths.length - 1]!, saved = readFileSync(last);
+  try {
+    writeFileSync(last, readFileSync(paths[0]!));
+    for (const session of [id, second]) {
+      const result = spawnSync(process.execPath, [cli, "harness", "verify", session], { cwd: folder("own"), encoding: "utf8", input: "", env: shell() });
+      expect(result.stderr).toContain("does not verify");
+      expect(result.status).toBe(1);
+    }
+  } finally { writeFileSync(last, saved); }
   expect((await typed("own", "verify", [], { AMC_NO_SIGN: "1" })).output, "unsigned mode opens no words").not.toContain(WORDS_QUESTION);
 }, 180_000);
 
@@ -141,6 +173,10 @@ test("a loop that is measured, shown and exported opens the keys each time", asy
     const { code, output } = await typed("own", words, [asks], pinned);
     expect(output, words).toContain(done);
     expect(code, words).toBe(0);
+    if (words === "evolve show try") {
+      checkClosed(words, pinned);
+      checkClosed("evolve export try", pinned);
+    }
   }
   // What a reviewer sees of a proposal stands in no locked record.
   const review = await typed("own", "evolve show try --approval none", []);
