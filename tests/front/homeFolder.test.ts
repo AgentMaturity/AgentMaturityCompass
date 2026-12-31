@@ -67,6 +67,16 @@ test("bare amc without a person at a terminal makes no folder in the home", () =
   expect(existsSync(join(root, "AMC"))).toBe(false);
 }, 120000);
 
+test.each(["--yes", "init"])("amc %s asks for a work folder before setting up any records at home", command => {
+  const root = home();
+  const env = { PATH: process.env.PATH, HOME: root, AMC_HOME: join(root, ".config/amc"), AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" };
+  const result = spawnSync(process.execPath, [resolve("dist/cli.js"), command], { cwd: root, env, input: "", encoding: "utf8" });
+  expect(result.status, result.stderr).toBe(1);
+  expect(result.stderr).toContain("your home folder. Go to a folder that you work in, and type the same there.");
+  expect(result.stderr).not.toMatch(/residency|checkpoint/i);
+  expect(existsSync(join(root, ".amc"))).toBe(false);
+}, 120000);
+
 test("the folder of the example is known again, and a real workspace comes first", () => {
   const root = home(), path = join(root, "AMC"), other = join(root, "AMC-workspace");
   mkdirSync(join(path, ".amc/studio-demo-host"), { recursive: true });
