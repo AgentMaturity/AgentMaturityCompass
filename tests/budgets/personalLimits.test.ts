@@ -81,13 +81,16 @@ test("the monthly stop includes this chat and its helpers, respects a lower stop
   budget.report.mockReturnValue({ buckets: [{ key: "s", cost: cost(1) }, { key: "helper", cost: cost(2) }] });
   budget.project.mockReturnValue(cost(1));
   expect(monthPercent("w", person)).toBe(30);
-  expect(monthLine("w", person)).toContain("3.00 of 10");
+  expect(monthLine("w", person)).toContain("3.00 of 10 dollars used");
   expect(monthStop("w", person, ai, null)).toBe(7);
   expect(chatMonthStop("w", chat)).toBe(8);
   expect(withMonth(["max-cost-usd:2"], 8)).toContain("max-cost-usd:2");
   expect(() => assertMonthHas("w", person, ai.provider, 8)).toThrow(/800 cents/);
   budget.limit.mockReturnValue(3);
   expect(() => assertChatMonth("w", chat)).toThrow(/reached your limit/);
+  budget.limit.mockReturnValue(1);
+  expect(monthLine("w", person)).toContain("3.00 of 1 dollar used");
+  expect(() => assertChatMonth("w", chat)).toThrow("You reached your limit of 1 dollar for");
   expect(() => assertMonth("w", person, "stub")).not.toThrow();
   budget.report.mockReturnValue({ buckets: [{ key: "s", cost: { status: "invalid" } }] });
   expect(personMonth("w", person)).toBeNull();

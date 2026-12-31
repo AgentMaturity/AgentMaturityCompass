@@ -312,8 +312,8 @@ describe("amc chat", () => {
       expect(stopsOf(typed)).toEqual([["max-cost-usd:3", ...others]]);
     }, 60_000);
 
-    test("the named copy goes on without the limits of the chat, also when its steps have to stay behind", async () => {
-      seedChat(at.project, "steps", "What is in it?", "A list.", { ...HAIKU, result: "milk", settings: { ...HAIKU, stop: "max-cost-usd:1" } });
+    test.each(["1", "1.00"])("the named copy goes on without the %s dollar limit, also when its steps have to stay behind", async usd => {
+      seedChat(at.project, "steps", "What is in it?", "A list.", { ...HAIKU, result: "milk", settings: { ...HAIKU, stop: `max-cost-usd:${usd}` } });
       const cloud = { provider: "ollama", model: "big:120b-cloud", tools: "none" }, asked = await start({ session: "steps" }, cloud, "One");
       expect(asked.runs).toEqual([]);
       expect(asked.problems[0]).toMatch(/^AMC knows no price for this AI, so it cannot keep your limit of 1 dollar\. .+\n {2}amc chat --fork-from steps --ai ollama\/big:120b-cloud /);

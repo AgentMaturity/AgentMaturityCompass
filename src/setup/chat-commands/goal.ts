@@ -92,7 +92,7 @@ export function lastGoal(workspace: string, agentId: string): LastGoal | null {
 const SAME_FAILURE = "the checks failed in the same way three times";
 /** The record keeps the words of the program. A person reads these. */
 const plain = (reason: string): string => reason
-  .replace(/^the limit max-cost-usd:([\d.]+)(.*) was reached$/, (_, usd: string, unknown: string) => /no known cost/.test(unknown) ? "AMC does not know what one request cost, so it cannot hold your limit in dollars" : `your limit of ${usd} dollars is reached`)
+  .replace(/^the limit (max-cost-usd:[\d.]+)(.*) was reached$/, (_, stop: string, unknown: string) => /no known cost/.test(unknown) ? "AMC does not know what one request cost, so it cannot hold your limit in dollars" : `your limit of ${stopsInWords([stop]).chat} is reached`)
   .replace(/^the limit max-tokens:(\d+)(.*) was reached$/, (_, tokens: string, unknown: string) => /usage/.test(unknown) ? "the AI did not say how many tokens it used, so AMC cannot hold your limit" : `your limit of ${tokens} tokens is reached`)
   .replace("(execution-denied)", "because a rule or a person did not allow it").replace("(day-limit)", "because this workspace reached its limit for today. An owner can change it in House rules").replace(SAME_FAILURE_REASON, SAME_FAILURE)
   .replace(/^child turn did not complete \((.*)\)$/, (_, end: string) => end === "max_steps" ? "the AI reached the number of steps that it may take in one round"
@@ -114,8 +114,8 @@ function whoSaysYes({ workspace, own }: ChatCommandView, paper: boolean, checks:
 }
 /** A limit in dollars that AMC could not hold: the goal would end after the first request. */
 function noPrice({ provider, model, switches }: ChatCommandView): string | null {
-  const dollars = switches().map(one => /^max-cost-usd:([\d.]+)$/.exec(one)?.[1]).find(Boolean);
-  return dollars === undefined || knowsPrice({ provider, model: model ?? "" }) ? null : `AMC knows no price for this AI, so it cannot keep the limit of ${dollars} dollars. Nothing was started. Choose another AI with /model, or start the chat without that limit.`;
+  const stop = switches().find(one => /^max-cost-usd:[\d.]+$/.test(one));
+  return stop === undefined || knowsPrice({ provider, model: model ?? "" }) ? null : `AMC knows no price for this AI, so it cannot keep the limit of ${stopsInWords([stop]).chat}. Nothing was started. Choose another AI with /model, or start the chat without that limit.`;
 }
 /** The checks can pass without any work. Then they say nothing about the goal. */
 const UNCHANGED = "The AI changed nothing.";

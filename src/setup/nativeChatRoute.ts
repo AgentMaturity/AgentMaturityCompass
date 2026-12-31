@@ -13,6 +13,7 @@ import { mcpWordsInChat } from "../mcp/mcpNeeds.js";
 import { McpKeptOff, mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { chatApprovalMode, chatCommandLimits, chatDefaults, chatHelpers, chatRoom, chatSummary, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
+import { stopsInWords } from "./nativeChatScope.js";
 import { renderNativeGuideCommand, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import type { NativeChatOptions } from "./nativeChatOptions.js";
 import { costsNothing } from "./starterWords.js";
@@ -140,7 +141,7 @@ function limitsThatCount(input: ChatRouteInput, stop: readonly string[] | undefi
   const { workspace, options, guide, own, before } = input, provider = guide.provider!, model = guide.model!, open = openChats.has(input.explicitApproval);
   const id = options.session ?? (before === undefined ? options.forkFrom : before.id), dollars = stop?.find(inDollars) ?? (id ? before?.stops?.find(inDollars) : undefined);
   if (dollars === undefined || knowsPrice({ provider, model }) || (!open && (!id || own?.stop?.some(inDollars)))) return { stop, stops: stop };
-  const usd = dollars.slice(dollars.indexOf(":") + 1), limit = `your limit of ${usd} dollar${usd === "1" ? "" : "s"}`, others = stop?.filter(one => !inDollars(one)) ?? [];
+  const limit = `your limit of ${stopsInWords([dollars]).chat}`, others = stop?.filter(one => !inDollars(one)) ?? [];
   const free = provider === "stub" ? "Made-up answers cost nothing" : costsNothing(workspace, { provider, model, guide }) ? "This AI runs on this computer and costs nothing" : null;
   if (free !== null) return { stop: others, stops: [dollars, ...others], note: `${free}, so ${limit} does not count here.` };
   if (!id || options.session !== undefined) return { stop, stops: stop };

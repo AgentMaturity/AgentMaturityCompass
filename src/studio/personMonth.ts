@@ -31,7 +31,7 @@ export interface PersonMonth {
 
 interface Ai { readonly provider: string; readonly model: string | null }
 const monthStart = (now: number): number => { const day = new Date(now); return new Date(day.getFullYear(), day.getMonth(), 1).getTime(); };
-const dollars = (usd: number): string => Number.isInteger(usd) ? String(usd) : usd.toFixed(2);
+const dollars = (usd: number): string => usd === 1 ? "1 dollar" : `${Number.isInteger(usd) ? usd : usd.toFixed(2)} dollars`;
 
 /** What the person wants to spend in a month at most, or null. */
 const monthLimit = (person: string | null, workspace: string): number | null =>
@@ -75,7 +75,7 @@ export function monthPercent(workspace: string, person: string | null): number |
 
 function monthUsedUp(limit: number, now: number): string {
   const name = (at: Date): string => at.toLocaleString("en-GB", { month: "long" }), day = new Date(now);
-  return `You reached your limit of ${dollars(limit)} dollars for ${name(day)}. It starts again on 1 ${name(new Date(day.getFullYear(), day.getMonth() + 1, 1))}, or change it in Settings.`;
+  return `You reached your limit of ${dollars(limit)} for ${name(day)}. It starts again on 1 ${name(new Date(day.getFullYear(), day.getMonth() + 1, 1))}, or change it in Settings.`;
 }
 const MONTH_UNCOUNTED = "AMC could not count what you used this month, so it cannot hold your limit and did not send your message. Take the limit away in Settings to go on.";
 
@@ -146,7 +146,7 @@ export function monthLine(workspace: string, person: string | null, ai?: Ai): st
   if (limit === null) return null;
   const month = personMonth(workspace, person!);
   if (month === null) return "Your limit for a month: AMC could not count this month.";
-  return `Your limit for a month: ${month.estimated > 0 ? "about " : ""}${month.usd.toFixed(2)} of ${dollars(limit)} dollars used since ${new Date(month.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.${
+  return `Your limit for a month: ${month.estimated > 0 ? "about " : ""}${month.usd.toFixed(2)} of ${dollars(limit)} used since ${new Date(month.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.${
     month.uncounted > 0 ? ` ${month.uncounted} requests have no known price and are not in it.` : ""}${
     ai && !UNPAID_PROVIDERS.has(ai.provider) && !knowsPrice(ai) ? " AMC does not know what this AI costs, so it cannot count it." : ""}`;
 }

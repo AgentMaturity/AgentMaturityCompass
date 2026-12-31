@@ -107,7 +107,13 @@ test("the terminal signs a proposed check and carries just the corrected files a
   expect(said).toContain("The goal is reached after 2 rounds.");
 });
 
-test.each([["max-cost-usd:5", "5 dollars"], ["max-tokens:5000", "5000 tokens"]])("the terminal explains a goal stopped by %s", async (limit, words) => {
+test("a one-dollar goal needs an AI with a known price", async () => {
+  const { problems, runs } = await chat(["/goal check it"], { model: "claude-without-a-price", stop: ["max-cost-usd:1.00"] });
+  expect(problems[0]).toContain("cannot keep the limit of 1 dollar.");
+  expect(runs).toEqual([]);
+});
+
+test.each([["max-cost-usd:1", "1 dollar"], ["max-cost-usd:5", "5 dollars"], ["max-tokens:5000", "5000 tokens"]])("the terminal explains a goal stopped by %s", async (limit, words) => {
   amcPrints(args => !args.includes("--goal-rounds") ? undefined : JSON.stringify({ sessionId: "limited-goal",
     goalRounds: { rounds: 1, stoppedBy: "limit", reason: `the limit ${limit} was reached`, completionVerified: false } }));
   const { said } = await chat(["/goal check it", ""]);
