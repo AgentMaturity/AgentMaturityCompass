@@ -7,7 +7,7 @@ import type Database from "better-sqlite3";
 import { hasTable, schemaIsCurrent } from "../ledger/ledgerSchema.js";
 import { containedExists, readContainedOrNull, readContainedStream, recordDirectory } from "../utils/containedFs.js";
 
-export const updateMessage = "AMC will update how this folder keeps its records. The earlier AMC cannot open the updated folder. Make a copy first.";
+export const updateMessage = "AMC will update how this folder keeps its records. The earlier AMC cannot open the updated folder. Make a copy first. Save the public key .amc/keys/auditor_ed25519.pub outside this folder so you can check who signed the copy.";
 export const updateMark = ".amc/records-and-chats-v1";
 const store = ".amc/evidence.sqlite";
 

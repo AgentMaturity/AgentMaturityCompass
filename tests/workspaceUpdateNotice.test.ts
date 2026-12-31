@@ -12,7 +12,7 @@ import { probeUpdate, updateMark } from "../src/setup/updateProbe.js";
 import { expect, test } from "vitest";
 import { runMigrations } from "../src/ledger/ledgerSchema.js";
 
-const message = "AMC will update how this folder keeps its records. The earlier AMC cannot open the updated folder. Make a copy first.";
+const message = "AMC will update how this folder keeps its records. The earlier AMC cannot open the updated folder. Make a copy first. Save the public key .amc/keys/auditor_ed25519.pub outside this folder so you can check who signed the copy.";
 const cli = resolve("dist/amc.js");
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), "notice-"));
