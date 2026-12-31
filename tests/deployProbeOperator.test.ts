@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { test, expect } from "vitest";
 import { addUser, listVerifiedUsers, revokeUser } from "../src/auth/authApi.js";
@@ -79,3 +80,16 @@ test("the deployment rehearsal removes its operator when only the owner will sta
     expect(users.filter(user => user.status === "ACTIVE").map(user => user.roles)).toEqual([["OWNER"]]);
   } finally { await f.close(); }
 }, 90000);
+
+test("the rollback check removes its operator in an image with an earlier AMC too", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-earlier-"))), username = "amc-probe-" + randomBytes(12).toString("hex"), done = join(dir, "done");
+  try {
+    // The earlier command has no question, and it refuses an option that it does not know.
+    writeFileSync(join(dir, "amc"), `#!/bin/sh\nfor word; do [ "$word" = --yes ] && exit 1; done\necho "$*" >> "${done}"\n`, { mode: 0o700 });
+    const revoke = spawnSync(process.execPath, [resolve("scripts/deploy/probe-operator.mjs"), "revoke", username], {
+      cwd: dir, env: { ...process.env, PATH: dir + ":" + process.env.PATH, AMC_WORKSPACE_DIR: dir }
+    });
+    expect(revoke.status).toBe(0);
+    expect(readFileSync(done, "utf8")).toBe(`user revoke ${username}\n`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

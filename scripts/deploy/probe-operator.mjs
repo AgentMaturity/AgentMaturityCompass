@@ -29,7 +29,8 @@ if (action === "create") {
   }
   process.stdout.write(username + "\n" + password + "\n");
 } else if (action === "revoke") {
-  run("revoke", user, "--yes");
+  // An AMC before 2.0 asks nothing here and does not know --yes. A rollback check runs both.
+  try { run("revoke", user, "--yes"); } catch { run("revoke", user); }
 } else {
   throw new Error("Choose create or revoke with a test operator name.");
 }
