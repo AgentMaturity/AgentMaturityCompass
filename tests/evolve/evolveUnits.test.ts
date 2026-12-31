@@ -364,7 +364,7 @@ process.stdout.write(JSON.stringify(result));`);
     const run = (loop: string) => new Promise<string>((done, fail) => {
       // Each child gets its own temporary folder: two tsx processes starting at once race on a shared transform cache.
       const own = mkdtempSync(join(tmp, `tsx-${loop}-`));
-      const child = spawn(resolve("node_modules/.bin/tsx"), [script, ws, loop], { env: { ...process.env, TMPDIR: own } });
+      const child = spawn(process.execPath, ["--import", "tsx", script, ws, loop], { env: { ...process.env, TMPDIR: own } });
       let out = "", err = "";
       child.stdout.on("data", (chunk) => { out += String(chunk); });
       child.stderr.on("data", (chunk) => { err += String(chunk); });
