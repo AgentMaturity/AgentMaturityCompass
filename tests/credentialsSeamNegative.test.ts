@@ -60,15 +60,15 @@ function typecheckProbe(code: string): readonly string[] {
       ? ts.createSourceFile(fileName, code, languageVersion, true)
       : getSourceFile(fileName, languageVersion, onError, shouldCreate);
 
-  const program = ts.createProgram([probePath], options, host);
-  return ts
-    .getPreEmitDiagnostics(program)
+  // Only the snippet: the repo's own typecheck reads the modules behind the import. A missing library shows in the global list.
+  const program = ts.createProgram([probePath], options, host), probe = program.getSourceFile(probePath);
+  return [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics(), ...program.getSyntacticDiagnostics(probe), ...program.getSemanticDiagnostics(probe)]
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
 }
 
 const REF_IMPORT = `import { credentialRef, type CredentialRef } from "../src/credentials/index.js";`;
 
-// Each probe type-checks the credentials module and its imports, taking 36 to 40 seconds even in isolation.
+// Each probe reads the credentials module and its imports, but checks only its own snippet.
 describe("the brand makes a raw string unusable as a reference", { timeout: 90_000 }, () => {
   // Positive control. Without it a broken probe harness — a wrong path, a
   // missing lib — would report errors for every snippet and the negative cases
