@@ -35,7 +35,9 @@ const io = vi.hoisted(() => ({
 }));
 // Use the same terminal escape function without loading the interactive question tool.
 vi.mock("../src/tools/builtin/askUserTool.js", () => import("../src/utils/terminalEscape.js"));
-vi.mock("node:child_process", async original => ({ ...await original<object>(), spawnSync: io.spawn }));
+// On Linux the check of the fence starts a program too. Without an answer of its own a program counts as refused.
+vi.mock("node:child_process", async original => ({ ...await original<object>(),
+  spawnSync: (...args: unknown[]) => io.spawn(...args) ?? { status: 1, stdout: "", stderr: "" } }));
 vi.mock("../src/harness/harnessRows.js", async original => ({ ...await original<object>(), askedBeforeAll: () => true }));
 vi.mock("../src/session/requestHeaderMeta.js", async original => ({ ...await original<object>(),
   parseRequestHeaderMeta: () => ({ providerId: "ollama", model: "small", toolSchemaEventId: null })

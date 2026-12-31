@@ -45,7 +45,8 @@ beforeEach(async () => {
   await whoami();
   await options();
   input.value = "";
-  vi.stubGlobal("document", { getElementById: (id: string) => id === "c-in" ? input : null });
+  // A request that ends after its test asks the page for its notice.
+  vi.stubGlobal("document", { getElementById: (id: string) => id === "c-in" ? input : null, querySelector: () => null });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -204,7 +205,7 @@ test("a company connected in a second tab is not chosen for words typed without 
   const api = { ...page(), show: vi.fn() };
   api.set(stateFor({ can }, null));
   const pop = { addEventListener() {}, querySelector: () => null };
-  vi.stubGlobal("document", { getElementById: (id: string) => id === "c-in" ? input : id === "pop" ? pop : null });
+  vi.stubGlobal("document", { getElementById: (id: string) => id === "c-in" ? input : id === "pop" ? pop : null, querySelector: () => null });
   input.value = "First";
   const next = { ...can, providers: [{ id: "openai", credential: { configured: true } }] };
   vi.stubGlobal("fetch", async (url: string) => response(url.includes("/options") ? next : { companies: [] }));
@@ -263,8 +264,10 @@ test("without a personal account a different AI can start fresh but cannot copy 
 });
 
 function recordTurns() {
+  vi.useFakeTimers();
   const bodies: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (path === "/healthz") return response({});
     if (!path.includes("/turn?")) throw new Error("Unexpected request " + path);
     bodies.push(JSON.parse(String(init.body)));
     if (bodies.length === 1) throw new TypeError("Lost reply");
@@ -279,6 +282,7 @@ test("a question refused after a pause keeps the person's next draft", async () 
   input.value = "My next question";
   const bodies = recordTurns();
   await ask(api, "Keep checking", [], undefined, false, true);
+  await vi.advanceTimersByTimeAsync(150);
   expect(bodies).toEqual([expect.objectContaining({ prompt: "Keep checking", byItself: true })]);
   api.set({ retryReady: true });
   await admissionActs["retry-original"](null, null, api);
@@ -296,6 +300,7 @@ test("Try again sends an automatic question as a message from the person who pre
     fail: { kind: "fault", ai }, sent: { open: task.taskId, ai, text: "More", files: [], id: crypto.randomUUID(),
       byItself: true, body: { prompt: "More" }, before: 1 } });
   await acts.again(null, null, api);
+  await vi.advanceTimersByTimeAsync(150);
   expect(bodies).toEqual([expect.objectContaining({ prompt: "More" })]);
   expect(bodies[0]).not.toHaveProperty("byItself");
 });
@@ -538,7 +543,7 @@ test.each(["keep-not", "keep-every"] as const)("an offer survives another chat a
   api.set(stateFor({ can }, { task, events: [{ kind: "user", text: you }] }));
   expect(String(card())).toContain("I prefer short replies");
   vi.stubGlobal("fetch", vi.fn(async () => response({ lines: [], added: [] })));
-  vi.stubGlobal("document", { getElementById: () => ({ value: "Short replies" }) });
+  vi.stubGlobal("document", { getElementById: () => ({ value: "Short replies" }), querySelector: () => null });
   await rememberActs[action]("", {}, api);
   expect(card()).toBeFalsy();
   expect(fetch).toHaveBeenCalledTimes(action === "keep-every" ? 1 : 0);
