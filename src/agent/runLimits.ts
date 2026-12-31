@@ -142,11 +142,16 @@ export function describeRunLimit(breach: RunLimitBreach): string {
   return `${condition}:${breach.bound}${breach.unmeasured === true ? unmeasured : breach.about === true ? " (about: a stopped or failed request counts by an estimate)" : ""}`;
 }
 
+export const NO_LARGER_LIMIT: string = "You reached the largest limit AMC accepts. Start a new session.";
+
 /** How a session that reached a limit goes on. A larger number does not help where nobody could count. */
 export function wayOnFrom({ condition, bound, unmeasured }: RunLimitBreach, sessionId: string): string {
   if (unmeasured) return condition === "max-cost-usd" ? "A larger number does not help. Start a new session, with a limit in tokens if the price of the AI is not known."
     : `A larger number does not help. Use the session again with --session ${sessionId} and add --stop ${ABOUT}, which counts such a request by an estimate.`;
-  return `To go on, use the session again with a larger limit: --session ${sessionId} --stop ${condition === "deadline" ? "timeout-ms" : condition}:${bound * 2}`;
+  const ceiling = condition === "deadline" ? MAX_TIMER_MS : condition === "max-cost-usd" ? 999_999.999999 : Number.MAX_SAFE_INTEGER;
+  if (bound >= ceiling) return NO_LARGER_LIMIT;
+  const larger = Math.min(bound * 2, ceiling);
+  return `Replace the limit you reached. Keep the other limits. Use the session again with a larger limit: --session ${sessionId} --stop ${condition === "deadline" ? "timeout-ms" : condition}:${larger}`;
 }
 
 /** The result of a goal, with the limit that ended it in the place of what the last round said. */

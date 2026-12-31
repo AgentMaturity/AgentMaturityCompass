@@ -5,6 +5,7 @@ import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { LOADS_AFTER_MS } from "../llm/programAway.js";
 import { endMarkdown, inline, lastBreak, renderMarkdownLine, wrapLine, type MarkdownState } from "../utils/terminalMarkdown.js";
 import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
+import { NO_LARGER_LIMIT } from "../agent/runLimits.js";
 import { waitingReason, waitingWords } from "../studio/nativeTaskWaiting.js";
 import { stopsInWords } from "./nativeChatScope.js";
 import { readStepLine, stepLines, stepNow, thoughtLines, type StepFrame } from "./nativeChatSteps.js";
@@ -268,6 +269,11 @@ export function createChatDisplay(options: {
     const refused = /^(CONFIGURATION_MISMATCH|LIVE_WRITER|SEALED|MISSING|TAMPERED): /.exec(text);
     if (refused) { clear(); failure = refused[1]!; return; }
     if (/^UNRECOVERED: .*: session is not stale /.test(text)) { clear(); failure = BROKE_OFF_JUST_NOW; return; }
+    if (text.startsWith("Run limit reached: ") && text.endsWith(NO_LARGER_LIMIT)) {
+      clear(); failure = RUN_LIMIT;
+      wrapLine(NO_LARGER_LIMIT, options.columns()).forEach(part => { out(`${chalk.yellow(part)}\n`); });
+      return;
+    }
     const limit = /^Run limit reached: ((?:max-(?:tokens|cost-usd|turns)|timeout-ms):[\d.]+)(?: \((about)[^)]*\))?\. .*larger limit: --session (\S+) (--stop \S+)$/.exec(text);
     if (limit) {
       clear(); failure = RUN_LIMIT;

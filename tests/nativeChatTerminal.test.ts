@@ -237,6 +237,14 @@ describe("chat display of a turn child's stderr", () => {
     expect([out(), err(), view.failure()]).toEqual([`${words}, the limit that it has.${about} To go on with it, type /exit, and then this:\n  amc chat --session s-1 --stop ${more}\n`, "", RUN_LIMIT]);
   });
 
+  it.each([[1, "  amc chat --session s-1 --stop max-turns:2\n"], [Number.MAX_SAFE_INTEGER, "Start a new session.\n"]] as const)(
+    "gives one way on after a limit of %s questions", (bound, ending) => {
+      const breach: RunLimitBreach = { kind: "limit", condition: "max-turns", bound };
+      const { view, out, err } = display(null);
+      view.child(`Run limit reached: ${describeRunLimit(breach)}. ${wayOnFrom(breach, "s-1")}\n`);
+      expect([out().endsWith(ending), err(), view.failure()]).toEqual([true, "", RUN_LIMIT]);
+    });
+
   it.each<[Omit<RunLimitBreach, "kind">, string]>([
     [{ condition: "max-cost-usd", bound: 3, unmeasured: true }, "AMC has no price for one step, so it cannot keep the limit of 3 dollars."],
     [{ condition: "max-tokens", bound: 20_000, unmeasured: true }, "AMC does not know what one step used, so it cannot keep the limit of 20,000 tokens."],
