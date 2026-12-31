@@ -165,7 +165,7 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
   } else {
     lines.push(`  ${DIM}CI gate:${RESET}    ${WHITE}amc run --score-only --fail-below regression${RESET}`);
     lines.push(`  ${DIM}Badge:${RESET}      ${WHITE}amc badge${RESET}`);
-    lines.push(`  ${DIM}Improve:${RESET}    ${WHITE}amc mechanic plan${RESET}`);
+    lines.push(`  ${DIM}Improve:${RESET}    ${WHITE}amc mechanic plan create${RESET}`);
   }
   lines.push("");
 
